@@ -1,0 +1,54 @@
+import { describe, expect, it } from 'vitest';
+import { AGENT_MINUTES, AGENT_STEPS } from '@shared/hive/settings';
+import {
+  applySettingsPatch,
+  DEFAULT_SETTINGS,
+  parseStoredSettings,
+  SettingsPatchSchema,
+} from '@shared/settings';
+
+describe('the settings of the Queen', () => {
+  it('are off until the user turns them on', () => {
+    expect(DEFAULT_SETTINGS.ai).toMatchObject({
+      agentEnabled: false,
+      agentMaxSteps: AGENT_STEPS.fallback,
+      agentMaxMinutes: AGENT_MINUTES.fallback,
+    });
+  });
+
+  it('load from a file written before they existed, keeping what it had', () => {
+    const settings = parseStoredSettings({
+      ai: { useAzureOpenAi: true, personality: 'brief', localOnly: true },
+    });
+    expect(settings.ai).toMatchObject({
+      useAzureOpenAi: true,
+      personality: 'brief',
+      localOnly: true,
+      agentEnabled: false,
+      agentMaxSteps: 24,
+      agentMaxMinutes: 10,
+    });
+  });
+
+  it('take a patch for each one, and only whole numbers inside the limits', () => {
+    const on = applySettingsPatch(
+      DEFAULT_SETTINGS,
+      SettingsPatchSchema.parse({
+        ai: { agentEnabled: true, agentMaxSteps: 8, agentMaxMinutes: 3 },
+      }),
+    );
+    expect(on.ai).toMatchObject({ agentEnabled: true, agentMaxSteps: 8, agentMaxMinutes: 3 });
+    expect(on.ai.personality).toBe(DEFAULT_SETTINGS.ai.personality);
+
+    for (const bad of [
+      { agentMaxSteps: AGENT_STEPS.min - 1 },
+      { agentMaxSteps: AGENT_STEPS.max + 1 },
+      { agentMaxSteps: 12.5 },
+      { agentMaxMinutes: 0 },
+      { agentMaxMinutes: AGENT_MINUTES.max + 1 },
+      { agentEnabled: 'yes' },
+    ]) {
+      expect(SettingsPatchSchema.safeParse({ ai: bad }).success, JSON.stringify(bad)).toBe(false);
+    }
+  });
+});

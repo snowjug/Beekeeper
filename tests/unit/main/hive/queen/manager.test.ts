@@ -6,7 +6,12 @@
 import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import type { ProviderInfo } from '@shared/ai/providers';
-import { isTaskFinished, type TaskView } from '@shared/hive/task';
+import {
+  isTaskFinished,
+  MAX_AMENDMENT_CHARS,
+  MAX_INSTRUCTION_CHARS,
+  type TaskView,
+} from '@shared/hive/task';
 import { GuardianSchema } from '@shared/guardian/policy';
 import { AiError } from '@main/ai/errors';
 import type { ChatRequest, ToolCall } from '@main/ai/chat';
@@ -14,7 +19,7 @@ import type { RunEvent } from '@main/ai/fallback';
 import { AuditLog } from '@main/guardian/audit';
 import { Guardian, type GuardTask } from '@main/guardian/gate';
 import { EmergencyStop } from '@main/guardian/stop';
-import { TaskManager, MAX_AMENDMENT_CHARS, MAX_INSTRUCTION_CHARS } from '@main/hive/queen/manager';
+import { TaskManager } from '@main/hive/queen/manager';
 import { DEFAULT_BUDGET, type PlanBudget } from '@main/hive/queen/planner';
 import { askUserTool } from '@main/hive/tools/askUser';
 import type { StepOutcome, ToolRunner } from '@main/hive/tools/executor';

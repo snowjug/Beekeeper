@@ -6,6 +6,8 @@
  */
 import {
   isTaskFinished,
+  MAX_AMENDMENT_CHARS,
+  MAX_INSTRUCTION_CHARS,
   type TaskControl,
   type TaskView,
   type TimelineStep,
@@ -23,8 +25,6 @@ import {
   type PlannerDeps,
 } from './planner';
 
-export const MAX_INSTRUCTION_CHARS = 2000;
-export const MAX_AMENDMENT_CHARS = 500;
 /** Changes of mind one task takes in all; past this the user is better off starting again. */
 const MAX_AMENDMENTS = 20;
 const DEFAULT_KEEP = 10;

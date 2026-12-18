@@ -61,3 +61,8 @@ export const TASK_CONTROLS = ['pause', 'resume', 'cancel'] as const;
 export type TaskControl = (typeof TASK_CONTROLS)[number];
 
 export const TaskIdSchema = z.string().min(1).max(80);
+
+/** The most a request, a change of it and the answer to a question of the Queen may hold. */
+export const MAX_INSTRUCTION_CHARS = 2000;
+export const MAX_AMENDMENT_CHARS = 500;
+export const MAX_ANSWER_CHARS = 500;

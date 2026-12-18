@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { aiModelsShape } from './ai/settings';
 import { aiStyleShape } from './ai/style';
+import { aiAgentShape } from './hive/settings';
 import { DEFAULT_HOTKEYS } from './constants';
 import { GuardianSchema } from './guardian/policy';
 import { parseAccelerator } from './hotkeys';
@@ -138,6 +139,8 @@ export const AiSchema = z.object({
   ...aiModelsShape,
   // How the answers of a language model sound.
   ...aiStyleShape,
+  // Whether the Queen plans tasks, and how much one task may take.
+  ...aiAgentShape,
 });
 
 export const PrivacySchema = z.object({

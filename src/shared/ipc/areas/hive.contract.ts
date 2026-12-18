@@ -1,0 +1,40 @@
+/** IPC schemas and payload types of the Queen's tasks. */
+import { z } from 'zod';
+import {
+  MAX_AMENDMENT_CHARS,
+  MAX_ANSWER_CHARS,
+  TASK_CONTROLS,
+  TaskIdSchema,
+  type TaskView,
+} from '../../hive/task';
+
+const out = <T>() => z.custom<T>();
+
+/** Whether the task took the request: false when it is not there any more, or cannot do that now. */
+export interface HiveAck {
+  ok: boolean;
+}
+
+export const hiveInvokeSchemas = {
+  'hive:control': {
+    input: z.object({ taskId: TaskIdSchema, action: z.enum(TASK_CONTROLS) }).strict(),
+    output: out<HiveAck>(),
+  },
+  'hive:amend': {
+    input: z
+      .object({ taskId: TaskIdSchema, text: z.string().trim().min(1).max(MAX_AMENDMENT_CHARS) })
+      .strict(),
+    output: out<HiveAck>(),
+  },
+  'hive:answer': {
+    input: z
+      .object({ taskId: TaskIdSchema, text: z.string().max(MAX_ANSWER_CHARS).nullable() })
+      .strict(),
+    output: out<HiveAck>(),
+  },
+  'hive:tasks': { input: z.void(), output: out<TaskView[]>() },
+};
+
+export const hiveEventSchemas = {
+  'hive:task': out<TaskView>(),
+};

@@ -11,6 +11,7 @@ import { SettingsPatchSchema, type SettingsView } from '../settings';
 import type { WindowRole } from '../windows';
 import { dictationEventSchemas, dictationInvokeSchemas } from './areas/dictation.contract';
 import { guardianEventSchemas, guardianInvokeSchemas } from './areas/guardian.contract';
+import { hiveEventSchemas, hiveInvokeSchemas } from './areas/hive.contract';
 import { speechEventSchemas, speechInvokeSchemas } from './areas/speech.contract';
 import { studioEventSchemas, studioInvokeSchemas } from './areas/studio.contract';
 import { EVENT_CHANNELS, INVOKE_CHANNELS, type EventChannel, type InvokeChannel } from './channels';
@@ -96,6 +97,7 @@ export const invokeSchemas = {
   ...studioInvokeSchemas,
   ...dictationInvokeSchemas,
   ...guardianInvokeSchemas,
+  ...hiveInvokeSchemas,
   'app:info': { input: z.void(), output: out<AppInfo>() },
   'app:log': {
     input: z.object({
@@ -255,6 +257,7 @@ export const eventSchemas = {
   ...studioEventSchemas,
   ...dictationEventSchemas,
   ...guardianEventSchemas,
+  ...hiveEventSchemas,
   'theme:changed': out<{ theme: 'light' | 'dark' }>(),
   'settings:changed': out<SettingsView>(),
   'settings:navigate': out<{ section: (typeof SETTINGS_PAGES)[number] }>(),
