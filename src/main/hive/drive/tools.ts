@@ -34,7 +34,7 @@ import type { AnyCommandModule, RunContext } from '../../commands/types';
 import type { GateRequest } from '../../guardian/gate';
 import { line, paragraph } from '../tools/text';
 import { defineTool, type HiveTool, type ToolPlan } from '../tools/types';
-import { DesktopError, type DesktopPort, type ScreenTextPort } from './ports';
+import { DesktopError, type DesktopPort, type ObserveOptions, type ScreenTextPort } from './ports';
 
 export interface DriveToolsDeps {
   desktop: DesktopPort;
@@ -54,6 +54,15 @@ export interface DriveTools {
 export const SETTLE_MS = 400;
 /** How many cheap looks are taken after a step, a pause apart, to see whether the screen has stopped changing. */
 export const SETTLE_LOOKS = 4;
+/** Steps in a row that changed nothing after which the model is told to stop doing the same and to ask. */
+export const MISSES_BEFORE_ASKING = 3;
+/** Steps in a row that changed nothing after which a task may not work the screen any more. */
+export const MISSES_BEFORE_GIVING_UP = 5;
+const NUMBER_WORDS = ['No', 'One', 'Two', 'Three', 'Four', 'Five'];
+const GIVE_UP =
+  'Five steps in a row changed nothing, so no more steps on the screen are allowed in this task. Tell the user what you could not do.';
+/** The failures after which a look is tried once more: the engine stumbled, and a look changes nothing. */
+const STUMBLES: ReadonlySet<DesktopError['code']> = new Set(['timeout', 'crashed']);
 const MAX_SCREEN_TEXT_CHARS = 1200;
 const MAX_SHOWN_CHARS = 40;
 
@@ -66,18 +75,65 @@ interface Look {
   hash: string;
 }
 
-/** What the task last saw of the screen: the one thing the tools remember from one call to the next. */
+/**
+ * What the tools remember of a task from one call to the next: what it last saw of the screen, why it may no longer
+ * rely on that, and how many steps in a row changed nothing. Only one task runs at a time, so one slot is enough.
+ */
 class Looks {
   private taskId: string | null = null;
   private look: Look | null = null;
+  private lost: string | null = null;
+  private missed = 0;
 
+  private enter(taskId: string): void {
+    if (taskId === this.taskId) return;
+    this.taskId = taskId;
+    this.look = null;
+    this.lost = null;
+    this.missed = 0;
+  }
+
+  /** What the task last saw, unless a step since then has made it unreliable. */
   of(taskId: string | undefined): Look | null {
     return taskId !== undefined && taskId === this.taskId ? this.look : null;
   }
 
+  /** Whether the task has looked at all: a look that was lost is not a task that has not begun. */
+  began(taskId: string): boolean {
+    return taskId === this.taskId;
+  }
+
+  whyLost(taskId: string | undefined): string | null {
+    return taskId !== undefined && taskId === this.taskId ? this.lost : null;
+  }
+
   remember(taskId: string, look: Look): void {
-    this.taskId = taskId;
+    this.enter(taskId);
     this.look = look;
+    this.lost = null;
+  }
+
+  /** A step ended in doubt: what was seen before it cannot be acted on any more. */
+  lose(taskId: string, why: string): void {
+    this.enter(taskId);
+    this.look = null;
+    this.lost = why;
+  }
+
+  missesOf(taskId: string | undefined): number {
+    return taskId !== undefined && taskId === this.taskId ? this.missed : 0;
+  }
+
+  /** A step that changed nothing, or did not work. Returns how many in a row there have been. */
+  miss(taskId: string): number {
+    this.enter(taskId);
+    this.missed += 1;
+    return this.missed;
+  }
+
+  hit(taskId: string): void {
+    this.enter(taskId);
+    this.missed = 0;
   }
 }
 
@@ -174,13 +230,25 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
   const { desktop } = deps;
   const looks = new Looks();
 
+  /** A look, tried once more when the engine stumbled: a look changes nothing, so it is safe to repeat. A step never is. */
+  async function see(signal: AbortSignal, options?: ObserveOptions): Promise<ScreenView> {
+    try {
+      return await desktop.observe(signal, options);
+    } catch (error) {
+      if (signal.aborted || !(error instanceof DesktopError) || !STUMBLES.has(error.code)) {
+        throw error;
+      }
+      return desktop.observe(signal, options);
+    }
+  }
+
   /** Looks a few times, a pause apart, until two looks in a row are the same: a page that is loading is not done. */
   async function settle(signal: AbortSignal): Promise<boolean> {
     await deps.sleep(SETTLE_MS, signal);
-    let last = hashOf((await desktop.observe(signal, { small: true })).png);
+    let last = hashOf((await see(signal, { small: true })).png);
     for (let look = 1; look < SETTLE_LOOKS; look += 1) {
       await deps.sleep(SETTLE_MS, signal);
-      const next = hashOf((await desktop.observe(signal, { small: true })).png);
+      const next = hashOf((await see(signal, { small: true })).png);
       if (next === last) return true;
       last = next;
     }
@@ -210,12 +278,18 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
       description: spec.description,
       args: spec.args,
       plan: (args, ctx): ToolPlan => {
+        if (looks.missesOf(ctx.taskId) >= MISSES_BEFORE_GIVING_UP) {
+          return { ok: false, message: GIVE_UP };
+        }
         const look = looks.of(ctx.taskId);
         if (look === null || ctx.taskId === undefined) {
+          const why = looks.whyLost(ctx.taskId);
           return {
             ok: false,
             message:
-              'Look at the screen first with look_at_screen: you may only act on what you have seen.',
+              why === null
+                ? 'Look at the screen first with look_at_screen: you may only act on what you have seen.'
+                : `${why} Look at the screen again with look_at_screen before you act.`,
           };
         }
         const step = spec.step(args);
@@ -467,11 +541,11 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
       let view: ScreenView;
       try {
         // The first look of a task is the user's new request: an engine they stopped or took over before it goes on.
-        if (looks.of(taskId) === null) {
+        if (!looks.began(taskId)) {
           const state = await desktop.state(ctx.signal);
           if (state === 'stopped' || state === 'paused') await desktop.resume(ctx.signal);
         }
-        view = await desktop.observe(ctx.signal);
+        view = await see(ctx.signal);
       } catch (error) {
         return failure(ctx, describeDesktopError(error));
       }
@@ -502,37 +576,63 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
       const before = looks.of(taskId);
       try {
         // The user was asked about the window that was in front when the screen was looked at.
-        const now = await desktop.observe(ctx.signal, { small: true });
+        const now = await see(ctx.signal, { small: true });
         if (!sameWindow(now.activeWindow, window)) {
+          looks.lose(taskId, 'The window in front changed since you looked.');
+          looks.miss(taskId);
           return failure(
             ctx,
             'The window in front changed since you looked, so nothing was done. Look at the screen again.',
           );
         }
         if ((await desktop.act(action, ctx.signal)) === 'held') {
+          looks.lose(taskId, 'The last step is waiting for the user to confirm it on the screen.');
           return {
             cards: [note(ctx, HELD)],
             stepNote: 'waiting for you to confirm it on the screen',
           };
         }
         const settled = await settle(ctx.signal);
-        const after = await desktop.observe(ctx.signal);
+        const after = await see(ctx.signal);
         const changed = before === null || hashOf(after.png) !== before.hash;
         looks.remember(taskId, { view: after, hash: hashOf(after.png) });
-        const said = [`${done} The screen ${changed ? 'changed' : 'did not change'}.`];
+        // A pointer that moves is not meant to change the picture: only the other steps can miss.
+        const meant = action.type !== 'move';
+        const missed = meant && !changed ? looks.miss(taskId) : 0;
+        if (meant && changed) looks.hit(taskId);
+        const said = [
+          meant || changed ? `${done} The screen ${changed ? 'changed' : 'did not change'}.` : done,
+        ];
         if (!sameWindow(after.activeWindow, window)) {
           said.push(
             `The window in front is now ${windowName(after.activeWindow)}; it was ${windowName(window)}.`,
           );
         }
-        if (!changed) said.push('The step may have missed: look before you try again.');
-        else if (!settled)
+        if (missed > 0) said.push('The step may have missed: look before you try again.');
+        else if (changed && !settled) {
           said.push('It was still changing when I looked: look again if it matters.');
+        }
+        if (missed >= MISSES_BEFORE_GIVING_UP) {
+          said.push(GIVE_UP);
+        } else if (missed >= MISSES_BEFORE_ASKING) {
+          said.push(
+            `${NUMBER_WORDS[missed] ?? missed} steps in a row changed nothing. Do not do the same thing again: something is in the way (a dialog, another window, an app that does not answer). Try another way, ask the user with ask_user, or say what you could not do.`,
+          );
+        }
         return {
           cards: [note(ctx, said.join(' '))],
-          ...(changed ? { pictures: [pictureOf(after)] } : { stepNote: 'nothing changed' }),
+          ...(changed
+            ? { pictures: [pictureOf(after)] }
+            : meant
+              ? { stepNote: 'nothing changed' }
+              : {}),
         };
       } catch (error) {
+        looks.lose(
+          taskId,
+          'The last step did not finish cleanly, so what you saw may be out of date.',
+        );
+        looks.miss(taskId);
         return failure(ctx, describeDesktopError(error));
       }
     }),

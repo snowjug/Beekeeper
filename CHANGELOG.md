@@ -80,7 +80,10 @@ All notable changes to Beekeeper are documented here. The format follows
   that can use tools and see pictures. Your language model gets the pictures, so with a model in the cloud they leave
   this PC; "Keep questions on this PC" keeps them here (see PRIVACY). After each step a task waits until the screen has
   stopped changing, then says whether the screen changed and which window is in front now, and the step in the task
-  card says when it changed nothing.
+  card says when it changed nothing. A step that did not work, found another window in front or ended in doubt makes the
+  task look again before it acts, a look the engine stumbled over is tried once more by itself, and after three steps in
+  a row that changed nothing the task is told to ask you instead of trying more (after five it may not work the screen
+  any more).
 
 ### Changed
 

@@ -51,6 +51,9 @@ class FakeDesktop implements DesktopPort {
   resumed = 0;
   /** What the screen shows from the first look after a step on, one picture per look; the last one stays. */
   afterAct: readonly ScreenView[] | null = null;
+  /** Failures the next looks end in, one each, before they work again. */
+  observeFailures: DesktopError[] = [];
+  actAttempts = 0;
   private timeline: readonly ScreenView[] | null = null;
   private tick = 0;
 
@@ -62,6 +65,8 @@ class FakeDesktop implements DesktopPort {
 
   observe(_signal: AbortSignal, options?: ObserveOptions): Promise<ScreenView> {
     this.observed.push(options);
+    const failure = this.observeFailures.shift();
+    if (failure !== undefined) return Promise.reject(failure);
     if (this.observeError !== null) return Promise.reject(this.observeError);
     if (this.timeline !== null) {
       const next = this.timeline[Math.min(this.tick, this.timeline.length - 1)];
@@ -72,6 +77,7 @@ class FakeDesktop implements DesktopPort {
   }
 
   act(action: DesktopAction): Promise<ActResult> {
+    this.actAttempts += 1;
     if (this.actError !== null) return Promise.reject(this.actError);
     this.acts.push(action);
     if (this.holds) return Promise.resolve('held');
@@ -530,6 +536,190 @@ describe('what the screen does after a step', () => {
     desktop.advances = true;
     const hit = await run(task, 'click', { x: 0.5, y: 0.5, what: 'the Save button' });
     expect(hit.summary).toBe('Click the Save button');
+  });
+});
+
+describe('when a step goes wrong', () => {
+  const open = { x: 0.5, y: 0.5, what: 'Open' };
+
+  it('forgets what it saw when a step ends in doubt, so that the next step needs a new look', async () => {
+    const { run, begin, desktop, approvals } = setup();
+    const task = begin();
+    await run(task, 'look_at_screen');
+    desktop.actError = new DesktopError('timeout', 'raw');
+    const failed = await run(task, 'click', open);
+    expect(failed.status).toBe('failed');
+
+    desktop.actError = null;
+    approvals.asked.length = 0;
+    desktop.acts.length = 0;
+    const blind = await run(task, 'click', open);
+    expect(blind.status).toBe('refused');
+    expect(blind.observation).toContain('did not finish cleanly');
+    expect(blind.observation).toContain('look_at_screen');
+    expect(approvals.asked).toHaveLength(0);
+    expect(desktop.acts).toEqual([]);
+
+    await run(task, 'look_at_screen');
+    const again = await run(task, 'click', open);
+    expect(again.status).toBe('done');
+    expect(desktop.acts).toHaveLength(1);
+  });
+
+  it('does the same when the window in front was not the one the user was asked about', async () => {
+    const { run, begin, desktop } = setup({
+      screens: [screen('one', NOTEPAD), screen('two', MAIL)],
+    });
+    const task = begin();
+    await run(task, 'look_at_screen');
+    desktop.index = 1;
+    await run(task, 'click', open);
+    const blind = await run(task, 'click', open);
+    expect(blind.status).toBe('refused');
+    expect(blind.observation).toContain('The window in front changed since you looked');
+    expect(blind.observation).toContain('look_at_screen');
+    expect(desktop.acts).toEqual([]);
+  });
+
+  it('does the same when the engine holds a step for the user to confirm', async () => {
+    const { run, begin, desktop } = setup();
+    const task = begin();
+    await run(task, 'look_at_screen');
+    desktop.holds = true;
+    await run(task, 'click', open);
+    desktop.holds = false;
+    desktop.acts.length = 0;
+    const blind = await run(task, 'click', open);
+    expect(blind.status).toBe('refused');
+    expect(blind.observation).toContain('waiting for the user to confirm');
+    expect(desktop.acts).toEqual([]);
+  });
+
+  it('does not give the screen back to the engine on the look that follows: the user took it', async () => {
+    const { run, begin, desktop } = setup();
+    const task = begin();
+    await run(task, 'look_at_screen');
+    desktop.actError = new DesktopError('paused', 'raw');
+    await run(task, 'click', open);
+    desktop.actError = null;
+    desktop.engineState = 'paused';
+    await run(task, 'look_at_screen');
+    expect(desktop.resumed).toBe(0);
+  });
+
+  describe('a step that changes nothing, again and again', () => {
+    async function missing() {
+      const harness = setup();
+      harness.desktop.advances = false;
+      const task = harness.begin();
+      await harness.run(task, 'look_at_screen');
+      const click = (): Promise<StepOutcome> => harness.run(task, 'click', open);
+      return { ...harness, task, click };
+    }
+
+    it('tells the model to try something else, or to ask the user, after three in a row', async () => {
+      const { click } = await missing();
+      const first = await click();
+      const second = await click();
+      const third = await click();
+      expect(first.observation).not.toContain('in a row');
+      expect(second.observation).not.toContain('in a row');
+      expect(third.observation).toContain('Three steps in a row changed nothing');
+      expect(third.observation).toContain('ask_user');
+    });
+
+    it('starts counting again after a step that changed the screen', async () => {
+      const { click, desktop } = await missing();
+      await click();
+      await click();
+      desktop.advances = true;
+      await click();
+      desktop.advances = false;
+      await click();
+      const fifth = await click();
+      expect(fifth.observation).not.toContain('in a row');
+    });
+
+    it('refuses more steps on the screen after five, and still lets the task look', async () => {
+      const { click, run, task, begin, approvals } = await missing();
+      for (let count = 0; count < 5; count += 1) await click();
+
+      approvals.asked.length = 0;
+      const sixth = await click();
+      expect(sixth.status).toBe('refused');
+      expect(sixth.observation).toContain('no more steps on the screen');
+      expect(approvals.asked).toHaveLength(0);
+
+      const looked = await run(task, 'look_at_screen');
+      expect(looked.status).toBe('done');
+      expect((await click()).status).toBe('refused');
+
+      // Another task starts afresh.
+      const other = begin('task-2');
+      await run(other, 'look_at_screen');
+      expect((await run(other, 'click', open)).status).toBe('done');
+    });
+
+    it('does not count moving the pointer, which does not have to change the picture', async () => {
+      const { run, task } = await missing();
+      for (let count = 0; count < 6; count += 1) {
+        const moved = await run(task, 'move_pointer', { x: 0.2, y: 0.2, what: 'the menu' });
+        expect(moved.status).toBe('done');
+        expect(moved.observation).not.toContain('may have missed');
+        expect(moved.summary).toBe('Move the pointer to the menu');
+      }
+      expect((await run(task, 'click', open)).status).toBe('done');
+    });
+  });
+
+  describe('a stumble of the engine', () => {
+    it('looks again once by itself when a look stumbled, and the second look works', async () => {
+      const { run, begin, desktop } = setup();
+      desktop.observeFailures = [new DesktopError('crashed', 'raw')];
+      const looked = await run(begin(), 'look_at_screen');
+      expect(looked.status).toBe('done');
+      expect(desktop.observed).toHaveLength(2);
+    });
+
+    it('does it for the look before a step too, and the step is done once', async () => {
+      const { run, begin, desktop } = setup();
+      const task = begin();
+      await run(task, 'look_at_screen');
+      desktop.observeFailures = [new DesktopError('timeout', 'raw')];
+      const clicked = await run(task, 'click', open);
+      expect(clicked.status).toBe('done');
+      expect(desktop.actAttempts).toBe(1);
+    });
+
+    it('gives up after the second stumble, and says why in words', async () => {
+      const { run, begin, desktop } = setup();
+      desktop.observeFailures = [
+        new DesktopError('crashed', 'raw'),
+        new DesktopError('timeout', 'raw'),
+      ];
+      const looked = await run(begin(), 'look_at_screen');
+      expect(looked.status).toBe('failed');
+      expect(looked.observation).toContain('did not answer in time');
+      expect(desktop.observed).toHaveLength(2);
+    });
+
+    it('does not look again when looking again cannot help', async () => {
+      const { run, begin, desktop } = setup();
+      desktop.observeFailures = [new DesktopError('unavailable', 'raw')];
+      const looked = await run(begin(), 'look_at_screen');
+      expect(looked.status).toBe('failed');
+      expect(desktop.observed).toHaveLength(1);
+    });
+
+    it('never does a step twice by itself, even when it ended in a crash', async () => {
+      const { run, begin, desktop } = setup();
+      const task = begin();
+      await run(task, 'look_at_screen');
+      desktop.actError = new DesktopError('crashed', 'raw');
+      const clicked = await run(task, 'click', open);
+      expect(clicked.status).toBe('failed');
+      expect(desktop.actAttempts).toBe(1);
+    });
   });
 });
 

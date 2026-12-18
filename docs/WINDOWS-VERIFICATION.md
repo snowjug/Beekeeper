@@ -174,6 +174,25 @@ Same set-up as DR-02, and Microsoft Edge open on a blank tab.
 4. Start a video on a page and ask for a click on it: the task still goes on after about two seconds (the screen never
    settles, so the model is told "It was still changing when I looked") and nothing waits for ever.
 
+### DR-10: Automatically detect failed actions and attempt recovery
+
+Same set-up as DR-02.
+
+1. Ask `click the File menu in Notepad`. When the card "Click ..." asks, switch to another window (Alt+Tab) and press
+   **Allow**: nothing is clicked ("The window in front changed since you looked"), the step is marked as failed, and
+   before it clicks anything the task asks again to look at the screen: it never clicks on a picture that is out of
+   date.
+2. Ask `click the empty part of the Notepad title bar and keep trying until something happens`. The first steps read
+   "Click ...: nothing changed". After the third in a row the model stops repeating and either asks you something
+   (a card in the bar) or says what it could not do. If it goes on, after the fifth step the timeline reads "click:
+   Five steps in a row changed nothing, so no more steps on the screen are allowed in this task" and the task ends
+   with an answer in words. Start a new task: it can work the screen again.
+3. Run a screen task to its end, so that `deskdive.exe` is running (Task Manager > Details). Start another screen task
+   and, while its card asks to look at the screen, end `deskdive.exe` (End task), then press **Allow**: the look still
+   works (the engine is started again, or the look is repeated once by itself) and the task goes on.
+4. Ask `move the pointer to the Start button` three times in a row without anything changing: none of the moves is
+   marked "nothing changed" and the task is never stopped for it.
+
 ## HiveGuardian
 
 ### GU-04: Emergency stop independent of AI reasoning
