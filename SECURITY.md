@@ -126,7 +126,8 @@ architecture is built around "renderers cannot do anything the main process has 
   be read, or are more than can be checked, is handed over as unchecked and the task then asks before every change.
   Esc stops the program within
   milliseconds (measured at about 1.3 ms against the real program on Linux; not yet measured on Windows) and a stop that
-  it does not confirm in so many words ends it, as does a stop while it is still starting, a task that is cancelled while a step is under way stops that step in the
+  it does not confirm in so many words ends it, as does a stop while it is still starting, a call that was waiting to
+  be sent when the stop came (a resume, a step, a look) is never sent after it, a task that is cancelled while a step is under way stops that step in the
   program, a step that the program holds for your confirmation is dropped when the task is over (also when the program
   does not say what it holds, but not when another task has begun to work it), a program that
   keeps crashing is left alone, switching the screen engine off in Settings ends the program at once and nothing starts

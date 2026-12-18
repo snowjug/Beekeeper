@@ -832,6 +832,58 @@ describe('the state, resuming and stopping', () => {
     expect(launcher.started).toHaveLength(0);
   });
 
+  describe('a call that was asked for before a stop', () => {
+    it('is not sent after it: a resume that is still waiting to be sent cannot undo a stop that was acknowledged', async () => {
+      const { engine, deskdive, signal } = setup();
+      await engine.state(signal);
+      deskdive.state = 'paused';
+      const resuming = codeOf(engine.resume(signal));
+      await engine.stop();
+      expect(await resuming).toBe('stopped');
+      expect(deskdive.called('session_resume')).toHaveLength(0);
+      await expect(engine.state(signal)).resolves.toBe('stopped');
+      expect(deskdive.state).toBe('terminated');
+    });
+
+    it.each([
+      [
+        'a step',
+        (engine: DeskDiveEngine, signal: AbortSignal) =>
+          engine.act({ type: 'move', at: ORIGIN }, signal),
+        'desktop_act',
+      ],
+      [
+        'a look',
+        (engine: DeskDiveEngine, signal: AbortSignal) => engine.observe(signal),
+        'desktop_observe',
+      ],
+    ] as const)('is not sent either: %s', async (_name, call, tool) => {
+      const { engine, deskdive, signal } = setup();
+      await engine.state(signal);
+      const waiting = codeOf(call(engine, signal));
+      await engine.stop();
+      expect(await waiting).toBe('stopped');
+      expect(deskdive.called(tool)).toHaveLength(0);
+    });
+
+    it('does not hold back what is asked for after the stop: an explicit resume goes ahead', async () => {
+      const { engine, deskdive, signal } = setup();
+      await engine.state(signal);
+      deskdive.state = 'paused';
+      await engine.stop();
+      await engine.resume(signal);
+      expect(deskdive.called('session_resume')).toHaveLength(1);
+      await expect(engine.state(signal)).resolves.toBe('ready');
+    });
+
+    it('is not held back by a stop that found nothing to stop', async () => {
+      const { engine, deskdive, signal } = setup();
+      await engine.stop();
+      await engine.resume(signal);
+      expect(deskdive.called('session_resume')).toHaveLength(1);
+    });
+  });
+
   it('never fails: when the program does not confirm the stop in time it is ended instead', async () => {
     vi.useFakeTimers();
     const { engine, deskdive, launcher, signal } = setup();

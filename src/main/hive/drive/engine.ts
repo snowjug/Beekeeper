@@ -99,6 +99,8 @@ export class DeskDiveEngine implements DesktopPort {
   private beginning: RpcClient | null = null;
   /** Grows each time the program is let go, so that a start that is under way knows it is wanted no more. */
   private generation = 0;
+  /** Grows at every stop: a call that was asked for before it is not sent after it, however long it waited. */
+  private stops = 0;
   private readonly crashes: number[] = [];
   private readonly counted = new WeakSet<RpcClient>();
   /** The programs that were ended on purpose: what was waiting for them is not told they failed, and is not retried. */
@@ -193,6 +195,9 @@ export class DeskDiveEngine implements DesktopPort {
    * does not say, in so many words, that the session is over is not trusted to have stopped: it is ended.
    */
   async stop(): Promise<void> {
+    // Whatever was asked for before this moment and is not sent yet is not sent now: a stop is not to be undone by
+    // a resume or a step that was only waiting for its turn.
+    this.stops += 1;
     // A program that is still shaking hands is not let to become the program of anybody: the stop is for it as well.
     if (this.beginning !== null) {
       this.letGoOfAll();
@@ -304,7 +309,10 @@ export class DeskDiveEngine implements DesktopPort {
     timeoutMs: number,
     options: { stopIfGivenUp?: boolean } = {},
   ): Promise<ToolResult> {
+    const asked = this.stops;
     const client = await this.ensure(signal);
+    // A stop came while this call waited for its turn (or for the program to start): it is not sent after the stop.
+    if (asked !== this.stops) throw failure('stopped');
     // A request of a signal that is aborted already is not sent, so there is nothing of it to stop.
     const sent = !signal.aborted;
     try {
