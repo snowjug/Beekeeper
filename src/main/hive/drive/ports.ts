@@ -52,6 +52,11 @@ export interface DesktopPort {
   show(shapes: readonly Shape[], signal: AbortSignal): Promise<void>;
   /** What state the engine's session is in. */
   state(signal: AbortSignal): Promise<EngineState>;
+  /**
+   * What state the session is in, without starting anything: null when the engine is not running or does not
+   * answer. For watching while a task works: a probe that fails is no news, and counts as nothing.
+   */
+  peek?: (signal: AbortSignal) => Promise<EngineState | null>;
   /** Lets a session that was paused (the user took over) go on. */
   resume(signal: AbortSignal): Promise<void>;
   /** Stops everything the engine does and lets go of every key and button it holds. Never throws. */

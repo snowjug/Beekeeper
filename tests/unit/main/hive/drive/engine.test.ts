@@ -538,6 +538,58 @@ describe('marks on the screen', () => {
   });
 });
 
+describe('peeking at the state', () => {
+  it('starts nothing, and says nothing, while the program is not running', async () => {
+    const { engine, launcher, signal } = setup();
+    await expect(engine.peek(signal)).resolves.toBeNull();
+    expect(launcher.started).toHaveLength(0);
+  });
+
+  it('tells the state of the program that runs, in the words of the port', async () => {
+    const { engine, deskdive, signal } = setup();
+    await engine.state(signal);
+    await expect(engine.peek(signal)).resolves.toBe('ready');
+    deskdive.state = 'paused';
+    await expect(engine.peek(signal)).resolves.toBe('paused');
+    deskdive.state = 'terminated';
+    await expect(engine.peek(signal)).resolves.toBe('stopped');
+  });
+
+  it('is null, and starts nothing again, when the program has ended', async () => {
+    const { engine, launcher, signal } = setup();
+    await engine.state(signal);
+    launcher.last.exit('gone');
+    await expect(engine.peek(signal)).resolves.toBeNull();
+    expect(launcher.started).toHaveLength(1);
+  });
+
+  it('is null, and does not hold it against the program, when it does not answer in time', async () => {
+    vi.useFakeTimers();
+    const { engine, deskdive, launcher, signal } = setup();
+    await engine.state(signal);
+    deskdive.silent.add('session_status');
+    const peeked = engine.peek(signal);
+    await vi.advanceTimersByTimeAsync(2001);
+    await expect(peeked).resolves.toBeNull();
+    expect(launcher.last.killed).toBe(false);
+    deskdive.silent.delete('session_status');
+    await expect(engine.state(signal)).resolves.toBe('ready');
+    expect(launcher.started).toHaveLength(1);
+  });
+
+  it('does not queue behind a call that is waiting', async () => {
+    const { engine, deskdive, signal } = setup();
+    await engine.state(signal);
+    deskdive.silent.add('desktop_observe');
+    const waiting = engine.observe(signal).catch(() => undefined);
+    await settle();
+    deskdive.state = 'paused';
+    await expect(engine.peek(signal)).resolves.toBe('paused');
+    engine.shutdown();
+    await waiting;
+  });
+});
+
 describe('the state, resuming and stopping', () => {
   it.each([
     ['ready', 'ready'],

@@ -240,6 +240,21 @@ describe.skipIf(!available)('the real DeskDive, on a display of its own', () => 
     console.info(`DeskDive stop confirmed in ${took.toFixed(1)} ms`);
   });
 
+  it('can be asked what state it is in without being started, and sees a stop and a resume', async () => {
+    const { launcher, started } = recordingLauncher(display);
+    const engine = engineFor(launcher);
+    await expect(engine.peek(signal)).resolves.toBeNull();
+    expect(started).toHaveLength(0);
+
+    await engine.state(signal);
+    await expect(engine.peek(signal)).resolves.toMatch(/ready|running/);
+    await engine.stop();
+    await expect(engine.peek(signal)).resolves.toBe('stopped');
+    await engine.resume(signal);
+    await expect(engine.peek(signal)).resolves.toMatch(/ready|running/);
+    expect(started).toHaveLength(1);
+  });
+
   it('draws marks and clears them, a box in the pixels of the screen', async () => {
     const { launcher } = recordingLauncher(display);
     const engine = engineFor(launcher);

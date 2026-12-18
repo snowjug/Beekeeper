@@ -147,6 +147,22 @@ export class DeskDiveEngine implements DesktopPort {
     return this.parse(() => parseSessionState(result));
   }
 
+  async peek(signal: AbortSignal): Promise<EngineState | null> {
+    const client = this.client;
+    if (client === null || client.closed) return null;
+    try {
+      const raw = await client.request(
+        'tools/call',
+        { name: 'session_status', arguments: {} },
+        { signal, timeoutMs: this.timeouts.observeMs },
+      );
+      return parseSessionState(parseToolResult(raw));
+    } catch {
+      // A probe that fails is not news: the next real call finds out what is wrong, and counts it.
+      return null;
+    }
+  }
+
   async resume(signal: AbortSignal): Promise<void> {
     await this.call('session_resume', {}, signal, this.timeouts.observeMs);
   }
