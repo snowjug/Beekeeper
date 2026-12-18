@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { estimateCost, isLoopbackUrl, unitCost, type ProviderInfo } from '@shared/ai/providers';
+import {
+  estimateCost,
+  isLoopbackUrl,
+  safeBaseUrl,
+  unitCost,
+  type ProviderInfo,
+} from '@shared/ai/providers';
 
 function info(overrides: Partial<ProviderInfo> = {}): ProviderInfo {
   return {
@@ -53,6 +59,35 @@ describe('isLoopbackUrl', () => {
     expect(isLoopbackUrl('https://api.example.com/localhost')).toBe(false);
     expect(isLoopbackUrl('http://localhost@evil.com/v1')).toBe(false);
     expect(isLoopbackUrl('http://127.0.0.1@evil.com/v1')).toBe(false);
+  });
+});
+
+describe('the addresses a key may be sent to', () => {
+  it.each([
+    ['https://api.openai.com/v1', 'https://api.openai.com/v1'],
+    ['https://api.openai.com/v1/', 'https://api.openai.com/v1'],
+    ['  https://example.com/openai/v1///  ', 'https://example.com/openai/v1'],
+    ['http://localhost:11434/v1', 'http://localhost:11434/v1'],
+    ['http://127.0.0.1:1234/v1/', 'http://127.0.0.1:1234/v1'],
+    ['http://[::1]:8080/v1', 'http://[::1]:8080/v1'],
+  ])('accepts %s', (value, expected) => {
+    expect(safeBaseUrl(value)).toBe(expected);
+  });
+
+  it.each([
+    ['plain http to another machine', 'http://api.example.com/v1'],
+    ['plain http on the home network', 'http://192.168.1.20:11434/v1'],
+    ['a name that only starts like localhost', 'http://localhost.evil.com/v1'],
+    ['a password inside the address', 'https://user:secret@api.example.com/v1'],
+    ['a user name inside the address', 'https://user@api.example.com/v1'],
+    ['a query string', 'https://api.example.com/v1?key=abc'],
+    ['a fragment', 'https://api.example.com/v1#x'],
+    ['another scheme', 'ftp://api.example.com/v1'],
+    ['a file', 'file:///etc/passwd'],
+    ['not an address', 'api.openai.com/v1'],
+    ['nothing', ''],
+  ])('refuses %s', (_name, value) => {
+    expect(safeBaseUrl(value)).toBeNull();
   });
 });
 

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { aiModelsShape } from './ai/settings';
 import { DEFAULT_HOTKEYS } from './constants';
 import { GuardianSchema } from './guardian/policy';
 import { parseAccelerator } from './hotkeys';
@@ -132,6 +133,8 @@ export const AiSchema = z.object({
     .trim()
     .regex(/^[0-9a-z-]{0,32}$/)
     .default('2024-10-21'),
+  // Language models beyond the Azure deployment, and how they are chosen between.
+  ...aiModelsShape,
 });
 
 export const PrivacySchema = z.object({
@@ -214,6 +217,8 @@ export interface SecretsView {
   speechKey: string | null;
   openAiKey: string | null;
   elevenLabsKey: string | null;
+  /** Masked hint of the key of each language-model provider that has one, by provider id. */
+  llmKeys: Record<string, string>;
 }
 
 export interface SettingsView extends Settings {

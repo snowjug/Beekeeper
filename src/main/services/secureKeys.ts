@@ -1,8 +1,16 @@
 import { maskSecret } from '@shared/redact';
 import { silentLogger, type Logger } from '@shared/logger';
+import { LLM_KEY_PATTERN } from '@shared/ai/settings';
 import { JsonStore } from './jsonStore';
 
-export type SecretName = 'speech' | 'openai' | 'elevenlabs';
+/** The fixed keys, and one per language-model provider: `llm:<provider id>`. */
+export type SecretName = 'speech' | 'openai' | 'elevenlabs' | `llm:${string}`;
+
+const FIXED_NAMES: readonly string[] = ['speech', 'openai', 'elevenlabs'];
+
+export function isSecretName(name: string): name is SecretName {
+  return FIXED_NAMES.includes(name) || LLM_KEY_PATTERN.test(name);
+}
 
 interface SecretsFile {
   version: 1;
@@ -30,9 +38,8 @@ function parseSecretsFile(raw: unknown): SecretsFile {
   const entries = (raw as { entries?: unknown }).entries;
   if (typeof entries !== 'object' || entries === null) throw new Error('invalid secrets file');
   const clean: SecretsFile['entries'] = {};
-  for (const name of ['speech', 'openai', 'elevenlabs'] as const) {
-    const value = (entries as Record<string, unknown>)[name];
-    if (typeof value === 'string' && value.length > 0) clean[name] = value;
+  for (const [name, value] of Object.entries(entries as Record<string, unknown>)) {
+    if (isSecretName(name) && typeof value === 'string' && value.length > 0) clean[name] = value;
   }
   return { version: 1, entries: clean };
 }

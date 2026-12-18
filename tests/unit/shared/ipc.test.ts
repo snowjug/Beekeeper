@@ -74,6 +74,13 @@ describe('validateInvoke', () => {
     expect(validateInvoke('app:info', undefined)).toEqual({ ok: true, data: undefined });
   });
 
+  it('accepts the key of a language-model provider next to the fixed ones', () => {
+    for (const name of ['speech', 'openai', 'elevenlabs', 'llm:openai', 'llm:my-ollama']) {
+      expect(validateInvoke('ai:setKey', { name, value: 'long-enough-key' }).ok, name).toBe(true);
+      expect(validateInvoke('ai:clearKey', { name }).ok, name).toBe(true);
+    }
+  });
+
   it.each([
     ['assistant:submit', { text: '', source: 'text' }],
     ['assistant:submit', { text: 'hi', source: 'telepathy' }],
@@ -85,6 +92,11 @@ describe('validateInvoke', () => {
     ['circle:smartAction', { type: 'shell', value: 'calc.exe' }],
     ['hotkeys:set', { id: 'evil', accelerator: 'Ctrl+A' }],
     ['ai:setKey', { name: 'speech', value: 'short' }],
+    ['ai:setKey', { name: 'llm:Bad Name', value: 'long-enough-key' }],
+    ['ai:setKey', { name: 'llm:', value: 'long-enough-key' }],
+    ['ai:setKey', { name: 'other', value: 'long-enough-key' }],
+    ['ai:clearKey', { name: 'llm:../x' }],
+    ['ai:test', { service: 'llm:openai' }],
     ['settings:update', { hotkeys: { assistant: 'Ctrl+Alt+Del' } }],
     ['app:info', { unexpected: true }],
   ] as const)('rejects %s with %j', (channel, payload) => {

@@ -78,3 +78,23 @@ export function isLoopbackUrl(value: string): boolean {
   if (octets.length !== 4 || octets[0] !== '127') return false;
   return octets.every((part) => /^\d{1,3}$/.test(part) && Number(part) <= 255);
 }
+
+/**
+ * The base address of a language-model server without trailing slashes, or null when a key must not be
+ * sent there: https, or plain http only for a server on this very PC, and never a password, a query or a
+ * fragment inside the address (secrets belong in the key store, not in a setting).
+ */
+export function safeBaseUrl(value: string): string | null {
+  let url: URL;
+  try {
+    url = new URL(value.trim());
+  } catch {
+    return null;
+  }
+  if (url.username !== '' || url.password !== '') return null;
+  if (url.search !== '' || url.hash !== '') return null;
+  const secure = url.protocol === 'https:';
+  const onThisPc = url.protocol === 'http:' && isLoopbackUrl(url.href);
+  if (!secure && !onThisPc) return null;
+  return url.href.replace(/\/+$/, '');
+}

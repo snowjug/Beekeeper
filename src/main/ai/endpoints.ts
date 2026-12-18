@@ -6,6 +6,7 @@
  */
 import {
   isLoopbackUrl,
+  safeBaseUrl,
   type ModelCapability,
   type ModelPrice,
   type ProviderInfo,
@@ -49,22 +50,6 @@ export interface AzureProviderConfig extends Common {
 
 function unconfigured(label: string): AiError {
   return new AiError('unconfigured', failureMessage('unconfigured', label));
-}
-
-/** The base address without trailing slashes, or null when a key must not be sent there. */
-export function safeBaseUrl(value: string): string | null {
-  let url: URL;
-  try {
-    url = new URL(value.trim());
-  } catch {
-    return null;
-  }
-  if (url.username !== '' || url.password !== '') return null;
-  if (url.search !== '' || url.hash !== '') return null;
-  const secure = url.protocol === 'https:';
-  const onThisPc = url.protocol === 'http:' && isLoopbackUrl(url.href);
-  if (!secure && !onThisPc) return null;
-  return url.href.replace(/\/+$/, '');
 }
 
 export function createOpenAiCompatibleProvider(config: OpenAiCompatibleConfig): ChatProvider {

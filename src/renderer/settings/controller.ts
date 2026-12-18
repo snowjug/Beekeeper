@@ -16,7 +16,10 @@ import { deepEqual, isNoopPatch } from './lib/patch';
 import { createSettingsStore, reconcile, type SettingsState, type SettingsStore } from './store';
 
 export type SettingsBridge = Bridge<'settings'>;
-export type SecretName = InvokeInput<'ai:setKey'>['name'];
+/** The services Beekeeper connects to by itself, which have a connection test. */
+export type SecretName = InvokeInput<'ai:test'>['service'];
+/** The name of any key in the key store: those, and the key of each language-model provider. */
+export type KeyName = InvokeInput<'ai:setKey'>['name'];
 
 const SPEECH_UNAVAILABLE = 'On-device speech is not available right now.';
 
@@ -179,11 +182,11 @@ export class SettingsController {
   }
 
   /** Stores an API key in the main process. Rejects with the main process' explanation. */
-  async setKey(name: SecretName, value: string): Promise<void> {
+  async setKey(name: KeyName, value: string): Promise<void> {
     this.confirm(await this.bridge.invoke('ai:setKey', { name, value }));
   }
 
-  async clearKey(name: SecretName): Promise<void> {
+  async clearKey(name: KeyName): Promise<void> {
     this.confirm(await this.bridge.invoke('ai:clearKey', { name }));
   }
 

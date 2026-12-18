@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { SecureKeys, type SecretCipher } from '@main/services/secureKeys';
+import { isSecretName, SecureKeys, type SecretCipher } from '@main/services/secureKeys';
 import { SettingsStore } from '@main/services/settingsStore';
 import { DEFAULT_SETTINGS, type Settings } from '@shared/settings';
 
@@ -132,5 +132,55 @@ describe('SecureKeys', () => {
     });
     expect(keys.get('speech')).toBeNull();
     expect(warn).toHaveBeenCalled();
+  });
+
+  it('keeps a key for each language-model provider apart from the others and from the fixed ones', async () => {
+    const filePath = join(dir, 'llm.json');
+    const keys = new SecureKeys({ filePath, cipher: fakeCipher() });
+    await keys.set('llm:openai', 'sk-openai-key-1111');
+    await keys.set('llm:my-ollama', 'ollama-key-2222');
+    await keys.set('openai', 'azure-key-3333');
+    const onDisk = readFileSync(filePath, 'utf8');
+    for (const secret of ['sk-openai-key-1111', 'ollama-key-2222', 'azure-key-3333']) {
+      expect(onDisk).not.toContain(secret);
+    }
+    const reopened = new SecureKeys({ filePath, cipher: fakeCipher() });
+    expect(reopened.get('llm:openai')).toBe('sk-openai-key-1111');
+    expect(reopened.get('llm:my-ollama')).toBe('ollama-key-2222');
+    expect(reopened.get('openai')).toBe('azure-key-3333');
+    expect(reopened.mask('llm:openai')).toBe('••••••••1111');
+    await reopened.delete('llm:openai');
+    expect(reopened.get('llm:openai')).toBeNull();
+    expect(reopened.get('llm:my-ollama')).toBe('ollama-key-2222');
+  });
+
+  it('keeps the provider keys it knows when it reads the file, and drops names it does not know', () => {
+    const filePath = join(dir, 'names.json');
+    const blob = Buffer.from('enc:x').toString('base64');
+    writeFileSync(
+      filePath,
+      JSON.stringify({
+        version: 1,
+        entries: {
+          speech: blob,
+          'llm:openai': blob,
+          'llm:Bad Name': blob,
+          'llm:': blob,
+          'llm:../x': blob,
+          other: blob,
+          'llm:empty': '',
+        },
+      }),
+      'utf8',
+    );
+    const keys = new SecureKeys({ filePath, cipher: fakeCipher() });
+    expect(keys.get('speech')).toBe('x');
+    expect(keys.get('llm:openai')).toBe('x');
+    expect(keys.get('llm:empty')).toBeNull();
+    expect(isSecretName('speech')).toBe(true);
+    expect(isSecretName('llm:my-provider')).toBe(true);
+    for (const name of ['llm:Bad Name', 'llm:', 'llm:../x', 'other', 'LLM:openai', '']) {
+      expect(isSecretName(name), name).toBe(false);
+    }
   });
 });

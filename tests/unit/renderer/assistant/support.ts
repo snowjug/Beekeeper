@@ -53,7 +53,7 @@ export function voice(): VoiceHooks {
 
 export const VIEW: SettingsView = {
   ...structuredClone(DEFAULT_SETTINGS),
-  secrets: { speechKey: null, openAiKey: null, elevenLabsKey: null },
+  secrets: { speechKey: null, openAiKey: null, elevenLabsKey: null, llmKeys: {} },
 };
 
 /** What the bar asks the main process for when it starts. */

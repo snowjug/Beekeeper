@@ -5,7 +5,6 @@ import { AiError, errorFromHttpStatus } from '@main/ai/errors';
 import {
   createAzureProvider,
   createOpenAiCompatibleProvider,
-  safeBaseUrl,
   type AzureProviderConfig,
   type OpenAiCompatibleConfig,
 } from '@main/ai/endpoints';
@@ -78,35 +77,6 @@ async function run(provider: {
     events.push(event);
   return events;
 }
-
-describe('the addresses a key may be sent to', () => {
-  it.each([
-    ['https://api.openai.com/v1', 'https://api.openai.com/v1'],
-    ['https://api.openai.com/v1/', 'https://api.openai.com/v1'],
-    ['  https://example.com/openai/v1///  ', 'https://example.com/openai/v1'],
-    ['http://localhost:11434/v1', 'http://localhost:11434/v1'],
-    ['http://127.0.0.1:1234/v1/', 'http://127.0.0.1:1234/v1'],
-    ['http://[::1]:8080/v1', 'http://[::1]:8080/v1'],
-  ])('accepts %s', (value, expected) => {
-    expect(safeBaseUrl(value)).toBe(expected);
-  });
-
-  it.each([
-    ['plain http to another machine', 'http://api.example.com/v1'],
-    ['plain http on the home network', 'http://192.168.1.20:11434/v1'],
-    ['a name that only starts like localhost', 'http://localhost.evil.com/v1'],
-    ['a password inside the address', 'https://user:secret@api.example.com/v1'],
-    ['a user name inside the address', 'https://user@api.example.com/v1'],
-    ['a query string', 'https://api.example.com/v1?key=abc'],
-    ['a fragment', 'https://api.example.com/v1#x'],
-    ['another scheme', 'ftp://api.example.com/v1'],
-    ['a file', 'file:///etc/passwd'],
-    ['not an address', 'api.openai.com/v1'],
-    ['nothing', ''],
-  ])('refuses %s', (_name, value) => {
-    expect(safeBaseUrl(value)).toBeNull();
-  });
-});
 
 describe('an OpenAI-compatible provider', () => {
   it('sends the model and the key to the chat-completions address, and streams the answer', async () => {

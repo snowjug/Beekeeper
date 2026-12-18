@@ -4,6 +4,7 @@
  * `satisfies` makes the compiler fail when a channel in channels.ts has no schema (or vice versa).
  */
 import { z } from 'zod';
+import { LLM_KEY_PATTERN } from '../ai/settings';
 import type { Card } from '../cards';
 import { SettingsPatchSchema, type SettingsView } from '../settings';
 import type { WindowRole } from '../windows';
@@ -78,6 +79,14 @@ export const SETTINGS_PAGES = [
 ] as const;
 
 const secretName = z.enum(['speech', 'openai', 'elevenlabs']);
+/** A key of the key store: one of the fixed ones, or one language-model provider's (`llm:<id>`). */
+const keyName = z.union([
+  secretName,
+  z.custom<`llm:${string}`>(
+    (value) => typeof value === 'string' && LLM_KEY_PATTERN.test(value),
+    'Not a name of a key',
+  ),
+]);
 
 export const invokeSchemas = {
   ...speechInvokeSchemas,
@@ -171,10 +180,10 @@ export const invokeSchemas = {
   },
 
   'ai:setKey': {
-    input: z.object({ name: secretName, value: z.string().trim().min(8).max(400) }),
+    input: z.object({ name: keyName, value: z.string().trim().min(8).max(400) }),
     output: out<SettingsView>(),
   },
-  'ai:clearKey': { input: z.object({ name: secretName }), output: out<SettingsView>() },
+  'ai:clearKey': { input: z.object({ name: keyName }), output: out<SettingsView>() },
   'ai:test': { input: z.object({ service: secretName }), output: out<AiTestResult>() },
   'ai:speechToken': { input: z.void(), output: out<SpeechTokenResult | null>() },
 

@@ -11,6 +11,7 @@ import {
   type AzureOpenAiConfig,
   type ChatMessage,
 } from './azureOpenAi';
+import { resolveAzureConfig } from './azureConfig';
 
 const SYSTEM_PROMPT =
   'You are Beekeeper, a concise voice-first desktop assistant for Windows. Answer directly in a ' +
@@ -26,7 +27,6 @@ const MAX_CONTEXT_TURNS = 4;
 const SPEECH_TOKEN_TTL_MS = 9 * 60_000;
 const SPEECH_TIMEOUT_MS = 10_000;
 const REGION = /^[a-z0-9-]{1,40}$/i;
-const DEFAULT_API_VERSION = '2024-10-21';
 
 export interface SecretReader {
   get(name: 'speech' | 'openai'): string | null;
@@ -107,14 +107,7 @@ export class AiService implements AnswerStreamer {
 
   /** Endpoint + deployment + key are present and valid (the user's toggle is checked separately). */
   openAiConfig(): AzureOpenAiConfig | null {
-    const { ai } = this.deps.settings();
-    const { env, keys } = this.deps;
-    const endpoint = (ai.openAiEndpoint || env.openAiEndpoint || '').trim();
-    const deployment = (ai.openAiDeployment || env.openAiDeployment || '').trim();
-    const apiVersion = (ai.openAiApiVersion || env.openAiApiVersion || DEFAULT_API_VERSION).trim();
-    const apiKey = keys.get('openai');
-    if (!endpoint || !deployment || !apiKey || !endpoint.startsWith('https://')) return null;
-    return { endpoint, deployment, apiVersion, apiKey };
+    return resolveAzureConfig(this.deps.settings(), this.deps.keys, this.deps.env);
   }
 
   isConfigured(): boolean {

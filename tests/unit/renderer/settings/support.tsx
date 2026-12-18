@@ -85,7 +85,7 @@ export function createFakeBridge(handlers: Handlers): FakeBridge {
 export function makeView(mutate?: (view: SettingsView) => void): SettingsView {
   const view: SettingsView = {
     ...structuredClone(DEFAULT_SETTINGS),
-    secrets: { speechKey: null, openAiKey: null, elevenLabsKey: null },
+    secrets: { speechKey: null, openAiKey: null, elevenLabsKey: null, llmKeys: {} },
   };
   mutate?.(view);
   return view;

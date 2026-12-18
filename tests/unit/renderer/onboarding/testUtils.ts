@@ -69,7 +69,7 @@ export function modelState(overrides: Partial<VoiceModelState> = {}): VoiceModel
 export function settingsView(patch: SettingsPatch = {}): SettingsView {
   return {
     ...applySettingsPatch(DEFAULT_SETTINGS, patch),
-    secrets: { speechKey: null, openAiKey: null, elevenLabsKey: null },
+    secrets: { speechKey: null, openAiKey: null, elevenLabsKey: null, llmKeys: {} },
   };
 }
 
