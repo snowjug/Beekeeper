@@ -230,6 +230,17 @@ describe('a failure that another provider must not paper over', () => {
     expect(b.calls.count).toBe(0);
   });
 
+  it('says of an answer that was cut off that a model on this PC is not running, and a cloud one was not reached', async () => {
+    const local = info('local', { local: true, label: 'Ollama', price: null });
+    const cloud = info('cloud', { label: 'OpenAI' });
+    const cutOff = async (provider: ProviderInfo) => {
+      const { options } = setup({ [provider.id]: scripted(provider, [text('Par')]) });
+      return (await run([provider], options)).error;
+    };
+    expect((await cutOff(local))?.message).toMatch(/Ollama.*running on this PC/);
+    expect((await cutOff(cloud))?.message).toMatch(/OpenAI.*internet connection/);
+  });
+
   it('does not mind usage events that came before the failure: nothing was shown yet', async () => {
     const a = scripted(A, [{ type: 'usage', inputTokens: 5, outputTokens: 0 }, failure('server')]);
     const b = scripted(B, [text('From B'), done]);

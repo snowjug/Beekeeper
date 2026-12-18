@@ -116,7 +116,8 @@ export async function* streamWithFallback(
         yield event;
       }
       // A stream that stopped without saying it was done was cut off.
-      if (!finished) throw new AiError('network', failureMessage('network', info.label));
+      if (!finished)
+        throw new AiError('network', failureMessage('network', info.label, info.local));
       return;
     } catch (raw) {
       const error = normalize(raw, info, signal, logger);
