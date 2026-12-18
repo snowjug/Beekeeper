@@ -65,6 +65,8 @@ export class RpcClient {
   private buffer = '';
   private reason: string | null = null;
   private readonly pending = new Map<number, Pending>();
+  /** Settles when the program has really ended, which is later than it being asked to: ending it takes a moment. */
+  readonly gone: Promise<void>;
 
   constructor(
     private readonly proc: SidecarProcess,
@@ -73,6 +75,7 @@ export class RpcClient {
     proc.onOutput((text) => this.receive(text));
     proc.onLog((text) => options.logger.debug('DeskDive:', clip(text)));
     proc.onExit((reason) => this.end(reason, 'closed'));
+    this.gone = new Promise<void>((resolve) => proc.onExit(() => resolve()));
   }
 
   get closed(): boolean {

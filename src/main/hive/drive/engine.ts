@@ -46,6 +46,11 @@ export interface DeskDiveDeps {
   version?: string;
   /** Beekeeper's own version, told to the program. */
   appVersion?: string;
+  /**
+   * Whether the program may be started at all: the user's switch for the screen engine. Asked at every start, so that
+   * switching it off takes effect for a look that is under way too. Default: always.
+   */
+  allowed?: () => boolean;
   /** Without the program's own bar on the screen. Off: the user sees it, and it asks for its own confirmations. */
   headless?: boolean;
   timeouts?: Partial<DeskDiveTimeouts>;
@@ -70,6 +75,9 @@ const CRASH_LIMIT = 3;
 const CRASH_WINDOW_MS = 60_000;
 const PROTOCOL_VERSION = '2024-11-05';
 
+/** The longest to wait for a program that was ended to be gone, before going on without it. */
+const TERMINATE_MS = 3_000;
+
 const WORDS: Readonly<Record<DesktopError['code'], string>> = {
   unavailable: 'The screen engine is not available.',
   paused: 'The screen engine is paused: the user took over.',
@@ -87,8 +95,14 @@ function failure(code: DesktopError['code']): DesktopError {
 export class DeskDiveEngine implements DesktopPort {
   private client: RpcClient | null = null;
   private starting: Promise<RpcClient> | null = null;
+  /** The program that is shaking hands: not yet the one in use, but one that letting go must end as well. */
+  private beginning: RpcClient | null = null;
+  /** Grows each time the program is let go, so that a start that is under way knows it is wanted no more. */
+  private generation = 0;
   private readonly crashes: number[] = [];
   private readonly counted = new WeakSet<RpcClient>();
+  /** The programs that were ended on purpose: what was waiting for them is not told they failed, and is not retried. */
+  private readonly letGo = new WeakSet<RpcClient>();
   /** What was last seen of the screen: where it is, for the marks that are drawn in its pixels. */
   private bounds: Rect | null = null;
   private shut = false;
@@ -202,16 +216,52 @@ export class DeskDiveEngine implements DesktopPort {
     this.release();
   }
 
-  /** Ends the program for now, as removing its file needs. It is started again when it is next asked for. */
+  /** Ends the program for now. It is started again when it is next asked for. */
   release(): void {
+    this.letGoOfAll();
+  }
+
+  /**
+   * Ends the program and waits until it is gone, for what needs its file free (removing it): a program that was
+   * asked to end is not gone yet. It does not wait for ever for one that stays.
+   */
+  async terminate(timeoutMs: number = TERMINATE_MS): Promise<void> {
+    const ended = this.letGoOfAll();
+    if (ended.length === 0) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const patience = new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, timeoutMs);
+    });
+    try {
+      await Promise.race([Promise.all(ended.map((client) => client.gone)), patience]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  /**
+   * Ends every program there is, the one in use and the one that is starting, and tells what is starting that it is
+   * not wanted any more. What was waiting for them is not held against the program, and not tried again.
+   */
+  private letGoOfAll(): RpcClient[] {
+    this.generation += 1;
+    const ended: RpcClient[] = [];
     const client = this.client;
+    const beginning = this.beginning;
     this.client = null;
+    this.beginning = null;
+    // The next call starts a program of its own, not the one that was shaking hands for the call that is gone.
+    this.starting = null;
     // A program that starts afresh has seen nothing: where the screen was is not known until it looks.
     this.bounds = null;
-    if (client === null) return;
-    // Ending it on purpose is not the program failing: a call that was waiting is not held against it.
-    this.counted.add(client);
-    client.close();
+    for (const one of [client, beginning]) {
+      if (one === null) continue;
+      this.counted.add(one);
+      this.letGo.add(one);
+      one.close();
+      ended.push(one);
+    }
+    return ended;
   }
 
   // -------------------------------------------------------------------------------------------------------------------
@@ -268,6 +318,9 @@ export class DeskDiveEngine implements DesktopPort {
           return failure('stopped');
         case 'closed':
         case 'protocol':
+          // Ended on purpose (switched off, removed, the quit of the app): it did not fail, and a look is not tried
+          // again, which would start it afresh.
+          if (this.letGo.has(client)) return failure('unavailable');
           this.crashed(client);
           return failure('crashed');
         case 'error': {
@@ -288,13 +341,18 @@ export class DeskDiveEngine implements DesktopPort {
     const current = this.client;
     if (current !== null && !current.closed) return Promise.resolve(current);
     if (current !== null) this.crashed(current);
-    this.starting ??= this.start().finally(() => {
-      this.starting = null;
-    });
+    if (this.starting === null) {
+      const starting = this.start().finally(() => {
+        // A start that was let go may have been replaced by one of a later call: only its own is forgotten.
+        if (this.starting === starting) this.starting = null;
+      });
+      this.starting = starting;
+    }
     return this.starting;
   }
 
   private async start(): Promise<RpcClient> {
+    if (this.deps.allowed?.() === false) throw failure('unavailable');
     const binary = this.deps.binary();
     if (binary === null) throw failure('unavailable');
     const since = this.now() - CRASH_WINDOW_MS;
@@ -303,6 +361,7 @@ export class DeskDiveEngine implements DesktopPort {
       throw failure('unavailable');
     }
 
+    const generation = this.generation;
     const args = this.deps.headless === true ? ['mcp', '--headless'] : ['mcp'];
     let proc: SidecarProcess;
     try {
@@ -316,6 +375,7 @@ export class DeskDiveEngine implements DesktopPort {
       maxLineChars: MAX_LINE_CHARS,
       logger: this.deps.logger,
     });
+    this.beginning = client;
     try {
       const reply = await client.request(
         'initialize',
@@ -329,8 +389,17 @@ export class DeskDiveEngine implements DesktopPort {
       this.check(reply);
       client.notify('notifications/initialized');
     } catch (error) {
+      if (this.beginning === client) this.beginning = null;
       this.deps.logger.warn('DeskDive could not be started', describe(error));
       this.crashed(client);
+      client.close();
+      throw failure('unavailable');
+    }
+    if (this.beginning === client) this.beginning = null;
+    // Let go of, or the app quit, while it shook hands: it is ended now, and is not the program of anybody.
+    if (generation !== this.generation || this.shut) {
+      this.counted.add(client);
+      this.letGo.add(client);
       client.close();
       throw failure('unavailable');
     }

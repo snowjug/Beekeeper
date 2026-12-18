@@ -604,12 +604,14 @@ export function bootstrap(mainDir: string): AppContext {
   const screenEngine = new DeskDiveEngine({
     launcher: createSpawnLauncher(),
     binary: () => engines.binaryPath(),
+    // Switched off in Settings: nothing starts the program, not even a look that was under way at that moment.
+    allowed: () => settings.get().ai.driveEnabled,
     logger,
     version: DESKDIVE_VERSION,
     appVersion: app.getVersion(),
   });
   stop.register({ id: 'screen-engine', cancel: () => screenEngine.stop() });
-  registerDriveHandlers({ router, engines, release: () => screenEngine.release() });
+  registerDriveHandlers({ router, engines, release: () => screenEngine.terminate() });
   engines.onChange(() => windows.send('settings', 'drive:status', engines.status()));
   queen = createQueen({
     guardian,

@@ -210,10 +210,14 @@ export class FakeLauncher implements SidecarLauncher {
   /** The next programs started never answer, as one that hangs at the start. */
   mute = false;
 
+  /** The next programs started take their time to end once they are killed, as a real one does. */
+  slowToGo = false;
+
   constructor(readonly deskdive: FakeDeskDive) {}
 
   start(binary: string, args: readonly string[]): FakeSidecar {
     const proc = new FakeSidecar();
+    proc.exitOnKill = !this.slowToGo;
     this.started.push({ binary, args, proc });
     if (this.failToStart !== null) {
       proc.exit(this.failToStart);

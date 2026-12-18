@@ -175,16 +175,18 @@ Notepad open with an empty document.
    scrolls **down** (not up).
 5. Ask `press Control S`: a card reads "Press ctrl+s". Ask `press the Windows key` and `press Alt F4`: the Windows key is
    refused ("a key a task may press") and Alt+F4 asks with a warning colour ("closes the window"). Ask `press delete`:
-   it asks with the same colour ("deletes"). Put a line of text on the clipboard (copy it somewhere) and ask `press
-Control V` while the clipboard permission in Settings > Guardian is **Never**: the step is refused, nothing is pasted.
+   it asks with the same colour ("deletes"). Put a line of text on the clipboard (copy it somewhere), set the clipboard
+   permission in Settings > Guardian to **Never** and ask `press Control V`: the step is refused and nothing is pasted.
    Set the permission to **Ask for each task** and ask again: the question reads "Let Beekeeper read your clipboard for
    this task?" with "Press ctrl+v (pastes the clipboard)" in it, and after **Allow** the line is pasted.
 6. While a step runs, press Esc: the task stops ("Stopped. Nothing more was done."), the permission card goes away and
    the pointer does not move any more. In the audit log (Settings > Guardian > Audit log) the stop has a line for the
    task. The stop reaches the engine at once, so DeskDive's own overlay (if it is showing) goes back to idle.
 7. Ask for a screen task again: the first look resumes the engine (it was stopped by you), and it works. While a task
-   runs, press Remove in Settings: the engine ends, the task goes on with a message in words ("The screen engine
-   stopped working") and cannot look again, and nothing is left running.
+   runs, press Remove in Settings: the engine ends and is gone (Settings waits for it before it deletes the file), the
+   task goes on with a message in words ("The screen engine is not available") and cannot look again, and nothing is
+   left running. Do the same with "Let tasks use the screen" switched off in Settings while a look is under way: no
+   picture comes, and `deskdive.exe` is not started again by that look.
 8. In Task Manager find `deskdive.exe` while a task works. About a minute after the task ends it is gone, and after
    the quit of Beekeeper it is gone.
 9. A step that DeskDive itself thinks destructive (clicking a button called "Delete") waits for DeskDive's own

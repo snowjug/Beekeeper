@@ -57,6 +57,7 @@ function setup() {
   });
   const release = vi.fn(() => {
     order.push('release');
+    return Promise.resolve();
   });
   registerDriveHandlers({
     router: router as never,
@@ -119,6 +120,26 @@ describe('the IPC of the screen engine', () => {
   it('ends the program before it deletes the file, which the program would hold open', async () => {
     const { call, order } = setup();
     await expect(call('drive:remove')).resolves.toEqual(missing);
+    expect(order).toEqual(['release', 'remove']);
+  });
+
+  it('waits until the program is really gone before it deletes the file: ending it takes a moment, and Windows cannot delete a program that still runs', async () => {
+    let gone: () => void = () => undefined;
+    const slow = new Promise<void>((resolve) => {
+      gone = resolve;
+    });
+    const { call, order, release, remove } = setup();
+    release.mockImplementation(() => {
+      order.push('release');
+      return slow;
+    });
+    const removing = call('drive:remove') as Promise<unknown>;
+    await Promise.resolve();
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(order).toEqual(['release']);
+    expect(remove).not.toHaveBeenCalled();
+    gone();
+    await removing;
     expect(order).toEqual(['release', 'remove']);
   });
 });

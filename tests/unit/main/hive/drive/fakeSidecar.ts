@@ -5,6 +5,8 @@ export class FakeSidecar implements SidecarProcess {
   readonly written: string[] = [];
   killed = false;
   exited: string | null = null;
+  /** A program that is slow to go: killing it does not end it until the test says so (`exit`). */
+  exitOnKill = true;
   private outputs: Array<(text: string) => void> = [];
   private logs: Array<(text: string) => void> = [];
   private exits: Array<(reason: string) => void> = [];
@@ -38,7 +40,7 @@ export class FakeSidecar implements SidecarProcess {
 
   kill(): void {
     this.killed = true;
-    this.exit('killed');
+    if (this.exitOnKill) this.exit('killed');
   }
 
   /** What the program writes to its standard output. */

@@ -896,7 +896,7 @@ describe('the state, resuming and stopping', () => {
       const failed = codeOf(engine.observe(signal));
       await settle();
       engine.release();
-      expect(await failed).toBe('crashed');
+      expect(await failed).toBe('unavailable');
     }
     deskdive.silent.clear();
     // Four calls were cut short, and it still starts: the limit is for a program that keeps ending by itself.
@@ -916,5 +916,160 @@ describe('the state, resuming and stopping', () => {
     await engine.show(box, signal);
     // The new program has to be shown the screen before it can place a box.
     expect(deskdive.called('desktop_observe')).toHaveLength(2);
+  });
+});
+
+describe('letting the program go, and when it may not start', () => {
+  const HELLO = {
+    protocolVersion: '2024-11-05',
+    capabilities: {},
+    serverInfo: { name: 'deskdive', version: '0.3.0' },
+  };
+
+  it('ends a program that is still shaking hands when it is released, and the call that waits for it is told it is not available', async () => {
+    const { engine, launcher, signal } = setup();
+    launcher.mute = true;
+    const waiting = codeOf(engine.state(signal));
+    await settle();
+    const proc = launcher.last;
+    engine.release();
+    expect(proc.killed).toBe(true);
+    expect(await waiting).toBe('unavailable');
+    expect(launcher.started).toHaveLength(1);
+  });
+
+  it('does not let a program stay that shook hands in the same moment as the release: it is ended, and nothing is published', async () => {
+    const { engine, launcher, signal } = setup();
+    launcher.mute = true;
+    const waiting = codeOf(engine.state(signal));
+    await settle();
+    const proc = launcher.last;
+    proc.reply(proc.idOf(0), HELLO);
+    engine.release();
+    expect(await waiting).toBe('unavailable');
+    expect(proc.killed).toBe(true);
+    await expect(engine.peek(signal)).resolves.toBeNull();
+    expect(launcher.started).toHaveLength(1);
+  });
+
+  it('does the same at the quit of the app, and starts nothing afterwards', async () => {
+    const { engine, launcher, signal } = setup();
+    launcher.mute = true;
+    const waiting = codeOf(engine.state(signal));
+    await settle();
+    const proc = launcher.last;
+    proc.reply(proc.idOf(0), HELLO);
+    engine.shutdown();
+    expect(await waiting).toBe('unavailable');
+    expect(proc.killed).toBe(true);
+    launcher.mute = false;
+    expect(await codeOf(engine.state(signal))).toBe('unavailable');
+    expect(launcher.started).toHaveLength(1);
+  });
+
+  it('does not count a release as the program failing, also when it came while the program started', async () => {
+    const { engine, launcher, signal } = setup();
+    for (let round = 0; round < 4; round += 1) {
+      launcher.mute = true;
+      const waiting = codeOf(engine.state(signal));
+      await settle();
+      engine.release();
+      expect(await waiting).toBe('unavailable');
+    }
+    launcher.mute = false;
+    await expect(engine.state(signal)).resolves.toBe('ready');
+    expect(launcher.started).toHaveLength(5);
+  });
+
+  it('starts a program of its own for a call that comes right after a release, and does not share the fate of the one that was let go', async () => {
+    const { engine, launcher, signal } = setup();
+    launcher.mute = true;
+    const first = codeOf(engine.state(signal));
+    await settle();
+    launcher.mute = false;
+    engine.release();
+    const second = engine.state(signal);
+    expect(await first).toBe('unavailable');
+    await expect(second).resolves.toBe('ready');
+    expect(launcher.started).toHaveLength(2);
+  });
+
+  it('does not start while the user has the screen engine switched off, and starts when it is on again', async () => {
+    const switched = { on: false };
+    const { engine, launcher, signal } = setup({ allowed: () => switched.on });
+    expect(await codeOf(engine.observe(signal))).toBe('unavailable');
+    expect(await codeOf(engine.state(signal))).toBe('unavailable');
+    expect(launcher.started).toHaveLength(0);
+    switched.on = true;
+    await expect(engine.observe(signal)).resolves.toMatchObject({ width: 1280 });
+    expect(launcher.started).toHaveLength(1);
+  });
+
+  it('does not start again after a switch-off for a call that finds the program gone: the next call is told it is not available', async () => {
+    const switched = { on: true };
+    const { engine, deskdive, launcher, signal } = setup({ allowed: () => switched.on });
+    await engine.state(signal);
+    deskdive.silent.add('desktop_observe');
+    const looking = codeOf(engine.observe(signal));
+    await settle();
+    switched.on = false;
+    engine.release();
+    expect(await looking).toBe('unavailable');
+    expect(await codeOf(engine.observe(signal))).toBe('unavailable');
+    expect(launcher.started).toHaveLength(1);
+  });
+
+  describe('when the program is ended and must be gone before the next thing is done', () => {
+    it('waits until the program has really gone', async () => {
+      const { engine, launcher, signal } = setup();
+      launcher.slowToGo = true;
+      await engine.state(signal);
+      const proc = launcher.last;
+      let finished = false;
+      const done = engine.terminate().then(() => {
+        finished = true;
+      });
+      await settle();
+      expect(proc.killed).toBe(true);
+      expect(finished).toBe(false);
+      proc.exit('gone');
+      await done;
+      expect(finished).toBe(true);
+    });
+
+    it('waits also for a program that was still starting', async () => {
+      const { engine, launcher, signal } = setup();
+      launcher.mute = true;
+      launcher.slowToGo = true;
+      const waiting = codeOf(engine.state(signal));
+      await settle();
+      const proc = launcher.last;
+      let finished = false;
+      const done = engine.terminate().then(() => {
+        finished = true;
+      });
+      await settle();
+      expect(finished).toBe(false);
+      proc.exit('gone');
+      await done;
+      expect(await waiting).toBe('unavailable');
+    });
+
+    it('does not wait for ever for a program that does not go', async () => {
+      vi.useFakeTimers();
+      const { engine, launcher, signal } = setup();
+      launcher.slowToGo = true;
+      await engine.state(signal);
+      const done = engine.terminate();
+      await vi.advanceTimersByTimeAsync(10_000);
+      await expect(done).resolves.toBeUndefined();
+      expect(launcher.last.killed).toBe(true);
+    });
+
+    it('is quick when there is no program', async () => {
+      const { engine, launcher } = setup();
+      await expect(engine.terminate()).resolves.toBeUndefined();
+      expect(launcher.started).toHaveLength(0);
+    });
   });
 });

@@ -4,8 +4,8 @@ import type { EngineManager } from './engineManager';
 export interface DriveHandlerDeps {
   router: Pick<IpcRouter, 'handle'>;
   engines: Pick<EngineManager, 'status' | 'install' | 'cancel' | 'remove'>;
-  /** Ends the program, which holds its own file open, before that file is deleted. */
-  release: () => void;
+  /** Ends the program, which holds its own file open, and resolves when it is gone: only then may the file be deleted. */
+  release: () => Promise<void>;
 }
 
 /**
@@ -26,7 +26,7 @@ export function registerDriveHandlers(deps: DriveHandlerDeps): void {
     return engines.status();
   });
   router.handle('drive:remove', async () => {
-    release();
+    await release();
     await engines.remove();
     return engines.status();
   });

@@ -105,7 +105,9 @@ architecture is built around "renderers cannot do anything the main process has 
   milliseconds (measured at about 1.3 ms against the real program on Linux; not yet measured on Windows) and a stop that
   it does not confirm in so many words ends it, a task that is cancelled while a step is under way stops that step in the
   program, a step that the program holds for your confirmation is dropped when the task is over, a program that
-  keeps crashing is left alone, and DeskDive keeps its own safety: your physical mouse or keyboard pauses it, a double
+  keeps crashing is left alone, switching the screen engine off in Settings ends the program at once and nothing starts
+  it again, not even a look that was under way, removing it waits until the program is gone before its file is deleted,
+  and DeskDive keeps its own safety: your physical mouse or keyboard pauses it, a double
   Escape stops it, and a step it finds destructive waits for a Confirm on its own overlay that nothing in Beekeeper can
   press. While a task works the screen Beekeeper asks the program a few times a second (it never starts it to ask)
   whether that happened: a takeover holds the task with a line that says why and makes it look at the screen again

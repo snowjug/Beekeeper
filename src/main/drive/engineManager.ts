@@ -86,6 +86,8 @@ export class EngineManager {
   private run: { abort: AbortController; promise: Promise<void> } | null = null;
   private lastSample: { at: number; bytes: number } | null = null;
   private lastEmit = 0;
+  /** The program's file is being deleted: it is not handed out to be started. */
+  private removing = false;
   private readonly listeners = new Set<() => void>();
   private readonly now: () => number;
 
@@ -134,7 +136,7 @@ export class EngineManager {
    */
   binaryPath(): string | null {
     const spec = this.spec;
-    if (spec === null || this.state !== 'ready') return null;
+    if (spec === null || this.state !== 'ready' || this.removing) return null;
     const path = join(this.dir(), spec.artifact.file);
     let sum = '';
     try {
@@ -197,16 +199,22 @@ export class EngineManager {
 
   /** Deletes the engine (after ending an install that runs). The program must not be running. */
   async remove(): Promise<void> {
-    if (this.run !== null) {
-      this.run.abort.abort();
-      await this.run.promise;
+    // From now on nothing starts the program: its file is about to go.
+    this.removing = true;
+    try {
+      if (this.run !== null) {
+        this.run.abort.abort();
+        await this.run.promise;
+      }
+      await rm(this.dir(), { recursive: true, force: true });
+      await rm(join(this.options.rootDir, WORK), { recursive: true, force: true });
+      this.state = 'missing';
+      this.receivedBytes = 0;
+      this.message = undefined;
+      this.emit(true);
+    } finally {
+      this.removing = false;
     }
-    await rm(this.dir(), { recursive: true, force: true });
-    await rm(join(this.options.rootDir, WORK), { recursive: true, force: true });
-    this.state = 'missing';
-    this.receivedBytes = 0;
-    this.message = undefined;
-    this.emit(true);
   }
 
   /** Aborts an install that runs (the quit of the app). */

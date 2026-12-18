@@ -291,6 +291,15 @@ describe('an engine that is there', () => {
     expect(engines.status().state).toBe('ready');
   });
 
+  it('hands out no path to start from the moment its removal begins, so that nothing starts the program that is being deleted', async () => {
+    const engines = await installed();
+    expect(engines.binaryPath()).not.toBeNull();
+    const removing = engines.remove();
+    expect(engines.binaryPath()).toBeNull();
+    await removing;
+    expect(engines.binaryPath()).toBeNull();
+  });
+
   it('is checked against its pinned sum every time it is asked for to be started, not only once', async () => {
     const engines = await installed();
     expect(engines.binaryPath()).toBe(join(root, '0.3.0', 'deskdive.exe'));
