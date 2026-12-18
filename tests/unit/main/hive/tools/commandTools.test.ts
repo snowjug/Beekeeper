@@ -297,13 +297,6 @@ const CASES: readonly Case[] = [
     kind: null,
     phrase: 'empty the recycle bin',
   },
-  {
-    tool: 'take_screenshot',
-    args: {},
-    command: 'screenshot',
-    kind: 'screen.capture',
-    phrase: 'take a screenshot',
-  },
 ];
 
 const toolNamed = (name: string): HiveTool => {
@@ -350,6 +343,15 @@ describe('every command is a tool or has a reason not to be', () => {
       expect(reason.length, id).toBeGreaterThan(30);
     }
     expect(Object.keys(EXCLUDED_COMMANDS)).toContain('stop');
+  });
+
+  it('keeps the whole-screen screenshot out of the tools: it takes a picture of programs that are never touched', () => {
+    expect(COMMAND_TOOLS.map((tool) => tool.name)).not.toContain('take_screenshot');
+    expect(Object.keys(EXCLUDED_COMMANDS)).toContain('screenshot');
+    expect(EXCLUDED_COMMANDS['screenshot']).toContain('never touched');
+    // No tool may ask for a picture of the screen on its own: that is for the screen tools, which look at which
+    // windows are in the picture first.
+    expect(CASES.filter((testCase) => testCase.kind === 'screen.capture')).toEqual([]);
   });
 
   it('has a case for every tool, and no case for a tool that is not there', () => {
@@ -461,7 +463,6 @@ describe('the steps Guardian is asked about', () => {
     };
     expect(risk('calculate', { expression: '2+2' })).toBe(riskRank('observe'));
     expect(risk('get_battery')).toBe(riskRank('observe'));
-    expect(risk('take_screenshot')).toBe(riskRank('observe'));
     expect(risk('open_app', { name: 'notepad' })).toBe(riskRank('low'));
     expect(risk('set_volume', { action: 'up' })).toBe(riskRank('low'));
     expect(risk('delete_last_note')).toBe(riskRank('medium'));

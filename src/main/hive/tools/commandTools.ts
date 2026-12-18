@@ -515,13 +515,6 @@ const emptyRecycleBin = defineTool({
   plan: () => plan('recycle-bin', {}, null, { 'empty-recycle-bin': 'trash.empty' }),
 });
 
-const takeScreenshot = defineTool({
-  name: 'take_screenshot',
-  description: 'Take a screenshot of the screen and open it in Capture Studio.',
-  args: z.object({}).strict(),
-  plan: () => plan('screenshot', {}, request('screen.capture', 'Take a screenshot')),
-});
-
 /** The commands that are tools, in the order of the product spec. */
 export const COMMAND_TOOLS: readonly HiveTool[] = [
   openApp,
@@ -553,7 +546,6 @@ export const COMMAND_TOOLS: readonly HiveTool[] = [
   lockPc,
   power,
   emptyRecycleBin,
-  takeScreenshot,
 ] as readonly HiveTool[];
 
 /** Commands a model must not call, and why. A command is a tool or is listed here: never neither. */
@@ -567,4 +559,6 @@ export const EXCLUDED_COMMANDS: Readonly<Record<string, string>> = {
     "It starts the microphone for the user to speak, which a task cannot do on the user's behalf.",
   'circle-to-search': 'It opens an overlay for the user to draw on, which needs the user.',
   'settings-and-help': "The user opens Beekeeper's own settings and help; a task has no reason to.",
+  screenshot:
+    'It takes a picture of the whole screen without looking at which windows are in it, so it could capture a program that is never touched. A task sees the screen only through the screen tools, which keep those programs out of every picture.',
 };

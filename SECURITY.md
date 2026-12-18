@@ -102,6 +102,8 @@ architecture is built around "renderers cannot do anything the main process has 
   clipboard does, and is refused while it is off, which is how Beekeeper starts), refuse to type text that looks like a
   password or a key, and treat everything the program
   answers as data: parsed against a schema, window titles cut to one clean line, its own words never shown to a model.
+  A task has no command that takes a picture of the whole screen (that one would not look at which windows are in it): it
+  sees the screen only through those tools, which show no picture while the window in front is one that is never touched.
   What the model sees on screen is scanned for instructions like any other text. Esc stops the program within
   milliseconds (measured at about 1.3 ms against the real program on Linux; not yet measured on Windows) and a stop that
   it does not confirm in so many words ends it, a task that is cancelled while a step is under way stops that step in the

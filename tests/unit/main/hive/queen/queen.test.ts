@@ -18,7 +18,12 @@ import { DesktopError, type DesktopPort, type ObserveOptions } from '@main/hive/
 import { createQueen, type QueenDeps } from '@main/hive/queen/queen';
 import { PLAN_OPTIONS } from '@main/hive/queen/planner';
 import type { FoundFile, MailDraft } from '@main/hive/tools/ports';
-import { createFakeLogger, createFakeServices, NOW } from '../../commands/helpers';
+import {
+  createFakeLogger,
+  createFakeServices,
+  createFakeSystem,
+  NOW,
+} from '../../commands/helpers';
 import { FakeApprovals } from '../../guardian/fakeApprovals';
 import { MemoryAuditStorage } from '../../guardian/support';
 
@@ -57,6 +62,7 @@ function setup(
     earlier?: readonly string[];
     isPrivate?: boolean;
     drive?: QueenDeps['drive'];
+    services?: ReturnType<typeof createFakeServices>;
   } = {},
 ) {
   const settings = SettingsSchema.parse({
@@ -109,7 +115,7 @@ function setup(
     settings: () => settings,
     files: { roots: () => ['C:\\Users\\me\\Documents'], find, open },
     mail: { compose },
-    services: () => createFakeServices(allCommands),
+    services: () => options.services ?? createFakeServices(allCommands),
     commandSettings: () => ({
       units: 'metric',
       weatherLocation: { mode: 'auto', city: '' },
@@ -1253,8 +1259,31 @@ describe('the Queen at work', () => {
     expect(names).toContain('compose_email');
     expect(names).toContain('ask_user');
     expect(names).toContain('set_volume');
-    expect(names.length).toBeGreaterThanOrEqual(34);
+    expect(names.length).toBeGreaterThanOrEqual(33);
     expect(new Set(names).size).toBe(names.length);
+  });
+
+  it('has no tool that takes a picture of the whole screen: a model that asks for one is told there is none', async () => {
+    const takeScreenshot = vi.fn(() =>
+      Promise.resolve({ path: 'C:\\Shots\\a.png', width: 1920, height: 1080 }),
+    );
+    const services = createFakeServices(allCommands, {
+      system: createFakeSystem({ takeScreenshot }),
+    });
+    const { queen, requests } = setup({
+      services,
+      turns: [
+        [call('take_screenshot', {}, 'a'), done],
+        [text('I could not take a picture of the screen.'), done],
+      ],
+    });
+    queen.port.start('take a screenshot and then open notepad');
+    await queen.manager.idle();
+
+    expect((requests[0]?.tools ?? []).map((tool) => tool.name)).not.toContain('take_screenshot');
+    expect(JSON.stringify(requests[1]?.messages)).toContain('There is no tool called');
+    expect(takeScreenshot).not.toHaveBeenCalled();
+    expect(queen.manager.list()[0]).toMatchObject({ steps: [{ state: 'refused' }] });
   });
 
   it('carries out "open the report, then e-mail it" through Guardian, and the draft is never sent', async () => {
