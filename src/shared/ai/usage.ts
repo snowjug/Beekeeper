@@ -74,6 +74,11 @@ export function pruneMonths(
   return Object.fromEntries(newest.map((key) => [key, months[key] ?? {}]));
 }
 
+/** Dollars left before the limit (never below 0), or null when there is no limit. */
+export function remainingUnderLimit(limitUsd: number | null, spentUsd: number): number | null {
+  return limitUsd === null ? null : Math.max(0, roundUsd(limitUsd - spentUsd));
+}
+
 /** What the Settings page shows for the current month. */
 export interface UsageSummary {
   month: string;

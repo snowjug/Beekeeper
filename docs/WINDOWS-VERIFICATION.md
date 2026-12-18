@@ -122,3 +122,80 @@ cloud model is optional (step 7): it needs a key of any OpenAI-compatible servic
    is back, and the key of the cloud model is gone (add the model again: **API key** is empty).
 9. Close Settings, open `%APPDATA%\Beekeeper\settings.json` in Notepad: it holds no key, only the addresses and model
    names of the models that are left. `%APPDATA%\Beekeeper\secrets.json` is unreadable text.
+
+### AI-04: Automatic model selection based on task requirements
+
+You need Ollama with two models of different sizes: `ollama pull llama3.2:1b` and `ollama pull llama3.2:3b`. A model that
+sees pictures (`ollama pull llava`) is only needed for AI-06.
+
+1. In Settings > AI add two Ollama models ("Ollama (on this PC)", **Add model**). Name the first "Quick", set **Model** to
+   `llama3.2:1b` and **Best for** to "Quick answers". Name the second "Careful", set **Model** to `llama3.2:3b` and **Best
+   for** to "Careful thinking". Switch both on. Two groups appear below Language models: **Choosing a model** and
+   **Spending and usage** (they are not there while no model is added).
+2. In **Choosing a model**, **Answers** reads "Quick answers". Ask in the bar "why is the sky blue": the card is
+   titled "Answer - llama3.2:1b".
+3. Choose "Careful thinking" for **Answers** and ask again: "Answer - llama3.2:3b". Choose "Quick answers" again.
+4. Set **Favourite for quick answers** to "Careful" and ask: "Answer - llama3.2:3b". Set it back to "Choose for me" and
+   ask: "Answer - llama3.2:1b".
+5. Switch **Keep questions on this PC** on: answers keep coming (both models are on this PC). Switch both models off:
+   an amber note under the switch says that no model on this PC is switched on. Switch the models on and the switch off.
+6. Switch **Use Azure OpenAI** on without an endpoint: the favourites list "Azure OpenAI" too, but it is never asked
+   until it is set up (the next question is still answered by "Quick"). Switch it off again.
+
+(AI-05: the **Answers** switch in step 3 is the quick or careful choice. It applies to every question until the planner
+of a later version asks for a mode per task, so the row stays "Foundation".)
+
+### AI-06: Separate capabilities for voice, vision and reasoning
+
+Continue with the two models of AI-04 (neither is marked "Can see pictures").
+
+1. Press Alt+Shift+C, circle something and press **Ask about this**: the overlay says "No model can look at pictures.
+   Add one in Settings > AI." and nothing was sent to any model.
+2. Add an Ollama model named "Eyes" with **Model** `llava`, tick **Can see pictures** and switch it on. Circle something
+   again and press **Ask about this**: an answer about the picture streams in. Ask a text question in the bar: it is
+   still answered by "Quick" (the card reads "Answer - llama3.2:1b"), not by "Eyes".
+
+Voice (Settings > Voice), vision (**Can see pictures** of each model) and reasoning (**Best for** and **Answers**) are
+three separate settings: changing one never changes another.
+
+### AI-07: Automatic provider fallback
+
+Continue with "Quick" and "Careful" from AI-04, both switched on and **Answers** on "Quick answers".
+
+1. Change the **Address** of "Quick" to `http://localhost:11999/v1` (nothing listens there).
+2. Ask "why is the sky blue": the card is titled "Answer - llama3.2:3b" and a small line on it reads "Switched from Quick
+   to Careful: it could not be reached." The answer is complete.
+3. Press **Test connection** on "Quick": "Connection failed" and a sentence naming Quick (the test never falls back).
+4. Switch "Careful" off and ask again: the card reads "I could not reach Quick. Make sure it is running on this PC, and
+   check the address in Settings > AI." Switch "Careful" on and put the address of "Quick" back.
+
+### AI-09: Model usage and cost monitoring
+
+Continue with the questions asked in AI-04 and AI-07.
+
+1. In **Spending and usage** press **Refresh**. It reads "This month: " and the month, a total ("N requests, N tokens in,
+   N tokens out; about $0.00") and one line for each of "Quick" and "Careful", each ending "free, on this PC."
+2. Ask one more question, press **Refresh**: the line of the model that answered has one more request and more tokens.
+3. Optional, with the cloud model of AI-01 step 7 and **Price** `0.15 / 0.60`: make it the favourite, ask, press
+   **Refresh**: its line ends with "about $0.00" followed by some digits (amounts below one cent show four decimals).
+4. Open `%APPDATA%\Beekeeper\usage.json` in Notepad: it holds only month names, model ids and numbers, never a
+   question, an answer or a key.
+5. Press **Clear usage** and then **Yes, clear it**: the lines are gone, the group reads "Nothing has been used yet."
+   and a toast says "Usage cleared". Ask a question, quit Beekeeper from the tray, start it and press **Refresh**: the
+   request is still counted.
+
+### AI-10: Configurable spending limits
+
+You need the cloud model of AI-01 step 7 (any OpenAI-compatible key) next to "Quick" and "Careful".
+
+1. In **Spending and usage** write `0` in **Monthly limit (US dollars)** and press Tab. A note reads "The limit is
+   reached, so cloud models are not asked until next month or until you raise it. Models on this PC still answer."
+2. Set **Favourite for quick answers** to the cloud model and ask: the answer comes from a model on this PC and the
+   card says "Switched from OpenAI to Quick: the monthly spending limit is reached." Nothing was sent to the cloud.
+3. Switch "Quick" and "Careful" off and ask again: the card reads "The monthly spending limit is reached, so no cloud
+   model is used. Raise the limit in Settings > AI, or use a model on this PC." Switch them on again.
+4. Write `5` as the limit and empty the **Price** of the cloud model: a warning names it ("OpenAI has no price, so it
+   cannot be counted against the limit and is not asked while it is set. Add the price, or empty the limit."). Put the
+   price `0.15 / 0.60` back: the warning goes and the note reads "$5.00 left of $5.00 this month."
+5. Ask a question that the cloud model answers and press **Refresh**: the note reads an amount just under $5.00 left.
+   Empty the limit field and press Tab: the note is gone.

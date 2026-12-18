@@ -13,7 +13,7 @@ import { friendlyError } from '@renderer/settings/lib/errors';
 describe('sections', () => {
   it('cover exactly the pages the main process knows about, in order', () => {
     expect(SECTIONS.map((section) => section.id)).toEqual([...SETTINGS_PAGES]);
-    expect(sectionMeta('ai').title).toContain('Azure');
+    expect(sectionMeta('ai').title).toBe('AI (optional)');
   });
 
   it.each([

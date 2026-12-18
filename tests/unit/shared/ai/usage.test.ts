@@ -5,6 +5,7 @@ import {
   emptyUsageFile,
   monthKeyOf,
   pruneMonths,
+  remainingUnderLimit,
   totalUsage,
   UsageFileSchema,
   type UsageCounts,
@@ -13,6 +14,21 @@ import {
 const counts = (overrides: Partial<UsageCounts> = {}): UsageCounts => ({
   ...emptyUsage(),
   ...overrides,
+});
+
+describe('what is left under the limit', () => {
+  it('is the limit less what was spent, to a millionth of a dollar, and never below zero', () => {
+    expect(remainingUnderLimit(10, 0.5)).toBe(9.5);
+    expect(remainingUnderLimit(0.3, 0.1 + 0.2)).toBe(0);
+    expect(remainingUnderLimit(1, 0.7)).toBe(0.3);
+    expect(remainingUnderLimit(5, 12)).toBe(0);
+    expect(remainingUnderLimit(0, 0)).toBe(0);
+  });
+
+  it('is nothing at all when there is no limit', () => {
+    expect(remainingUnderLimit(null, 0)).toBeNull();
+    expect(remainingUnderLimit(null, 99)).toBeNull();
+  });
 });
 
 describe('adding up usage', () => {

@@ -110,7 +110,7 @@ describe('Settings window', () => {
       ['Circle to Search', 'Circle to Search'],
       ['Capture Studio', 'Capture Studio'],
       ['Dictation', 'Dictation'],
-      ['AI', 'AI (optional Azure)'],
+      ['AI', 'AI (optional)'],
       ['Privacy', 'Privacy'],
       ['Guardian', 'Guardian'],
       ['Updates', 'Updates'],

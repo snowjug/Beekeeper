@@ -5,6 +5,7 @@
  */
 import { z } from 'zod';
 import { LLM_KEY_PATTERN } from '../ai/settings';
+import type { UsageSummary } from '../ai/usage';
 import type { Card } from '../cards';
 import { SettingsPatchSchema, type SettingsView } from '../settings';
 import type { WindowRole } from '../windows';
@@ -188,6 +189,8 @@ export const invokeSchemas = {
   'ai:clearKey': { input: z.object({ name: keyName }), output: out<SettingsView>() },
   'ai:test': { input: z.object({ service: secretName }), output: out<AiTestResult>() },
   'ai:testProvider': { input: z.object({ id: providerId }), output: out<AiTestResult>() },
+  'ai:usage': { input: z.void(), output: out<UsageSummary>() },
+  'ai:clearUsage': { input: z.void(), output: out<UsageSummary>() },
   'ai:speechToken': { input: z.void(), output: out<SpeechTokenResult | null>() },
 
   'circle:getSession': { input: z.void(), output: out<CircleSession | null>() },

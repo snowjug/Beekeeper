@@ -82,6 +82,8 @@ export const INVOKE_CHANNELS = {
   'ai:clearKey': ['settings'],
   'ai:test': ['settings'],
   'ai:testProvider': ['settings'],
+  'ai:usage': ['settings'],
+  'ai:clearUsage': ['settings'],
   'ai:speechToken': ['assistant'],
 
   // circle to search

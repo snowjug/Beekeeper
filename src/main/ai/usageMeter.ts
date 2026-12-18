@@ -12,6 +12,7 @@ import {
   emptyUsageFile,
   monthKeyOf,
   pruneMonths,
+  remainingUnderLimit,
   totalUsage,
   type UsageCounts,
   type UsageFile,
@@ -142,10 +143,7 @@ export class UsageMeter {
             a.id.localeCompare(b.id),
         ),
       limitUsd: limit,
-      remainingUsd:
-        limit === null
-          ? null
-          : Math.max(0, Math.round((limit - total.costUsd) * 1_000_000) / 1_000_000),
+      remainingUsd: remainingUnderLimit(limit, total.costUsd),
     };
   }
 

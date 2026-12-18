@@ -562,6 +562,7 @@ export function bootstrap(mainDir: string): AppContext {
   registerCircleHandlers(router, { service: circleService, controller: circle, windows });
   registerAiHandlers(router, {
     ai,
+    usage: usageMeter,
     keys,
     settingsView,
     windows,

@@ -57,6 +57,8 @@ describe('IPC contract', () => {
       'ai:clearKey',
       'ai:test',
       'ai:testProvider',
+      'ai:usage',
+      'ai:clearUsage',
     ] as const) {
       expect(canInvoke('assistant', channel)).toBe(false);
       expect(canInvoke('circle', channel)).toBe(false);

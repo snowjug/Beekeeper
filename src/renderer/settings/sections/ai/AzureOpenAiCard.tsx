@@ -1,16 +1,18 @@
 import { SettingRow, SettingsGroup, ToggleRow } from '@renderer/components/forms';
-import { useSetter, useView } from '../../context';
+import { useSectionUpdater, useSetter, useView } from '../../context';
 import { openAiFieldsSet } from '../../lib/azure';
 import { validateApiVersion, validateDeployment, validateEndpoint } from '../../lib/validation';
 import { TextField } from '../../ui/fields';
 import { InlineNotice } from '../../ui/InlineNotice';
 import { ConnectionTest } from './ConnectionTest';
+import { ModelTraitRows } from './ModelTraitRows';
 import { SecretField } from './SecretField';
 
 export function AzureOpenAiCard() {
   const view = useView();
   const { ai, secrets } = view;
   const setAi = useSetter('ai');
+  const updateAi = useSectionUpdater('ai');
   const configured = openAiFieldsSet(view);
 
   return (
@@ -75,6 +77,17 @@ export function AzureOpenAiCard() {
       >
         <SecretField name="openai" label="Azure OpenAI API key" hint={secrets.openAiKey} />
       </SettingRow>
+      <ModelTraitRows
+        name="Azure OpenAI"
+        values={{ tier: ai.azureTier, vision: ai.azureVision, price: ai.azurePrice }}
+        onChange={({ tier, vision, price }) =>
+          updateAi({
+            ...(tier === undefined ? {} : { azureTier: tier }),
+            ...(vision === undefined ? {} : { azureVision: vision }),
+            ...(price === undefined ? {} : { azurePrice: price }),
+          })
+        }
+      />
       <ConnectionTest
         service="openai"
         canTest={configured}

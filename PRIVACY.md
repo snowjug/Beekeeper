@@ -54,6 +54,9 @@ are encrypted with Windows DPAPI in `secrets.json`, like the other keys, and are
 ## Your control
 
 - Settings > Privacy: turn history off, clear history, clear notes, open the logs folder.
+- Settings > AI: "Keep questions on this PC" asks only models on this PC, so nothing you ask goes to a cloud model, even
+  when the others fail. "Spending and usage" shows what each model used this month (counts only, never what was asked or
+  answered) and clears it.
 - Private session (the lock button in the assistant bar, or Settings > Guardian): until you end it or quit Beekeeper,
   nothing you ask is added to the history, and when it ends the conversation so far is forgotten. It lives in memory
   only, so it is off at every start. The audit log records that a session started and ended, never what was asked. It

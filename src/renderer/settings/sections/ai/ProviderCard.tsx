@@ -1,37 +1,15 @@
-import {
-  SelectField,
-  SettingRow,
-  SettingsGroup,
-  StatusPill,
-  ToggleRow,
-} from '@renderer/components/forms';
+import { SettingRow, SettingsGroup, StatusPill, ToggleRow } from '@renderer/components/forms';
 import { showToast } from '@renderer/components/Toast';
-import type { ReasoningTier } from '@shared/ai/providers';
 import { llmKeyName, type LlmProvider } from '@shared/ai/settings';
 import { useController, useSectionUpdater, useView } from '../../context';
 import { friendlyError } from '../../lib/errors';
-import {
-  formatPrice,
-  parsePrice,
-  placeOf,
-  validateProviderField,
-  whatIsMissing,
-} from '../../lib/models';
+import { placeOf, validateProviderField, whatIsMissing } from '../../lib/models';
 import { TextField } from '../../ui/fields';
 import { ConfirmButton } from '../../ui/ConfirmButton';
 import { InlineNotice } from '../../ui/InlineNotice';
 import { ConnectionTest } from './ConnectionTest';
+import { ModelTraitRows } from './ModelTraitRows';
 import { SecretField } from './SecretField';
-
-const TIER_OPTIONS = [
-  { value: 'fast', label: 'Quick answers' },
-  { value: 'balanced', label: 'In between' },
-  { value: 'deliberate', label: 'Careful thinking' },
-] as const satisfies ReadonlyArray<{ value: ReasoningTier; label: string }>;
-
-function isTier(value: string): value is ReasoningTier {
-  return TIER_OPTIONS.some((option) => option.value === value);
-}
 
 /** One model the user added: what it is, where it runs, its key, what it can do, what it costs. */
 export function ProviderCard({ provider }: { provider: LlmProvider }) {
@@ -135,49 +113,16 @@ export function ProviderCard({ provider }: { provider: LlmProvider }) {
           hint={keyHint}
         />
       </SettingRow>
-      <SettingRow
-        label="Best for"
-        description="Beekeeper asks quick models for quick answers and careful ones when it should think longer."
-      >
-        <SelectField
-          label={`What ${provider.label} is best for`}
-          value={provider.tier}
-          options={TIER_OPTIONS}
-          onChange={(value) => {
-            if (isTier(value)) change({ tier: value });
-          }}
-        />
-      </SettingRow>
-      <ToggleRow
-        label="Can use tools"
-        description="Needed when Beekeeper lets the model call its commands (a later version)."
-        checked={provider.tools}
-        onChange={(tools) => change({ tools })}
+      <ModelTraitRows
+        name={provider.label}
+        values={{
+          tier: provider.tier,
+          tools: provider.tools,
+          vision: provider.vision,
+          price: provider.price,
+        }}
+        onChange={change}
       />
-      <ToggleRow
-        label="Can see pictures"
-        description="Needed to answer questions about what you circle with Circle to Search."
-        checked={provider.vision}
-        onChange={(vision) => change({ vision })}
-      />
-      <SettingRow
-        label="Price"
-        description="US dollars per million tokens, input then output, from the provider's price list. Needed to count it against a spending limit."
-      >
-        <TextField
-          label={`Price of ${provider.label}`}
-          value={formatPrice(provider.price)}
-          placeholder="0.15 / 0.60"
-          validate={(value) => {
-            const parsed = parsePrice(value);
-            return parsed.ok ? null : parsed.message;
-          }}
-          onCommit={(value) => {
-            const parsed = parsePrice(value);
-            if (parsed.ok) change({ price: parsed.price });
-          }}
-        />
-      </SettingRow>
       <ConnectionTest
         provider={provider.id}
         canTest={provider.enabled && (place === 'this-pc' || keyHint !== null)}

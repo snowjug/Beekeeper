@@ -1,10 +1,15 @@
+import { useView } from '../context';
+import { hasModels } from '../lib/routing';
 import { InlineNotice } from '../ui/InlineNotice';
 import { SectionPage } from '../ui/SectionPage';
 import { AzureOpenAiCard } from './ai/AzureOpenAiCard';
 import { AzureSpeechCard } from './ai/AzureSpeechCard';
 import { LanguageModelsCard } from './ai/LanguageModelsCard';
+import { RoutingCard } from './ai/RoutingCard';
+import { SpendingCard } from './ai/SpendingCard';
 
 export function AiSection() {
+  const { ai } = useView();
   return (
     <SectionPage section="ai">
       <InlineNotice icon="lock">
@@ -14,6 +19,12 @@ export function AiSection() {
       <AzureSpeechCard />
       <AzureOpenAiCard />
       <LanguageModelsCard />
+      {hasModels(ai) ? (
+        <>
+          <RoutingCard />
+          <SpendingCard />
+        </>
+      ) : null}
     </SectionPage>
   );
 }

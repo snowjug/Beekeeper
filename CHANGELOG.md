@@ -37,6 +37,17 @@ All notable changes to Beekeeper are documented here. The format follows
   its key. A new model starts turned off, and the card says in plain words whether questions stay on this PC or go to
   the cloud and what is still missing. A model on this PC gets two minutes to load before its first word, and when it
   does not answer the message says to start it instead of blaming the internet.
+- **Choosing between models (Settings > AI).** Once a model is set up, "Choosing a model" lets you pick quick answers
+  or careful thinking, a favourite model for each, and "Keep questions on this PC", which asks only models on this PC and
+  never sends a question to the cloud, even when the others fail. Beekeeper asks the favourite first and then the models
+  that suit the kind of answer best, the ones on this PC before the cheaper cloud ones; a model that cannot do what a task
+  needs (looking at a picture, for instance) is not asked for it, and a failing model is skipped with a line on the answer
+  card saying so. The Azure OpenAI card has the same "Best for", "Can see pictures" and "Price" rows as the other models.
+- **Spending limit and usage (Settings > AI).** "Spending and usage" sets a monthly limit in US dollars: once the
+  estimate from the prices you entered reaches it, cloud models are not asked until next month (0 stops every cloud
+  model, models on this PC are always free) and a cloud model without a price, which cannot be counted, is not asked while
+  a limit is set; the page says which ones before you are surprised. It also lists what each model used this month
+  (requests and tokens, an estimate of the cost) with "Refresh" and "Clear usage". Only counts are kept, on this PC.
 
 ### Changed
 

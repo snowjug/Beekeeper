@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { emptyUsage, type UsageSummary } from '@shared/ai/usage';
 import { SettingsSchema } from '@shared/settings';
 import type { SettingsView } from '@shared/settings';
 import { canInvoke } from '@shared/ipc/channels';
@@ -7,6 +8,16 @@ import { registerAiHandlers, type AiHandlerDeps } from '@main/ipc/circleHandlers
 import type { SecretName } from '@main/services/secureKeys';
 
 type Handler = (input: unknown) => unknown;
+
+function summaryOf(requests: number): UsageSummary {
+  return {
+    month: '2026-12',
+    total: { ...emptyUsage(), requests },
+    byProvider: requests === 0 ? [] : [{ id: 'ollama', counts: { ...emptyUsage(), requests } }],
+    limitUsd: null,
+    remainingUsd: null,
+  };
+}
 
 function setup() {
   const handlers = new Map<string, Handler>();
@@ -27,9 +38,17 @@ function setup() {
     testProvider: vi.fn((id: string) => Promise.resolve({ ok: true, message: `tested ${id}` })),
     speechToken: vi.fn(() => Promise.resolve(null)),
   };
+  const counted = { requests: 3 };
+  const usage = {
+    summary: vi.fn(() => summaryOf(counted.requests)),
+    clear: vi.fn(() => {
+      counted.requests = 0;
+    }),
+  };
   const testElevenLabs = vi.fn(() => Promise.resolve({ ok: true, message: 'tested elevenlabs' }));
   registerAiHandlers(router as never, {
     ai: ai as unknown as AiHandlerDeps['ai'],
+    usage,
     keys: { set, delete: remove },
     settingsView: () => view,
     windows: { broadcast } as unknown as AiHandlerDeps['windows'],
@@ -40,7 +59,7 @@ function setup() {
     if (!handler) throw new Error(`no handler for ${channel}`);
     return handler(input);
   };
-  return { handlers, call, set, remove, broadcast, ai, testElevenLabs, view };
+  return { handlers, call, set, remove, broadcast, ai, usage, testElevenLabs, view };
 }
 
 describe('the AI handlers', () => {
@@ -48,10 +67,12 @@ describe('the AI handlers', () => {
     const { handlers } = setup();
     expect([...handlers.keys()].sort()).toEqual([
       'ai:clearKey',
+      'ai:clearUsage',
       'ai:setKey',
       'ai:speechToken',
       'ai:test',
       'ai:testProvider',
+      'ai:usage',
     ]);
   });
 
@@ -89,6 +110,16 @@ describe('the AI handlers', () => {
     expect(ai.test).toHaveBeenCalledTimes(1);
   });
 
+  it('report what was used this month, and forget it on request, answering with the emptied summary', () => {
+    const { call, usage } = setup();
+    expect(call('ai:usage')).toEqual(summaryOf(3));
+    expect(usage.clear).not.toHaveBeenCalled();
+
+    expect(call('ai:clearUsage')).toEqual(summaryOf(0));
+    expect(usage.clear).toHaveBeenCalledTimes(1);
+    expect(call('ai:usage')).toEqual(summaryOf(0));
+  });
+
   it('are for the settings window only, and take a provider id and nothing else', () => {
     expect(canInvoke('settings', 'ai:testProvider')).toBe(true);
     for (const role of ['assistant', 'circle', 'worker', 'onboarding', 'studio', 'pin']) {
@@ -101,5 +132,16 @@ describe('the AI handlers', () => {
       data: { id: 'ollama' },
     });
     expect(validateInvoke('ai:testProvider', { id: 'Not An Id' }).ok).toBe(false);
+  });
+
+  it('show and clear the usage to the settings window only, and take no input', () => {
+    for (const channel of ['ai:usage', 'ai:clearUsage'] as const) {
+      expect(canInvoke('settings', channel), channel).toBe(true);
+      for (const role of ['assistant', 'circle', 'worker', 'onboarding', 'studio', 'pin']) {
+        expect(canInvoke(role as never, channel), `${role} ${channel}`).toBe(false);
+      }
+      expect(validateInvoke(channel, undefined).ok, channel).toBe(true);
+      expect(validateInvoke(channel, { month: '2026-12' }).ok, channel).toBe(false);
+    }
   });
 });

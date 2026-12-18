@@ -60,6 +60,16 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
 
 const MAX_ID_LENGTH = 28;
 
+export const TIER_OPTIONS = [
+  { value: 'fast', label: 'Quick answers' },
+  { value: 'balanced', label: 'In between' },
+  { value: 'deliberate', label: 'Careful thinking' },
+] as const satisfies ReadonlyArray<{ value: ReasoningTier; label: string }>;
+
+export function isTier(value: string): value is ReasoningTier {
+  return TIER_OPTIONS.some((option) => option.value === value);
+}
+
 /** An id for a new provider from the name it was given: letters, digits and dashes, and never taken. */
 export function newProviderId(label: string, taken: ReadonlySet<string>): string {
   const base =

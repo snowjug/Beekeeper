@@ -61,8 +61,8 @@ export const SECTIONS: readonly SectionMeta[] = [
   {
     id: 'ai',
     label: 'AI',
-    title: 'AI (optional Azure)',
-    description: 'Bring your own Azure keys for cloud speech and smarter answers.',
+    title: 'AI (optional)',
+    description: 'Bring your own models and keys, on this PC or in the cloud.',
     icon: 'sparkle',
   },
   {
