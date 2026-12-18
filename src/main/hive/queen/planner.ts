@@ -20,7 +20,7 @@ export interface PlannerModel {
 }
 
 export interface PlanBudget {
-  /** Most turns a model may take. */
+  /** Most turns a model may take to do things. One more turn, to say that it is done, is always allowed. */
   maxSteps: number;
   /** Most tool calls in all. */
   maxToolCalls: number;
@@ -176,6 +176,8 @@ export async function runPlan(
   const failedCalls = new Map<string, { count: number; outcome: StepOutcome }>();
   let steps = 0;
   let toolCalls = 0;
+  // A call of the last turn was skipped: what the model asked for is not all done, so it cannot say that it is.
+  let cutOff = false;
 
   const finish = (state: PlanResult['state'], answer: string): PlanResult => ({
     state,
@@ -184,6 +186,11 @@ export async function runPlan(
     toolCalls,
   });
   const stopped = (): PlanResult => finish('cancelled', 'Stopped. Nothing more was done.');
+  const outOfSteps = (turns: number): PlanResult =>
+    finish(
+      'failed',
+      `I stopped after ${turns} step${turns === 1 ? '' : 's'} without finishing. Ask again with a smaller request, or say what to do next.`,
+    );
 
   for (;;) {
     if (!(await control.proceed()) || task.signal.aborted) return stopped();
@@ -191,12 +198,10 @@ export async function runPlan(
       messages.push({ role: 'user', content: `The user changed the request: ${text}` });
       emit({ type: 'amended', text });
     }
-    if (steps >= budget.maxSteps || toolCalls >= budget.maxToolCalls) {
-      return finish(
-        'failed',
-        `I stopped after ${steps} step${steps === 1 ? '' : 's'} without finishing. Ask again with a smaller request, or say what to do next.`,
-      );
-    }
+    // The limits are on what a model may do, never on saying that it is done: once they are spent it is asked
+    // one more time, and only an answer without a tool call ends the task well.
+    const spent = steps >= budget.maxSteps || toolCalls >= budget.maxToolCalls;
+    if (spent && cutOff) return outOfSteps(steps);
     if (control.elapsedMs() > budget.maxMillis) {
       return finish(
         'failed',
@@ -232,13 +237,17 @@ export async function runPlan(
       const answer = turn.text.trim();
       return finish('succeeded', answer === '' ? 'Done.' : answer);
     }
+    // It wants to do more than it may: that turn only counted what it asked for, and nothing it asked is run.
+    if (spent) return outOfSteps(steps - 1);
 
     messages.push({ role: 'assistant', content: turn.text, toolCalls: calls });
     if (turn.text.trim() !== '') emit({ type: 'message', text: turn.text.trim() });
     const shown: Picture[] = [];
+    cutOff = false;
 
     for (const [index, call] of calls.entries()) {
       if (index >= MAX_CALLS_PER_TURN) {
+        cutOff = true;
         messages.push({
           role: 'tool',
           toolCallId: call.id,
@@ -247,6 +256,7 @@ export async function runPlan(
         continue;
       }
       if (toolCalls >= budget.maxToolCalls) {
+        cutOff = true;
         messages.push({
           role: 'tool',
           toolCallId: call.id,

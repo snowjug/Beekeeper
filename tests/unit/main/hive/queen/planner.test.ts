@@ -450,15 +450,17 @@ describe('a task that fails', () => {
       { length: 5 },
       () => [call('calculate', { value: '1' }), done] as readonly RunEvent[],
     );
-    const { start, requests } = setup(turns);
+    const { start, requests, run } = setup(turns);
     const result = await start({ budget: { ...DEFAULT_BUDGET, maxSteps: 3 } });
     expect(result.state).toBe('failed');
     expect(result.answer).toMatch(/^I stopped after 3 steps without finishing/);
-    expect(requests).toHaveLength(3);
+    // One more request is made, to hear that the model is done; what it asks for there is not run.
+    expect(requests).toHaveLength(4);
+    expect(run).toHaveBeenCalledTimes(3);
   });
 
   it('stops after the most tool calls it may make, even with calls to spare in the turn', async () => {
-    const { start, run } = setup([
+    const { start, run, requests } = setup([
       [
         call('calculate', { value: '1' }, 'a'),
         call('calculate', { value: '2' }, 'b'),
@@ -469,6 +471,48 @@ describe('a task that fails', () => {
     const result = await start({ budget: { ...DEFAULT_BUDGET, maxToolCalls: 2 } });
     expect(run).toHaveBeenCalledTimes(2);
     expect(result.state).toBe('failed');
+    // The model asked for a call that was skipped, so it cannot be done: nothing is asked of it again.
+    expect(requests).toHaveLength(1);
+  });
+
+  it('is done when the work used exactly the turns it was given: saying so is one more turn', async () => {
+    const { start, requests, run } = setup([
+      [call('calculate', { value: '1' }, 'a'), done],
+      [call('calculate', { value: '2' }, 'b'), done],
+      [text('Both are done.'), done],
+    ]);
+    const result = await start({ budget: { ...DEFAULT_BUDGET, maxSteps: 2 } });
+    expect(result).toEqual({
+      state: 'succeeded',
+      answer: 'Both are done.',
+      steps: 3,
+      toolCalls: 2,
+    });
+    expect(run).toHaveBeenCalledTimes(2);
+    expect(requests).toHaveLength(3);
+  });
+
+  it('is done when the work used exactly the tool calls it was given', async () => {
+    const { start, run } = setup([
+      [call('calculate', { value: '1' }, 'a'), done],
+      [call('calculate', { value: '2' }, 'b'), done],
+      [text('Both are done.'), done],
+    ]);
+    const result = await start({ budget: { ...DEFAULT_BUDGET, maxToolCalls: 2 } });
+    expect(result).toMatchObject({ state: 'succeeded', answer: 'Both are done.', toolCalls: 2 });
+    expect(run).toHaveBeenCalledTimes(2);
+  });
+
+  it('is not done when the model wants one more call than it may make, and that call is not run', async () => {
+    const { start, run, requests } = setup([
+      [call('calculate', { value: '1' }, 'a'), done],
+      [text('I still have to open the file.'), call('open_app', { value: 'x' }, 'b'), done],
+    ]);
+    const result = await start({ budget: { ...DEFAULT_BUDGET, maxToolCalls: 1 } });
+    expect(result).toMatchObject({ state: 'failed', toolCalls: 1 });
+    expect(result.answer).toMatch(/^I stopped after 1 step without finishing/);
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(requests).toHaveLength(2);
   });
 
   it('stops after the time it may take, a pause not counted', async () => {

@@ -281,8 +281,11 @@ describe('a task that runs to its end', () => {
   });
 
   it('applies the limits it reads when the task starts', async () => {
-    const { manager, begin } = setup({
-      turns: [[call('open_app', {}, 'a'), done]],
+    const { manager, begin, runTool } = setup({
+      turns: [
+        [call('open_app', {}, 'a'), done],
+        [call('open_app', {}, 'b'), done],
+      ],
       budget: { maxSteps: 1 },
       runTool: () => Promise.resolve(outcome()),
     });
@@ -290,6 +293,8 @@ describe('a task that runs to its end', () => {
     await manager.idle();
     expect(manager.list()[0]).toMatchObject({ state: 'failed' });
     expect(manager.list()[0]?.answer).toContain('I stopped after 1 step');
+    // The second call came when the one step it was given was used: it is not run.
+    expect(runTool).toHaveBeenCalledTimes(1);
   });
 
   it('ends as failed in plain words when something inside breaks, and is ready for the next task', async () => {
