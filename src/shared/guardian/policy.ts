@@ -78,6 +78,13 @@ export function isGuideOnly(settings: Pick<GuardianSettings, 'autonomy' | 'readO
   return settings.autonomy === 'suggest' || settings.readOnly;
 }
 
+/**
+ * Buttons that send, delete, pay or install: a click on one is never "just a click". Some are two words ("Don't Save",
+ * "Run anyway", "Sign out"), which a reading of the screen may give as two words; the apostrophe may be a curly one.
+ */
+export const RISKY_LABEL =
+  /\b(delete|remove|erase|wipe|format|uninstall|send|submit|post|publish|pay|purchase|buy|order|checkout|transfer|withdraw|sign ?out|log ?out|reset|discard|overwrite|install|run anyway|don['\u2019]?t save)\b/i;
+
 /** Programs an agent never touches or captures, whatever the rules say: secrets and shells. */
 export const BUILTIN_BLOCKED_APPS: readonly string[] = [
   '1password',

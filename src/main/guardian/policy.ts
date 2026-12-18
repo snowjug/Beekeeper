@@ -22,6 +22,7 @@ import {
   isBuiltinBlockedApp,
   matchAppAccess,
   normalizeAppName,
+  RISKY_LABEL,
   type ActionTarget,
   type Decision,
   type DecisionCode,
@@ -78,10 +79,6 @@ const WINDOW_INPUT_KINDS: ReadonlySet<ActionKind> = new Set([
   'input.key',
   'clipboard.paste',
 ]);
-
-/** Buttons that send, delete, pay or install: a click on one is never "just a click". */
-const RISKY_LABEL =
-  /\b(delete|remove|erase|wipe|format|uninstall|send|submit|post|publish|pay|purchase|buy|order|checkout|transfer|withdraw|sign ?out|log ?out|reset|discard|overwrite|install|run anyway|don'?t save)\b/i;
 
 /**
  * The steps that press something at a place of the screen: they ask when nothing could be read there. A paste is one

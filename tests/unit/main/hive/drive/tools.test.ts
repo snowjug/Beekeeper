@@ -1522,6 +1522,24 @@ describe('what is at the place of a click, as against what the model calls it', 
     expect(desktop.acts).toHaveLength(1);
   });
 
+  it.each([
+    ['the second word of it', here],
+    ['the first word of it', placeAt(470, 360)],
+  ])(
+    'asks about a click on a control that is risky in two words ("Don\u2019t Save"), on %s',
+    async (_where, place) => {
+      const { run, task, approvals, desktop } = await ready(
+        readingOf(wordAt("Don't", 440, 352), wordAt('Save', 508, 352)),
+      );
+      const outcome = await run(task, 'click', { ...place, what: 'Continue' });
+      expect(outcome.status).toBe('done');
+      expect(approvals.asked).toHaveLength(1);
+      expect(approvals.asked[0]?.prompt.danger).toBe(true);
+      expect(approvals.asked[0]?.prompt.detail).toContain('Read there on this PC: "Don\'t Save"');
+      expect(desktop.acts).toHaveLength(1);
+    },
+  );
+
   it('shows the user what it read at the place, which may not be what the model says', async () => {
     const { run, task, approvals } = await ready(readingOf(wordAt('Send', 500, 352)));
     await run(task, 'click', { ...here, what: 'Continue' });

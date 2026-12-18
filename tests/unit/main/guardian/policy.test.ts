@@ -525,6 +525,13 @@ describe('what is written where a step lands, as against what the model says it 
     );
   });
 
+  it.each(["Don't Save", 'Don\u2019t Save', 'Dont Save', 'Run anyway', 'Sign out', 'Log out'])(
+    'asks about the buttons that are two words, %s, as the others',
+    (seen) => {
+      expect(click({ label: 'Continue', seen }).verdict).toBe('ask');
+    },
+  );
+
   it('is only ever more careful: the words of the model still make it ask when the words at the place are harmless', () => {
     expect(click({ label: 'Delete', seen: 'Save' })).toMatchObject({
       verdict: 'ask',

@@ -85,3 +85,53 @@ describe('what is written at a place of a picture', () => {
     expect(readPlaces(wide, [at(520, 407)]).seen.length).toBeLessThanOrEqual(MAX_SEEN_CHARS);
   });
 });
+
+describe('a phrase that makes a step risky and is split over two words', () => {
+  // "Don't Save" and "Run anyway" are one control; the word under the place is only half of it.
+  const dont = word("Don't", 100, 100);
+  const save = word('Save', 148, 100);
+
+  it.each([
+    ['the second word', 168],
+    ['the first word', 120],
+  ])('is read whole when the place is on %s', (_which, x) => {
+    const reading = picture(dont, save, word('Cancel', 300, 100, 60));
+    expect(readPlaces(reading, [at(x, 108)])).toEqual({ seen: "Don't Save", unread: false });
+  });
+
+  it('is read whole for the other phrases that are made of two words, whatever the apostrophe', () => {
+    for (const [first, second] of [
+      ['Run', 'anyway'],
+      ['Sign', 'out'],
+      ['Log', 'out'],
+      ['Don\u2019t', 'Save'],
+      ['Dont', 'Save'],
+    ] as const) {
+      const reading = picture(word(first, 100, 100, 40), word(second, 148, 100, 50));
+      expect(readPlaces(reading, [at(170, 108)]).seen).toBe(`${first} ${second}`);
+      expect(readPlaces(reading, [at(120, 108)]).seen).toBe(`${first} ${second}`);
+    }
+  });
+
+  it('is not made of words that are on another line, or far away: they are other controls', () => {
+    const below = picture(word("Don't", 100, 100), word('Save', 148, 130));
+    expect(readPlaces(below, [at(170, 138)]).seen).toBe('Save');
+    const apart = picture(word("Don't", 100, 100), word('Save', 400, 100));
+    expect(readPlaces(apart, [at(420, 108)]).seen).toBe('Save');
+  });
+
+  it('takes no neighbour that is not needed to make the phrase: a button next to a risky one is not read as risky', () => {
+    const row = picture(word('Cancel', 100, 100, 60), word('Delete', 176, 100, 50));
+    expect(readPlaces(row, [at(120, 108)]).seen).toBe('Cancel');
+    expect(readPlaces(row, [at(190, 108)]).seen).toBe('Delete');
+  });
+
+  it('takes the neighbour on each side, so that a word in the middle of a longer line is read with the one that completes it', () => {
+    const line = picture(
+      word('Press', 40, 100),
+      word('Run', 100, 100, 30),
+      word('anyway', 138, 100, 50),
+    );
+    expect(readPlaces(line, [at(112, 108)]).seen).toBe('Run anyway');
+  });
+});

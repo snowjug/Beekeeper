@@ -145,7 +145,9 @@ architecture is built around "renderers cannot do anything the main process has 
   What a model calls a control ("Continue") is only its word for it, and it can make a step more careful but never
   less: the words at the place of every click and drag are read on this PC as well (from the same picture the model was
   shown, with where each word is, also for a click that the model calls Paste), and a button that reads Send or Delete
-  asks whatever the model calls it, a place that
+  asks whatever the model calls it (a control of two words that is risky only together, "Don't Save", "Run anyway" or
+  "Sign out", is read whole when either of its words is at the place, if the other is right beside it on the same
+  line), a place that
   reads Paste is a paste (the clipboard permission applies to it), and a place where no word can be read (an icon, an
   empty field, a picture whose words could not be read) always asks, at every level that would otherwise let it run. The
   limit: this is Beekeeper's reading of the picture and not the name that the control gives itself (that needs Windows'
