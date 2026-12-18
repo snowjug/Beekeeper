@@ -30,6 +30,7 @@ const SWITCH_REASONS: Readonly<Record<AiErrorKind, string>> = {
   'bad-request': 'it did not accept the request',
   aborted: 'it was cancelled',
   'no-provider': 'it is not available',
+  'local-only': 'questions have to stay on this PC',
 };
 
 /** One sentence for the user about a switch: which provider was left, which was taken, and why. */
@@ -41,8 +42,9 @@ export interface FallbackOptions {
   /** Makes the provider for a route entry; throws `unconfigured` when something it needs is missing. */
   open: (info: ProviderInfo) => ChatProvider;
   /**
-   * Called before a provider is used. Throws an `AiError` of kind `budget` to keep a cloud model out
-   * of this run (the next one is tried, so a model on this PC can still answer).
+   * Called before a provider is used. Throws an `AiError` of kind `budget` (the spending limit) or `local-only`
+   * (the questions have to stay on this PC) to keep a provider out of this run: the next one is tried, so a model
+   * on this PC can still answer.
    */
   allow?: (info: ProviderInfo) => void;
   /** Most providers to try for one request. Default 3. */
@@ -65,9 +67,12 @@ function normalize(raw: unknown, info: ProviderInfo, signal: AbortSignal, logger
   return new AiError('server', failureMessage('server', info.label));
 }
 
+/** A provider the rules of the user keep out is not at fault: what went wrong for another one is the news. */
+const KEPT_OUT: ReadonlySet<AiErrorKind> = new Set<AiErrorKind>(['budget', 'local-only']);
+
 /** The error the user should hear when every provider failed: an actionable one before a limit. */
 function reportedFailure(failures: readonly Failure[]): AiError {
-  const real = [...failures].reverse().find((failure) => failure.error.kind !== 'budget');
+  const real = [...failures].reverse().find((failure) => !KEPT_OUT.has(failure.error.kind));
   const last = failures.at(-1);
   if (real !== undefined) return real.error;
   if (last !== undefined) return last.error;
@@ -107,12 +112,12 @@ export async function* streamWithFallback(
     if (signal.aborted) throw new AiError('aborted', failureMessage('aborted', info.label));
     if (attempts >= maxAttempts) break;
 
-    // A provider the spending limit keeps out is skipped, and does not count as an attempt.
+    // A provider the spending limit or the privacy setting keeps out is skipped, and does not count as an attempt.
     try {
       options.allow?.(info);
     } catch (raw) {
       const error = normalize(raw, info, signal, logger);
-      if (error.kind !== 'budget') throw error;
+      if (!KEPT_OUT.has(error.kind)) throw error;
       failures.push({ info, error });
       continue;
     }

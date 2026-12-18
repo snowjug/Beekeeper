@@ -86,8 +86,9 @@ never to be touched, is refused.
 
 - Settings > Privacy: turn history off, clear history, clear notes, open the logs folder.
 - Settings > AI: "Keep questions on this PC" asks only models on this PC, so nothing you ask goes to a cloud model, even
-  when the others fail. "Spending and usage" shows what each model used this month (counts only, never what was asked or
-  answered) and clears it.
+  when the others fail, and even when you switch it on while a question is already being answered (the next model in
+  line is checked against the setting as it is then). "Spending and usage" shows what each model used this month
+  (counts only, never what was asked or answered) and clears it.
 - Private session (the lock button in the assistant bar, or Settings > Guardian): until you end it or quit Beekeeper,
   nothing you ask is added to the history, and when it ends the conversation so far is forgotten, a request that is
   still being worked on at that moment included. It lives in memory

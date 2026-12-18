@@ -32,6 +32,15 @@ const LOCAL = info('local', { local: true, price: null, tier: 'fast' });
 
 type Behaviour = readonly (ChatEvent | Error)[];
 
+type Configure = (next: Record<string, unknown>) => void;
+
+interface Hooks {
+  /** Runs when a provider is asked, before it answers: something the user does meanwhile. */
+  onAsk?: (id: string, configure: Configure) => void;
+  /** Runs right after the list of providers was read to make the route. */
+  afterList?: (configure: Configure) => void;
+}
+
 class MemoryStore implements UsageStore {
   file: UsageFile = emptyUsageFile();
   get(): UsageFile {
@@ -48,8 +57,12 @@ function setup(
   providers: readonly ProviderInfo[],
   behaviours: Record<string, Behaviour>,
   ai: Record<string, unknown> = {},
+  hooks: Hooks = {},
 ) {
   const settings: { value: Settings } = { value: SettingsSchema.parse({ ai }) };
+  const configure: Configure = (next) => {
+    settings.value = SettingsSchema.parse({ ai: next });
+  };
   const store = new MemoryStore();
   const meter = new UsageMeter({
     store,
@@ -58,11 +71,16 @@ function setup(
   });
   const asked: string[] = [];
   const registry = {
-    list: () => [...providers],
+    list: () => {
+      const listed = [...providers];
+      hooks.afterList?.(configure);
+      return listed;
+    },
     open: (chosen: ProviderInfo): ChatProvider => ({
       info: chosen,
       async *stream() {
         asked.push(chosen.id);
+        hooks.onAsk?.(chosen.id, configure);
         for (const step of behaviours[chosen.id] ?? []) {
           if (step instanceof Error) throw step;
           yield await Promise.resolve(step);
@@ -76,9 +94,6 @@ function setup(
     settings: () => settings.value,
     logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
   });
-  const configure = (next: Record<string, unknown>): void => {
-    settings.value = SettingsSchema.parse({ ai: next });
-  };
   return { runner, meter, store, asked, configure };
 }
 
@@ -154,6 +169,54 @@ describe('which model answers', () => {
     expect(error?.kind).toBe('no-provider');
     expect(error?.message).toMatch(/stay on this PC/);
     expect(harness.asked).toEqual([]);
+  });
+
+  it('never asks a cloud model as the next one once the questions were set to stay on this PC while the first was being asked', async () => {
+    const harness = setup(
+      [QUICK, LOCAL],
+      { local: [new AiError('server', 'down')], quick: say('from the cloud') },
+      {},
+      {
+        onAsk: (id, configure) => {
+          if (id === 'local') configure({ localOnly: true });
+        },
+      },
+    );
+    const { events, error } = await ask(harness);
+    expect(harness.asked).toEqual(['local']);
+    // The user hears what went wrong on this PC, not that a model in the cloud was kept out.
+    expect(error?.kind).toBe('server');
+    expect(events.filter((event) => event.type === 'text')).toEqual([]);
+  });
+
+  it('keeps a cloud model out that was chosen before the questions were set to stay on this PC, and says why a model on it took over', async () => {
+    const harness = setup(
+      [QUICK, LOCAL],
+      { quick: say('from the cloud'), local: say('from this PC') },
+      { preferredFast: 'quick' },
+      { afterList: (configure) => configure({ preferredFast: 'quick', localOnly: true }) },
+    );
+    const { events, error } = await ask(harness);
+    expect(error).toBeNull();
+    expect(harness.asked).toEqual(['local']);
+    expect(events.find((event) => event.type === 'fallback')).toMatchObject({
+      from: { id: 'quick' },
+      to: { id: 'local' },
+      reason: 'local-only',
+    });
+  });
+
+  it('says that the questions have to stay on this PC when the setting was turned on after a route of cloud models only was made', async () => {
+    const harness = setup(
+      [QUICK, CAREFUL],
+      { quick: say('from the cloud'), careful: say('from the cloud') },
+      {},
+      { afterList: (configure) => configure({ localOnly: true }) },
+    );
+    const { error } = await ask(harness);
+    expect(harness.asked).toEqual([]);
+    expect(error).toMatchObject({ kind: 'local-only' });
+    expect(error?.message).toMatch(/stay on this PC/);
   });
 
   it('says that nothing is set up when there is no model at all', async () => {
@@ -429,5 +492,68 @@ describe('a provider that is edited while an earlier one is still being asked', 
     expect(error).not.toBeNull();
     expect(events.filter((event) => event.type === 'text')).toEqual([]);
     expect(meter.summary().total.costUsd).toBe(0);
+  });
+});
+
+describe('questions that are set to stay on this PC while a server on it is being asked', () => {
+  const sse = `data: ${JSON.stringify({ choices: [{ delta: { content: 'Cloud' }, finish_reason: 'stop' }] })}\n\ndata: [DONE]\n\n`;
+
+  function withLocalAndCloud(turnOn: boolean) {
+    let current = SettingsSchema.parse({
+      ai: {
+        llmProviders: [
+          { id: 'here', label: 'Here', model: 'm', baseUrl: 'http://localhost:11434/v1' },
+          { id: 'cloud', label: 'Cloud', model: 'm', baseUrl: 'https://cloud.invalid/v1' },
+        ],
+      },
+    });
+    const asked: string[] = [];
+    const logger = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() };
+    const registry = createRegistry({
+      settings: () => current,
+      keys: { get: (name) => (name === 'llm:cloud' ? 'test-only-key' : null) },
+      env: {},
+      logger,
+      fetch: (input) => {
+        const url =
+          typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+        asked.push(url);
+        if (url.startsWith('http://localhost:11434/')) {
+          // The user turns the privacy setting on while this PC's own server is thinking, and it then fails.
+          if (turnOn) {
+            current = SettingsSchema.parse({ ...current, ai: { ...current.ai, localOnly: true } });
+          }
+          return Promise.resolve(new Response('unavailable', { status: 503 }));
+        }
+        return Promise.resolve(new Response(sse));
+      },
+    });
+    const meter = new UsageMeter({
+      store: new MemoryStore(),
+      limitUsd: () => current.ai.monthlyLimitUsd,
+    });
+    const runner = createChatRunner({ registry, meter, settings: () => current, logger });
+    return { runner, asked, meter, localOnly: () => current.ai.localOnly };
+  }
+
+  it('never reach a server in the cloud: the question is not sent there as the next try', async () => {
+    const { runner, asked, meter, localOnly } = withLocalAndCloud(true);
+    const { events, error } = await collect(runner.run(REQUEST, new AbortController().signal));
+    expect(localOnly()).toBe(true);
+    expect(asked).toEqual(['http://localhost:11434/v1/chat/completions']);
+    expect(error?.kind).toBe('server');
+    expect(events.filter((event) => event.type === 'text')).toEqual([]);
+    expect(meter.summary().total.requests).toBe(0);
+  });
+
+  it('is only a matter of the setting: with it off, the same failure does fall over to the cloud', async () => {
+    const { runner, asked } = withLocalAndCloud(false);
+    const { events, error } = await collect(runner.run(REQUEST, new AbortController().signal));
+    expect(error).toBeNull();
+    expect(asked).toEqual([
+      'http://localhost:11434/v1/chat/completions',
+      'https://cloud.invalid/v1/chat/completions',
+    ]);
+    expect(events).toContainEqual({ type: 'text', delta: 'Cloud' });
   });
 });

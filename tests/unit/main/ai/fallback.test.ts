@@ -409,6 +409,55 @@ describe('the spending limit', () => {
   });
 });
 
+describe('a setting that keeps every model off this PC out', () => {
+  const stayHere = (candidate: ProviderInfo): void => {
+    if (!candidate.local) throw new AiError('local-only', 'stays here');
+  };
+  const onPc = info('local', { local: true, price: null });
+
+  it('skips a cloud model, never opens it, and says why when a model on this PC takes over', async () => {
+    const cloud = scripted(A, [text('From the cloud'), done]);
+    const here = scripted(onPc, [text('From this PC'), done]);
+    const { options, open } = setup({ a: cloud, local: here }, { allow: stayHere });
+    const { events, error } = await run([A, onPc], options);
+    expect(error).toBeNull();
+    expect(open).not.toHaveBeenCalledWith(A);
+    expect(cloud.calls.count).toBe(0);
+    expect(events[0]).toEqual({ type: 'fallback', from: A, to: onPc, reason: 'local-only' });
+    expect(events).toContainEqual({ type: 'text', delta: 'From this PC' });
+  });
+
+  it('does not count a model that was kept out as one of the attempts', async () => {
+    const fakes = {
+      a: scripted(A, [text('no'), done]),
+      b: scripted(B, [text('no'), done]),
+      c: scripted(C, [text('no'), done]),
+      local: scripted(onPc, [failure('server')]),
+      other: scripted(info('other', { local: true }), [text('From this PC'), done]),
+    };
+    const { options } = setup(fakes, { allow: stayHere, maxAttempts: 2 });
+    const { error, events } = await run([A, B, C, onPc, info('other', { local: true })], options);
+    expect(error).toBeNull();
+    expect(events).toContainEqual({ type: 'text', delta: 'From this PC' });
+    expect(fakes.a.calls.count + fakes.b.calls.count + fakes.c.calls.count).toBe(0);
+  });
+
+  it('tells the user about the model on this PC that failed, not about the cloud model it kept out', async () => {
+    const here = scripted(onPc, [failure('server')]);
+    const cloud = scripted(A, [text('Never asked'), done]);
+    const { options } = setup({ local: here, a: cloud }, { allow: stayHere });
+    const { error } = await run([onPc, A], options);
+    expect(error?.kind).toBe('server');
+    expect(cloud.calls.count).toBe(0);
+  });
+
+  it('says that questions have to stay here when every model was kept out by it', async () => {
+    const { options } = setup({ a: scripted(A, []), b: scripted(B, []) }, { allow: stayHere });
+    const { error } = await run([A, B], options);
+    expect(error?.kind).toBe('local-only');
+  });
+});
+
 describe('the sentence about a switch', () => {
   const from = info('a', { label: 'OpenAI' });
   const to = info('b', { label: 'Ollama llama3.2', local: true });
@@ -424,6 +473,7 @@ describe('the sentence about a switch', () => {
     ['not-found', 'Switched from OpenAI to Ollama llama3.2: it could not find the model.'],
     ['unconfigured', 'Switched from OpenAI to Ollama llama3.2: it is not set up.'],
     ['budget', 'Switched from OpenAI to Ollama llama3.2: the monthly spending limit is reached.'],
+    ['local-only', 'Switched from OpenAI to Ollama llama3.2: questions have to stay on this PC.'],
   ] as const)('says why for %s', (reason, expected) => {
     expect(sentence(reason)).toBe(expected);
   });
@@ -442,6 +492,7 @@ describe('the sentence about a switch', () => {
       'aborted',
       'budget',
       'no-provider',
+      'local-only',
     ] as const) {
       expect(sentence(kind), kind).not.toContain('undefined');
       expect(sentence(kind), kind).toMatch(/^Switched from OpenAI to Ollama llama3\.2: .+\.$/);

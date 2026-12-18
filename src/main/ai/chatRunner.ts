@@ -72,6 +72,11 @@ export function createChatRunner(deps: ChatRunnerDeps): ChatRunner {
         streamWithFallback(routed.providers, request, signal, {
           open: (info) => deps.registry.open(info),
           allow: (info) => {
+            // The route was made from the settings of that moment, and a run can take a while (a model on this PC
+            // that is slow to fail): turning "keep questions on this PC" on holds for the very next provider too.
+            if (deps.settings().ai.localOnly && !info.local) {
+              throw new AiError('local-only', failureMessage('local-only', info.label));
+            }
             deps.meter.assertAllowed(info);
           },
           logger: deps.logger,

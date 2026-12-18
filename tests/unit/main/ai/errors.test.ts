@@ -21,6 +21,7 @@ const ALL_KINDS: readonly AiErrorKind[] = [
   'aborted',
   'budget',
   'no-provider',
+  'local-only',
 ];
 
 describe('what happens next after a failure', () => {
@@ -45,6 +46,7 @@ describe('what happens next after a failure', () => {
       'aborted',
       'budget',
       'no-provider',
+      'local-only',
     ] as const) {
       expect(shouldFailOver(kind), kind).toBe(false);
     }
@@ -61,7 +63,7 @@ describe('what the user is told', () => {
     for (const kind of ALL_KINDS) {
       const message = failureMessage(kind, 'Ollama llama3.2');
       expect(message, kind).not.toBe('');
-      if (!['aborted', 'budget', 'no-provider'].includes(kind)) {
+      if (!['aborted', 'budget', 'no-provider', 'local-only'].includes(kind)) {
         expect(message, kind).toContain('Ollama llama3.2');
       }
     }
@@ -73,6 +75,9 @@ describe('what the user is told', () => {
     );
     expect(failureMessage('budget', 'X')).toMatch(/spending limit/);
     expect(failureMessage('budget', 'X')).toMatch(/Settings > AI/);
+    expect(failureMessage('local-only', 'X')).toBe(
+      'Questions have to stay on this PC, so no cloud model is used. Turn that off in Settings > AI, or use a model on this PC.',
+    );
     expect(failureMessage('no-provider', 'X')).toBe(
       'No language model is set up. Add one in Settings > AI.',
     );
@@ -122,6 +127,7 @@ describe('the error type shared with the Azure client', () => {
 
   it('is described for the new kinds too, without a wrong word about Azure', () => {
     expect(describeAiError(new AiError('budget', 'x'))).toMatch(/spending limit/);
+    expect(describeAiError(new AiError('local-only', 'x'))).toMatch(/stay on this PC/);
     expect(describeAiError(new AiError('no-provider', 'x'))).toMatch(/No language model/);
     expect(describeAiError(new AiError('auth', 'x'))).toBe(
       'Azure rejected the API key. Check the key in Settings > AI.',

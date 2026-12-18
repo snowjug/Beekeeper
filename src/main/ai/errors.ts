@@ -12,7 +12,8 @@ export type AiErrorKind =
   | 'timeout'
   | 'aborted'
   | 'budget'
-  | 'no-provider';
+  | 'no-provider'
+  | 'local-only';
 
 export class AiError extends Error {
   constructor(
@@ -28,8 +29,8 @@ export class AiError extends Error {
 /**
  * Kinds where another provider may well succeed, because the trouble is with the provider and not with
  * the request. A request that was refused for its content or its shape (`content-filter`, `bad-request`),
- * a spending limit and a cancellation are final: asking someone else would dodge a refusal the user
- * should hear about, or go against what they asked for.
+ * a spending limit, a setting that keeps questions on this PC and a cancellation are final: asking someone else would
+ * dodge a refusal the user should hear about, or go against what they asked for.
  */
 const FAIL_OVER: ReadonlySet<AiErrorKind> = new Set<AiErrorKind>([
   'unconfigured',
@@ -79,6 +80,8 @@ export function failureMessage(kind: AiErrorKind, label: string, local = false):
       return 'The monthly spending limit is reached, so no cloud model is used. Raise the limit in Settings > AI, or use a model on this PC.';
     case 'no-provider':
       return 'No language model is set up. Add one in Settings > AI.';
+    case 'local-only':
+      return 'Questions have to stay on this PC, so no cloud model is used. Turn that off in Settings > AI, or use a model on this PC.';
   }
 }
 
