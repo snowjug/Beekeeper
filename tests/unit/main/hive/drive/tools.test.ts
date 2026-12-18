@@ -149,6 +149,8 @@ function setup(
     screens?: readonly ScreenView[];
     guardian?: Partial<GuardianSettings>;
     screenText?: string;
+    /** Which windows may be looked at: the pictures of the others are not shown to anybody. */
+    mayLookAt?: (window: WindowInfo) => boolean;
     answers?: (prompt: AskedPrompt) => 'approved' | 'declined';
   } = {},
 ) {
@@ -178,6 +180,7 @@ function setup(
   const { tools, modules, acting, hands, unlocked, gateway, interrupted } = createDriveTools({
     desktop,
     ...(options.screenText === undefined ? {} : { screenText: { read } }),
+    ...(options.mayLookAt === undefined ? {} : { mayLookAt: options.mayLookAt }),
     sleep,
     onWorking,
     onTakeover,
@@ -619,6 +622,81 @@ describe('looking at more than one monitor', () => {
     other.desktop.observeError = new DesktopError('rejected', 'refused');
     const plain = await other.run(other.task, 'look_at_screen');
     expect(plain.observation).not.toContain('monitor');
+  });
+});
+
+describe('windows that may not be looked at', () => {
+  const VAULT: WindowInfo = { title: 'Vault - KeePass', app: 'keepass' };
+  const mayLookAt = (window: WindowInfo): boolean => window.app !== 'keepass';
+
+  it('does not show a picture of the window in front when it is one that may not be looked at, nor read its words', async () => {
+    const { run, begin, read, desktop } = setup({
+      screens: [screen('vault', VAULT)],
+      screenText: 'Master password: hunter2',
+      mayLookAt,
+    });
+    const outcome = await run(begin(), 'look_at_screen');
+    expect(outcome.status).toBe('failed');
+    expect(outcome.pictures).toBeUndefined();
+    expect(JSON.stringify(outcome)).not.toContain('vault');
+    expect(JSON.stringify(outcome)).not.toContain('hunter2');
+    expect(outcome.observation).toContain('never looks at');
+    expect(outcome.observation).toContain('Ask the user to bring another window to the front');
+    // The words of the window are not in what the model is told, not even to say which window it was.
+    expect(outcome.observation).not.toMatch(/keepass|vault/i);
+    expect(read).not.toHaveBeenCalled();
+    // The engine was asked, as it must be to find out which window was in front: the picture is dropped here.
+    expect(desktop.observed).toEqual([undefined]);
+  });
+
+  it('has not looked, so nothing may be done on it, and says why', async () => {
+    const { run, begin, desktop } = setup({
+      screens: [screen('vault', VAULT)],
+      mayLookAt,
+    });
+    const task = begin();
+    await run(task, 'look_at_screen');
+    const clicked = await run(task, 'click', { x: 0.5, y: 0.5, what: 'the entry' });
+    expect(clicked.status).toBe('refused');
+    expect(clicked.observation).toContain('never looks at');
+    expect(desktop.acts).toEqual([]);
+  });
+
+  it('looks as usual once another window is in front, and counts the first look of the task though it was withheld', async () => {
+    const { run, begin, desktop, onWorking } = setup({
+      screens: [screen('vault', VAULT), screen('notepad')],
+      mayLookAt,
+    });
+    const task = begin();
+    await run(task, 'look_at_screen');
+    expect(onWorking).toHaveBeenCalledTimes(1);
+    desktop.index = 1;
+    const outcome = await run(task, 'look_at_screen');
+    expect(outcome.status).toBe('done');
+    expect(pixels(outcome)).toEqual(['notepad']);
+    expect(onWorking).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks nothing of a window when it was not told which ones may not be looked at, or when no window is in front', async () => {
+    const plain = setup({ screens: [screen('vault', VAULT)] });
+    expect(pixels(await plain.run(plain.begin(), 'look_at_screen'))).toEqual(['vault']);
+    const none = setup({ screens: [screen('nobody', null)], mayLookAt });
+    expect(pixels(await none.run(none.begin(), 'look_at_screen'))).toEqual(['nobody']);
+  });
+
+  it('does not show the picture a step ends with when the window it ended in may not be looked at, and has to look again', async () => {
+    const { run, begin, desktop } = setup({ screens: [screen('before')], mayLookAt });
+    desktop.afterAct = [screen('after', VAULT)];
+    const task = begin();
+    await run(task, 'look_at_screen');
+    const clicked = await run(task, 'click', { x: 0.5, y: 0.5, what: 'the link' });
+    expect(clicked.status).toBe('done');
+    expect(clicked.pictures).toBeUndefined();
+    expect(clicked.observation).toContain('never looks at');
+    expect(clicked.observation).not.toMatch(/keepass|vault/i);
+    // What the task saw is out of date, and the new window is not to be seen: a new look is asked for first.
+    const next = await run(task, 'click', { x: 0.5, y: 0.5, what: 'the entry' });
+    expect(next.status).toBe('refused');
   });
 });
 

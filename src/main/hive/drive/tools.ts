@@ -42,6 +42,12 @@ export interface DriveToolsDeps {
   desktop: DesktopPort;
   /** Reads the words on a picture of the screen, so that they are scanned for injection like any other data. */
   screenText?: ScreenTextPort;
+  /**
+   * Whether the window in front may be looked at. A window that may not (a password manager, a program the user
+   * said never) is not shown to anybody: its picture is dropped where it is taken, and its words are not read.
+   * Without it every window may be looked at.
+   */
+  mayLookAt?: (window: WindowInfo) => boolean;
   /** Waits; the engine needs a moment to show what a step did. */
   sleep: (milliseconds: number, signal: AbortSignal) => Promise<void>;
   /** The first look of a task worked: from now on the task works the screen, and what the user does to it matters. */
@@ -85,6 +91,8 @@ const GIVE_UP =
 const STUMBLES: ReadonlySet<DesktopError['code']> = new Set(['timeout', 'crashed']);
 const MAX_SCREEN_TEXT_CHARS = 1200;
 const MAX_SHOWN_CHARS = 40;
+/** What a task is told when the window in front is one that is not looked at. It never says which window it is. */
+const OFF_LIMITS = 'The window in front is one Beekeeper never looks at.';
 /** The longest name of a monitor a model may give. */
 const MAX_MONITOR_NAME_CHARS = 80;
 /** What a model may say in its reason for working the screen, and how much of it the user is shown. */
@@ -199,6 +207,12 @@ class Looks {
     this.enter(taskId);
     this.look = null;
     this.lost = why;
+  }
+
+  /** The engine was asked, and the window in front is one that is not looked at: there is nothing to act on. */
+  withhold(taskId: string, why: string): void {
+    this.lose(taskId, why);
+    this.looked = true;
   }
 
   missesOf(taskId: string | undefined): number {
@@ -824,6 +838,15 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
             : words,
         );
       }
+      if (view.activeWindow !== null && deps.mayLookAt?.(view.activeWindow) === false) {
+        // The picture is dropped here: not shown to the model, not read for its words, not kept for later.
+        looks.withhold(taskId, OFF_LIMITS);
+        if (first && taskId !== '') deps.onWorking?.(taskId);
+        return failure(
+          ctx,
+          `${OFF_LIMITS.slice(0, -1)}, so there is no picture of it. Ask the user to bring another window to the front, then look again.`,
+        );
+      }
       looks.remember(taskId, { view, hash: hashOf(view.png) });
       looks.choose(taskId, monitor ?? undefined);
       if (first && taskId !== '') deps.onWorking?.(taskId);
@@ -876,6 +899,19 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
         }
         const settled = await settle(taskId, ctx.signal);
         const after = await see(taskId, ctx.signal);
+        if (after.activeWindow !== null && deps.mayLookAt?.(after.activeWindow) === false) {
+          // What the step led to is not to be seen: no picture, and nothing more to act on without a new look.
+          looks.lose(taskId, OFF_LIMITS);
+          return {
+            cards: [
+              note(
+                ctx,
+                `${done} The window in front is now one Beekeeper never looks at, so there is no picture of the result. Say what you did and that you cannot see what came of it.`,
+              ),
+            ],
+            stepNote: 'the window in front is not looked at',
+          };
+        }
         const changed = before === null || hashOf(after.png) !== before.hash;
         looks.rememberAfterStep(taskId, { view: after, hash: hashOf(after.png) });
         // A pointer that moves is not meant to change the picture: only the other steps can miss.
