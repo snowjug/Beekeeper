@@ -1,0 +1,52 @@
+/**
+ * What the tools that are not commands need from the outside: files, the mail app and the user. Each is a port, so
+ * that the tools are tested with fakes and the real thing is a thin adapter that `app.ts` hands in. Nothing in
+ * `src/main/hive` imports an adapter.
+ */
+
+export interface FoundFile {
+  /** The full path, as the file port can open it again. */
+  path: string;
+  name: string;
+  /** The folder it is in, shown to the user. */
+  folder: string;
+  /** Epoch milliseconds. */
+  modifiedAt: number;
+  sizeBytes: number;
+}
+
+export interface FilePort {
+  /**
+   * The folders `find` looks in, as full Windows paths: the places the user keeps their documents. They are the
+   * adapter's choice and never the model's, and none of them is a place Guardian protects.
+   */
+  roots(): readonly string[];
+  /**
+   * Files whose name contains all the words, in those folders, newest first. Never anywhere else.
+   */
+  find(query: string, limit: number, signal: AbortSignal): Promise<FoundFile[]>;
+  /**
+   * Opens a file with the app Windows uses for it. False when it could not, or when the path is not a file the
+   * port may open (it checks the folder and the kind of file again, whatever it was told).
+   */
+  open(path: string): Promise<boolean>;
+}
+
+export interface MailDraft {
+  to: string;
+  subject: string;
+  body: string;
+}
+
+export interface MailPort {
+  /** Opens a draft in the mail app of the user. It never sends. False when no mail app took it. */
+  compose(draft: MailDraft): Promise<boolean>;
+}
+
+export interface UserQuestions {
+  /**
+   * Asks the user something in the bar and returns what they typed, or null when they dismissed the question or
+   * stopped the task. Never rejects.
+   */
+  ask(question: string, signal: AbortSignal): Promise<string | null>;
+}

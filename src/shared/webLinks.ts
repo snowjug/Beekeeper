@@ -99,3 +99,25 @@ export function buildMailtoUrl(address: string): string | null {
   const at = trimmed.indexOf('@');
   return `mailto:${trimmed.slice(0, at).replace(/%/g, '%25')}@${trimmed.slice(at + 1)}`;
 }
+
+/** The longest a link may be: what the Windows shell hands to a mail app without cutting it. */
+const MAX_MAIL_LINK = 1900;
+
+/**
+ * `mailto:` link that opens a draft with a subject and a body, or null when the address is not acceptable or the
+ * draft is too long for a link. Nothing is ever sent: the user presses Send in their own mail app.
+ */
+export function buildMailDraftUrl(draft: {
+  to: string;
+  subject: string;
+  body: string;
+}): string | null {
+  const base = buildMailtoUrl(draft.to);
+  if (base === null) return null;
+  const fields = [
+    draft.subject === '' ? '' : `subject=${encodeURIComponent(draft.subject)}`,
+    draft.body === '' ? '' : `body=${encodeURIComponent(draft.body)}`,
+  ].filter((field) => field !== '');
+  const link = fields.length === 0 ? base : `${base}?${fields.join('&')}`;
+  return link.length > MAX_MAIL_LINK ? null : link;
+}
