@@ -64,6 +64,8 @@ export interface AssistantActions {
   addCards: (cards: Card[]) => void;
   replaceCard: (match: (card: Card) => boolean, replacement: Card | null) => void;
   appendAnswer: (cardId: string, delta: string) => void;
+  /** Which model is answering (it changes when another takes over), and why it changed. */
+  noteAnswerSource: (cardId: string, source: { model?: string; notice?: string }) => void;
   finishAnswer: (cardId: string, error?: string) => void;
   clearCards: () => void;
   removeCard: (cardId: string) => void;
@@ -135,6 +137,18 @@ export const useAssistantStore = create<AssistantState & AssistantActions>()((se
       cards: state.cards.map((card) =>
         card.id === cardId && card.kind === 'answer'
           ? { ...card, streaming: false, ...(error ? { error } : {}) }
+          : card,
+      ),
+    })),
+  noteAnswerSource: (cardId, source) =>
+    set((state) => ({
+      cards: state.cards.map((card) =>
+        card.id === cardId && card.kind === 'answer'
+          ? {
+              ...card,
+              ...(source.model ? { model: source.model } : {}),
+              ...(source.notice ? { notice: source.notice } : {}),
+            }
           : card,
       ),
     })),

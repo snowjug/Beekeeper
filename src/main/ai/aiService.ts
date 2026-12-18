@@ -4,14 +4,12 @@ import type { Logger } from '@shared/logger';
 import type { Settings } from '@shared/settings';
 import type { AnswerStreamer } from '../assistant/assistantService';
 import type { AzureEnv } from '../env';
-import {
-  AiError,
-  describeAiError,
-  type AzureOpenAiClient,
-  type AzureOpenAiConfig,
-  type ChatMessage,
-} from './azureOpenAi';
+import type { AzureOpenAiClient, AzureOpenAiConfig } from './azureOpenAi';
 import { resolveAzureConfig } from './azureConfig';
+import type { ChatMessage, ChatRequest } from './chat';
+import type { ChatRunner, RunOptions } from './chatRunner';
+import { AiError, describeFailure } from './errors';
+import { describeFallback } from './fallback';
 
 const SYSTEM_PROMPT =
   'You are Beekeeper, a concise voice-first desktop assistant for Windows. Answer directly in a ' +
@@ -26,6 +24,8 @@ const DEFAULT_QUESTION = 'What is this? Explain what is shown and read out any i
 const MAX_CONTEXT_TURNS = 4;
 const SPEECH_TOKEN_TTL_MS = 9 * 60_000;
 const SPEECH_TIMEOUT_MS = 10_000;
+/** The most a connection test of a language model may take, a slow local model included. */
+const PROVIDER_TEST_TIMEOUT_MS = 45_000;
 const REGION = /^[a-z0-9-]{1,40}$/i;
 
 export interface SecretReader {
@@ -33,7 +33,10 @@ export interface SecretReader {
 }
 
 export interface AiServiceDeps {
+  /** Tests the connection of the Azure deployment (Settings > AI). */
   client: AzureOpenAiClient;
+  /** Answers with whichever language model is set up: router, fallback, usage and spending limit. */
+  chat: ChatRunner;
   fetch: typeof fetch;
   settings: () => Settings;
   keys: SecretReader;
@@ -56,6 +59,15 @@ export type VisionEmit = (event: {
   done?: boolean;
   error?: string;
 }) => void;
+
+/** Where the pieces of an answer go: a card in the bar, or the Circle to Search overlay. */
+interface AnswerSink {
+  delta: (text: string) => void;
+  /** Which model answers, and why another one took over. */
+  source: (source: { model?: string; notice?: string }) => void;
+  done: () => void;
+  error: (message: string) => void;
+}
 
 /** Builds the chat history for a plain question: system prompt, short context, the question. */
 export function buildMessages(prompt: string, turns: readonly ConversationTurn[]): ChatMessage[] {
@@ -81,10 +93,7 @@ export function buildVisionMessages(png: Buffer, question: string | undefined): 
       role: 'user',
       content: [
         { type: 'text', text },
-        {
-          type: 'image_url',
-          image_url: { url: `data:image/png;base64,${png.toString('base64')}` },
-        },
+        { type: 'image', mimeType: 'image/png', data: png.toString('base64') },
       ],
     },
   ];
@@ -111,11 +120,12 @@ export class AiService implements AnswerStreamer {
   }
 
   isConfigured(): boolean {
-    return this.deps.settings().ai.useAzureOpenAi && this.openAiConfig() !== null;
+    return this.deps.chat.isAvailable();
   }
 
+  /** The model that would be asked first: the card shows it until another one takes over. */
   modelName(): string {
-    return this.openAiConfig()?.deployment ?? '';
+    return this.deps.chat.firstModel();
   }
 
   async stream(
@@ -124,23 +134,17 @@ export class AiService implements AnswerStreamer {
     emit: (event: StreamEvent) => void,
   ): Promise<void> {
     const { cardId } = request;
-    try {
-      const config = this.require();
-      for await (const delta of this.deps.client.stream(
-        config,
-        buildMessages(request.prompt, request.turns),
-        signal,
-      )) {
-        emit({ cardId, delta });
-      }
-      emit({ cardId, done: true });
-    } catch (error) {
-      this.finishWithError(
-        error,
-        (message) => emit({ cardId, error: message }),
-        () => emit({ cardId, done: true }),
-      );
-    }
+    await this.answer(
+      { messages: buildMessages(request.prompt, request.turns) },
+      signal,
+      {},
+      {
+        delta: (delta) => emit({ cardId, delta }),
+        source: (source) => emit({ cardId, ...source }),
+        done: () => emit({ cardId, done: true }),
+        error: (message) => emit({ cardId, error: message }),
+      },
+    );
   }
 
   /** Streams an answer about a circled screenshot region (Circle to Search "Ask about this"). */
@@ -150,23 +154,23 @@ export class AiService implements AnswerStreamer {
     emit: VisionEmit,
   ): Promise<void> {
     const { streamId } = request;
-    try {
-      const config = this.require();
-      for await (const delta of this.deps.client.stream(
-        config,
-        buildVisionMessages(request.png, request.question),
-        signal,
-      )) {
-        emit({ streamId, delta });
-      }
-      emit({ streamId, done: true });
-    } catch (error) {
-      this.finishWithError(
-        error,
-        (message) => emit({ streamId, error: message }),
-        () => emit({ streamId, done: true }),
-      );
-    }
+    await this.answer(
+      { messages: buildVisionMessages(request.png, request.question) },
+      signal,
+      { needs: ['vision'] },
+      {
+        delta: (delta) => emit({ streamId, delta }),
+        // The overlay shows one answer: which model gave it does not matter there.
+        source: () => undefined,
+        done: () => emit({ streamId, done: true }),
+        error: (message) => emit({ streamId, error: message }),
+      },
+    );
+  }
+
+  /** Tests one language-model provider (the Azure deployment or one the user added) with a tiny question. */
+  testProvider(id: string): Promise<AiTestResult> {
+    return this.deps.chat.test(id, AbortSignal.timeout(PROVIDER_TEST_TIMEOUT_MS));
   }
 
   async test(service: 'speech' | 'openai'): Promise<AiTestResult> {
@@ -194,10 +198,23 @@ export class AiService implements AnswerStreamer {
     return typeof result === 'string' ? null : result;
   }
 
-  private require(): AzureOpenAiConfig {
-    const config = this.openAiConfig();
-    if (!config) throw new AiError('unconfigured', 'Azure OpenAI is not configured.');
-    return config;
+  /** Runs a request on the models that are set up and hands what comes back to the sink. */
+  private async answer(
+    request: ChatRequest,
+    signal: AbortSignal,
+    options: RunOptions,
+    sink: AnswerSink,
+  ): Promise<void> {
+    try {
+      for await (const event of this.deps.chat.run(request, signal, options)) {
+        if (event.type === 'text') sink.delta(event.delta);
+        else if (event.type === 'provider') sink.source({ model: event.info.model });
+        else if (event.type === 'fallback') sink.source({ notice: describeFallback(event) });
+      }
+      sink.done();
+    } catch (error) {
+      this.finishWithError(error, sink.error, sink.done);
+    }
   }
 
   private finishWithError(
@@ -215,7 +232,7 @@ export class AiService implements AnswerStreamer {
         ? `${error.kind} (${error.status ?? 'no status'})`
         : 'unexpected error',
     );
-    onError(describeAiError(error));
+    onError(describeFailure(error));
   }
 
   /** Returns the token, or a user-facing reason string when it cannot be issued. */

@@ -17,6 +17,26 @@ export type RunEvent =
   /** Another provider was taken because of `reason`; shown to the user, never silent. */
   | { type: 'fallback'; from: ProviderInfo; to: ProviderInfo; reason: AiErrorKind };
 
+const SWITCH_REASONS: Readonly<Record<AiErrorKind, string>> = {
+  unconfigured: 'it is not set up',
+  auth: 'it rejected the key',
+  'not-found': 'it could not find the model',
+  'rate-limit': 'it is rate limiting requests',
+  server: 'it had a problem',
+  network: 'it could not be reached',
+  timeout: 'it took too long',
+  budget: 'the monthly spending limit is reached',
+  'content-filter': 'it declined to answer',
+  'bad-request': 'it did not accept the request',
+  aborted: 'it was cancelled',
+  'no-provider': 'it is not available',
+};
+
+/** One sentence for the user about a switch: which provider was left, which was taken, and why. */
+export function describeFallback(event: Extract<RunEvent, { type: 'fallback' }>): string {
+  return `Switched from ${event.from.label} to ${event.to.label}: ${SWITCH_REASONS[event.reason]}.`;
+}
+
 export interface FallbackOptions {
   /** Makes the provider for a route entry; throws `unconfigured` when something it needs is missing. */
   open: (info: ProviderInfo) => ChatProvider;

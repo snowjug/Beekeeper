@@ -119,13 +119,17 @@ export type ConfirmResult =
   | { status: 'failed'; message: string }
   | { status: 'unknown' };
 
-/** Streaming answer updates (Azure OpenAI). */
+/** Streaming answer updates (a language model's reply, or a vision answer). */
 export interface StreamEvent {
   cardId: string;
   /** Text appended to the card's markdown. */
   delta?: string;
   done?: boolean;
   error?: string;
+  /** The model that is answering now (it changes when another provider takes over). */
+  model?: string;
+  /** One line about why another provider took over. */
+  notice?: string;
 }
 
 export interface TimerInfo {

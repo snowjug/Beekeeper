@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { AiError, failureMessage, shouldFailOver, type AiErrorKind } from '@main/ai/errors';
+import {
+  AiError,
+  describeFailure,
+  failureMessage,
+  shouldFailOver,
+  type AiErrorKind,
+} from '@main/ai/errors';
 import { AiError as AzureAiError, describeAiError } from '@main/ai/azureOpenAi';
 
 const ALL_KINDS: readonly AiErrorKind[] = [
@@ -75,6 +81,22 @@ describe('what the user is told', () => {
   it('never carries anything but the provider name that it was given', () => {
     for (const kind of ALL_KINDS) {
       expect(failureMessage(kind, 'Label'), kind).not.toMatch(/sk-|Bearer|api-key/i);
+    }
+  });
+});
+
+describe('what the user is told about a failure', () => {
+  it('is the sentence of the error when it is one of ours, since those never carry a key or a body', () => {
+    const error = new AiError('rate-limit', failureMessage('rate-limit', 'Ollama llama3.2'), 429);
+    expect(describeFailure(error)).toBe(
+      'Ollama llama3.2 is rate limiting requests right now. Try again in a moment.',
+    );
+  });
+
+  it('is a plain "had a problem" for anything else, without a word of what threw', () => {
+    for (const thrown of [new TypeError('Cannot read properties of undefined'), 'boom', null, 42]) {
+      const message = describeFailure(thrown);
+      expect(message).toBe('The language model had a problem answering. Try again in a moment.');
     }
   });
 });

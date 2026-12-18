@@ -2,7 +2,12 @@ import { describe, expect, it, vi } from 'vitest';
 import type { ProviderInfo } from '@shared/ai/providers';
 import type { ChatEvent, ChatProvider, ChatRequest } from '@main/ai/chat';
 import { AiError, type AiErrorKind } from '@main/ai/errors';
-import { streamWithFallback, type FallbackOptions, type RunEvent } from '@main/ai/fallback';
+import {
+  streamWithFallback,
+  describeFallback,
+  type FallbackOptions,
+  type RunEvent,
+} from '@main/ai/fallback';
 
 function info(id: string, overrides: Partial<ProviderInfo> = {}): ProviderInfo {
   return {
@@ -340,6 +345,46 @@ describe('the spending limit', () => {
     );
     const { error } = await run([A], options);
     expect(error?.kind).toBe('server');
+  });
+});
+
+describe('the sentence about a switch', () => {
+  const from = info('a', { label: 'OpenAI' });
+  const to = info('b', { label: 'Ollama llama3.2', local: true });
+  const sentence = (reason: AiErrorKind): string =>
+    describeFallback({ type: 'fallback', from, to, reason });
+
+  it.each([
+    ['rate-limit', 'Switched from OpenAI to Ollama llama3.2: it is rate limiting requests.'],
+    ['server', 'Switched from OpenAI to Ollama llama3.2: it had a problem.'],
+    ['network', 'Switched from OpenAI to Ollama llama3.2: it could not be reached.'],
+    ['timeout', 'Switched from OpenAI to Ollama llama3.2: it took too long.'],
+    ['auth', 'Switched from OpenAI to Ollama llama3.2: it rejected the key.'],
+    ['not-found', 'Switched from OpenAI to Ollama llama3.2: it could not find the model.'],
+    ['unconfigured', 'Switched from OpenAI to Ollama llama3.2: it is not set up.'],
+    ['budget', 'Switched from OpenAI to Ollama llama3.2: the monthly spending limit is reached.'],
+  ] as const)('says why for %s', (reason, expected) => {
+    expect(sentence(reason)).toBe(expected);
+  });
+
+  it('has words for every kind, because the reason is a kind and it must never read "undefined"', () => {
+    for (const kind of [
+      'unconfigured',
+      'auth',
+      'not-found',
+      'rate-limit',
+      'content-filter',
+      'bad-request',
+      'server',
+      'network',
+      'timeout',
+      'aborted',
+      'budget',
+      'no-provider',
+    ] as const) {
+      expect(sentence(kind), kind).not.toContain('undefined');
+      expect(sentence(kind), kind).toMatch(/^Switched from OpenAI to Ollama llama3\.2: .+\.$/);
+    }
   });
 });
 

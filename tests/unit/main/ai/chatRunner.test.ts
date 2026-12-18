@@ -1,0 +1,367 @@
+import { describe, expect, it, vi } from 'vitest';
+import type { ProviderInfo } from '@shared/ai/providers';
+import { emptyUsageFile, type UsageFile } from '@shared/ai/usage';
+import { SettingsSchema, type Settings } from '@shared/settings';
+import type { ChatEvent, ChatProvider, ChatRequest } from '@main/ai/chat';
+import { createChatRunner, type RunOptions } from '@main/ai/chatRunner';
+import { AiError } from '@main/ai/errors';
+import type { RunEvent } from '@main/ai/fallback';
+import { UsageMeter, type UsageStore } from '@main/ai/usageMeter';
+
+const REQUEST: ChatRequest = { messages: [{ role: 'user', content: 'x'.repeat(40) }] };
+
+function info(id: string, overrides: Partial<ProviderInfo> = {}): ProviderInfo {
+  return {
+    id,
+    label: id.toUpperCase(),
+    kind: 'openai-compatible',
+    model: `${id}-model`,
+    local: false,
+    tier: 'balanced',
+    capabilities: ['tools'],
+    // $1 per million in, $1 per million out
+    price: { inputPerMillion: 1, outputPerMillion: 1 },
+    ...overrides,
+  };
+}
+
+const QUICK = info('quick', { tier: 'fast' });
+const CAREFUL = info('careful', { tier: 'deliberate', capabilities: ['tools', 'vision'] });
+const LOCAL = info('local', { local: true, price: null, tier: 'fast' });
+
+type Behaviour = readonly (ChatEvent | Error)[];
+
+class MemoryStore implements UsageStore {
+  file: UsageFile = emptyUsageFile();
+  get(): UsageFile {
+    return this.file;
+  }
+  update(mutate: (current: UsageFile) => UsageFile | void): UsageFile {
+    const result = mutate(this.file);
+    if (result !== undefined) this.file = result;
+    return this.file;
+  }
+}
+
+function setup(
+  providers: readonly ProviderInfo[],
+  behaviours: Record<string, Behaviour>,
+  ai: Record<string, unknown> = {},
+) {
+  const settings: { value: Settings } = { value: SettingsSchema.parse({ ai }) };
+  const store = new MemoryStore();
+  const meter = new UsageMeter({
+    store,
+    now: () => new Date(2026, 11, 18, 12).getTime(),
+    limitUsd: () => settings.value.ai.monthlyLimitUsd,
+  });
+  const asked: string[] = [];
+  const registry = {
+    list: () => [...providers],
+    open: (chosen: ProviderInfo): ChatProvider => ({
+      info: chosen,
+      async *stream() {
+        asked.push(chosen.id);
+        for (const step of behaviours[chosen.id] ?? []) {
+          if (step instanceof Error) throw step;
+          yield await Promise.resolve(step);
+        }
+      },
+    }),
+  };
+  const runner = createChatRunner({
+    registry,
+    meter,
+    settings: () => settings.value,
+    logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+  });
+  const configure = (next: Record<string, unknown>): void => {
+    settings.value = SettingsSchema.parse({ ai: next });
+  };
+  return { runner, meter, store, asked, configure };
+}
+
+const say = (text: string): Behaviour => [
+  { type: 'text', delta: text },
+  { type: 'done', reason: 'stop' },
+];
+
+async function collect(
+  run: AsyncGenerator<RunEvent>,
+): Promise<{ events: RunEvent[]; error: AiError | null }> {
+  const events: RunEvent[] = [];
+  try {
+    for await (const event of run) events.push(event);
+    return { events, error: null };
+  } catch (error) {
+    if (!(error instanceof AiError)) throw error;
+    return { events, error };
+  }
+}
+
+const answered = (events: readonly RunEvent[]): string[] =>
+  events.flatMap((event) => (event.type === 'provider' ? [event.info.id] : []));
+
+async function ask(
+  harness: ReturnType<typeof setup>,
+  options?: RunOptions,
+): Promise<{ events: RunEvent[]; error: AiError | null }> {
+  return collect(harness.runner.run(REQUEST, new AbortController().signal, options));
+}
+
+describe('which model answers', () => {
+  const behaviours = { quick: say('quick'), careful: say('careful'), local: say('local') };
+
+  it('goes by the answer mode of the settings: quick, or more time to think', async () => {
+    const fast = setup([CAREFUL, QUICK], behaviours, { answerMode: 'fast' });
+    expect(answered((await ask(fast)).events)).toEqual(['quick']);
+    const deliberate = setup([CAREFUL, QUICK], behaviours, { answerMode: 'deliberate' });
+    expect(answered((await ask(deliberate)).events)).toEqual(['careful']);
+  });
+
+  it('lets the task override the mode of the settings', async () => {
+    const harness = setup([CAREFUL, QUICK], behaviours, { answerMode: 'fast' });
+    expect(answered((await ask(harness, { mode: 'deliberate' })).events)).toEqual(['careful']);
+  });
+
+  it('asks only a model that can do what the task needs', async () => {
+    const harness = setup([QUICK, CAREFUL], behaviours);
+    expect(answered((await ask(harness, { needs: ['vision'] })).events)).toEqual(['careful']);
+  });
+
+  it('puts the provider the user picked for a mode first', async () => {
+    const harness = setup([QUICK, CAREFUL], behaviours, { preferredFast: 'careful' });
+    expect(answered((await ask(harness)).events)).toEqual(['careful']);
+    const other = setup([QUICK, CAREFUL], behaviours, {
+      preferredDeliberate: 'quick',
+      answerMode: 'deliberate',
+    });
+    expect(answered((await ask(other)).events)).toEqual(['quick']);
+  });
+
+  it('never asks a cloud model when the questions have to stay on this PC', async () => {
+    const harness = setup([QUICK, LOCAL], behaviours, { localOnly: true });
+    const { events, error } = await ask(harness);
+    expect(error).toBeNull();
+    expect(answered(events)).toEqual(['local']);
+    expect(harness.asked).toEqual(['local']);
+  });
+
+  it('says so, and asks no one, when they have to stay on this PC and no model is on it', async () => {
+    const harness = setup([QUICK, CAREFUL], behaviours, { localOnly: true });
+    const { error } = await ask(harness);
+    expect(error?.kind).toBe('no-provider');
+    expect(error?.message).toMatch(/stay on this PC/);
+    expect(harness.asked).toEqual([]);
+  });
+
+  it('says that nothing is set up when there is no model at all', async () => {
+    const harness = setup([], {});
+    const { error } = await ask(harness);
+    expect(error).toMatchObject({
+      kind: 'no-provider',
+      message: 'No language model is set up. Add one in Settings > AI.',
+    });
+  });
+
+  it('names the missing capability when no model has it', async () => {
+    const harness = setup([QUICK], behaviours);
+    const { error } = await ask(harness, { needs: ['vision'] });
+    expect(error?.message).toBe('No model can look at pictures. Add one in Settings > AI.');
+  });
+});
+
+describe('what the settings say is available', () => {
+  it('is yes when a model could answer, and the model that would be asked first', () => {
+    const harness = setup([CAREFUL, QUICK], {});
+    expect(harness.runner.isAvailable()).toBe(true);
+    expect(harness.runner.firstModel()).toBe('quick-model');
+    expect(harness.runner.firstModel({ mode: 'deliberate' })).toBe('careful-model');
+    expect(harness.runner.firstModel({ needs: ['vision'] })).toBe('careful-model');
+  });
+
+  it('is no, with no name, when nothing could answer', () => {
+    const none = setup([], {});
+    expect(none.runner.isAvailable()).toBe(false);
+    expect(none.runner.firstModel()).toBe('');
+    const cloudOnly = setup([QUICK], {}, { localOnly: true });
+    expect(cloudOnly.runner.isAvailable()).toBe(false);
+    expect(setup([QUICK], {}).runner.isAvailable({ needs: ['vision'] })).toBe(false);
+  });
+
+  it('follows the settings as they change', () => {
+    const harness = setup([QUICK, LOCAL], {});
+    expect(harness.runner.firstModel()).toBe('local-model');
+    harness.configure({ preferredFast: 'quick' });
+    expect(harness.runner.firstModel()).toBe('quick-model');
+  });
+});
+
+describe('when a model fails', () => {
+  it('goes on to the next one and says so, and counts only what the one that answered used', async () => {
+    const harness = setup([QUICK, CAREFUL], {
+      quick: [new AiError('rate-limit', 'slow down')],
+      careful: say('careful answer'),
+    });
+    const { events, error } = await ask(harness);
+    expect(error).toBeNull();
+    expect(events.find((event) => event.type === 'fallback')).toMatchObject({
+      from: { id: 'quick' },
+      to: { id: 'careful' },
+      reason: 'rate-limit',
+    });
+    expect(events).toContainEqual({ type: 'text', delta: 'careful answer' });
+    expect(harness.meter.summary().byProvider.map((entry) => entry.id)).toEqual(['careful']);
+  });
+
+  it('does not go on after a refusal for content', async () => {
+    const harness = setup([QUICK, CAREFUL], {
+      quick: [new AiError('content-filter', 'filtered')],
+      careful: say('careful answer'),
+    });
+    const { error } = await ask(harness);
+    expect(error?.kind).toBe('content-filter');
+    expect(harness.asked).toEqual(['quick']);
+  });
+
+  it('tells the user about the last failure when every model failed', async () => {
+    const harness = setup([QUICK, CAREFUL], {
+      quick: [new AiError('rate-limit', 'slow')],
+      careful: [new AiError('network', 'offline')],
+    });
+    expect((await ask(harness)).error?.kind).toBe('network');
+  });
+});
+
+describe('testing one provider', () => {
+  const signal = (): AbortSignal => new AbortController().signal;
+
+  it('asks it a tiny question and says that it is connected, and how long that took', async () => {
+    const harness = setup([QUICK], { quick: say('ready') });
+    const result = await harness.runner.test('quick', signal());
+    expect(result).toMatchObject({ ok: true, message: 'Connected to quick-model.' });
+    expect(result.latencyMs).toBeGreaterThanOrEqual(0);
+    expect(harness.asked).toEqual(['quick']);
+  });
+
+  it('can test a provider the router would not choose first, or at all for this mode', async () => {
+    const harness = setup([QUICK, CAREFUL], { quick: say('ready'), careful: say('ready') });
+    expect(await harness.runner.test('careful', signal())).toMatchObject({ ok: true });
+    expect(harness.asked).toEqual(['careful']);
+  });
+
+  it('says that a provider that is not listed is not ready, and asks no one', async () => {
+    const harness = setup([QUICK], { quick: say('ready') });
+    const result = await harness.runner.test('ghost', signal());
+    expect(result.ok).toBe(false);
+    expect(result.message).toMatch(/not ready/);
+    expect(harness.asked).toEqual([]);
+  });
+
+  it('tells a failure in the words of the provider, and never throws', async () => {
+    const failing = setup([QUICK], {
+      quick: [new AiError('auth', 'Quick rejected the API key. Check the key in Settings > AI.')],
+    });
+    expect(await failing.runner.test('quick', signal())).toMatchObject({
+      ok: false,
+      message: 'Quick rejected the API key. Check the key in Settings > AI.',
+    });
+    const odd = setup([QUICK], { quick: [new TypeError('Cannot read properties of undefined')] });
+    const result = await odd.runner.test('quick', signal());
+    expect(result.ok).toBe(false);
+    expect(result.message).not.toContain('undefined');
+  });
+
+  it('counts an answer that stopped in the middle as a failure', async () => {
+    const harness = setup([QUICK], { quick: [{ type: 'text', delta: 'rea' }] });
+    expect(await harness.runner.test('quick', signal())).toMatchObject({ ok: false });
+  });
+
+  it('is not counted, and not held back by the spending limit: the user asked for it', async () => {
+    const harness = setup([QUICK], { quick: say('ready') }, { monthlyLimitUsd: 0 });
+    expect(await harness.runner.test('quick', signal())).toMatchObject({ ok: true });
+    expect(harness.meter.summary().total.requests).toBe(0);
+  });
+});
+
+describe('what an answer costs', () => {
+  it('is counted for the model that answered, from what it reported', async () => {
+    const harness = setup([QUICK], {
+      quick: [
+        { type: 'text', delta: 'Hello' },
+        { type: 'usage', inputTokens: 1_000_000, outputTokens: 500_000 },
+        { type: 'done', reason: 'stop' },
+      ],
+    });
+    await ask(harness);
+    expect(harness.meter.summary().total).toMatchObject({
+      requests: 1,
+      inputTokens: 1_000_000,
+      outputTokens: 500_000,
+      costUsd: 1.5,
+    });
+  });
+
+  it('stops cloud models once the monthly limit is reached, and a model on this PC takes over', async () => {
+    const harness = setup(
+      [QUICK, LOCAL],
+      {
+        quick: [
+          { type: 'text', delta: 'x' },
+          { type: 'usage', inputTokens: 1_000_000, outputTokens: 1_000_000 },
+          { type: 'done', reason: 'stop' },
+        ],
+        local: say('from this PC'),
+      },
+      { monthlyLimitUsd: 2, preferredFast: 'quick' },
+    );
+    await ask(harness);
+    expect(harness.asked).toEqual(['quick']);
+    // $2 spent of $2: the cloud model is out for the month.
+    const second = await ask(harness);
+    expect(harness.asked).toEqual(['quick', 'local']);
+    expect(second.events.find((event) => event.type === 'fallback')).toMatchObject({
+      from: { id: 'quick' },
+      to: { id: 'local' },
+      reason: 'budget',
+    });
+    expect(second.events).toContainEqual({ type: 'text', delta: 'from this PC' });
+  });
+
+  it('says that the limit is reached when only cloud models are set up', async () => {
+    const harness = setup(
+      [QUICK],
+      {
+        quick: [
+          { type: 'text', delta: 'x' },
+          { type: 'usage', inputTokens: 2_000_000, outputTokens: 0 },
+          { type: 'done', reason: 'stop' },
+        ],
+      },
+      { monthlyLimitUsd: 1 },
+    );
+    await ask(harness);
+    const { error } = await ask(harness);
+    expect(error?.kind).toBe('budget');
+    expect(error?.message).toMatch(/spending limit/);
+    expect(harness.runner.isAvailable()).toBe(true);
+  });
+
+  it('applies a new limit at once', async () => {
+    const harness = setup(
+      [QUICK],
+      {
+        quick: [
+          { type: 'text', delta: 'x' },
+          { type: 'usage', inputTokens: 2_000_000, outputTokens: 0 },
+          { type: 'done', reason: 'stop' },
+        ],
+      },
+      { monthlyLimitUsd: 1 },
+    );
+    await ask(harness);
+    expect((await ask(harness)).error?.kind).toBe('budget');
+    harness.configure({ monthlyLimitUsd: 10 });
+    expect((await ask(harness)).error).toBeNull();
+  });
+});

@@ -76,5 +76,6 @@ export function registerAiHandlers(router: IpcRouter, deps: AiHandlerDeps): void
   router.handle('ai:test', ({ service }) =>
     service === 'elevenlabs' ? deps.testElevenLabs() : deps.ai.test(service),
   );
+  router.handle('ai:testProvider', ({ id }) => deps.ai.testProvider(id));
   router.handle('ai:speechToken', () => deps.ai.speechToken());
 }

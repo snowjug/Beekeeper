@@ -35,6 +35,15 @@ All notable changes to Beekeeper are documented here. The format follows
 
 - Esc in the assistant bar now also cancels a pending confirmation and a streamed answer, as the `stop` command always
   did. Before, it only closed the bar, stopped the voice and the microphone.
+- Answers of the optional Azure OpenAI feature now go through a model router, so that other language models can be
+  added later: it chooses a model, goes on to the next one when one fails (and says so on the card), keeps a count
+  of what each model used (numbers only, in `usage.json`) and can stop cloud models at a monthly spending limit.
+  Error messages now name the model that failed.
+
+### Fixed
+
+- A long answer of the optional Azure OpenAI feature is no longer cut off after 30 seconds. The old client limited the
+  whole answer to 30 seconds; the time limit now applies to the start of the answer and to silences in it.
 
 ## [1.1.1] - 2026-11-11
 

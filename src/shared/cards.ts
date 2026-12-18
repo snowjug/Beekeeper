@@ -77,12 +77,14 @@ export interface TextCard extends CardBase {
   markdown: string;
 }
 
-/** Streaming answer from Azure OpenAI. `markdown` grows through assistant:stream events. */
+/** Streaming answer from a language model. `markdown` grows through assistant:stream events. */
 export interface AnswerCard extends CardBase {
   kind: 'answer';
   markdown: string;
   streaming: boolean;
   model?: string;
+  /** Why another model took over, when one did. */
+  notice?: string;
   error?: string;
 }
 

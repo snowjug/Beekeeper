@@ -17,12 +17,16 @@ import {
   shell,
 } from 'electron';
 import type { StatusCard } from '@shared/cards';
+import { emptyUsageFile, UsageFileSchema, type UsageFile } from '@shared/ai/usage';
 import type { UpdateState } from '@shared/ipc/types';
 import { APP_ID } from '@shared/constants';
 import { getModelUrlPath } from '@shared/models';
 import { APP_ORIGIN } from '@shared/windows';
 import { AiService } from './ai/aiService';
 import { AzureOpenAiClient } from './ai/azureOpenAi';
+import { createChatRunner } from './ai/chatRunner';
+import { createRegistry } from './ai/registry';
+import { UsageMeter } from './ai/usageMeter';
 import { buildSettingsView } from './settingsView';
 import { AssistantService } from './assistant/assistantService';
 import { replacementForSettled } from './assistant/settledCards';
@@ -62,6 +66,7 @@ import { createConfirmationService } from './services/confirmation';
 import { createDictionaryService } from './services/dictionary';
 import { createGeolocationService } from './services/geolocation';
 import { createHistoryService, openHistoryStore } from './services/history';
+import { JsonStore } from './services/jsonStore';
 import { ModelManager } from './services/modelManager';
 import { createNotesService, openNotesStore } from './services/notes';
 import { SecureKeys } from './services/secureKeys';
@@ -264,8 +269,34 @@ export function bootstrap(mainDir: string): AppContext {
   });
 
   // ---- optional cloud features, OCR and Circle to Search --------------------------------------------
+  // Language models: the ones that are set up (Azure and the user's own), chosen and ordered by the
+  // router, with fallback and a count of what each used, kept under the monthly limit.
+  const usageStore = new JsonStore<UsageFile>({
+    filePath: join(paths.userData, 'usage.json'),
+    defaults: emptyUsageFile,
+    parse: (raw) => UsageFileSchema.parse(raw),
+    logger,
+  });
+  const usageMeter = new UsageMeter({
+    store: usageStore,
+    limitUsd: () => settings.get().ai.monthlyLimitUsd,
+    logger,
+  });
+  const chat = createChatRunner({
+    registry: createRegistry({
+      settings: () => settings.get(),
+      keys,
+      env: azureEnv,
+      fetch: netFetch,
+      logger,
+    }),
+    meter: usageMeter,
+    settings: () => settings.get(),
+    logger,
+  });
   const ai = new AiService({
     client: new AzureOpenAiClient({ fetch: netFetch, logger }),
+    chat,
     fetch: netFetch,
     settings: () => settings.get(),
     keys,
@@ -642,6 +673,7 @@ export function bootstrap(mainDir: string): AppContext {
     historyStore.flushSync();
     notesStore.flushSync();
     timersStore.flushSync();
+    usageStore.flushSync();
     for (const win of BrowserWindow.getAllWindows()) win.removeAllListeners('close');
     tray.destroy();
   });

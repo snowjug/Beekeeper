@@ -1,0 +1,114 @@
+/**
+ * Answers a request with the language models that are set up: the router chooses and orders them from the
+ * user's settings (quick or deliberate, what the task needs, whether it may leave this PC, the user's own
+ * pick), the fallback moves on when a provider fails, and the meter counts what each one used and keeps
+ * cloud models under the spending limit. Commands and the assistant only see this.
+ */
+import type { ModelCapability } from '@shared/ai/providers';
+import type { AiTestResult } from '@shared/ipc/types';
+import type { Logger } from '@shared/logger';
+import type { Settings } from '@shared/settings';
+import type { ChatRequest } from './chat';
+import { AiError, describeFailure, failureMessage } from './errors';
+import { streamWithFallback, type RunEvent } from './fallback';
+import type { Registry } from './registry';
+import { routeModels, type ReasoningMode, type RouteResult } from './router';
+import type { UsageMeter } from './usageMeter';
+
+export interface RunOptions {
+  /** What the task cannot do without, such as looking at a picture. */
+  needs?: readonly ModelCapability[];
+  /** Overrides the user's choice of quick or deliberate answers for this task. */
+  mode?: ReasoningMode;
+}
+
+export interface ChatRunner {
+  /** True when some model could answer now (a spending limit is only found out when asking). */
+  isAvailable(options?: RunOptions): boolean;
+  /** The model that would be asked first, or an empty string when there is none. */
+  firstModel(options?: RunOptions): string;
+  /** Streams the run. Throws an `AiError`; the first of its events names the provider. */
+  run(request: ChatRequest, signal: AbortSignal, options?: RunOptions): AsyncGenerator<RunEvent>;
+  /**
+   * Asks one provider a tiny question, to see that its address, model and key work. Never throws. It is
+   * not counted and not held back by the spending limit: the user asked for it, and it costs a few tokens.
+   */
+  test(id: string, signal: AbortSignal): Promise<AiTestResult>;
+}
+
+export interface ChatRunnerDeps {
+  registry: Pick<Registry, 'list' | 'open'>;
+  meter: Pick<UsageMeter, 'observe' | 'assertAllowed'>;
+  settings: () => Settings;
+  logger: Logger;
+}
+
+export function createChatRunner(deps: ChatRunnerDeps): ChatRunner {
+  const route = (options: RunOptions = {}): RouteResult => {
+    const { ai } = deps.settings();
+    return routeModels(deps.registry.list(), {
+      mode: options.mode ?? ai.answerMode,
+      needs: options.needs ?? [],
+      localOnly: ai.localOnly,
+      preferred: {
+        ...(ai.preferredFast === '' ? {} : { fast: ai.preferredFast }),
+        ...(ai.preferredDeliberate === '' ? {} : { deliberate: ai.preferredDeliberate }),
+      },
+    });
+  };
+
+  return {
+    isAvailable: (options) => route(options).ok,
+
+    firstModel(options) {
+      const routed = route(options);
+      return routed.ok ? (routed.providers[0]?.model ?? '') : '';
+    },
+
+    async *run(request, signal, options) {
+      const routed = route(options);
+      if (!routed.ok) throw new AiError('no-provider', routed.message);
+      yield* deps.meter.observe(
+        streamWithFallback(routed.providers, request, signal, {
+          open: (info) => deps.registry.open(info),
+          allow: (info) => {
+            deps.meter.assertAllowed(info);
+          },
+          logger: deps.logger,
+        }),
+        request,
+      );
+    },
+
+    async test(id, signal) {
+      const info = deps.registry.list().find((candidate) => candidate.id === id);
+      if (info === undefined) {
+        return {
+          ok: false,
+          message:
+            'That model is not ready: it is switched off, or it still needs an address, a model name or, for a server in the cloud, a key.',
+        };
+      }
+      const started = Date.now();
+      try {
+        const provider = deps.registry.open(info);
+        const question: ChatRequest = {
+          messages: [{ role: 'user', content: 'Reply with the single word: ready' }],
+        };
+        let finished = false;
+        for await (const event of provider.stream(question, signal)) {
+          if (event.type === 'done') finished = true;
+        }
+        // A server that stops in the middle should say so here, not on the first real question.
+        if (!finished) throw new AiError('network', failureMessage('network', info.label));
+        return {
+          ok: true,
+          message: `Connected to ${info.model}.`,
+          latencyMs: Date.now() - started,
+        };
+      } catch (error) {
+        return { ok: false, message: describeFailure(error), latencyMs: Date.now() - started };
+      }
+    },
+  };
+}

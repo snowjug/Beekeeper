@@ -415,6 +415,12 @@ export class AssistantController {
 
   private onStream(event: StreamEvent): void {
     const state = this.store.getState();
+    if (event.model || event.notice) {
+      state.noteAnswerSource(event.cardId, {
+        ...(event.model ? { model: event.model } : {}),
+        ...(event.notice ? { notice: event.notice } : {}),
+      });
+    }
     if (event.delta) state.appendAnswer(event.cardId, event.delta);
     if (event.done || event.error) {
       state.finishAnswer(event.cardId, event.error);

@@ -88,7 +88,7 @@ describe('the providers that can be used', () => {
       expect(registry.list()).toEqual([
         {
           id: AZURE_PROVIDER_ID,
-          label: 'Azure gpt-4o',
+          label: 'Azure OpenAI',
           kind: 'azure-openai',
           model: 'gpt-4o',
           local: false,

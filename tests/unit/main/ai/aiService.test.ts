@@ -1,46 +1,122 @@
 import { describe, expect, it, vi } from 'vitest';
+import type { ProviderInfo } from '@shared/ai/providers';
+import { emptyUsageFile, type UsageFile } from '@shared/ai/usage';
 import { silentLogger } from '@shared/logger';
 import { SettingsSchema, type Settings } from '@shared/settings';
 import { AiService, buildMessages, buildVisionMessages } from '@main/ai/aiService';
 import { AiError, type AzureOpenAiClient } from '@main/ai/azureOpenAi';
+import { createChatRunner, type ChatRunner } from '@main/ai/chatRunner';
+import type { ChatMessage, ChatPart } from '@main/ai/chat';
+import { failureMessage } from '@main/ai/errors';
+import type { RunEvent } from '@main/ai/fallback';
+import { createRegistry } from '@main/ai/registry';
+import { UsageMeter, type UsageStore } from '@main/ai/usageMeter';
 
 function settings(ai: Partial<Settings['ai']> = {}): Settings {
   return SettingsSchema.parse({ ai: { useAzureOpenAi: true, useAzureSpeech: true, ...ai } });
 }
 
-/** A fake client.stream: yields the items, then optionally throws. */
-function streamOf(items: string[], error?: Error): () => AsyncGenerator<string> {
-  return async function* () {
-    await Promise.resolve();
-    for (const item of items) yield item;
-    if (error) throw error;
+const AZURE: ProviderInfo = {
+  id: 'azure',
+  label: 'Azure OpenAI',
+  kind: 'azure-openai',
+  model: 'gpt-4o',
+  local: false,
+  tier: 'balanced',
+  capabilities: ['tools', 'vision'],
+  price: null,
+};
+
+const OLLAMA: ProviderInfo = {
+  id: 'ollama',
+  label: 'Ollama llama3.2',
+  kind: 'openai-compatible',
+  model: 'llama3.2',
+  local: true,
+  tier: 'fast',
+  capabilities: [],
+  price: null,
+};
+
+/** A runner that plays a script of events, then optionally throws, and remembers how it was asked. */
+function scripted(events: readonly RunEvent[], error?: Error) {
+  const asked: Array<{ request: unknown; options: unknown }> = [];
+  const runner: ChatRunner = {
+    isAvailable: () => true,
+    firstModel: () => 'gpt-4o',
+    async *run(request, _signal, options) {
+      asked.push({ request, options });
+      await Promise.resolve();
+      yield* events;
+      if (error) throw error;
+    },
+    test: () => Promise.resolve({ ok: true, message: 'ok' }),
   };
+  return { runner, asked };
+}
+
+const text = (delta: string): RunEvent => ({ type: 'text', delta });
+const done: RunEvent = { type: 'done', reason: 'stop' };
+
+class MemoryStore implements UsageStore {
+  file: UsageFile = emptyUsageFile();
+  get(): UsageFile {
+    return this.file;
+  }
+  update(mutate: (current: UsageFile) => UsageFile | void): UsageFile {
+    const result = mutate(this.file);
+    if (result !== undefined) this.file = result;
+    return this.file;
+  }
 }
 
 function textOf(content: unknown): string {
   return typeof content === 'string' ? content : JSON.stringify(content);
 }
 
+/** The parts of a user message that was sent as parts (a picture and a question), not as plain text. */
+function partsOf(message: ChatMessage | undefined): readonly ChatPart[] {
+  return message?.role === 'user' && typeof message.content !== 'string' ? message.content : [];
+}
+
 function service(options: {
   ai?: Partial<Settings['ai']>;
   keys?: Partial<Record<'speech' | 'openai', string>>;
   env?: Record<string, string>;
-  stream?: (...args: unknown[]) => AsyncGenerator<string>;
+  /** Answers instead of the real router, registry and meter. */
+  chat?: ChatRunner;
   fetch?: typeof fetch;
   now?: () => number;
 }) {
   const test = vi.fn(() => Promise.resolve({ ok: true, message: 'ok' }));
-  const client = {
-    stream: options.stream ?? streamOf([]),
-    test,
-  } as unknown as AzureOpenAiClient;
+  const client = { test } as unknown as AzureOpenAiClient;
+  const current = () => settings(options.ai);
+  const keys = { get: (name: 'speech' | 'openai') => options.keys?.[name] ?? null };
+  const fetchImpl = options.fetch ?? (() => Promise.reject(new Error('no network')));
+  const store = new MemoryStore();
+  const chat =
+    options.chat ??
+    createChatRunner({
+      registry: createRegistry({
+        settings: current,
+        keys,
+        env: options.env ?? {},
+        fetch: fetchImpl,
+        logger: silentLogger,
+      }),
+      meter: new UsageMeter({ store, limitUsd: () => null }),
+      settings: current,
+      logger: silentLogger,
+    });
   return {
     test,
+    store,
     ai: new AiService({
       client,
-      fetch: options.fetch ?? (() => Promise.reject(new Error('no network'))),
-      settings: () => settings(options.ai),
-      keys: { get: (name) => options.keys?.[name] ?? null },
+      chat,
+      fetch: fetchImpl,
+      settings: current,
+      keys,
       env: options.env ?? {},
       logger: silentLogger,
       ...(options.now ? { now: options.now } : {}),
@@ -100,31 +176,43 @@ describe('prompt building', () => {
     expect(textOf(buildMessages('hi', [])[0]?.content)).not.toContain('Earlier requests');
   });
 
-  it('sends the circled image as a data URL with the question', () => {
+  it('sends the circled image with the question, as a picture and not as text', () => {
     const [, user] = buildVisionMessages(Buffer.from('png'), '  what is this? ');
-    const parts = user?.content as Array<{
-      type: string;
-      text?: string;
-      image_url?: { url: string };
-    }>;
+    const parts = partsOf(user);
     expect(parts[0]).toEqual({ type: 'text', text: 'what is this?' });
-    expect(parts[1]?.image_url?.url).toBe(
-      `data:image/png;base64,${Buffer.from('png').toString('base64')}`,
+    expect(parts[1]).toEqual({
+      type: 'image',
+      mimeType: 'image/png',
+      data: Buffer.from('png').toString('base64'),
+    });
+    const fallback = partsOf(buildVisionMessages(Buffer.from('x'), undefined)[1])[0];
+    expect(fallback?.type === 'text' ? fallback.text : '').toMatch(/What is this/);
+  });
+});
+
+describe('testing a language model', () => {
+  it('asks the runner to test that provider, with a time limit, and returns what it says', async () => {
+    const test = vi.fn((_id: string, _signal: AbortSignal) =>
+      Promise.resolve({ ok: true, message: 'Connected to llama3.2.', latencyMs: 120 }),
     );
-    const fallback = buildVisionMessages(Buffer.from('x'), undefined)[1]?.content as Array<{
-      text?: string;
-    }>;
-    expect(fallback[0]?.text).toMatch(/What is this/);
+    const { runner } = scripted([]);
+    const { ai } = service({ chat: { ...runner, test } });
+    expect(await ai.testProvider('ollama')).toEqual({
+      ok: true,
+      message: 'Connected to llama3.2.',
+      latencyMs: 120,
+    });
+    expect(test).toHaveBeenCalledTimes(1);
+    expect(test.mock.calls[0]?.[0]).toBe('ollama');
+    const signal = test.mock.calls[0]?.[1];
+    expect(signal?.aborted).toBe(false);
   });
 });
 
 describe('AiService streaming', () => {
   it('emits deltas then done', async () => {
-    const { ai } = service({
-      ai: FULL,
-      keys: { openai: 'k' },
-      stream: streamOf(['Hel', 'lo']),
-    });
+    const { runner } = scripted([text('Hel'), text('lo'), done]);
+    const { ai } = service({ chat: runner });
     const events: unknown[] = [];
     await ai.stream({ cardId: 'c1', prompt: 'hi', turns: [] }, new AbortController().signal, (e) =>
       events.push(e),
@@ -134,6 +222,49 @@ describe('AiService streaming', () => {
       { cardId: 'c1', delta: 'lo' },
       { cardId: 'c1', done: true },
     ]);
+  });
+
+  it('names the model that answers, and says when another one took over and why', async () => {
+    const { runner } = scripted([
+      { type: 'provider', info: AZURE },
+      { type: 'fallback', from: AZURE, to: OLLAMA, reason: 'rate-limit' },
+      { type: 'provider', info: OLLAMA },
+      text('From this PC'),
+      done,
+    ]);
+    const { ai } = service({ chat: runner });
+    const events: unknown[] = [];
+    await ai.stream({ cardId: 'c1', prompt: 'hi', turns: [] }, new AbortController().signal, (e) =>
+      events.push(e),
+    );
+    expect(events).toEqual([
+      { cardId: 'c1', model: 'gpt-4o' },
+      {
+        cardId: 'c1',
+        notice: 'Switched from Azure OpenAI to Ollama llama3.2: it is rate limiting requests.',
+      },
+      { cardId: 'c1', model: 'llama3.2' },
+      { cardId: 'c1', delta: 'From this PC' },
+      { cardId: 'c1', done: true },
+    ]);
+  });
+
+  it('asks the runner with the conversation so far, and no special needs', async () => {
+    const { runner, asked } = scripted([text('x'), done]);
+    const { ai } = service({ chat: runner });
+    await ai.stream(
+      {
+        cardId: 'c',
+        prompt: 'and tomorrow?',
+        turns: [{ id: '1', at: 1, text: 'weather', commandId: null }],
+      },
+      new AbortController().signal,
+      () => undefined,
+    );
+    expect(asked).toHaveLength(1);
+    expect(asked[0]?.options).toEqual({});
+    expect(JSON.stringify(asked[0]?.request)).toContain('and tomorrow?');
+    expect(JSON.stringify(asked[0]?.request)).toContain('weather');
   });
 
   it('reports configuration and API failures as friendly errors', async () => {
@@ -149,11 +280,8 @@ describe('AiService streaming', () => {
       error: expect.stringContaining('Settings > AI') as string,
     });
 
-    const failing = service({
-      ai: FULL,
-      keys: { openai: 'k' },
-      stream: streamOf([], new AiError('auth', 'x')),
-    });
+    const { runner } = scripted([], new AiError('auth', failureMessage('auth', 'Azure OpenAI')));
+    const failing = service({ chat: runner });
     const failed: unknown[] = [];
     await failing.ai.stream(
       { cardId: 'c', prompt: 'x', turns: [] },
@@ -163,12 +291,21 @@ describe('AiService streaming', () => {
     expect(failed[0]).toMatchObject({ error: expect.stringContaining('rejected') as string });
   });
 
+  it('says it went wrong without a word of what threw, when it is not an AiError', async () => {
+    const { runner } = scripted([], new TypeError('Cannot read properties of undefined'));
+    const { ai } = service({ chat: runner });
+    const events: Array<{ error?: string }> = [];
+    await ai.stream({ cardId: 'c', prompt: 'x', turns: [] }, new AbortController().signal, (e) =>
+      events.push(e),
+    );
+    expect(events).toHaveLength(1);
+    expect(events[0]?.error).toMatch(/problem answering/);
+    expect(events[0]?.error).not.toContain('undefined');
+  });
+
   it('a cancelled stream finishes quietly', async () => {
-    const { ai } = service({
-      ai: FULL,
-      keys: { openai: 'k' },
-      stream: streamOf([], new AiError('aborted', 'x')),
-    });
+    const { runner } = scripted([], new AiError('aborted', 'x'));
+    const { ai } = service({ chat: runner });
     const events: unknown[] = [];
     await ai.askAboutImage(
       { png: Buffer.from('x'), question: undefined, streamId: 's' },
@@ -176,6 +313,116 @@ describe('AiService streaming', () => {
       (e) => events.push(e),
     );
     expect(events).toEqual([{ streamId: 's', done: true }]);
+  });
+
+  it('asks only a model that can see pictures for the circled region, and shows just the text', async () => {
+    const { runner, asked } = scripted([
+      { type: 'provider', info: AZURE },
+      { type: 'fallback', from: AZURE, to: OLLAMA, reason: 'server' },
+      text('A cat.'),
+      done,
+    ]);
+    const { ai } = service({ chat: runner });
+    const events: unknown[] = [];
+    await ai.askAboutImage(
+      { png: Buffer.from('png'), question: 'what is this?', streamId: 's' },
+      new AbortController().signal,
+      (e) => events.push(e),
+    );
+    expect(asked[0]?.options).toEqual({ needs: ['vision'] });
+    expect(events).toEqual([
+      { streamId: 's', delta: 'A cat.' },
+      { streamId: 's', done: true },
+    ]);
+  });
+});
+
+describe('AiService with the real models behind it', () => {
+  const sse = (...payloads: unknown[]): Response => {
+    const body = `${payloads.map((p) => `data: ${JSON.stringify(p)}\n\n`).join('')}data: [DONE]\n\n`;
+    return new Response(
+      new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode(body));
+          controller.close();
+        },
+      }),
+      { status: 200 },
+    );
+  };
+
+  it('answers through the Azure deployment with its key, and counts what it used', async () => {
+    const fetchMock = vi.fn((_url: string, _init: RequestInit) =>
+      Promise.resolve(
+        sse(
+          { choices: [{ delta: { content: 'Hel' }, finish_reason: null }] },
+          { choices: [{ delta: { content: 'lo' }, finish_reason: 'stop' }] },
+          { choices: [], usage: { prompt_tokens: 40, completion_tokens: 2 } },
+        ),
+      ),
+    );
+    const { ai, store } = service({
+      ai: FULL,
+      keys: { openai: 'azure-key' },
+      fetch: fetchMock as unknown as typeof fetch,
+    });
+    const events: unknown[] = [];
+    await ai.stream({ cardId: 'c', prompt: 'hi', turns: [] }, new AbortController().signal, (e) =>
+      events.push(e),
+    );
+    expect(events).toEqual([
+      { cardId: 'c', model: 'gpt-4o' },
+      { cardId: 'c', delta: 'Hel' },
+      { cardId: 'c', delta: 'lo' },
+      { cardId: 'c', done: true },
+    ]);
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toContain('/openai/deployments/gpt-4o/chat/completions');
+    expect(init.headers).toMatchObject({ 'api-key': 'azure-key' });
+    const month = Object.values(store.file.months)[0];
+    expect(month?.['azure']).toMatchObject({ requests: 1, inputTokens: 40, outputTokens: 2 });
+  });
+
+  it('keeps going past thirty seconds: a long answer is not cut off by a total timeout', async () => {
+    vi.useFakeTimers();
+    try {
+      let push: (text: string) => void = () => undefined;
+      let close: () => void = () => undefined;
+      const encoder = new TextEncoder();
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          push = (value) => controller.enqueue(encoder.encode(value));
+          close = () => controller.close();
+        },
+      });
+      const { ai } = service({
+        ai: FULL,
+        keys: { openai: 'k' },
+        fetch: () => Promise.resolve(new Response(body, { status: 200 })),
+      });
+      const events: Array<{ delta?: string; done?: boolean; error?: string }> = [];
+      const run = ai.stream(
+        { cardId: 'c', prompt: 'long', turns: [] },
+        new AbortController().signal,
+        (e) => events.push(e),
+      );
+      await vi.advanceTimersByTimeAsync(0);
+      for (let i = 0; i < 4; i += 1) {
+        push(
+          `data: ${JSON.stringify({ choices: [{ delta: { content: `part${i} ` }, finish_reason: null }] })}\n\n`,
+        );
+        await vi.advanceTimersByTimeAsync(20_000);
+      }
+      push(`data: ${JSON.stringify({ choices: [{ delta: {}, finish_reason: 'stop' }] })}\n\n`);
+      push('data: [DONE]\n\n');
+      close();
+      await run;
+      expect(events.some((e) => e.error !== undefined)).toBe(false);
+      expect(events.filter((e) => e.delta !== undefined)).toHaveLength(4);
+      expect(events.at(-1)).toEqual({ cardId: 'c', done: true });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

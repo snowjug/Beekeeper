@@ -56,10 +56,12 @@ describe('IPC contract', () => {
       'ai:setKey',
       'ai:clearKey',
       'ai:test',
+      'ai:testProvider',
     ] as const) {
       expect(canInvoke('assistant', channel)).toBe(false);
       expect(canInvoke('circle', channel)).toBe(false);
       expect(canInvoke('worker', channel)).toBe(false);
+      expect(canInvoke('settings', channel), channel).toBe(true);
     }
   });
 });
@@ -78,6 +80,23 @@ describe('validateInvoke', () => {
     for (const name of ['speech', 'openai', 'elevenlabs', 'llm:openai', 'llm:my-ollama']) {
       expect(validateInvoke('ai:setKey', { name, value: 'long-enough-key' }).ok, name).toBe(true);
       expect(validateInvoke('ai:clearKey', { name }).ok, name).toBe(true);
+    }
+  });
+
+  it('takes the id of one provider to test, and nothing else', () => {
+    for (const id of ['azure', 'ollama', 'my-server-2']) {
+      expect(validateInvoke('ai:testProvider', { id }).ok, id).toBe(true);
+    }
+    for (const bad of [
+      { id: '' },
+      { id: 'Bad Id' },
+      { id: '../x' },
+      { id: 'a'.repeat(32) },
+      { id: 42 },
+      {},
+      undefined,
+    ]) {
+      expect(validateInvoke('ai:testProvider', bad).ok, JSON.stringify(bad)).toBe(false);
     }
   });
 

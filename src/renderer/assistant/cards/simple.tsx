@@ -69,7 +69,7 @@ export function TextCardView({ card, index }: { card: TextCard; index: number })
   );
 }
 
-/** Streaming Azure OpenAI answer: markdown grows token by token with a soft caret. */
+/** Streaming language-model answer: markdown grows token by token with a soft caret. */
 export function AnswerCardView({ card, index }: { card: AnswerCard; index: number }) {
   const controller = useController();
   return (
@@ -92,6 +92,7 @@ export function AnswerCardView({ card, index }: { card: AnswerCard; index: numbe
       }
     >
       <div aria-live="polite" aria-busy={card.streaming}>
+        {card.notice ? <p className="mb-2 text-[12px] text-fg-faint">{card.notice}</p> : null}
         {card.markdown ? (
           <Markdown text={card.markdown} />
         ) : card.streaming ? (

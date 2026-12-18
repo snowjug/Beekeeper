@@ -48,7 +48,7 @@ export function createRegistry(deps: RegistryDeps): Registry {
     if (config === null) return null;
     return {
       id: AZURE_PROVIDER_ID,
-      label: `Azure ${config.deployment}`,
+      label: 'Azure OpenAI',
       kind: 'azure-openai',
       model: config.deployment,
       local: false,

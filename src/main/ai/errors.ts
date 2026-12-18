@@ -75,6 +75,11 @@ export function failureMessage(kind: AiErrorKind, label: string): string {
   }
 }
 
+/** One sentence for the user about any failure: an `AiError` already is one, anything else is a server problem. */
+export function describeFailure(error: unknown): string {
+  return error instanceof AiError ? error.message : failureMessage('server', 'The language model');
+}
+
 /** The error for an HTTP status that a provider answered with; the body only tells filters apart. */
 export function errorFromHttpStatus(status: number, body: string, label: string): AiError {
   const make = (kind: AiErrorKind): AiError =>

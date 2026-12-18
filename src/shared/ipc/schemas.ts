@@ -79,6 +79,8 @@ export const SETTINGS_PAGES = [
 ] as const;
 
 const secretName = z.enum(['speech', 'openai', 'elevenlabs']);
+/** The id of a language-model provider: the Azure deployment ("azure") or one the user added. */
+const providerId = z.string().regex(/^[a-z0-9][a-z0-9-]{0,30}$/);
 /** A key of the key store: one of the fixed ones, or one language-model provider's (`llm:<id>`). */
 const keyName = z.union([
   secretName,
@@ -185,6 +187,7 @@ export const invokeSchemas = {
   },
   'ai:clearKey': { input: z.object({ name: keyName }), output: out<SettingsView>() },
   'ai:test': { input: z.object({ service: secretName }), output: out<AiTestResult>() },
+  'ai:testProvider': { input: z.object({ id: providerId }), output: out<AiTestResult>() },
   'ai:speechToken': { input: z.void(), output: out<SpeechTokenResult | null>() },
 
   'circle:getSession': { input: z.void(), output: out<CircleSession | null>() },
