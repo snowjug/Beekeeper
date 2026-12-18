@@ -159,6 +159,8 @@ function setup(
     mayLookAt?: (window: WindowInfo) => boolean;
     /** Whether the user still allows the screen to be taken: asked before and after every capture of a step. */
     mayCapture?: () => boolean;
+    /** The state the engine was in when the task began, when that could be told. */
+    engineAtStart?: () => EngineState | null;
     answers?: (prompt: AskedPrompt) => 'approved' | 'declined';
   } = {},
 ) {
@@ -191,6 +193,9 @@ function setup(
     ...(options.screenText === undefined ? {} : { screenText: { read } }),
     ...(options.mayLookAt === undefined ? {} : { mayLookAt: options.mayLookAt }),
     ...(options.mayCapture === undefined ? {} : { mayCapture: options.mayCapture }),
+    ...(options.engineAtStart === undefined
+      ? {}
+      : { engineAtStart: () => Promise.resolve(options.engineAtStart?.() ?? null) }),
     sleep,
     onWorking,
     onEngaged,
@@ -563,6 +568,42 @@ describe('the task and the engine', () => {
     const second = await run(task, 'look_at_screen');
     expect(second.status).toBe('done');
     expect(desktop.resumed).toBe(1);
+  });
+
+  describe('when it is told what state the engine was in when the task began', () => {
+    it.each([
+      ['paused', 'paused'],
+      ['stopped', 'stopped'],
+    ] as const)(
+      'lets the engine go on that was %s already when the task began: that was before it, and the task is a new request',
+      async (state, began) => {
+        const { run, begin, desktop } = setup({ engineAtStart: () => began });
+        desktop.engineState = state;
+        const outcome = await run(begin(), 'look_at_screen');
+        expect(outcome.status).toBe('done');
+        expect(desktop.resumed).toBe(1);
+      },
+    );
+
+    it.each([
+      ['ready', 'paused'],
+      ['running', 'paused'],
+      [null, 'paused'],
+      ['ready', 'stopped'],
+      [null, 'stopped'],
+      ['paused', 'stopped'],
+    ] as const)(
+      'does not let the engine go on when the task began with it %s and it is %s now: the user did that during the task',
+      async (began, now) => {
+        const { run, begin, desktop, onTakeover } = setup({ engineAtStart: () => began });
+        desktop.engineState = now;
+        const outcome = await run(begin('task-1'), 'look_at_screen');
+        expect(outcome.status).toBe('failed');
+        expect(desktop.resumed).toBe(0);
+        expect(desktop.observed).toEqual([]);
+        expect(onTakeover).toHaveBeenCalledWith('task-1', now);
+      },
+    );
   });
 });
 

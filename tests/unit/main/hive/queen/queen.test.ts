@@ -176,6 +176,8 @@ describe('the Queen and the screen', () => {
       guardian?: Partial<Settings['guardian']>;
       /** What the engine says its state is, when it is asked without being started. */
       peek?: () => EngineState | null;
+      /** What state the engine says it is in when it is asked for its state, which starts it. Default: ready. */
+      engineState?: () => EngineState;
       /** A step waits for this before it is done. */
       actGate?: Promise<void>;
       /** A step is refused with this. */
@@ -219,7 +221,7 @@ describe('the Queen and the screen', () => {
         return options.held === true ? 'held' : 'done';
       },
       show: () => Promise.resolve(),
-      state: () => Promise.resolve('ready'),
+      state: () => Promise.resolve(options.engineState?.() ?? 'ready'),
       release: () => {
         released += 1;
       },
@@ -793,6 +795,71 @@ describe('the Queen and the screen', () => {
     });
   });
 
+  describe('an engine that the user stopped before the task, and one that they stopped during it', () => {
+    const TURNS: readonly (readonly RunEvent[])[] = [
+      [call('use_screen', WHY, 'u'), done],
+      [call('look_at_screen', {}, 'a'), done],
+      [text('Notepad is open.'), done],
+    ];
+
+    it("is let go on for a task that began after the stop: the new request is the user's word for it", async () => {
+      const engine = { state: 'stopped' as EngineState };
+      const built = withScreen({
+        engineState: () => engine.state,
+        peek: () => engine.state,
+        onResume: () => {
+          engine.state = 'ready';
+        },
+        turns: TURNS,
+      });
+      built.queen.port.start(REQUEST);
+      await built.queen.manager.idle();
+      expect(built.resumed()).toBe(1);
+      expect(built.observed).toHaveLength(1);
+      expect(built.queen.manager.list()[0]).toMatchObject({ state: 'succeeded' });
+    });
+
+    it('is not let go on when the user stopped it after the task began, before its first look: that stop is theirs', async () => {
+      const engine = { state: 'ready' as EngineState };
+      const stopAll = vi.fn();
+      const built = withScreen({
+        engineState: () => engine.state,
+        peek: () => engine.state,
+        stopAll,
+        pollMs: 5,
+        turns: [...TURNS, [text('I could not look.'), done]],
+      });
+      // The user presses Escape twice while they answer the question about using the screen.
+      built.approvals.onAsk = () => {
+        engine.state = 'stopped';
+      };
+      built.queen.port.start(REQUEST);
+      await built.queen.manager.idle().catch(() => undefined);
+      expect(built.resumed()).toBe(0);
+      expect(built.observed).toEqual([]);
+      expect(stopAll).toHaveBeenCalledWith();
+    });
+
+    it('is not let go on when the user took over after the task began, before its first look', async () => {
+      const engine = { state: 'ready' as EngineState };
+      const built = withScreen({
+        engineState: () => engine.state,
+        peek: () => engine.state,
+        pollMs: 5,
+        turns: [...TURNS, [text('I could not look.'), done]],
+      });
+      built.approvals.onAsk = () => {
+        engine.state = 'paused';
+      };
+      built.queen.port.start(REQUEST);
+      await vi.waitFor(() => expect(built.queen.manager.current()?.state).toBe('paused'));
+      expect(built.resumed()).toBe(0);
+      expect(built.observed).toEqual([]);
+      built.queen.manager.control(built.queen.manager.current()?.id ?? '', 'cancel');
+      await built.queen.manager.idle();
+    });
+  });
+
   describe('a step that the engine holds for the user to confirm on the screen', () => {
     const HELD: readonly (readonly RunEvent[])[] = [
       [call('use_screen', WHY, 'u'), done],
@@ -1099,7 +1166,7 @@ describe('the Queen and the screen', () => {
       await queen.manager.idle();
     });
 
-    it('does not ask the engine about a task that has not looked at the screen', async () => {
+    it('asks the engine once as a task begins, and never keeps asking about a task that has not looked at the screen', async () => {
       const { queen, peeked } = withScreen({
         turns: [[text('Done.'), done]],
         peek: () => 'running',
@@ -1107,8 +1174,10 @@ describe('the Queen and the screen', () => {
       });
       queen.port.start(REQUEST);
       await queen.manager.idle();
+      // The one question, without starting anything, is what the engine was doing before the task.
+      expect(peeked()).toBe(1);
       await new Promise((resolve) => setTimeout(resolve, 30));
-      expect(peeked()).toBe(0);
+      expect(peeked()).toBe(1);
     });
 
     it('stops asking when the task is over', async () => {

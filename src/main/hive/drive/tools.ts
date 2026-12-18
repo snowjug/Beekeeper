@@ -23,6 +23,7 @@ import {
   parseChord,
   sameWindow,
   type DesktopAction,
+  type EngineState,
   type MonitorInfo,
   type MouseButton,
   type Point,
@@ -65,6 +66,13 @@ export interface DriveToolsDeps {
    * fails.
    */
   onEngaged?: (taskId: string) => void;
+  /**
+   * What state the engine was in when the task began, when that could be told (null: it was not running). An engine
+   * that was stopped or taken over then is let go on for the task, which is the user's new request; one that is
+   * stopped or taken over after that is the user's doing in the middle of the task, and nothing lets it go on. Without
+   * it, whatever state the engine is in at the first ask is taken to be from before the task.
+   */
+  engineAtStart?: (taskId: string) => Promise<EngineState | null>;
   /** A look, a step or a mark was refused because the user took over the mouse or keyboard, or stopped the engine. */
   onTakeover?: (taskId: string, what: 'paused' | 'stopped') => void;
 }
@@ -104,6 +112,8 @@ const GIVE_UP =
 const STUMBLES: ReadonlySet<DesktopError['code']> = new Set(['timeout', 'crashed']);
 const MAX_SCREEN_TEXT_CHARS = 1200;
 const MAX_SHOWN_CHARS = 40;
+/** What a task is told when the screen is not looked at: only the code of the failure matters, not this text. */
+const WORDS_OF_TAKEOVER = 'The user took over the screen engine during the task.';
 /** What a task is told when the window in front is one that is not looked at. It never says which window it is. */
 const OFF_LIMITS = 'The window in front is one Beekeeper never looks at.';
 /** What a task is told when the user switched the screen off for tasks while it works. */
@@ -527,7 +537,12 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
     if (looks.engage(taskId)) deps.onEngaged?.(taskId);
     if (looks.checked(taskId)) return;
     const state = await desktop.state(signal);
-    if (state === 'stopped' || state === 'paused') await desktop.resume(signal);
+    if (state === 'stopped' || state === 'paused') {
+      // It goes on only when it was so already when the task began: after that it is the user's doing.
+      const earlier = deps.engineAtStart === undefined ? state : await deps.engineAtStart(taskId);
+      if (earlier !== state) throw new DesktopError(state, WORDS_OF_TAKEOVER);
+      await desktop.resume(signal);
+    }
     looks.check(taskId);
   }
 

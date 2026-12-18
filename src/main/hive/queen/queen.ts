@@ -5,6 +5,7 @@
  */
 import type { ConversationTurn } from '@shared/cards';
 import { isGuideOnly, isOffLimits } from '@shared/guardian/policy';
+import type { EngineState } from '@shared/hive/drive';
 import { wantsAction } from '@shared/hive/intent';
 import { isTaskFinished } from '@shared/hive/task';
 import type { Logger } from '@shared/logger';
@@ -113,6 +114,9 @@ export function createQueen(deps: QueenDeps): Queen {
 
   // Which tasks worked the screen and are not over: the finished view no longer says so.
   const worked = new Set<string>();
+  // What state the engine was in when each task began (asked without starting it): an engine that the user stopped or
+  // took over before the task goes on for it, one that they stopped or took over during it does not.
+  const stateAtStart = new Map<string, Promise<EngineState | null>>();
   const screenAllowed = (): boolean =>
     deps.drive?.enabled() === true && deps.settings().guardian.screenAccess !== 'deny';
   const screen =
@@ -131,6 +135,7 @@ export function createQueen(deps: QueenDeps): Queen {
           // The screen may be taken only while the user allows it: Settings' switch and "Your screen" in Guardian. It
           // is asked again inside every step, because a task that was allowed once goes on after the user took it back.
           mayCapture: screenAllowed,
+          engineAtStart: (taskId) => stateAtStart.get(taskId) ?? Promise.resolve(null),
           // The task owns the engine from its first ask on, whatever that comes to: it is watched for a takeover and
           // kept from the idle release, so a first look that fails does not leave the program running for good.
           onEngaged: (taskId) => {
@@ -214,6 +219,7 @@ export function createQueen(deps: QueenDeps): Queen {
     watch?.end(view.id);
     idle?.end(view.id);
     if (worked.delete(view.id)) void dropHeldStep();
+    stateAtStart.delete(view.id);
   });
 
   /**
@@ -231,6 +237,15 @@ export function createQueen(deps: QueenDeps): Queen {
     }
   }
 
+  /** Asks the engine what state it is in, without starting it, as a task begins: before the task does anything. */
+  function rememberEngineState(taskId: string): void {
+    if (desktop?.peek === undefined) return;
+    stateAtStart.set(
+      taskId,
+      desktop.peek(new AbortController().signal).catch(() => null),
+    );
+  }
+
   return {
     manager,
     port: {
@@ -238,7 +253,11 @@ export function createQueen(deps: QueenDeps): Queen {
       // request keeps going the way it always did (a streamed answer, or a web search).
       takes: (text) =>
         deps.settings().ai.agentEnabled && wantsAction(text) && deps.chat.isAvailable(PLAN_OPTIONS),
-      start: (text) => manager.start(text),
+      start: (text) => {
+        const result = manager.start(text);
+        if (result.ok) rememberEngineState(result.view.id);
+        return result;
+      },
     },
   };
 }
