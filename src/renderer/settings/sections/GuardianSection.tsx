@@ -66,9 +66,9 @@ export function GuardianSection() {
     <SectionPage section="guardian">
       <InlineNotice icon="lock">
         Guardian sits in front of every step an agent takes on your PC. It is code, not a prompt: a
-        model can ask, only Guardian can allow. Beekeeper&rsquo;s agent features arrive in later
-        versions and start off; these settings are ready for them, and &ldquo;Try it&rdquo; below
-        shows what Guardian would do.
+        model can ask, only Guardian can allow. The agent features in Settings &gt; AI (planning
+        tasks, using the screen) start off; these settings decide what they may do, and &ldquo;Try
+        it&rdquo; below shows what Guardian would do.
       </InlineNotice>
 
       <SettingsGroup
