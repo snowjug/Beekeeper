@@ -4,6 +4,7 @@
  * a line written by Beekeeper, and the answer is the one the user gets.
  */
 import { z } from 'zod';
+import type { TaskCard } from '../cards';
 
 export const TASK_STATES = ['running', 'paused', 'succeeded', 'failed', 'cancelled'] as const;
 export type TaskState = (typeof TASK_STATES)[number];
@@ -66,3 +67,8 @@ export const TaskIdSchema = z.string().min(1).max(80);
 export const MAX_INSTRUCTION_CHARS = 2000;
 export const MAX_AMENDMENT_CHARS = 500;
 export const MAX_ANSWER_CHARS = 500;
+
+/** The card that shows a task in the bar. */
+export function taskCardOf(task: TaskView): TaskCard {
+  return { kind: 'task', id: `task-${task.id}`, createdAt: task.startedAt, task };
+}

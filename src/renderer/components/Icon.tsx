@@ -14,6 +14,7 @@ export type UiIcon =
   | 'plus'
   | 'minus'
   | 'play'
+  | 'pause'
   | 'refresh'
   | 'download'
   | 'translate'
@@ -297,6 +298,7 @@ const PATHS: Record<IconName, JSX.Element> = {
   plus: <path d="M12 5v14M5 12h14" />,
   minus: <path d="M5 12h14" />,
   play: <path d="M8 5.5v13l11-6.5z" />,
+  pause: <path d="M8.5 5.5v13M15.5 5.5v13" />,
   refresh: <path d="M20 12a8 8 0 1 1-2.5-5.8M20 4v4.5h-4.5" />,
   download: <path d="M12 4v11M7 11l5 5 5-5M5 20h14" />,
   translate: (

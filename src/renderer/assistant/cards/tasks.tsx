@@ -1,0 +1,292 @@
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import type { TaskCard } from '@shared/cards';
+import {
+  isTaskFinished,
+  MAX_AMENDMENT_CHARS,
+  MAX_ANSWER_CHARS,
+  type StepState,
+  type TaskState,
+  type TaskView,
+} from '@shared/hive/task';
+import { Button } from '@renderer/components/Button';
+import { Icon, type IconName } from '@renderer/components/Icon';
+import { useController } from '../context';
+import { Markdown } from '../Markdown';
+import { CardShell } from './CardShell';
+
+const HEADLINE: Record<TaskState, string> = {
+  running: 'Working',
+  paused: 'Paused',
+  succeeded: 'Done',
+  failed: "Couldn't finish",
+  cancelled: 'Stopped',
+};
+
+const HEADER_ICON: Record<TaskState, IconName> = {
+  running: 'sparkle',
+  paused: 'pause',
+  succeeded: 'check',
+  failed: 'warning',
+  cancelled: 'stop',
+};
+
+/** What a step's state is called, for people who do not see its icon. */
+const STEP_WORDS: Record<StepState, string> = {
+  running: 'Working',
+  done: 'Done',
+  refused: 'Not allowed',
+  denied: 'Not allowed',
+  declined: 'You said no',
+  stopped: 'Stopped',
+  failed: 'Did not work',
+};
+
+const STEP_ICON: Record<Exclude<StepState, 'running'>, { icon: IconName; tone: string }> = {
+  done: { icon: 'check', tone: 'text-success' },
+  refused: { icon: 'shield', tone: 'text-accent-text' },
+  denied: { icon: 'shield', tone: 'text-accent-text' },
+  declined: { icon: 'close', tone: 'text-fg-muted' },
+  stopped: { icon: 'stop', tone: 'text-fg-muted' },
+  failed: { icon: 'warning', tone: 'text-danger' },
+};
+
+/** "+4s", "+1m 05s": when something happened, counted from the start of the task. */
+export function elapsedText(from: number, at: number): string {
+  const seconds = Math.max(0, Math.round((at - from) / 1000));
+  if (seconds < 60) return `+${seconds}s`;
+  return `+${Math.floor(seconds / 60)}m ${String(seconds % 60).padStart(2, '0')}s`;
+}
+
+/** The one line that says what is going on right now. */
+export function statusLine(task: TaskView): string {
+  if (isTaskFinished(task.state)) return '';
+  const running = task.steps.find((step) => step.state === 'running');
+  if (task.question !== undefined) return 'Waiting for your answer';
+  if (task.state === 'paused') {
+    return running === undefined ? 'Paused. Nothing is running.' : 'Pausing after this step...';
+  }
+  return running === undefined ? 'Thinking...' : running.summary;
+}
+
+function StepMark({ state }: { state: StepState }) {
+  if (state === 'running') {
+    return (
+      <span aria-hidden className="flex h-4 w-4 items-center justify-center">
+        <span className="h-2 w-2 animate-pulse rounded-full bg-accent" />
+      </span>
+    );
+  }
+  const { icon, tone } = STEP_ICON[state];
+  return (
+    <span aria-hidden className={`flex h-4 w-4 items-center justify-center ${tone}`}>
+      <Icon name={icon} size={14} />
+    </span>
+  );
+}
+
+/** The steps taken so far, oldest first, written by Beekeeper and never by a model. */
+function Timeline({ task }: { task: TaskView }) {
+  const [open, setOpen] = useState(false);
+  if (task.steps.length === 0) return null;
+  return (
+    <div className="mt-2">
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+        className="inline-flex items-center gap-1 rounded-control text-[12.5px] font-medium text-fg-muted hover:text-fg"
+      >
+        <Icon name={open ? 'chevron-up' : 'chevron-down'} size={14} />
+        {open ? 'Hide steps' : `Show steps (${task.steps.length})`}
+      </button>
+      {open ? (
+        <ol aria-label="Steps" className="mt-1.5 space-y-1.5">
+          {task.steps.map((step) => (
+            <li key={step.id} className="flex items-start gap-2 text-[13px] text-fg">
+              <StepMark state={step.state} />
+              <span className="min-w-0 flex-1 break-words" data-selectable="true">
+                <span className="sr-only">{STEP_WORDS[step.state]}: </span>
+                {step.summary}
+              </span>
+              <span className="shrink-0 text-[12px] text-fg-faint tabular-nums">
+                {elapsedText(task.startedAt, step.at)}
+              </span>
+            </li>
+          ))}
+        </ol>
+      ) : null}
+    </div>
+  );
+}
+
+/** A question of the Queen that only the user can answer: an address, a choice. */
+function Question({ taskId, question }: { taskId: string; question: string }) {
+  const controller = useController();
+  const field = useRef<HTMLInputElement>(null);
+  const [answer, setAnswer] = useState('');
+
+  useEffect(() => {
+    field.current?.focus();
+  }, []);
+
+  const send = (event: FormEvent): void => {
+    event.preventDefault();
+    const text = answer.trim();
+    if (text !== '') void controller.answerTask(taskId, text);
+  };
+
+  return (
+    <form onSubmit={send} className="mt-3 rounded-control bg-raised px-3 py-2.5">
+      <label className="block text-[14px] font-semibold text-fg" htmlFor={`answer-${taskId}`}>
+        {question}
+      </label>
+      <div className="mt-2 flex gap-2">
+        <input
+          id={`answer-${taskId}`}
+          ref={field}
+          value={answer}
+          maxLength={MAX_ANSWER_CHARS}
+          onChange={(event) => setAnswer(event.target.value)}
+          autoComplete="off"
+          className="h-9 min-w-0 flex-1 rounded-control border border-line bg-surface px-3 text-sm text-fg outline-none placeholder:text-fg-faint focus:border-accent"
+          placeholder="Type your answer"
+        />
+        <Button type="submit" size="sm" variant="primary" disabled={answer.trim() === ''}>
+          Send
+        </Button>
+        <Button
+          size="sm"
+          variant="secondary"
+          onClick={() => void controller.answerTask(taskId, null)}
+        >
+          Skip
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+/** Adds to the request while the task runs; the Queen reads it before her next move. */
+function ChangeRequest({ taskId }: { taskId: string }) {
+  const controller = useController();
+  const [open, setOpen] = useState(false);
+  const [text, setText] = useState('');
+
+  if (!open) {
+    return (
+      <Button size="sm" variant="ghost" icon="edit" onClick={() => setOpen(true)}>
+        Change the request
+      </Button>
+    );
+  }
+
+  const send = async (event: FormEvent): Promise<void> => {
+    event.preventDefault();
+    const change = text.trim();
+    if (change === '') return;
+    if (await controller.amendTask(taskId, change)) {
+      setText('');
+      setOpen(false);
+    }
+  };
+
+  return (
+    <form onSubmit={(event) => void send(event)} className="flex w-full gap-2">
+      <input
+        aria-label="Change the request"
+        value={text}
+        maxLength={MAX_AMENDMENT_CHARS}
+        onChange={(event) => setText(event.target.value)}
+        autoComplete="off"
+        // eslint-disable-next-line jsx-a11y/no-autofocus -- the user just asked to type here
+        autoFocus
+        className="h-9 min-w-0 flex-1 rounded-control border border-line bg-surface px-3 text-sm text-fg outline-none placeholder:text-fg-faint focus:border-accent"
+        placeholder="For example: send it to Sam instead"
+      />
+      <Button type="submit" size="sm" variant="primary" disabled={text.trim() === ''}>
+        Add
+      </Button>
+      <Button size="sm" variant="ghost" onClick={() => setOpen(false)}>
+        Close
+      </Button>
+    </form>
+  );
+}
+
+/** A task of the Queen: what she was asked, how it is going, and what the user can do about it. */
+export function TaskCardView({ card, index }: { card: TaskCard; index: number }) {
+  const controller = useController();
+  const { task } = card;
+  const finished = isTaskFinished(task.state);
+  const paused = task.state === 'paused';
+  const status = statusLine(task);
+
+  return (
+    <CardShell
+      card={card}
+      index={index}
+      icon={HEADER_ICON[task.state]}
+      title={`Task - ${HEADLINE[task.state]}`}
+      headerExtra={
+        finished ? null : (
+          <>
+            <Button
+              size="sm"
+              variant="ghost"
+              icon={paused ? 'play' : 'pause'}
+              onClick={() => void controller.controlTask(task.id, paused ? 'resume' : 'pause')}
+            >
+              {paused ? 'Resume' : 'Pause'}
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              icon="stop"
+              onClick={() => void controller.controlTask(task.id, 'cancel')}
+            >
+              Cancel
+            </Button>
+          </>
+        )
+      }
+    >
+      <p className="line-clamp-2 text-[13px] text-fg-muted" data-selectable="true">
+        You asked: {task.instruction}
+      </p>
+      {status === '' ? null : (
+        <p role="status" className="mt-1.5 flex items-center gap-2 text-[14px] font-medium text-fg">
+          {task.state === 'running' && task.question === undefined ? (
+            <span aria-hidden className="h-2 w-2 animate-pulse rounded-full bg-accent" />
+          ) : null}
+          {status}
+        </p>
+      )}
+      {task.warning === undefined ? null : (
+        <p
+          role="alert"
+          className="mt-2 rounded-control bg-accent/15 px-3 py-2 text-[12.5px] text-accent-text"
+        >
+          {task.warning}
+        </p>
+      )}
+      {task.notice === undefined ? null : (
+        <p className="mt-1.5 text-[12px] text-fg-faint">{task.notice}</p>
+      )}
+      {task.question === undefined ? null : <Question taskId={task.id} question={task.question} />}
+      <Timeline task={task} />
+      {finished && task.answer !== undefined && task.answer !== '' ? (
+        <div className="mt-2.5" aria-live="polite">
+          <Markdown text={task.answer} />
+        </div>
+      ) : null}
+      {finished ? null : (
+        <div className="mt-2.5 flex flex-wrap gap-2">
+          <ChangeRequest taskId={task.id} />
+        </div>
+      )}
+      {task.model === undefined ? null : (
+        <p className="mt-2 text-[12px] text-fg-faint">Planned by {task.model}</p>
+      )}
+    </CardShell>
+  );
+}

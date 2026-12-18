@@ -11,6 +11,7 @@ import {
 } from './simple';
 import { ConfirmCardView, GalleryCardView, NotesCardView } from './lists';
 import { BatteryCardView, DefinitionCardView, SystemInfoCardView } from './system';
+import { TaskCardView } from './tasks';
 import { CountdownCardView, TimerCardView } from './timers';
 import { WeatherCardView } from './WeatherCardView';
 
@@ -51,5 +52,7 @@ export function CardView({ card, index }: { card: Card; index: number }) {
       return <SearchCardView card={card} index={index} />;
     case 'screenshot':
       return <ScreenshotCardView card={card} index={index} />;
+    case 'task':
+      return <TaskCardView card={card} index={index} />;
   }
 }

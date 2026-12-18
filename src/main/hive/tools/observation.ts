@@ -70,6 +70,8 @@ function cardText(card: Card): string {
       return `Opened a ${card.engine} search for "${card.query}" in the browser.`;
     case 'screenshot':
       return 'A screenshot was taken and opened in Capture Studio.';
+    case 'task':
+      return `A task is ${card.task.state}.`;
   }
 }
 

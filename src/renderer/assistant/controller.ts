@@ -6,6 +6,7 @@ import type {
   TimerFiredEvent,
 } from '@shared/ipc/types';
 import type { Card, CardAction, ConfirmCard, StatusCard, TimerCard } from '@shared/cards';
+import { isTaskFinished, taskCardOf, type TaskControl, type TaskView } from '@shared/hive/task';
 import { showToast } from '@renderer/components/Toast';
 import { describeCard, useAssistantStore } from './store';
 
@@ -55,6 +56,8 @@ export class AssistantController {
   private autoCloseTimer: number | null = null;
   private recallOffset = -1;
   private recallDraft = '';
+  /** When the bar last went away: a task that ended after that is one the user has not seen. */
+  private hiddenAt = Date.now();
   private voice: VoiceHooks;
 
   constructor(
@@ -80,6 +83,7 @@ export class AssistantController {
       bridge.on('assistant:stream', (event) => this.onStream(event)),
       bridge.on('assistant:timerFired', (event) => this.onTimerFired(event)),
       bridge.on('assistant:cardUpdate', (event) => this.onCardUpdate(event)),
+      bridge.on('hive:task', (task) => this.onTask(task)),
       bridge.on('settings:changed', (settings) => this.store.getState().setSettings(settings)),
       bridge.on('guardian:state', (state) =>
         this.store.getState().setPrivateSession(state.privateSession),
@@ -139,6 +143,8 @@ export class AssistantController {
     state.noteShown(event);
     this.recallOffset = -1;
 
+    // The bar was away while a task went on: it comes back to the task, not to an empty bar.
+    await this.restoreTask();
     if (event.view === 'history') {
       await this.openHistory();
     } else if (event.view === 'notes') {
@@ -152,6 +158,7 @@ export class AssistantController {
   }
 
   private onHide(): void {
+    this.hiddenAt = Date.now();
     this.clearAutoClose();
     this.voice.stopListening(false);
     this.voice.stopSpeaking();
@@ -337,6 +344,36 @@ export class AssistantController {
     this.store.getState().finishAnswer(cardId);
   }
 
+  // ---- tasks of the Queen ---------------------------------------------------------------------
+
+  /** Pauses, resumes or cancels the task of a card. */
+  async controlTask(taskId: string, action: TaskControl): Promise<void> {
+    const ok = await this.bridge
+      .invoke('hive:control', { taskId, action })
+      .then((ack) => ack.ok)
+      .catch(() => false);
+    if (!ok) showToast({ title: 'That task is not running any more', tone: 'warning' });
+  }
+
+  /** Adds to the request of a task that runs. True when the task took it. */
+  async amendTask(taskId: string, text: string): Promise<boolean> {
+    const ok = await this.bridge
+      .invoke('hive:amend', { taskId, text })
+      .then((ack) => ack.ok)
+      .catch(() => false);
+    if (!ok) showToast({ title: "I couldn't add that to the task", tone: 'warning' });
+    return ok;
+  }
+
+  /** Answers the question of the Queen, or turns it down with null. */
+  async answerTask(taskId: string, text: string | null): Promise<void> {
+    const ok = await this.bridge
+      .invoke('hive:answer', { taskId, text })
+      .then((ack) => ack.ok)
+      .catch(() => false);
+    if (!ok) showToast({ title: 'That question is not open any more', tone: 'warning' });
+  }
+
   /** Starts or ends a private session: while it lasts, what you ask is not saved. */
   async togglePrivate(): Promise<void> {
     const on = !this.store.getState().privateSession;
@@ -458,6 +495,28 @@ export class AssistantController {
         (card) => 'confirmId' in card && card.confirmId === event.confirmId,
         event.replacement,
       );
+  }
+
+  private onTask(task: TaskView): void {
+    const state = this.store.getState();
+    const before = state.cards.find((card) => card.kind === 'task' && card.task.id === task.id);
+    state.upsertTask(task);
+    // The question of a task, or its end, is for the user: keep the bar open until they have seen it.
+    if (task.question !== undefined || isTaskFinished(task.state)) this.clearAutoClose();
+    const justEnded =
+      isTaskFinished(task.state) && before?.kind === 'task' && !isTaskFinished(before.task.state);
+    if (justEnded) this.voice.playEarcon(task.state === 'succeeded' ? 'chime' : 'error');
+  }
+
+  /** A task that still goes on, or that ended while the bar was away, is shown again. */
+  private async restoreTask(): Promise<void> {
+    const tasks = await this.bridge.invoke('hive:tasks').catch(() => []);
+    const task = tasks[0];
+    if (task === undefined) return;
+    const endedWhileAway = task.endedAt !== undefined && task.endedAt >= this.hiddenAt;
+    if (!isTaskFinished(task.state) || endedWhileAway) {
+      this.store.getState().addCards([taskCardOf(task)]);
+    }
   }
 
   // ---- auto close ---------------------------------------------------------------------------

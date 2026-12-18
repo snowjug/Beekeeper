@@ -3,6 +3,7 @@
  * Commands (main process) produce cards, the assistant renderer displays them.
  * Types only - no runtime code - so it is safe to import from any process.
  */
+import type { TaskView } from './hive/task';
 
 export type CardTone = 'neutral' | 'success' | 'warning' | 'error';
 
@@ -279,6 +280,15 @@ export interface ScreenshotCard extends CardBase {
   height: number;
 }
 
+/**
+ * A task of the Queen: what she was asked, the steps taken so far and the answer. The main process sends the
+ * whole view again at every change (`hive:task`), and the bar swaps it into this card.
+ */
+export interface TaskCard extends CardBase {
+  kind: 'task';
+  task: TaskView;
+}
+
 export type Card =
   | TextCard
   | AnswerCard
@@ -296,7 +306,8 @@ export type Card =
   | ConfirmCard
   | CountdownCard
   | SearchCard
-  | ScreenshotCard;
+  | ScreenshotCard
+  | TaskCard;
 
 export type CardKind = Card['kind'];
 

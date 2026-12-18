@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import type { Card, HistoryEntry } from '@shared/cards';
+import { isTaskFinished, taskCardOf, type TaskView } from '@shared/hive/task';
 import type { AssistantShowEvent } from '@shared/ipc/types';
 import type { SettingsView } from '@shared/settings';
 import type { OrbState } from '@renderer/components/orbMath';
@@ -63,6 +64,8 @@ export interface AssistantActions {
   setNotice: (notice: Notice | null) => void;
   addCards: (cards: Card[]) => void;
   replaceCard: (match: (card: Card) => boolean, replacement: Card | null) => void;
+  /** The newest view of a task goes into its card; a task that runs and has no card yet gets one. */
+  upsertTask: (task: TaskView) => void;
   appendAnswer: (cardId: string, delta: string) => void;
   /** Which model is answering (it changes when another takes over), and why it changed. */
   noteAnswerSource: (cardId: string, source: { model?: string; notice?: string }) => void;
@@ -117,13 +120,35 @@ export const useAssistantStore = create<AssistantState & AssistantActions>()((se
   setPrivateSession: (privateSession) => set({ privateSession }),
   setNotice: (notice) => set({ notice }),
   addCards: (cards) =>
-    set((state) => ({ cards: [...state.cards, ...cards].slice(-MAX_CARDS), view: 'home' })),
+    set((state) => {
+      // The events of a task can arrive before the answer to the request that started it: the card it made
+      // is newer than the one in that answer.
+      const known = new Set(
+        state.cards.flatMap((card) => (card.kind === 'task' ? [card.task.id] : [])),
+      );
+      const fresh = cards.filter((card) => card.kind !== 'task' || !known.has(card.task.id));
+      return { cards: [...state.cards, ...fresh].slice(-MAX_CARDS), view: 'home' };
+    }),
   replaceCard: (match, replacement) =>
     set((state) => ({
       cards: replacement
         ? state.cards.map((card) => (match(card) ? replacement : card))
         : state.cards.filter((card) => !match(card)),
     })),
+  upsertTask: (task) =>
+    set((state) => {
+      const has = state.cards.some((card) => card.kind === 'task' && card.task.id === task.id);
+      if (has) {
+        return {
+          cards: state.cards.map((card) =>
+            card.kind === 'task' && card.task.id === task.id ? { ...card, task } : card,
+          ),
+        };
+      }
+      // An ended task nobody was watching has nothing left to show here.
+      if (isTaskFinished(task.state)) return {};
+      return { cards: [...state.cards, taskCardOf(task)].slice(-MAX_CARDS), view: 'home' };
+    }),
   appendAnswer: (cardId, delta) =>
     set((state) => ({
       cards: state.cards.map((card) =>
@@ -181,6 +206,8 @@ export function describeCard(card: Card): string {
       return card.markdown;
     case 'status':
       return card.detail ? `${card.title}. ${card.detail}` : card.title;
+    case 'task':
+      return card.task.answer ?? card.task.instruction;
     default:
       return card.kind;
   }

@@ -1,0 +1,510 @@
+import { act, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Card, StatusCard, TaskCard } from '@shared/cards';
+import { taskCardOf, type TaskView, type TimelineStep } from '@shared/hive/task';
+import { TaskCardView, elapsedText, statusLine } from '@renderer/assistant/cards/tasks';
+import { ControllerContext } from '@renderer/assistant/context';
+import { AssistantController } from '@renderer/assistant/controller';
+import { useAssistantStore } from '@renderer/assistant/store';
+import { useToastStore } from '@renderer/components/Toast';
+import { baseHandlers, createBridge, voice, type Handler } from './support';
+
+const START = 1_000_000;
+
+function view(overrides: Partial<TaskView> = {}): TaskView {
+  return {
+    id: 't1',
+    instruction: 'open the report, then e-mail it to Priya',
+    state: 'running',
+    steps: [],
+    startedAt: START,
+    ...overrides,
+  };
+}
+
+function step(overrides: Partial<TimelineStep> = {}): TimelineStep {
+  return {
+    id: 's1',
+    tool: 'find files',
+    summary: 'Look for "report"',
+    state: 'done',
+    at: START + 4000,
+    ...overrides,
+  };
+}
+
+const OTHER: StatusCard = {
+  kind: 'status',
+  id: 'status-1',
+  createdAt: 1,
+  tone: 'neutral',
+  icon: 'info',
+  title: 'Something else',
+};
+
+function taskOf(cards: readonly Card[], id = 't1'): TaskView {
+  const card = cards.find((candidate) => candidate.kind === 'task' && candidate.task.id === id);
+  if (card?.kind !== 'task') throw new Error(`No card for task ${id}`);
+  return card.task;
+}
+
+beforeEach(() => {
+  act(() => {
+    useAssistantStore.getState().reset();
+    useToastStore.getState().clear();
+  });
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe('tasks in the store of the bar', () => {
+  it('swaps the newest view into the card of that task, and leaves every other card alone', () => {
+    const store = useAssistantStore.getState();
+    act(() => store.addCards([OTHER, taskCardOf(view())]));
+    const next = view({ state: 'paused', steps: [step()] });
+    act(() => store.upsertTask(next));
+    const { cards } = useAssistantStore.getState();
+    expect(taskOf(cards)).toEqual(next);
+    expect(cards.find((card) => card.id === 'status-1')).toEqual(OTHER);
+    expect(cards.filter((card) => card.kind === 'task')).toHaveLength(1);
+  });
+
+  it('gives a task that runs and has no card yet one, but not a task that already ended', () => {
+    const store = useAssistantStore.getState();
+    act(() => store.upsertTask(view({ id: 'running' })));
+    act(() => store.upsertTask(view({ id: 'ended', state: 'succeeded', endedAt: START + 1 })));
+    const { cards } = useAssistantStore.getState();
+    expect(cards.map((card) => (card.kind === 'task' ? card.task.id : card.kind))).toEqual([
+      'running',
+    ]);
+  });
+
+  it('does not add a second card for a task when the answer to its request comes after its events', () => {
+    const store = useAssistantStore.getState();
+    act(() => store.upsertTask(view({ state: 'succeeded', answer: 'Done.', endedAt: START + 9 })));
+    // The first event made the card; the answer to the request still carries the view from the start.
+    act(() => store.upsertTask(view({ state: 'running' })));
+    act(() => store.addCards([taskCardOf(view())]));
+    const tasks = useAssistantStore.getState().cards.filter((card) => card.kind === 'task');
+    expect(tasks).toHaveLength(1);
+  });
+
+  it('adds a card for another task next to the first', () => {
+    const store = useAssistantStore.getState();
+    act(() => store.addCards([taskCardOf(view())]));
+    act(() => store.addCards([taskCardOf(view({ id: 't2' }))]));
+    expect(useAssistantStore.getState().cards).toHaveLength(2);
+  });
+});
+
+async function startBar(extra: Record<string, Handler> = {}) {
+  const fake = createBridge(baseHandlers(extra));
+  const playEarcon = vi.fn();
+  const controller = new AssistantController(fake.bridge, { ...voice(), playEarcon });
+  const stop = await controller.start();
+  return { ...fake, playEarcon, controller, stop };
+}
+
+describe('tasks in the controller of the bar', () => {
+  it('shows each view the main process sends in the card of the task', async () => {
+    const bar = await startBar();
+    act(() => useAssistantStore.getState().addCards([taskCardOf(view())]));
+    bar.emit('hive:task', view({ steps: [step({ state: 'running' })] }));
+    expect(taskOf(useAssistantStore.getState().cards).steps).toHaveLength(1);
+    bar.emit('hive:task', view({ steps: [step()], question: 'Which Priya?' }));
+    expect(taskOf(useAssistantStore.getState().cards)).toMatchObject({ question: 'Which Priya?' });
+    bar.stop();
+  });
+
+  it('plays a chime when a task ends well and an error sound when it does not, once each', async () => {
+    const bar = await startBar();
+    act(() => useAssistantStore.getState().addCards([taskCardOf(view())]));
+    bar.emit('hive:task', view({ state: 'succeeded', answer: 'Done.', endedAt: START + 5 }));
+    bar.emit('hive:task', view({ state: 'succeeded', answer: 'Done.', endedAt: START + 5 }));
+    expect(bar.playEarcon).toHaveBeenCalledTimes(1);
+    expect(bar.playEarcon).toHaveBeenCalledWith('chime');
+
+    act(() => useAssistantStore.getState().addCards([taskCardOf(view({ id: 't2' }))]));
+    bar.emit('hive:task', view({ id: 't2', state: 'failed', answer: 'No.', endedAt: START + 6 }));
+    expect(bar.playEarcon).toHaveBeenLastCalledWith('error');
+    bar.stop();
+  });
+
+  it('says nothing for a task that ended while no card was watching it', async () => {
+    const bar = await startBar();
+    bar.emit('hive:task', view({ state: 'succeeded', answer: 'Done.', endedAt: START + 5 }));
+    expect(bar.playEarcon).not.toHaveBeenCalled();
+    expect(useAssistantStore.getState().cards).toEqual([]);
+    bar.stop();
+  });
+
+  it('hands pause, resume and cancel to the main process with the id of the task', async () => {
+    const calls: unknown[] = [];
+    const bar = await startBar({
+      'hive:control': (input) => {
+        calls.push(input);
+        return { ok: true };
+      },
+    });
+    await bar.controller.controlTask('t1', 'pause');
+    await bar.controller.controlTask('t1', 'resume');
+    await bar.controller.controlTask('t1', 'cancel');
+    expect(calls).toEqual([
+      { taskId: 't1', action: 'pause' },
+      { taskId: 't1', action: 'resume' },
+      { taskId: 't1', action: 'cancel' },
+    ]);
+    expect(useToastStore.getState().toasts).toEqual([]);
+    bar.stop();
+  });
+
+  it('tells the user when the task did not take a control, whether it said no or the call failed', async () => {
+    const said = await startBar({ 'hive:control': () => ({ ok: false }) });
+    await said.controller.controlTask('t1', 'pause');
+    expect(useToastStore.getState().toasts.map((toast) => toast.title)).toEqual([
+      'That task is not running any more',
+    ]);
+    said.stop();
+
+    act(() => useToastStore.getState().clear());
+    const failed = await startBar({
+      'hive:control': () => {
+        throw new Error('gone');
+      },
+    });
+    await failed.controller.controlTask('t1', 'cancel');
+    expect(useToastStore.getState().toasts).toHaveLength(1);
+    failed.stop();
+  });
+
+  it('adds a change and an answer, and says whether the task took them', async () => {
+    const seen: unknown[] = [];
+    let ok = true;
+    const bar = await startBar({
+      'hive:amend': (input) => {
+        seen.push(input);
+        return { ok };
+      },
+      'hive:answer': (input) => {
+        seen.push(input);
+        return { ok };
+      },
+    });
+    expect(await bar.controller.amendTask('t1', 'to Sam')).toBe(true);
+    await bar.controller.answerTask('t1', 'priya@example.com');
+    await bar.controller.answerTask('t1', null);
+    expect(seen).toEqual([
+      { taskId: 't1', text: 'to Sam' },
+      { taskId: 't1', text: 'priya@example.com' },
+      { taskId: 't1', text: null },
+    ]);
+    expect(useToastStore.getState().toasts).toEqual([]);
+
+    ok = false;
+    expect(await bar.controller.amendTask('t1', 'again')).toBe(false);
+    await bar.controller.answerTask('t1', 'late');
+    expect(useToastStore.getState().toasts.map((toast) => toast.title)).toEqual([
+      "I couldn't add that to the task",
+      'That question is not open any more',
+    ]);
+    bar.stop();
+  });
+});
+
+describe('a bar that comes back while a task went on', () => {
+  const show = { listen: false, source: 'hotkey' } as const;
+
+  it('shows the task that still runs again, as it is now', async () => {
+    const running = view({ steps: [step()], question: 'Which Priya?' });
+    const bar = await startBar({ 'hive:tasks': () => [running, view({ id: 'old' })] });
+    bar.emit('assistant:show', show);
+    await waitFor(() => expect(taskOf(useAssistantStore.getState().cards)).toEqual(running));
+    bar.stop();
+  });
+
+  it('shows a task that ended while the bar was away, and not one the user saw end', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(10_000);
+    const ended = view({ state: 'succeeded', answer: 'Sent.', endedAt: 20_000 });
+    let tasks: TaskView[] = [ended];
+    const bar = await startBar({ 'hive:tasks': () => tasks });
+
+    bar.emit('assistant:show', show);
+    await waitFor(() => expect(taskOf(useAssistantStore.getState().cards).answer).toBe('Sent.'));
+
+    // It ended at 20 s; the bar went away at 30 s: the user had seen it.
+    vi.setSystemTime(30_000);
+    bar.emit('assistant:hide', { reason: 'escape' });
+    bar.emit('assistant:show', show);
+    await waitFor(() => expect(useAssistantStore.getState().visible).toBe(true));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(useAssistantStore.getState().cards).toEqual([]);
+
+    // Another one ends after the bar went away.
+    vi.setSystemTime(40_000);
+    bar.emit('assistant:hide', { reason: 'escape' });
+    tasks = [view({ id: 't2', state: 'failed', answer: 'No.', endedAt: 45_000 })];
+    bar.emit('assistant:show', show);
+    await waitFor(() =>
+      expect(taskOf(useAssistantStore.getState().cards, 't2').answer).toBe('No.'),
+    );
+    bar.stop();
+  });
+
+  it('opens as usual when there is no task, or the main process cannot say', async () => {
+    const none = await startBar({ 'hive:tasks': () => [] });
+    none.emit('assistant:show', show);
+    await waitFor(() => expect(useAssistantStore.getState().visible).toBe(true));
+    expect(useAssistantStore.getState().cards).toEqual([]);
+    none.stop();
+
+    const broken = await startBar({
+      'hive:tasks': () => {
+        throw new Error('not ready');
+      },
+    });
+    broken.emit('assistant:show', show);
+    await waitFor(() => expect(useAssistantStore.getState().visible).toBe(true));
+    expect(useAssistantStore.getState().cards).toEqual([]);
+    broken.stop();
+  });
+});
+
+function renderCard(task: TaskView) {
+  const controller = {
+    controlTask: vi.fn(() => Promise.resolve()),
+    amendTask: vi.fn((_id: string, _text: string) => Promise.resolve(true)),
+    answerTask: vi.fn((_id: string, _text: string | null) => Promise.resolve()),
+    runAction: vi.fn(),
+    copyCard: vi.fn(),
+    openUrl: vi.fn(),
+  };
+  const card: TaskCard = taskCardOf(task);
+  render(
+    <ControllerContext.Provider value={controller as unknown as AssistantController}>
+      <TaskCardView card={card} index={0} />
+    </ControllerContext.Provider>,
+  );
+  return controller;
+}
+
+describe('the card of a task that runs', () => {
+  it('says what was asked, what happens right now, and is headed "Working"', () => {
+    renderCard(
+      view({
+        steps: [step(), step({ id: 's2', summary: 'Open Q3 Report', state: 'running' })],
+        model: 'llama3.2',
+      }),
+    );
+    expect(screen.getByRole('heading', { name: 'Task - Working' })).toBeInTheDocument();
+    expect(
+      screen.getByText('You asked: open the report, then e-mail it to Priya'),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('Open Q3 Report');
+    expect(screen.getByText('Planned by llama3.2')).toBeInTheDocument();
+  });
+
+  it('says it is thinking until the first step starts', () => {
+    renderCard(view());
+    expect(screen.getByRole('status')).toHaveTextContent('Thinking...');
+    expect(screen.queryByRole('button', { name: /Show steps/ })).not.toBeInTheDocument();
+  });
+
+  it('keeps the steps behind a button, and lists them in order with what became of each', async () => {
+    const user = userEvent.setup();
+    renderCard(
+      view({
+        steps: [
+          step(),
+          step({ id: 's2', summary: 'Open Q3 Report', at: START + 9000 }),
+          step({
+            id: 's3',
+            summary: 'Write an e-mail: you said no',
+            state: 'declined',
+            at: START + 75_000,
+          }),
+        ],
+      }),
+    );
+    expect(screen.queryByRole('list', { name: 'Steps' })).not.toBeInTheDocument();
+    const toggle = screen.getByRole('button', { name: 'Show steps (3)' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+
+    await user.click(toggle);
+    const list = screen.getByRole('list', { name: 'Steps' });
+    const items = within(list).getAllByRole('listitem');
+    expect(items).toHaveLength(3);
+    expect(items[0]).toHaveTextContent('Done: Look for "report"');
+    expect(items[0]).toHaveTextContent('+4s');
+    expect(items[1]).toHaveTextContent('+9s');
+    expect(items[2]).toHaveTextContent('You said no: Write an e-mail: you said no');
+    expect(items[2]).toHaveTextContent('+1m 15s');
+    expect(screen.getByRole('button', { name: 'Hide steps' })).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Hide steps' }));
+    expect(screen.queryByRole('list', { name: 'Steps' })).not.toBeInTheDocument();
+  });
+
+  it('pauses and cancels with the id of the task', async () => {
+    const user = userEvent.setup();
+    const controller = renderCard(view());
+    await user.click(screen.getByRole('button', { name: 'Pause' }));
+    expect(controller.controlTask).toHaveBeenLastCalledWith('t1', 'pause');
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(controller.controlTask).toHaveBeenLastCalledWith('t1', 'cancel');
+  });
+
+  it('warns when something that was read tried to give orders, and shows a change of model', () => {
+    renderCard(
+      view({
+        warning: 'Something Beekeeper read looked like instructions meant for it.',
+        notice: 'Switched from OpenAI to Ollama: it could not be reached.',
+      }),
+    );
+    expect(screen.getByRole('alert')).toHaveTextContent('looked like instructions meant for it');
+    expect(screen.getByText(/Switched from OpenAI to Ollama/)).toBeInTheDocument();
+  });
+});
+
+describe('the card of a task that is paused', () => {
+  it('offers Resume instead of Pause', async () => {
+    const user = userEvent.setup();
+    const controller = renderCard(view({ state: 'paused' }));
+    expect(screen.getByRole('heading', { name: 'Task - Paused' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Pause' })).not.toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('Paused. Nothing is running.');
+    await user.click(screen.getByRole('button', { name: 'Resume' }));
+    expect(controller.controlTask).toHaveBeenCalledWith('t1', 'resume');
+  });
+
+  it('says the step that was running is still finishing', () => {
+    renderCard(view({ state: 'paused', steps: [step({ state: 'running' })] }));
+    expect(screen.getByRole('status')).toHaveTextContent('Pausing after this step...');
+  });
+});
+
+describe('the question of a task', () => {
+  it('is shown with a field that has the focus, and the answer is sent with the task id', async () => {
+    const user = userEvent.setup();
+    const controller = renderCard(view({ question: 'What is the address of Priya?' }));
+    expect(screen.getByRole('status')).toHaveTextContent('Waiting for your answer');
+    const field = screen.getByLabelText('What is the address of Priya?');
+    expect(field).toHaveFocus();
+    const send = screen.getByRole('button', { name: 'Send' });
+    expect(send).toBeDisabled();
+
+    await user.type(field, '  priya@example.com ');
+    await user.click(send);
+    expect(controller.answerTask).toHaveBeenCalledWith('t1', 'priya@example.com');
+  });
+
+  it('can be sent with Enter, and turned down with Skip', async () => {
+    const user = userEvent.setup();
+    const controller = renderCard(view({ question: 'Which Priya?' }));
+    await user.type(screen.getByLabelText('Which Priya?'), 'Rao{Enter}');
+    expect(controller.answerTask).toHaveBeenLastCalledWith('t1', 'Rao');
+    await user.click(screen.getByRole('button', { name: 'Skip' }));
+    expect(controller.answerTask).toHaveBeenLastCalledWith('t1', null);
+  });
+
+  it('never sends blank words', async () => {
+    const user = userEvent.setup();
+    const controller = renderCard(view({ question: 'Which Priya?' }));
+    await user.type(screen.getByLabelText('Which Priya?'), '   {Enter}');
+    expect(controller.answerTask).not.toHaveBeenCalled();
+  });
+});
+
+describe('a change of the request, from the card', () => {
+  it('opens a field, sends the words with the task id, and closes it when the task took them', async () => {
+    const user = userEvent.setup();
+    const controller = renderCard(view());
+    await user.click(screen.getByRole('button', { name: 'Change the request' }));
+    const field = screen.getByRole('textbox', { name: 'Change the request' });
+    await user.type(field, 'send it to Sam instead{Enter}');
+    expect(controller.amendTask).toHaveBeenCalledWith('t1', 'send it to Sam instead');
+    await waitFor(() =>
+      expect(screen.queryByRole('textbox', { name: 'Change the request' })).not.toBeInTheDocument(),
+    );
+    expect(screen.getByRole('button', { name: 'Change the request' })).toBeInTheDocument();
+  });
+
+  it('keeps the words in the field when the task did not take them', async () => {
+    const user = userEvent.setup();
+    const controller = renderCard(view());
+    controller.amendTask.mockResolvedValueOnce(false);
+    await user.click(screen.getByRole('button', { name: 'Change the request' }));
+    const field = screen.getByRole('textbox', { name: 'Change the request' });
+    await user.type(field, 'to Sam');
+    await user.click(screen.getByRole('button', { name: 'Add' }));
+    await waitFor(() => expect(controller.amendTask).toHaveBeenCalledTimes(1));
+    expect(screen.getByRole('textbox', { name: 'Change the request' })).toHaveValue('to Sam');
+  });
+
+  it('can be closed without sending anything', async () => {
+    const user = userEvent.setup();
+    const controller = renderCard(view());
+    await user.click(screen.getByRole('button', { name: 'Change the request' }));
+    await user.click(screen.getByRole('button', { name: 'Close' }));
+    expect(controller.amendTask).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Change the request' })).toBeInTheDocument();
+  });
+});
+
+describe('the card of a task that ended', () => {
+  it('shows the answer, and no controls, question or field any more', () => {
+    renderCard(
+      view({
+        state: 'succeeded',
+        answer: 'I opened the report and wrote a draft to Priya. Nothing was sent.',
+        endedAt: START + 30_000,
+        steps: [step()],
+      }),
+    );
+    expect(screen.getByRole('heading', { name: 'Task - Done' })).toBeInTheDocument();
+    expect(
+      screen.getByText('I opened the report and wrote a draft to Priya. Nothing was sent.'),
+    ).toBeInTheDocument();
+    for (const name of ['Pause', 'Resume', 'Cancel', 'Change the request']) {
+      expect(screen.queryByRole('button', { name })).not.toBeInTheDocument();
+    }
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Show steps (1)' })).toBeInTheDocument();
+  });
+
+  it.each([
+    ['failed', "Task - Couldn't finish"],
+    ['cancelled', 'Task - Stopped'],
+  ] as const)('is headed for what happened when it %s', (state, heading) => {
+    renderCard(view({ state, answer: 'Stopped. Nothing more was done.', endedAt: START + 2 }));
+    expect(screen.getByRole('heading', { name: heading })).toBeInTheDocument();
+    expect(screen.getByText('Stopped. Nothing more was done.')).toBeInTheDocument();
+  });
+});
+
+describe('the words of a task', () => {
+  it('counts time from the start in seconds, then in minutes and seconds', () => {
+    expect(elapsedText(START, START)).toBe('+0s');
+    expect(elapsedText(START, START + 4400)).toBe('+4s');
+    expect(elapsedText(START, START + 59_400)).toBe('+59s');
+    expect(elapsedText(START, START + 65_000)).toBe('+1m 05s');
+    expect(elapsedText(START, START - 5000)).toBe('+0s');
+  });
+
+  it('names what goes on, and nothing once the task is over', () => {
+    expect(statusLine(view())).toBe('Thinking...');
+    expect(
+      statusLine(view({ steps: [step({ state: 'running', summary: 'Open app\u2026' })] })),
+    ).toBe('Open app\u2026');
+    expect(statusLine(view({ question: 'Which?' }))).toBe('Waiting for your answer');
+    expect(statusLine(view({ state: 'succeeded' }))).toBe('');
+  });
+});
