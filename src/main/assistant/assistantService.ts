@@ -1,10 +1,12 @@
 import type { AnswerCard, Card, CommandResult, ConversationTurn } from '@shared/cards';
+import { taskCardOf } from '@shared/hive/task';
 import type { StreamEvent, SubmitResult } from '@shared/ipc/types';
 import type { Logger } from '@shared/logger';
 import type { Settings } from '@shared/settings';
 import { runIntent, webSearchFallback, type CommandEngine } from '../commands';
 import { localizeResult, normalizeUtterance } from '../commands/hindi';
 import type { CommandServices, CommandSettings, RunContext } from '../commands/types';
+import type { StartResult } from '../hive/queen/manager';
 
 /** Streams an AI answer into an AnswerCard (implemented by the Azure OpenAI service). */
 export interface AnswerStreamer {
@@ -19,6 +21,14 @@ export interface AnswerStreamer {
   ) => Promise<void>;
 }
 
+/** The Queen, as the assistant sees her: she takes a request that asks for something to be done. */
+export interface QueenPort {
+  /** She is switched on, a model can plan, and the words ask for something to be done. */
+  takes: (text: string) => boolean;
+  /** Starts the task, or says why not (one at a time). */
+  start: (text: string) => StartResult;
+}
+
 export interface AssistantServiceDeps {
   engine: CommandEngine;
   /** Late-bound: the UI bridge needs this service (cancel streams), so it is created afterwards. */
@@ -26,6 +36,8 @@ export interface AssistantServiceDeps {
   getSettings: () => Settings;
   logger: Logger;
   streamer: AnswerStreamer | null;
+  /** The planner of tasks. A request no command matches goes to her when she takes it. */
+  queen?: QueenPort | null;
   emitStream: (event: StreamEvent) => void;
   /** A private session is on: nothing that is asked is saved. Default: never. */
   isPrivate?: () => boolean;
@@ -62,6 +74,9 @@ export function summarizeCards(cards: readonly Card[]): string {
       break;
     case 'weather':
       text = `${first.place}: ${Math.round(first.current.temp)}\u00b0, ${first.current.summary}`;
+      break;
+    case 'task':
+      text = 'Started a task';
       break;
     default:
       text = first.copyText ?? first.kind;
@@ -195,6 +210,24 @@ export class AssistantService {
   }
 
   private async fallback(text: string, context: RunContext): Promise<CommandResult> {
+    // A request to get something done that no command knows is the Queen's, when she is on.
+    const queen = this.deps.queen;
+    if (queen?.takes(text)) {
+      const started = queen.start(text);
+      if (started.ok) return { cards: [taskCardOf(started.view)], speech: 'On it.', pin: true };
+      return {
+        cards: [
+          {
+            kind: 'status',
+            id: this.deps.newId(),
+            createdAt: context.now.getTime(),
+            tone: 'warning',
+            icon: 'info',
+            title: started.message,
+          },
+        ],
+      };
+    }
     const streamer = this.deps.streamer;
     // Whether some model can answer (Azure switched on and set up, or a model the user added) is the
     // streamer's to say: gating on the Azure switch here would leave a model on this PC unused.

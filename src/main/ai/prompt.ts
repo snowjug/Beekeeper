@@ -73,22 +73,28 @@ function joinSections(sections: readonly string[]): string {
   return sections.filter((section) => section !== '').join('\n\n');
 }
 
+/** The last few requests of the conversation as a block for a system prompt; empty when there were none. */
+export function earlierRequests(turns: readonly ConversationTurn[]): string {
+  const recent = turns
+    .slice(-MAX_CONTEXT_TURNS)
+    .map((turn) => `- ${turn.text.trim()}`)
+    .filter((line) => line.length > 2);
+  return recent.length > 0
+    ? `Earlier requests from the user in this conversation (oldest first):\n${recent.join('\n')}`
+    : '';
+}
+
 /** Builds the chat history for a plain question: system prompt, short context, the question. */
 export function buildMessages(
   prompt: string,
   turns: readonly ConversationTurn[],
   style: PromptStyle = DEFAULT_STYLE,
 ): ChatMessage[] {
-  const recent = turns
-    .slice(-MAX_CONTEXT_TURNS)
-    .map((turn) => `- ${turn.text.trim()}`)
-    .filter((line) => line.length > 2);
-  const context =
-    recent.length > 0
-      ? `Earlier requests from the user in this conversation (oldest first):\n${recent.join('\n')}`
-      : '';
   return [
-    { role: 'system', content: joinSections([BASE_PROMPT, styleText(style), context]) },
+    {
+      role: 'system',
+      content: joinSections([BASE_PROMPT, styleText(style), earlierRequests(turns)]),
+    },
     { role: 'user', content: prompt },
   ];
 }

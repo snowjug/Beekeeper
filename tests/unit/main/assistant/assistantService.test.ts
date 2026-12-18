@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { HistoryEntry } from '@shared/cards';
+import { taskCardOf, type TaskView } from '@shared/hive/task';
 import { DEFAULT_SETTINGS, SettingsSchema } from '@shared/settings';
 import { allCommands, createCommandEngine } from '@main/commands';
 import {
@@ -8,12 +9,15 @@ import {
   summarizeCards,
   toCommandSettings,
   type AnswerStreamer,
+  type QueenPort,
 } from '@main/assistant/assistantService';
+import type { StartResult } from '@main/hive/queen/manager';
 import { createFakeLogger, createFakeServices, NOW } from '../commands/helpers';
 
 function setup(
   options: {
     streamer?: AnswerStreamer | null;
+    queen?: QueenPort | null;
     ai?: boolean;
     history?: boolean;
     isPrivate?: () => boolean;
@@ -36,6 +40,7 @@ function setup(
     getSettings: () => settings,
     logger,
     streamer: options.streamer ?? null,
+    ...(options.queen === undefined ? {} : { queen: options.queen }),
     emitStream,
     ...(options.isPrivate ? { isPrivate: options.isPrivate } : {}),
     now: () => NOW,
@@ -229,6 +234,110 @@ describe('AI fallback streaming', () => {
     expect(service.cancelStreams()).toBe(0);
     await service.submit('tell me something interesting', 'text');
     expect(service.cancelStreams()).toBe(1);
+  });
+});
+
+describe('a request for the Queen', () => {
+  const REQUEST = 'open the report, then e-mail it to Priya';
+  const VIEW: TaskView = {
+    id: 'task-1',
+    instruction: REQUEST,
+    state: 'running',
+    steps: [],
+    startedAt: NOW.getTime(),
+  };
+
+  function queen(overrides: { takes?: boolean; start?: StartResult } = {}) {
+    const takes = vi.fn((_text: string) => overrides.takes ?? true);
+    const start = vi.fn(
+      (_text: string): StartResult => overrides.start ?? { ok: true, view: VIEW },
+    );
+    return { port: { takes, start } satisfies QueenPort, takes, start };
+  }
+
+  function modelOnThisPc() {
+    const stream = vi.fn(() => Promise.resolve());
+    return {
+      stream,
+      streamer: { isConfigured: () => true, modelName: () => 'llama3.2', stream },
+    };
+  }
+
+  it('starts a task, and answers with the card of it, pinned, instead of a web search or a streamed answer', async () => {
+    const { port, start } = queen();
+    const { stream, streamer } = modelOnThisPc();
+    const { service } = setup({ queen: port, streamer });
+    const result = await service.submit(REQUEST, 'text');
+
+    expect(start).toHaveBeenCalledWith(REQUEST);
+    expect(result.cards).toEqual([taskCardOf(VIEW)]);
+    expect(result.pin).toBe(true);
+    expect(result.speech).toBe('On it.');
+    expect(stream).not.toHaveBeenCalled();
+  });
+
+  it('remembers the request like any other, and writes a short line in the history', async () => {
+    const { port } = queen();
+    const { service, historyAdd } = setup({ queen: port });
+    await service.submit(REQUEST, 'text');
+    expect(service.getTurns()).toMatchObject([{ text: REQUEST, commandId: null }]);
+    expect(historyAdd).toHaveBeenCalledWith(
+      expect.objectContaining({ text: REQUEST, summary: 'Started a task', commandId: null }),
+    );
+  });
+
+  it('never asks her about a request that a command understands', async () => {
+    const { port, takes, start } = queen();
+    const { service } = setup({ queen: port });
+    const result = await service.submit('calculate 15% of 2400', 'text');
+    expect(result.cards[0]).toMatchObject({ kind: 'calc' });
+    expect(takes).not.toHaveBeenCalled();
+    expect(start).not.toHaveBeenCalled();
+  });
+
+  it('keeps the streamed answer, or the web search, when she does not take the request', async () => {
+    const { port, takes, start } = queen({ takes: false });
+    const { stream, streamer } = modelOnThisPc();
+    const answered = setup({ queen: port, streamer });
+    const result = await answered.service.submit('tell me something interesting', 'text');
+    expect(takes).toHaveBeenCalledWith('tell me something interesting');
+    expect(result.cards[0]).toMatchObject({ kind: 'answer', streaming: true });
+    expect(stream).toHaveBeenCalledOnce();
+
+    const searched = setup({ queen: port });
+    const web = await searched.service.submit('purple monkey dishwasher unicorn', 'text');
+    expect(web.cards[0]?.kind).toBe('search');
+    expect(start).not.toHaveBeenCalled();
+  });
+
+  it('says so, in a warning, when a task already runs, and starts no answer instead', async () => {
+    const { port } = queen({
+      start: {
+        ok: false,
+        reason: 'busy',
+        message: 'I am working on a task already. Wait for it to end, or cancel it first.',
+      },
+    });
+    const { stream, streamer } = modelOnThisPc();
+    const { service } = setup({ queen: port, streamer });
+    const result = await service.submit(REQUEST, 'text');
+    expect(result.cards).toMatchObject([
+      {
+        kind: 'status',
+        tone: 'warning',
+        title: 'I am working on a task already. Wait for it to end, or cancel it first.',
+      },
+    ]);
+    expect(result.pin).toBeUndefined();
+    expect(stream).not.toHaveBeenCalled();
+  });
+
+  it('works as it always did without her', async () => {
+    for (const queenless of [undefined, null]) {
+      const { service } = setup(queenless === undefined ? {} : { queen: queenless });
+      const result = await service.submit('purple monkey dishwasher unicorn', 'text');
+      expect(result.cards[0]?.kind).toBe('search');
+    }
   });
 });
 

@@ -84,6 +84,9 @@ export interface PlanInput {
   options?: RunOptions;
 }
 
+/** What a planner needs of a model: one that can call tools, and takes its time over them. */
+export const PLAN_OPTIONS: RunOptions = { needs: ['tools'], mode: 'deliberate' };
+
 interface Turn {
   text: string;
   calls: ToolCall[];
@@ -131,7 +134,7 @@ export async function runPlan(
   emit: (event: PlanEvent) => void,
 ): Promise<PlanResult> {
   const budget = input.budget ?? DEFAULT_BUDGET;
-  const options: RunOptions = input.options ?? { needs: ['tools'], mode: 'deliberate' };
+  const options: RunOptions = input.options ?? PLAN_OPTIONS;
   const messages: ChatMessage[] = [
     { role: 'system', content: input.system },
     { role: 'user', content: input.instruction },

@@ -6,6 +6,7 @@ import {
   buildVisionMessages,
   cleanInstructions,
   DEFAULT_STYLE,
+  earlierRequests,
   styleText,
 } from '@main/ai/prompt';
 
@@ -46,6 +47,32 @@ describe('the prompt of a user who chose nothing', () => {
     expect(systemOf(buildMessages('hi', [], { personality: 'balanced', instructions: '  ' }))).toBe(
       ORIGINAL_SYSTEM_PROMPT,
     );
+  });
+});
+
+describe('the earlier requests of a conversation', () => {
+  it('are the last four, oldest first, one line each, with nothing for a conversation that has none', () => {
+    expect(earlierRequests([])).toBe('');
+    expect(earlierRequests(TURNS)).toBe(
+      "Earlier requests from the user in this conversation (oldest first):\n- what's the weather\n- what about tomorrow",
+    );
+    const many = Array.from({ length: 6 }, (_, index) => ({
+      id: String(index),
+      at: index,
+      text: `  request ${index}  `,
+      commandId: null,
+    }));
+    expect(earlierRequests(many).split('\n')).toEqual([
+      'Earlier requests from the user in this conversation (oldest first):',
+      '- request 2',
+      '- request 3',
+      '- request 4',
+      '- request 5',
+    ]);
+  });
+
+  it('leave out a turn without words', () => {
+    expect(earlierRequests([{ id: '1', at: 1, text: '   ', commandId: null }])).toBe('');
   });
 });
 
