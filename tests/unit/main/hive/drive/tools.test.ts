@@ -10,7 +10,12 @@ import { allCommands } from '@main/commands';
 import { AuditLog } from '@main/guardian/audit';
 import { Guardian } from '@main/guardian/gate';
 import { EmergencyStop } from '@main/guardian/stop';
-import { createDriveTools, describeDesktopError, SETTLE_MS } from '@main/hive/drive/tools';
+import {
+  createDriveTools,
+  describeDesktopError,
+  SETTLE_LOOKS,
+  SETTLE_MS,
+} from '@main/hive/drive/tools';
 import {
   DesktopError,
   type ActResult,
@@ -44,6 +49,10 @@ class FakeDesktop implements DesktopPort {
   holds = false;
   engineState: EngineState = 'ready';
   resumed = 0;
+  /** What the screen shows from the first look after a step on, one picture per look; the last one stays. */
+  afterAct: readonly ScreenView[] | null = null;
+  private timeline: readonly ScreenView[] | null = null;
+  private tick = 0;
 
   constructor(private readonly screens: readonly ScreenView[]) {}
 
@@ -54,6 +63,11 @@ class FakeDesktop implements DesktopPort {
   observe(_signal: AbortSignal, options?: ObserveOptions): Promise<ScreenView> {
     this.observed.push(options);
     if (this.observeError !== null) return Promise.reject(this.observeError);
+    if (this.timeline !== null) {
+      const next = this.timeline[Math.min(this.tick, this.timeline.length - 1)];
+      this.tick += 1;
+      if (next !== undefined) return Promise.resolve(next);
+    }
     return Promise.resolve(this.current);
   }
 
@@ -62,6 +76,8 @@ class FakeDesktop implements DesktopPort {
     this.acts.push(action);
     if (this.holds) return Promise.resolve('held');
     if (this.advances) this.index += 1;
+    this.timeline = this.afterAct;
+    this.tick = 0;
     return Promise.resolve('done');
   }
 
@@ -357,6 +373,8 @@ describe('acting on the screen', () => {
     expect(outcome.observation).toContain('waits for the user to confirm it on the screen');
     expect(outcome.observation).toContain('Do not do it again');
     expect(outcome.observation).not.toContain('Clicked.');
+    // The user sees that it waits for them, not a plain "done".
+    expect(outcome.summary).toBe('Click Delete all: waiting for you to confirm it on the screen');
     // Nothing happened yet, so there is nothing new to see.
     expect(outcome.pictures).toBeUndefined();
     expect(sleep).not.toHaveBeenCalled();
@@ -411,6 +429,107 @@ describe('acting on the screen', () => {
     expect(outcome.status).toBe('failed');
     expect(outcome.observation).toContain(words);
     expect(outcome.observation).not.toContain('raw text');
+  });
+});
+
+describe('what the screen does after a step', () => {
+  async function clickedAfter(
+    afterAct: readonly ScreenView[],
+    screens: readonly ScreenView[] = [screen('before')],
+  ) {
+    const harness = setup({ screens });
+    harness.desktop.afterAct = afterAct;
+    const task = harness.begin();
+    await harness.run(task, 'look_at_screen');
+    harness.sleep.mockClear();
+    harness.desktop.observed.length = 0;
+    const outcome = await harness.run(task, 'click', { x: 0.5, y: 0.5, what: 'Open' });
+    return { ...harness, outcome };
+  }
+
+  it('waits until the screen stops changing, then shows how it ended up', async () => {
+    const { outcome, sleep, desktop } = await clickedAfter([
+      screen('loading'),
+      screen('half'),
+      screen('final'),
+      screen('final'),
+      screen('final'),
+    ]);
+    expect(pixels(outcome)).toEqual(['final']);
+    expect(outcome.observation).toContain('Clicked. The screen changed.');
+    expect(outcome.observation).not.toContain('still changing');
+    // A look before the step, then four cheap looks after it (the last two the same), then the one that is shown.
+    expect(sleep).toHaveBeenCalledTimes(SETTLE_LOOKS);
+    expect(desktop.observed).toEqual([
+      { small: true },
+      { small: true },
+      { small: true },
+      { small: true },
+      { small: true },
+      undefined,
+    ]);
+  });
+
+  it('does not call a step a miss because the app was slow to answer', async () => {
+    const { outcome } = await clickedAfter([
+      screen('before'),
+      screen('after'),
+      screen('after'),
+      screen('after'),
+    ]);
+    expect(outcome.observation).toContain('The screen changed.');
+    expect(pixels(outcome)).toEqual(['after']);
+  });
+
+  it('says that it was still changing when it never settled, and shows the latest', async () => {
+    const { outcome, sleep } = await clickedAfter([
+      screen('a'),
+      screen('b'),
+      screen('a'),
+      screen('b'),
+      screen('a'),
+    ]);
+    expect(sleep).toHaveBeenCalledTimes(SETTLE_LOOKS);
+    expect(outcome.observation).toContain('The screen changed.');
+    expect(outcome.observation).toContain('It was still changing');
+    expect(pixels(outcome)).toEqual(['a']);
+  });
+
+  it('keeps saying that nothing changed when nothing did, after waiting once more to be sure', async () => {
+    const { outcome, sleep } = await clickedAfter([screen('before')]);
+    expect(outcome.observation).toContain('The screen did not change.');
+    expect(outcome.observation).not.toContain('still changing');
+    expect(sleep).toHaveBeenCalledTimes(2);
+    expect(outcome.pictures).toBeUndefined();
+  });
+
+  it('says which window is in front when a step brought up another one', async () => {
+    const harness = setup({ screens: [screen('one', NOTEPAD), screen('two', MAIL)] });
+    const task = harness.begin();
+    await harness.run(task, 'look_at_screen');
+    const outcome = await harness.run(task, 'click', { x: 0.5, y: 0.5, what: 'Mail' });
+    expect(outcome.observation).toContain(
+      'The window in front is now "Inbox - Mail" (mail); it was "Untitled - Notepad" (notepad).',
+    );
+  });
+
+  it('does not mention the window when it is the same one', async () => {
+    const { outcome } = await clickedAfter([screen('after')]);
+    expect(outcome.observation).not.toContain('window in front');
+  });
+
+  it('says in the timeline when a step changed nothing, so that done is not read as worked', async () => {
+    const { run, begin, desktop } = setup();
+    desktop.advances = false;
+    const task = begin();
+    await run(task, 'look_at_screen');
+    const miss = await run(task, 'click', { x: 0.5, y: 0.5, what: 'the Save button' });
+    expect(miss.status).toBe('done');
+    expect(miss.summary).toBe('Click the Save button: nothing changed');
+
+    desktop.advances = true;
+    const hit = await run(task, 'click', { x: 0.5, y: 0.5, what: 'the Save button' });
+    expect(hit.summary).toBe('Click the Save button');
   });
 });
 

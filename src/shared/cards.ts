@@ -334,6 +334,8 @@ export interface CommandResult {
   pictures?: Picture[];
   /** The command could not do what it was asked: its cards say why. Set by the commands of a planner only. */
   failed?: boolean;
+  /** For the timeline of a task: how a step that is done really ended, when "done" alone would mislead. */
+  stepNote?: string;
 }
 
 /** One exchange kept in short-term memory (last 5) for follow-up questions. */

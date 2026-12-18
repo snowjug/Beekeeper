@@ -78,7 +78,9 @@ All notable changes to Beekeeper are documented here. The format follows
   always ask), text that looks like a password or a key is never typed, a task checks that the window in front is the one
   you were asked about, and Esc stops the engine with everything else. Off until you switch it on, and it needs a model
   that can use tools and see pictures. Your language model gets the pictures, so with a model in the cloud they leave
-  this PC; "Keep questions on this PC" keeps them here (see PRIVACY).
+  this PC; "Keep questions on this PC" keeps them here (see PRIVACY). After each step a task waits until the screen has
+  stopped changing, then says whether the screen changed and which window is in front now, and the step in the task
+  card says when it changed nothing.
 
 ### Changed
 

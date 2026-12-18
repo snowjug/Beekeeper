@@ -136,9 +136,9 @@ Notepad open with an empty document.
 2. A card asks "Click" followed by what the model says it is clicking, with "At 50% from the left, 40% from the top"
    or similar: press **Allow**. The pointer moves to that place and clicks. A second card asks "Type hello" and shows
    all of the text: press **Allow**. "hello" appears in Notepad.
-3. After each step the task card shows "The screen changed" or "The screen did not change", and the model's next step
-   is based on the new picture. When the step did not change anything, the model is told to look again before it
-   tries again.
+3. After each step the model is told whether the screen changed and which window is in front, and goes on from the new
+   picture. When a step did not change anything, the step in the task card reads, for example, "Click the Save button:
+   nothing changed", and the model is told to look again before it tries again.
 4. Ask `scroll down in the Notepad window` with a long document open: the card reads "Scroll down", and the document
    scrolls **down** (not up).
 5. Ask `press Control S`: a card reads "Press ctrl+s". Ask `press the Windows key` and `press Alt F4`: the Windows key is
@@ -157,6 +157,22 @@ Notepad open with an empty document.
    If you ignore it, nothing happens.
 10. With the model in the cloud, confirm in Settings > Privacy and PRIVACY.md that pictures of the screen are only sent
     after you allowed the look, and not at all with **Keep questions on this PC** on and only a cloud model enabled.
+
+### DR-04: Understand live screen changes during execution
+
+Same set-up as DR-02, and Microsoft Edge open on a blank tab.
+
+1. Ask `in Edge click the address bar, type example.com, press enter and tell me what the page says`. When the answer
+   comes it describes the page that loaded ("Example Domain"), not a blank or half-loaded one: after the last key a
+   task waits until the screen stops changing (four short looks, 0.4 seconds apart at most, so no more than about two
+   seconds) before it looks properly.
+2. In Notepad ask `press Control Shift S and tell me which dialog is open`. The answer names the dialog ("Save As"):
+   the model is told that the window in front is now "Save As" (it was "Untitled - Notepad"), even when it could not
+   read the picture well.
+3. Ask `click the empty part of the Notepad title bar`: the step in the task card reads "Click ...: nothing changed".
+   The model is told that the step may have missed and to look before it tries again.
+4. Start a video on a page and ask for a click on it: the task still goes on after about two seconds (the screen never
+   settles, so the model is told "It was still changing when I looked") and nothing waits for ever.
 
 ## HiveGuardian
 

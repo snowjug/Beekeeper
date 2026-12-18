@@ -50,8 +50,10 @@ export interface DriveTools {
   modules: AnyCommandModule[];
 }
 
-/** The time the engine is given to show what a step did before the screen is looked at again. */
+/** The pause before each look that tells whether the screen has stopped changing after a step. */
 export const SETTLE_MS = 400;
+/** How many cheap looks are taken after a step, a pause apart, to see whether the screen has stopped changing. */
+export const SETTLE_LOOKS = 4;
 const MAX_SCREEN_TEXT_CHARS = 1200;
 const MAX_SHOWN_CHARS = 40;
 
@@ -124,6 +126,11 @@ function describeView(view: ScreenView): string {
   );
 }
 
+function windowName(window: WindowInfo | null): string {
+  if (window === null) return 'a window it could not name';
+  return `"${shorten(window.title, 100)}"${window.app === null ? '' : ` (${window.app})`}`;
+}
+
 const ENGINE_WORDS: Readonly<Record<DesktopError['code'], string>> = {
   unavailable: 'The screen engine is not available. Say that you cannot work the screen.',
   paused:
@@ -166,6 +173,19 @@ interface Step {
 export function createDriveTools(deps: DriveToolsDeps): DriveTools {
   const { desktop } = deps;
   const looks = new Looks();
+
+  /** Looks a few times, a pause apart, until two looks in a row are the same: a page that is loading is not done. */
+  async function settle(signal: AbortSignal): Promise<boolean> {
+    await deps.sleep(SETTLE_MS, signal);
+    let last = hashOf((await desktop.observe(signal, { small: true })).png);
+    for (let look = 1; look < SETTLE_LOOKS; look += 1) {
+      await deps.sleep(SETTLE_MS, signal);
+      const next = hashOf((await desktop.observe(signal, { small: true })).png);
+      if (next === last) return true;
+      last = next;
+    }
+    return false;
+  }
 
   const failure = (ctx: RunContext, text: string): CommandResult => ({
     cards: [statusCard(ctx, { tone: 'error', icon: 'error', title: text })],
@@ -490,20 +510,27 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
           );
         }
         if ((await desktop.act(action, ctx.signal)) === 'held') {
-          return { cards: [note(ctx, HELD)] };
+          return {
+            cards: [note(ctx, HELD)],
+            stepNote: 'waiting for you to confirm it on the screen',
+          };
         }
-        await deps.sleep(SETTLE_MS, ctx.signal);
+        const settled = await settle(ctx.signal);
         const after = await desktop.observe(ctx.signal);
         const changed = before === null || hashOf(after.png) !== before.hash;
         looks.remember(taskId, { view: after, hash: hashOf(after.png) });
+        const said = [`${done} The screen ${changed ? 'changed' : 'did not change'}.`];
+        if (!sameWindow(after.activeWindow, window)) {
+          said.push(
+            `The window in front is now ${windowName(after.activeWindow)}; it was ${windowName(window)}.`,
+          );
+        }
+        if (!changed) said.push('The step may have missed: look before you try again.');
+        else if (!settled)
+          said.push('It was still changing when I looked: look again if it matters.');
         return {
-          cards: [
-            note(
-              ctx,
-              `${done} The screen ${changed ? 'changed' : 'did not change'}.${changed ? '' : ' The step may have missed: look before you try again.'}`,
-            ),
-          ],
-          ...(changed ? { pictures: [pictureOf(after)] } : {}),
+          cards: [note(ctx, said.join(' '))],
+          ...(changed ? { pictures: [pictureOf(after)] } : { stepNote: 'nothing changed' }),
         };
       } catch (error) {
         return failure(ctx, describeDesktopError(error));

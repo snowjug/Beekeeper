@@ -255,7 +255,9 @@ export function createToolRunner(deps: ExecutorDeps): ToolRunner {
     const finished = outcome(
       name,
       status,
-      lastSummary,
+      status === 'done' && result.stepNote !== undefined
+        ? `${lastSummary}: ${result.stepNote}`
+        : lastSummary,
       observation === '' ? 'Done.' : observation,
       cards,
     );
