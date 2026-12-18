@@ -581,6 +581,21 @@ describe('a connection that fails', () => {
     expect(error?.message).not.toContain('ECONNREFUSED');
   });
 
+  it('asks for a model on this PC to be started, and for the internet only when the model is in the cloud', async () => {
+    const refused = (): Response => {
+      throw new TypeError('fetch failed');
+    };
+    const local = await collect(setup(refused));
+    expect(local.error?.message).toMatch(/running on this PC/);
+    expect(local.error?.message).not.toMatch(/internet/i);
+
+    const cloud = await collect(
+      setup(refused, { info: { ...INFO, label: 'OpenAI gpt-4o-mini', local: false } }),
+    );
+    expect(cloud.error?.message).toMatch(/internet connection/);
+    expect(cloud.error?.message).not.toMatch(/on this PC/);
+  });
+
   it('is a network failure when the body breaks off in the middle', async () => {
     let step = 0;
     const body = new ReadableStream<Uint8Array>({
@@ -684,6 +699,37 @@ describe('a cancel', () => {
 });
 
 describe('time', () => {
+  it('waits two minutes for a model on this PC to load, and half a minute for one in the cloud', async () => {
+    vi.useFakeTimers();
+    const neverAnswers = (_url: string, init: RequestInit): Promise<Response> =>
+      new Promise<Response>((_resolve, reject) => {
+        init.signal?.addEventListener('abort', () => {
+          reject(new DOMException('aborted', 'AbortError'));
+        });
+      });
+    const cases = [
+      { info: INFO, after: 120_000, says: /still be loading/ },
+      {
+        info: { ...INFO, label: 'OpenAI gpt-4o-mini', local: false },
+        after: 30_000,
+        says: /took too long to respond/,
+      },
+    ];
+    for (const { info, after, says } of cases) {
+      let settled = false;
+      const result = collect(setup(neverAnswers, { info })).then((value) => {
+        settled = true;
+        return value;
+      });
+      await vi.advanceTimersByTimeAsync(after - 1);
+      expect(settled, info.label).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      const { error } = await result;
+      expect(error, info.label).toMatchObject({ kind: 'timeout' });
+      expect(error?.message, info.label).toMatch(says);
+    }
+  });
+
   it('gives up with a timeout when the server never starts to answer', async () => {
     vi.useFakeTimers();
     const harness = setup(

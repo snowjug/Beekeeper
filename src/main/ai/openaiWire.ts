@@ -23,6 +23,8 @@ type WireObject = Record<string, unknown>;
 /** Text and tool arguments together: a server that never stops talking is cut off here. */
 const MAX_STREAM_CHARS = 2_000_000;
 const DEFAULT_HEADER_TIMEOUT_MS = 30_000;
+/** A model on this PC is loaded from disk on its first question, which can take a minute on a slow PC. */
+const LOCAL_HEADER_TIMEOUT_MS = 120_000;
 const DEFAULT_IDLE_TIMEOUT_MS = 60_000;
 
 export function toWireMessages(messages: readonly ChatMessage[]): WireObject[] {
@@ -250,7 +252,7 @@ export interface WireProviderConfig {
   body?: WireBodyOptions;
   fetch: typeof fetch;
   logger?: Logger;
-  /** Time allowed until the response starts. Default 30 s. */
+  /** Time allowed until the response starts. Default 30 s, or 2 minutes for a model on this PC. */
   headerTimeoutMs?: number;
   /** Time allowed between two pieces of the answer. Default 60 s. */
   idleTimeoutMs?: number;
@@ -259,7 +261,8 @@ export interface WireProviderConfig {
 export function createWireProvider(config: WireProviderConfig): ChatProvider {
   const { info } = config;
   const logger = config.logger ?? silentLogger;
-  const headerTimeoutMs = config.headerTimeoutMs ?? DEFAULT_HEADER_TIMEOUT_MS;
+  const headerTimeoutMs =
+    config.headerTimeoutMs ?? (info.local ? LOCAL_HEADER_TIMEOUT_MS : DEFAULT_HEADER_TIMEOUT_MS);
   const idleTimeoutMs = config.idleTimeoutMs ?? DEFAULT_IDLE_TIMEOUT_MS;
 
   return {
@@ -286,11 +289,13 @@ export function createWireProvider(config: WireProviderConfig): ChatProvider {
       const classify = (error: unknown): AiError => {
         if (error instanceof AiError) return error;
         if (signal.aborted) return new AiError('aborted', failureMessage('aborted', info.label));
-        if (timedOut) return new AiError('timeout', failureMessage('timeout', info.label));
+        if (timedOut) {
+          return new AiError('timeout', failureMessage('timeout', info.label, info.local));
+        }
         const name = error instanceof Error ? error.name : '';
         return name === 'AbortError'
           ? new AiError('aborted', failureMessage('aborted', info.label))
-          : new AiError('network', failureMessage('network', info.label));
+          : new AiError('network', failureMessage('network', info.label, info.local));
       };
 
       try {

@@ -78,6 +78,16 @@ describe('what the user is told', () => {
     );
   });
 
+  it('says that a model on this PC is not running or still loading, never that the internet is down', () => {
+    const network = failureMessage('network', 'Ollama', true);
+    expect(network).toContain('Ollama');
+    expect(network).toMatch(/running on this PC/);
+    expect(network).not.toMatch(/internet/i);
+    expect(failureMessage('network', 'OpenAI')).toMatch(/internet connection/);
+    expect(failureMessage('timeout', 'Ollama', true)).toMatch(/still be loading/);
+    expect(failureMessage('timeout', 'OpenAI')).toBe('OpenAI took too long to respond.');
+  });
+
   it('never carries anything but the provider name that it was given', () => {
     for (const kind of ALL_KINDS) {
       expect(failureMessage(kind, 'Label'), kind).not.toMatch(/sk-|Bearer|api-key/i);

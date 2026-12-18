@@ -45,8 +45,11 @@ export function shouldFailOver(kind: AiErrorKind): boolean {
   return FAIL_OVER.has(kind);
 }
 
-/** One sentence for the user. It names the provider and never carries a key or a response body. */
-export function failureMessage(kind: AiErrorKind, label: string): string {
+/**
+ * One sentence for the user. It names the provider and never carries a key or a response body. A model on
+ * this PC is not reached over the internet, so for it a silence means "not running" or "still loading".
+ */
+export function failureMessage(kind: AiErrorKind, label: string, local = false): string {
   switch (kind) {
     case 'unconfigured':
       return `${label} is not set up. Check it in Settings > AI.`;
@@ -63,9 +66,13 @@ export function failureMessage(kind: AiErrorKind, label: string): string {
     case 'server':
       return `${label} had a problem answering. Try again in a moment.`;
     case 'network':
-      return `I could not reach ${label}. Check your internet connection and the address in Settings > AI.`;
+      return local
+        ? `I could not reach ${label}. Make sure it is running on this PC, and check the address in Settings > AI.`
+        : `I could not reach ${label}. Check your internet connection and the address in Settings > AI.`;
     case 'timeout':
-      return `${label} took too long to respond.`;
+      return local
+        ? `${label} took too long to answer. A model that was just started may still be loading: try again in a moment.`
+        : `${label} took too long to respond.`;
     case 'aborted':
       return 'Cancelled.';
     case 'budget':

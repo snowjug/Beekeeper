@@ -35,7 +35,8 @@ All notable changes to Beekeeper are documented here. The format follows
   Each model has a "Test connection" button, what it is best for (quick answers, in between, careful thinking),
   switches for tools and pictures, an optional price per million tokens and a "Remove model" button that also deletes
   its key. A new model starts turned off, and the card says in plain words whether questions stay on this PC or go to
-  the cloud and what is still missing.
+  the cloud and what is still missing. A model on this PC gets two minutes to load before its first word, and when it
+  does not answer the message says to start it instead of blaming the internet.
 
 ### Changed
 
