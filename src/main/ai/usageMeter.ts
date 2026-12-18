@@ -1,0 +1,233 @@
+/**
+ * Counts what each language model is used for and keeps cloud spending under the user's monthly limit.
+ * Only numbers are kept: how many requests, how many tokens, and an estimate in dollars from the prices
+ * the user entered. The limit is a hard stop for new requests: once the estimate reaches it, no cloud
+ * model is used until the next month or a higher limit (a request already running may finish and go a
+ * little over, because its length is not known in advance).
+ */
+import { estimateCost, type ProviderInfo } from '@shared/ai/providers';
+import {
+  addUsage,
+  emptyUsage,
+  emptyUsageFile,
+  monthKeyOf,
+  pruneMonths,
+  totalUsage,
+  type UsageCounts,
+  type UsageFile,
+  type UsageSummary,
+} from '@shared/ai/usage';
+import { silentLogger, type Logger } from '@shared/logger';
+import type { ChatEvent, ChatRequest } from './chat';
+import { AiError, failureMessage } from './errors';
+import type { RunEvent } from './fallback';
+
+/** The persistent document: a `JsonStore<UsageFile>` is one. */
+export interface UsageStore {
+  get(): UsageFile;
+  update(mutate: (current: UsageFile) => UsageFile | void): UsageFile;
+}
+
+export interface UsageMeterDeps {
+  store: UsageStore;
+  now?: () => number;
+  /** Monthly limit in US dollars, or null for none. Read each time, so a change counts at once. */
+  limitUsd: () => number | null;
+  logger?: Logger;
+}
+
+/** About four characters to a token: good enough to count when a provider does not say. */
+const CHARS_PER_TOKEN = 4;
+/** What a picture costs in input tokens, roughly, for the providers that do not report it. */
+const IMAGE_TOKENS = 800;
+
+export function estimateTokens(characters: number): number {
+  return Math.ceil(characters / CHARS_PER_TOKEN);
+}
+
+/** A rough count of what a request sends: its text, the tool descriptions and its pictures. */
+export function estimateInputTokens(request: ChatRequest): number {
+  let characters = 0;
+  let images = 0;
+  for (const message of request.messages) {
+    if (typeof message.content === 'string') {
+      characters += message.content.length;
+    } else {
+      for (const part of message.content) {
+        if (part.type === 'text') characters += part.text.length;
+        else images += 1;
+      }
+    }
+    if (message.role === 'assistant') {
+      for (const call of message.toolCalls ?? []) {
+        characters += call.name.length + call.arguments.length;
+      }
+    }
+  }
+  for (const tool of request.tools ?? []) {
+    characters +=
+      tool.name.length + tool.description.length + JSON.stringify(tool.parameters).length;
+  }
+  return estimateTokens(characters) + images * IMAGE_TOKENS;
+}
+
+function wholeTokens(value: number): number {
+  return Number.isFinite(value) ? Math.max(0, Math.floor(value)) : 0;
+}
+
+export class UsageMeter {
+  private readonly now: () => number;
+  private readonly logger: Logger;
+
+  constructor(private readonly deps: UsageMeterDeps) {
+    this.now = deps.now ?? Date.now;
+    this.logger = deps.logger ?? silentLogger;
+  }
+
+  /** Adds one request to this month's counts for a provider. */
+  record(info: ProviderInfo, tokens: { inputTokens: number; outputTokens: number }): void {
+    const month = monthKeyOf(this.now());
+    const inputTokens = wholeTokens(tokens.inputTokens);
+    const outputTokens = wholeTokens(tokens.outputTokens);
+    const cost = estimateCost(info, inputTokens, outputTokens);
+    const delta: UsageCounts = {
+      requests: 1,
+      inputTokens,
+      outputTokens,
+      costUsd: cost ?? 0,
+      unpricedRequests: cost === null ? 1 : 0,
+    };
+    this.deps.store.update((file) => {
+      const months = { ...file.months };
+      const providers = { ...(months[month] ?? {}) };
+      providers[info.id] = addUsage(providers[info.id] ?? emptyUsage(), delta);
+      months[month] = providers;
+      return { version: 1, months: pruneMonths(months) };
+    });
+  }
+
+  /**
+   * Throws an `AiError` of kind `budget` when a cloud model may not be used now. A model on this PC is
+   * free and always allowed; with a limit set, a cloud model with no price cannot be counted, so it is not
+   * allowed either (better a clear message than a limit that does not hold).
+   */
+  assertAllowed(info: ProviderInfo): void {
+    const limit = this.deps.limitUsd();
+    if (limit === null || info.local) return;
+    if (info.price === null) {
+      throw new AiError(
+        'budget',
+        `${info.label} has no price in Settings > AI, so it cannot be counted against the spending limit. Add its price, or switch the limit off.`,
+      );
+    }
+    if (this.currentTotal().costUsd >= limit) {
+      throw new AiError('budget', failureMessage('budget', info.label));
+    }
+  }
+
+  summary(): UsageSummary {
+    const month = monthKeyOf(this.now());
+    const providers = this.deps.store.get().months[month] ?? {};
+    const total = totalUsage(providers);
+    const limit = this.deps.limitUsd();
+    return {
+      month,
+      total,
+      byProvider: Object.entries(providers)
+        .map(([id, counts]) => ({ id, counts }))
+        .sort(
+          (a, b) =>
+            b.counts.costUsd - a.counts.costUsd ||
+            b.counts.requests - a.counts.requests ||
+            a.id.localeCompare(b.id),
+        ),
+      limitUsd: limit,
+      remainingUsd:
+        limit === null
+          ? null
+          : Math.max(0, Math.round((limit - total.costUsd) * 1_000_000) / 1_000_000),
+    };
+  }
+
+  /** Forgets everything that was counted. */
+  clear(): void {
+    this.deps.store.update(() => emptyUsageFile());
+  }
+
+  /**
+   * Passes the events of a run through unchanged and counts what each provider used: what it reported or,
+   * failing that, an estimate. A run that is cancelled, or fails after part of the answer, still counts
+   * what was used; a provider that failed before saying anything counts for nothing.
+   */
+  async *observe(events: AsyncIterable<RunEvent>, request: ChatRequest): AsyncGenerator<RunEvent> {
+    const tally = new Tally(this, request, this.logger);
+    try {
+      for await (const event of events) {
+        tally.note(event);
+        yield event;
+      }
+    } finally {
+      tally.finish();
+    }
+  }
+
+  private currentTotal(): UsageCounts {
+    return totalUsage(this.deps.store.get().months[monthKeyOf(this.now())] ?? {});
+  }
+}
+
+/** What the provider that is answering right now has used so far. */
+class Tally {
+  private info: ProviderInfo | null = null;
+  private characters = 0;
+  private spoke = false;
+  private reported: { inputTokens: number; outputTokens: number } | null = null;
+
+  constructor(
+    private readonly meter: UsageMeter,
+    private readonly request: ChatRequest,
+    private readonly logger: Logger,
+  ) {}
+
+  note(event: RunEvent): void {
+    if (event.type === 'provider') {
+      this.finish();
+      this.info = event.info;
+    } else if (event.type === 'fallback') {
+      return;
+    } else {
+      this.count(event);
+    }
+  }
+
+  private count(event: ChatEvent): void {
+    if (event.type === 'text') {
+      this.characters += event.delta.length;
+      this.spoke = true;
+    } else if (event.type === 'tool-call') {
+      this.characters += event.call.name.length + event.call.arguments.length;
+      this.spoke = true;
+    } else if (event.type === 'usage') {
+      this.reported = { inputTokens: event.inputTokens, outputTokens: event.outputTokens };
+    }
+  }
+
+  finish(): void {
+    const { info, spoke, reported } = this;
+    const characters = this.characters;
+    this.info = null;
+    this.characters = 0;
+    this.spoke = false;
+    this.reported = null;
+    if (info === null || (!spoke && reported === null)) return;
+    try {
+      this.meter.record(info, {
+        inputTokens: reported?.inputTokens ?? estimateInputTokens(this.request),
+        outputTokens: reported?.outputTokens ?? estimateTokens(characters),
+      });
+    } catch (error) {
+      // Counting must never take the answer down with it.
+      this.logger.warn('The usage of a language model could not be counted', error);
+    }
+  }
+}

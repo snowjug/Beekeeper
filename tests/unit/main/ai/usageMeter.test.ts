@@ -1,0 +1,410 @@
+import { describe, expect, it, vi } from 'vitest';
+import type { ProviderInfo } from '@shared/ai/providers';
+import { emptyUsageFile, type UsageFile } from '@shared/ai/usage';
+import type { ChatRequest } from '@main/ai/chat';
+import { AiError } from '@main/ai/errors';
+import type { RunEvent } from '@main/ai/fallback';
+import {
+  estimateInputTokens,
+  estimateTokens,
+  UsageMeter,
+  type UsageStore,
+} from '@main/ai/usageMeter';
+
+const DEC_18 = new Date(2026, 11, 18, 12).getTime();
+const DEC_31 = new Date(2026, 11, 31, 23, 30).getTime();
+const JAN_01 = new Date(2027, 0, 1, 0, 30).getTime();
+
+function info(id: string, overrides: Partial<ProviderInfo> = {}): ProviderInfo {
+  return {
+    id,
+    label: id.toUpperCase(),
+    kind: 'openai-compatible',
+    model: `${id}-model`,
+    local: false,
+    tier: 'balanced',
+    capabilities: [],
+    // $2 per million tokens in, $8 per million out
+    price: { inputPerMillion: 2, outputPerMillion: 8 },
+    ...overrides,
+  };
+}
+
+const CLOUD = info('cloud');
+const LOCAL = info('local', { local: true, price: null });
+const NO_PRICE = info('noprice', { price: null });
+
+class MemoryStore implements UsageStore {
+  file: UsageFile = emptyUsageFile();
+  updates = 0;
+  get(): UsageFile {
+    return this.file;
+  }
+  update(mutate: (current: UsageFile) => UsageFile | void): UsageFile {
+    this.updates += 1;
+    const result = mutate(this.file);
+    if (result !== undefined) this.file = result;
+    return this.file;
+  }
+}
+
+function setup(limit: number | null = null, start = DEC_18) {
+  const store = new MemoryStore();
+  const clock = { time: start };
+  const logger = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() };
+  const limitUsd = { value: limit };
+  const meter = new UsageMeter({
+    store,
+    now: () => clock.time,
+    limitUsd: () => limitUsd.value,
+    logger,
+  });
+  return { meter, store, clock, logger, limitUsd };
+}
+
+const REQUEST: ChatRequest = { messages: [{ role: 'user', content: 'x'.repeat(400) }] };
+
+async function* events(list: readonly RunEvent[]): AsyncGenerator<RunEvent> {
+  for (const event of list) yield await Promise.resolve(event);
+}
+
+async function drain(source: AsyncIterable<RunEvent>): Promise<RunEvent[]> {
+  const seen: RunEvent[] = [];
+  for await (const event of source) seen.push(event);
+  return seen;
+}
+
+const provider = (i: ProviderInfo): RunEvent => ({ type: 'provider', info: i });
+const text = (delta: string): RunEvent => ({ type: 'text', delta });
+const usage = (inputTokens: number, outputTokens: number): RunEvent => ({
+  type: 'usage',
+  inputTokens,
+  outputTokens,
+});
+const done: RunEvent = { type: 'done', reason: 'stop' };
+
+describe('counting a request', () => {
+  it('adds the requests, the tokens and an estimate in dollars to the month of the provider', () => {
+    const { meter } = setup();
+    meter.record(CLOUD, { inputTokens: 1_000_000, outputTokens: 500_000 });
+    meter.record(CLOUD, { inputTokens: 500_000, outputTokens: 0 });
+    expect(meter.summary().byProvider).toEqual([
+      {
+        id: 'cloud',
+        counts: {
+          requests: 2,
+          inputTokens: 1_500_000,
+          outputTokens: 500_000,
+          // 1.5M in at $2 + 0.5M out at $8
+          costUsd: 7,
+          unpricedRequests: 0,
+        },
+      },
+    ]);
+  });
+
+  it('counts a model on this PC as free', () => {
+    const { meter } = setup();
+    meter.record(LOCAL, { inputTokens: 5000, outputTokens: 1000 });
+    expect(meter.summary().total).toMatchObject({ requests: 1, costUsd: 0, unpricedRequests: 0 });
+  });
+
+  it('counts a request of a model with no price without inventing a cost, and says so', () => {
+    const { meter } = setup();
+    meter.record(NO_PRICE, { inputTokens: 5000, outputTokens: 1000 });
+    expect(meter.summary().total).toMatchObject({
+      requests: 1,
+      inputTokens: 5000,
+      costUsd: 0,
+      unpricedRequests: 1,
+    });
+  });
+
+  it('keeps each provider apart, the most expensive first', () => {
+    const { meter } = setup();
+    meter.record(LOCAL, { inputTokens: 100, outputTokens: 100 });
+    meter.record(CLOUD, { inputTokens: 100_000, outputTokens: 0 });
+    meter.record(NO_PRICE, { inputTokens: 100, outputTokens: 100 });
+    expect(meter.summary().byProvider.map((entry) => entry.id)).toEqual([
+      'cloud',
+      'local',
+      'noprice',
+    ]);
+  });
+
+  it('starts a new month at nothing and keeps the old one', () => {
+    const { meter, clock, store } = setup(null, DEC_31);
+    meter.record(CLOUD, { inputTokens: 1_000_000, outputTokens: 0 });
+    clock.time = JAN_01;
+    expect(meter.summary()).toMatchObject({ month: '2027-01', total: { requests: 0, costUsd: 0 } });
+    meter.record(CLOUD, { inputTokens: 1_000_000, outputTokens: 0 });
+    expect(Object.keys(store.file.months).sort()).toEqual(['2026-12', '2027-01']);
+    expect(meter.summary().total.costUsd).toBe(2);
+  });
+
+  it('does not trust a provider that reports nonsense', () => {
+    const { meter } = setup();
+    meter.record(CLOUD, { inputTokens: -50, outputTokens: Number.NaN });
+    meter.record(CLOUD, { inputTokens: 10.9, outputTokens: Number.POSITIVE_INFINITY });
+    expect(meter.summary().total).toMatchObject({ requests: 2, inputTokens: 10, outputTokens: 0 });
+  });
+
+  it('can be cleared by the user', () => {
+    const { meter, store } = setup();
+    meter.record(CLOUD, { inputTokens: 1000, outputTokens: 1000 });
+    meter.clear();
+    expect(store.file).toEqual(emptyUsageFile());
+    expect(meter.summary().total.requests).toBe(0);
+  });
+
+  it('stores numbers and ids only, never what was asked or answered', async () => {
+    const { meter, store } = setup();
+    await drain(meter.observe(events([provider(CLOUD), text('The secret answer'), done]), REQUEST));
+    const stored = JSON.stringify(store.file);
+    expect(stored).not.toContain('xxxx');
+    expect(stored).not.toContain('secret');
+    expect(Object.keys(store.file.months['2026-12']?.['cloud'] ?? {}).sort()).toEqual([
+      'costUsd',
+      'inputTokens',
+      'outputTokens',
+      'requests',
+      'unpricedRequests',
+    ]);
+  });
+});
+
+describe('the spending limit', () => {
+  it('lets everything through when there is no limit', () => {
+    const { meter } = setup(null);
+    meter.record(CLOUD, { inputTokens: 100_000_000, outputTokens: 100_000_000 });
+    expect(() => meter.assertAllowed(CLOUD)).not.toThrow();
+    expect(() => meter.assertAllowed(NO_PRICE)).not.toThrow();
+  });
+
+  it('lets a cloud model through while the estimate is under the limit', () => {
+    const { meter } = setup(10);
+    meter.record(CLOUD, { inputTokens: 4_000_000, outputTokens: 0 }); // $8
+    expect(() => meter.assertAllowed(CLOUD)).not.toThrow();
+  });
+
+  it('stops a cloud model the moment the estimate reaches the limit, with a clear message', () => {
+    const { meter } = setup(10);
+    meter.record(CLOUD, { inputTokens: 5_000_000, outputTokens: 0 }); // $10
+    expect(() => meter.assertAllowed(CLOUD)).toThrow(AiError);
+    try {
+      meter.assertAllowed(CLOUD);
+    } catch (error) {
+      expect(error).toMatchObject({ kind: 'budget' });
+      expect((error as AiError).message).toMatch(/monthly spending limit is reached/);
+      expect((error as AiError).message).toMatch(/Settings > AI/);
+    }
+  });
+
+  it('never stops a model on this PC, because it costs nothing', () => {
+    const { meter } = setup(0);
+    meter.record(CLOUD, { inputTokens: 5_000_000, outputTokens: 0 });
+    expect(() => meter.assertAllowed(LOCAL)).not.toThrow();
+  });
+
+  it('lets a limit of zero keep every cloud model out', () => {
+    const { meter } = setup(0);
+    expect(() => meter.assertAllowed(CLOUD)).toThrow(/spending limit/);
+  });
+
+  it('keeps a cloud model with no price out while there is a limit, and says what to do', () => {
+    const { meter } = setup(10);
+    expect(() => meter.assertAllowed(NO_PRICE)).toThrow(AiError);
+    expect(() => meter.assertAllowed(NO_PRICE)).toThrow(/no price in Settings > AI/);
+    expect(() => meter.assertAllowed(NO_PRICE)).toThrow(/switch the limit off/);
+  });
+
+  it('applies a change of the limit at once, in both directions', () => {
+    const { meter, limitUsd } = setup(10);
+    meter.record(CLOUD, { inputTokens: 5_000_000, outputTokens: 0 });
+    expect(() => meter.assertAllowed(CLOUD)).toThrow();
+    limitUsd.value = 20;
+    expect(() => meter.assertAllowed(CLOUD)).not.toThrow();
+    limitUsd.value = 5;
+    expect(() => meter.assertAllowed(CLOUD)).toThrow();
+    limitUsd.value = null;
+    expect(() => meter.assertAllowed(CLOUD)).not.toThrow();
+  });
+
+  it('starts again with the new month', () => {
+    const { meter, clock } = setup(10, DEC_31);
+    meter.record(CLOUD, { inputTokens: 5_000_000, outputTokens: 0 });
+    expect(() => meter.assertAllowed(CLOUD)).toThrow();
+    clock.time = JAN_01;
+    expect(() => meter.assertAllowed(CLOUD)).not.toThrow();
+  });
+
+  it('is counted over every provider of the month together', () => {
+    const { meter } = setup(10);
+    const other = info('other');
+    meter.record(CLOUD, { inputTokens: 3_000_000, outputTokens: 0 });
+    meter.record(other, { inputTokens: 2_000_000, outputTokens: 0 });
+    expect(() => meter.assertAllowed(other)).toThrow(/spending limit/);
+  });
+
+  it('says how much is left, and never less than nothing', () => {
+    const { meter } = setup(10);
+    meter.record(CLOUD, { inputTokens: 1_000_000, outputTokens: 0 });
+    expect(meter.summary()).toMatchObject({ limitUsd: 10, remainingUsd: 8 });
+    meter.record(CLOUD, { inputTokens: 10_000_000, outputTokens: 0 });
+    expect(meter.summary().remainingUsd).toBe(0);
+    expect(setup(null).meter.summary()).toMatchObject({ limitUsd: null, remainingUsd: null });
+  });
+});
+
+describe('counting a run, whatever way it ends', () => {
+  it('passes every event through unchanged', async () => {
+    const { meter } = setup();
+    const list = [provider(CLOUD), text('Hello'), usage(100, 20), done];
+    expect(await drain(meter.observe(events(list), REQUEST))).toEqual(list);
+  });
+
+  it('counts what the provider reported', async () => {
+    const { meter } = setup();
+    await drain(
+      meter.observe(events([provider(CLOUD), text('Hello'), usage(1234, 56), done]), REQUEST),
+    );
+    expect(meter.summary().total).toMatchObject({
+      requests: 1,
+      inputTokens: 1234,
+      outputTokens: 56,
+    });
+  });
+
+  it('estimates the tokens when the provider did not report them', async () => {
+    const { meter } = setup();
+    await drain(
+      meter.observe(
+        events([provider(CLOUD), text('a'.repeat(40)), text('b'.repeat(40)), done]),
+        REQUEST,
+      ),
+    );
+    // 400 characters in at four to a token, 80 characters out
+    expect(meter.summary().total).toMatchObject({
+      requests: 1,
+      inputTokens: 100,
+      outputTokens: 20,
+    });
+  });
+
+  it('counts only the provider that answered when the first failed before saying anything', async () => {
+    const { meter } = setup();
+    await drain(
+      meter.observe(
+        events([
+          provider(CLOUD),
+          { type: 'fallback', from: CLOUD, to: LOCAL, reason: 'network' },
+          provider(LOCAL),
+          text('From this PC'),
+          done,
+        ]),
+        REQUEST,
+      ),
+    );
+    expect(meter.summary().byProvider.map((entry) => entry.id)).toEqual(['local']);
+  });
+
+  it('counts what a cancelled run had used when the caller stops reading', async () => {
+    const { meter } = setup();
+    const run = meter.observe(
+      events([provider(CLOUD), text('x'.repeat(80)), text('never read')]),
+      REQUEST,
+    );
+    for await (const event of run) {
+      if (event.type === 'text') break;
+    }
+    expect(meter.summary().total).toMatchObject({ requests: 1, outputTokens: 20 });
+  });
+
+  it('counts what a failed run had used and lets the failure through', async () => {
+    const { meter } = setup();
+    async function* failing(): AsyncGenerator<RunEvent> {
+      yield provider(CLOUD);
+      yield text('x'.repeat(40));
+      await Promise.resolve();
+      throw new AiError('network', 'cut off');
+    }
+    await expect(drain(meter.observe(failing(), REQUEST))).rejects.toThrow('cut off');
+    expect(meter.summary().total).toMatchObject({ requests: 1, outputTokens: 10 });
+  });
+
+  it('counts nothing for a provider that said nothing', async () => {
+    const { meter, store } = setup();
+    await drain(meter.observe(events([provider(CLOUD)]), REQUEST));
+    expect(meter.summary().total.requests).toBe(0);
+    expect(store.updates).toBe(0);
+  });
+
+  it('counts a tool call as output', async () => {
+    const { meter } = setup();
+    const call = { id: 'c1', name: 'open_app', arguments: '{"name":"notepad"}' };
+    await drain(
+      meter.observe(
+        events([
+          provider(CLOUD),
+          { type: 'tool-call', call },
+          { type: 'done', reason: 'tool-calls' },
+        ]),
+        REQUEST,
+      ),
+    );
+    expect(meter.summary().total.outputTokens).toBe(
+      estimateTokens(call.name.length + call.arguments.length),
+    );
+  });
+
+  it('never lets a failure to count break the answer, and says so in the log', async () => {
+    const { meter, store, logger } = setup();
+    store.update = () => {
+      throw new Error('disk full');
+    };
+    const list: RunEvent[] = [provider(CLOUD), text('Hello'), done];
+    expect(await drain(meter.observe(events(list), REQUEST))).toEqual(list);
+    expect(logger.warn).toHaveBeenCalledWith(
+      'The usage of a language model could not be counted',
+      expect.any(Error),
+    );
+  });
+});
+
+describe('estimating what a request sends', () => {
+  const tokens = (request: ChatRequest): number => estimateInputTokens(request);
+
+  it('goes by four characters to a token, rounded up', () => {
+    expect(estimateTokens(0)).toBe(0);
+    expect(estimateTokens(1)).toBe(1);
+    expect(estimateTokens(4)).toBe(1);
+    expect(estimateTokens(5)).toBe(2);
+  });
+
+  it('counts the text of every message, the tool calls and the tool descriptions', () => {
+    const request: ChatRequest = {
+      messages: [
+        { role: 'system', content: 'a'.repeat(40) },
+        { role: 'user', content: [{ type: 'text', text: 'b'.repeat(40) }] },
+        {
+          role: 'assistant',
+          content: 'c'.repeat(40),
+          toolCalls: [{ id: '1', name: 'tool', arguments: '{"x":1}' }],
+        },
+        { role: 'tool', toolCallId: '1', content: 'd'.repeat(40) },
+      ],
+      tools: [{ name: 'tool', description: 'e'.repeat(8), parameters: { type: 'object' } }],
+    };
+    const characters =
+      40 * 4 + 'tool'.length + '{"x":1}'.length + 'tool'.length + 8 + '{"type":"object"}'.length;
+    expect(tokens(request)).toBe(estimateTokens(characters));
+  });
+
+  it('counts a picture as a fixed amount of tokens, whatever its bytes', () => {
+    const picture = (data: string): ChatRequest => ({
+      messages: [{ role: 'user', content: [{ type: 'image', mimeType: 'image/png', data }] }],
+    });
+    expect(tokens(picture('AAAA'))).toBe(800);
+    expect(tokens(picture('A'.repeat(100_000)))).toBe(800);
+  });
+});
