@@ -15,7 +15,12 @@ export type RunEvent =
   /** The provider whose answer follows. Comes first, and again after every switch. */
   | { type: 'provider'; info: ProviderInfo }
   /** Another provider was taken because of `reason`; shown to the user, never silent. */
-  | { type: 'fallback'; from: ProviderInfo; to: ProviderInfo; reason: AiErrorKind };
+  | { type: 'fallback'; from: ProviderInfo; to: ProviderInfo; reason: AiErrorKind }
+  /**
+   * A provider that was asked has failed and the run moves on. It comes before the next one is checked, so that what
+   * the failed one used is counted first: the next may not be let in over a limit that this one has just reached.
+   */
+  | { type: 'attempt-failed'; info: ProviderInfo };
 
 const SWITCH_REASONS: Readonly<Record<AiErrorKind, string>> = {
   unconfigured: 'it is not set up',
@@ -126,6 +131,7 @@ export async function* streamWithFallback(
     // Output the user has been shown cannot be taken back: after it, a failure ends the run.
     let started = false;
     let finished = false;
+    let announced = false;
     try {
       const provider = options.open(info);
       // Nothing is sent to a provider that is not the one that was chosen and allowed: it is as good as not set up.
@@ -136,6 +142,7 @@ export async function* streamWithFallback(
       if (previous !== undefined) {
         yield { type: 'fallback', from: previous.info, to: info, reason: previous.error.kind };
       }
+      announced = true;
       yield { type: 'provider', info };
       for await (const event of provider.stream(request, signal)) {
         if (event.type === 'text' || event.type === 'tool-call') started = true;
@@ -150,6 +157,8 @@ export async function* streamWithFallback(
       const error = normalize(raw, info, signal, logger);
       if (started || !shouldFailOver(error.kind)) throw error;
       failures.push({ info, error });
+      // Only a provider that was asked has anything to be counted.
+      if (announced) yield { type: 'attempt-failed', info };
     }
   }
 

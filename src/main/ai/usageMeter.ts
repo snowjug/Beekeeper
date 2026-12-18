@@ -207,6 +207,9 @@ class Tally {
     if (event.type === 'provider') {
       this.finish();
       this.info = event.info;
+    } else if (event.type === 'attempt-failed') {
+      // Counted now, before the next provider is let in.
+      this.finish();
     } else if (event.type === 'fallback') {
       return;
     } else {

@@ -128,6 +128,7 @@ async function collectTurn(
         break;
       case 'usage':
       case 'withheld':
+      case 'attempt-failed':
         break;
     }
   }

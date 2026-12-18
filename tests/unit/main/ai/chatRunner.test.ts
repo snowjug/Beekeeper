@@ -411,6 +411,25 @@ describe('what an answer costs', () => {
     expect(harness.runner.isAvailable()).toBe(true);
   });
 
+  it('counts what a model used before it failed, so that the next cloud model is not let in over the limit', async () => {
+    const harness = setup(
+      [QUICK, CAREFUL],
+      {
+        quick: [
+          { type: 'usage', inputTokens: 1_000_000, outputTokens: 0 },
+          new AiError('network', 'cut off'),
+        ],
+        careful: say('would be over the limit'),
+      },
+      { monthlyLimitUsd: 1 },
+    );
+    const { error } = await ask(harness);
+    // $1 in at a dollar a million: the limit is reached by the first model alone.
+    expect(harness.asked).toEqual(['quick']);
+    expect(error?.kind).toBe('network');
+    expect(harness.meter.summary().total).toMatchObject({ requests: 1, costUsd: 1 });
+  });
+
   it('applies a new limit at once', async () => {
     const harness = setup(
       [QUICK],

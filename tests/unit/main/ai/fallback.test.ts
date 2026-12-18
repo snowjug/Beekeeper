@@ -137,9 +137,17 @@ describe('a provider that fails before it says anything', () => {
       const { options } = setup({ a, b });
       const { events, error } = await run([A, B], options);
       expect(error).toBeNull();
-      expect(kinds(events)).toEqual(['provider', 'fallback', 'provider', 'text', 'done']);
-      expect(events[1]).toEqual({ type: 'fallback', from: A, to: B, reason: kind });
-      expect(events[2]).toEqual({ type: 'provider', info: B });
+      expect(kinds(events)).toEqual([
+        'provider',
+        'attempt-failed',
+        'fallback',
+        'provider',
+        'text',
+        'done',
+      ]);
+      expect(events[1]).toEqual({ type: 'attempt-failed', info: A });
+      expect(events[2]).toEqual({ type: 'fallback', from: A, to: B, reason: kind });
+      expect(events[3]).toEqual({ type: 'provider', info: B });
       expect(a.calls.count).toBe(1);
       expect(b.calls.count).toBe(1);
     },
@@ -455,6 +463,51 @@ describe('a setting that keeps every model off this PC out', () => {
     const { options } = setup({ a: scripted(A, []), b: scripted(B, []) }, { allow: stayHere });
     const { error } = await run([A, B], options);
     expect(error?.kind).toBe('local-only');
+  });
+});
+
+describe('an attempt that failed, before the next one is let in', () => {
+  it('is announced before the next provider is checked, so that what it used can be counted first', async () => {
+    const seen: string[] = [];
+    const a = scripted(A, [failure('network')]);
+    const b = scripted(B, [text('From B'), done]);
+    const { options } = setup(
+      { a, b },
+      {
+        allow: (candidate) => {
+          seen.push(`allow ${candidate.id}`);
+        },
+      },
+    );
+    for await (const event of streamWithFallback(
+      [A, B],
+      REQUEST,
+      new AbortController().signal,
+      options,
+    )) {
+      if (event.type === 'attempt-failed') seen.push(`failed ${event.info.id}`);
+    }
+    expect(seen).toEqual(['allow a', 'failed a', 'allow b']);
+  });
+
+  it('is not announced for a provider that was kept out', async () => {
+    const local = info('local', { local: true, price: null });
+    const { options } = setup(
+      { local: scripted(local, [text('From this PC'), done]) },
+      {
+        allow: (candidate) => {
+          if (!candidate.local) throw new AiError('budget', 'limit reached');
+        },
+      },
+    );
+    const { events } = await run([A, local], options);
+    expect(events.some((event) => event.type === 'attempt-failed')).toBe(false);
+  });
+
+  it('is not announced when the first provider answers', async () => {
+    const { options } = setup({ a: scripted(A, [text('Hi'), done]) });
+    const { events } = await run([A], options);
+    expect(events.some((event) => event.type === 'attempt-failed')).toBe(false);
   });
 });
 
