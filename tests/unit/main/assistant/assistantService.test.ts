@@ -12,7 +12,7 @@ import {
   type QueenPort,
 } from '@main/assistant/assistantService';
 import type { StartResult } from '@main/hive/queen/manager';
-import { createFakeLogger, createFakeServices, NOW } from '../commands/helpers';
+import { createFakeLogger, createFakeServices, NOW, sampleForecast } from '../commands/helpers';
 
 /** The same object, with every function of it writing its name in `calls` before it does what it did. */
 function recording<T extends object>(target: T, name: string, calls: string[]): T {
@@ -38,12 +38,15 @@ function setup(
     history?: boolean;
     readOnly?: boolean;
     localOnly?: boolean;
+    /** Answers the weather instead of the fake that answers at once. */
+    forecast?: () => Promise<ReturnType<typeof sampleForecast>>;
     isPrivate?: () => boolean;
   } = {},
 ) {
   const historyAdd = vi.fn((entry: Omit<HistoryEntry, 'id'>) => ({ id: 'history-1', ...entry }));
   const base = createFakeServices([], {
     history: { add: historyAdd, list: () => [], clear: () => 0 },
+    ...(options.forecast === undefined ? {} : { weather: { forecast: options.forecast } }),
   });
   // What a command asked of the PC, in order: a service that was never called was never asked.
   const effects: string[] = [];
@@ -148,6 +151,61 @@ describe('AssistantService.submit', () => {
     const next = await service.submit('calculate 2 + 2', 'text');
     expect(next.cards[0]).toMatchObject({ kind: 'calc' });
     expect(service.getTurns()).toHaveLength(1);
+  });
+
+  describe('a command that is still under way when the private session changes', () => {
+    /** A weather request that comes back when the test says so. */
+    function slowWeather(): {
+      forecast: () => Promise<ReturnType<typeof sampleForecast>>;
+      release: () => void;
+    } {
+      let release: () => void = () => undefined;
+      const pending = new Promise<ReturnType<typeof sampleForecast>>((resolve) => {
+        release = () => resolve(sampleForecast());
+      });
+      return { forecast: () => pending, release: () => release() };
+    }
+    const flush = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
+
+    it('is not remembered when the session ends before it comes back: not in the history, not in the context', async () => {
+      let privateOn = true;
+      const { forecast, release } = slowWeather();
+      const { service, historyAdd } = setup({ isPrivate: () => privateOn, forecast });
+      const submitting = service.submit('what is the weather in Paris', 'text');
+      await flush();
+      // The session ends: what was said in it is forgotten, and a request that began in it is part of it.
+      privateOn = false;
+      service.forgetConversation();
+      release();
+      const result = await submitting;
+      expect(result.cards.length).toBeGreaterThan(0);
+      expect(historyAdd).not.toHaveBeenCalled();
+      expect(service.getTurns()).toEqual([]);
+      expect(service.getLastAnswerText()).toBeNull();
+    });
+
+    it('is not written to the history either when the session began while it ran: it was asked before, but is answered in it', async () => {
+      let privateOn = false;
+      const { forecast, release } = slowWeather();
+      const { service, historyAdd } = setup({ isPrivate: () => privateOn, forecast });
+      const submitting = service.submit('what is the weather in Paris', 'text');
+      await flush();
+      privateOn = true;
+      release();
+      await submitting;
+      expect(historyAdd).not.toHaveBeenCalled();
+    });
+
+    it('is remembered as always when no session came into it', async () => {
+      const { forecast, release } = slowWeather();
+      const { service, historyAdd } = setup({ isPrivate: () => false, forecast });
+      const submitting = service.submit('what is the weather in Paris', 'text');
+      await flush();
+      release();
+      await submitting;
+      expect(historyAdd).toHaveBeenCalledOnce();
+      expect(service.getTurns()).toHaveLength(1);
+    });
   });
 
   it('falls back to a web search when nothing matches and no AI is configured', async () => {

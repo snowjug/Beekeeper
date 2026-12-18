@@ -88,7 +88,8 @@ never to be touched, is refused.
   when the others fail. "Spending and usage" shows what each model used this month (counts only, never what was asked or
   answered) and clears it.
 - Private session (the lock button in the assistant bar, or Settings > Guardian): until you end it or quit Beekeeper,
-  nothing you ask is added to the history, and when it ends the conversation so far is forgotten. It lives in memory
+  nothing you ask is added to the history, and when it ends the conversation so far is forgotten, a request that is
+  still being worked on at that moment included. It lives in memory
   only, so it is off at every start. The audit log records that a session started and ended, never what was asked. It
   does not change what is sent to a cloud service you switched on yourself (see above).
 - Delete `%APPDATA%\Beekeeper` to remove what Beekeeper keeps in your user profile: the settings, history, notes, logs,

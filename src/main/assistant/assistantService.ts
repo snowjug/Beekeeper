@@ -104,6 +104,8 @@ export function toCommandSettings(settings: Settings, aiConfigured: boolean): Co
 export class AssistantService {
   private turns: ConversationTurn[] = [];
   private lastAnswer: string | null = null;
+  /** Grows each time what was said so far is forgotten: a request that began before that is not part of what follows. */
+  private generation = 0;
   /** Controller of the run that is being executed (a new request aborts the previous one). */
   private abort: AbortController | null = null;
   /** Controller of the run that owns the AI stream that is currently being written. */
@@ -125,6 +127,7 @@ export class AssistantService {
    * the last answer. Called when a private session ends, so it cannot reach a later request.
    */
   forgetConversation(): void {
+    this.generation += 1;
     this.turns = [];
     this.lastAnswer = null;
   }
@@ -149,7 +152,9 @@ export class AssistantService {
     this.abort?.abort();
     const controller = new AbortController();
     this.abort = controller;
-
+    // What this request is part of is decided when it is made, not when it comes back: a command may take a while.
+    const privateAtStart = this.deps.isPrivate?.() ?? false;
+    const generation = this.generation;
     const spoken = normalizeUtterance(text);
     const parseContext = { now, turns: this.turns };
     const intent =
@@ -186,12 +191,17 @@ export class AssistantService {
       ...(intent ? { slots: intent.slots } : {}),
       ...(result.context ? { context: result.context } : {}),
     };
-    this.turns = [...this.turns, turn].slice(-MAX_TURNS);
+    // A conversation that was forgotten while the command ran (a private session ended) does not get this request
+    // back: it was made inside it.
+    if (this.generation === generation) {
+      this.turns = [...this.turns, turn].slice(-MAX_TURNS);
+      const answer = answerTextOf(result.cards);
+      if (answer) this.lastAnswer = answer;
+    }
 
-    const answer = answerTextOf(result.cards);
-    if (answer) this.lastAnswer = answer;
-
-    if (settings.privacy.saveHistory && !(this.deps.isPrivate?.() ?? false)) {
+    // Private when the request began in a private session, and also when one began while it ran.
+    const isPrivate = privateAtStart || (this.deps.isPrivate?.() ?? false);
+    if (settings.privacy.saveHistory && !isPrivate) {
       services.history.add({
         at: now.getTime(),
         text,
