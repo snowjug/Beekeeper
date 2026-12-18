@@ -5,7 +5,11 @@
 import type { Card, CommandResult } from '@shared/cards';
 
 const MAX_ITEMS = 20;
-const MAX_CHARS = 1500;
+/**
+ * The most text of one result that is kept to be scanned for injection. What a model is shown is cut shorter by the
+ * wrapper that scans it: the scan sees everything that is kept here, and not only what is shown.
+ */
+const MAX_CHARS = 100_000;
 
 function minutesText(minutes: number): string {
   if (minutes < 60) return `${minutes} minutes`;
@@ -75,7 +79,7 @@ function cardText(card: Card): string {
   }
 }
 
-/** The text of a result: one line per card, cut to a length a model can afford. */
+/** The text of a result: one line per card, cut to a length that can still be scanned (the model is shown less). */
 export function observationOf(result: CommandResult): string {
   const lines = result.cards.map(cardText).filter((text) => text.trim() !== '');
   const text = lines.length > 0 ? lines.join('\n') : (result.speech ?? 'Done.');

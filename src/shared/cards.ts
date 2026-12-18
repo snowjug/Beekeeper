@@ -336,6 +336,12 @@ export interface CommandResult {
   failed?: boolean;
   /** For the timeline of a task: how a step that is done really ended, when "done" alone would mislead. */
   stepNote?: string;
+  /**
+   * For a planner and nobody else: the pictures that come with this result were handed over without their words
+   * having been read, so nothing in them was checked for instructions. The task is then treated as one that read an
+   * injection: every change asks.
+   */
+  unscanned?: boolean;
 }
 
 /** One exchange kept in short-term memory (last 5) for follow-up questions. */

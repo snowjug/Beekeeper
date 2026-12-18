@@ -243,6 +243,13 @@ export function createToolRunner(deps: ExecutorDeps): ToolRunner {
 
     const text = observationOf({ ...result, cards });
     const pictures = result.pictures ?? [];
+    // Pictures that were handed over without their words read are as good as ones that said something: the task
+    // does not go on unasked.
+    if (result.unscanned === true) {
+      task.taint(
+        'A picture reached the model without its words having been read, so it was not checked.',
+      );
+    }
     const data =
       text === '' || text === 'Done.'
         ? ''

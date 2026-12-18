@@ -114,7 +114,10 @@ architecture is built around "renderers cannot do anything the main process has 
   answers as data: parsed against a schema, window titles cut to one clean line, its own words never shown to a model.
   A task has no command that takes a picture of the whole screen (that one would not look at which windows are in it): it
   sees the screen only through those tools, which show no picture while the window in front is one that is never touched.
-  What the model sees on screen is scanned for instructions like any other text. Esc stops the program within
+  The words on every picture that reaches the model (that of a look, and the one that comes back after a step) are
+  read on this PC first, all of them, and scanned for instructions like any other text; a picture whose words cannot
+  be read, or are more than can be checked, is handed over as unchecked and the task then asks before every change.
+  Esc stops the program within
   milliseconds (measured at about 1.3 ms against the real program on Linux; not yet measured on Windows) and a stop that
   it does not confirm in so many words ends it, as does a stop while it is still starting, a task that is cancelled while a step is under way stops that step in the
   program, a step that the program holds for your confirmation is dropped when the task is over (also when the program

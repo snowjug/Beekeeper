@@ -43,8 +43,11 @@ export interface QueenDeps {
    */
   drive?: {
     desktop: DesktopPort;
-    /** Reads the words on a picture of the screen, so that Guardian can scan them. Optional: a look works without. */
-    screenText?: ScreenTextPort;
+    /**
+     * Reads the words on a picture of the screen, on this PC: every picture that goes to the model has its words read
+     * first, so that Guardian can scan them. A picture whose words cannot be read goes as unchecked.
+     */
+    screenText: ScreenTextPort;
     /** Asked whenever the tools are looked up, so that a switch in Settings takes effect at once. */
     enabled: () => boolean;
     /** The user stopped the engine (a double Escape): everything that is being done for them stops. */
@@ -124,7 +127,7 @@ export function createQueen(deps: QueenDeps): Queen {
       ? null
       : createDriveTools({
           desktop: deps.drive.desktop,
-          ...(deps.drive.screenText === undefined ? {} : { screenText: deps.drive.screenText }),
+          screenText: deps.drive.screenText,
           // The programs that are never touched are not looked at either: a picture of one is never shown.
           mayLookAt: (window) =>
             !isOffLimits(deps.settings().guardian, {

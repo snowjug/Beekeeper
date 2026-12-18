@@ -119,6 +119,11 @@ export interface GuardTask {
     content: string,
     options: { source: UntrustedSource; label?: string; maxChars?: number },
   ): WrappedContent;
+  /**
+   * Treats the task as one that read an injection, for a reason that is not a finding of the scan: what came in
+   * could not be scanned at all. Every change asks from then on.
+   */
+  taint(note: string): void;
   end(outcome?: 'ok' | 'failed' | 'cancelled'): void;
   /** Cancels this task only, as its own Cancel button does: nothing else that runs is touched. */
   cancel(source?: StopSource): void;
@@ -292,6 +297,11 @@ class Task implements GuardTask {
     }
     if (taints(wrapped.scan)) this.isTainted = true;
     return wrapped;
+  }
+
+  taint(note: string): void {
+    this.record({ type: 'taint', risk: 'high', note });
+    this.isTainted = true;
   }
 
   async authorize(request: GateRequest): Promise<GateOutcome> {
