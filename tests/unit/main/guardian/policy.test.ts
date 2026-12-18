@@ -1,0 +1,553 @@
+import { describe, expect, it } from 'vitest';
+import {
+  ACTION_CATALOG,
+  ACTION_KINDS,
+  riskAtLeast,
+  specOf,
+  type ActionKind,
+  type Capability,
+} from '@shared/guardian/actions';
+import {
+  AUTONOMY_LEVELS,
+  DECISION_MESSAGES,
+  GuardianSchema,
+  normalizeAppName,
+  type AppRule,
+  type AutonomyLevel,
+  type GuardianSettings,
+} from '@shared/guardian/policy';
+import { checkPath, decide, type PolicyContext, type PolicyInput } from '@main/guardian/policy';
+
+function settingsOf(overrides: Partial<GuardianSettings> = {}): GuardianSettings {
+  return GuardianSchema.parse(overrides);
+}
+
+function run(
+  input: PolicyInput,
+  settings: Partial<GuardianSettings> = {},
+  context: Omit<PolicyContext, 'settings'> = {},
+) {
+  return decide(input, { settings: settingsOf(settings), ...context });
+}
+
+const PROTECTED = ['C:\\Users\\me\\AppData\\Roaming\\Beekeeper', 'C:\\Windows'];
+
+describe('unknown and forbidden actions', () => {
+  it.each([
+    'shell.run',
+    'process.exec',
+    '',
+    '__proto__',
+    'toString',
+    'INPUT.CLICK',
+    'input.click ',
+  ])('refuses the unlisted kind %j in every autonomy level', (kind) => {
+    for (const autonomy of AUTONOMY_LEVELS) {
+      const result = run({ kind }, { autonomy });
+      expect(result.verdict).toBe('deny');
+      expect(result.code).toBe('unknown-kind');
+    }
+  });
+
+  it.each(ACTION_KINDS.filter((kind) => specOf(kind).risk === 'forbidden'))(
+    'never lets an agent do %s, whatever the settings',
+    (kind) => {
+      for (const autonomy of AUTONOMY_LEVELS) {
+        const result = run(
+          { kind, target: { app: 'notepad' } },
+          { autonomy, appRules: [{ app: 'notepad', access: 'allow' }] },
+        );
+        expect(result).toMatchObject({ verdict: 'deny', code: 'forbidden', risk: 'forbidden' });
+      }
+    },
+  );
+});
+
+describe('the autonomy levels', () => {
+  type Row = [
+    kind: ActionKind,
+    autonomy: AutonomyLevel,
+    rule: 'none' | 'allow' | 'ask',
+    verdict: 'allow' | 'ask' | 'deny',
+    code: string,
+  ];
+
+  const rows: Row[] = [
+    // a read that needs no permission runs at every level
+    ['system.info', 'suggest', 'none', 'allow', 'observe'],
+    ['system.info', 'ask', 'none', 'allow', 'observe'],
+    ['system.info', 'allow-list', 'none', 'allow', 'observe'],
+
+    // low risk, system wide (a timer, the volume)
+    ['system.volume', 'suggest', 'none', 'deny', 'suggest-only'],
+    ['system.volume', 'ask', 'none', 'ask', 'ask-every-time'],
+    ['system.volume', 'ask-risky', 'none', 'allow', 'low-risk'],
+    ['system.volume', 'allow-list', 'none', 'allow', 'autonomous'],
+
+    // low risk inside an app (a scroll)
+    ['input.scroll', 'suggest', 'none', 'deny', 'suggest-only'],
+    ['input.scroll', 'ask', 'none', 'ask', 'ask-every-time'],
+    ['input.scroll', 'ask', 'allow', 'ask', 'ask-every-time'],
+    ['input.scroll', 'ask-risky', 'none', 'allow', 'low-risk'],
+    ['input.scroll', 'ask-risky', 'allow', 'allow', 'autonomous'],
+    ['input.scroll', 'ask-risky', 'ask', 'ask', 'app-ask'],
+    ['input.scroll', 'allow-list', 'none', 'ask', 'not-allow-listed'],
+    ['input.scroll', 'allow-list', 'allow', 'allow', 'autonomous'],
+    ['input.scroll', 'allow-list', 'ask', 'ask', 'app-ask'],
+
+    // medium risk inside an app (a click, typing)
+    ['input.click', 'suggest', 'allow', 'deny', 'suggest-only'],
+    ['input.click', 'ask', 'none', 'ask', 'ask-every-time'],
+    ['input.click', 'ask', 'ask', 'ask', 'app-ask'],
+    ['input.click', 'ask-risky', 'none', 'ask', 'risky-step'],
+    ['input.click', 'ask-risky', 'allow', 'allow', 'autonomous'],
+    ['input.type', 'allow-list', 'none', 'ask', 'not-allow-listed'],
+    ['input.type', 'allow-list', 'allow', 'allow', 'autonomous'],
+    ['input.type', 'allow-list', 'ask', 'ask', 'app-ask'],
+
+    // medium risk, system wide: an app rule cannot allow it, the list has no app to name
+    ['clipboard.write', 'ask-risky', 'allow', 'ask', 'risky-step'],
+    ['file.write', 'allow-list', 'allow', 'ask', 'not-allow-listed'],
+
+    // high and critical always ask, even inside an allowed app on the most independent level
+    ['app.close', 'allow-list', 'allow', 'ask', 'always-ask'],
+    ['app.close', 'ask-risky', 'allow', 'ask', 'always-ask'],
+    ['app.close', 'ask', 'none', 'ask', 'always-ask'],
+    ['app.close', 'suggest', 'none', 'deny', 'suggest-only'],
+    ['message.send', 'allow-list', 'none', 'ask', 'always-ask'],
+    ['app.forceClose', 'allow-list', 'allow', 'ask', 'always-ask'],
+    ['power.shutdown', 'allow-list', 'none', 'ask', 'always-ask'],
+    ['power.shutdown', 'ask-risky', 'none', 'ask', 'always-ask'],
+    ['trash.empty', 'ask', 'none', 'ask', 'always-ask'],
+    ['trash.empty', 'suggest', 'none', 'deny', 'suggest-only'],
+  ];
+
+  it.each(rows)('%s at "%s" with app rule %s -> %s (%s)', (kind, autonomy, rule, verdict, code) => {
+    const appRules: AppRule[] = rule === 'none' ? [] : [{ app: 'notepad', access: rule }];
+    const target = kind.startsWith('file.')
+      ? { app: 'notepad', path: 'C:\\Users\\me\\Documents\\a.txt' }
+      : { app: 'notepad' };
+    const result = run({ kind, target }, { autonomy, appRules });
+    expect({ verdict: result.verdict, code: result.code }).toEqual({ verdict, code });
+    expect(result.message).toBe(DECISION_MESSAGES[result.code]);
+  });
+
+  it('defaults to asking about every step that changes something', () => {
+    for (const kind of ACTION_KINDS) {
+      const spec = specOf(kind);
+      if (spec.risk === 'observe' || spec.risk === 'forbidden') continue;
+      const result = run({ kind, target: { path: 'C:\\Users\\me\\Documents\\a.txt' } });
+      expect(result.verdict, kind).toBe('ask');
+    }
+  });
+});
+
+describe('read-only mode', () => {
+  it('drops every step that changes anything, at every autonomy level and rule', () => {
+    for (const autonomy of AUTONOMY_LEVELS) {
+      for (const kind of ACTION_KINDS) {
+        const spec = specOf(kind);
+        if (spec.risk === 'observe' || spec.risk === 'forbidden') continue;
+        const result = run(
+          { kind, target: { app: 'notepad', path: 'C:\\Users\\me\\Documents\\a.txt' } },
+          { readOnly: true, autonomy, appRules: [{ app: 'notepad', access: 'allow' }] },
+        );
+        expect(result, `${kind} at ${autonomy}`).toMatchObject({
+          verdict: 'deny',
+          code: 'read-only',
+        });
+      }
+    }
+  });
+
+  it('still lets the agent look, within the permissions', () => {
+    expect(run({ kind: 'system.info' }, { readOnly: true }).verdict).toBe('allow');
+    expect(run({ kind: 'screen.capture' }, { readOnly: true, screenAccess: 'allow' }).verdict).toBe(
+      'allow',
+    );
+    expect(run({ kind: 'screen.capture' }, { readOnly: true, screenAccess: 'deny' }).code).toBe(
+      'capability-off',
+    );
+  });
+});
+
+describe('permissions to look', () => {
+  const kinds: Array<[ActionKind, Capability, 'screenAccess' | 'clipboardAccess' | 'fileAccess']> =
+    [
+      ['screen.capture', 'screen', 'screenAccess'],
+      ['screen.read', 'screen', 'screenAccess'],
+      ['window.list', 'screen', 'screenAccess'],
+      ['clipboard.read', 'clipboard', 'clipboardAccess'],
+    ];
+
+  const mode = (
+    setting: 'screenAccess' | 'clipboardAccess' | 'fileAccess',
+    value: 'deny' | 'ask' | 'allow',
+  ): Partial<GuardianSettings> => ({ [setting]: value });
+
+  it.each(kinds)('%s follows the %s permission', (kind, capability, setting) => {
+    expect(run({ kind }, mode(setting, 'deny'))).toMatchObject({
+      verdict: 'deny',
+      code: 'capability-off',
+    });
+    expect(run({ kind }, mode(setting, 'allow'))).toMatchObject({
+      verdict: 'allow',
+      code: 'observe',
+    });
+    const asked = run({ kind }, mode(setting, 'ask'));
+    expect(asked).toMatchObject({ verdict: 'ask', code: 'capability-ask', capability });
+    const granted = run({ kind }, mode(setting, 'ask'), { granted: new Set([capability]) });
+    expect(granted).toMatchObject({ verdict: 'allow', code: 'granted' });
+  });
+
+  it('keeps one permission separate from another', () => {
+    const granted = new Set<Capability>(['screen']);
+    expect(run({ kind: 'clipboard.read' }, { clipboardAccess: 'ask' }, { granted }).verdict).toBe(
+      'ask',
+    );
+  });
+
+  it('starts with the clipboard off and the screen and files on request', () => {
+    expect(run({ kind: 'clipboard.read' }).code).toBe('capability-off');
+    expect(run({ kind: 'screen.capture' }).code).toBe('capability-ask');
+    expect(
+      run({ kind: 'file.read', target: { path: 'C:\\Users\\me\\Documents\\a.txt' } }).code,
+    ).toBe('capability-ask');
+  });
+
+  it('is not skipped by the suggest-only level', () => {
+    expect(run({ kind: 'screen.capture' }, { autonomy: 'suggest' }).code).toBe('capability-ask');
+  });
+});
+
+describe('apps that are never touched', () => {
+  it.each([
+    'KeePass.exe',
+    '1Password',
+    'cmd.exe',
+    'C:\\Windows\\System32\\WindowsPowerShell\\powershell.EXE',
+  ])('blocks %s for looking and for acting, whatever the rules and the autonomy level', (app) => {
+    for (const autonomy of AUTONOMY_LEVELS) {
+      const settings: Partial<GuardianSettings> = {
+        autonomy,
+        screenAccess: 'allow',
+        appRules: [{ app: normalizeAppName(app), access: 'allow' }],
+      };
+      expect(run({ kind: 'screen.capture', target: { app } }, settings).code).toBe('app-blocked');
+      expect(run({ kind: 'input.click', target: { app } }, settings).code).toBe('app-blocked');
+      expect(run({ kind: 'app.open', target: { app } }, settings).code).toBe('app-blocked');
+    }
+  });
+
+  it('blocks a program the user listed, but only for windows that match the title', () => {
+    const settings: Partial<GuardianSettings> = {
+      autonomy: 'allow-list',
+      appRules: [
+        { app: 'chrome', access: 'allow' },
+        { app: 'chrome', title: 'Bank', access: 'never' },
+      ],
+    };
+    expect(
+      run({ kind: 'input.click', target: { app: 'chrome', title: 'Docs' } }, settings),
+    ).toMatchObject({
+      verdict: 'allow',
+      code: 'autonomous',
+    });
+    expect(
+      run({ kind: 'input.click', target: { app: 'chrome', title: 'My bank' } }, settings).code,
+    ).toBe('app-blocked');
+    expect(run({ kind: 'input.click', target: { app: 'chrome' } }, settings).code).toBe(
+      'app-blocked',
+    );
+  });
+
+  it('applies even to a system-wide step that names the app', () => {
+    expect(
+      run({ kind: 'message.compose', target: { app: 'keepass' } }, { autonomy: 'ask' }).code,
+    ).toBe('app-blocked');
+  });
+});
+
+describe('risk that depends on what is clicked', () => {
+  const allowListed: Partial<GuardianSettings> = {
+    autonomy: 'allow-list',
+    appRules: [{ app: 'mail', access: 'allow' }],
+  };
+
+  it.each([
+    'Send',
+    'Delete',
+    'Pay now',
+    'Place order',
+    'Uninstall',
+    'Sign out',
+    "Don't save",
+    'SUBMIT',
+  ])('treats a click on "%s" as high risk that always asks', (label) => {
+    const result = run({ kind: 'input.click', target: { app: 'mail', label } }, allowListed);
+    expect(result).toMatchObject({ verdict: 'ask', code: 'always-ask', risk: 'high' });
+    expect(result.warnings).toHaveLength(1);
+  });
+
+  it.each(['Save', 'Next', 'Open', 'Cancel', 'Reply', 'Sender name'])(
+    'leaves a click on "%s" at medium risk',
+    (label) => {
+      const result = run({ kind: 'input.click', target: { app: 'mail', label } }, allowListed);
+      expect(result).toMatchObject({ verdict: 'allow', code: 'autonomous', risk: 'medium' });
+      expect(result.warnings).toEqual([]);
+    },
+  );
+
+  it('does not read a label as a command when typing', () => {
+    const result = run(
+      { kind: 'input.type', target: { app: 'mail', label: 'Delete' } },
+      allowListed,
+    );
+    expect(result.code).toBe('autonomous');
+  });
+
+  it.each(['Sign in to your bank', 'Checkout - Shop', 'Enter your password', 'My Wallet'])(
+    'asks before any click or key in the window "%s"',
+    (title) => {
+      for (const kind of ['input.click', 'input.type', 'input.key', 'input.drag'] as const) {
+        const result = run({ kind, target: { app: 'mail', title } }, allowListed);
+        expect(result, kind).toMatchObject({ verdict: 'ask', code: 'always-ask', risk: 'high' });
+      }
+    },
+  );
+
+  it('does not escalate a scroll in such a window', () => {
+    const result = run(
+      { kind: 'input.scroll', target: { app: 'mail', title: 'Sign in' } },
+      allowListed,
+    );
+    expect(result).toMatchObject({ verdict: 'allow', risk: 'low' });
+  });
+});
+
+describe('password fields', () => {
+  it('refuses to type or press keys into one', () => {
+    for (const kind of ['input.type', 'input.key'] as const) {
+      expect(run({ kind, target: { app: 'notepad', passwordField: true } })).toMatchObject({
+        verdict: 'deny',
+        code: 'password-field',
+      });
+    }
+  });
+
+  it('still lets the agent click it (to move on), and asks', () => {
+    expect(
+      run({ kind: 'input.click', target: { app: 'notepad', passwordField: true } }).verdict,
+    ).toBe('ask');
+  });
+});
+
+describe('protected places', () => {
+  const asRead = (path: string) =>
+    run(
+      { kind: 'file.read', target: { path } },
+      { fileAccess: 'allow' },
+      { protectedPaths: PROTECTED },
+    );
+
+  it.each([
+    'C:\\Users\\me\\AppData\\Roaming\\Beekeeper\\secrets.json',
+    'c:\\users\\ME\\appdata\\roaming\\beekeeper\\AUDIT\\audit.jsonl',
+    'C:\\Users\\me\\AppData\\Roaming\\Beekeeper',
+    'C:\\Windows\\System32\\config\\SAM',
+    'C:\\Users\\me\\Documents\\..\\AppData\\Roaming\\Beekeeper\\settings.json',
+    'C:/Users/me/AppData/Roaming/Beekeeper/settings.json',
+  ])('refuses to read %s', (path) => {
+    expect(asRead(path)).toMatchObject({ verdict: 'deny', code: 'protected-path' });
+  });
+
+  it('refuses to change or delete there too', () => {
+    for (const kind of ['file.write', 'file.delete', 'file.move'] as const) {
+      const result = run(
+        { kind, target: { path: 'C:\\Windows\\notepad.exe' } },
+        { autonomy: 'allow-list' },
+        { protectedPaths: PROTECTED },
+      );
+      expect(result.code, kind).toBe('protected-path');
+    }
+  });
+
+  it.each([
+    'C:\\Users\\me\\Documents\\report.docx',
+    'D:\\Windows\\notes.txt',
+    'C:\\Users\\me\\AppData\\Roaming\\BeekeeperOther\\x.txt',
+    '\\\\server\\share\\report.docx',
+  ])('lets a read of %s through to the permission check', (path) => {
+    expect(asRead(path)).toMatchObject({ verdict: 'allow', code: 'observe' });
+  });
+
+  it.each([
+    'report.docx',
+    '..\\secrets.json',
+    '\\\\?\\C:\\Users\\me\\AppData\\Roaming\\Beekeeper\\secrets.json',
+    '\\\\.\\C:\\x',
+    'C:\\Users\\me\\Documents\\a.txt:hidden',
+    'C:\\PROGRA~1\\App\\a.txt',
+    'C:\\Users\\me\\a\u0000.txt',
+    'C:',
+  ])('cannot judge the path %j, so it refuses it', (path) => {
+    expect(asRead(path)).toMatchObject({ verdict: 'deny', code: 'invalid-request' });
+  });
+
+  it('refuses a file step that names no path', () => {
+    expect(run({ kind: 'file.delete' })).toMatchObject({
+      verdict: 'deny',
+      code: 'invalid-request',
+    });
+  });
+
+  it('checks a path named by any other kind of step as well', () => {
+    const result = run(
+      { kind: 'app.open', target: { app: 'notepad', path: 'C:\\Windows\\notepad.exe' } },
+      {},
+      { protectedPaths: PROTECTED },
+    );
+    expect(result.code).toBe('protected-path');
+  });
+
+  it('says what checkPath found', () => {
+    expect(checkPath('C:\\Windows\\a', PROTECTED)).toBe('protected');
+    expect(checkPath('C:\\Users\\me\\a', PROTECTED)).toBe('ok');
+    expect(checkPath('a', PROTECTED)).toBe('invalid');
+    expect(checkPath('C:\\Users\\me\\a', [])).toBe('ok');
+  });
+});
+
+describe('untrusted content', () => {
+  it('turns what would have run into a question', () => {
+    const settings: Partial<GuardianSettings> = {
+      autonomy: 'allow-list',
+      appRules: [{ app: 'notepad', access: 'allow' }],
+    };
+    const input: PolicyInput = { kind: 'input.click', target: { app: 'notepad', label: 'Save' } };
+    expect(run(input, settings).verdict).toBe('allow');
+    const tainted = run(input, settings, { tainted: true });
+    expect(tainted).toMatchObject({ verdict: 'ask', code: 'tainted', risk: 'medium' });
+  });
+
+  it('leaves denials and looks alone', () => {
+    expect(run({ kind: 'credential.enter' }, {}, { tainted: true }).code).toBe('forbidden');
+    expect(run({ kind: 'system.info' }, {}, { tainted: true }).code).toBe('observe');
+    expect(run({ kind: 'system.volume' }, { readOnly: true }, { tainted: true }).code).toBe(
+      'read-only',
+    );
+  });
+});
+
+describe('the emergency stop', () => {
+  it('beats every other rule, including an allow-list and a permission', () => {
+    const settings: Partial<GuardianSettings> = {
+      autonomy: 'allow-list',
+      screenAccess: 'allow',
+      appRules: [{ app: 'notepad', access: 'allow' }],
+    };
+    for (const kind of ['input.click', 'screen.capture', 'system.volume', 'shell.run']) {
+      expect(run({ kind, target: { app: 'notepad' } }, settings, { stopped: true })).toMatchObject({
+        verdict: 'deny',
+        code: 'stopped',
+      });
+    }
+  });
+});
+
+describe('invariants over the whole catalogue', () => {
+  const contexts: Array<Omit<PolicyContext, 'settings'>> = [
+    {},
+    { tainted: true },
+    { granted: new Set<Capability>(['screen', 'clipboard', 'files']) },
+  ];
+  const targets = [
+    undefined,
+    { app: 'notepad', label: 'Save' },
+    { app: 'notepad', path: 'C:\\Users\\me\\Documents\\a.txt' },
+  ] as const;
+
+  function* everything() {
+    let sequence = 0;
+    for (const autonomy of AUTONOMY_LEVELS) {
+      for (const readOnly of [false, true]) {
+        for (const access of ['deny', 'ask', 'allow'] as const) {
+          for (const kind of ACTION_KINDS) {
+            for (const target of targets) {
+              for (const context of contexts) {
+                const settings = settingsOf({
+                  autonomy,
+                  readOnly,
+                  screenAccess: access,
+                  clipboardAccess: access,
+                  fileAccess: access,
+                  appRules: [{ app: 'notepad', access: 'allow' }],
+                });
+                const input: PolicyInput = target === undefined ? { kind } : { kind, target };
+                sequence += 1;
+                yield {
+                  sequence,
+                  kind,
+                  autonomy,
+                  readOnly,
+                  tainted: context.tainted === true,
+                  decision: decide(input, { settings, ...context }),
+                };
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  it('never allows a high, critical or forbidden step without a human click', () => {
+    let checked = 0;
+    for (const { kind, decision } of everything()) {
+      if (riskAtLeast(specOf(kind).risk, 'high')) {
+        expect(decision.verdict, kind).not.toBe('allow');
+        checked += 1;
+      }
+    }
+    expect(checked).toBeGreaterThan(1000);
+  });
+
+  it('never allows anything that changes the PC in read-only mode', () => {
+    for (const { kind, readOnly, decision } of everything()) {
+      if (readOnly && specOf(kind).risk !== 'observe') expect(decision.verdict, kind).toBe('deny');
+    }
+  });
+
+  it('never allows anything at the suggest-only level except a look', () => {
+    for (const { kind, autonomy, decision } of everything()) {
+      if (autonomy === 'suggest' && specOf(kind).risk !== 'observe') {
+        expect(decision.verdict, kind).toBe('deny');
+      }
+    }
+  });
+
+  it('never lets a tainted task run a change without asking', () => {
+    let checked = 0;
+    for (const { kind, tainted, decision } of everything()) {
+      if (tainted && specOf(kind).risk !== 'observe') {
+        expect(decision.verdict, kind).not.toBe('allow');
+        checked += 1;
+      }
+    }
+    expect(checked).toBeGreaterThan(1000);
+  });
+
+  it('answers every request with a fixed sentence and a catalogued risk', () => {
+    for (const { kind, decision } of everything()) {
+      expect(decision.message, kind).toBe(DECISION_MESSAGES[decision.code]);
+      expect(ACTION_CATALOG).toHaveProperty(kind);
+    }
+  });
+
+  it('does not change the request it is given', () => {
+    const target = Object.freeze({ app: 'notepad', label: 'Send' });
+    const input = Object.freeze({ kind: 'input.click', target });
+    const settings = settingsOf({ appRules: [{ app: 'notepad', access: 'allow' }] });
+    expect(() => decide(input, { settings })).not.toThrow();
+  });
+});

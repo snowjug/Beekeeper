@@ -1,0 +1,204 @@
+/**
+ * Guardian's policy engine: one pure function that turns "an agent wants to do X to Y" into allow,
+ * ask or deny. It never calls a model, never touches the disk and reads the clock from nobody, so
+ * every rule is a table row in a test. Order matters and is part of the contract: a stop beats
+ * everything, the hard limits (forbidden kinds, protected places, read-only mode, never-touch apps)
+ * come next, and only then do the permissions and the autonomy level decide who gets asked.
+ */
+import { win32 } from 'node:path';
+import {
+  actsInApp,
+  isActionKind,
+  maxRisk,
+  riskAtLeast,
+  riskRank,
+  specOf,
+  type ActionKind,
+  type Capability,
+  type Risk,
+} from '@shared/guardian/actions';
+import {
+  DECISION_MESSAGES,
+  isBuiltinBlockedApp,
+  matchAppAccess,
+  type ActionTarget,
+  type Decision,
+  type DecisionCode,
+  type GuardianSettings,
+  type Verdict,
+} from '@shared/guardian/policy';
+
+export interface PolicyInput {
+  /** Checked against the catalogue here: anything else is refused. */
+  kind: string;
+  target?: ActionTarget | undefined;
+}
+
+export interface PolicyContext {
+  settings: GuardianSettings;
+  /** The task started before the last emergency stop, so nothing more may run for it. */
+  stopped?: boolean;
+  /** Untrusted content that tried to give instructions was read during this task. */
+  tainted?: boolean;
+  /** Permissions the user already granted for this task. */
+  granted?: ReadonlySet<Capability>;
+  /** Places an agent may neither read nor change (Beekeeper's data, Windows, credentials). */
+  protectedPaths?: readonly string[];
+}
+
+const CAPABILITY_SETTING = {
+  screen: 'screenAccess',
+  clipboard: 'clipboardAccess',
+  files: 'fileAccess',
+} as const satisfies Record<Capability, keyof GuardianSettings>;
+
+const TYPING_KINDS: ReadonlySet<ActionKind> = new Set(['input.type', 'input.key']);
+/** A control's visible label says what pressing it does. */
+const LABELLED_KINDS: ReadonlySet<ActionKind> = new Set(['input.click', 'input.drag', 'input.key']);
+const WINDOW_INPUT_KINDS: ReadonlySet<ActionKind> = new Set([
+  'input.click',
+  'input.drag',
+  'input.type',
+  'input.key',
+]);
+
+/** Buttons that send, delete, pay or install: a click on one is never "just a click". */
+const RISKY_LABEL =
+  /\b(delete|remove|erase|wipe|format|uninstall|send|submit|post|publish|pay|purchase|buy|order|checkout|transfer|withdraw|sign ?out|log ?out|reset|discard|overwrite|install|run anyway|don'?t save)\b/i;
+
+/** Windows where a keystroke or click can sign in, pay or reveal a secret. */
+const SENSITIVE_TITLE =
+  /\b(password|passcode|sign ?in|log ?in|payment|checkout|banking|bank|credit card|wallet|seed phrase|recovery key|two-factor|authenticator)\b/i;
+
+export type PathCheck = 'ok' | 'protected' | 'invalid';
+
+function isInside(root: string, target: string): boolean {
+  const rel = win32.relative(win32.resolve(root), target);
+  return rel === '' || (rel !== '..' && !rel.startsWith('..\\') && !win32.isAbsolute(rel));
+}
+
+/**
+ * Windows paths only (Beekeeper runs there, and the answer must not depend on the host running the
+ * tests). Paths that cannot be compared with a prefix are refused rather than guessed at: relative
+ * paths, device paths, alternate data streams and 8.3 short names. Tools canonicalise paths first.
+ */
+export function checkPath(path: string, protectedRoots: readonly string[]): PathCheck {
+  if (!win32.isAbsolute(path)) return 'invalid';
+  if (/^\\\\[?.]\\/.test(path)) return 'invalid';
+  if ([...path].some((char) => char.charCodeAt(0) < 32)) return 'invalid';
+  if (path.slice(2).includes(':')) return 'invalid';
+  if (/~\d/.test(path)) return 'invalid';
+  const target = win32.resolve(path);
+  return protectedRoots.some((root) => isInside(root, target)) ? 'protected' : 'ok';
+}
+
+function escalate(
+  kind: ActionKind,
+  base: Risk,
+  target: ActionTarget | undefined,
+): { risk: Risk; warnings: string[] } {
+  let risk = base;
+  const warnings: string[] = [];
+  if (target?.label !== undefined && LABELLED_KINDS.has(kind) && RISKY_LABEL.test(target.label)) {
+    risk = maxRisk(risk, 'high');
+    warnings.push('This looks like a button that sends, deletes, pays or installs.');
+  }
+  if (
+    target?.title !== undefined &&
+    WINDOW_INPUT_KINDS.has(kind) &&
+    SENSITIVE_TITLE.test(target.title)
+  ) {
+    risk = maxRisk(risk, 'high');
+    warnings.push('This window looks like a sign-in, payment or banking page.');
+  }
+  return { risk, warnings };
+}
+
+function decision(
+  verdict: Verdict,
+  code: DecisionCode,
+  risk: Risk,
+  extra: { capability?: Capability; warnings?: string[] } = {},
+): Decision {
+  return {
+    verdict,
+    code,
+    message: DECISION_MESSAGES[code],
+    risk,
+    ...(extra.capability === undefined ? {} : { capability: extra.capability }),
+    warnings: extra.warnings ?? [],
+  };
+}
+
+export function decide(input: PolicyInput, ctx: PolicyContext): Decision {
+  const { settings } = ctx;
+  const target = input.target;
+
+  if (!isActionKind(input.kind)) {
+    return decision('deny', ctx.stopped ? 'stopped' : 'unknown-kind', 'forbidden');
+  }
+  const kind = input.kind;
+  const spec = specOf(kind);
+  if (ctx.stopped) return decision('deny', 'stopped', spec.risk);
+  if (spec.risk === 'forbidden') return decision('deny', 'forbidden', spec.risk);
+
+  if (target?.passwordField === true && TYPING_KINDS.has(kind)) {
+    return decision('deny', 'password-field', spec.risk);
+  }
+
+  const isFileKind = kind.startsWith('file.');
+  if (target?.path !== undefined) {
+    const check = checkPath(target.path, ctx.protectedPaths ?? []);
+    if (check === 'invalid') return decision('deny', 'invalid-request', spec.risk);
+    if (check === 'protected') return decision('deny', 'protected-path', spec.risk);
+  } else if (isFileKind) {
+    return decision('deny', 'invalid-request', spec.risk);
+  }
+
+  if (spec.risk !== 'observe' && settings.readOnly) return decision('deny', 'read-only', spec.risk);
+
+  const appAccess = matchAppAccess(settings.appRules, target ?? {});
+  if (isBuiltinBlockedApp(target?.app) || appAccess === 'never') {
+    return decision('deny', 'app-blocked', spec.risk);
+  }
+
+  if (spec.risk === 'observe') {
+    if (spec.capability === undefined) return decision('allow', 'observe', spec.risk);
+    const mode = settings[CAPABILITY_SETTING[spec.capability]];
+    if (mode === 'deny') return decision('deny', 'capability-off', spec.risk);
+    if (mode === 'allow') return decision('allow', 'observe', spec.risk);
+    if (ctx.granted?.has(spec.capability)) return decision('allow', 'granted', spec.risk);
+    return decision('ask', 'capability-ask', spec.risk, { capability: spec.capability });
+  }
+
+  if (settings.autonomy === 'suggest') return decision('deny', 'suggest-only', spec.risk);
+
+  const { risk, warnings } = escalate(kind, spec.risk, target);
+  const inApp = actsInApp(kind);
+  const rule = inApp ? appAccess : null;
+  const result = (verdict: Verdict, code: DecisionCode): Decision =>
+    decision(verdict, code, risk, { warnings });
+
+  let outcome: Decision;
+  if (riskAtLeast(risk, 'high')) {
+    outcome = result('ask', 'always-ask');
+  } else if (rule === 'ask') {
+    outcome = result('ask', 'app-ask');
+  } else if (settings.autonomy === 'ask') {
+    outcome = result('ask', 'ask-every-time');
+  } else if (settings.autonomy === 'ask-risky') {
+    const ceiling: Risk = rule === 'allow' ? 'medium' : 'low';
+    outcome =
+      riskRank(risk) <= riskRank(ceiling)
+        ? result('allow', rule === 'allow' ? 'autonomous' : 'low-risk')
+        : result('ask', 'risky-step');
+  } else {
+    const onTheList = inApp ? rule === 'allow' : risk === 'low';
+    outcome = onTheList ? result('allow', 'autonomous') : result('ask', 'not-allow-listed');
+  }
+
+  if (outcome.verdict === 'allow' && ctx.tainted) {
+    return decision('ask', 'tainted', risk, { warnings });
+  }
+  return outcome;
+}
