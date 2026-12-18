@@ -300,6 +300,35 @@ describe('an engine that is there', () => {
     expect(engines.binaryPath()).toBeNull();
   });
 
+  it('keeps nothing from starting while the program is waited for to end, and deletes the file only after that', async () => {
+    const engines = await installed();
+    let open: () => void = () => undefined;
+    const ending = new Promise<void>((resolve) => {
+      open = resolve;
+    });
+    let seen: string | null | undefined;
+    const removing = engines.remove(async () => {
+      // The program is ending: a call that starts it again, in this moment, finds no file to start.
+      seen = engines.binaryPath();
+      await ending;
+    });
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(seen).toBeNull();
+    expect(await readdir(root)).not.toEqual([]);
+    open();
+    await removing;
+    expect(await readdir(root)).toEqual([]);
+  });
+
+  it('deletes nothing, and hands out the path again, when ending the program failed', async () => {
+    const engines = await installed();
+    await expect(
+      engines.remove(() => Promise.reject(new Error('it would not end'))),
+    ).rejects.toThrow('it would not end');
+    expect(engines.binaryPath()).toBe(join(root, '0.3.0', 'deskdive.exe'));
+    expect(await readdir(root)).not.toEqual([]);
+  });
+
   it('is checked against its pinned sum every time it is asked for to be started, not only once', async () => {
     const engines = await installed();
     expect(engines.binaryPath()).toBe(join(root, '0.3.0', 'deskdive.exe'));

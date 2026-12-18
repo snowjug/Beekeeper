@@ -197,8 +197,12 @@ export class EngineManager {
     this.run?.abort.abort();
   }
 
-  /** Deletes the engine (after ending an install that runs). The program must not be running. */
-  async remove(): Promise<void> {
+  /**
+   * Deletes the engine (after ending an install that runs). The program must not be running: `beforeDelete` ends it and
+   * resolves when it is gone. The barrier goes up before that, so that nothing starts a program in the meantime, and
+   * stays up until the file is gone. A program that could not be ended leaves everything as it was.
+   */
+  async remove(beforeDelete?: () => Promise<void>): Promise<void> {
     // From now on nothing starts the program: its file is about to go.
     this.removing = true;
     try {
@@ -206,6 +210,7 @@ export class EngineManager {
         this.run.abort.abort();
         await this.run.promise;
       }
+      await beforeDelete?.();
       await rm(this.dir(), { recursive: true, force: true });
       await rm(join(this.options.rootDir, WORK), { recursive: true, force: true });
       this.state = 'missing';

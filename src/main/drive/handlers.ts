@@ -26,8 +26,9 @@ export function registerDriveHandlers(deps: DriveHandlerDeps): void {
     return engines.status();
   });
   router.handle('drive:remove', async () => {
-    await release();
-    await engines.remove();
+    // The manager raises its barrier first (nothing starts the program from then on), then has the program ended and
+    // waits for it to be gone, and only then deletes the file.
+    await engines.remove(release);
     return engines.status();
   });
 }

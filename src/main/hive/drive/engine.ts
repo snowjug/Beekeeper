@@ -103,6 +103,8 @@ export class DeskDiveEngine implements DesktopPort {
   private readonly counted = new WeakSet<RpcClient>();
   /** The programs that were ended on purpose: what was waiting for them is not told they failed, and is not retried. */
   private readonly letGo = new WeakSet<RpcClient>();
+  /** Programs that were told to end and have not said that they are gone: removing the file waits for these too. */
+  private readonly retiring = new Set<RpcClient>();
   /** What was last seen of the screen: where it is, for the marks that are drawn in its pixels. */
   private bounds: Rect | null = null;
   private shut = false;
@@ -226,14 +228,16 @@ export class DeskDiveEngine implements DesktopPort {
    * asked to end is not gone yet. It does not wait for ever for one that stays.
    */
   async terminate(timeoutMs: number = TERMINATE_MS): Promise<void> {
-    const ended = this.letGoOfAll();
-    if (ended.length === 0) return;
+    this.letGoOfAll();
+    // Also what was ended a moment ago and has not gone yet: its file is just as held.
+    const waiting = [...this.retiring];
+    if (waiting.length === 0) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const patience = new Promise<void>((resolve) => {
       timer = setTimeout(resolve, timeoutMs);
     });
     try {
-      await Promise.race([Promise.all(ended.map((client) => client.gone)), patience]);
+      await Promise.race([Promise.all(waiting.map((client) => client.gone)), patience]);
     } finally {
       clearTimeout(timer);
     }
@@ -243,9 +247,8 @@ export class DeskDiveEngine implements DesktopPort {
    * Ends every program there is, the one in use and the one that is starting, and tells what is starting that it is
    * not wanted any more. What was waiting for them is not held against the program, and not tried again.
    */
-  private letGoOfAll(): RpcClient[] {
+  private letGoOfAll(): void {
     this.generation += 1;
-    const ended: RpcClient[] = [];
     const client = this.client;
     const beginning = this.beginning;
     this.client = null;
@@ -258,10 +261,15 @@ export class DeskDiveEngine implements DesktopPort {
       if (one === null) continue;
       this.counted.add(one);
       this.letGo.add(one);
-      one.close();
-      ended.push(one);
+      this.retire(one);
     }
-    return ended;
+  }
+
+  /** Ends a program, and remembers it until it has really gone: until then its file cannot be deleted. */
+  private retire(client: RpcClient): void {
+    this.retiring.add(client);
+    void client.gone.then(() => this.retiring.delete(client));
+    client.close();
   }
 
   // -------------------------------------------------------------------------------------------------------------------
@@ -392,7 +400,7 @@ export class DeskDiveEngine implements DesktopPort {
       if (this.beginning === client) this.beginning = null;
       this.deps.logger.warn('DeskDive could not be started', describe(error));
       this.crashed(client);
-      client.close();
+      this.retire(client);
       throw failure('unavailable');
     }
     if (this.beginning === client) this.beginning = null;
@@ -400,7 +408,7 @@ export class DeskDiveEngine implements DesktopPort {
     if (generation !== this.generation || this.shut) {
       this.counted.add(client);
       this.letGo.add(client);
-      client.close();
+      this.retire(client);
       throw failure('unavailable');
     }
     this.client = client;
@@ -427,7 +435,7 @@ export class DeskDiveEngine implements DesktopPort {
 
   private drop(client: RpcClient): void {
     if (this.client === client) this.client = null;
-    client.close();
+    this.retire(client);
   }
 }
 

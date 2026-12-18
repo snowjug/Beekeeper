@@ -1055,6 +1055,51 @@ describe('letting the program go, and when it may not start', () => {
       expect(await waiting).toBe('unavailable');
     });
 
+    it('waits also for a program that was ended a moment before, by a release: the file of a program that still runs cannot be deleted', async () => {
+      const { engine, launcher, signal } = setup();
+      launcher.slowToGo = true;
+      await engine.state(signal);
+      const proc = launcher.last;
+      engine.release();
+      expect(proc.killed).toBe(true);
+      let finished = false;
+      const done = engine.terminate().then(() => {
+        finished = true;
+      });
+      await settle();
+      expect(finished).toBe(false);
+      proc.exit('gone');
+      await done;
+      expect(finished).toBe(true);
+    });
+
+    it('does not wait for a program that has gone already', async () => {
+      const { engine, signal } = setup();
+      await engine.state(signal);
+      engine.release();
+      await settle();
+      await expect(engine.terminate()).resolves.toBeUndefined();
+    });
+
+    it('waits also for a program that was ended because it did not confirm a stop', async () => {
+      const { engine, deskdive, launcher, signal } = setup();
+      launcher.slowToGo = true;
+      await engine.state(signal);
+      deskdive.stopAnswer = 'error';
+      await engine.stop();
+      const proc = launcher.last;
+      expect(proc.killed).toBe(true);
+      let finished = false;
+      const done = engine.terminate().then(() => {
+        finished = true;
+      });
+      await settle();
+      expect(finished).toBe(false);
+      proc.exit('gone');
+      await done;
+      expect(finished).toBe(true);
+    });
+
     it('does not wait for ever for a program that does not go', async () => {
       vi.useFakeTimers();
       const { engine, launcher, signal } = setup();

@@ -50,10 +50,11 @@ function setup() {
     order.push('cancel');
     state.current = missing;
   });
-  const remove = vi.fn(() => {
+  const remove = vi.fn(async (beforeDelete?: () => Promise<void>) => {
     order.push('remove');
+    await beforeDelete?.();
+    order.push('deleted');
     state.current = missing;
-    return Promise.resolve();
   });
   const release = vi.fn(() => {
     order.push('release');
@@ -117,10 +118,11 @@ describe('the IPC of the screen engine', () => {
     expect(cancel).toHaveBeenCalledTimes(1);
   });
 
-  it('ends the program before it deletes the file, which the program would hold open', async () => {
+  it('ends the program before it deletes the file, which the program would hold open, and with the removal under way', async () => {
     const { call, order } = setup();
     await expect(call('drive:remove')).resolves.toEqual(missing);
-    expect(order).toEqual(['release', 'remove']);
+    // The removal begins first (nothing starts the program from then on), the program ends, and only then the file goes.
+    expect(order).toEqual(['remove', 'release', 'deleted']);
   });
 
   it('waits until the program is really gone before it deletes the file: ending it takes a moment, and Windows cannot delete a program that still runs', async () => {
@@ -128,7 +130,7 @@ describe('the IPC of the screen engine', () => {
     const slow = new Promise<void>((resolve) => {
       gone = resolve;
     });
-    const { call, order, release, remove } = setup();
+    const { call, order, release } = setup();
     release.mockImplementation(() => {
       order.push('release');
       return slow;
@@ -136,10 +138,9 @@ describe('the IPC of the screen engine', () => {
     const removing = call('drive:remove') as Promise<unknown>;
     await Promise.resolve();
     await new Promise((resolve) => setImmediate(resolve));
-    expect(order).toEqual(['release']);
-    expect(remove).not.toHaveBeenCalled();
+    expect(order).toEqual(['remove', 'release']);
     gone();
     await removing;
-    expect(order).toEqual(['release', 'remove']);
+    expect(order).toEqual(['remove', 'release', 'deleted']);
   });
 });
