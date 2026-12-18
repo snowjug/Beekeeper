@@ -107,11 +107,17 @@ export function parseChord(
   return { ok: true, keys: names };
 }
 
-/** What a chord does that Guardian must know about: closing a window, or deleting what is selected. */
-export function chordKind(keys: readonly string[]): 'app.close' | 'input.delete' | 'input.key' {
+/**
+ * What a chord does that Guardian must know about: closing a window, deleting what is selected, or pasting what is on
+ * the clipboard (which needs the clipboard permission, the same as reading it).
+ */
+export function chordKind(
+  keys: readonly string[],
+): 'app.close' | 'input.delete' | 'clipboard.paste' | 'input.key' {
   const set = new Set(keys);
   if (set.has('alt') && set.has('f4')) return 'app.close';
   if (set.has('delete')) return 'input.delete';
+  if (set.has('ctrl') && set.has('v')) return 'clipboard.paste';
   return 'input.key';
 }
 

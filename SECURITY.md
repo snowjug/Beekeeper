@@ -97,7 +97,9 @@ architecture is built around "renderers cannot do anything the main process has 
   arguments as a list and an environment without any key or token of Beekeeper's, only by the Queen's screen tools after
   Guardian said yes, never by a model's words. Those tools make a task look before it acts, check right before a step
   that the window in front is the one you were asked about, press only keys on a short list (never the Windows key; Alt+F4
-  and Delete always ask), refuse to type text that looks like a password or a key, and treat everything the program
+  and Delete always ask; a paste, Ctrl+V or a control that says Paste, needs the clipboard permission as reading the
+  clipboard does, and is refused while it is off, which is how Beekeeper starts), refuse to type text that looks like a
+  password or a key, and treat everything the program
   answers as data: parsed against a schema, window titles cut to one clean line, its own words never shown to a model.
   What the model sees on screen is scanned for instructions like any other text. Esc stops the program within
   milliseconds (measured at about 1.3 ms against the real program on Linux; not yet measured on Windows), a program that

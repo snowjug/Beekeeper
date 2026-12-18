@@ -99,6 +99,9 @@ const MAX_MONITOR_NAME_CHARS = 80;
 const MAX_REASON_CHARS = 160;
 const MAX_REASON_SHOWN_CHARS = 80;
 
+/** A control that says it pastes puts the clipboard into the window as the keys do. All there is to go by is what is said. */
+const PASTE_LABEL = /\bpaste\b/i;
+
 const fraction = z.number().min(0).max(1);
 const place = { x: fraction, y: fraction };
 const what = line(MAX_LABEL_CHARS + 20);
@@ -604,7 +607,7 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
       const side: MouseButton = button ?? 'left';
       return {
         action: { type: 'click', at: { x, y }, button: side, count: double === true ? 2 : 1 },
-        kind: 'input.click',
+        kind: PASTE_LABEL.test(label) ? 'clipboard.paste' : 'input.click',
         summary: `${double === true ? 'Double-click' : side === 'right' ? 'Right-click' : 'Click'} ${shorten(label, 60)}`,
         detail: `At ${wherePoint({ x, y })}.`,
         label,
@@ -696,7 +699,7 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
       return {
         action: { type: 'key', keys: chord.keys },
         kind,
-        summary: `Press ${chord.keys.join('+')}${kind === 'app.close' ? ' (closes the window)' : kind === 'input.delete' ? ' (deletes)' : ''}`,
+        summary: `Press ${chord.keys.join('+')}${kind === 'app.close' ? ' (closes the window)' : kind === 'input.delete' ? ' (deletes)' : kind === 'clipboard.paste' ? ' (pastes the clipboard)' : ''}`,
         done: 'Pressed the keys.',
       };
     },

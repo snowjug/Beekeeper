@@ -834,6 +834,97 @@ describe('acting on the screen', () => {
   });
 });
 
+describe('pasting what is on the clipboard', () => {
+  const allowed: Partial<GuardianSettings> = {
+    autonomy: 'allow-list',
+    appRules: [{ app: 'notepad', access: 'allow' }],
+  };
+
+  async function ready(guardian: Partial<GuardianSettings>) {
+    const made = setup({ guardian: { ...allowed, ...guardian } });
+    const task = made.begin();
+    await made.run(task, 'look_at_screen');
+    made.approvals.asked.length = 0;
+    return { ...made, task };
+  }
+
+  it.each([[['ctrl', 'v']], [['ctrl', 'shift', 'v']], [['ctrl', 'alt', 'v']]])(
+    'does not press %j while the clipboard is off, which is how a person starts, in a program that is allowed',
+    async (keys) => {
+      const { run, task, approvals, desktop } = await ready({});
+      const outcome = await run(task, 'press_keys', { keys });
+      expect(outcome.status).toBe('denied');
+      expect(approvals.asked).toEqual([]);
+      expect(desktop.acts).toEqual([]);
+    },
+  );
+
+  it('does not click a control that says it pastes while the clipboard is off', async () => {
+    const { run, task, desktop } = await ready({});
+    const outcome = await run(task, 'click', { x: 0.2, y: 0.1, what: 'Paste in the Edit menu' });
+    expect(outcome.status).toBe('denied');
+    expect(desktop.acts).toEqual([]);
+  });
+
+  it('asks the user for the clipboard first, shows the step, and does nothing if the answer is no', async () => {
+    const { run, task, approvals, desktop } = await ready({ clipboardAccess: 'ask' });
+    approvals.onAsk = (asked) => asked.answer('declined');
+    const outcome = await run(task, 'press_keys', { keys: ['ctrl', 'v'] });
+    expect(outcome.status).toBe('declined');
+    expect(approvals.asked).toHaveLength(1);
+    expect(approvals.asked[0]?.prompt.title).toBe(
+      'Let Beekeeper read your clipboard for this task?',
+    );
+    expect(approvals.asked[0]?.prompt.detail).toContain('Press ctrl+v');
+    expect(desktop.acts).toEqual([]);
+  });
+
+  it('pastes after the user allowed the clipboard, and does not ask again in that task', async () => {
+    const { run, task, approvals, desktop } = await ready({ clipboardAccess: 'ask' });
+    const first = await run(task, 'press_keys', { keys: ['ctrl', 'v'] });
+    expect(first.status).toBe('done');
+    expect(approvals.asked).toHaveLength(1);
+    const second = await run(task, 'press_keys', { keys: ['ctrl', 'shift', 'v'] });
+    expect(second.status).toBe('done');
+    expect(approvals.asked).toHaveLength(1);
+    expect(desktop.acts).toEqual([
+      { type: 'key', keys: ['ctrl', 'v'] },
+      { type: 'key', keys: ['ctrl', 'shift', 'v'] },
+    ]);
+  });
+
+  it('keeps what the user allowed for one task from the next task', async () => {
+    const { run, task, begin, approvals, desktop } = await ready({ clipboardAccess: 'ask' });
+    await run(task, 'press_keys', { keys: ['ctrl', 'v'] });
+    const next = begin('task-2');
+    await run(next, 'look_at_screen');
+    approvals.asked.length = 0;
+    approvals.onAsk = (asked) => asked.answer('declined');
+    const outcome = await run(next, 'press_keys', { keys: ['ctrl', 'v'] });
+    expect(outcome.status).toBe('declined');
+    expect(approvals.asked[0]?.prompt.title).toBe(
+      'Let Beekeeper read your clipboard for this task?',
+    );
+    expect(desktop.acts).toHaveLength(1);
+  });
+
+  it('pastes without asking when the user allowed the clipboard for every task, in a program that is allowed', async () => {
+    const { run, task, approvals, desktop } = await ready({ clipboardAccess: 'allow' });
+    const outcome = await run(task, 'press_keys', { keys: ['ctrl', 'v'] });
+    expect(outcome.status).toBe('done');
+    expect(approvals.asked).toEqual([]);
+    expect(desktop.acts).toEqual([{ type: 'key', keys: ['ctrl', 'v'] }]);
+  });
+
+  it('does not make a question of the keys that are not a paste', async () => {
+    const { run, task, approvals, desktop } = await ready({});
+    const outcome = await run(task, 'press_keys', { keys: ['ctrl', 's'] });
+    expect(outcome.status).toBe('done');
+    expect(approvals.asked).toEqual([]);
+    expect(desktop.acts).toHaveLength(1);
+  });
+});
+
 describe('what the screen does after a step', () => {
   async function clickedAfter(
     afterAct: readonly ScreenView[],

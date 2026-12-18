@@ -130,6 +130,12 @@ const CAPABILITY_QUESTIONS: Readonly<Record<Capability, string>> = {
   files: 'Let Beekeeper read files for this task?',
 };
 
+const CAPABILITY_NOTES: Readonly<Record<Capability, string>> = {
+  screen: 'It also lets Beekeeper look at your screen for this task.',
+  clipboard: 'It also lets Beekeeper use what is on your clipboard for this task.',
+  files: 'It also lets Beekeeper read files for this task.',
+};
+
 const COUNTDOWN_KINDS: ReadonlySet<string> = new Set([
   'power.sleep',
   'power.restart',
@@ -166,7 +172,9 @@ function synthetic(code: DecisionCode, risk: Decision['risk'] = 'forbidden'): De
 }
 
 function promptFor(action: ActionRequest, decision: Decision): ApprovalPrompt {
-  if (decision.capability !== undefined) {
+  // A look that needs a permission is a question about the permission. A step that needs one and asks anyway (a paste
+  // that is risky on its own) is a question about the step, which says that the permission goes with it.
+  if (decision.capability !== undefined && decision.code === 'capability-ask') {
     return {
       title: CAPABILITY_QUESTIONS[decision.capability],
       detail: singleLine(`${action.summary} ${decision.message}`, 600),
@@ -177,6 +185,7 @@ function promptFor(action: ActionRequest, decision: Decision): ApprovalPrompt {
   const detail = [
     decision.message,
     ...decision.warnings,
+    ...(decision.capability === undefined ? [] : [CAPABILITY_NOTES[decision.capability]]),
     ...(action.detail === undefined ? [] : [action.detail]),
   ].join(' ');
   return {

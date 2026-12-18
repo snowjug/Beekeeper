@@ -640,6 +640,61 @@ describe('permission to look', () => {
     });
     expect(approvals.asked).toHaveLength(0);
   });
+
+  describe('for a step that uses the clipboard, a paste', () => {
+    const paste: GateRequest = {
+      kind: 'clipboard.paste',
+      summary: 'Press ctrl+v (pastes the clipboard)',
+      target: { app: 'notepad', title: 'Sign in to your bank' },
+    };
+
+    it('is one question when the step asks anyway: the step, with the permission going with it, once for the task', async () => {
+      const { guardian, approvals } = setup({ ...allowNotepad, clipboardAccess: 'ask' });
+      approvals.autoAnswer = 'approved';
+      const task = guardian.beginTask({ taskId: 'a', actor: 'queen' });
+      const first = await task.authorize(paste);
+      expect(first).toMatchObject({ status: 'allowed', approvedBy: 'user' });
+      expect(approvals.asked).toHaveLength(1);
+      expect(approvals.asked[0]?.prompt.title).toBe('Press ctrl+v (pastes the clipboard)');
+      expect(approvals.asked[0]?.prompt.detail).toContain('use what is on your clipboard');
+      expect(approvals.asked[0]?.prompt.danger).toBe(true);
+      // The permission was given with it: a paste that is not risky goes on without another question.
+      const plain = await task.authorize({
+        kind: 'clipboard.paste',
+        summary: 'Press ctrl+v',
+        target: { app: 'notepad', title: 'Notes' },
+      });
+      expect(plain).toMatchObject({ status: 'allowed', approvedBy: 'policy' });
+      expect(approvals.asked).toHaveLength(1);
+    });
+
+    it('does not give the permission when the user says no to the step', async () => {
+      const { guardian, approvals } = setup({ ...allowNotepad, clipboardAccess: 'ask' });
+      approvals.autoAnswer = 'declined';
+      const task = guardian.beginTask({ taskId: 'a', actor: 'queen' });
+      expect((await task.authorize(paste)).status).toBe('declined');
+      approvals.autoAnswer = 'approved';
+      const plain = await task.authorize({
+        kind: 'clipboard.paste',
+        summary: 'Press ctrl+v',
+        target: { app: 'notepad', title: 'Notes' },
+      });
+      expect(plain).toMatchObject({ status: 'allowed', approvedBy: 'user' });
+      expect(approvals.asked[1]?.prompt.title).toBe(
+        'Let Beekeeper read your clipboard for this task?',
+      );
+    });
+
+    it('is refused without a question when the clipboard is off', async () => {
+      const { guardian, approvals } = setup(allowNotepad);
+      const task = guardian.beginTask({ taskId: 'a', actor: 'queen' });
+      expect(await task.authorize(paste)).toMatchObject({
+        status: 'denied',
+        decision: { code: 'capability-off' },
+      });
+      expect(approvals.asked).toHaveLength(0);
+    });
+  });
 });
 
 describe('the life of a task', () => {

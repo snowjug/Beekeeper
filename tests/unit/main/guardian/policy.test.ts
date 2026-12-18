@@ -134,12 +134,18 @@ describe('the autonomy levels', () => {
     expect(result.message).toBe(DECISION_MESSAGES[result.code]);
   });
 
-  it('defaults to asking about every step that changes something', () => {
+  it('defaults to asking about every step that changes something, once the permission it needs is there', () => {
     for (const kind of ACTION_KINDS) {
       const spec = specOf(kind);
       if (spec.risk === 'observe' || spec.risk === 'forbidden') continue;
       const result = run({ kind, target: { path: 'C:\\Users\\me\\Documents\\a.txt' } });
-      expect(result.verdict, kind).toBe('ask');
+      // The clipboard starts switched off, so a paste does not even get to ask.
+      expect(result.verdict, kind).toBe(spec.capability === undefined ? 'ask' : 'deny');
+      const permitted = run(
+        { kind, target: { path: 'C:\\Users\\me\\Documents\\a.txt' } },
+        { screenAccess: 'allow', clipboardAccess: 'allow', fileAccess: 'allow' },
+      );
+      expect(permitted.verdict, kind).toBe('ask');
     }
   });
 });
@@ -220,6 +226,74 @@ describe('permissions to look', () => {
 
   it('is not skipped by the suggest-only level', () => {
     expect(run({ kind: 'screen.capture' }, { autonomy: 'suggest' }).code).toBe('capability-ask');
+  });
+});
+
+describe('pasting from the clipboard', () => {
+  const rules = {
+    autonomy: 'allow-list',
+    appRules: [{ app: 'notepad', access: 'allow' }],
+  } as const satisfies Partial<GuardianSettings>;
+  const paste = { kind: 'clipboard.paste', target: { app: 'notepad', label: 'Paste' } } as const;
+
+  it('is refused while the clipboard is off, which is how a person starts, even in a program that is allowed', () => {
+    expect(run(paste, rules)).toMatchObject({ verdict: 'deny', code: 'capability-off' });
+    for (const autonomy of AUTONOMY_LEVELS) {
+      expect(run(paste, { ...rules, autonomy }).verdict, autonomy).toBe('deny');
+    }
+  });
+
+  it('asks for the clipboard, even where the program is allowed and the step would go on by itself', () => {
+    const settings = { ...rules, clipboardAccess: 'ask' } as const;
+    expect(run(paste, settings)).toMatchObject({
+      verdict: 'ask',
+      code: 'capability-ask',
+      capability: 'clipboard',
+    });
+    const granted = run(paste, settings, { granted: new Set<Capability>(['clipboard']) });
+    expect(granted).toMatchObject({ verdict: 'allow', code: 'autonomous' });
+    // A permission to look at the screen is not one to use the clipboard.
+    const other = run(paste, settings, { granted: new Set<Capability>(['screen', 'files']) });
+    expect(other.verdict).toBe('ask');
+  });
+
+  it('then goes the way of any other step: in a program that is allowed it goes on, in another it asks', () => {
+    const settings = { ...rules, clipboardAccess: 'allow' } as const;
+    expect(run(paste, settings)).toMatchObject({ verdict: 'allow', code: 'autonomous' });
+    const elsewhere = run({ ...paste, target: { app: 'paint', label: 'Paste' } }, settings);
+    expect(elsewhere).toMatchObject({ verdict: 'ask', code: 'not-allow-listed' });
+  });
+
+  it('keeps the question of a step that is risky on its own, and asks for the clipboard in the same question', () => {
+    const risky = {
+      kind: 'clipboard.paste',
+      target: { app: 'notepad', title: 'Sign in to your bank' },
+    } as const;
+    const asked = run(risky, { ...rules, clipboardAccess: 'ask' });
+    expect(asked).toMatchObject({ verdict: 'ask', code: 'always-ask', capability: 'clipboard' });
+    expect(asked.warnings.length).toBeGreaterThan(0);
+    const granted = run(
+      risky,
+      { ...rules, clipboardAccess: 'ask' },
+      { granted: new Set<Capability>(['clipboard']) },
+    );
+    expect(granted).toMatchObject({ verdict: 'ask', code: 'always-ask' });
+    expect(granted.capability).toBeUndefined();
+  });
+
+  it('is refused in a program that is never touched, in read-only mode and after a stop, whatever the clipboard permission says', () => {
+    const settings = { ...rules, clipboardAccess: 'allow' } as const;
+    expect(run({ ...paste, target: { app: 'keepass' } }, settings).code).toBe('app-blocked');
+    expect(run(paste, { ...settings, readOnly: true }).code).toBe('read-only');
+    expect(run(paste, settings, { stopped: true }).code).toBe('stopped');
+  });
+
+  it('does not go on by itself in a task that read something that gave orders', () => {
+    const settings = { ...rules, clipboardAccess: 'allow' } as const;
+    expect(run(paste, settings, { tainted: true })).toMatchObject({
+      verdict: 'ask',
+      code: 'tainted',
+    });
   });
 });
 
@@ -540,6 +614,8 @@ describe('invariants over the whole catalogue', () => {
                   kind,
                   autonomy,
                   readOnly,
+                  access,
+                  granted: context.granted !== undefined,
                   tainted: context.tainted === true,
                   decision: decide(input, { settings, ...context }),
                 };
@@ -585,6 +661,17 @@ describe('invariants over the whole catalogue', () => {
       }
     }
     expect(checked).toBeGreaterThan(1000);
+  });
+
+  it('never lets a step that needs a permission go on while that permission is off, or has not been answered', () => {
+    let checked = 0;
+    for (const { kind, access, granted, decision } of everything()) {
+      if (specOf(kind).capability === undefined) continue;
+      if (access === 'deny') expect(decision.verdict, kind).toBe('deny');
+      if (access === 'ask' && !granted) expect(decision.verdict, kind).not.toBe('allow');
+      checked += 1;
+    }
+    expect(checked).toBeGreaterThan(500);
   });
 
   it('answers every request with a fixed sentence and a catalogued risk', () => {

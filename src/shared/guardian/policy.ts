@@ -241,7 +241,7 @@ export const DECISION_MESSAGES = {
   'not-allow-listed': 'This app is not on your allow-list.',
   tainted:
     'Something Beekeeper read on screen or on the web tried to give it instructions, so every change needs your click.',
-  'capability-ask': 'Beekeeper asks permission before it looks at this.',
+  'capability-ask': 'Beekeeper asks permission before it looks at or uses this.',
   // deny
   stopped: 'You stopped Beekeeper, so this step was dropped.',
   'unknown-kind': 'That is not something Beekeeper can do.',

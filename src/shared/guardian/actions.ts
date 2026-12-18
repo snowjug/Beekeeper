@@ -76,6 +76,12 @@ export const ACTION_CATALOG = {
   'input.drag': { risk: 'medium', label: 'Drag' },
   'input.type': { risk: 'medium', label: 'Type text' },
   'input.key': { risk: 'medium', label: 'Press keys' },
+  // Puts what is on the clipboard into a window, so it needs the clipboard permission as reading it does.
+  'clipboard.paste': {
+    risk: 'medium',
+    capability: 'clipboard',
+    label: 'Paste from the clipboard',
+  },
   'clipboard.write': { risk: 'medium', label: 'Copy to the clipboard', scope: 'system' },
   'file.write': { risk: 'medium', label: 'Create or change a file', scope: 'system' },
   'message.compose': { risk: 'medium', label: 'Write a message draft', scope: 'system' },

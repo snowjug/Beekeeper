@@ -26,15 +26,17 @@ describe('the action catalogue', () => {
     for (const kind of ACTION_KINDS) expect(kind).toMatch(/^[a-z]+\.[a-zA-Z]+$/);
   });
 
-  it('only lets observations carry a capability, and every capability has one', () => {
+  it('only lets observations carry a capability, apart from the paste, and every capability has one', () => {
     const used = new Set<string>();
     for (const kind of ACTION_KINDS) {
       const spec = specOf(kind);
       if (spec.capability === undefined) continue;
-      expect(spec.risk, kind).toBe('observe');
+      // Pasting puts what is on the clipboard into a window, so it needs the clipboard permission as reading does.
+      if (kind !== 'clipboard.paste') expect(spec.risk, kind).toBe('observe');
       used.add(spec.capability);
     }
     expect([...used].sort()).toEqual([...CAPABILITIES].sort());
+    expect(specOf('clipboard.paste')).toMatchObject({ risk: 'medium', capability: 'clipboard' });
   });
 
   it('keeps the dangerous kinds at the top of the scale', () => {

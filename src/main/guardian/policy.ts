@@ -57,14 +57,24 @@ const CAPABILITY_SETTING = {
   files: 'fileAccess',
 } as const satisfies Record<Capability, keyof GuardianSettings>;
 
-const TYPING_KINDS: ReadonlySet<ActionKind> = new Set(['input.type', 'input.key']);
+const TYPING_KINDS: ReadonlySet<ActionKind> = new Set([
+  'input.type',
+  'input.key',
+  'clipboard.paste',
+]);
 /** A control's visible label says what pressing it does. */
-const LABELLED_KINDS: ReadonlySet<ActionKind> = new Set(['input.click', 'input.drag', 'input.key']);
+const LABELLED_KINDS: ReadonlySet<ActionKind> = new Set([
+  'input.click',
+  'input.drag',
+  'input.key',
+  'clipboard.paste',
+]);
 const WINDOW_INPUT_KINDS: ReadonlySet<ActionKind> = new Set([
   'input.click',
   'input.drag',
   'input.type',
   'input.key',
+  'clipboard.paste',
 ]);
 
 /** Buttons that send, delete, pay or install: a click on one is never "just a click". */
@@ -168,6 +178,12 @@ export function decide(input: PolicyInput, ctx: PolicyContext): Decision {
     return decision('deny', 'app-blocked', spec.risk);
   }
 
+  // A step that changes something and also uses what the user keeps on the clipboard (a paste) needs the same
+  // permission as reading it: off is off, whatever the autonomy level and the program's rule say.
+  const needs = spec.risk === 'observe' ? undefined : spec.capability;
+  const needsMode = needs === undefined ? undefined : settings[CAPABILITY_SETTING[needs]];
+  if (needsMode === 'deny') return decision('deny', 'capability-off', spec.risk);
+
   if (spec.risk === 'observe') {
     if (spec.capability === undefined) return decision('allow', 'observe', spec.risk);
     const mode = settings[CAPABILITY_SETTING[spec.capability]];
@@ -201,6 +217,14 @@ export function decide(input: PolicyInput, ctx: PolicyContext): Decision {
   } else {
     const onTheList = inApp ? rule === 'allow' : risk === 'low';
     outcome = onTheList ? result('allow', 'autonomous') : result('ask', 'not-allow-listed');
+  }
+
+  if (needs !== undefined && needsMode === 'ask' && !ctx.granted?.has(needs)) {
+    // One question for the step and the permission: a step that asked anyway keeps its reason and gains the permission.
+    outcome =
+      outcome.verdict === 'allow'
+        ? decision('ask', 'capability-ask', risk, { capability: needs, warnings })
+        : { ...outcome, capability: needs };
   }
 
   if (outcome.verdict === 'allow' && ctx.tainted) {

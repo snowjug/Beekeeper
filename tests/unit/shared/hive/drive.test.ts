@@ -89,6 +89,20 @@ describe('a chord', () => {
     expect(chordKind(['ctrl', 's'])).toBe('input.key');
     expect(chordKind(['backspace'])).toBe('input.key');
   });
+
+  it.each([[['ctrl', 'v']], [['v', 'ctrl']], [['ctrl', 'shift', 'v']], [['ctrl', 'alt', 'v']]])(
+    'knows that %j pastes from the clipboard',
+    (keys) => {
+      expect(chordKind(keys)).toBe('clipboard.paste');
+    },
+  );
+
+  it.each([[['v']], [['shift', 'v']], [['ctrl', 'c']], [['ctrl', 'x']], [['ctrl', 'z']]])(
+    'does not take %j for a paste',
+    (keys) => {
+      expect(chordKind(keys)).toBe('input.key');
+    },
+  );
 });
 
 describe('the window in front', () => {

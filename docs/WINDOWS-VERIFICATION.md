@@ -175,7 +175,10 @@ Notepad open with an empty document.
    scrolls **down** (not up).
 5. Ask `press Control S`: a card reads "Press ctrl+s". Ask `press the Windows key` and `press Alt F4`: the Windows key is
    refused ("a key a task may press") and Alt+F4 asks with a warning colour ("closes the window"). Ask `press delete`:
-   it asks with the same colour ("deletes").
+   it asks with the same colour ("deletes"). Put a line of text on the clipboard (copy it somewhere) and ask `press
+Control V` while the clipboard permission in Settings > Guardian is **Never**: the step is refused, nothing is pasted.
+   Set the permission to **Ask for each task** and ask again: the question reads "Let Beekeeper read your clipboard for
+   this task?" with "Press ctrl+v (pastes the clipboard)" in it, and after **Allow** the line is pasted.
 6. While a step runs, press Esc: the task stops ("Stopped. Nothing more was done."), the permission card goes away and
    the pointer does not move any more. In the audit log (Settings > Guardian > Audit log) the stop has a line for the
    task. The stop reaches the engine at once, so DeskDive's own overlay (if it is showing) goes back to idle.
