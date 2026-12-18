@@ -11,6 +11,7 @@ describe('the settings of the Queen', () => {
   it('are off until the user turns them on', () => {
     expect(DEFAULT_SETTINGS.ai).toMatchObject({
       agentEnabled: false,
+      driveEnabled: false,
       agentMaxSteps: AGENT_STEPS.fallback,
       agentMaxMinutes: AGENT_MINUTES.fallback,
     });
@@ -25,6 +26,7 @@ describe('the settings of the Queen', () => {
       personality: 'brief',
       localOnly: true,
       agentEnabled: false,
+      driveEnabled: false,
       agentMaxSteps: 24,
       agentMaxMinutes: 10,
     });
@@ -34,10 +36,15 @@ describe('the settings of the Queen', () => {
     const on = applySettingsPatch(
       DEFAULT_SETTINGS,
       SettingsPatchSchema.parse({
-        ai: { agentEnabled: true, agentMaxSteps: 8, agentMaxMinutes: 3 },
+        ai: { agentEnabled: true, driveEnabled: true, agentMaxSteps: 8, agentMaxMinutes: 3 },
       }),
     );
-    expect(on.ai).toMatchObject({ agentEnabled: true, agentMaxSteps: 8, agentMaxMinutes: 3 });
+    expect(on.ai).toMatchObject({
+      agentEnabled: true,
+      driveEnabled: true,
+      agentMaxSteps: 8,
+      agentMaxMinutes: 3,
+    });
     expect(on.ai.personality).toBe(DEFAULT_SETTINGS.ai.personality);
 
     for (const bad of [
@@ -47,6 +54,7 @@ describe('the settings of the Queen', () => {
       { agentMaxMinutes: 0 },
       { agentMaxMinutes: AGENT_MINUTES.max + 1 },
       { agentEnabled: 'yes' },
+      { driveEnabled: 'yes' },
     ]) {
       expect(SettingsPatchSchema.safeParse({ ai: bad }).success, JSON.stringify(bad)).toBe(false);
     }

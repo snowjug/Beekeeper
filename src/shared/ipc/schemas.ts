@@ -10,6 +10,7 @@ import type { Card } from '../cards';
 import { SettingsPatchSchema, type SettingsView } from '../settings';
 import type { WindowRole } from '../windows';
 import { dictationEventSchemas, dictationInvokeSchemas } from './areas/dictation.contract';
+import { driveEventSchemas, driveInvokeSchemas } from './areas/drive.contract';
 import { guardianEventSchemas, guardianInvokeSchemas } from './areas/guardian.contract';
 import { hiveEventSchemas, hiveInvokeSchemas } from './areas/hive.contract';
 import { speechEventSchemas, speechInvokeSchemas } from './areas/speech.contract';
@@ -98,6 +99,7 @@ export const invokeSchemas = {
   ...dictationInvokeSchemas,
   ...guardianInvokeSchemas,
   ...hiveInvokeSchemas,
+  ...driveInvokeSchemas,
   'app:info': { input: z.void(), output: out<AppInfo>() },
   'app:log': {
     input: z.object({
@@ -258,6 +260,7 @@ export const eventSchemas = {
   ...dictationEventSchemas,
   ...guardianEventSchemas,
   ...hiveEventSchemas,
+  ...driveEventSchemas,
   'theme:changed': out<{ theme: 'light' | 'dark' }>(),
   'settings:changed': out<SettingsView>(),
   'settings:navigate': out<{ section: (typeof SETTINGS_PAGES)[number] }>(),

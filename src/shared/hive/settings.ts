@@ -9,6 +9,11 @@ export const AGENT_MINUTES = { min: 1, max: 30, fallback: 10 } as const;
 export const aiAgentShape = {
   /** The Queen plans requests that no command matches and carries them out step by step. Off until the user says so. */
   agentEnabled: z.boolean().default(false),
+  /**
+   * A task may look at the screen and work it (click, type, scroll), with the screen engine that has to be
+   * downloaded first. Off until the user says so; every look and every step still goes through Guardian.
+   */
+  driveEnabled: z.boolean().default(false),
   agentMaxSteps: z
     .number()
     .int()

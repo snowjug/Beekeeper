@@ -5,6 +5,7 @@
  */
 import type { WindowRole } from '../windows';
 import { DICTATION_EVENTS, DICTATION_INVOKE } from './areas/dictation.channels';
+import { DRIVE_EVENTS, DRIVE_INVOKE } from './areas/drive.channels';
 import { GUARDIAN_EVENTS, GUARDIAN_INVOKE } from './areas/guardian.channels';
 import { HIVE_EVENTS, HIVE_INVOKE } from './areas/hive.channels';
 import { SPEECH_EVENTS, SPEECH_INVOKE } from './areas/speech.channels';
@@ -33,6 +34,7 @@ export const INVOKE_CHANNELS = {
   ...DICTATION_INVOKE,
   ...GUARDIAN_INVOKE,
   ...HIVE_INVOKE,
+  ...DRIVE_INVOKE,
 
   // app
   'app:info': ALL,
@@ -118,6 +120,7 @@ export const EVENT_CHANNELS = {
   ...DICTATION_EVENTS,
   ...GUARDIAN_EVENTS,
   ...HIVE_EVENTS,
+  ...DRIVE_EVENTS,
 
   'theme:changed': ALL,
   'settings:changed': ALL,
