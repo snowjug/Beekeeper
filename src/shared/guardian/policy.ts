@@ -194,8 +194,15 @@ export const ActionTargetSchema = z
     title: z.string().max(300).optional(),
     /** File or folder the action reads or changes. */
     path: z.string().max(1024).optional(),
-    /** Visible text of the control being used ("Send", "Delete"). */
+    /** Visible text of the control being used ("Send", "Delete"), as the tool says it: a model's own words. */
     label: z.string().max(200).optional(),
+    /**
+     * The words that Beekeeper itself read on the screen at the place of the step, on this PC. What a model says the
+     * control is can only make a step more careful; these words say what is really there.
+     */
+    seen: z.string().max(400).optional(),
+    /** Nothing could be read at the place of the step (an icon, an empty field, or the words of the picture could not be read). */
+    unread: z.boolean().optional(),
     /** The control is a password field. */
     passwordField: z.boolean().optional(),
     /** The window is one of Beekeeper's own (the bar, a question, the settings): no step is ever done in it. */
@@ -244,6 +251,8 @@ export const DECISION_MESSAGES = {
   tainted:
     'Something Beekeeper read on screen or on the web tried to give it instructions, so every change needs your click.',
   'capability-ask': 'Beekeeper asks permission before it looks at or uses this.',
+  'unread-target':
+    'Beekeeper could not read what is at that place on the screen, so it asks you before it presses it.',
   // deny
   stopped: 'You stopped Beekeeper, so this step was dropped.',
   'unknown-kind': 'That is not something Beekeeper can do.',

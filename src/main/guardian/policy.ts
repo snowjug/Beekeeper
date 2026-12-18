@@ -82,6 +82,9 @@ const WINDOW_INPUT_KINDS: ReadonlySet<ActionKind> = new Set([
 const RISKY_LABEL =
   /\b(delete|remove|erase|wipe|format|uninstall|send|submit|post|publish|pay|purchase|buy|order|checkout|transfer|withdraw|sign ?out|log ?out|reset|discard|overwrite|install|run anyway|don'?t save)\b/i;
 
+/** The steps that press something at a place of the screen: they ask when nothing could be read there. */
+const PRESSING_KINDS: ReadonlySet<ActionKind> = new Set(['input.click', 'input.drag']);
+
 /** Windows where a keystroke or click can sign in, pay or reveal a secret. */
 const SENSITIVE_TITLE =
   /\b(password|passcode|sign ?in|log ?in|payment|checkout|banking|bank|credit card|wallet|seed phrase|recovery key|two-factor|authenticator)\b/i;
@@ -115,10 +118,13 @@ function escalate(
 ): { risk: Risk; warnings: string[] } {
   let risk = base;
   const warnings: string[] = [];
+  // What a model says the control is, and what Beekeeper itself read at the place: either one is enough to be careful,
+  // and neither can make a step less so.
   if (
-    target?.label !== undefined &&
     LABELLED_KINDS.has(kind) &&
-    RISKY_LABEL.test(asRead(target.label))
+    [target?.label, target?.seen].some(
+      (words) => words !== undefined && RISKY_LABEL.test(asRead(words)),
+    )
   ) {
     risk = maxRisk(risk, 'high');
     warnings.push('This looks like a button that sends, deletes, pays or installs.');
@@ -235,6 +241,17 @@ export function decide(input: PolicyInput, ctx: PolicyContext): Decision {
       outcome.verdict === 'allow'
         ? decision('ask', 'capability-ask', risk, { capability: needs, warnings })
         : { ...outcome, capability: needs };
+  }
+
+  // A press at a place where nothing could be read is a press of something that is not known: a model's word for it
+  // is not a reason to let it run on its own. It asks, whatever the level and the rule for the app say.
+  if (outcome.verdict === 'allow' && target?.unread === true && PRESSING_KINDS.has(kind)) {
+    outcome = decision('ask', 'unread-target', risk, {
+      warnings: [
+        ...warnings,
+        'Beekeeper could not read what is at that place, so it cannot tell what pressing it does.',
+      ],
+    });
   }
 
   if (outcome.verdict === 'allow' && ctx.tainted) {

@@ -14,6 +14,7 @@ import {
   isGuideOnly,
   isOffLimits,
   normalizeAppName,
+  type ActionTarget,
   type AppRule,
   type AutonomyLevel,
   type GuardianSettings,
@@ -494,6 +495,93 @@ describe("Beekeeper's own windows", () => {
       { autonomy: 'allow-list', appRules: [{ app: 'notepad', access: 'allow' }] },
     );
     expect(result.code).toBe('autonomous');
+  });
+});
+
+describe('what is written where a step lands, as against what the model says it is', () => {
+  const allowed = {
+    autonomy: 'allow-list' as const,
+    appRules: [{ app: 'notepad', access: 'allow' as const }],
+  };
+  const click = (target: ActionTarget) =>
+    run({ kind: 'input.click', target: { app: 'notepad', ...target } }, allowed);
+
+  it('makes a click ask when the words at the place are those of a button that sends, whatever the model calls it', () => {
+    for (const label of ['Continue', 'the Save button', 'menu item', undefined]) {
+      const result = click({ ...(label === undefined ? {} : { label }), seen: 'Send' });
+      expect(result, String(label)).toMatchObject({
+        verdict: 'ask',
+        code: 'always-ask',
+        risk: 'high',
+      });
+      expect(result.warnings, String(label)).toHaveLength(1);
+    }
+  });
+
+  it('reads those words as a person does: hidden characters are dropped, full-width letters are ordinary ones', () => {
+    expect(click({ label: 'Continue', seen: 'Se\u200Bnd' }).verdict).toBe('ask');
+    expect(click({ label: 'Continue', seen: '\uFF24\uFF45\uFF4C\uFF45\uFF54\uFF45' }).verdict).toBe(
+      'ask',
+    );
+  });
+
+  it('is only ever more careful: the words of the model still make it ask when the words at the place are harmless', () => {
+    expect(click({ label: 'Delete', seen: 'Save' })).toMatchObject({
+      verdict: 'ask',
+      code: 'always-ask',
+    });
+    expect(click({ label: 'Save', seen: 'Save' })).toMatchObject({
+      verdict: 'allow',
+      code: 'autonomous',
+    });
+  });
+
+  it.each(['input.click', 'input.drag'] as const)(
+    'asks, with a reason of its own, about a place that it could not read, where %s would run on its own',
+    (kind) => {
+      const read = run(
+        { kind, target: { app: 'notepad', label: 'the Save button', seen: 'Save' } },
+        allowed,
+      );
+      expect(read).toMatchObject({ verdict: 'allow', code: 'autonomous' });
+      const unread = run(
+        { kind, target: { app: 'notepad', label: 'the Save button', unread: true } },
+        allowed,
+      );
+      expect(unread).toMatchObject({ verdict: 'ask', code: 'unread-target' });
+      expect(unread.warnings).toHaveLength(1);
+      expect(unread.message).toBe(DECISION_MESSAGES['unread-target']);
+    },
+  );
+
+  it('asks about an unread place at the level where a medium step would run because the app is allowed', () => {
+    const result = run(
+      { kind: 'input.click', target: { app: 'notepad', unread: true } },
+      { autonomy: 'ask-risky', appRules: [{ app: 'notepad', access: 'allow' }] },
+    );
+    expect(result).toMatchObject({ verdict: 'ask', code: 'unread-target' });
+  });
+
+  it('does not hide a stricter answer behind it', () => {
+    const blocked = run(
+      { kind: 'input.click', target: { app: 'notepad', unread: true } },
+      { autonomy: 'allow-list', appRules: [{ app: 'notepad', access: 'never' }] },
+    );
+    expect(blocked).toMatchObject({ verdict: 'deny', code: 'app-blocked' });
+    const sends = click({ unread: true, label: 'Send' });
+    expect(sends).toMatchObject({ verdict: 'ask', code: 'always-ask' });
+    const suggest = run(
+      { kind: 'input.click', target: { app: 'notepad', unread: true } },
+      { autonomy: 'suggest' },
+    );
+    expect(suggest).toMatchObject({ verdict: 'deny', code: 'suggest-only' });
+  });
+
+  it('is not about steps that do not press anything: pointing, scrolling and typing are not asked about for it', () => {
+    for (const kind of ['input.move', 'input.scroll', 'input.type'] as const) {
+      const result = run({ kind, target: { app: 'notepad', unread: true } }, allowed);
+      expect(result.code, kind).not.toBe('unread-target');
+    }
   });
 });
 
