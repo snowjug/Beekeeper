@@ -3,7 +3,7 @@
  * scripted model, fake ports and a user that is a function. It proves the parts are put together the way the
  * pieces were tested apart: the tools she has, when she takes a request, what the planner is told, and the limits.
  */
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ProviderInfo } from '@shared/ai/providers';
 import type { DesktopAction, EngineState, ScreenView } from '@shared/hive/drive';
 import { SettingsSchema, type Settings } from '@shared/settings';
@@ -182,6 +182,8 @@ describe('the Queen and the screen', () => {
       actError?: DesktopError;
       /** What the engine shows, one picture for each look, the last one for the rest. */
       pictures?: readonly ScreenView[];
+      /** How long the engine is kept after the last task that worked the screen. */
+      idleMs?: number;
       onResume?: () => void;
       stopAll?: () => void;
       pollMs?: number;
@@ -193,6 +195,7 @@ describe('the Queen and the screen', () => {
     let looked = 0;
     let peeked = 0;
     let resumed = 0;
+    let released = 0;
     const desktop: DesktopPort = {
       observe: (_signal, observeOptions) => {
         observed.push(observeOptions);
@@ -206,6 +209,9 @@ describe('the Queen and the screen', () => {
       },
       show: () => Promise.resolve(),
       state: () => Promise.resolve('ready'),
+      release: () => {
+        released += 1;
+      },
       resume: () => {
         resumed += 1;
         options.onResume?.();
@@ -231,9 +237,17 @@ describe('the Queen and the screen', () => {
         sleep: () => Promise.resolve(),
         ...(options.stopAll === undefined ? {} : { stopAll: options.stopAll }),
         ...(options.pollMs === undefined ? {} : { pollMs: options.pollMs }),
+        ...(options.idleMs === undefined ? {} : { idleMs: options.idleMs }),
       },
     });
-    return { ...built, acts, observed, peeked: () => peeked, resumed: () => resumed };
+    return {
+      ...built,
+      acts,
+      observed,
+      peeked: () => peeked,
+      resumed: () => resumed,
+      released: () => released,
+    };
   }
 
   const names = (request: ChatRequest | undefined): string[] =>
@@ -461,6 +475,113 @@ describe('the Queen and the screen', () => {
       answer: 'Notepad is open and empty.',
     });
     expect(requests).toHaveLength(3);
+  });
+
+  describe('letting the engine go', () => {
+    beforeEach(() => {
+      vi.useFakeTimers();
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    const LOOKED: readonly (readonly RunEvent[])[] = [
+      [call('use_screen', WHY, 'u'), done],
+      [call('look_at_screen', {}, 'a'), done],
+      [text('Notepad is open and empty.'), done],
+    ];
+    const MINUTE = 60_000;
+
+    it('lets the engine go a minute after a task that worked the screen is over, and not before', async () => {
+      const { queen, released } = withScreen({ turns: LOOKED });
+      queen.port.start(REQUEST);
+      await queen.manager.idle();
+      expect(queen.manager.list()[0]).toMatchObject({ state: 'succeeded' });
+      expect(released()).toBe(0);
+      await vi.advanceTimersByTimeAsync(MINUTE - 1);
+      expect(released()).toBe(0);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(released()).toBe(1);
+    });
+
+    it('lets it go also when the task did not end well', async () => {
+      const { queen, released } = withScreen({
+        idleMs: 1000,
+        turns: [
+          [call('use_screen', WHY, 'u'), done],
+          [call('look_at_screen', {}, 'a'), done],
+          [call('click', { x: 0.2, y: 0.1, what: 'the Save button' }, 'b'), done],
+          [text('I clicked Save.'), done],
+          [text('NOT DONE: no Save dialog came up.'), done],
+          [text('I could not save it.'), done],
+        ],
+      });
+      queen.port.start(REQUEST);
+      await queen.manager.idle();
+      expect(queen.manager.list()[0]).toMatchObject({ state: 'failed' });
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(released()).toBe(1);
+    });
+
+    it('keeps it for the next task that works the screen, and counts again from the end of that one', async () => {
+      const { queen, released } = withScreen({ idleMs: 1000, turns: [...LOOKED, ...LOOKED] });
+      queen.port.start(REQUEST);
+      await queen.manager.idle();
+      await vi.advanceTimersByTimeAsync(600);
+      queen.port.start(REQUEST);
+      await queen.manager.idle();
+      await vi.advanceTimersByTimeAsync(900);
+      expect(released()).toBe(0);
+      await vi.advanceTimersByTimeAsync(100);
+      expect(released()).toBe(1);
+    });
+
+    it('does not let go of it in the middle of a task, however long a step takes', async () => {
+      let open: () => void = () => undefined;
+      const actGate = new Promise<void>((resolve) => {
+        open = resolve;
+      });
+      const { queen, acts, released } = withScreen({
+        idleMs: 1000,
+        actGate,
+        turns: [
+          ...LOOKED,
+          [call('use_screen', WHY, 'u'), done],
+          [call('look_at_screen', {}, 'a'), done],
+          [call('click', { x: 0.2, y: 0.1, what: 'the Save button' }, 'b'), done],
+          [text('I clicked Save.'), done],
+          [text('CHECKED: the title bar no longer shows a star.'), done],
+        ],
+      });
+      queen.port.start(REQUEST);
+      await queen.manager.idle();
+      // The second task begins before the first one's time is up, and its step takes far longer than that.
+      await vi.advanceTimersByTimeAsync(600);
+      queen.port.start(REQUEST);
+      await vi.advanceTimersByTimeAsync(10);
+      expect(acts).toHaveLength(1);
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(released()).toBe(0);
+
+      open();
+      await queen.manager.idle();
+      expect(queen.manager.list()[0]).toMatchObject({ state: 'succeeded' });
+      await vi.advanceTimersByTimeAsync(999);
+      expect(released()).toBe(0);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(released()).toBe(1);
+    });
+
+    it('is not started by a task that did not work the screen', async () => {
+      const { queen, released } = withScreen({
+        idleMs: 1000,
+        turns: [[text('It is half past three.'), done]],
+      });
+      queen.port.start(REQUEST);
+      await queen.manager.idle();
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(released()).toBe(0);
+    });
   });
 
   describe('when the user chose to be guided and not to be done for', () => {

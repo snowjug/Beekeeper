@@ -62,6 +62,11 @@ export interface DesktopPort {
    * answer. For watching while a task works: a probe that fails is no news, and counts as nothing.
    */
   peek?: (signal: AbortSignal) => Promise<EngineState | null>;
+  /**
+   * Ends the engine's program while nothing needs it, and starts nothing: the next call starts it afresh. A program
+   * that is started afresh has not looked at anything, so this is for when no task works the screen.
+   */
+  release?: () => void;
   /** Lets a session that was paused (the user took over) go on. */
   resume(signal: AbortSignal): Promise<void>;
   /** Stops everything the engine does and lets go of every key and button it holds. Never throws. */

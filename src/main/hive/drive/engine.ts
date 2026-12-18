@@ -197,6 +197,8 @@ export class DeskDiveEngine implements DesktopPort {
   release(): void {
     const client = this.client;
     this.client = null;
+    // A program that starts afresh has seen nothing: where the screen was is not known until it looks.
+    this.bounds = null;
     if (client === null) return;
     // Ending it on purpose is not the program failing: a call that was waiting is not held against it.
     this.counted.add(client);

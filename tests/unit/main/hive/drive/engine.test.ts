@@ -830,4 +830,18 @@ describe('the state, resuming and stopping', () => {
     await expect(engine.observe(signal)).resolves.toMatchObject({ width: 1280 });
     expect(launcher.started).toHaveLength(5);
   });
+
+  it('forgets where the screen was when it ends the program: a program that starts afresh has seen nothing', async () => {
+    const { engine, deskdive, signal } = setup();
+    await engine.observe(signal);
+    const box: Shape[] = [{ type: 'box', from: { x: 0, y: 0 }, to: { x: 1, y: 1 } }];
+    await engine.show(box, signal);
+    // A box is in pixels of the screen, which it already knows: no look is needed for it.
+    expect(deskdive.called('desktop_observe')).toHaveLength(1);
+
+    engine.release();
+    await engine.show(box, signal);
+    // The new program has to be shown the screen before it can place a box.
+    expect(deskdive.called('desktop_observe')).toHaveLength(2);
+  });
 });

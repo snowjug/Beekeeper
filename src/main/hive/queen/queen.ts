@@ -15,6 +15,7 @@ import { allCommands } from '../../commands';
 import type { CommandServices, CommandSettings } from '../../commands/types';
 import type { DesktopPort, ScreenTextPort } from '../drive/ports';
 import { sleep } from '../drive/sleep';
+import { IdleRelease } from '../drive/idle';
 import { TakeoverWatch } from '../drive/takeover';
 import { createDriveTools } from '../drive/tools';
 import { askUserTool } from '../tools/askUser';
@@ -49,6 +50,8 @@ export interface QueenDeps {
     stopAll?: () => void;
     /** How long between two questions to the engine about whether the user took over. Default 250 ms. */
     pollMs?: number;
+    /** How long the engine is kept after the last task that worked the screen. Default a minute. */
+    idleMs?: number;
     /** Waits, for the screen tools (the screen needs a moment to show what a step did). Default: really waits. */
     sleep?: (milliseconds: number, signal: AbortSignal) => Promise<void>;
   };
@@ -97,6 +100,17 @@ export function createQueen(deps: QueenDeps): Queen {
           ...(deps.drive?.pollMs === undefined ? {} : { intervalMs: deps.drive.pollMs }),
         });
 
+  // A while after the last task that worked the screen is over, the engine's program is ended: it is started again
+  // at the next look. It is not ended while a task works the screen.
+  const idle =
+    desktop?.release === undefined
+      ? null
+      : new IdleRelease({
+          release: () => desktop.release?.(),
+          logger: deps.logger,
+          ...(deps.drive?.idleMs === undefined ? {} : { afterMs: deps.drive.idleMs }),
+        });
+
   const screen =
     deps.drive === undefined
       ? null
@@ -104,7 +118,10 @@ export function createQueen(deps: QueenDeps): Queen {
           desktop: deps.drive.desktop,
           ...(deps.drive.screenText === undefined ? {} : { screenText: deps.drive.screenText }),
           sleep: deps.drive.sleep ?? sleep,
-          onWorking: (taskId) => watch?.begin(taskId),
+          onWorking: (taskId) => {
+            watch?.begin(taskId);
+            idle?.begin(taskId);
+          },
           onTakeover: (taskId, what) => watch?.seen(taskId, what),
         });
   const screenTools = new Set<string>((screen?.tools ?? []).map((tool) => tool.name));
@@ -170,7 +187,9 @@ export function createQueen(deps: QueenDeps): Queen {
     },
   });
   manager.onChange((view) => {
-    if (isTaskFinished(view.state)) watch?.end(view.id);
+    if (!isTaskFinished(view.state)) return;
+    watch?.end(view.id);
+    idle?.end(view.id);
   });
 
   return {
