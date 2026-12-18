@@ -28,7 +28,7 @@ import { createChatRunner } from './ai/chatRunner';
 import { createRegistry } from './ai/registry';
 import { UsageMeter } from './ai/usageMeter';
 import { buildSettingsView } from './settingsView';
-import { AssistantService } from './assistant/assistantService';
+import { AssistantService, toCommandSettings } from './assistant/assistantService';
 import { replacementForSettled } from './assistant/settledCards';
 import { createUiBridge } from './assistant/uiBridge';
 import { createOcrService } from './capture/ocr';
@@ -55,6 +55,11 @@ import { PrivateSession } from './guardian/privateSession';
 import { protectedPaths } from './guardian/protectedPaths';
 import { auditGuardianSettings } from './guardian/settingsAudit';
 import { STOP_OPERATIONS } from './guardian/stopReport';
+import { diskFileSystem } from './hive/files/disk';
+import { createFilePort, createMailPort } from './hive/files/port';
+import { registerHiveHandlers } from './hive/handlers';
+import { presentTasks } from './hive/presenter';
+import { createQueen, type Queen } from './hive/queen/queen';
 import { registerAiHandlers, registerCircleHandlers } from './ipc/circleHandlers';
 import { registerCoreHandlers } from './ipc/handlers';
 import { IpcRouter } from './ipc/router';
@@ -368,6 +373,8 @@ export function bootstrap(mainDir: string): AppContext {
   };
   // Feature modules (speech, Capture Studio, dictation) are created after the IPC router exists.
   let features: Features | null = null;
+  // The Queen needs Guardian, which needs the IPC router: she is built once both exist.
+  let queen: Queen | null = null;
 
   const assistantService: AssistantService = new AssistantService({
     engine: createCommandEngine({ modules: allCommands, logger }),
@@ -376,6 +383,15 @@ export function bootstrap(mainDir: string): AppContext {
     getSettings: () => settings.get(),
     logger,
     streamer: ai,
+    queen: {
+      takes: (text) => queen?.port.takes(text) ?? false,
+      start: (text) =>
+        queen?.port.start(text) ?? {
+          ok: false,
+          reason: 'busy',
+          message: 'Beekeeper is still starting. Try again in a moment.',
+        },
+    },
     emitStream: (event) => windows.send('assistant', 'assistant:stream', event),
     isPrivate: () => privateSession.isOn(),
     newId: randomUUID,
@@ -558,6 +574,46 @@ export function bootstrap(mainDir: string): AppContext {
     preview: (input) => guardian.preview(input),
     audit: guardianCore.audit,
     privateSession,
+  });
+  // The Queen plans a request that no command understands and carries it out step by step; every step
+  // goes through the Guardian above. She is off until the user turns her on in Settings > AI.
+  const userFolders = (): string[] =>
+    (['documents', 'desktop', 'downloads', 'pictures'] as const).flatMap((name) => {
+      try {
+        return [app.getPath(name)];
+      } catch {
+        return [];
+      }
+    });
+  queen = createQueen({
+    guardian,
+    chat,
+    settings: () => settings.get(),
+    files: createFilePort({
+      fs: diskFileSystem,
+      roots: userFolders,
+      protectedPaths: () => protectedRoots,
+      openPath: async (path) => (await shell.openPath(path)) === '',
+    }),
+    mail: createMailPort({ openExternal: (url) => shell.openExternal(url) }),
+    services: () => services,
+    commandSettings: () => toCommandSettings(settings.get(), ai.isConfigured()),
+    turns: () => assistantService.getTurns(),
+    isPrivate: () => privateSession.isOn(),
+    logger,
+    newId: randomUUID,
+  });
+  registerHiveHandlers({ router, manager: queen.manager });
+  presentTasks({
+    manager: queen.manager,
+    send: (view) => windows.send('assistant', 'hive:task', view),
+    isBarVisible: () => assistant.isVisible(),
+    notify: ({ title, body }) => {
+      if (!Notification.isSupported()) return;
+      const notification = new Notification({ title, body, silent: true });
+      notification.on('click', () => assistant.show({ listen: false, source: 'api' }));
+      notification.show();
+    },
   });
   registerCircleHandlers(router, { service: circleService, controller: circle, windows });
   registerAiHandlers(router, {
