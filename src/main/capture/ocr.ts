@@ -210,7 +210,7 @@ function readJpegSize(bytes: Uint8Array): Size | null {
 }
 
 /** Image size from the PNG or JPEG header, or null when the bytes are neither (or are absurdly large). */
-function readImageSize(bytes: Uint8Array): Size | null {
+export function readImageSize(bytes: Uint8Array): Size | null {
   const size = readPngSize(bytes) ?? readJpegSize(bytes);
   if (!size || size.width <= 0 || size.height <= 0) return null;
   return size.width * size.height <= MAX_IMAGE_PIXELS ? size : null;

@@ -73,7 +73,29 @@ export interface DesktopPort {
   stop(): Promise<void>;
 }
 
+/** One word that OCR read on a picture, and where it is in that picture, in the pixels of the picture. */
+export interface ScreenWord {
+  text: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/** The words of a picture where they are, and how big the picture is, in pixels. */
+export interface ScreenReading {
+  width: number;
+  height: number;
+  /** In reading order. */
+  words: readonly ScreenWord[];
+}
+
 /** Text that is on the screen, read from a picture of it. */
 export interface ScreenTextPort {
   read(png: string, signal: AbortSignal): Promise<string>;
+  /**
+   * The same words with where each of them is: what a step is judged by besides what the model says it does. The
+   * reading of one picture is the one `read` made; null when the words could not be read. Absent: they cannot be told.
+   */
+  find?(png: string, signal: AbortSignal): Promise<ScreenReading | null>;
 }
