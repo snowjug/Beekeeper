@@ -5,7 +5,6 @@
  */
 import { describe, expect, it, vi } from 'vitest';
 import type { ProviderInfo } from '@shared/ai/providers';
-import { GuardianSchema } from '@shared/guardian/policy';
 import type { DesktopAction, EngineState, ScreenView } from '@shared/hive/drive';
 import { SettingsSchema, type Settings } from '@shared/settings';
 import type { ChatRequest } from '@main/ai/chat';
@@ -52,6 +51,7 @@ const done: RunEvent = { type: 'done', reason: 'stop' };
 function setup(
   options: {
     ai?: Partial<Settings['ai']>;
+    guardian?: Partial<Settings['guardian']>;
     turns?: readonly (readonly RunEvent[])[];
     available?: boolean;
     earlier?: readonly string[];
@@ -59,12 +59,15 @@ function setup(
     drive?: QueenDeps['drive'];
   } = {},
 ) {
-  const settings = SettingsSchema.parse({ ai: { agentEnabled: true, ...options.ai } });
+  const settings = SettingsSchema.parse({
+    ai: { agentEnabled: true, ...options.ai },
+    guardian: options.guardian ?? {},
+  });
   const stop = new EmergencyStop();
   const approvals = new FakeApprovals();
   approvals.autoAnswer = 'approved';
   const guardian = new Guardian({
-    settings: () => GuardianSchema.parse({}),
+    settings: () => settings.guardian,
     audit: new AuditLog({ storage: new MemoryAuditStorage(), now: () => NOW.getTime() }),
     stop,
     approvals,
@@ -167,6 +170,8 @@ describe('the Queen and the screen', () => {
     options: {
       enabled?: () => boolean;
       turns?: readonly (readonly RunEvent[])[];
+      /** The Guardian settings: how much it may do on its own, among others. */
+      guardian?: Partial<Settings['guardian']>;
       /** What the engine says its state is, when it is asked without being started. */
       peek?: () => EngineState | null;
       /** A step waits for this before it is done. */
@@ -210,6 +215,7 @@ describe('the Queen and the screen', () => {
     };
     const built = setup({
       ...(options.turns === undefined ? {} : { turns: options.turns }),
+      ...(options.guardian === undefined ? {} : { guardian: options.guardian }),
       drive: {
         desktop,
         enabled: options.enabled ?? (() => true),
@@ -405,6 +411,122 @@ describe('the Queen and the screen', () => {
       answer: 'Notepad is open and empty.',
     });
     expect(requests).toHaveLength(3);
+  });
+
+  describe('when the user chose to be guided and not to be done for', () => {
+    const GUIDED = { autonomy: 'suggest' } as const;
+    const HANDS = ['click', 'move_pointer', 'scroll', 'drag', 'type_text', 'press_keys'];
+
+    it('offers what looks and points, and not what moves the pointer or types', async () => {
+      const { queen, requests } = withScreen({
+        guardian: GUIDED,
+        turns: [
+          [call('use_screen', WHY, 'u'), done],
+          [text('Done.'), done],
+        ],
+      });
+      queen.port.start(REQUEST);
+      await queen.manager.idle();
+      for (const tool of ['look_at_screen', 'point_at', 'wait']) {
+        expect(names(requests[1])).toContain(tool);
+      }
+      for (const tool of HANDS) expect(names(requests[1])).not.toContain(tool);
+    });
+
+    it('offers all of it at the other levels', async () => {
+      for (const autonomy of ['ask', 'ask-risky', 'allow-list'] as const) {
+        const { queen, requests } = withScreen({
+          guardian: { autonomy },
+          turns: [
+            [call('use_screen', WHY, 'u'), done],
+            [text('Done.'), done],
+          ],
+        });
+        queen.port.start(REQUEST);
+        await queen.manager.idle();
+        for (const tool of HANDS) expect(names(requests[1])).toContain(tool);
+      }
+    });
+
+    it('tells the model that it can only show what to do, and not at the other levels', async () => {
+      const systemOf = (request: ChatRequest | undefined): string => {
+        const first = request?.messages[0];
+        return first?.role === 'system' ? first.content : '';
+      };
+      const guided = withScreen({ guardian: GUIDED, turns: [[text('Done.'), done]] });
+      guided.queen.port.start(REQUEST);
+      await guided.queen.manager.idle();
+      expect(systemOf(guided.requests[0])).toContain('cannot click, type, scroll or press keys');
+      expect(systemOf(guided.requests[0])).toContain('point_at');
+      expect(systemOf(guided.requests[0])).not.toContain('Direct tools first');
+
+      const asking = withScreen({ turns: [[text('Done.'), done]] });
+      asking.queen.port.start(REQUEST);
+      await asking.queen.manager.idle();
+      expect(systemOf(asking.requests[0])).not.toContain('cannot click');
+      expect(systemOf(asking.requests[0])).toContain('Direct tools first');
+    });
+
+    it('guides a task: looks, shows where to click, asks the user to say when it is done, looks again, and clicks nothing', async () => {
+      const { queen, requests, acts, approvals } = withScreen({
+        guardian: GUIDED,
+        turns: [
+          [call('use_screen', WHY, 'u'), done],
+          [call('look_at_screen', {}, 'a'), done],
+          [
+            call(
+              'point_at',
+              {
+                shapes: [
+                  { type: 'circle', x: 0.1, y: 0.05 },
+                  { type: 'label', x: 0.1, y: 0.12, text: 'File' },
+                ],
+              },
+              'b',
+            ),
+            done,
+          ],
+          [
+            call('ask_user', { question: 'Open the File menu, then tell me when you did.' }, 'c'),
+            done,
+          ],
+          [call('look_at_screen', {}, 'd'), done],
+          [text('The File menu is open: choose Save next.'), done],
+        ],
+      });
+      queen.port.start(REQUEST);
+      await vi.waitFor(() => expect(queen.manager.current()?.question).toBeDefined());
+      expect(queen.manager.current()?.question).toContain('File menu');
+      queen.manager.answer(queen.manager.current()?.id ?? '', 'done');
+      await queen.manager.idle();
+
+      expect(queen.manager.list()[0]).toMatchObject({
+        state: 'succeeded',
+        answer: 'The File menu is open: choose Save next.',
+      });
+      expect(acts).toEqual([]);
+      // Nothing was asked about the marks (they change nothing), and no check is asked for: nothing was done.
+      expect(approvals.asked.map((asked) => asked.prompt.title)).toEqual([
+        'Let Beekeeper look at your screen for this task?',
+      ]);
+      expect(requests).toHaveLength(6);
+    });
+
+    it('refuses what moves the pointer even when a model calls it without being shown it', async () => {
+      const { queen, requests, acts } = withScreen({
+        guardian: GUIDED,
+        turns: [
+          [call('use_screen', WHY, 'u'), done],
+          [call('look_at_screen', {}, 'a'), done],
+          [call('click', { x: 0.2, y: 0.1, what: 'File' }, 'b'), done],
+          [text('I could not click.'), done],
+        ],
+      });
+      queen.port.start(REQUEST);
+      await queen.manager.idle();
+      expect(JSON.stringify(requests[3]?.messages.at(-1))).toContain('There is no tool called');
+      expect(acts).toEqual([]);
+    });
   });
 
   describe('when the user takes over the screen', () => {

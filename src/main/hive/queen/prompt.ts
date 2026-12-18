@@ -38,6 +38,14 @@ const SCREEN_RULES = [
   'To show the user where something is on the screen (a button, a field, a menu), draw it with point_at, with a few words, and say it in words too. Marks never click anything.',
 ].join('\n');
 
+/** Only when the user chose to do the steps themselves: the screen is for looking and for showing, never for acting. */
+const GUIDE_RULES = [
+  'The user chose to do the steps themselves. Whatever would change something on the PC will not run: tell the user what to do instead. You cannot click, type, scroll or press keys, but you can look at the screen and show the user where to act.',
+  'To see the screen, call use_screen with a few words on why. Then look at the screen, and show the next step: draw it with point_at, with a few words, and say it in plain words too. Show one step at a time.',
+  'After each step ask the user, with ask_user, to tell you when it is done. Then look at the screen again to see that it worked before you show the next step.',
+  'Marks never click anything. When the last step is done, or you cannot go on, say so in one or two short sentences.',
+].join('\n');
+
 export interface PlannerPromptOptions {
   now: Date;
   style: PromptStyle;
@@ -45,13 +53,15 @@ export interface PlannerPromptOptions {
   context: string;
   /** Whether the tools for working the screen may be used: only then is the model told about them. */
   screen?: boolean;
+  /** The user chose to do the steps themselves: the model is told to show them on the screen and not to act. */
+  guide?: boolean;
 }
 
 export function plannerPrompt(options: PlannerPromptOptions): string {
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const sections = [
     RULES,
-    options.screen === true ? SCREEN_RULES : '',
+    options.screen === true ? (options.guide === true ? GUIDE_RULES : SCREEN_RULES) : '',
     UNTRUSTED_DATA_POLICY,
     `It is now ${toLocalIso(options.now)} (${zone}). Give times to tools as ISO 8601 with this offset.`,
     styleText(options.style),

@@ -1027,6 +1027,25 @@ describe('the words that tell a model what it is', () => {
     const options = { now: NOW, style: { personality: 'balanced' as const, instructions: '' } };
     expect(plannerPrompt({ ...options, context: '' })).not.toContain('use_screen');
     expect(plannerPrompt({ ...options, context: '', screen: false })).not.toContain('use_screen');
+    expect(plannerPrompt({ ...options, context: '', guide: true })).not.toContain('use_screen');
+  });
+
+  it('tells a model that is only to guide that it cannot act, and how to show the user what to do', () => {
+    const prompt = plannerPrompt({
+      now: NOW,
+      style: { personality: 'balanced', instructions: '' },
+      context: '',
+      screen: true,
+      guide: true,
+    });
+    expect(prompt).toContain('cannot click, type, scroll or press keys');
+    expect(prompt).toContain('use_screen');
+    expect(prompt).toContain('draw it with point_at');
+    expect(prompt).toContain('ask_user');
+    expect(prompt).toContain('look at the screen again');
+    // What a model that acts is told is not told to one that cannot.
+    expect(prompt).not.toContain('Direct tools first');
+    expect(prompt).not.toContain('last resort');
   });
 
   it('carries the personality and the standing instructions of the user, and the earlier requests', () => {

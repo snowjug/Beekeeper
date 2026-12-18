@@ -4,6 +4,7 @@
  * (files, the mail app, the commands' services) are handed in by `app.ts`; nothing here reaches past a port.
  */
 import type { ConversationTurn } from '@shared/cards';
+import { isGuideOnly } from '@shared/guardian/policy';
 import { wantsAction } from '@shared/hive/intent';
 import { isTaskFinished } from '@shared/hive/task';
 import type { Logger } from '@shared/logger';
@@ -107,6 +108,10 @@ export function createQueen(deps: QueenDeps): Queen {
           onTakeover: (taskId, what) => watch?.seen(taskId, what),
         });
   const screenTools = new Set<string>((screen?.tools ?? []).map((tool) => tool.name));
+  const handTools = new Set<string>(screen?.hands ?? []);
+  // A user who chose to do the steps themselves (Suggest only, or read-only mode) gets no hands to work the screen
+  // with: Guardian would refuse every one of them, so the model is not shown them, and is told to show and not act.
+  const guided = (): boolean => isGuideOnly(deps.settings().guardian);
   const toolbox = new Toolbox(
     [...COMMAND_TOOLS, ...fileTools.tools, ...(screen?.tools ?? []), askUserTool],
     {
@@ -117,7 +122,8 @@ export function createQueen(deps: QueenDeps): Queen {
         if (deps.drive?.enabled() !== true) return false;
         // The way in is shown until it has been taken, and the tools it opens only after that.
         const open = screen.unlocked(scope.taskId);
-        return tool.name === screen.gateway ? !open : open;
+        if (tool.name === screen.gateway) return !open;
+        return open && !(handTools.has(tool.name) && guided());
       },
     },
   );
@@ -150,6 +156,7 @@ export function createQueen(deps: QueenDeps): Queen {
         style: { personality: ai.personality, instructions: ai.instructions },
         context: earlierRequests(deps.turns()),
         screen: deps.drive?.enabled() === true,
+        guide: guided(),
       });
     },
     budget: () => budgetFromSettings(deps.settings().ai),
