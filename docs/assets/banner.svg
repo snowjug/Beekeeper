@@ -1,0 +1,157 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="540" viewBox="0 0 1280 540" role="img" aria-labelledby="t d">
+  <title id="t">Beekeeper: don't just use your computer, talk to it</title>
+  <desc id="d">Beekeeper is a Windows-first, model-agnostic, self-learning AI desktop operator. It sees your screen, understands what you say, acts on your desktop, remembers what matters and learns how you work. Every task makes the next one smarter.</desc>
+
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0B0B0D"/>
+      <stop offset="0.58" stop-color="#151517"/>
+      <stop offset="1" stop-color="#242424"/>
+    </linearGradient>
+    <radialGradient id="glowGold" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#FFB300" stop-opacity="0.30"/>
+      <stop offset="0.55" stop-color="#E4AE43" stop-opacity="0.08"/>
+      <stop offset="1" stop-color="#E4AE43" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glowViolet" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#7C4DFF" stop-opacity="0.26"/>
+      <stop offset="1" stop-color="#7C4DFF" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glowCyan" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#00BCD4" stop-opacity="0.22"/>
+      <stop offset="1" stop-color="#00BCD4" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="word" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#CFCFD4"/>
+    </linearGradient>
+    <linearGradient id="ring" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#E4AE43" stop-opacity="0.8"/>
+      <stop offset="0.5" stop-color="#7C4DFF" stop-opacity="0.3"/>
+      <stop offset="1" stop-color="#00BCD4" stop-opacity="0.65"/>
+    </linearGradient>
+    <pattern id="dots" width="28" height="28" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1.2" fill="#FFFFFF" fill-opacity="0.05"/>
+    </pattern>
+    <clipPath id="card"><rect width="1280" height="540" rx="26"/></clipPath>
+  </defs>
+
+  <!-- Arial / Liberation Sans are metric-compatible, so the locked text widths hold on Windows, macOS and Linux. -->
+  <g clip-path="url(#card)" font-family="Arial, 'Liberation Sans', Helvetica, sans-serif">
+    <!-- backdrop -->
+    <rect width="1280" height="540" fill="url(#bg)"/>
+    <rect width="1280" height="540" fill="url(#dots)"/>
+    <ellipse cx="1000" cy="186" rx="440" ry="280" fill="url(#glowGold)">
+      <animate attributeName="opacity" values="0.8;1;0.8" dur="6s" repeatCount="indefinite"/>
+    </ellipse>
+    <ellipse cx="40" cy="540" rx="380" ry="170" fill="url(#glowCyan)"/>
+    <ellipse cx="1240" cy="540" rx="340" ry="170" fill="url(#glowViolet)"/>
+    <rect x="0.75" y="0.75" width="1278.5" height="538.5" rx="25.25" fill="none" stroke="#FFFFFF" stroke-opacity="0.07" stroke-width="1.5"/>
+
+    <!-- title block -->
+    <text x="80" y="62" font-size="16" font-weight="700" fill="#E4AE43" textLength="435" lengthAdjust="spacing">VOICE-FIRST · PRIVATE BY DEFAULT · WORKS OFFLINE</text>
+    <text x="74" y="170" font-size="104" font-weight="800" fill="url(#word)" textLength="699" lengthAdjust="spacing">BEEKEEPER</text>
+    <text x="80" y="222" font-size="32" font-weight="700" fill="#F4F4F5" textLength="597" lengthAdjust="spacing">Don't just use your computer. Talk to it.</text>
+    <text x="80" y="262" font-size="24" fill="#A1A1AA" textLength="440" lengthAdjust="spacing"><tspan fill="#22D3EE">See.</tspan> <tspan fill="#A78BFA">Understand.</tspan> <tspan fill="#FFB300">Act.</tspan> <tspan fill="#FF7A7E">Remember.</tspan> <tspan fill="#E4AE43">Learn.</tspan></text>
+
+    <!-- positioning pill -->
+    <rect x="80" y="284" width="540" height="38" rx="19" fill="#1C1C20" stroke="#3F3F46" stroke-width="1.2"/>
+    <g transform="translate(103 303) scale(0.19) translate(-71 -71.35)">
+      <polygon points="71,22.98 96,37.42 96,66.29 71,80.72 46,66.29 46,37.42" fill="#E4AE43"/>
+      <g fill="none" stroke="#D9A13A" stroke-width="3" stroke-linejoin="miter" stroke-miterlimit="4">
+        <polygon points="46.5,64.88 69.5,78.16 69.5,104.72 46.5,118 23.5,104.72 23.5,78.16"/>
+        <polygon points="95.5,64.88 118.5,78.16 118.5,104.72 95.5,118 72.5,104.72 72.5,78.16"/>
+      </g>
+    </g>
+    <text x="128" y="308" font-size="16" fill="#E4E4E7" textLength="467" lengthAdjust="spacing">A Windows-first, model-agnostic, self-learning AI desktop operator</text>
+
+    <!-- hero mark -->
+    <g>
+      <circle cx="1000" cy="186" r="150" fill="none" stroke="#E4AE43" stroke-opacity="0.22" stroke-width="1.5" stroke-dasharray="2 9" stroke-linecap="round"/>
+      <g>
+        <animateTransform attributeName="transform" type="rotate" from="0 1000 186" to="360 1000 186" dur="40s" repeatCount="indefinite"/>
+        <circle cx="1150" cy="186" r="14" fill="#00BCD4" fill-opacity="0.25"/>
+        <circle cx="1150" cy="186" r="6" fill="#00BCD4"/>
+        <circle cx="850" cy="186" r="14" fill="#FF5A5F" fill-opacity="0.25"/>
+        <circle cx="850" cy="186" r="6" fill="#FF5A5F"/>
+      </g>
+      <g transform="translate(882 68) scale(1.75)">
+        <rect width="135" height="135" rx="30" fill="#242424" stroke="url(#ring)" stroke-width="1.2"/>
+        <g transform="translate(-3.5 -3.85)">
+          <polygon points="71,22.98 96,37.42 96,66.29 71,80.72 46,66.29 46,37.42" fill="#E4AE43"/>
+          <g fill="none" stroke="#D9A13A" stroke-width="3" stroke-linejoin="miter" stroke-miterlimit="4">
+            <polygon points="46.5,64.88 69.5,78.16 69.5,104.72 46.5,118 23.5,104.72 23.5,78.16"/>
+            <polygon points="95.5,64.88 118.5,78.16 118.5,104.72 95.5,118 72.5,104.72 72.5,78.16"/>
+          </g>
+        </g>
+      </g>
+    </g>
+
+    <!-- the loop: see, understand, act, remember, learn, then back into the next task -->
+    <path d="M170 440 H1110" stroke="#3F3F46" stroke-width="2" stroke-dasharray="3 9" stroke-linecap="round" fill="none"/>
+    <path d="M1110 404 C1110 372 170 372 170 404" stroke="#E4AE43" stroke-opacity="0.6" stroke-width="2" stroke-dasharray="5 8" stroke-linecap="round" fill="none"/>
+    <path d="M163 393 L170 404 L177 393" stroke="#E4AE43" stroke-opacity="0.85" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+    <text x="640" y="362" font-size="14" font-weight="700" fill="#E4AE43" text-anchor="middle" textLength="323" lengthAdjust="spacing">EVERY TASK MAKES THE NEXT ONE SMARTER</text>
+
+    <g stroke="#52525B" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" fill="none">
+      <path d="M284 433 L291 440 L284 447"/>
+      <path d="M519 433 L526 440 L519 447"/>
+      <path d="M754 433 L761 440 L754 447"/>
+      <path d="M989 433 L996 440 L989 447"/>
+    </g>
+
+    <circle r="13" fill="#E4AE43" fill-opacity="0.25">
+      <animateMotion dur="16s" repeatCount="indefinite" path="M170,440 H1110 V404 C1110,372 170,372 170,404 Z"/>
+    </circle>
+    <circle r="5" fill="#FFF3D1">
+      <animateMotion dur="16s" repeatCount="indefinite" path="M170,440 H1110 V404 C1110,372 170,372 170,404 Z"/>
+    </circle>
+
+    <g>
+      <!-- SEE: HiveVision -->
+      <g transform="translate(170 440)">
+        <circle r="34" fill="none" stroke="#00BCD4" stroke-opacity="0.22" stroke-width="2"/>
+        <circle r="25" fill="#16161A" stroke="#00BCD4" stroke-width="2"/>
+        <g fill="none" stroke="#F4F4F5" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M-11 0 C-6.5 -6.5 6.5 -6.5 11 0 C6.5 6.5 -6.5 6.5 -11 0 Z"/><circle r="3.2"/></g>
+      </g>
+      <!-- UNDERSTAND: HiveLive and the Hive -->
+      <g transform="translate(405 440)">
+        <circle r="34" fill="none" stroke="#7C4DFF" stroke-opacity="0.3" stroke-width="2"/>
+        <circle r="25" fill="#16161A" stroke="#7C4DFF" stroke-width="2"/>
+        <g fill="none" stroke="#F4F4F5" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M0 -10 L2.7 -2.7 L10 0 L2.7 2.7 L0 10 L-2.7 2.7 L-10 0 L-2.7 -2.7 Z"/></g>
+      </g>
+      <!-- ACT: HiveDrive and HiveTools -->
+      <g transform="translate(640 440)">
+        <circle r="34" fill="none" stroke="#FFB300" stroke-opacity="0.25" stroke-width="2"/>
+        <circle r="25" fill="#16161A" stroke="#FFB300" stroke-width="2"/>
+        <g fill="none" stroke="#F4F4F5" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M-6 -9 L-6 8 L-1.8 4.2 L1.2 10.5 L4.2 9.1 L1.3 2.9 L7.2 2.9 Z"/></g>
+      </g>
+      <!-- REMEMBER: HiveMemory -->
+      <g transform="translate(875 440)">
+        <circle r="34" fill="none" stroke="#FF5A5F" stroke-opacity="0.25" stroke-width="2"/>
+        <circle r="25" fill="#16161A" stroke="#FF5A5F" stroke-width="2"/>
+        <g fill="none" stroke="#F4F4F5" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M0 -10.5 L9.1 -5.25 L9.1 5.25 L0 10.5 L-9.1 5.25 L-9.1 -5.25 Z"/><circle r="2.6" fill="#F4F4F5" stroke="none"/></g>
+      </g>
+      <!-- LEARN: HiveLearn -->
+      <g transform="translate(1110 440)">
+        <circle r="34" fill="none" stroke="#E4AE43" stroke-opacity="0.25" stroke-width="2"/>
+        <circle r="25" fill="#16161A" stroke="#E4AE43" stroke-width="2"/>
+        <g fill="none" stroke="#F4F4F5" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M-8 -1.5 A8.3 8.3 0 0 1 6.6 -5"/><path d="M7.5 -10 L7 -4.6 L2 -5.4"/><path d="M8 1.5 A8.3 8.3 0 0 1 -6.6 5"/><path d="M-7.5 10 L-7 4.6 L-2 5.4"/></g>
+      </g>
+    </g>
+
+    <g text-anchor="middle">
+      <text x="170" y="496" font-size="15" font-weight="700" fill="#F4F4F5" textLength="30" lengthAdjust="spacing">SEE</text>
+      <text x="170" y="516" font-size="12.5" fill="#A1A1AA" textLength="59" lengthAdjust="spacing">HiveVision</text>
+      <text x="405" y="496" font-size="15" font-weight="700" fill="#F4F4F5" textLength="104" lengthAdjust="spacing">UNDERSTAND</text>
+      <text x="405" y="516" font-size="12.5" fill="#A1A1AA" textLength="109" lengthAdjust="spacing">HiveLive · The Hive</text>
+      <text x="640" y="496" font-size="15" font-weight="700" fill="#F4F4F5" textLength="31" lengthAdjust="spacing">ACT</text>
+      <text x="640" y="516" font-size="12.5" fill="#A1A1AA" textLength="120" lengthAdjust="spacing">HiveDrive · HiveTools</text>
+      <text x="875" y="496" font-size="15" font-weight="700" fill="#F4F4F5" textLength="88" lengthAdjust="spacing">REMEMBER</text>
+      <text x="875" y="516" font-size="12.5" fill="#A1A1AA" textLength="70" lengthAdjust="spacing">HiveMemory</text>
+      <text x="1110" y="496" font-size="15" font-weight="700" fill="#F4F4F5" textLength="52" lengthAdjust="spacing">LEARN</text>
+      <text x="1110" y="516" font-size="12.5" fill="#A1A1AA" textLength="57" lengthAdjust="spacing">HiveLearn</text>
+    </g>
+  </g>
+</svg>
