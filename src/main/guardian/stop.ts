@@ -42,6 +42,8 @@ export interface StopScope {
   /** Aborted, with a StopError, when the stop is triggered. */
   readonly signal: AbortSignal;
   readonly stopped: boolean;
+  /** Cancels this one scope, as a stop would, and leaves everything else running. Safe to call twice. */
+  cancel(source: StopSource): void;
   /** The work is over: the scope no longer takes part in a stop. */
   end(): void;
 }
@@ -77,22 +79,28 @@ export class EmergencyStop {
   /** A scope for one task: its signal is aborted by the stop, and its work should stop with it. */
   begin(id: string): StopScope {
     const controller = new AbortController();
-    const unregister = this.register({
-      id: `task:${id}`,
-      cancel: (source) => {
-        if (controller.signal.aborted) return 0;
-        controller.abort(new StopError(source));
-        unregister();
-        return 1;
-      },
-    });
+    let ended = false;
+    const cancel = (source: StopSource): number => {
+      if (controller.signal.aborted) return 0;
+      controller.abort(new StopError(source));
+      unregister();
+      return 1;
+    };
+    const unregister = this.register({ id: `task:${id}`, cancel });
     return {
       id,
       signal: controller.signal,
       get stopped() {
         return controller.signal.aborted;
       },
-      end: unregister,
+      cancel: (source) => {
+        // A task that is over has nothing left to cancel, and its signal stays as it was.
+        if (!ended) cancel(source);
+      },
+      end: () => {
+        ended = true;
+        unregister();
+      },
     };
   }
 

@@ -21,7 +21,7 @@ import { singleLine } from '@shared/guardian/text';
 import { silentLogger, type Logger } from '@shared/logger';
 import type { AuditSink } from './audit';
 import { decide } from './policy';
-import type { EmergencyStop, StopScope } from './stop';
+import type { EmergencyStop, StopScope, StopSource } from './stop';
 import {
   describeScan,
   taints,
@@ -113,6 +113,8 @@ export interface GuardTask {
     options: { source: UntrustedSource; label?: string; maxChars?: number },
   ): WrappedContent;
   end(outcome?: 'ok' | 'failed' | 'cancelled'): void;
+  /** Cancels this task only, as its own Cancel button does: nothing else that runs is touched. */
+  cancel(source?: StopSource): void;
 }
 
 const CAPABILITY_QUESTIONS: Readonly<Record<Capability, string>> = {
@@ -246,6 +248,10 @@ class Task implements GuardTask {
       note: 'ended',
       outcome: outcome ?? (stopped ? 'cancelled' : 'ok'),
     });
+  }
+
+  cancel(source: StopSource = 'ui'): void {
+    this.scope.cancel(source);
   }
 
   observe(

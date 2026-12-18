@@ -277,6 +277,27 @@ describe('a step that needs the human', () => {
 });
 
 describe('the emergency stop', () => {
+  it('lets one task be cancelled on its own: the question is withdrawn, nothing runs, the rest goes on', async () => {
+    const { guardian, approvals, stop, summary } = setup();
+    const other = guardian.beginTask({ taskId: 'other', actor: 'queen' });
+    const task = guardian.beginTask({ taskId: 't', actor: 'queen' });
+    const execute = vi.fn(() => Promise.resolve(1));
+    const pending = task.run(click, execute);
+    await new Promise((resolve) => setImmediate(resolve));
+
+    task.cancel();
+
+    expect(await pending).toMatchObject({ status: 'stopped' });
+    expect(approvals.asked[0]?.cancelled).toBe(true);
+    expect(execute).not.toHaveBeenCalled();
+    expect(task.signal.aborted).toBe(true);
+    expect(other.signal.aborted).toBe(false);
+    task.end();
+    expect(summary().at(-1)).toBe('task cancelled');
+    stop.trigger('esc');
+    expect(other.signal.aborted).toBe(true);
+  });
+
   it('withdraws the question and runs nothing', async () => {
     const { guardian, approvals, stop, summary } = setup();
     const task = guardian.beginTask({ taskId: 't', actor: 'queen' });

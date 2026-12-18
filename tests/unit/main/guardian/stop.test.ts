@@ -163,6 +163,35 @@ describe('task scopes', () => {
     expect(later.stopped).toBe(false);
   });
 
+  it('cancels one task by itself and leaves every other task and operation running', () => {
+    const stop = new EmergencyStop();
+    const cancelled = vi.fn();
+    stop.register({ id: 'speech', cancel: cancelled });
+    const one = stop.begin('one');
+    const two = stop.begin('two');
+
+    one.cancel('ui');
+
+    expect(one.stopped).toBe(true);
+    expect((one.signal.reason as StopError).source).toBe('ui');
+    expect(two.stopped).toBe(false);
+    expect(cancelled).not.toHaveBeenCalled();
+    // It is out of the registry, so a later stop does not count it again.
+    expect(stop.trigger('esc').cancelled).toEqual({ 'task:two': 1 });
+  });
+
+  it('can be cancelled twice, and after it ended, without a fuss', () => {
+    const stop = new EmergencyStop();
+    const task = stop.begin('t');
+    task.cancel('ui');
+    task.cancel('esc');
+    expect((task.signal.reason as StopError).source).toBe('ui');
+    const finished = stop.begin('done');
+    finished.end();
+    finished.cancel('ui');
+    expect(finished.stopped).toBe(false);
+  });
+
   it('frees code that waits on a model that never answers', async () => {
     const stop = new EmergencyStop();
     const task = stop.begin('plan');
