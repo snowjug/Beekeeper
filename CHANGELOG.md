@@ -106,9 +106,9 @@ All notable changes to Beekeeper are documented here. The format follows
   monitors there are and how big each is, and can look at one of them, larger, and work on that one: a click lands on the
   monitor it last looked at. The screen engine is ended a minute after the last task that used the screen is over, and
   started again by the next one, so that an idle Beekeeper does not carry it; it is never ended while a task works. A
-  picture of the screen is not taken for a model while the window in front is one of a password manager or of a program
-  you said never (it is dropped on this PC, its words are not read, and nothing says which window it was); a window of
-  such a program beside the one in front is still in the picture. A task that works the screen says so on its card
+  picture of the screen is not taken for a model while a window of a password manager or of a program you said never
+  is on the screen it shows, in front or beside the one in front (it is dropped on this PC, its words are not read, and
+  nothing says which window it was), or while Windows cannot say which windows are there. A task that works the screen says so on its card
   ("Using your screen. Press Esc twice to stop it.") for as long as it goes on.
 
 ### Changed

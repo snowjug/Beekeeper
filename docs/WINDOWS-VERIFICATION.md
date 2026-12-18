@@ -459,8 +459,16 @@ of Circle to Search and Photo assist.
 4. Start a task that clicks a link in a browser which brings the password manager to the front (for example a link that
    opens its web page or app). After the click the task says that the window in front is now one it never looks at and
    that it cannot see the result; the timeline reads "the window in front is not looked at".
-5. The limit: with the password manager **beside** the window in front, a look is still taken and the password manager
-   is in the picture. Write down whether that matters for how you use it.
+5. Put Notepad in front on the left half of the screen and the password manager beside it on the right half, so that
+   both are in the picture. Ask for a look: the task cannot see the screen and asks you to close the other window or
+   move it out of the way; the message does not name the program, and no picture appears on the task card. Cover the
+   password manager completely with other windows: still no picture. Minimise it: the look works. Put it on a second
+   monitor and ask for a look at the first monitor only (name it in the request): the look works, as that monitor's
+   picture does not show it.
+6. Start a task that clicks a link which opens the password manager beside the window in front. After the click the
+   task says that a window it never looks at is now on the screen and that it cannot see the result; the timeline reads
+   "a window that is not looked at is on the screen". Closing the password manager and asking for a new look brings
+   the pictures back.
 
 ### GU-09: Protection against malicious instructions found on websites and documents
 

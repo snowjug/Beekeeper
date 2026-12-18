@@ -442,8 +442,10 @@ describe('looking at the screen', () => {
       privateMode: () => false,
       protectedPaths: () => [],
     });
+    const screens = new FakeDesktop([screen('one')]);
     const { tools, modules } = createDriveTools({
-      desktop: new FakeDesktop([screen('one')]),
+      desktop: screens,
+      windows: windowsOf(() => screens.current),
       screenText: { read: () => Promise.reject(new Error('ocr is down')) },
       sleep: () => Promise.resolve(),
     });
@@ -958,6 +960,107 @@ describe('windows that may not be looked at', () => {
     // What the task saw is out of date, and the new window is not to be seen: a new look is asked for first.
     const next = await run(task, 'click', { x: 0.5, y: 0.5, what: 'the entry' });
     expect(next.status).toBe('refused');
+  });
+});
+
+describe('a window that may not be looked at, beside the one in front', () => {
+  const LEFT = { x: 0, y: 0, width: 640, height: 720 };
+  const RIGHT = { x: 640, y: 0, width: 640, height: 720 };
+  const mayLookAt = (window: WindowInfo): boolean => window.app !== 'keepass.exe';
+  const notepad = () => win('notepad.exe', 'Untitled - Notepad', LEFT);
+  const vault = () => win('keepass.exe', 'Vault - KeePass', RIGHT);
+
+  it('is not shown: the picture is dropped, its words are not read, and the model is not told which program it is', async () => {
+    const windows = new FakeWindows([notepad(), vault()]);
+    const { run, begin, read } = setup({
+      windows,
+      mayLookAt,
+      screenText: 'Master password: hunter2',
+    });
+    const outcome = await run(begin(), 'look_at_screen');
+    expect(outcome.status).toBe('failed');
+    expect(outcome.pictures).toBeUndefined();
+    expect(outcome.observation).toContain('never looks at');
+    expect(outcome.observation).toContain('close it or move it out of the way');
+    expect(JSON.stringify(outcome)).not.toMatch(/keepass|vault|hunter2/i);
+    expect(read).not.toHaveBeenCalled();
+  });
+
+  it('has not been looked at, so nothing may be done on the screen, and says why', async () => {
+    const windows = new FakeWindows([notepad(), vault()]);
+    const { run, begin, desktop } = setup({ windows, mayLookAt });
+    const task = begin();
+    await run(task, 'look_at_screen');
+    const clicked = await run(task, 'click', { x: 0.1, y: 0.5, what: 'the text' });
+    expect(clicked.status).toBe('refused');
+    expect(clicked.observation).toContain('never looks at');
+    expect(desktop.acts).toEqual([]);
+  });
+
+  it('is not a reason to refuse a look when it is on a monitor the picture does not show', async () => {
+    const elsewhere = win('keepass.exe', 'Vault - KeePass', {
+      x: 1280,
+      y: 0,
+      width: 640,
+      height: 720,
+    });
+    const windows = new FakeWindows([notepad(), elsewhere]);
+    const { run, begin } = setup({ windows, mayLookAt });
+    expect(pixels(await run(begin(), 'look_at_screen'))).toEqual(['one']);
+  });
+
+  it('is looked for before the picture is taken and after it: one that is there only for a moment of the two still counts', async () => {
+    for (const [first, second] of [
+      [[notepad()], [notepad(), vault()]],
+      [[notepad(), vault()], [notepad()]],
+    ] as const) {
+      const windows = new FakeWindows([...first]);
+      let visibleCalls = 0;
+      windows.whenAsked = (what) => {
+        if (what !== 'visible') return;
+        visibleCalls += 1;
+        windows.windows = visibleCalls === 1 ? [...first] : [...second];
+      };
+      const { run, begin, read } = setup({ windows, mayLookAt });
+      const outcome = await run(begin(), 'look_at_screen');
+      expect(outcome.status).toBe('failed');
+      expect(outcome.pictures).toBeUndefined();
+      expect(read).not.toHaveBeenCalled();
+    }
+  });
+
+  it('is a reason not to show a picture when the windows cannot be told, or when one of them is a program that cannot be named', async () => {
+    const unnamed = new FakeWindows([notepad(), win(null, 'Something', RIGHT)]);
+    for (const windows of [new FakeWindows(null), unnamed, null]) {
+      const { run, begin, read } = setup({ windows, mayLookAt });
+      const outcome = await run(begin(), 'look_at_screen');
+      expect(outcome.status).toBe('failed');
+      expect(outcome.pictures).toBeUndefined();
+      expect(read).not.toHaveBeenCalled();
+    }
+  });
+
+  it('does not show the picture a step ends with when the step brought such a window to the screen', async () => {
+    const windows = new FakeWindows([notepad()]);
+    const { run, begin, desktop } = setup({ windows, mayLookAt });
+    const task = begin();
+    await run(task, 'look_at_screen');
+    desktop.whileActing = () => {
+      windows.windows = [notepad(), vault()];
+    };
+    const clicked = await run(task, 'click', { x: 0.1, y: 0.5, what: 'the link' });
+    expect(clicked.status).toBe('done');
+    expect(clicked.pictures).toBeUndefined();
+    expect(clicked.observation).toContain('never looks at');
+    expect(clicked.observation).not.toMatch(/keepass|vault/i);
+    const next = await run(task, 'click', { x: 0.1, y: 0.5, what: 'the text' });
+    expect(next.status).toBe('refused');
+  });
+
+  it('is nothing to hold a picture back when no rule says any program may not be looked at', async () => {
+    const windows = new FakeWindows([notepad(), vault()]);
+    const { run, begin } = setup({ windows });
+    expect(pixels(await run(begin(), 'look_at_screen'))).toEqual(['one']);
   });
 });
 
@@ -2223,22 +2326,35 @@ describe('the window a step lands in', () => {
     },
   );
 
-  it('does not guess when it cannot tell which window is there: the step is refused, and nobody is asked', async () => {
-    for (const windows of [new FakeWindows(null), new FakeWindows([]), null]) {
+  it('does not guess when no window is known to cover the place: the step is refused, and nobody is asked', async () => {
+    // Notepad covers the left half only; the click is on the right half, where no window is known.
+    const notepad = win('notepad', 'Untitled - Notepad', LEFT);
+    const world = await lookedAt({ windows: new FakeWindows([notepad]) });
+    const outcome = await world.run(world.task, 'click', send);
+    expect(outcome.status).toBe('refused');
+    expect(outcome.observation).toContain('cannot tell');
+    expect(world.approvals.asked).toHaveLength(0);
+    expect(world.desktop.acts).toEqual([]);
+  });
+
+  it('does not look at a screen whose windows it cannot tell, so there is nothing to act on', async () => {
+    for (const windows of [new FakeWindows(null), null]) {
       const world = await lookedAt({ windows });
       const outcome = await world.run(world.task, 'click', save);
       expect(outcome.status).toBe('refused');
-      expect(outcome.observation).toContain('cannot tell');
       expect(world.approvals.asked).toHaveLength(0);
       expect(world.desktop.acts).toEqual([]);
     }
   });
 
-  it('does not work a window whose program it cannot tell', async () => {
-    const world = await lookedAt({
-      windows: new FakeWindows([win(null, 'Something', SCREEN_BOUNDS)]),
-    });
-    const outcome = await world.run(world.task, 'click', save);
+  it('does not work a window whose program it cannot tell: the keys, when it is the one in front', async () => {
+    // The window in front is on a monitor that the picture does not show, and Windows will not say whose it is.
+    const notepad = win('notepad', 'Untitled - Notepad', LEFT);
+    const unnamed = win(null, 'Something', { x: 1280, y: 0, width: 640, height: 720 });
+    const windows = new FakeWindows([notepad, unnamed]);
+    windows.front = unnamed;
+    const world = await lookedAt({ windows });
+    const outcome = await world.run(world.task, 'type_text', { text: 'hello' });
     expect(outcome.status).toBe('refused');
     expect(outcome.observation).toContain('program');
     expect(world.desktop.acts).toEqual([]);
@@ -2264,13 +2380,25 @@ describe('the window a step lands in', () => {
     expect(world.desktop.acts).toEqual([]);
   });
 
-  it('does not type or press keys when it cannot tell which window is in front', async () => {
-    for (const windows of [new FakeWindows(null), null]) {
-      const world = await lookedAt({ windows });
-      const outcome = await world.run(world.task, 'type_text', { text: 'hello' });
-      expect(outcome.status).toBe('refused');
-      expect(world.desktop.acts).toEqual([]);
-    }
+  it('does not type or press keys when it can no longer tell which window is in front', async () => {
+    const windows = new FakeWindows([win('notepad', 'Untitled - Notepad')]);
+    const world = await lookedAt({ windows });
+    windows.front = null;
+    const typed = await world.run(world.task, 'type_text', { text: 'hello' });
+    expect(typed.status).toBe('failed');
+    expect(typed.observation).toContain('window in front changed');
+    // A new look with the probe still down knows no window in front, so the keys have nowhere to be sent.
+    await world.run(world.task, 'look_at_screen');
+    const pressed = await world.run(world.task, 'press_keys', { keys: ['enter'] });
+    expect(pressed.status).toBe('refused');
+    expect(pressed.observation).toContain('cannot tell');
+    expect(world.desktop.acts).toEqual([]);
+    // With the probe back, the same keys go.
+    windows.front = undefined;
+    await world.run(world.task, 'look_at_screen');
+    const again = await world.run(world.task, 'press_keys', { keys: ['enter'] });
+    expect(again.status).toBe('done');
+    expect(world.desktop.acts).toHaveLength(1);
   });
 
   describe('when it changes after the user was asked', () => {

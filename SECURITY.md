@@ -127,7 +127,10 @@ architecture is built around "renderers cannot do anything the main process has 
   ordinary ones) before it is matched against the words that make a step ask, such as Send, Delete or Sign in; letters
   of another alphabet that only look like Latin ones are not recognised.
   A task has no command that takes a picture of the whole screen (that one would not look at which windows are in it): it
-  sees the screen only through those tools, which show no picture while the window in front is one that is never touched.
+  sees the screen only through those tools, which show no picture while a window that is never touched is on the screen
+  (in front, beside the one in front, or partly covered by others) or while Windows cannot say which windows are there:
+  the windows are asked about before the picture is taken and again after it, a window on a monitor that the picture
+  does not show does not count, and the picture that comes back after a step is dropped on the same grounds.
   The words on every picture that reaches the model (that of a look, and the one that comes back after a step) are
   read on this PC first, all of them, and scanned for instructions like any other text; a picture whose words cannot
   be read, or are more than can be checked, is handed over as unchecked and the task then asks before every change.

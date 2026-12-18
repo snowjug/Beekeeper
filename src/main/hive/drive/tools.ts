@@ -40,7 +40,14 @@ import type { GateRequest } from '../../guardian/gate';
 import { line, paragraph } from '../tools/text';
 import { defineTool, type HiveTool, type ToolPlan } from '../tools/types';
 import { DesktopError, type DesktopPort, type ObserveOptions, type ScreenTextPort } from './ports';
-import { pixelAt, sameProbed, topAt, type ProbedWindow, type WindowProbe } from './windows';
+import {
+  overlaps,
+  pixelAt,
+  sameProbed,
+  topAt,
+  type ProbedWindow,
+  type WindowProbe,
+} from './windows';
 
 export interface DriveToolsDeps {
   desktop: DesktopPort;
@@ -132,6 +139,8 @@ const MAX_SHOWN_CHARS = 40;
 const WORDS_OF_TAKEOVER = 'The user took over the screen engine during the task.';
 /** What a task is told when the window in front is one that is not looked at. It never says which window it is. */
 const OFF_LIMITS = 'The window in front is one Beekeeper never looks at.';
+/** What a task is told when a window that is never looked at is on the screen beside the one in front. */
+const OFF_LIMITS_BESIDE = 'A window that Beekeeper never looks at is on the screen.';
 /** What a task is told when the user switched the screen off for tasks while it works. */
 const SCREEN_OFF =
   'Screen use was switched off, so Beekeeper cannot look at the screen or work it any more. Say what you could not do.';
@@ -579,6 +588,48 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
       if (there === null || !sameProbed(there, slots.landing)) return MOVED_UNDER;
     }
     return null;
+  }
+
+  /**
+   * Whether a picture must be dropped because of a window that is on the screen beside the one in front: one the user
+   * said is never looked at, or a program that cannot be named (nothing can be said of it). The windows are asked
+   * about before the picture is taken and after it, since one that is there for only a moment of the two may be in the
+   * picture; and where the windows cannot be told at all, the picture is dropped too. Only the windows that are in
+   * the picture count: one on a monitor that it does not show is not.
+   */
+  function hiddenBeside(
+    view: ScreenView,
+    ...lists: ReadonlyArray<readonly ProbedWindow[] | null>
+  ): boolean {
+    const frame = view.bounds;
+    if (deps.windows === undefined || frame === undefined) return true;
+    for (const list of lists) {
+      if (list === null) return true;
+      for (const window of list) {
+        if (!overlaps(window.bounds, frame)) continue;
+        if (window.app === null && !window.own) return true;
+        if (deps.mayLookAt?.({ title: window.title, app: window.app }) === false) return true;
+      }
+    }
+    return false;
+  }
+
+  /** A look at the screen with the windows that were on it: asked before the picture is taken and after. */
+  async function seeWindows(
+    taskId: string,
+    signal: AbortSignal,
+    options?: ObserveOptions,
+    monitor?: string | null,
+  ): Promise<Pick<Look, 'view' | 'windows' | 'front'> & { hidden: boolean }> {
+    const before = await survey(signal);
+    const view = await see(taskId, signal, options, monitor);
+    const after = await survey(signal);
+    return {
+      view,
+      windows: after.windows,
+      front: after.front,
+      hidden: hiddenBeside(view, before.windows, after.windows),
+    };
   }
 
   /**
@@ -1077,10 +1128,10 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
     hidden('screen-look', 110, 'Look at the screen', async (slots, ctx): Promise<CommandResult> => {
       const { taskId, monitor } = slots as { taskId: string; monitor: string | null };
       const first = !looks.began(taskId);
-      let view: ScreenView;
+      let seen: Awaited<ReturnType<typeof seeWindows>>;
       try {
         await engage(taskId, ctx.signal);
-        view = await see(taskId, ctx.signal, undefined, monitor);
+        seen = await seeWindows(taskId, ctx.signal, undefined, monitor);
       } catch (error) {
         met(taskId, error);
         const words = describeDesktopError(error);
@@ -1093,6 +1144,7 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
             : words,
         );
       }
+      const { view } = seen;
       if (view.activeWindow !== null && deps.mayLookAt?.(view.activeWindow) === false) {
         // The picture is dropped here: not shown to the model, not read for its words, not kept for later.
         looks.withhold(taskId, OFF_LIMITS);
@@ -1102,7 +1154,22 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
           `${OFF_LIMITS.slice(0, -1)}, so there is no picture of it. Ask the user to bring another window to the front, then look again.`,
         );
       }
-      looks.remember(taskId, { view, hash: hashOf(view.png), ...(await survey(ctx.signal)) });
+      if (seen.hidden) {
+        // The same for a window of that kind beside the one in front, or where the windows cannot be told: it may be
+        // in the picture, and a picture that may show it goes to nobody.
+        looks.withhold(taskId, OFF_LIMITS_BESIDE);
+        if (first && taskId !== '') deps.onWorking?.(taskId);
+        return failure(
+          ctx,
+          `${OFF_LIMITS_BESIDE.slice(0, -1)}, so there is no picture of it. Ask the user to close it or move it out of the way, then look again.`,
+        );
+      }
+      looks.remember(taskId, {
+        view,
+        hash: hashOf(view.png),
+        windows: seen.windows,
+        front: seen.front,
+      });
       looks.choose(taskId, monitor ?? undefined);
       if (first && taskId !== '') deps.onWorking?.(taskId);
       const written = await wordsOn(view, ctx.signal);
@@ -1162,7 +1229,8 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
           };
         }
         const settled = await settle(taskId, ctx.signal);
-        const after = await see(taskId, ctx.signal);
+        const seenAfter = await seeWindows(taskId, ctx.signal);
+        const after = seenAfter.view;
         if (after.activeWindow !== null && deps.mayLookAt?.(after.activeWindow) === false) {
           // What the step led to is not to be seen: no picture, and nothing more to act on without a new look.
           looks.lose(taskId, OFF_LIMITS);
@@ -1176,11 +1244,24 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
             stepNote: 'the window in front is not looked at',
           };
         }
+        if (seenAfter.hidden) {
+          looks.lose(taskId, OFF_LIMITS_BESIDE);
+          return {
+            cards: [
+              note(
+                ctx,
+                `${done} A window that Beekeeper never looks at is now on the screen, so there is no picture of the result. Say what you did and that you cannot see what came of it.`,
+              ),
+            ],
+            stepNote: 'a window that is not looked at is on the screen',
+          };
+        }
         const changed = before === null || hashOf(after.png) !== before.hash;
         looks.rememberAfterStep(taskId, {
           view: after,
           hash: hashOf(after.png),
-          ...(await survey(ctx.signal)),
+          windows: seenAfter.windows,
+          front: seenAfter.front,
         });
         // A pointer that moves is not meant to change the picture: only the other steps can miss.
         const meant = action.type !== 'move';
