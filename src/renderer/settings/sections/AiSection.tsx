@@ -2,6 +2,7 @@ import { useView } from '../context';
 import { hasModels } from '../lib/routing';
 import { InlineNotice } from '../ui/InlineNotice';
 import { SectionPage } from '../ui/SectionPage';
+import { AgentCard } from './ai/AgentCard';
 import { AzureOpenAiCard } from './ai/AzureOpenAiCard';
 import { AzureSpeechCard } from './ai/AzureSpeechCard';
 import { LanguageModelsCard } from './ai/LanguageModelsCard';
@@ -24,6 +25,7 @@ export function AiSection() {
         <>
           <RoutingCard />
           <PersonalityCard />
+          <AgentCard />
           <SpendingCard />
         </>
       ) : null}

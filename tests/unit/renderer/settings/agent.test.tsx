@@ -1,0 +1,190 @@
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, describe, expect, it } from 'vitest';
+import type { LlmProvider } from '@shared/ai/settings';
+import { AiSection } from '@renderer/settings/sections/AiSection';
+import {
+  hasToolModel,
+  minuteOptions,
+  stepOptions,
+  wholeNumber,
+} from '@renderer/settings/lib/agent';
+import { clearToasts, makeView, renderWithController, startController } from './support';
+
+afterEach(clearToasts);
+
+const OLLAMA: LlmProvider = {
+  id: 'ollama',
+  label: 'Ollama',
+  baseUrl: 'http://localhost:11434/v1',
+  model: 'llama3.2',
+  tier: 'fast',
+  tools: true,
+  vision: false,
+  price: null,
+  enabled: true,
+};
+
+type View = Parameters<NonNullable<Parameters<typeof makeView>[0]>>[0];
+
+const withAi =
+  (patch: Partial<View['ai']>) =>
+  (view: View): void => {
+    Object.assign(view.ai, patch);
+  };
+
+async function mount(configure: (view: View) => void = withAi({ llmProviders: [OLLAMA] })) {
+  const h = await startController({ view: makeView(configure) });
+  const ui = renderWithController(<AiSection />, h.controller);
+  return { h, ...ui };
+}
+
+const card = (): HTMLElement => screen.getByRole('group', { name: 'Tasks with several steps' });
+
+describe('Tasks with several steps: when the card is there', () => {
+  it('is not shown while there is no model to plan with', async () => {
+    const { h } = await mount(withAi({}));
+    expect(screen.queryByRole('group', { name: 'Tasks with several steps' })).toBeNull();
+    h.stop();
+  });
+
+  it('is shown once a model was added, off, with the default limits, and says Guardian still decides', async () => {
+    const { h } = await mount();
+    const group = within(card());
+    expect(group.getByRole('switch', { name: 'Plan tasks' })).not.toBeChecked();
+    expect(group.getByRole('combobox', { name: 'Most steps in a task' })).toHaveValue('24');
+    expect(group.getByRole('combobox', { name: 'Most time for a task' })).toHaveValue('10');
+    expect(group.getByText(/Every step still goes through Guardian/)).toBeInTheDocument();
+    expect(group.getByText(/It never sends an e-mail/)).toBeInTheDocument();
+    h.stop();
+  });
+});
+
+describe('Plan tasks', () => {
+  it('is saved as that setting alone when it is switched on, and again when it is switched off', async () => {
+    const user = userEvent.setup();
+    const { h } = await mount();
+    const toggle = within(card()).getByRole('switch', { name: 'Plan tasks' });
+
+    await user.click(toggle);
+    await waitFor(() =>
+      expect(h.inputsOf('settings:update')).toEqual([{ ai: { agentEnabled: true } }]),
+    );
+    expect(toggle).toBeChecked();
+
+    await user.click(toggle);
+    await waitFor(() => expect(h.inputsOf('settings:update')).toHaveLength(2));
+    expect(h.inputsOf('settings:update')[1]).toEqual({ ai: { agentEnabled: false } });
+    h.stop();
+  });
+
+  it('shows what is saved', async () => {
+    const { h } = await mount(withAi({ llmProviders: [OLLAMA], agentEnabled: true }));
+    expect(within(card()).getByRole('switch', { name: 'Plan tasks' })).toBeChecked();
+    h.stop();
+  });
+
+  it('warns, when it is on, that no model that can use tools is switched on', async () => {
+    const without = await mount(
+      withAi({ llmProviders: [{ ...OLLAMA, tools: false }], agentEnabled: true }),
+    );
+    expect(
+      within(card()).getByText(/No model that can use tools is switched on/),
+    ).toBeInTheDocument();
+    without.h.stop();
+  });
+
+  it('does not warn when a model can use tools, when it is off, or when Azure is on', async () => {
+    const fine = await mount(withAi({ llmProviders: [OLLAMA], agentEnabled: true }));
+    expect(within(card()).queryByText(/No model that can use tools/)).toBeNull();
+    fine.h.stop();
+    fine.unmount();
+
+    const off = await mount(withAi({ llmProviders: [{ ...OLLAMA, tools: false }] }));
+    expect(within(card()).queryByText(/No model that can use tools/)).toBeNull();
+    off.h.stop();
+    off.unmount();
+
+    const azure = await mount(withAi({ useAzureOpenAi: true, agentEnabled: true }));
+    expect(within(card()).queryByText(/No model that can use tools/)).toBeNull();
+    azure.h.stop();
+  });
+});
+
+describe('The limits of a task', () => {
+  it('lists the numbers of steps and minutes, marks the defaults, and saves the pick as one number', async () => {
+    const user = userEvent.setup();
+    const { h } = await mount();
+    const steps = within(card()).getByRole('combobox', { name: 'Most steps in a task' });
+    expect(
+      within(steps)
+        .getAllByRole('option')
+        .map((option) => option.textContent),
+    ).toEqual(['6 steps', '12 steps', '24 steps (default)', '40 steps']);
+
+    await user.selectOptions(steps, '12');
+    await waitFor(() =>
+      expect(h.inputsOf('settings:update')).toEqual([{ ai: { agentMaxSteps: 12 } }]),
+    );
+
+    const minutes = within(card()).getByRole('combobox', { name: 'Most time for a task' });
+    expect(
+      within(minutes)
+        .getAllByRole('option')
+        .map((option) => option.textContent),
+    ).toEqual(['2 minutes', '5 minutes', '10 minutes (default)', '20 minutes', '30 minutes']);
+    await user.selectOptions(minutes, '30');
+    await waitFor(() => expect(h.inputsOf('settings:update')).toHaveLength(2));
+    expect(h.inputsOf('settings:update')[1]).toEqual({ ai: { agentMaxMinutes: 30 } });
+    h.stop();
+  });
+
+  it('keeps a saved number that is not one of the round ones in the list, in its place', async () => {
+    const { h } = await mount(
+      withAi({ llmProviders: [OLLAMA], agentMaxSteps: 18, agentMaxMinutes: 1 }),
+    );
+    const steps = within(card()).getByRole('combobox', { name: 'Most steps in a task' });
+    expect(steps).toHaveValue('18');
+    expect(
+      within(steps)
+        .getAllByRole('option')
+        .map((option) => option.textContent),
+    ).toEqual(['6 steps', '12 steps', '18 steps', '24 steps (default)', '40 steps']);
+    expect(within(card()).getByRole('combobox', { name: 'Most time for a task' })).toHaveValue('1');
+    expect(
+      within(within(card()).getByRole('combobox', { name: 'Most time for a task' })).getAllByRole(
+        'option',
+      )[0]?.textContent,
+    ).toBe('1 minute');
+    h.stop();
+  });
+});
+
+describe('the helpers of the card', () => {
+  it('know a model that can use tools from one that cannot', () => {
+    expect(hasToolModel({ useAzureOpenAi: false, llmProviders: [] })).toBe(false);
+    expect(hasToolModel({ useAzureOpenAi: true, llmProviders: [] })).toBe(true);
+    expect(hasToolModel({ useAzureOpenAi: false, llmProviders: [OLLAMA] })).toBe(true);
+    expect(
+      hasToolModel({ useAzureOpenAi: false, llmProviders: [{ ...OLLAMA, tools: false }] }),
+    ).toBe(false);
+    expect(
+      hasToolModel({ useAzureOpenAi: false, llmProviders: [{ ...OLLAMA, enabled: false }] }),
+    ).toBe(false);
+  });
+
+  it('turn the text of a select into a whole number, or nothing', () => {
+    expect(wholeNumber('24')).toBe(24);
+    expect(wholeNumber('2.5')).toBeNull();
+    expect(wholeNumber('many')).toBeNull();
+    expect(stepOptions(24).map((option) => option.value)).toEqual(['6', '12', '24', '40']);
+    expect(minuteOptions(7).map((option) => option.value)).toEqual([
+      '2',
+      '5',
+      '7',
+      '10',
+      '20',
+      '30',
+    ]);
+  });
+});
