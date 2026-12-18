@@ -26,7 +26,8 @@ import {
 } from '../../commands/helpers';
 import { FakeApprovals } from '../../guardian/fakeApprovals';
 import { MemoryAuditStorage } from '../../guardian/support';
-import { SCREEN_BOUNDS, windowsOf } from '../drive/fakeWindows';
+import { SCREEN_BOUNDS, windowsOf, FakeWindows, win } from '../drive/fakeWindows';
+import type { WindowProbe } from '@main/hive/drive/windows';
 
 const MODEL: ProviderInfo = {
   id: 'ollama',
@@ -202,6 +203,8 @@ describe('the Queen and the screen', () => {
       observeHold?: { gate: Promise<void> | null };
       /** What the engine shows, one picture for each look, the last one for the rest. */
       pictures?: readonly ScreenView[];
+      /** The windows on the screen, as the operating system tells them. Default: the one in front of the picture. */
+      windows?: WindowProbe;
       /** How long the engine is kept after the last task that worked the screen. */
       idleMs?: number;
       onResume?: () => void;
@@ -261,7 +264,7 @@ describe('the Queen and the screen', () => {
       ...(options.guardian === undefined ? {} : { guardian: options.guardian }),
       drive: {
         desktop,
-        windows: windowsOf(() => latest),
+        windows: options.windows ?? windowsOf(() => latest),
         enabled: options.enabled ?? (() => true),
         screenText: {
           read: (png) => {
@@ -340,6 +343,56 @@ describe('the Queen and the screen', () => {
     await queen.manager.idle();
     expect(names(requests[2])).not.toContain('click');
     expect(names(requests[2])).toContain('use_screen');
+  });
+
+  it("never works a window of Beekeeper's own, in front or beneath the click, though the program in front is allowed", async () => {
+    const left = { x: 0, y: 0, width: 640, height: 720 };
+    const right = { x: 640, y: 0, width: 640, height: 720 };
+    const allowed = {
+      autonomy: 'allow-list' as const,
+      appRules: [
+        { app: 'notepad', access: 'allow' as const },
+        { app: 'beekeeper', access: 'allow' as const },
+      ],
+    };
+    const notepad = win('notepad.exe', 'Untitled - Notepad', left);
+    const cases = [
+      {
+        // Beekeeper's question is the window in front, and the keys and the pointer go to it.
+        windows: new FakeWindows([win('beekeeper.exe', 'Beekeeper', SCREEN_BOUNDS, { own: true })]),
+        steps: [
+          call('click', { x: 0.3, y: 0.5, what: 'Allow' }, 'c'),
+          call('press_keys', { keys: ['enter'] }, 'k'),
+          call('type_text', { text: 'yes' }, 't'),
+        ],
+      },
+      {
+        // Notepad is in front and allowed; the click lands on Beekeeper's window beside it.
+        windows: Object.assign(
+          new FakeWindows([notepad, win('beekeeper.exe', 'Beekeeper', right, { own: true })]),
+          { front: notepad },
+        ),
+        steps: [call('click', { x: 0.9, y: 0.5, what: 'Allow' }, 'c')],
+      },
+    ];
+    for (const { windows, steps } of cases) {
+      const { queen, requests, acts, approvals } = withScreen({
+        windows,
+        guardian: allowed,
+        turns: [
+          [call('use_screen', WHY, 'u'), done],
+          [call('look_at_screen', {}, 'a'), done],
+          ...steps.map((step): readonly RunEvent[] => [step, done]),
+          [text('I could not do that.'), done],
+        ],
+      });
+      queen.port.start(REQUEST);
+      await queen.manager.idle();
+      // Not one step reached the engine, and the user was asked about none of them (only about the screen itself).
+      expect(acts).toEqual([]);
+      expect(approvals.asked.map((asked) => asked.prompt.title)).not.toContain('Click Allow');
+      expect(JSON.stringify(requests.at(-1)?.messages)).toContain('never works its own windows');
+    }
   });
 
   it('does not let a model use a tool for the screen before it asked for it', async () => {
