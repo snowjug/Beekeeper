@@ -266,6 +266,53 @@ describe('apps that are never touched', () => {
       run({ kind: 'message.compose', target: { app: 'keepass' } }, { autonomy: 'ask' }).code,
     ).toBe('app-blocked');
   });
+
+  describe('when the app is named in other words than Windows names it', () => {
+    const programsOf = (app: string): string[] =>
+      ({ 'task manager': ['taskmgr'], 'vs code': ['code'] })[app.toLowerCase()] ?? [];
+
+    it('holds every program the name stands for to the list that is never touched', () => {
+      for (const autonomy of AUTONOMY_LEVELS) {
+        const settings: Partial<GuardianSettings> = {
+          autonomy,
+          appRules: [{ app: 'task manager', access: 'allow' }],
+        };
+        const target = { app: 'Task Manager' };
+        expect(run({ kind: 'app.open', target }, settings, { programsOf }).code).toBe(
+          'app-blocked',
+        );
+        expect(run({ kind: 'app.open', target }, settings).code).not.toBe('app-blocked');
+      }
+    });
+
+    it('holds them to the rules of the user as well, the strictest first', () => {
+      const never: Partial<GuardianSettings> = { appRules: [{ app: 'code', access: 'never' }] };
+      const target = { app: 'VS Code' };
+      expect(run({ kind: 'app.open', target }, never, { programsOf }).code).toBe('app-blocked');
+      expect(run({ kind: 'app.open', target }, never).code).toBe('ask-every-time');
+
+      const ask: Partial<GuardianSettings> = {
+        autonomy: 'ask-risky',
+        appRules: [
+          { app: 'code', access: 'allow' },
+          { app: 'vs code', access: 'ask' },
+        ],
+      };
+      expect(run({ kind: 'app.open', target }, ask, { programsOf }).code).toBe('app-ask');
+    });
+
+    it('asks only about the app that was named, and nothing when none was', () => {
+      const asked: string[] = [];
+      const spy = (app: string): string[] => {
+        asked.push(app);
+        return [];
+      };
+      run({ kind: 'app.open', target: { app: 'Notepad' } }, {}, { programsOf: spy });
+      run({ kind: 'app.open', target: { label: 'Open' } }, {}, { programsOf: spy });
+      run({ kind: 'system.info' }, {}, { programsOf: spy });
+      expect(asked).toEqual(['Notepad']);
+    });
+  });
 });
 
 describe('risk that depends on what is clicked', () => {

@@ -70,6 +70,8 @@ export interface GuardianDeps {
   privateMode: () => boolean;
   /** Places an agent may neither read nor change. */
   protectedPaths: () => readonly string[];
+  /** The programs an app name stands for ("Task Manager" is "taskmgr"), so that the lists are held by name. */
+  programsOf?: (app: string) => readonly string[];
   /** A fresh random string for each untrusted block. Default: random bytes. */
   newNonce?: () => string;
   /** Milliseconds clock for the duration of a step. Default Date.now. */
@@ -197,6 +199,7 @@ export class Guardian {
     return decide(input, {
       settings: this.deps.settings(),
       protectedPaths: this.deps.protectedPaths(),
+      ...(this.deps.programsOf === undefined ? {} : { programsOf: this.deps.programsOf }),
     });
   }
 
@@ -372,6 +375,7 @@ class Task implements GuardTask {
         stopped: this.scope.stopped,
         tainted: this.isTainted,
         granted: this.grants,
+        ...(this.deps.programsOf === undefined ? {} : { programsOf: this.deps.programsOf }),
       },
     );
   }

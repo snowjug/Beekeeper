@@ -5,6 +5,7 @@ import type { ToolCall } from '@main/ai/chat';
 import { allCommands } from '@main/commands';
 import type { AnyCommandModule, DictionaryService, TimerRecord } from '@main/commands/types';
 import type { SystemApi } from '@main/system/types';
+import { programsOf } from '@main/system/appPrograms';
 import { AuditLog } from '@main/guardian/audit';
 import { Guardian } from '@main/guardian/gate';
 import { EmergencyStop } from '@main/guardian/stop';
@@ -34,7 +35,11 @@ const RECORD: TimerRecord = {
 
 function setup(
   guardianSettings: Partial<GuardianSettings> = {},
-  options: { toolbox?: Toolbox; modules?: readonly AnyCommandModule[] } = {},
+  options: {
+    toolbox?: Toolbox;
+    modules?: readonly AnyCommandModule[];
+    programsOf?: (app: string) => readonly string[];
+  } = {},
 ) {
   const storage = new MemoryAuditStorage();
   const audit = new AuditLog({ storage, now: () => NOW.getTime() });
@@ -49,6 +54,7 @@ function setup(
     privateMode: () => false,
     protectedPaths: () => [],
     newNonce: () => NONCE,
+    ...(options.programsOf === undefined ? {} : { programsOf: options.programsOf }),
   });
   // Spies of their own, so that a test can say "this was not touched" without reaching into a method.
   const spies = {
@@ -328,6 +334,24 @@ describe('a question the command asks of the user', () => {
     expect(spies.closeApp).toHaveBeenCalledTimes(1);
   });
 
+  it('is about the same app as the step it came from, so that the lists of apps hold for it too', async () => {
+    const named: string[] = [];
+    const { run, task, call, approvals, spies } = setup(
+      {},
+      {
+        programsOf: (app) => {
+          named.push(app);
+          return [];
+        },
+      },
+    );
+    approvals.autoAnswer = 'approved';
+    spies.closeApp.mockResolvedValueOnce({ status: 'needs-force', processes: [] });
+    await run(call('close_app', { name: 'notepad' }), task);
+    // Each of the two steps is decided when it is asked and once more after the click.
+    expect(named).toEqual(['notepad', 'notepad', 'notepad', 'notepad']);
+  });
+
   it('deletes every note only after the click, and without a second question', async () => {
     const { run, task, call, approvals, spies } = setup();
     approvals.autoAnswer = 'approved';
@@ -471,5 +495,45 @@ describe('a command that fails', () => {
     expect(outcome.observation).toContain("I couldn't");
     expect(outcome.observation).not.toContain('COM exploded');
     expect(logger.warn).toHaveBeenCalled();
+  });
+});
+
+describe('an app a model names in other words than Windows does', () => {
+  it.each([
+    'Task Manager',
+    'Command Prompt',
+    'Registry Editor',
+    'Windows Terminal',
+    'Git Bash',
+    'PowerShell 7 (x64)',
+  ])('is not opened when it is a program that is never touched: %s', async (name) => {
+    const { run, task, call, approvals, decisions } = setup(
+      { autonomy: 'ask-risky' },
+      { programsOf },
+    );
+    const outcome = await run(call('open_app', { name }), task);
+    expect(outcome.status).toBe('denied');
+    expect(outcome.observation).toContain('never-touch list');
+    expect(approvals.asked).toHaveLength(0);
+    expect(decisions()).toEqual(['app.open deny app-blocked']);
+  });
+
+  it('is held to the never-touch rules of the user by the program it is', async () => {
+    const { run, task, call, approvals, spies } = setup(
+      { appRules: [{ app: 'code', access: 'never' }] },
+      { programsOf },
+    );
+    const outcome = await run(call('close_app', { name: 'VS Code' }), task);
+    expect(outcome.status).toBe('denied');
+    expect(approvals.asked).toHaveLength(0);
+    expect(spies.closeApp).not.toHaveBeenCalled();
+  });
+
+  it('is still opened when it is an ordinary program, after the usual question', async () => {
+    const { run, task, call, approvals, decisions } = setup({}, { programsOf });
+    approvals.autoAnswer = 'approved';
+    const outcome = await run(call('open_app', { name: 'Notepad' }), task);
+    expect(outcome.status).toBe('done');
+    expect(decisions()).toEqual(['app.open ask ask-every-time']);
   });
 });

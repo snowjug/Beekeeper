@@ -129,6 +129,23 @@ describe('app rules', () => {
     const shuffled = [...rules].reverse();
     expect(matchAppAccess(shuffled, { app: 'chrome', title: 'bank' })).toBe('never');
   });
+
+  it('hold a program to the list by any name it goes by, and to a rule that names any of them', () => {
+    expect(isBuiltinBlockedApp('Task Manager')).toBe(false);
+    expect(isBuiltinBlockedApp('Task Manager', ['taskmgr'])).toBe(true);
+    expect(isBuiltinBlockedApp('Notepad', ['notepad'])).toBe(false);
+    expect(isBuiltinBlockedApp(undefined, ['cmd'])).toBe(false);
+
+    const code: AppRule[] = [{ app: 'code', access: 'never' }];
+    expect(matchAppAccess(code, { app: 'VS Code' })).toBeNull();
+    expect(matchAppAccess(code, { app: 'VS Code', also: ['code'] })).toBe('never');
+    expect(matchAppAccess(code, { also: ['code'] })).toBeNull();
+    const both: AppRule[] = [
+      { app: 'code', access: 'allow' },
+      { app: 'vs code', access: 'ask' },
+    ];
+    expect(matchAppAccess(both, { app: 'VS Code', also: ['code'] })).toBe('ask');
+  });
 });
 
 describe('action requests', () => {

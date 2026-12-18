@@ -79,6 +79,7 @@ import { SettingsStore } from './services/settingsStore';
 import { createTimersService, openTimersStore } from './services/timers';
 import { createWeatherService } from './services/weather';
 import { createSystemApi } from './system';
+import { programsOf } from './system/appPrograms';
 import { readTaskbarTheme, TrayController } from './tray';
 import { TrayStateMachine } from './trayState';
 import { UpdateController } from './updater';
@@ -565,6 +566,7 @@ export function bootstrap(mainDir: string): AppContext {
     }),
     privateMode: () => privateSession.isOn(),
     protectedPaths: () => protectedRoots,
+    programsOf,
     logger,
   });
   declineWhenBarHides({ assistant, confirmations });

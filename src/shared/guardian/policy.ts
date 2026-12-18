@@ -110,26 +110,41 @@ export function normalizeAppName(value: string): string {
   return base.endsWith('.exe') ? base.slice(0, -4) : base;
 }
 
-export function isBuiltinBlockedApp(app: string | undefined): boolean {
-  return app !== undefined && BUILTIN_BLOCKED_APPS.includes(normalizeAppName(app));
+/**
+ * True when the app is one of the programs above. `also` holds the other names the same program goes by (a tool
+ * says "Task Manager", Windows says "taskmgr"): any one of them on the list is enough.
+ */
+export function isBuiltinBlockedApp(
+  app: string | undefined,
+  also: readonly string[] = [],
+): boolean {
+  return (
+    app !== undefined &&
+    [app, ...also].some((name) => BUILTIN_BLOCKED_APPS.includes(normalizeAppName(name)))
+  );
 }
 
 const ACCESS_STRICTNESS: Readonly<Record<AppAccess, number>> = { allow: 0, ask: 1, never: 2 };
 
 /**
  * The most restrictive rule that matches the window, or null when none does. A rule with a title
- * cannot be checked without one, so it still applies when it can only make things stricter.
+ * cannot be checked without one, so it still applies when it can only make things stricter. A rule that
+ * names any of the program's other names (`also`) matches as well as one that names `app`.
  */
 export function matchAppAccess(
   rules: readonly AppRule[],
-  target: { app?: string | undefined; title?: string | undefined },
+  target: {
+    app?: string | undefined;
+    title?: string | undefined;
+    also?: readonly string[] | undefined;
+  },
 ): AppAccess | null {
   if (target.app === undefined) return null;
-  const app = normalizeAppName(target.app);
+  const names = new Set([target.app, ...(target.also ?? [])].map(normalizeAppName));
   const title = target.title?.toLowerCase();
   let strictest: AppAccess | null = null;
   for (const rule of rules) {
-    if (normalizeAppName(rule.app) !== app) continue;
+    if (!names.has(normalizeAppName(rule.app))) continue;
     if (rule.title) {
       const needle = rule.title.toLowerCase();
       const applies = title === undefined ? rule.access !== 'allow' : title.includes(needle);

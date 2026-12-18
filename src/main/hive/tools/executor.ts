@@ -222,6 +222,8 @@ export function createToolRunner(deps: ExecutorDeps): ToolRunner {
         kind,
         summary: request.title,
         ...(request.detail === undefined ? {} : { detail: request.detail }),
+        // The question is about the same app as the step it came from.
+        ...(planned.gate?.target === undefined ? {} : { target: planned.gate.target }),
       };
       lastSummary = request.title;
       const ran = await task.run(gate, () => request.run());

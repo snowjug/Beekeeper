@@ -88,6 +88,11 @@ All notable changes to Beekeeper are documented here. The format follows
 
 ### Fixed
 
+- Guardian's list of programs that are never touched, and the "never touch" and "ask first" rules of Settings >
+  Guardian, now also hold when a task names a program in other words than Windows does. Before, a task that asked to
+  open "Task Manager", "Command Prompt", "Registry Editor", "Git Bash" or "Windows Terminal" was not recognised as
+  `taskmgr`, `cmd`, `regedit`, `bash` or `windowsterminal`, and a rule for `code` did not apply to "VS Code". The
+  question to force an app closed is held to the same lists. "Try it" in Settings > Guardian shows the same answer.
 - A long answer of the optional Azure OpenAI feature is no longer cut off after 30 seconds. The old client limited the
   whole answer to 30 seconds; the time limit now applies to the start of the answer and to silences in it.
 

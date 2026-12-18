@@ -44,6 +44,11 @@ export interface PolicyContext {
   granted?: ReadonlySet<Capability>;
   /** Places an agent may neither read nor change (Beekeeper's data, Windows, credentials). */
   protectedPaths?: readonly string[];
+  /**
+   * The programs an app name stands for, as Windows names them: a tool says "Task Manager", the list of programs
+   * that are never touched says "taskmgr". Every name is held to the list and to the user's rules as well.
+   */
+  programsOf?: (app: string) => readonly string[];
 }
 
 const CAPABILITY_SETTING = {
@@ -157,8 +162,9 @@ export function decide(input: PolicyInput, ctx: PolicyContext): Decision {
 
   if (spec.risk !== 'observe' && settings.readOnly) return decision('deny', 'read-only', spec.risk);
 
-  const appAccess = matchAppAccess(settings.appRules, target ?? {});
-  if (isBuiltinBlockedApp(target?.app) || appAccess === 'never') {
+  const also = target?.app === undefined ? [] : (ctx.programsOf?.(target.app) ?? []);
+  const appAccess = matchAppAccess(settings.appRules, { ...(target ?? {}), also });
+  if (isBuiltinBlockedApp(target?.app, also) || appAccess === 'never') {
     return decision('deny', 'app-blocked', spec.risk);
   }
 

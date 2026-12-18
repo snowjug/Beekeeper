@@ -133,6 +133,9 @@ Esc and the `stop` command both end up in one registry of everything that runs f
 6. Add `chrome` with "Window title contains" `bank` and "Never touch". In "Try it" a click on `chrome` with the
    window title `My bank` is **Refused**; with the title `Docs` it is not.
 7. Close Settings and open it again. The rules are still there.
+8. Under **Try it** choose "Open an app (low)" and type `Task Manager` (the words a person says, not `taskmgr`) in
+   "Program it touches". The answer must read **Refused**: "This app is on the never-touch list." Do the same with
+   `Command Prompt` and `Git Bash`. Then add a "Never touch" rule for `code` and try `VS Code`: **Refused** as well.
 
 ### GU-09: Protection against malicious instructions found on websites and documents
 
