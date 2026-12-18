@@ -150,7 +150,7 @@ export class AssistantService {
 
     let result: CommandResult = intent
       ? await runIntent(intent, context)
-      : await this.fallback(text, context, settings);
+      : await this.fallback(text, context);
     if (spoken.locale === 'hi') {
       result = localizeResult(result, {
         commandId: intent?.command.id ?? null,
@@ -194,13 +194,11 @@ export class AssistantService {
     };
   }
 
-  private async fallback(
-    text: string,
-    context: RunContext,
-    settings: Settings,
-  ): Promise<CommandResult> {
+  private async fallback(text: string, context: RunContext): Promise<CommandResult> {
     const streamer = this.deps.streamer;
-    if (settings.ai.useAzureOpenAi && streamer?.isConfigured()) {
+    // Whether some model can answer (Azure switched on and set up, or a model the user added) is the
+    // streamer's to say: gating on the Azure switch here would leave a model on this PC unused.
+    if (streamer?.isConfigured()) {
       const cardId = this.deps.newId();
       const card: AnswerCard = {
         kind: 'answer',

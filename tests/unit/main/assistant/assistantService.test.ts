@@ -147,6 +147,38 @@ describe('AI fallback streaming', () => {
     expect(emitStream).toHaveBeenCalledWith(expect.objectContaining({ delta: 'Hello' }));
   });
 
+  it('streams the answer of a model the user added even when the Azure switch is off', async () => {
+    const stream = vi.fn(
+      (request: { cardId: string }, _signal: AbortSignal, emit: (e: unknown) => void) => {
+        emit({ cardId: request.cardId, delta: 'Hi from this PC' });
+        emit({ cardId: request.cardId, done: true });
+        return Promise.resolve();
+      },
+    );
+    const { service, emitStream } = setup({
+      streamer: streamer(stream as AnswerStreamer['stream']),
+      ai: false,
+    });
+    const result = await service.submit('tell me something interesting', 'text');
+    expect(result.cards[0]).toMatchObject({ kind: 'answer', streaming: true, model: 'gpt-4o' });
+    await Promise.resolve();
+    expect(stream).toHaveBeenCalledOnce();
+    expect(emitStream).toHaveBeenCalledWith(expect.objectContaining({ delta: 'Hi from this PC' }));
+  });
+
+  it('searches the web when no model can answer, whatever the Azure switch says', async () => {
+    const stream = vi.fn(() => Promise.resolve());
+    for (const ai of [true, false]) {
+      const { service } = setup({
+        streamer: { isConfigured: () => false, modelName: () => '', stream },
+        ai,
+      });
+      const result = await service.submit('purple monkey dishwasher unicorn', 'text');
+      expect(result.cards[0]?.kind, `azure switch ${ai}`).toBe('search');
+    }
+    expect(stream).not.toHaveBeenCalled();
+  });
+
   it('reports a failing stream on the card instead of throwing', async () => {
     const { service, emitStream, logger } = setup({
       streamer: streamer(() => Promise.reject(new Error('boom'))),
