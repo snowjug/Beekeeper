@@ -199,3 +199,22 @@ You need the cloud model of AI-01 step 7 (any OpenAI-compatible key) next to "Qu
    price `0.15 / 0.60` back: the warning goes and the note reads "$5.00 left of $5.00 this month."
 5. Ask a question that the cloud model answers and press **Refresh**: the note reads an amount just under $5.00 left.
    Empty the limit field and press Tab: the note is gone.
+
+### AI-11: Custom AI instructions and personalities
+
+You need one working model, for example "Quick" from AI-04 (the group below appears once a model is added).
+
+1. In Settings > AI find **Personality and instructions**. **Personality** reads "Balanced" with a sentence about it,
+   and **Your instructions** is empty ("0 / 1500").
+2. Ask "why is the sky blue" and note the answer. Choose **Personality** "Brief" and ask again: the answer is one or
+   two sentences. Choose "Teacher": the answer explains step by step and is longer. Choose "Balanced" again.
+3. Click in **Your instructions**, write `Always answer in French.` and click elsewhere: "Saved" shows for a moment and
+   the count reads "24 / 1500". Ask "why is the sky blue": the answer is in French. Close and reopen Settings: the text
+   and the personality are still there.
+4. Empty the box and click elsewhere: the next answer is in English again.
+5. Circle something (Alt+Shift+C), write `Answer in French.` in the instructions and ask **Ask about this**: the answer
+   is in French (this needs a model that sees pictures, see AI-06).
+6. Ask "what is 15 percent of 2400": the calculator answers as always, in no particular personality (commands do not
+   use the instructions).
+7. Open `%APPDATA%\Beekeeper\settings.json` in Notepad: `"personality"` and `"instructions"` are in the `ai` section
+   and no key is.

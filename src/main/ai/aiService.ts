@@ -6,22 +6,12 @@ import type { AnswerStreamer } from '../assistant/assistantService';
 import type { AzureEnv } from '../env';
 import type { AzureOpenAiClient, AzureOpenAiConfig } from './azureOpenAi';
 import { resolveAzureConfig } from './azureConfig';
-import type { ChatMessage, ChatRequest } from './chat';
+import type { ChatRequest } from './chat';
 import type { ChatRunner, RunOptions } from './chatRunner';
 import { AiError, describeFailure } from './errors';
 import { describeFallback } from './fallback';
+import { buildMessages, buildVisionMessages, type PromptStyle } from './prompt';
 
-const SYSTEM_PROMPT =
-  'You are Beekeeper, a concise voice-first desktop assistant for Windows. Answer directly in a ' +
-  'few sentences or a short list. Use light Markdown only when it helps. The reply may be read ' +
-  'aloud, so avoid long URLs and avoid code unless asked.';
-
-const VISION_PROMPT =
-  'You are the visual search of Beekeeper. The user circled part of their screen. Say what it shows, ' +
-  'answer their question if they asked one, and quote exact text when that is useful. Be concise.';
-
-const DEFAULT_QUESTION = 'What is this? Explain what is shown and read out any important text.';
-const MAX_CONTEXT_TURNS = 4;
 const SPEECH_TOKEN_TTL_MS = 9 * 60_000;
 const SPEECH_TIMEOUT_MS = 10_000;
 /** The most a connection test of a language model may take, a slow local model included. */
@@ -69,36 +59,6 @@ interface AnswerSink {
   error: (message: string) => void;
 }
 
-/** Builds the chat history for a plain question: system prompt, short context, the question. */
-export function buildMessages(prompt: string, turns: readonly ConversationTurn[]): ChatMessage[] {
-  const recent = turns
-    .slice(-MAX_CONTEXT_TURNS)
-    .map((turn) => `- ${turn.text.trim()}`)
-    .filter((line) => line.length > 2);
-  const system =
-    recent.length > 0
-      ? `${SYSTEM_PROMPT}\n\nEarlier requests from the user in this conversation (oldest first):\n${recent.join('\n')}`
-      : SYSTEM_PROMPT;
-  return [
-    { role: 'system', content: system },
-    { role: 'user', content: prompt },
-  ];
-}
-
-export function buildVisionMessages(png: Buffer, question: string | undefined): ChatMessage[] {
-  const text = question && question.trim() !== '' ? question.trim() : DEFAULT_QUESTION;
-  return [
-    { role: 'system', content: VISION_PROMPT },
-    {
-      role: 'user',
-      content: [
-        { type: 'text', text },
-        { type: 'image', mimeType: 'image/png', data: png.toString('base64') },
-      ],
-    },
-  ];
-}
-
 /**
  * Optional cloud features. Everything here is main-process only: keys are read from secure storage
  * at call time and never returned to a renderer; the Speech SDK in the assistant window only
@@ -128,6 +88,12 @@ export class AiService implements AnswerStreamer {
     return this.deps.chat.firstModel();
   }
 
+  /** How answers should sound, as the settings say right now: a change counts from the next question. */
+  private style(): PromptStyle {
+    const { personality, instructions } = this.deps.settings().ai;
+    return { personality, instructions };
+  }
+
   async stream(
     request: { cardId: string; prompt: string; turns: readonly ConversationTurn[] },
     signal: AbortSignal,
@@ -135,7 +101,7 @@ export class AiService implements AnswerStreamer {
   ): Promise<void> {
     const { cardId } = request;
     await this.answer(
-      { messages: buildMessages(request.prompt, request.turns) },
+      { messages: buildMessages(request.prompt, request.turns, this.style()) },
       signal,
       {},
       {
@@ -155,7 +121,7 @@ export class AiService implements AnswerStreamer {
   ): Promise<void> {
     const { streamId } = request;
     await this.answer(
-      { messages: buildVisionMessages(request.png, request.question) },
+      { messages: buildVisionMessages(request.png, request.question, this.style()) },
       signal,
       { needs: ['vision'] },
       {

@@ -48,6 +48,12 @@ All notable changes to Beekeeper are documented here. The format follows
   model, models on this PC are always free) and a cloud model without a price, which cannot be counted, is not asked while
   a limit is set; the page says which ones before you are surprised. It also lists what each model used this month
   (requests and tokens, an estimate of the cost) with "Refresh" and "Clear usage". Only counts are kept, on this PC.
+- **Personality and instructions (Settings > AI).** Choose how a language model sounds (balanced, brief, friendly,
+  formal or teacher) and write up to 1,500 characters that Beekeeper should always know or do ("Answer in simple
+  English", "I live in Pune, so use Celsius"). They apply to the answers of a model, in the bar and for a circled
+  picture, from the next question on; the commands (calculator, timers, unit conversion) do not use them. Without a
+  choice the questions are sent exactly as before. The instructions travel with every question to the model that
+  answers, and they only change how it answers: they never give it a permission.
 
 ### Changed
 

@@ -76,6 +76,11 @@ architecture is built around "renderers cannot do anything the main process has 
   and never lets a model grant its own permission. When it asks, the question is a card in the assistant bar ("Beekeeper
   asks permission", with Cancel focused so Enter cannot allow it). The bar opens and stays open until you answer.
   Closing the bar, Esc, the stop and a two minute silence all count as "no": nothing runs, and the audit log says which.
+- **Your instructions are only words.** The personality and the standing instructions of Settings > AI are added to
+  the system message of a question as plain text, labelled as yours, after the rules Beekeeper sets itself; the
+  question stays a separate message. They can change how an answer sounds. They cannot grant a permission, because what
+  Beekeeper may do is decided by the gate in code and by the Guardian settings, never by a prompt. They are limited to
+  1,500 characters, and control characters are removed before they are sent.
 - **Updates** come from GitHub Releases over HTTPS through `electron-updater` (and are disabled for the
   portable build). Releases are **not code signed**, so Windows SmartScreen shows a warning on first
   run ("More info" > "Run anyway"). Verify downloads against the release page.

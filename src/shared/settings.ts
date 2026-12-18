@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { aiModelsShape } from './ai/settings';
+import { aiStyleShape } from './ai/style';
 import { DEFAULT_HOTKEYS } from './constants';
 import { GuardianSchema } from './guardian/policy';
 import { parseAccelerator } from './hotkeys';
@@ -135,6 +136,8 @@ export const AiSchema = z.object({
     .default('2024-10-21'),
   // Language models beyond the Azure deployment, and how they are chosen between.
   ...aiModelsShape,
+  // How the answers of a language model sound.
+  ...aiStyleShape,
 });
 
 export const PrivacySchema = z.object({

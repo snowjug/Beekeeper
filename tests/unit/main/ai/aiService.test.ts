@@ -3,10 +3,11 @@ import type { ProviderInfo } from '@shared/ai/providers';
 import { emptyUsageFile, type UsageFile } from '@shared/ai/usage';
 import { silentLogger } from '@shared/logger';
 import { SettingsSchema, type Settings } from '@shared/settings';
-import { AiService, buildMessages, buildVisionMessages } from '@main/ai/aiService';
+import { AiService } from '@main/ai/aiService';
+import { buildMessages, buildVisionMessages } from '@main/ai/prompt';
 import { AiError, type AzureOpenAiClient } from '@main/ai/azureOpenAi';
 import { createChatRunner, type ChatRunner } from '@main/ai/chatRunner';
-import type { ChatMessage, ChatPart } from '@main/ai/chat';
+import type { ChatMessage, ChatPart, ChatRequest } from '@main/ai/chat';
 import { failureMessage } from '@main/ai/errors';
 import type { RunEvent } from '@main/ai/fallback';
 import { createRegistry } from '@main/ai/registry';
@@ -337,6 +338,66 @@ describe('AiService streaming', () => {
   });
 });
 
+describe('AiService answers in the style the settings ask for', () => {
+  const systemOf = (request: unknown): string => {
+    const system = (request as ChatRequest).messages[0];
+    return system?.role === 'system' ? system.content : '';
+  };
+
+  it('sends the personality and the standing instructions with every question, and follows a change from the next one', async () => {
+    const { runner, asked } = scripted([text('x'), done]);
+    const options: Parameters<typeof service>[0] = {
+      chat: runner,
+      ai: { personality: 'brief', instructions: 'Answer in French.' },
+    };
+    const { ai } = service(options);
+    const ask = () =>
+      ai.stream(
+        { cardId: 'c', prompt: 'hi', turns: [] },
+        new AbortController().signal,
+        () => undefined,
+      );
+
+    await ask();
+    expect(systemOf(asked[0]?.request)).toContain('one or two short sentences');
+    expect(systemOf(asked[0]?.request)).toContain('Answer in French.');
+
+    options.ai = { personality: 'formal', instructions: '' };
+    await ask();
+    expect(systemOf(asked[1]?.request)).toContain('professional tone');
+    expect(systemOf(asked[1]?.request)).not.toContain('Standing instructions');
+    expect(systemOf(asked[1]?.request)).not.toContain('Answer in French.');
+  });
+
+  it('asks the same way when nothing is chosen as before the choice existed', async () => {
+    const { runner, asked } = scripted([text('x'), done]);
+    const { ai } = service({ chat: runner });
+    await ai.stream(
+      { cardId: 'c', prompt: 'hi', turns: [] },
+      new AbortController().signal,
+      () => undefined,
+    );
+    expect(systemOf(asked[0]?.request)).toBe(textOf(buildMessages('hi', [])[0]?.content));
+    expect(systemOf(asked[0]?.request)).not.toContain('Style:');
+  });
+
+  it('answers about a circled picture in the same style, and still only through a model that sees pictures', async () => {
+    const { runner, asked } = scripted([text('A cat.'), done]);
+    const { ai } = service({
+      chat: runner,
+      ai: { personality: 'teacher', instructions: 'Use simple words.' },
+    });
+    await ai.askAboutImage(
+      { png: Buffer.from('png'), question: 'what is this?', streamId: 's' },
+      new AbortController().signal,
+      () => undefined,
+    );
+    expect(systemOf(asked[0]?.request)).toContain('step by step');
+    expect(systemOf(asked[0]?.request)).toContain('Use simple words.');
+    expect(asked[0]?.options).toEqual({ needs: ['vision'] });
+  });
+});
+
 describe('AiService with the real models behind it', () => {
   const sse = (...payloads: unknown[]): Response => {
     const body = `${payloads.map((p) => `data: ${JSON.stringify(p)}\n\n`).join('')}data: [DONE]\n\n`;
@@ -381,6 +442,57 @@ describe('AiService with the real models behind it', () => {
     expect(init.headers).toMatchObject({ 'api-key': 'azure-key' });
     const month = Object.values(store.file.months)[0];
     expect(month?.['azure']).toMatchObject({ requests: 1, inputTokens: 40, outputTokens: 2 });
+  });
+
+  it('answers through a model on this PC while Azure is off, and sends it the style of the settings', async () => {
+    const fetchMock = vi.fn((_url: string, _init: RequestInit) =>
+      Promise.resolve(
+        sse(
+          { choices: [{ delta: { content: 'Bonjour' }, finish_reason: null }] },
+          { choices: [{ delta: {}, finish_reason: 'stop' }] },
+        ),
+      ),
+    );
+    const { ai } = service({
+      ai: {
+        useAzureOpenAi: false,
+        llmProviders: [
+          {
+            id: 'ollama',
+            label: 'Ollama',
+            baseUrl: 'http://localhost:11434/v1',
+            model: 'llama3.2',
+            tier: 'fast',
+            tools: true,
+            vision: false,
+            price: null,
+            enabled: true,
+          },
+        ],
+        personality: 'brief',
+        instructions: 'Always answer in French.',
+      },
+      fetch: fetchMock as unknown as typeof fetch,
+    });
+    expect(ai.isConfigured()).toBe(true);
+    const events: unknown[] = [];
+    await ai.stream({ cardId: 'c', prompt: 'hi', turns: [] }, new AbortController().signal, (e) =>
+      events.push(e),
+    );
+    expect(events).toEqual([
+      { cardId: 'c', model: 'llama3.2' },
+      { cardId: 'c', delta: 'Bonjour' },
+      { cardId: 'c', done: true },
+    ]);
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('http://localhost:11434/v1/chat/completions');
+    const body = JSON.parse(init.body as string) as {
+      messages: Array<{ role: string; content: string }>;
+    };
+    expect(body.messages[0]?.role).toBe('system');
+    expect(body.messages[0]?.content).toContain('Always answer in French.');
+    expect(body.messages[0]?.content).toContain('one or two short sentences');
+    expect(body.messages[1]).toEqual({ role: 'user', content: 'hi' });
   });
 
   it('keeps going past thirty seconds: a long answer is not cut off by a total timeout', async () => {

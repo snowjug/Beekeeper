@@ -51,6 +51,10 @@ A model you add in Settings > AI starts turned off. Beekeeper only sends a quest
 https; plain http is accepted only for an address on this PC (for example a local Ollama or LM Studio). Keys for these models
 are encrypted with Windows DPAPI in `secrets.json`, like the other keys, and are never written to the settings file.
 
+The standing instructions you may write in Settings > AI (up to 1,500 characters) are part of every question: they are
+sent, like the question itself, to whichever model answers, in the cloud or on this PC. They are kept in the settings
+file, so keep passwords and other secrets out of them.
+
 ## Your control
 
 - Settings > Privacy: turn history off, clear history, clear notes, open the logs folder.
