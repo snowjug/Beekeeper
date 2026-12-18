@@ -91,7 +91,9 @@ All notable changes to Beekeeper are documented here. The format follows
   screen for that task ("Your screen" in Settings > Guardian can say never or always instead). When you take the mouse
   or the keyboard while a task works the screen, the screen engine pauses itself and the task is held at once, with a
   line on its card that says why; Resume lets it go on, and it looks at the screen again before it acts. Pressing Esc
-  twice stops the engine and, with it, everything Beekeeper is doing for you.
+  twice stops the engine and, with it, everything Beekeeper is doing for you. Before a click, a move, a scroll or a drag
+  a ring (an arrow for a drag) and a few words are drawn over the screen where the step will land, for a moment, so that
+  you see it coming; and a task can draw marks to show you where a button, a field or a menu is.
 
 ### Changed
 

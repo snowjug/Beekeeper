@@ -175,6 +175,34 @@ Same set-up as DR-02, and Microsoft Edge open on a blank tab.
 4. Start a video on a page and ask for a click on it: the task still goes on after about two seconds (the screen never
    settles, so the model is told "It was still changing when I looked") and nothing waits for ever.
 
+### DR-05: Dedicated AI cursor showing where Beekeeper is interacting
+
+Same set-up as DR-02, with Notepad open.
+
+1. Ask `click the File menu in Notepad` and press **Allow** on the click. A ring and the words "Beekeeper: Click File
+   menu" (or what the model calls it) appear over the File menu for about a third of a second, then the click happens
+   and the ring and the words go away. Nothing stays on the screen afterwards.
+2. Ask for a drag (for example `drag the scroll bar of a long document down`): an arrow from where the drag begins to
+   where it ends, with the label, appears before the drag happens, and goes away after it.
+3. Ask `type hello`: no ring appears (typing has no place), the text is typed as before.
+4. Ask for a step that DeskDive keeps for your own confirmation (clicking a button called "Delete"): the ring appears
+   once, and is gone when the engine says that it waits for you.
+5. After a step, ask `describe what is on the screen`: the answer does not mention a ring or the words "Beekeeper:",
+   because the marks are taken away before the screen is looked at again.
+6. Press Esc while a ring is showing: the task stops, and the ring is gone within a few seconds at most (DeskDive
+   removes marks by itself).
+
+### DR-06: Live visual highlighting of buttons, fields and menus
+
+Same set-up as DR-02, with Notepad open. The marks are where the model says the control is: check that they fit.
+
+1. Ask `show me where the File menu is in Notepad`. The task looks at the screen (the one question about the screen)
+   and then draws a ring, a box or an arrow with a few words around the File menu, and says in words where it is. It
+   asks nothing more: marks change nothing, and nothing is clicked.
+2. At 100 % and at 150 % display scaling the mark is on the File menu, not beside it. (DeskDive's mapping of scaled
+   displays is unproven: write down how far off it is.)
+3. The marks go away by themselves after a few seconds, or when the task draws new ones; `clear the marks` clears them.
+
 ### DR-09: Instant manual takeover through mouse or keyboard
 
 Same set-up as DR-02, with DeskDive's own bar showing on the screen (the default).

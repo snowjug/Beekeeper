@@ -13,6 +13,8 @@ import { EmergencyStop } from '@main/guardian/stop';
 import {
   createDriveTools,
   describeDesktopError,
+  MARK_MS,
+  MARK_RADIUS_PX,
   SETTLE_LOOKS,
   SETTLE_MS,
 } from '@main/hive/drive/tools';
@@ -39,6 +41,8 @@ function screen(png: string, activeWindow: WindowInfo | null = NOTEPAD): ScreenV
 class FakeDesktop implements DesktopPort {
   readonly acts: DesktopAction[] = [];
   readonly shown: Shape[][] = [];
+  /** What was done, in order: "show:2" for two marks drawn, "show:0" for a clear, "act:click" for a step. */
+  readonly log: string[] = [];
   readonly observed: Array<ObserveOptions | undefined> = [];
   index = 0;
   actError: DesktopError | null = null;
@@ -83,6 +87,7 @@ class FakeDesktop implements DesktopPort {
     this.actAttempts += 1;
     this.whileActing?.();
     if (this.actError !== null) return Promise.reject(this.actError);
+    this.log.push(`act:${action.type}`);
     this.acts.push(action);
     if (this.holds) return Promise.resolve('held');
     if (this.advances) this.index += 1;
@@ -93,6 +98,7 @@ class FakeDesktop implements DesktopPort {
 
   show(shapes: readonly Shape[]): Promise<void> {
     if (this.showError !== null) return Promise.reject(this.showError);
+    this.log.push(`show:${shapes.length}`);
     this.shown.push([...shapes]);
     return Promise.resolve();
   }
@@ -193,6 +199,10 @@ function setup(
 
 const pixels = (outcome: StepOutcome): string[] =>
   (outcome.pictures ?? []).map((p: Picture) => p.data);
+
+/** How many times the tools waited for the screen to settle (not for a mark to be seen). */
+const settlePauses = (sleep: { mock: { calls: ReadonlyArray<readonly unknown[]> } }): number =>
+  sleep.mock.calls.filter(([milliseconds]) => milliseconds === SETTLE_MS).length;
 
 describe('switching to the screen', () => {
   const reason = { reason: 'no command can click the Save button' };
@@ -513,9 +523,10 @@ describe('acting on the screen', () => {
     expect(outcome.observation).not.toContain('Clicked.');
     // The user sees that it waits for them, not a plain "done".
     expect(outcome.summary).toBe('Click Delete all: waiting for you to confirm it on the screen');
-    // Nothing happened yet, so there is nothing new to see.
+    // Nothing happened yet, so there is nothing new to see, and the engine is not given time to show a result:
+    // the only pause is the one in which the user sees where the step would land.
     expect(outcome.pictures).toBeUndefined();
-    expect(sleep).not.toHaveBeenCalled();
+    expect(sleep.mock.calls.map(([milliseconds]) => milliseconds)).toEqual([MARK_MS]);
   });
 
   it('is not done when the user says no, and is not asked again for the same thing', async () => {
@@ -597,7 +608,7 @@ describe('what the screen does after a step', () => {
     expect(outcome.observation).toContain('Clicked. The screen changed.');
     expect(outcome.observation).not.toContain('still changing');
     // A look before the step, then four cheap looks after it (the last two the same), then the one that is shown.
-    expect(sleep).toHaveBeenCalledTimes(SETTLE_LOOKS);
+    expect(settlePauses(sleep)).toBe(SETTLE_LOOKS);
     expect(desktop.observed).toEqual([
       { small: true },
       { small: true },
@@ -627,7 +638,7 @@ describe('what the screen does after a step', () => {
       screen('b'),
       screen('a'),
     ]);
-    expect(sleep).toHaveBeenCalledTimes(SETTLE_LOOKS);
+    expect(settlePauses(sleep)).toBe(SETTLE_LOOKS);
     expect(outcome.observation).toContain('The screen changed.');
     expect(outcome.observation).toContain('It was still changing');
     expect(pixels(outcome)).toEqual(['a']);
@@ -637,7 +648,7 @@ describe('what the screen does after a step', () => {
     const { outcome, sleep } = await clickedAfter([screen('before')]);
     expect(outcome.observation).toContain('The screen did not change.');
     expect(outcome.observation).not.toContain('still changing');
-    expect(sleep).toHaveBeenCalledTimes(2);
+    expect(settlePauses(sleep)).toBe(2);
     expect(outcome.pictures).toBeUndefined();
   });
 
@@ -852,6 +863,116 @@ describe('when a step goes wrong', () => {
       expect(clicked.status).toBe('failed');
       expect(desktop.actAttempts).toBe(1);
     });
+  });
+});
+
+describe('showing where the next step lands', () => {
+  async function ready() {
+    const harness = setup();
+    const task = harness.begin('task-1');
+    await harness.run(task, 'look_at_screen');
+    harness.desktop.log.length = 0;
+    harness.desktop.shown.length = 0;
+    harness.sleep.mockClear();
+    return { ...harness, task };
+  }
+
+  it('draws a ring and a label where a click will land, waits a moment, clicks, and takes the marks away', async () => {
+    const { run, task, desktop, sleep } = await ready();
+    await run(task, 'click', { x: 0.25, y: 0.75, what: 'Open' });
+
+    expect(desktop.log.slice(0, 3)).toEqual(['show:2', 'act:click', 'show:0']);
+    expect(desktop.shown[0]).toEqual([
+      { type: 'circle', at: { x: 0.25, y: 0.75 }, radiusPx: MARK_RADIUS_PX },
+      { type: 'label', at: { x: 0.25, y: 0.7 }, text: 'Beekeeper: Click Open' },
+    ]);
+    expect(desktop.shown[1]).toEqual([]);
+    expect(sleep).toHaveBeenCalledWith(MARK_MS, expect.anything());
+  });
+
+  it('puts the label under the ring when the place is near the top edge', async () => {
+    const { run, task, desktop } = await ready();
+    await run(task, 'click', { x: 0.5, y: 0.02, what: 'Menu' });
+    expect(desktop.shown[0]?.[1]).toEqual({
+      type: 'label',
+      at: { x: 0.5, y: 0.07 },
+      text: 'Beekeeper: Click Menu',
+    });
+  });
+
+  it('draws an arrow from where a drag begins to where it ends', async () => {
+    const { run, task, desktop } = await ready();
+    await run(task, 'drag', { fromX: 0.1, fromY: 0.2, toX: 0.6, toY: 0.5, what: 'the slider' });
+    expect(desktop.log.slice(0, 3)).toEqual(['show:2', 'act:drag', 'show:0']);
+    expect(desktop.shown[0]).toEqual([
+      { type: 'arrow', from: { x: 0.1, y: 0.2 }, to: { x: 0.6, y: 0.5 } },
+      { type: 'label', at: { x: 0.6, y: 0.45 }, text: 'Beekeeper: Drag the slider' },
+    ]);
+  });
+
+  it('shows where the pointer is moved, and where a scroll lands', async () => {
+    const { run, task, desktop } = await ready();
+    await run(task, 'move_pointer', { x: 0.3, y: 0.4, what: 'the menu' });
+    await run(task, 'scroll', { x: 0.5, y: 0.5, amount: 3, what: 'the list' });
+    const rings = desktop.shown.filter((marks) => marks.length > 0).map((marks) => marks[0]?.type);
+    expect(rings).toEqual(['circle', 'circle']);
+  });
+
+  it('shows nothing for typing and for keys: there is no place to show', async () => {
+    const { run, task, desktop } = await ready();
+    await run(task, 'type_text', { text: 'hello' });
+    await run(task, 'press_keys', { keys: ['ctrl', 's'] });
+    expect(desktop.log.filter((entry) => entry.startsWith('show'))).toEqual([]);
+  });
+
+  it('keeps the label to one short line', async () => {
+    const { run, task, desktop } = await ready();
+    await run(task, 'click', { x: 0.5, y: 0.5, what: 'the very long name of a button '.repeat(2) });
+    const label = desktop.shown[0]?.[1];
+    expect(label?.type === 'label' ? label.text.length : 0).toBeLessThanOrEqual(60);
+  });
+
+  it('draws nothing when the step is refused because the window in front changed', async () => {
+    const harness = setup({ screens: [screen('one', NOTEPAD), screen('two', MAIL)] });
+    const task = harness.begin();
+    await harness.run(task, 'look_at_screen');
+    harness.desktop.index = 1;
+    harness.desktop.log.length = 0;
+    const outcome = await harness.run(task, 'click', { x: 0.5, y: 0.5, what: 'Send' });
+    expect(outcome.status).toBe('failed');
+    expect(harness.desktop.log).toEqual([]);
+  });
+
+  it('does the step all the same when a mark cannot be drawn', async () => {
+    const { run, task, desktop } = await ready();
+    desktop.showError = new DesktopError('rejected', 'raw');
+    const outcome = await run(task, 'click', { x: 0.5, y: 0.5, what: 'Open' });
+    expect(outcome.status).toBe('done');
+    expect(desktop.acts).toHaveLength(1);
+  });
+
+  it('does not do the step when the user took over while the mark was drawn, and says so at once', async () => {
+    const { run, task, desktop, onTakeover } = await ready();
+    desktop.showError = new DesktopError('paused', 'raw');
+    const outcome = await run(task, 'click', { x: 0.5, y: 0.5, what: 'Open' });
+    expect(outcome.status).toBe('failed');
+    expect(desktop.acts).toEqual([]);
+    expect(onTakeover).toHaveBeenCalledWith('task-1', 'paused');
+  });
+
+  it('takes the marks away when the step fails', async () => {
+    const { run, task, desktop } = await ready();
+    desktop.actError = new DesktopError('timeout', 'raw');
+    const outcome = await run(task, 'click', { x: 0.5, y: 0.5, what: 'Open' });
+    expect(outcome.status).toBe('failed');
+    expect(desktop.log).toEqual(['show:2', 'show:0']);
+  });
+
+  it('takes the marks away when the engine keeps the step for the user to confirm', async () => {
+    const { run, task, desktop } = await ready();
+    desktop.holds = true;
+    await run(task, 'click', { x: 0.5, y: 0.5, what: 'Delete all' });
+    expect(desktop.log.slice(0, 3)).toEqual(['show:2', 'act:click', 'show:0']);
   });
 });
 

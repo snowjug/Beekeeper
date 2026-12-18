@@ -35,6 +35,7 @@ const SCREEN_RULES = [
   'Direct tools first: use a command or a file or mail tool whenever one of them can do a step, because it is instant and exact. Working the screen (looking, clicking, typing) is the last resort, for a step that no other tool can do.',
   'To work the screen, call use_screen with a few words on why no other tool can do the step. Then look at the screen before you act, do one thing at a time and look at what it did. If a step changes nothing, do not repeat it: try another way, or ask the user.',
   'After you have worked the screen you are asked to check the result: say what you can see that shows it is done, or what is missing.',
+  'To show the user where something is on the screen (a button, a field, a menu), draw it with point_at, with a few words, and say it in words too. Marks never click anything.',
 ].join('\n');
 
 export interface PlannerPromptOptions {

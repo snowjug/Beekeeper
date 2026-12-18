@@ -24,6 +24,7 @@ import {
   sameWindow,
   type DesktopAction,
   type MouseButton,
+  type Point,
   type ScreenView,
   type Shape,
   type WindowInfo,
@@ -64,6 +65,10 @@ export interface DriveTools {
 
 /** The pause before each look that tells whether the screen has stopped changing after a step. */
 export const SETTLE_MS = 400;
+/** How long a mark shows where the next step lands, before it lands: a moment for the user to see it coming. */
+export const MARK_MS = 300;
+/** The size of the ring that shows where a click, a move or a scroll lands. */
+export const MARK_RADIUS_PX = 28;
 /** How many cheap looks are taken after a step, a pause apart, to see whether the screen has stopped changing. */
 export const SETTLE_LOOKS = 4;
 /** Steps in a row that changed nothing after which the model is told to stop doing the same and to ask. */
@@ -236,6 +241,35 @@ function windowName(window: WindowInfo | null): string {
   return `"${shorten(window.title, 100)}"${window.app === null ? '' : ` (${window.app})`}`;
 }
 
+const round = (value: number): number => Math.round(value * 1000) / 1000;
+
+/** Beside the place, out of the way of it: above when there is room, below at the top edge. */
+const beside = (at: Point): Point => ({
+  x: at.x,
+  y: round(at.y >= 0.08 ? at.y - 0.05 : at.y + 0.05),
+});
+
+/** What the user is shown before a step lands: where, and in a few words whose it is. Typing has no place. */
+function marksFor(action: DesktopAction, words: string): Shape[] {
+  const text = shorten(`Beekeeper: ${words}`, MAX_LABEL_CHARS);
+  switch (action.type) {
+    case 'click':
+    case 'move':
+    case 'scroll':
+      return [
+        { type: 'circle', at: action.at, radiusPx: MARK_RADIUS_PX },
+        { type: 'label', at: beside(action.at), text },
+      ];
+    case 'drag':
+      return [
+        { type: 'arrow', from: action.from, to: action.to },
+        { type: 'label', at: beside(action.to), text },
+      ];
+    default:
+      return [];
+  }
+}
+
 const ENGINE_WORDS: Readonly<Record<DesktopError['code'], string>> = {
   unavailable: 'The screen engine is not available. Say that you cannot work the screen.',
   paused:
@@ -264,6 +298,8 @@ interface ActSlots {
   window: WindowInfo | null;
   /** The sentence for what was done. */
   done: string;
+  /** What the user is shown beside the place where the step lands, in a few words. */
+  mark: string;
 }
 
 interface Step {
@@ -288,6 +324,39 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
         throw error;
       }
       return desktop.observe(signal, options);
+    }
+  }
+
+  /**
+   * Shows where a step will land, for a moment, before it does. A mark is a courtesy and never stops a step, except
+   * when it is the user who took over meanwhile: then the step does not happen.
+   */
+  async function preview(
+    action: DesktopAction,
+    words: string,
+    signal: AbortSignal,
+  ): Promise<boolean> {
+    const marks = marksFor(action, words);
+    if (marks.length === 0) return false;
+    try {
+      await desktop.show(marks, signal);
+      await deps.sleep(MARK_MS, signal);
+    } catch (error) {
+      if (signal.aborted) throw error;
+      if (error instanceof DesktopError && (error.code === 'paused' || error.code === 'stopped')) {
+        throw error;
+      }
+    }
+    return true;
+  }
+
+  /** Takes the marks away. They go away by themselves in the end, so a failure here is of no matter. */
+  async function clearMarks(shown: boolean, signal: AbortSignal): Promise<void> {
+    if (!shown) return;
+    try {
+      await desktop.show([], signal);
+    } catch {
+      // Nothing to do about it.
     }
   }
 
@@ -357,6 +426,7 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
           action: step.action,
           window: look.view.activeWindow,
           done: step.done,
+          mark: step.summary,
         };
         return {
           ok: true,
@@ -663,8 +733,9 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
     }),
 
     hidden('screen-act', 111, 'Work the screen', async (slots, ctx): Promise<CommandResult> => {
-      const { taskId, action, window, done } = slots as ActSlots;
+      const { taskId, action, window, done, mark } = slots as ActSlots;
       const before = looks.of(taskId);
+      let marked = false;
       try {
         // The user was asked about the window that was in front when the screen was looked at.
         const now = await see(ctx.signal, { small: true });
@@ -676,7 +747,11 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
             'The window in front changed since you looked, so nothing was done. Look at the screen again.',
           );
         }
-        if ((await desktop.act(action, ctx.signal)) === 'held') {
+        marked = await preview(action, mark, ctx.signal);
+        const result = await desktop.act(action, ctx.signal);
+        await clearMarks(marked, ctx.signal);
+        marked = false;
+        if (result === 'held') {
           looks.lose(taskId, 'The last step is waiting for the user to confirm it on the screen.');
           return {
             cards: [note(ctx, HELD)],
@@ -719,6 +794,7 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
               : {}),
         };
       } catch (error) {
+        await clearMarks(marked, ctx.signal);
         met(taskId, error);
         looks.lose(
           taskId,

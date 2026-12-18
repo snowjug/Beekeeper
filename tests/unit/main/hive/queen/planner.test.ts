@@ -1020,6 +1020,7 @@ describe('the words that tell a model what it is', () => {
     expect(prompt).toContain('last resort');
     expect(prompt).toContain('use_screen');
     expect(prompt).toContain('If a step changes nothing, do not repeat it');
+    expect(prompt).toContain('draw it with point_at');
   });
 
   it('says nothing about the screen when the tools for it are not there', () => {
