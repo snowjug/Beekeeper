@@ -477,6 +477,8 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
       if (signal.aborted || !(error instanceof DesktopError) || !STUMBLES.has(error.code)) {
         throw error;
       }
+      // The user may have taken the screen back while the first try failed: a second picture is not taken then.
+      stillAllowed();
       view = await desktop.observe(signal, asked);
     }
     // Switched off while the picture was being taken: it is dropped here, and goes to nobody.
@@ -951,6 +953,12 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
           // The picture is still worth having when the words cannot be read.
         }
       }
+      // Reading the words takes a while: the user may have taken the screen back meanwhile, and then neither the
+      // picture nor what is written on it goes anywhere.
+      if (deps.mayCapture?.() === false) {
+        looks.lose(taskId, SCREEN_OFF);
+        return failure(ctx, SCREEN_OFF);
+      }
       const parts = [
         describeView(view),
         written === '' ? '' : `Text read from the screen: ${written}`,
@@ -979,6 +987,8 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
           );
         }
         marked = await preview(action, mark, ctx.signal);
+        // The mark was on the screen for a moment: the user may have taken the screen back in that time.
+        if (deps.mayCapture?.() === false) throw new ScreenOff();
         const result = await desktop.act(action, ctx.signal);
         happened = true;
         await clearMarks(marked, ctx.signal);

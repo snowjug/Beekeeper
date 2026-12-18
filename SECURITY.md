@@ -110,9 +110,10 @@ architecture is built around "renderers cannot do anything the main process has 
   program, a step that the program holds for your confirmation is dropped when the task is over, a program that
   keeps crashing is left alone, switching the screen engine off in Settings ends the program at once and nothing starts
   it again, not even a look that was under way, removing it waits until the program is gone before its file is deleted,
-  every picture that a step takes of its own (before it, while it settles, of its result) is checked against what you
-  allow at that moment, so taking "Your screen" back in Settings > Guardian, or switching the screen engine off, in the
-  middle of a task stops the next picture, drops the one that is being taken and takes the screen tools away from the
+  every picture that a step takes of its own (before it, while it settles, of its result, and again after a failed one)
+  is checked against what you allow at that moment, so taking "Your screen" back in Settings > Guardian, or switching
+  the screen engine off, in the middle of a task stops the next picture, drops the one that is being taken or whose
+  words are being read, does not do a step whose mark is on the screen, and takes the screen tools away from the
   model,
   and DeskDive keeps its own safety: your physical mouse or keyboard pauses it, a double
   Escape stops it, and a step it finds destructive waits for a Confirm on its own overlay that nothing in Beekeeper can

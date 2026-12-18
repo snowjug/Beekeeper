@@ -1040,6 +1040,51 @@ describe('when the user switches the screen off in the middle of a task', () => 
     expect(outcome.pictures).toBeUndefined();
   });
 
+  it('does nothing when it is switched off while the mark shows where the step will land', async () => {
+    const { run, task, desktop, on, sleep } = await afterTheFirstLook();
+    sleep.mockImplementation((milliseconds: number) => {
+      if (milliseconds === MARK_MS) on.value = false;
+      return Promise.resolve();
+    });
+    const outcome = await run(task, 'click', save);
+    expect(desktop.acts).toEqual([]);
+    expect(outcome.status).toBe('failed');
+    expect(outcome.observation).toContain('switched off');
+    expect(outcome.observation).not.toContain('was done');
+    expect(outcome.pictures).toBeUndefined();
+  });
+
+  it('does not hand over the picture when it is switched off while the words on it are being read', async () => {
+    const on = { value: true };
+    const { run, begin, read, desktop } = setup({
+      mayCapture: () => on.value,
+      screenText: 'Save Cancel',
+    });
+    read.mockImplementation(() => {
+      on.value = false;
+      return Promise.resolve('Save Cancel');
+    });
+    const outcome = await run(begin(), 'look_at_screen');
+    expect(desktop.observed).toHaveLength(1);
+    expect(outcome.status).toBe('failed');
+    expect(outcome.observation).toContain('switched off');
+    expect(outcome.observation).not.toContain('Save Cancel');
+    expect(outcome.pictures).toBeUndefined();
+  });
+
+  it('does not take a picture again after a failed one when it was switched off meanwhile', async () => {
+    const { run, task, desktop, on, taken } = await afterTheFirstLook();
+    desktop.observeFailures = [new DesktopError('timeout', 'the engine did not answer in time')];
+    desktop.whileObserving = () => {
+      on.value = false;
+    };
+    const outcome = await run(task, 'click', save);
+    expect(desktop.observed).toHaveLength(taken + 1);
+    expect(desktop.acts).toEqual([]);
+    expect(outcome.status).toBe('failed');
+    expect(outcome.pictures).toBeUndefined();
+  });
+
   it('goes on as before while it is on', async () => {
     const { run, task, desktop } = await afterTheFirstLook();
     const outcome = await run(task, 'click', save);
