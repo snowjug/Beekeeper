@@ -101,7 +101,10 @@ export class UsageMeter {
     this.deps.store.update((file) => {
       const months = { ...file.months };
       const providers = { ...(months[month] ?? {}) };
-      providers[info.id] = addUsage(providers[info.id] ?? emptyUsage(), delta);
+      // An id is the user's own word, and "constructor" is one: an object has a "constructor" of its own that is not a
+      // count, so only what was stored under the id itself is read.
+      const before = Object.hasOwn(providers, info.id) ? providers[info.id] : undefined;
+      providers[info.id] = addUsage(before ?? emptyUsage(), delta);
       months[month] = providers;
       return { version: 1, months: pruneMonths(months) };
     });

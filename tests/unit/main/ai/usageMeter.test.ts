@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
+import { LlmProviderSchema } from '@shared/ai/settings';
 import type { ProviderInfo } from '@shared/ai/providers';
-import { emptyUsageFile, type UsageFile } from '@shared/ai/usage';
+import { emptyUsageFile, UsageFileSchema, type UsageFile } from '@shared/ai/usage';
 import type { ChatRequest } from '@main/ai/chat';
 import { AiError } from '@main/ai/errors';
 import type { RunEvent } from '@main/ai/fallback';
@@ -10,6 +11,7 @@ import {
   UsageMeter,
   type UsageStore,
 } from '@main/ai/usageMeter';
+import { property } from '../../support/property';
 
 const DEC_18 = new Date(2026, 11, 18, 12).getTime();
 const DEC_31 = new Date(2026, 11, 31, 23, 30).getTime();
@@ -147,6 +149,58 @@ describe('counting a request', () => {
     meter.record(CLOUD, { inputTokens: -50, outputTokens: Number.NaN });
     meter.record(CLOUD, { inputTokens: 10.9, outputTokens: Number.POSITIVE_INFINITY });
     expect(meter.summary().total).toMatchObject({ requests: 2, inputTokens: 10, outputTokens: 0 });
+  });
+
+  it('counts a model whose id is the name of something every object has, like any other', () => {
+    // "constructor" is a valid id: the name of a model that a user may well choose.
+    const odd = info('constructor');
+    const { meter, store } = setup(0.0001);
+    meter.record(odd, { inputTokens: 1_000_000, outputTokens: 1_000_000 });
+    meter.record(odd, { inputTokens: 1_000_000, outputTokens: 0 });
+    const counts = store.file.months['2026-12']?.['constructor'];
+    expect(counts).toEqual({
+      requests: 2,
+      inputTokens: 2_000_000,
+      outputTokens: 1_000_000,
+      costUsd: 12,
+      unpricedRequests: 0,
+    });
+    expect(meter.summary().total.costUsd).toBe(12);
+    // What is written is numbers, so that it can be read back: nothing became "NaN", which a file makes null.
+    expect(UsageFileSchema.safeParse(JSON.parse(JSON.stringify(store.file))).success).toBe(true);
+    // And the limit still holds: the spending was counted, so the next request of a cloud model is refused.
+    expect(() => meter.assertAllowed(CLOUD)).toThrow(/spending limit/);
+  });
+
+  it('keeps a model with that id apart from the others', () => {
+    const { meter } = setup();
+    meter.record(info('constructor'), { inputTokens: 100, outputTokens: 0 });
+    meter.record(CLOUD, { inputTokens: 100, outputTokens: 0 });
+    expect(
+      meter
+        .summary()
+        .byProvider.map((entry) => entry.id)
+        .sort(),
+    ).toEqual(['cloud', 'constructor']);
+  });
+
+  property('counts a model with any id that Settings accepts, and no other model', (random) => {
+    const names = ['constructor', 'prototype', 'valueof', 'tostring', 'length', 'name', 'a', 'z9'];
+    const id = random.chance(0.3)
+      ? random.pick(names)
+      : random.text(1, 31, [...'abcdefghijklmnopqrstuvwxyz0123456789-']).replace(/^-+/, 'a');
+    if (!LlmProviderSchema.shape.id.safeParse(id).success) return;
+    const { meter, store } = setup();
+    const model = info(id);
+    meter.record(model, { inputTokens: 1000, outputTokens: 500 });
+    meter.record(model, { inputTokens: 1000, outputTokens: 500 });
+    const counts = store.file.months['2026-12']?.[id];
+    expect(counts, id).toMatchObject({ requests: 2, inputTokens: 2000, outputTokens: 1000 });
+    expect(Number.isFinite(counts?.costUsd), id).toBe(true);
+    expect(meter.summary().byProvider.map((entry) => entry.id)).toEqual([id]);
+    expect(UsageFileSchema.safeParse(JSON.parse(JSON.stringify(store.file))).success, id).toBe(
+      true,
+    );
   });
 
   it('can be cleared by the user', () => {
