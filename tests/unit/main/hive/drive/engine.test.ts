@@ -981,6 +981,54 @@ describe('letting the program go, and when it may not start', () => {
     expect(launcher.started).toHaveLength(5);
   });
 
+  describe('a stop of the user while the program is still starting', () => {
+    it('ends the program that is shaking hands, and the call that waits for it is told it is not available', async () => {
+      const { engine, launcher, signal } = setup();
+      launcher.mute = true;
+      const waiting = codeOf(engine.state(signal));
+      await settle();
+      const proc = launcher.last;
+      await engine.stop();
+      expect(proc.killed).toBe(true);
+      expect(await waiting).toBe('unavailable');
+      expect(launcher.started).toHaveLength(1);
+    });
+
+    it('does not let a program stay that shook hands in the same moment: it is ended, and nothing is published', async () => {
+      const { engine, launcher, signal } = setup();
+      launcher.mute = true;
+      const waiting = codeOf(engine.state(signal));
+      await settle();
+      const proc = launcher.last;
+      proc.reply(proc.idOf(0), HELLO);
+      await engine.stop();
+      expect(await waiting).toBe('unavailable');
+      expect(proc.killed).toBe(true);
+      await expect(engine.peek(signal)).resolves.toBeNull();
+      expect(launcher.started).toHaveLength(1);
+    });
+
+    it('is not counted as the program failing, however often the user does it', async () => {
+      const { engine, launcher, signal } = setup();
+      for (let round = 0; round < 4; round += 1) {
+        launcher.mute = true;
+        const waiting = codeOf(engine.state(signal));
+        await settle();
+        await engine.stop();
+        expect(await waiting).toBe('unavailable');
+      }
+      launcher.mute = false;
+      await expect(engine.state(signal)).resolves.toBe('ready');
+      expect(launcher.started).toHaveLength(5);
+    });
+
+    it('starts nothing when there is nothing to stop', async () => {
+      const { engine, launcher } = setup();
+      await engine.stop();
+      expect(launcher.started).toHaveLength(0);
+    });
+  });
+
   it('starts a program of its own for a call that comes right after a release, and does not share the fate of the one that was let go', async () => {
     const { engine, launcher, signal } = setup();
     launcher.mute = true;

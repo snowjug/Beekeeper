@@ -194,6 +194,11 @@ export class DeskDiveEngine implements DesktopPort {
    * does not say, in so many words, that the session is over is not trusted to have stopped: it is ended.
    */
   async stop(): Promise<void> {
+    // A program that is still shaking hands is not let to become the program of anybody: the stop is for it as well.
+    if (this.beginning !== null) {
+      this.letGoOfAll();
+      return;
+    }
     const client = this.client;
     if (client === null || client.closed) return;
     try {

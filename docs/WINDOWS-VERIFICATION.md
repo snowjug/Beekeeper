@@ -183,7 +183,9 @@ Notepad open with an empty document.
    Guardian, a paste that is not risky asks "Let Beekeeper read your clipboard for this task?" instead.)
 6. While a step runs, press Esc: the task stops ("Stopped. Nothing more was done."), the permission card goes away and
    the pointer does not move any more. In the audit log (Settings > Guardian > Audit log) the stop has a line for the
-   task. The stop reaches the engine at once, so DeskDive's own overlay (if it is showing) goes back to idle.
+   task. The stop reaches the engine at once, so DeskDive's own overlay (if it is showing) goes back to idle. Do the
+   same during the very first look of a task, while `deskdive.exe` is still starting: it is gone from Task Manager at
+   once and does not come back by itself.
 7. Ask for a screen task again: the first look resumes the engine (it was stopped by you), and it works. While a task
    runs, press Remove in Settings: the engine ends and is gone (Settings waits for it before it deletes the file), the
    task goes on with a message in words ("The screen engine is not available") and cannot look again, and nothing is
