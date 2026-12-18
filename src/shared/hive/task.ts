@@ -48,6 +48,8 @@ export interface TaskView {
   model?: string;
   /** A line about a change of model, when there was one. */
   notice?: string;
+  /** Something the user should know about the task itself, such as text that tried to give it orders. */
+  warning?: string;
   /** A question the Queen is waiting for the user to answer. */
   question?: string;
   startedAt: number;

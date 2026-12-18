@@ -379,6 +379,22 @@ describe('a task that is stopped', () => {
     expect(result.state).toBe('cancelled');
     expect(requests).toHaveLength(0);
   });
+
+  it('waits at a pause before the next call of the same turn, and runs no more after a cancel there', async () => {
+    const { start, run } = setup([
+      [call('open_app', { value: 'word' }, 'a'), call('set_volume', { value: 'up' }, 'b'), done],
+    ]);
+    // The top of the loop, then before each call: the user cancels at the second call.
+    const answers = [true, true, false];
+    let asked = 0;
+    const result = await start(
+      {},
+      control({ proceed: () => Promise.resolve(answers[asked++] ?? false) }),
+    );
+    expect(result).toMatchObject({ state: 'cancelled', toolCalls: 1 });
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(run.mock.calls[0]?.[0]).toMatchObject({ name: 'open_app' });
+  });
 });
 
 describe('a task that fails', () => {

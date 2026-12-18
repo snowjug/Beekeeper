@@ -1,0 +1,360 @@
+/**
+ * The Queen's tasks: one at a time, from the request to its end. The manager starts the planner under a Guardian
+ * task, keeps what the user sees (a timeline of steps, a question that waits for an answer) and is the one place
+ * where Pause, Resume, Cancel and "change the request" land. It decides nothing about the computer: that stays in
+ * Guardian, and every control here only changes what the planner is allowed to do next.
+ */
+import {
+  isTaskFinished,
+  type TaskControl,
+  type TaskView,
+  type TimelineStep,
+} from '@shared/hive/task';
+import type { Logger } from '@shared/logger';
+import type { GuardTask, TaskInfo } from '../../guardian/gate';
+import { ASK_USER, createAskUser } from '../tools/askUser';
+import type { UserQuestions } from '../tools/ports';
+import {
+  runPlan,
+  type PlanBudget,
+  type PlanControl,
+  type PlanEvent,
+  type PlanResult,
+  type PlannerDeps,
+} from './planner';
+
+export const MAX_INSTRUCTION_CHARS = 2000;
+export const MAX_AMENDMENT_CHARS = 500;
+/** Changes of mind one task takes in all; past this the user is better off starting again. */
+const MAX_AMENDMENTS = 20;
+const DEFAULT_KEEP = 10;
+const SHOWN_CHARS = 80;
+
+const BUSY = 'I am working on a task already. Wait for it to end, or cancel it first.';
+const EMPTY = 'Say what you want done.';
+const BROKEN = 'Something went wrong inside Beekeeper, so the task stopped. Nothing more was done.';
+const TAINTED =
+  'Something Beekeeper read looked like instructions meant for it. It is treated as plain text, and every change now needs your click.';
+
+export interface TaskGate {
+  beginTask(info: TaskInfo): GuardTask;
+}
+
+export interface TaskManagerDeps {
+  gate: TaskGate;
+  /** The model, the tools and the id maker. The planner's own question tool is added here. */
+  planner: Omit<PlannerDeps, 'own' | 'logger'>;
+  logger: Logger;
+  /** The planner's system message, made when a task starts. */
+  prompt: () => string;
+  /** The limits for the next task, read when it starts. */
+  budget: () => PlanBudget;
+  /** Epoch milliseconds. */
+  now: () => number;
+  /** A private session keeps no list of finished tasks. */
+  isPrivate: () => boolean;
+  /** How many finished tasks the list keeps. Default 10. */
+  keep?: number;
+}
+
+export type StartResult =
+  { ok: true; view: TaskView } | { ok: false; reason: 'busy' | 'empty'; message: string };
+
+interface Run {
+  view: TaskView;
+  task: GuardTask;
+  isPrivate: boolean;
+  /** Who waits at a pause, and is told whether to go on. */
+  waiters: Array<(proceed: boolean) => void>;
+  amendments: string[];
+  amended: number;
+  /** Settles the open question, when there is one. */
+  question: ((answer: string | null) => void) | null;
+  /** Active milliseconds, not counting a pause or the wait for an answer. */
+  activeMs: number;
+  since: number | null;
+}
+
+function snapshot(view: TaskView): TaskView {
+  return { ...view, steps: view.steps.map((step) => ({ ...step })) };
+}
+
+function shown(text: string): string {
+  const flat = text.replace(/\s+/g, ' ').trim();
+  return flat.length > SHOWN_CHARS ? `${flat.slice(0, SHOWN_CHARS - 1)}\u2026` : flat;
+}
+
+function inWords(tool: string): string {
+  return tool.replace(/_/g, ' ');
+}
+
+export class TaskManager {
+  private active: Run | null = null;
+  private readonly finished: TaskView[] = [];
+  private readonly listeners = new Set<(view: TaskView) => void>();
+  private running: Promise<void> = Promise.resolve();
+
+  constructor(private readonly deps: TaskManagerDeps) {}
+
+  /** The task that runs or is paused, if any. */
+  current(): TaskView | null {
+    return this.active === null ? null : snapshot(this.active.view);
+  }
+
+  /** The running task first, then the finished ones, newest first. */
+  list(): TaskView[] {
+    return [...(this.active === null ? [] : [snapshot(this.active.view)]), ...this.finished];
+  }
+
+  /** Called with the whole view after every change. A listener that throws is ignored. */
+  onChange(listener: (view: TaskView) => void): () => void {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  }
+
+  start(instruction: string): StartResult {
+    const text = instruction.trim().slice(0, MAX_INSTRUCTION_CHARS);
+    if (text === '') return { ok: false, reason: 'empty', message: EMPTY };
+    if (this.active !== null) return { ok: false, reason: 'busy', message: BUSY };
+
+    const id = this.deps.planner.newId();
+    const task = this.deps.gate.beginTask({ taskId: id, actor: 'queen', instruction: text });
+    const now = this.deps.now();
+    const run: Run = {
+      view: { id, instruction: text, state: 'running', steps: [], startedAt: now },
+      task,
+      isPrivate: this.deps.isPrivate(),
+      waiters: [],
+      amendments: [],
+      amended: 0,
+      question: null,
+      activeMs: 0,
+      since: now,
+    };
+    this.active = run;
+    // The emergency stop (or a cancel) frees whoever waits at a pause.
+    task.signal.addEventListener('abort', () => this.wake(run, false), { once: true });
+    this.emit(run);
+    this.running = this.execute(run, text);
+    return { ok: true, view: snapshot(run.view) };
+  }
+
+  /** Pauses, resumes or cancels a task. False when there is no such task or it cannot do that now. */
+  control(taskId: string, action: TaskControl): boolean {
+    const run = this.runOf(taskId);
+    if (run === null) return false;
+    switch (action) {
+      case 'pause':
+        if (run.view.state !== 'running') return false;
+        run.view.state = 'paused';
+        break;
+      case 'resume':
+        if (run.view.state !== 'paused') return false;
+        run.view.state = 'running';
+        break;
+      case 'cancel':
+        // The planner sees the aborted signal, ends the task as cancelled and says so; nothing else is touched.
+        run.task.cancel('ui');
+        return true;
+    }
+    this.tick(run);
+    if (action === 'resume') this.wake(run, true);
+    this.emit(run);
+    return true;
+  }
+
+  /** Adds to the request while the task runs. The Queen reads it before her next move. */
+  amend(taskId: string, text: string): boolean {
+    const run = this.runOf(taskId);
+    const change = text.replace(/\s+/g, ' ').trim().slice(0, MAX_AMENDMENT_CHARS);
+    if (run === null || change === '' || run.amended >= MAX_AMENDMENTS) return false;
+    run.amended += 1;
+    run.amendments.push(change);
+    run.view.steps.push({
+      id: `${run.view.id}:change:${run.amended}`,
+      tool: 'change',
+      summary: `You changed the request: ${shown(change)}`,
+      state: 'done',
+      at: this.deps.now(),
+    });
+    this.emit(run);
+    return true;
+  }
+
+  /** Answers the question the Queen asked, or turns it down with null. False when none is open. */
+  answer(taskId: string, text: string | null): boolean {
+    const run = this.runOf(taskId);
+    if (run === null || run.question === null) return false;
+    run.question(text);
+    return true;
+  }
+
+  /** Resolves when the task that runs has ended. */
+  idle(): Promise<void> {
+    return this.running;
+  }
+
+  /** Cancels the task that runs, for the quit of the app, and waits for it to end. */
+  async shutdown(): Promise<void> {
+    this.active?.task.cancel('shutdown');
+    await this.running;
+  }
+
+  private runOf(taskId: string): Run | null {
+    const run = this.active;
+    return run !== null && run.view.id === taskId && !isTaskFinished(run.view.state) ? run : null;
+  }
+
+  private async execute(run: Run, instruction: string): Promise<void> {
+    let result: PlanResult;
+    try {
+      result = await runPlan(
+        {
+          ...this.deps.planner,
+          logger: this.deps.logger,
+          own: { [ASK_USER]: createAskUser(this.questionsFor(run)) },
+        },
+        run.task,
+        { system: this.deps.prompt(), instruction, budget: this.deps.budget() },
+        this.controlFor(run),
+        (event) => this.apply(run, event),
+      );
+    } catch (error) {
+      this.deps.logger.error('A task ended with an error', error);
+      result = { state: 'failed', answer: BROKEN, steps: 0, toolCalls: 0 };
+    }
+    try {
+      run.task.end(
+        result.state === 'succeeded' ? 'ok' : result.state === 'failed' ? 'failed' : 'cancelled',
+      );
+    } catch (error) {
+      this.deps.logger.error('The end of a task could not be recorded', error);
+    }
+    this.finish(run, result);
+  }
+
+  private controlFor(run: Run): PlanControl {
+    return {
+      proceed: () => {
+        if (run.task.signal.aborted) return Promise.resolve(false);
+        if (run.view.state !== 'paused') return Promise.resolve(true);
+        return new Promise<boolean>((resolve) => run.waiters.push(resolve));
+      },
+      amendments: () => run.amendments.splice(0),
+      elapsedMs: () => run.activeMs + (run.since === null ? 0 : this.deps.now() - run.since),
+    };
+  }
+
+  private questionsFor(run: Run): UserQuestions {
+    return {
+      ask: (question, signal) =>
+        new Promise<string | null>((resolve) => {
+          if (signal.aborted || run.question !== null) {
+            resolve(null);
+            return;
+          }
+          const settle = (answer: string | null): void => {
+            if (run.question !== settle) return;
+            run.question = null;
+            signal.removeEventListener('abort', onAbort);
+            delete run.view.question;
+            this.tick(run);
+            this.emit(run);
+            resolve(answer);
+          };
+          const onAbort = (): void => settle(null);
+          run.question = settle;
+          signal.addEventListener('abort', onAbort, { once: true });
+          run.view.question = question;
+          this.tick(run);
+          this.emit(run);
+        }),
+    };
+  }
+
+  private apply(run: Run, event: PlanEvent): void {
+    const { view } = run;
+    switch (event.type) {
+      case 'thinking':
+      case 'message':
+      case 'amended':
+        // A model's words are not shown, and a change was shown when the user made it.
+        return;
+      case 'model':
+        view.model = event.model;
+        break;
+      case 'notice':
+        view.notice = event.text;
+        break;
+      case 'step-started': {
+        const words = inWords(event.tool);
+        const step: TimelineStep = {
+          id: event.id,
+          tool: words,
+          summary: `${words.charAt(0).toUpperCase()}${words.slice(1)}\u2026`,
+          state: 'running',
+          at: this.deps.now(),
+        };
+        view.steps.push(step);
+        break;
+      }
+      case 'step-finished': {
+        const step = view.steps.find((candidate) => candidate.id === event.id);
+        if (step !== undefined) {
+          step.state = event.outcome.status;
+          step.summary = event.outcome.summary;
+        }
+        break;
+      }
+    }
+    if (run.task.tainted && view.warning === undefined) view.warning = TAINTED;
+    this.emit(run);
+  }
+
+  private finish(run: Run, result: PlanResult): void {
+    const { view } = run;
+    view.state = result.state;
+    view.answer = result.answer;
+    view.endedAt = this.deps.now();
+    delete view.question;
+    for (const step of view.steps) {
+      if (step.state === 'running') step.state = 'stopped';
+    }
+    this.tick(run);
+    this.active = null;
+    if (!run.isPrivate) {
+      this.finished.unshift(snapshot(view));
+      this.finished.splice(this.deps.keep ?? DEFAULT_KEEP);
+    }
+    this.emit(run);
+  }
+
+  /** The clock runs only while the task works: not at a pause, and not while it waits for the user's answer. */
+  private tick(run: Run): void {
+    const counting = run.view.state === 'running' && run.question === null;
+    const now = this.deps.now();
+    if (counting && run.since === null) {
+      run.since = now;
+    } else if (!counting && run.since !== null) {
+      run.activeMs += now - run.since;
+      run.since = null;
+    }
+  }
+
+  private wake(run: Run, proceed: boolean): void {
+    for (const resolve of run.waiters.splice(0)) resolve(proceed);
+  }
+
+  private emit(run: Run): void {
+    const view = snapshot(run.view);
+    for (const listener of [...this.listeners]) {
+      try {
+        listener(view);
+      } catch (error) {
+        this.deps.logger.warn('A listener of the task view failed', error);
+      }
+    }
+  }
+}

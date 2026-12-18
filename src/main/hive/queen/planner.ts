@@ -218,6 +218,8 @@ export async function runPlan(
         });
         continue;
       }
+      // A pause holds back the next step, even inside one turn; the step that already runs is allowed to finish.
+      if (!(await control.proceed()) || task.signal.aborted) return stopped();
       toolCalls += 1;
       const stepId = deps.newId();
       emit({ type: 'step-started', id: stepId, tool: call.name });
