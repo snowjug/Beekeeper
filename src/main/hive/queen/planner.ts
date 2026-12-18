@@ -271,7 +271,11 @@ export async function runPlan(
           observation: `${before.outcome.observation} (You already tried exactly this. Do not try it again.)`,
         };
       } else {
-        const own = deps.own?.[call.name];
+        // Only the tools that are really the planner's own: "constructor" is no tool, whoever asks for it.
+        const own =
+          deps.own !== undefined && Object.hasOwn(deps.own, call.name)
+            ? deps.own[call.name]
+            : undefined;
         outcome = await (own === undefined ? deps.runTool(call, task) : own(call, task.signal));
         if (outcome.status === 'declined' || outcome.status === 'denied') {
           failedCalls.set(signature, { count: 1, outcome });

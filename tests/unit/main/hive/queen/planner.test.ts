@@ -306,6 +306,36 @@ describe('a request that takes tools', () => {
       content: expect.stringContaining('priya@example.com') as string,
     });
   });
+
+  it.each(['constructor', 'toString', 'valueOf', 'hasOwnProperty', '__proto__', 'isPrototypeOf'])(
+    'does not take a tool called "%s" for its own: the name goes to Guardian\'s tools like any unknown name',
+    async (name) => {
+      const ask = vi.fn(() => Promise.resolve(outcome({ tool: 'ask_user' })));
+      const { start, run, requests } = setup(
+        [
+          [call(name, {}), done],
+          [text('Done.'), done],
+        ],
+        () =>
+          Promise.resolve(
+            outcome({
+              tool: name,
+              status: 'refused',
+              observation: `There is no tool called "${name}".`,
+            }),
+          ),
+        { ask_user: ask },
+      );
+      const result = await start();
+      expect(result.state).toBe('succeeded');
+      expect(run).toHaveBeenCalledTimes(1);
+      expect(ask).not.toHaveBeenCalled();
+      expect(requests[1]?.messages.at(-1)).toMatchObject({
+        role: 'tool',
+        content: expect.stringContaining('There is no tool called') as string,
+      });
+    },
+  );
 });
 
 describe('what the model is told about the model', () => {
