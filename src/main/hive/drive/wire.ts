@@ -21,6 +21,7 @@ import {
   type Shape,
 } from '@shared/hive/drive';
 import { DesktopError, type DesktopFailure } from './ports';
+import { pixelAt } from './windows';
 import { isPlain } from '../tools/text';
 
 /** A rectangle of the screen, in the pixels of the display it is on. */
@@ -118,11 +119,8 @@ export function toWireAction(action: DesktopAction): Record<string, unknown> {
 }
 
 function pixelOf(at: Point, bounds: Rect): { x: number; y: number } {
-  const { x, y } = normal(at);
-  return {
-    x: bounds.x + Math.round(x * Math.max(0, bounds.width - 1)),
-    y: bounds.y + Math.round(y * Math.max(0, bounds.height - 1)),
-  };
+  // The same mapping that tells which window a place is in: a box is drawn where a click would land.
+  return pixelAt(normal(at), bounds);
 }
 
 /**
@@ -312,6 +310,7 @@ export function parseObservation(result: ToolResult): { view: ScreenView; bounds
       shown,
       activeWindow:
         window === null || window === undefined ? null : { title, app: app === '' ? null : app },
+      bounds: meta.data.bounds,
     },
     bounds: meta.data.bounds,
   };

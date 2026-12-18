@@ -1,0 +1,77 @@
+/**
+ * Which window is where, as a port. A click goes to the window under the pointer and not to the one in front, and
+ * the picture of a screen shows every window that is on it, so the tools ask the probe about the windows themselves
+ * and never take the word of a model, or of a picture, for it. The real probe is a few calls to Windows
+ * (`src/main/system/windowProbe.ts`); the tests' one is a list. Nothing here touches the screen or the windows.
+ */
+import type { Point, PixelRect } from '@shared/hive/drive';
+
+export interface ProbedWindow {
+  /** Names this window for as long as it exists (its handle, as text): two windows with one title are two. */
+  id: string;
+  /** The process the window belongs to. */
+  pid: number;
+  /**
+   * The program the window belongs to, as the name of its file; null when that cannot be told (a window whose
+   * program is not to be asked about). A window whose program is not known is never worked: nothing can be decided
+   * for it.
+   */
+  app: string | null;
+  title: string;
+  /** Where the window is, in the pixels of the screen. */
+  bounds: PixelRect;
+  /** The window is one of Beekeeper's own (the bar, the settings, a question), which a task never works. */
+  own: boolean;
+}
+
+export interface WindowProbe {
+  /** The window that gets a click at a pixel of the screen; null when that cannot be told. Never throws. */
+  at(pixel: { x: number; y: number }, signal: AbortSignal): Promise<ProbedWindow | null>;
+  /**
+   * The windows that can be seen, the one on top first (a window that is hidden, minimised, off every screen or that
+   * lets everything through is not one); null when the probe cannot tell. Never throws.
+   */
+  visible(signal: AbortSignal): Promise<readonly ProbedWindow[] | null>;
+  /** The window in front, the one that gets the keys; null when that cannot be told. Never throws. */
+  foreground(signal: AbortSignal): Promise<ProbedWindow | null>;
+}
+
+/** Where a place of a picture (a fraction of it) is on the screen, in pixels. */
+export function pixelAt(at: Point, bounds: PixelRect): { x: number; y: number } {
+  return {
+    x: bounds.x + Math.round(at.x * Math.max(0, bounds.width - 1)),
+    y: bounds.y + Math.round(at.y * Math.max(0, bounds.height - 1)),
+  };
+}
+
+export function contains(bounds: PixelRect, pixel: { x: number; y: number }): boolean {
+  return (
+    pixel.x >= bounds.x &&
+    pixel.y >= bounds.y &&
+    pixel.x < bounds.x + bounds.width &&
+    pixel.y < bounds.y + bounds.height
+  );
+}
+
+/** Whether two rectangles share any pixel. */
+export function overlaps(a: PixelRect, b: PixelRect): boolean {
+  return a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+}
+
+/** The window on top at a pixel, from a list that has the one on top first; null when none covers it. */
+export function topAt(
+  windows: readonly ProbedWindow[],
+  pixel: { x: number; y: number },
+): ProbedWindow | null {
+  return windows.find((window) => contains(window.bounds, pixel)) ?? null;
+}
+
+/**
+ * Whether it is the very same window, and not one that looks like it: the same handle of the same process, of the
+ * same program, under the same title (a title that changed may fall under another rule).
+ */
+export function sameProbed(a: ProbedWindow, b: ProbedWindow): boolean {
+  return (
+    a.id === b.id && a.pid === b.pid && a.app === b.app && a.title === b.title && a.own === b.own
+  );
+}

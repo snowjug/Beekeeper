@@ -218,6 +218,16 @@ Notepad open with an empty document.
    stops at once.
 10. With the model in the cloud, confirm in Settings > Privacy and PRIVACY.md that pictures of the screen are only sent
     after you allowed the look, and not at all with **Keep questions on this PC** on and only a cloud model enabled.
+11. A click goes to the window under the pointer, not the one in front. Put Notepad on the left half of the screen and
+    Calculator (or any other program) on the right half, Notepad in front. In Settings > Guardian > Apps add
+    Calculator with **Never touch**. Ask `click the 5 button in the Calculator window`: the step is refused ("This app
+    is on the never-touch list") and nothing is clicked, though Notepad is the window in front. Remove the rule,
+    ask again with Calculator set to **Ask first**: the card asks about Calculator, not Notepad.
+12. Ask for a drag from Notepad into Calculator: it is refused ("A drag has to start and end in the same window").
+13. While a click card is open (before you press **Allow**), drag another window over the place where it will click, and
+    press **Allow**: nothing is clicked and the task is told that the window under that place changed.
+14. Open Settings or the assistant bar of Beekeeper, bring it in front and ask the task to click or press Enter in it:
+    every step is refused ("Beekeeper never works its own windows") and nothing happens in Beekeeper.
 
 ### DR-04: Understand live screen changes during execution
 

@@ -15,6 +15,7 @@ import type { ChatRunner } from '../../ai/chatRunner';
 import { allCommands } from '../../commands';
 import type { CommandServices, CommandSettings } from '../../commands/types';
 import type { DesktopPort, ScreenTextPort } from '../drive/ports';
+import type { WindowProbe } from '../drive/windows';
 import { sleep } from '../drive/sleep';
 import { IdleRelease } from '../drive/idle';
 import { TakeoverWatch } from '../drive/takeover';
@@ -43,6 +44,11 @@ export interface QueenDeps {
    */
   drive?: {
     desktop: DesktopPort;
+    /**
+     * Which window is where, as the operating system tells it: a step is asked about, and checked right before it is
+     * done, as the window that is really under the pointer. Without it nothing is done on the screen.
+     */
+    windows?: WindowProbe;
     /**
      * Reads the words on a picture of the screen, on this PC: every picture that goes to the model has its words read
      * first, so that Guardian can scan them. A picture whose words cannot be read goes as unchecked.
@@ -127,6 +133,7 @@ export function createQueen(deps: QueenDeps): Queen {
       ? null
       : createDriveTools({
           desktop: deps.drive.desktop,
+          ...(deps.drive.windows === undefined ? {} : { windows: deps.drive.windows }),
           screenText: deps.drive.screenText,
           // The programs that are never touched are not looked at either: a picture of one is never shown.
           mayLookAt: (window) =>

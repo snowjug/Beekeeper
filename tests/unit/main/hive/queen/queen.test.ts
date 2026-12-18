@@ -26,6 +26,7 @@ import {
 } from '../../commands/helpers';
 import { FakeApprovals } from '../../guardian/fakeApprovals';
 import { MemoryAuditStorage } from '../../guardian/support';
+import { SCREEN_BOUNDS, windowsOf } from '../drive/fakeWindows';
 
 const MODEL: ProviderInfo = {
   id: 'ollama',
@@ -172,6 +173,7 @@ describe('the Queen and the screen', () => {
     monitors: [{ id: 'screen', primary: true }],
     shown: null,
     activeWindow: { title: 'Untitled - Notepad', app: 'notepad' },
+    bounds: SCREEN_BOUNDS,
   }));
 
   function withScreen(
@@ -215,12 +217,15 @@ describe('the Queen and the screen', () => {
     let resumed = 0;
     let released = 0;
     let stopped = 0;
+    // The window in front of the picture that was taken last is the only one on the fake screen.
+    let latest: ScreenView = shown[0] ?? PICTURES[0]!;
     const desktop: DesktopPort = {
       observe: async (_signal, observeOptions) => {
         observed.push(observeOptions);
         if (options.observeHold?.gate) await options.observeHold.gate;
         if (options.observeError !== undefined) throw options.observeError;
-        return shown[Math.min(looked++, shown.length - 1)] ?? PICTURES[0]!;
+        latest = shown[Math.min(looked++, shown.length - 1)] ?? PICTURES[0]!;
+        return latest;
       },
       act: async (action) => {
         acts.push(action);
@@ -256,6 +261,7 @@ describe('the Queen and the screen', () => {
       ...(options.guardian === undefined ? {} : { guardian: options.guardian }),
       drive: {
         desktop,
+        windows: windowsOf(() => latest),
         enabled: options.enabled ?? (() => true),
         screenText: {
           read: (png) => {
@@ -453,6 +459,7 @@ describe('the Queen and the screen', () => {
       monitors,
       shown: null,
       activeWindow: window,
+      bounds: SCREEN_BOUNDS,
     };
     const side: ScreenView = { ...whole, png: 'side', height: 720, shown: 'DISPLAY2' };
     const { queen, observed, acts } = withScreen({

@@ -27,6 +27,7 @@ import {
   type EngineState,
   type MonitorInfo,
   type MouseButton,
+  type PixelRect,
   type Point,
   type ScreenView,
   type Shape,
@@ -39,9 +40,16 @@ import type { GateRequest } from '../../guardian/gate';
 import { line, paragraph } from '../tools/text';
 import { defineTool, type HiveTool, type ToolPlan } from '../tools/types';
 import { DesktopError, type DesktopPort, type ObserveOptions, type ScreenTextPort } from './ports';
+import { pixelAt, sameProbed, topAt, type ProbedWindow, type WindowProbe } from './windows';
 
 export interface DriveToolsDeps {
   desktop: DesktopPort;
+  /**
+   * Which window is where. A click goes to the window under the pointer and not to the one in front, so a step is
+   * asked about, and checked right before it is done, as the window that is really there; and the picture of a
+   * screen shows every window on it. Without it nothing is done on the screen: there is no telling where a step lands.
+   */
+  windows?: WindowProbe;
   /**
    * Reads the words on a picture of the screen, on this PC. Every picture that goes to the model has its words read
    * first, all of them, so that they are scanned for injection like any other data: a picture whose words cannot be
@@ -153,6 +161,10 @@ const what = line(MAX_LABEL_CHARS + 20);
 interface Look {
   view: ScreenView;
   hash: string;
+  /** The windows that were on the screen at that look, the one on top first; null: that could not be told. */
+  windows: readonly ProbedWindow[] | null;
+  /** The window that was in front at that look; null: that could not be told. */
+  front: ProbedWindow | null;
 }
 
 /**
@@ -328,11 +340,16 @@ function request(
 }
 
 /** The window an action lands in, as Guardian's rules for programs and titles want it. */
-function targetOf(window: WindowInfo | null, label?: string): ActionTarget | undefined {
+function targetOf(
+  window: { title: string; app: string | null } | null,
+  label?: string,
+  own = false,
+): ActionTarget | undefined {
   const target: ActionTarget = {
     ...(window?.app ? { app: window.app.slice(0, 260) } : {}),
     ...(window ? { title: window.title.slice(0, 300) } : {}),
     ...(label === undefined ? {} : { label: label.slice(0, 200) }),
+    ...(own ? { own: true } : {}),
   };
   return Object.keys(target).length === 0 ? undefined : target;
 }
@@ -430,6 +447,19 @@ const ENGINE_WORDS: Readonly<Record<DesktopError['code'], string>> = {
 const HELD =
   'The step waits for the user to confirm it on the screen themselves. Do not do it again. Wait a few seconds, then look at the screen to see whether it happened.';
 
+const CANNOT_TELL =
+  'Beekeeper cannot tell which window is at that place, so nothing is done there. Say that you cannot do this step.';
+const UNKNOWN_PROGRAM =
+  'The window at that place belongs to a program that Beekeeper cannot tell, so nothing is done in it. Say that you cannot do this step.';
+const TWO_WINDOWS =
+  'A drag has to start and end in the same window. Do it in parts, or say that you cannot.';
+const MOVED_UNDER =
+  'The window under that place changed since you looked, so nothing was done. Look at the screen again.';
+const FRONT_CHANGED =
+  'The window in front changed since you looked, so nothing was done. Look at the screen again.';
+const SCREEN_CHANGED_SHAPE =
+  'The screen changed shape since you looked, so nothing was done. Look at the screen again.';
+
 /** What a model is told when the engine could not do a step. Never the words of an error that came from outside. */
 export function describeDesktopError(error: unknown): string {
   if (error instanceof ScreenOff) return SCREEN_OFF;
@@ -442,6 +472,16 @@ interface ActSlots {
   action: DesktopAction;
   /** The window the user was asked about. */
   window: WindowInfo | null;
+  /**
+   * The window the step lands in, as the probe told it when the step was planned: the window under the place for a
+   * pointer step, the window in front for keys. It is looked for again right before the step, and the step is only
+   * done when it is the very same one.
+   */
+  landing: ProbedWindow;
+  /** The places of a pointer step (both ends of a drag); none for keys. */
+  points: readonly Point[];
+  /** Where the picture was on the screen when the places were turned into pixels. */
+  bounds: PixelRect | null;
   /** The sentence for what was done. */
   done: string;
   /** What the user is shown beside the place where the step lands, in a few words. */
@@ -458,12 +498,88 @@ interface Step {
   summary: string;
   detail?: string;
   label?: string;
+  /** The places a pointer step lands on (both ends of a drag); absent for keys and typing, which land in the window in front. */
+  points?: readonly Point[];
   done: string;
 }
 
 export function createDriveTools(deps: DriveToolsDeps): DriveTools {
   const { desktop } = deps;
   const looks = new Looks();
+
+  /** The windows that are on the screen and the one in front, as the probe tells it; null for what it cannot tell. */
+  async function survey(signal: AbortSignal): Promise<Pick<Look, 'windows' | 'front'>> {
+    const probe = deps.windows;
+    if (probe === undefined) return { windows: null, front: null };
+    try {
+      const windows = await probe.visible(signal);
+      const front = await probe.foreground(signal);
+      return { windows, front };
+    } catch {
+      return { windows: null, front: null };
+    }
+  }
+
+  /**
+   * The window a step lands in, from what the last look found out of the windows: the one under the place for a
+   * pointer (both ends of a drag, which must be in one window), the one in front for keys. Nothing is guessed: a
+   * place that no window is known to cover, or a probe that cannot tell, is no window.
+   */
+  function landingOf(
+    look: Look,
+    step: Step,
+  ): { ok: true; window: ProbedWindow } | { ok: false; message: string } {
+    if (deps.windows === undefined) return { ok: false, message: CANNOT_TELL };
+    if (step.points === undefined || step.points.length === 0) {
+      return look.front === null
+        ? { ok: false, message: CANNOT_TELL }
+        : { ok: true, window: look.front };
+    }
+    const bounds = look.view.bounds;
+    if (bounds === undefined || look.windows === null) return { ok: false, message: CANNOT_TELL };
+    let found: ProbedWindow | null = null;
+    for (const point of step.points) {
+      const there = topAt(look.windows, pixelAt(point, bounds));
+      if (there === null) return { ok: false, message: CANNOT_TELL };
+      if (found !== null && found.id !== there.id) return { ok: false, message: TWO_WINDOWS };
+      found = there;
+    }
+    return found === null ? { ok: false, message: CANNOT_TELL } : { ok: true, window: found };
+  }
+
+  /**
+   * Right before a step: the window it lands in is looked for again, and it must be the very one that was asked about.
+   * What the user answered was about that window; a step that would land in another is not done. Null: all is as it was.
+   */
+  async function movedSince(
+    slots: ActSlots,
+    now: ScreenView,
+    signal: AbortSignal,
+  ): Promise<string | null> {
+    const probe = deps.windows;
+    if (probe === undefined) return CANNOT_TELL;
+    if (slots.points.length === 0) {
+      const front = await probe.foreground(signal);
+      return front !== null && sameProbed(front, slots.landing) ? null : FRONT_CHANGED;
+    }
+    const bounds = now.bounds;
+    const was = slots.bounds;
+    if (
+      bounds === undefined ||
+      was === null ||
+      bounds.x !== was.x ||
+      bounds.y !== was.y ||
+      bounds.width !== was.width ||
+      bounds.height !== was.height
+    ) {
+      return SCREEN_CHANGED_SHAPE;
+    }
+    for (const point of slots.points) {
+      const there = await probe.at(pixelAt(point, bounds), signal);
+      if (there === null || !sameProbed(there, slots.landing)) return MOVED_UNDER;
+    }
+    return null;
+  }
 
   /**
    * The words on a picture, all of them, read on this PC before the picture goes anywhere; null when they could not be
@@ -625,11 +741,20 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
         }
         const step = spec.step(args);
         if (typeof step === 'string') return { ok: false, message: step };
-        const target = targetOf(look.view.activeWindow, step.label);
+        const landing = landingOf(look, step);
+        if (!landing.ok) return { ok: false, message: landing.message };
+        const window = landing.window;
+        // A window whose program is not known cannot be judged by any rule: it is not worked (Beekeeper's own windows
+        // are: Guardian refuses those by name).
+        if (window.app === null && !window.own) return { ok: false, message: UNKNOWN_PROGRAM };
+        const target = targetOf(window, step.label, window.own);
         const slots: ActSlots = {
           taskId: ctx.taskId,
           action: step.action,
           window: look.view.activeWindow,
+          landing: window,
+          points: step.points ?? [],
+          bounds: look.view.bounds ?? null,
           done: step.done,
           mark: step.summary,
         };
@@ -728,6 +853,7 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
         summary: `${double === true ? 'Double-click' : side === 'right' ? 'Right-click' : 'Click'} ${shorten(label, 60)}`,
         detail: `At ${wherePoint({ x, y })}.`,
         label,
+        points: [{ x, y }],
         done: 'Clicked.',
       };
     },
@@ -744,6 +870,7 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
       summary: `Move the pointer to ${shorten(label, 60)}`,
       detail: `To ${wherePoint({ x, y })}.`,
       label,
+      points: [{ x, y }],
       done: 'Moved the pointer.',
     }),
   });
@@ -767,6 +894,7 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
             summary: `Scroll ${amount > 0 ? 'down' : 'up'}${label === undefined ? '' : ` in ${shorten(label, 60)}`}`,
             detail: `At ${wherePoint({ x, y })}, ${Math.abs(amount)} step${Math.abs(amount) === 1 ? '' : 's'}.`,
             ...(label === undefined ? {} : { label }),
+            points: [{ x, y }],
             done: 'Scrolled.',
           },
   });
@@ -774,7 +902,7 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
   const drag = actionTool({
     name: 'drag',
     description:
-      'Press at one place of the last picture, drag to another and let go, for example to move a slider or select text.',
+      'Press at one place of the last picture, drag to another and let go, for example to move a slider or select text. Both places must be in the same window.',
     args: z
       .object({ fromX: fraction, fromY: fraction, toX: fraction, toY: fraction, what })
       .strict(),
@@ -784,6 +912,10 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
       summary: `Drag ${shorten(label, 60)}`,
       detail: `From ${wherePoint({ x: fromX, y: fromY })} to ${wherePoint({ x: toX, y: toY })}.`,
       label,
+      points: [
+        { x: fromX, y: fromY },
+        { x: toX, y: toY },
+      ],
       done: 'Dragged.',
     }),
   });
@@ -970,7 +1102,7 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
           `${OFF_LIMITS.slice(0, -1)}, so there is no picture of it. Ask the user to bring another window to the front, then look again.`,
         );
       }
-      looks.remember(taskId, { view, hash: hashOf(view.png) });
+      looks.remember(taskId, { view, hash: hashOf(view.png), ...(await survey(ctx.signal)) });
       looks.choose(taskId, monitor ?? undefined);
       if (first && taskId !== '') deps.onWorking?.(taskId);
       const written = await wordsOn(view, ctx.signal);
@@ -988,7 +1120,8 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
     }),
 
     hidden('screen-act', 111, 'Work the screen', async (slots, ctx): Promise<CommandResult> => {
-      const { taskId, action, window, done, mark } = slots as ActSlots;
+      const planned = slots as ActSlots;
+      const { taskId, action, window, done, mark } = planned;
       const before = looks.of(taskId);
       let marked = false;
       // The step reached the engine: what comes after it, a picture that cannot be taken, does not undo that.
@@ -1007,6 +1140,16 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
         marked = await preview(action, mark, ctx.signal);
         // The mark was on the screen for a moment: the user may have taken the screen back in that time.
         if (deps.mayCapture?.() === false) throw new ScreenOff();
+        // The last look before the step, with nothing between it and the step: the window that it lands in must
+        // still be the one the user was asked about, whatever has opened or moved since.
+        const moved = await movedSince(planned, now, ctx.signal);
+        if (moved !== null) {
+          await clearMarks(marked, ctx.signal);
+          marked = false;
+          looks.lose(taskId, moved);
+          looks.miss(taskId);
+          return failure(ctx, moved);
+        }
         const result = await desktop.act(action, ctx.signal);
         happened = true;
         await clearMarks(marked, ctx.signal);
@@ -1034,7 +1177,11 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
           };
         }
         const changed = before === null || hashOf(after.png) !== before.hash;
-        looks.rememberAfterStep(taskId, { view: after, hash: hashOf(after.png) });
+        looks.rememberAfterStep(taskId, {
+          view: after,
+          hash: hashOf(after.png),
+          ...(await survey(ctx.signal)),
+        });
         // A pointer that moves is not meant to change the picture: only the other steps can miss.
         const meant = action.type !== 'move';
         const missed = meant && !changed ? looks.miss(taskId) : 0;

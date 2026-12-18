@@ -168,6 +168,7 @@ describe('looking at the screen', () => {
       ],
       shown: null,
       activeWindow: { title: 'Untitled - Notepad', app: 'notepad' },
+      bounds: { x: 0, y: 0, width: 1920, height: 1080 },
     });
     expect(deskdive.called('desktop_observe')[0]?.args).toEqual({ max_size: [1280, 800] });
   });

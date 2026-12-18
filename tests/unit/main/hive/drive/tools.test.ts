@@ -29,6 +29,7 @@ import { Toolbox } from '@main/hive/tools/toolbox';
 import { createFakeLogger, createFakeServices, NOW } from '../../commands/helpers';
 import { FakeApprovals, type AskedPrompt } from '../../guardian/fakeApprovals';
 import { MemoryAuditStorage } from '../../guardian/support';
+import { FakeWindows, SCREEN_BOUNDS, win, windowsOf } from './fakeWindows';
 
 const NOTEPAD: WindowInfo = { title: 'Untitled - Notepad', app: 'notepad' };
 const MAIL: WindowInfo = { title: 'Inbox - Mail', app: 'mail' };
@@ -42,6 +43,7 @@ function screen(png: string, activeWindow: WindowInfo | null = NOTEPAD): ScreenV
     monitors: [{ id: 'screen', primary: true }],
     shown: null,
     activeWindow,
+    bounds: SCREEN_BOUNDS,
   };
 }
 
@@ -91,6 +93,8 @@ class FakeDesktop implements DesktopPort {
   whileActing: (() => void) | null = null;
   /** Runs while a picture is being taken, as something that happens to the user's settings meanwhile does. */
   whileObserving: (() => void) | null = null;
+  /** Runs while the marks of a step are being drawn: the moment the user is shown where it will land. */
+  whileShowing: (() => void) | null = null;
   private timeline: readonly ScreenView[] | null = null;
   private tick = 0;
 
@@ -128,6 +132,7 @@ class FakeDesktop implements DesktopPort {
   }
 
   show(shapes: readonly Shape[]): Promise<void> {
+    this.whileShowing?.();
     if (this.showError !== null) return Promise.reject(this.showError);
     this.log.push(`show:${shapes.length}`);
     this.shown.push([...shapes]);
@@ -162,6 +167,8 @@ function setup(
     /** The state the engine was in when the task began, when that could be told. */
     engineAtStart?: () => EngineState | null;
     answers?: (prompt: AskedPrompt) => 'approved' | 'declined';
+    /** The probe of the windows; absent: one window, the one in front of the fake screen. Null: there is none. */
+    windows?: FakeWindows | null;
   } = {},
 ) {
   const approvals = new FakeApprovals();
@@ -181,6 +188,9 @@ function setup(
   const desktop = new FakeDesktop(
     options.screens ?? [screen('one'), screen('two'), screen('three')],
   );
+  // By default there is one window on the screen, the one the fake engine says is in front: the same one each time.
+  const windows =
+    options.windows === undefined ? windowsOf(() => desktop.current) : options.windows;
   const sleep = vi.fn((_ms: number, _signal: AbortSignal) => Promise.resolve());
   const read = vi.fn((_png: string, _signal: AbortSignal) =>
     Promise.resolve(options.screenText ?? ''),
@@ -191,6 +201,7 @@ function setup(
   const { tools, modules, acting, hands, unlocked, gateway, interrupted } = createDriveTools({
     desktop,
     screenText: { read },
+    ...(windows === null ? {} : { windows }),
     ...(options.mayLookAt === undefined ? {} : { mayLookAt: options.mayLookAt }),
     ...(options.mayCapture === undefined ? {} : { mayCapture: options.mayCapture }),
     ...(options.engineAtStart === undefined
@@ -226,6 +237,7 @@ function setup(
   const toolNames = tools.map((tool) => tool.name);
   return {
     desktop,
+    windows,
     approvals,
     guardian,
     begin,
@@ -2089,6 +2101,266 @@ describe('the arguments of a model', () => {
       'wait',
       'point_at',
     ]);
+  });
+});
+
+describe('the window a step lands in', () => {
+  const LEFT = { x: 0, y: 0, width: 640, height: 720 };
+  const RIGHT = { x: 640, y: 0, width: 640, height: 720 };
+  const reason = { reason: 'no command can click the Send button' };
+
+  /** Notepad on the left and in front, Mail on the right. */
+  function sideBySide() {
+    const notepad = win('notepad', 'Untitled - Notepad', LEFT);
+    const mail = win('mail', 'Inbox - Mail', RIGHT);
+    return { notepad, mail, windows: new FakeWindows([notepad, mail]) };
+  }
+
+  async function lookedAt(options: Parameters<typeof setup>[0] = {}) {
+    const world = setup(options);
+    const task = world.begin();
+    await world.run(task, 'use_screen', reason);
+    await world.run(task, 'look_at_screen');
+    world.approvals.asked.length = 0;
+    return { ...world, task };
+  }
+
+  const send = { x: 0.9, y: 0.5, what: 'the Send button' };
+  const save = { x: 0.1, y: 0.5, what: 'the Save button' };
+
+  it('is asked about as the program under the place and not the one in front: a program that is never touched is refused', async () => {
+    const { windows } = sideBySide();
+    const world = await lookedAt({
+      windows,
+      guardian: { appRules: [{ app: 'mail', access: 'never' }] },
+    });
+    const outcome = await world.run(world.task, 'click', send);
+    expect(outcome.status).toBe('denied');
+    expect(outcome.observation).toContain('never-touch list');
+    expect(world.approvals.asked).toHaveLength(0);
+    expect(world.desktop.acts).toEqual([]);
+  });
+
+  it('lets a click on the window that is in front go ahead, with the same rules', async () => {
+    const { windows } = sideBySide();
+    const world = await lookedAt({
+      windows,
+      guardian: { appRules: [{ app: 'mail', access: 'never' }] },
+    });
+    const outcome = await world.run(world.task, 'click', save);
+    expect(outcome.status).toBe('done');
+    expect(world.desktop.acts).toHaveLength(1);
+  });
+
+  it('applies the rule of the program under the place to a window that is not in front, and asks about that one', async () => {
+    const { windows } = sideBySide();
+    const world = await lookedAt({
+      windows,
+      guardian: { autonomy: 'allow-list', appRules: [{ app: 'mail', access: 'ask' }] },
+    });
+    const outcome = await world.run(world.task, 'click', send);
+    expect(outcome.status).toBe('done');
+    // The question was the one of an app that must be asked about, which Notepad in front would not have raised.
+    expect(world.approvals.asked).toHaveLength(1);
+    expect(world.desktop.acts).toHaveLength(1);
+  });
+
+  it('refuses a drag that starts in one window and ends in another, and lets one inside a window through', async () => {
+    const { windows } = sideBySide();
+    const world = await lookedAt({ windows });
+    const across = await world.run(world.task, 'drag', {
+      fromX: 0.1,
+      fromY: 0.5,
+      toX: 0.9,
+      toY: 0.5,
+      what: 'the slider',
+    });
+    expect(across.status).toBe('refused');
+    expect(across.observation).toContain('same window');
+    expect(world.desktop.acts).toEqual([]);
+    const within = await world.run(world.task, 'drag', {
+      fromX: 0.1,
+      fromY: 0.2,
+      toX: 0.2,
+      toY: 0.4,
+      what: 'the slider',
+    });
+    expect(within.status).toBe('done');
+  });
+
+  it('refuses the end of a drag that is in a window that is never touched, whatever the start', async () => {
+    const { windows } = sideBySide();
+    const world = await lookedAt({
+      windows,
+      guardian: { appRules: [{ app: 'mail', access: 'never' }] },
+    });
+    const outcome = await world.run(world.task, 'drag', {
+      fromX: 0.1,
+      fromY: 0.5,
+      toX: 0.9,
+      toY: 0.5,
+      what: 'the slider',
+    });
+    expect(outcome.status).not.toBe('done');
+    expect(world.desktop.acts).toEqual([]);
+  });
+
+  it.each([
+    ['click', send],
+    ['scroll', { x: 0.9, y: 0.5, amount: 3 }],
+    ['move_pointer', send],
+  ] as const)(
+    'does the same for %s: the pointer goes where the window is, not where the focus is',
+    async (name, args) => {
+      const { windows } = sideBySide();
+      const world = await lookedAt({
+        windows,
+        guardian: { appRules: [{ app: 'mail', access: 'never' }] },
+      });
+      const outcome = await world.run(world.task, name, args);
+      expect(outcome.status).toBe('denied');
+      expect(world.desktop.acts).toEqual([]);
+    },
+  );
+
+  it('does not guess when it cannot tell which window is there: the step is refused, and nobody is asked', async () => {
+    for (const windows of [new FakeWindows(null), new FakeWindows([]), null]) {
+      const world = await lookedAt({ windows });
+      const outcome = await world.run(world.task, 'click', save);
+      expect(outcome.status).toBe('refused');
+      expect(outcome.observation).toContain('cannot tell');
+      expect(world.approvals.asked).toHaveLength(0);
+      expect(world.desktop.acts).toEqual([]);
+    }
+  });
+
+  it('does not work a window whose program it cannot tell', async () => {
+    const world = await lookedAt({
+      windows: new FakeWindows([win(null, 'Something', SCREEN_BOUNDS)]),
+    });
+    const outcome = await world.run(world.task, 'click', save);
+    expect(outcome.status).toBe('refused');
+    expect(outcome.observation).toContain('program');
+    expect(world.desktop.acts).toEqual([]);
+  });
+
+  it('never works a window of Beekeeper itself, by the pointer or by the keys, and the gate says so', async () => {
+    const own = win('beekeeper', 'Beekeeper', SCREEN_BOUNDS, { own: true });
+    const world = await lookedAt({
+      windows: new FakeWindows([own]),
+      guardian: { autonomy: 'allow-list', appRules: [{ app: 'beekeeper', access: 'allow' }] },
+    });
+    for (const [name, args] of [
+      ['click', save],
+      ['scroll', { x: 0.5, y: 0.5, amount: 2 }],
+      ['type_text', { text: 'hello' }],
+      ['press_keys', { keys: ['enter'] }],
+    ] as const) {
+      const outcome = await world.run(world.task, name, args);
+      expect(outcome.status, name).toBe('denied');
+      expect(outcome.observation, name).toContain('never works its own windows');
+    }
+    expect(world.approvals.asked).toHaveLength(0);
+    expect(world.desktop.acts).toEqual([]);
+  });
+
+  it('does not type or press keys when it cannot tell which window is in front', async () => {
+    for (const windows of [new FakeWindows(null), null]) {
+      const world = await lookedAt({ windows });
+      const outcome = await world.run(world.task, 'type_text', { text: 'hello' });
+      expect(outcome.status).toBe('refused');
+      expect(world.desktop.acts).toEqual([]);
+    }
+  });
+
+  describe('when it changes after the user was asked', () => {
+    it.each([
+      ['another window opens over the place', 'over'],
+      ['a window of the same name is made to stand there instead', 'swap'],
+    ] as const)('does nothing when %s', async (_what, how) => {
+      const { notepad, mail, windows } = sideBySide();
+      const world = await lookedAt({
+        windows,
+        answers: (prompt) => {
+          if (prompt.prompt.title === 'Click the Save button') {
+            windows.windows =
+              how === 'over'
+                ? [win('mail', 'Inbox - Mail', LEFT), notepad, mail]
+                : [win('notepad', 'Untitled - Notepad', LEFT), mail];
+          }
+          return 'approved';
+        },
+      });
+      const outcome = await world.run(world.task, 'click', save);
+      expect(outcome.status).toBe('failed');
+      expect(outcome.observation).toContain('window under that place');
+      expect(world.desktop.acts).toEqual([]);
+    });
+
+    it('does nothing when it changes while the place is marked, which is after the question', async () => {
+      const { notepad, mail, windows } = sideBySide();
+      const world = await lookedAt({ windows });
+      world.desktop.whileShowing = () => {
+        windows.windows = [win('mail', 'Inbox - Mail', LEFT), notepad, mail];
+      };
+      const outcome = await world.run(world.task, 'click', save);
+      expect(outcome.status).toBe('failed');
+      expect(world.desktop.acts).toEqual([]);
+    });
+
+    it('does nothing when the window in front is another one, though the title and the program are the same', async () => {
+      const { windows } = sideBySide();
+      const world = await lookedAt({
+        windows,
+        answers: () => {
+          windows.front = win('notepad', 'Untitled - Notepad', LEFT);
+          return 'approved';
+        },
+      });
+      const outcome = await world.run(world.task, 'type_text', { text: 'hello' });
+      expect(outcome.status).toBe('failed');
+      expect(world.desktop.acts).toEqual([]);
+    });
+
+    it('does nothing when the window under the place keeps its handle and takes another title', async () => {
+      const { notepad, mail, windows } = sideBySide();
+      const world = await lookedAt({
+        windows,
+        answers: (prompt) => {
+          if (prompt.prompt.title === 'Click the Save button') {
+            windows.windows = [{ ...notepad, title: 'Sign in - Notepad' }, mail];
+          }
+          return 'approved';
+        },
+      });
+      const outcome = await world.run(world.task, 'click', save);
+      expect(outcome.status).toBe('failed');
+      expect(world.desktop.acts).toEqual([]);
+    });
+
+    it('does nothing when the screen has changed shape since the look', async () => {
+      const { windows } = sideBySide();
+      const world = await lookedAt({
+        windows,
+        screens: [
+          screen('one'),
+          { ...screen('two'), bounds: { x: 0, y: 0, width: 1600, height: 900 } },
+        ],
+      });
+      world.desktop.index = 1;
+      const outcome = await world.run(world.task, 'click', save);
+      expect(outcome.status).toBe('failed');
+      expect(outcome.observation).toContain('changed shape');
+      expect(world.desktop.acts).toEqual([]);
+    });
+
+    it('goes ahead when nothing changed', async () => {
+      const { windows } = sideBySide();
+      const world = await lookedAt({ windows });
+      const outcome = await world.run(world.task, 'click', save);
+      expect(outcome.status).toBe('done');
+      expect(world.windows?.asked).toContain('at');
+    });
   });
 });
 

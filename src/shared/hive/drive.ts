@@ -12,6 +12,14 @@ const fraction = z.number().min(0).max(1);
 export const PointSchema = z.object({ x: fraction, y: fraction }).strict();
 export type Point = z.infer<typeof PointSchema>;
 
+/** A rectangle of the screen, in pixels. */
+export interface PixelRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
 export const MOUSE_BUTTONS = ['left', 'right', 'middle'] as const;
 export type MouseButton = (typeof MOUSE_BUTTONS)[number];
 
@@ -152,6 +160,11 @@ export interface ScreenView {
   /** The one monitor the picture shows, or null when it shows the whole screen: every monitor together. */
   shown: string | null;
   activeWindow: WindowInfo | null;
+  /**
+   * Where the picture is on the screen, in pixels: what turns a place of the picture into a pixel of the screen, and
+   * with it into the window that is there. Absent when the engine did not say: nothing can then be done in it.
+   */
+  bounds?: PixelRect;
 }
 
 export function sameWindow(a: WindowInfo | null, b: WindowInfo | null): boolean {

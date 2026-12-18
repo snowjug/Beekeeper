@@ -116,6 +116,11 @@ architecture is built around "renderers cannot do anything the main process has 
   clipboard does, and is refused while it is off, which is how Beekeeper starts), refuse to type text that looks like a
   password or a key, and treat everything the program
   answers as data: parsed against a schema, window titles cut to one clean line, its own words never shown to a model.
+  A click, a scroll, a pointer move or a drag goes to the window under the pointer, not to the one in front, so Windows
+  is asked which window that is (both ends of a drag, which must be in one window) and Guardian is asked about that
+  program and that window, and again right before the step: it is done only if the very same window (the same handle,
+  program and title) is still there. Where Windows cannot say, or says a program it cannot name, nothing is done, and
+  a step in a window of Beekeeper's own (the bar, a question, the settings) is never allowed, by the pointer or by the keys.
   A label or a window title is read as a person reads it (hidden characters are dropped, full-width letters become
   ordinary ones) before it is matched against the words that make a step ask, such as Send, Delete or Sign in; letters
   of another alphabet that only look like Latin ones are not recognised.
