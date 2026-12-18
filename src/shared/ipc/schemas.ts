@@ -8,7 +8,7 @@ import type { Card } from '../cards';
 import { SettingsPatchSchema, type SettingsView } from '../settings';
 import type { WindowRole } from '../windows';
 import { dictationEventSchemas, dictationInvokeSchemas } from './areas/dictation.contract';
-import { guardianInvokeSchemas } from './areas/guardian.contract';
+import { guardianEventSchemas, guardianInvokeSchemas } from './areas/guardian.contract';
 import { speechEventSchemas, speechInvokeSchemas } from './areas/speech.contract';
 import { studioEventSchemas, studioInvokeSchemas } from './areas/studio.contract';
 import { EVENT_CHANNELS, INVOKE_CHANNELS, type EventChannel, type InvokeChannel } from './channels';
@@ -239,6 +239,7 @@ export const eventSchemas = {
   ...speechEventSchemas,
   ...studioEventSchemas,
   ...dictationEventSchemas,
+  ...guardianEventSchemas,
   'theme:changed': out<{ theme: 'light' | 'dark' }>(),
   'settings:changed': out<SettingsView>(),
   'settings:navigate': out<{ section: (typeof SETTINGS_PAGES)[number] }>(),

@@ -14,4 +14,13 @@ export const GUARDIAN_INVOKE = {
   'guardian:verifyAudit': ['settings'],
   /** Deletes the audit log and starts a new chain. */
   'guardian:clearAudit': ['settings'],
+  /** What the windows show about Guardian: whether a private session is on. */
+  'guardian:status': ['assistant', 'settings'],
+  /** Starts or ends a private session. */
+  'guardian:setPrivate': ['assistant', 'settings'],
+} as const satisfies Record<string, Roles>;
+
+export const GUARDIAN_EVENTS = {
+  /** Something a window shows about Guardian changed (a private session started or ended). */
+  'guardian:state': ['assistant', 'settings'],
 } as const satisfies Record<string, Roles>;

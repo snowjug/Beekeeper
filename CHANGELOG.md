@@ -23,6 +23,10 @@ All notable changes to Beekeeper are documented here. The format follows
 - **Audit log viewer.** Settings > Guardian > Audit log lists the newest entries of the audit log in plain words,
   checks the hash chain ("The chain is intact", or the file and line where it breaks) and can clear the log. Every
   change of the Guardian settings is now recorded there too, so loosening a rule leaves a trace.
+- **Private session.** The lock button in the assistant bar (and Settings > Guardian > Private session) starts a
+  private session: until you end it or quit Beekeeper nothing you ask is added to the history, and when it ends the
+  conversation so far is forgotten. It is off at every start. The audit log notes only that a session started and
+  ended.
 
 ### Changed
 

@@ -81,6 +81,9 @@ export class AssistantController {
       bridge.on('assistant:timerFired', (event) => this.onTimerFired(event)),
       bridge.on('assistant:cardUpdate', (event) => this.onCardUpdate(event)),
       bridge.on('settings:changed', (settings) => this.store.getState().setSettings(settings)),
+      bridge.on('guardian:state', (state) =>
+        this.store.getState().setPrivateSession(state.privateSession),
+      ),
       bridge.on('theme:changed', ({ theme }) => this.applyTheme(theme)),
       bridge.on('toast:show', (toast) =>
         showToast({
@@ -106,11 +109,14 @@ export class AssistantController {
       ),
     ];
 
-    const [settings, info] = await Promise.all([
+    const [settings, info, guardian] = await Promise.all([
       bridge.invoke('settings:get'),
       bridge.invoke('app:info'),
+      // The bar works without it: a private session just shows as off.
+      bridge.invoke('guardian:status').catch(() => null),
     ]);
     this.store.getState().setSettings(settings);
+    if (guardian !== null) this.store.getState().setPrivateSession(guardian.privateSession);
     this.applyTheme(info.theme);
     return () => {
       for (const off of offs) off();
@@ -308,6 +314,17 @@ export class AssistantController {
   async stopStream(cardId: string): Promise<void> {
     await this.bridge.invoke('assistant:stopStream', { cardId });
     this.store.getState().finishAnswer(cardId);
+  }
+
+  /** Starts or ends a private session: while it lasts, what you ask is not saved. */
+  async togglePrivate(): Promise<void> {
+    const on = !this.store.getState().privateSession;
+    try {
+      const state = await this.bridge.invoke('guardian:setPrivate', { on });
+      this.store.getState().setPrivateSession(state.privateSession);
+    } catch {
+      showToast({ title: "I couldn't change the private session", tone: 'warning' });
+    }
   }
 
   async setPinned(pinned: boolean): Promise<void> {

@@ -22,6 +22,12 @@ export interface GuardianAudit {
 
 export const MAX_AUDIT_ENTRIES = 200;
 
+/** What the windows show about Guardian itself. */
+export interface GuardianState {
+  /** A private session is on: what you ask is not saved and steps are recorded without detail. */
+  privateSession: boolean;
+}
+
 export const guardianInvokeSchemas = {
   'guardian:stop': { input: z.void(), output: out<GuardianStopResult>() },
   'guardian:preview': {
@@ -34,4 +40,13 @@ export const guardianInvokeSchemas = {
   },
   'guardian:verifyAudit': { input: z.void(), output: out<AuditVerification>() },
   'guardian:clearAudit': { input: z.void(), output: out<{ removed: number }>() },
+  'guardian:status': { input: z.void(), output: out<GuardianState>() },
+  'guardian:setPrivate': {
+    input: z.object({ on: z.boolean() }).strict(),
+    output: out<GuardianState>(),
+  },
+};
+
+export const guardianEventSchemas = {
+  'guardian:state': out<GuardianState>(),
 };

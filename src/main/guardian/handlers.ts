@@ -1,6 +1,7 @@
 import type { AuditEntry, AuditStatus, AuditVerification } from '@shared/guardian/audit';
 import type { ActionTarget, Decision } from '@shared/guardian/policy';
 import type { IpcRouter } from '../ipc/router';
+import type { PrivateSession } from './privateSession';
 import type { EmergencyStop } from './stop';
 import { cancelledTotal } from './stopReport';
 
@@ -22,11 +23,13 @@ export interface GuardianHandlerDeps {
   preview: (input: { kind: string; target?: ActionTarget }) => Decision;
   /** Opened on first use. */
   audit: () => AuditView;
+  /** Whoever hears about a change (the windows, the audit log) is wired to the session itself. */
+  privateSession: Pick<PrivateSession, 'isOn' | 'set'>;
 }
 
 /** What the windows may ask Guardian to do. Payloads are validated by the router (zod). */
 export function registerGuardianHandlers(deps: GuardianHandlerDeps): void {
-  const { router, stop, preview, audit } = deps;
+  const { router, stop, preview, audit, privateSession } = deps;
 
   router.handle('guardian:stop', () => {
     const result = stop.trigger('ui');
@@ -43,4 +46,10 @@ export function registerGuardianHandlers(deps: GuardianHandlerDeps): void {
   });
   router.handle('guardian:verifyAudit', () => audit().verify());
   router.handle('guardian:clearAudit', () => ({ removed: audit().clear() }));
+
+  router.handle('guardian:status', () => ({ privateSession: privateSession.isOn() }));
+  router.handle('guardian:setPrivate', ({ on }) => {
+    privateSession.set(on);
+    return { privateSession: privateSession.isOn() };
+  });
 }

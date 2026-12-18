@@ -43,6 +43,8 @@ import { createFeatures, type Features } from './features';
 import { createGuardianCore } from './guardian';
 import { registerGuardianHandlers } from './guardian/handlers';
 import { decide } from './guardian/policy';
+import { wirePrivateSession } from './guardian/privateEffects';
+import { PrivateSession } from './guardian/privateSession';
 import { protectedPaths } from './guardian/protectedPaths';
 import { auditGuardianSettings } from './guardian/settingsAudit';
 import { STOP_OPERATIONS } from './guardian/stopReport';
@@ -153,6 +155,8 @@ export function bootstrap(mainDir: string): AppContext {
   // The emergency stop exists from the start: whatever can run on the user's behalf registers with it.
   const guardianCore = createGuardianCore({ auditDir: paths.auditDir, logger });
   const { stop } = guardianCore;
+  // Off at every start: a private session lives in memory only.
+  const privateSession = new PrivateSession();
 
   // ---- configuration --------------------------------------------------------------------------
   const dotenv = loadDotEnvFiles([
@@ -349,9 +353,18 @@ export function bootstrap(mainDir: string): AppContext {
     logger,
     streamer: ai,
     emitStream: (event) => windows.send('assistant', 'assistant:stream', event),
+    isPrivate: () => privateSession.isOn(),
     newId: randomUUID,
   });
   stop.register({ id: STOP_OPERATIONS.streams, cancel: () => assistantService.cancelStreams() });
+  // A private session start or end is on record, shown in the windows, and ends by forgetting the talk.
+  wirePrivateSession({
+    session: privateSession,
+    audit: guardianCore.audit,
+    publish: (state) => windows.broadcast('guardian:state', state),
+    forget: () => assistantService.forgetConversation(),
+    logger,
+  });
   const services: CommandServices = {
     system,
     weather,
@@ -503,6 +516,7 @@ export function bootstrap(mainDir: string): AppContext {
     preview: (input) =>
       decide(input, { settings: settings.get().guardian, protectedPaths: protectedRoots }),
     audit: guardianCore.audit,
+    privateSession,
   });
   registerCircleHandlers(router, { service: circleService, controller: circle, windows });
   registerAiHandlers(router, {

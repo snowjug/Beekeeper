@@ -1,10 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
-import { GUARDIAN_INVOKE } from '@shared/ipc/areas/guardian.channels';
-import { canInvoke, INVOKE_CHANNELS } from '@shared/ipc/channels';
+import { GUARDIAN_EVENTS, GUARDIAN_INVOKE } from '@shared/ipc/areas/guardian.channels';
+import { canInvoke, canReceive, EVENT_CHANNELS, INVOKE_CHANNELS } from '@shared/ipc/channels';
 import type { AuditEntry, AuditStatus, AuditVerification } from '@shared/guardian/audit';
 import type { Decision } from '@shared/guardian/policy';
 import { validateInvoke } from '@main/ipc/validate';
 import { DEFAULT_AUDIT_ENTRIES, registerGuardianHandlers } from '@main/guardian/handlers';
+import { PrivateSession } from '@main/guardian/privateSession';
 import type { StopResult } from '@main/guardian/stop';
 
 type Handler = (input: unknown, context: { role: string; sender: { id: number } }) => unknown;
@@ -63,13 +64,14 @@ function setup(result: Partial<StopResult> = {}) {
     clear: vi.fn(() => 3),
   };
   const audit = vi.fn(() => log);
-  registerGuardianHandlers({ router: router as never, stop, preview, audit });
+  const privateSession = new PrivateSession();
+  registerGuardianHandlers({ router: router as never, stop, preview, audit, privateSession });
   const call = (channel: string, role = 'settings', input?: unknown): unknown => {
     const handler = handlers.get(channel);
     if (!handler) throw new Error(`no handler for ${channel}`);
     return handler(input, { role, sender: { id: 1 } });
   };
-  return { handlers, stop, preview, audit, log, call };
+  return { handlers, stop, preview, audit, log, privateSession, call };
 }
 
 describe('Guardian IPC handlers', () => {
@@ -218,5 +220,81 @@ describe('Guardian audit channels', () => {
     expect(audit).not.toHaveBeenCalled();
     call('guardian:verifyAudit');
     expect(audit).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('Guardian private session channels', () => {
+  it('are for the bar and the settings window, and the state reaches the same two', () => {
+    for (const channel of ['guardian:status', 'guardian:setPrivate'] as const) {
+      for (const role of ['assistant', 'settings']) {
+        expect(canInvoke(role as never, channel), `${role} ${channel}`).toBe(true);
+      }
+      for (const role of [
+        'circle',
+        'edgeGlow',
+        'onboarding',
+        'worker',
+        'studio',
+        'pin',
+        'dictation',
+      ]) {
+        expect(canInvoke(role as never, channel), `${role} ${channel}`).toBe(false);
+      }
+    }
+    expect(Object.keys(GUARDIAN_EVENTS)).toEqual(['guardian:state']);
+    expect(Object.keys(EVENT_CHANNELS)).toContain('guardian:state');
+    for (const role of ['assistant', 'settings']) {
+      expect(canReceive(role as never, 'guardian:state'), role).toBe(true);
+    }
+    for (const role of [
+      'circle',
+      'edgeGlow',
+      'onboarding',
+      'worker',
+      'studio',
+      'pin',
+      'dictation',
+    ]) {
+      expect(canReceive(role as never, 'guardian:state'), role).toBe(false);
+    }
+  });
+
+  it('take nothing to ask the state and a plain on or off to change it', () => {
+    expect(validateInvoke('guardian:status', undefined).ok).toBe(true);
+    expect(validateInvoke('guardian:status', {}).ok).toBe(false);
+    expect(validateInvoke('guardian:setPrivate', { on: true }).ok).toBe(true);
+    expect(validateInvoke('guardian:setPrivate', { on: false }).ok).toBe(true);
+    for (const bad of [{}, { on: 'yes' }, { on: 1 }, { on: true, keep: 'notes' }, undefined]) {
+      expect(validateInvoke('guardian:setPrivate', bad).ok, JSON.stringify(bad)).toBe(false);
+    }
+  });
+
+  it('say whether a session is on, and switch it on and off', () => {
+    const { call, privateSession } = setup();
+    expect(call('guardian:status', 'assistant')).toEqual({ privateSession: false });
+
+    expect(call('guardian:setPrivate', 'assistant', { on: true })).toEqual({
+      privateSession: true,
+    });
+    expect(privateSession.isOn()).toBe(true);
+    expect(call('guardian:status', 'settings')).toEqual({ privateSession: true });
+
+    expect(call('guardian:setPrivate', 'settings', { on: false })).toEqual({
+      privateSession: false,
+    });
+    expect(privateSession.isOn()).toBe(false);
+  });
+
+  it('leave the session as it was when it is asked for what it already is', () => {
+    const { call, privateSession } = setup();
+    const heard = vi.fn();
+    privateSession.onChange(heard);
+    expect(call('guardian:setPrivate', 'assistant', { on: false })).toEqual({
+      privateSession: false,
+    });
+    expect(heard).not.toHaveBeenCalled();
+    call('guardian:setPrivate', 'assistant', { on: true });
+    call('guardian:setPrivate', 'assistant', { on: true });
+    expect(heard).toHaveBeenCalledTimes(1);
   });
 });

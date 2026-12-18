@@ -36,6 +36,8 @@ export interface AssistantState {
   historyQuery: string;
   settings: SettingsView | null;
   theme: 'light' | 'dark';
+  /** A private session is on: what you ask is not saved. Lives in the main process; this mirrors it. */
+  privateSession: boolean;
   /** Notice shown under the cards (mic problems, model download hints). */
   notice: Notice | null;
   /** Increments on every TTS word boundary; the orb pulses on change. */
@@ -57,6 +59,7 @@ export interface AssistantActions {
   setTranscript: (transcript: Partial<TranscriptState>) => void;
   setSettings: (settings: SettingsView) => void;
   setTheme: (theme: 'light' | 'dark') => void;
+  setPrivateSession: (on: boolean) => void;
   setNotice: (notice: Notice | null) => void;
   addCards: (cards: Card[]) => void;
   replaceCard: (match: (card: Card) => boolean, replacement: Card | null) => void;
@@ -88,6 +91,7 @@ const initial: AssistantState = {
   historyQuery: '',
   settings: null,
   theme: 'dark',
+  privateSession: false,
   notice: null,
   pulse: 0,
   showCount: 0,
@@ -108,6 +112,7 @@ export const useAssistantStore = create<AssistantState & AssistantActions>()((se
     set((state) => ({ transcript: { ...state.transcript, ...transcript } })),
   setSettings: (settings) => set({ settings }),
   setTheme: (theme) => set({ theme }),
+  setPrivateSession: (privateSession) => set({ privateSession }),
   setNotice: (notice) => set({ notice }),
   addCards: (cards) =>
     set((state) => ({ cards: [...state.cards, ...cards].slice(-MAX_CARDS), view: 'home' })),
@@ -146,6 +151,7 @@ export const useAssistantStore = create<AssistantState & AssistantActions>()((se
       ...initial,
       settings: state.settings,
       theme: state.theme,
+      privateSession: state.privateSession,
       history: state.history,
       showCount: state.showCount,
     })),

@@ -27,6 +27,8 @@ export interface AssistantServiceDeps {
   logger: Logger;
   streamer: AnswerStreamer | null;
   emitStream: (event: StreamEvent) => void;
+  /** A private session is on: nothing that is asked is saved. Default: never. */
+  isPrivate?: () => boolean;
   now?: () => Date;
   newId: () => string;
 }
@@ -102,6 +104,15 @@ export class AssistantService {
   }
 
   /**
+   * Drops what was said so far: the short context that follow-ups and AI answers use, and the text of
+   * the last answer. Called when a private session ends, so it cannot reach a later request.
+   */
+  forgetConversation(): void {
+    this.turns = [];
+    this.lastAnswer = null;
+  }
+
+  /**
    * Aborts a streaming answer; returns how many streams were running. It never aborts the run that
    * is executing right now: "stop" / "never mind" calls this from inside its own run, and aborting
    * that run would drop its result (closing the bar).
@@ -162,7 +173,7 @@ export class AssistantService {
     const answer = answerTextOf(result.cards);
     if (answer) this.lastAnswer = answer;
 
-    if (settings.privacy.saveHistory) {
+    if (settings.privacy.saveHistory && !(this.deps.isPrivate?.() ?? false)) {
       services.history.add({
         at: now.getTime(),
         text,

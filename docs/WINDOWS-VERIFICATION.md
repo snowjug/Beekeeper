@@ -78,3 +78,19 @@ Esc and the `stop` command both end up in one registry of everything that runs f
 6. Switch **Read-only mode** on and off twice (four new entries). Quit Beekeeper, delete one whole line from the middle
    of the file and start it again: the red notice reads "Entries are missing: the numbering jumps." Press **Clear
    log** once more to leave a clean log.
+
+### GU-14: Private sessions
+
+1. Open the assistant bar (Ctrl+Shift+Space). The lock button next to the microphone reads "Start a private session"
+   and is not pressed. Ask "what time is it", open History (clock button): the question is listed.
+2. Press the lock button. It stays pressed ("End the private session") and the field now says "Private session:
+   nothing you ask is saved". Open Settings > Guardian > **Private session**: the switch is on too.
+3. In the bar ask "calculate 15% of 2400" and "what time is it". Open History: neither question was added, the list
+   still ends with the question of step 1.
+4. In Settings switch **Don't save what I ask** off. The lock button in the bar (leave it open) is no longer pressed.
+   Ask "tell me the time" and check that History lists it again. In the Audit log of Settings > Guardian (press
+   Refresh) the two newest entries read "Private session ended" and "Private session started"; neither says what you
+   asked.
+5. Switch the session on in the bar, ask "calculate 2 + 2", end it and say "repeat that": the card reads "Nothing to
+   repeat yet" (the conversation was forgotten when the session ended).
+6. Switch it on, quit Beekeeper from the tray and start it again: the session is off (it lives in memory only).

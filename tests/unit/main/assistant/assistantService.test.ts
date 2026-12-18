@@ -12,7 +12,12 @@ import {
 import { createFakeLogger, createFakeServices, NOW } from '../commands/helpers';
 
 function setup(
-  options: { streamer?: AnswerStreamer | null; ai?: boolean; history?: boolean } = {},
+  options: {
+    streamer?: AnswerStreamer | null;
+    ai?: boolean;
+    history?: boolean;
+    isPrivate?: () => boolean;
+  } = {},
 ) {
   const historyAdd = vi.fn((entry: Omit<HistoryEntry, 'id'>) => ({ id: 'history-1', ...entry }));
   const services = createFakeServices([], {
@@ -32,6 +37,7 @@ function setup(
     logger,
     streamer: options.streamer ?? null,
     emitStream,
+    ...(options.isPrivate ? { isPrivate: options.isPrivate } : {}),
     now: () => NOW,
     newId: () => `id-${(counter += 1)}`,
   });
@@ -74,6 +80,38 @@ describe('AssistantService.submit', () => {
     for (let index = 0; index < 7; index += 1)
       await service.submit(`calculate ${index} + 1`, 'text');
     expect(service.getTurns()).toHaveLength(5);
+  });
+
+  it('writes no history while a private session is on, and writes it again when it ends', async () => {
+    let privateOn = true;
+    const { service, historyAdd } = setup({ isPrivate: () => privateOn });
+
+    const result = await service.submit('calculate 15% of 2400', 'text');
+    expect(result.cards[0]).toMatchObject({ kind: 'calc' });
+    expect(historyAdd).not.toHaveBeenCalled();
+    // The answer still works as a follow-up while the session lasts.
+    expect(service.getTurns()).toHaveLength(1);
+    expect(service.getLastAnswerText()).toContain('360');
+
+    privateOn = false;
+    await service.submit('what time is it', 'text');
+    expect(historyAdd).toHaveBeenCalledTimes(1);
+    expect(historyAdd).toHaveBeenCalledWith(expect.objectContaining({ text: 'what time is it' }));
+  });
+
+  it('forgets the short context and the last answer when asked', async () => {
+    const { service } = setup();
+    await service.submit('calculate 15% of 2400', 'text');
+    expect(service.getTurns()).toHaveLength(1);
+    expect(service.getLastAnswerText()).not.toBeNull();
+
+    service.forgetConversation();
+
+    expect(service.getTurns()).toEqual([]);
+    expect(service.getLastAnswerText()).toBeNull();
+    const next = await service.submit('calculate 2 + 2', 'text');
+    expect(next.cards[0]).toMatchObject({ kind: 'calc' });
+    expect(service.getTurns()).toHaveLength(1);
   });
 
   it('falls back to a web search when nothing matches and no AI is configured', async () => {

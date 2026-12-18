@@ -24,6 +24,7 @@ export function InputBar({ levelRef, onToggleListening }: InputBarProps) {
   const listening = useAssistantStore((state) => state.listening);
   const pending = useAssistantStore((state) => state.pending);
   const pinned = useAssistantStore((state) => state.pinned);
+  const privateSession = useAssistantStore((state) => state.privateSession);
   const transcript = useAssistantStore((state) => state.transcript);
   const view = useAssistantStore((state) => state.view);
   const showCount = useAssistantStore((state) => state.showCount);
@@ -95,7 +96,9 @@ export function InputBar({ levelRef, onToggleListening }: InputBarProps) {
                 ? 'Listening - or just type'
                 : pending
                   ? 'Working on it...'
-                  : 'Ask Beekeeper, or press the orb to talk'
+                  : privateSession
+                    ? 'Private session: nothing you ask is saved'
+                    : 'Ask Beekeeper, or press the orb to talk'
             }
             aria-label="Ask Beekeeper"
             autoComplete="off"
@@ -110,6 +113,13 @@ export function InputBar({ levelRef, onToggleListening }: InputBarProps) {
           label={listening ? 'Stop listening' : 'Start listening'}
           active={listening}
           onClick={onToggleListening}
+        />
+        <IconButton
+          icon="lock"
+          label={privateSession ? 'End the private session' : 'Start a private session'}
+          active={privateSession}
+          aria-pressed={privateSession}
+          onClick={() => void controller.togglePrivate()}
         />
         <IconButton
           icon="history"

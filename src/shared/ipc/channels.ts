@@ -5,7 +5,7 @@
  */
 import type { WindowRole } from '../windows';
 import { DICTATION_EVENTS, DICTATION_INVOKE } from './areas/dictation.channels';
-import { GUARDIAN_INVOKE } from './areas/guardian.channels';
+import { GUARDIAN_EVENTS, GUARDIAN_INVOKE } from './areas/guardian.channels';
 import { SPEECH_EVENTS, SPEECH_INVOKE } from './areas/speech.channels';
 import { STUDIO_EVENTS, STUDIO_INVOKE } from './areas/studio.channels';
 
@@ -111,6 +111,7 @@ export const EVENT_CHANNELS = {
   ...SPEECH_EVENTS,
   ...STUDIO_EVENTS,
   ...DICTATION_EVENTS,
+  ...GUARDIAN_EVENTS,
 
   'theme:changed': ALL,
   'settings:changed': ALL,
