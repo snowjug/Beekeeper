@@ -559,6 +559,8 @@ describe('Azure Speech token', () => {
     expect((init.headers as Record<string, string>)['Ocp-Apim-Subscription-Key']).toBe(
       'speech-key-123',
     );
+    // The key goes to that one address and nowhere else: an answer that redirects is an error.
+    expect(init.redirect).toBe('error');
     now += 9 * 60_000;
     await ai.speechToken();
     expect(fetchMock).toHaveBeenCalledTimes(2);

@@ -159,6 +159,8 @@ export class AzureOpenAiClient {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'api-key': config.apiKey },
         body: JSON.stringify(body),
+        // The key and the question go to the endpoint that was set up and nowhere else.
+        redirect: 'error',
         signal: combined,
       });
     } catch (error) {

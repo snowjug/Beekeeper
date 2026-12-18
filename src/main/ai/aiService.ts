@@ -222,6 +222,8 @@ export class AiService implements AnswerStreamer {
         {
           method: 'POST',
           headers: { 'Ocp-Apim-Subscription-Key': key },
+          // The key goes to that one address and nowhere else.
+          redirect: 'error',
           signal: AbortSignal.timeout(SPEECH_TIMEOUT_MS),
         },
       );

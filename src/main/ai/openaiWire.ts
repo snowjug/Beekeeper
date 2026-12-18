@@ -306,6 +306,9 @@ export function createWireProvider(config: WireProviderConfig): ChatProvider {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', ...config.headers() },
             body: JSON.stringify(toWireBody(request, config.body)),
+            // The question and the key go to the address that was set up, and nowhere else: a server that answers
+            // with a redirect does not get to send them on, past the checks of where a request may go.
+            redirect: 'error',
             signal: controller.signal,
           });
         } catch (error) {
