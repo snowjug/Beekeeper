@@ -484,6 +484,56 @@ describe('what the server says it used, next to a refusal', () => {
 });
 
 describe('a refusal, and what goes wrong after it', () => {
+  const blocked = { error: { code: 'content_filter', message: 'blocked' } };
+
+  it('is a request that was answered when a filter says so as an error and nothing else: it is said as nothing, before the refusal', async () => {
+    const harness = setup(() => sseResponse([event(blocked), DONE]));
+    const { events, error } = await collect(harness);
+    expect(events).toEqual([{ type: 'withheld', characters: 0 }]);
+    expect(error).toMatchObject({ kind: 'content-filter' });
+  });
+
+  it('hands over what the same frame says it used, in front of the refusal that is an error', async () => {
+    const harness = setup(() =>
+      sseResponse([
+        event({ ...blocked, usage: { prompt_tokens: 100, completion_tokens: 0 } }),
+        DONE,
+      ]),
+    );
+    const { events, error } = await collect(harness);
+    expect(events).toEqual([
+      { type: 'usage', inputTokens: 100, outputTokens: 0 },
+      { type: 'withheld', characters: 0 },
+    ]);
+    expect(error).toMatchObject({ kind: 'content-filter' });
+  });
+
+  it('reads what a frame after a refusal that is an error says it used, and hands over nothing else', async () => {
+    const harness = setup(() =>
+      sseResponse([event(blocked), usageChunk(100, 200), delta('more words'), DONE]),
+    );
+    const { events, error } = await collect(harness);
+    expect(events).toEqual([
+      { type: 'usage', inputTokens: 100, outputTokens: 200 },
+      { type: 'withheld', characters: 0 },
+    ]);
+    expect(error).toMatchObject({ kind: 'content-filter' });
+  });
+
+  it('is a failure of the server when the error is any other, though what the same frame says it used is still read', async () => {
+    const harness = setup(() =>
+      sseResponse([
+        event({
+          error: { message: 'secret internal detail', code: 500 },
+          usage: { prompt_tokens: 100, completion_tokens: 0 },
+        }),
+      ]),
+    );
+    const { events, error } = await collect(harness);
+    expect(events).toEqual([{ type: 'usage', inputTokens: 100, outputTokens: 0 }]);
+    expect(error).toMatchObject({ kind: 'server' });
+  });
+
   it('stays a refusal when the server sends an error after it', async () => {
     const harness = setup(() =>
       sseResponse([finish('content_filter'), event({ error: { message: 'boom', code: 500 } })]),
@@ -702,14 +752,17 @@ describe('tool calls', () => {
 });
 
 describe('a failure in the answer', () => {
-  it('is a content filter when the server says so in the stream', async () => {
+  it('is a content filter when the server says so in the stream, and it is a request that was answered', async () => {
     const harness = setup(() =>
       sseResponse([delta('Par'), event({ error: { code: 'content_filter', message: 'blocked' } })]),
     );
     const { events, error } = await collect(harness);
     expect(error).toMatchObject({ kind: 'content-filter' });
     expect(error?.message).toContain('Ollama llama3.2');
-    expect(events).toEqual([{ type: 'text', delta: 'Par' }]);
+    expect(events).toEqual([
+      { type: 'text', delta: 'Par' },
+      { type: 'withheld', characters: 0 },
+    ]);
   });
 
   it('is a server failure for any other error in the stream, without the words the server used', async () => {

@@ -681,6 +681,47 @@ describe('a request that gave nothing to show, through the real wire and the met
     expect(meter.summary().total).toMatchObject({ requests: 1, inputTokens: 100 });
     expect(() => meter.assertAllowed(info)).toThrow(/spending limit/);
   });
+
+  describe('when the filter says so as an error in the stream, which is how Azure refuses a prompt', () => {
+    const blocked = { error: { code: 'content_filter', message: 'blocked' } };
+
+    it('counts it from what was sent, and the next request meets the limit', async () => {
+      const { runner, meter, info } = withCloud([frame(blocked), DONE_FRAME]);
+      const { error } = await collect(runner.run(SENT, new AbortController().signal));
+      expect(error?.kind).toBe('content-filter');
+      expect(meter.summary().total).toMatchObject({ requests: 1, inputTokens: 100 });
+      expect(() => meter.assertAllowed(info)).toThrow(/spending limit/);
+    });
+
+    it('counts what the same frame reports', async () => {
+      const { runner, meter } = withCloud([
+        frame({ ...blocked, usage: { prompt_tokens: 123, completion_tokens: 7 } }),
+        DONE_FRAME,
+      ]);
+      const { error } = await collect(runner.run(SENT, new AbortController().signal));
+      expect(error?.kind).toBe('content-filter');
+      expect(meter.summary().total).toMatchObject({
+        requests: 1,
+        inputTokens: 123,
+        outputTokens: 7,
+      });
+    });
+
+    it('counts what a frame after it reports', async () => {
+      const { runner, meter } = withCloud([
+        frame(blocked),
+        frame({ choices: [], usage: { prompt_tokens: 123, completion_tokens: 7 } }),
+        DONE_FRAME,
+      ]);
+      const { error } = await collect(runner.run(SENT, new AbortController().signal));
+      expect(error?.kind).toBe('content-filter');
+      expect(meter.summary().total).toMatchObject({
+        requests: 1,
+        inputTokens: 123,
+        outputTokens: 7,
+      });
+    });
+  });
 });
 
 describe('a request that a filter refused, and then the connection failed, through the real wire', () => {

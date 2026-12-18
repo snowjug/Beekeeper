@@ -175,14 +175,8 @@ class Assembler {
     if (!parsed.success) return;
     const chunk = parsed.data;
 
-    if (chunk.error !== undefined) {
-      const filtered = chunk.error.code === 'content_filter';
-      const kind = filtered ? 'content-filter' : 'server';
-      throw new AiError(kind, failureMessage(kind, this.label));
-    }
-
     // What the provider says it used is read first, from whatever frame it comes in: the same one as a refusal, or
-    // the one after it, is still a request that was made and billed.
+    // the one after it, or the one that carries an error, is still a request that was made and billed.
     const usage = chunk.usage;
     if (usage !== null && usage !== undefined) {
       const { prompt_tokens: inputTokens, completion_tokens: outputTokens } = usage;
@@ -193,6 +187,17 @@ class Assembler {
           ...(outputTokens === undefined ? {} : { outputTokens }),
         };
       }
+    }
+
+    if (chunk.error !== undefined) {
+      // A filter that says so as an error (how Azure refuses a prompt) is the same refusal as a finish reason of
+      // "content_filter": the request was answered, so it is raised when the stream ends, once what may still follow
+      // it has been read. Any other error ends the answer at once.
+      if (chunk.error.code === 'content_filter') {
+        this.filtered = true;
+        return;
+      }
+      throw new AiError('server', failureMessage('server', this.label));
     }
     // A refused answer is over: whatever the server goes on to say is not handed over.
     if (this.filtered) return;

@@ -50,7 +50,8 @@ architecture is built around "renderers cannot do anything the main process has 
   else: an answer that redirects (to another host, or from this PC to the internet) is an error, and nothing is sent
   on. A model that is edited while a request is under way is not asked with the old permission: the next one is made
   from the settings of that moment, and when it is no longer the one that was chosen and allowed (a server on this PC
-  changed to one in the cloud, another price) it is skipped. An answer that the model's content filter stopped is a
+  changed to one in the cloud, another price) it is skipped. An answer that the model's content filter stopped (also
+  when the server says so as an error in the stream) is a
   refusal, and an answer that ran out of room is said to be cut off: a tool call that was started in either is never
   run (a call with no arguments is not an empty call), and a task whose turn did not finish is not said to have gone
   well.
