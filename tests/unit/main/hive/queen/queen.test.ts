@@ -181,7 +181,7 @@ describe('the Queen and the screen', () => {
       /** The Guardian settings: how much it may do on its own, among others. */
       guardian?: Partial<Settings['guardian']>;
       /** What the engine says its state is, when it is asked without being started. */
-      peek?: () => EngineState | null;
+      peek?: () => EngineState | null | Promise<EngineState | null>;
       /** What state the engine says it is in when it is asked for its state, which starts it. Default: ready. */
       engineState?: () => EngineState;
       /** A step waits for this before it is done. */
@@ -243,9 +243,9 @@ describe('the Queen and the screen', () => {
       ...(options.peek === undefined
         ? {}
         : {
-            peek: () => {
+            peek: async () => {
               peeked += 1;
-              return Promise.resolve(options.peek?.() ?? null);
+              return (await options.peek?.()) ?? null;
             },
           }),
     };
@@ -914,6 +914,72 @@ describe('the Queen and the screen', () => {
         turns: HELD.slice(0, 2).concat([[text('It is open.'), done]]),
       });
       queen.port.start(REQUEST);
+      await queen.manager.idle();
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(stopped()).toBe(0);
+    });
+
+    const UNSURE: ReadonlyArray<readonly [string, () => EngineState | null]> = [
+      ['does not answer (a probe that timed out or came back garbled is null)', () => null],
+      [
+        'fails',
+        () => {
+          throw new Error('the probe broke');
+        },
+      ],
+    ];
+
+    it.each(UNSURE)(
+      'is dropped when the task is over even if the engine %s: not knowing is no reason to leave it confirmable',
+      async (_label, peek) => {
+        const { queen, stopped } = withScreen({ held: true, peek, turns: HELD });
+        queen.port.start(REQUEST);
+        await queen.manager.idle();
+        await vi.waitFor(() => expect(stopped()).toBe(1));
+      },
+    );
+
+    it('is dropped when the task is over and the engine cannot be asked at all', async () => {
+      const { queen, stopped } = withScreen({ held: true, turns: HELD });
+      queen.port.start(REQUEST);
+      await queen.manager.idle();
+      await vi.waitFor(() => expect(stopped()).toBe(1));
+    });
+
+    it('is not dropped by stopping an engine that the next task has begun to work by then', async () => {
+      let asked = 0;
+      let answer: (state: EngineState) => void = () => undefined;
+      const late = new Promise<EngineState>((resolve) => {
+        answer = resolve;
+      });
+      let letLook: () => void = () => undefined;
+      const observeHold: { gate: Promise<void> | null } = { gate: null };
+      const { queen, stopped, observed } = withScreen({
+        held: true,
+        observeHold,
+        // The first answer is for the task that begins, the second one for the clean-up of its held step.
+        peek: () => (asked++ === 1 ? late : 'ready'),
+        turns: [
+          ...HELD,
+          [call('use_screen', WHY, 'u2'), done],
+          [call('look_at_screen', {}, 'a2'), done],
+          [text('It is open.'), done],
+        ],
+      });
+      queen.port.start(REQUEST);
+      await queen.manager.idle();
+      const before = observed.length;
+      observeHold.gate = new Promise<void>((resolve) => {
+        letLook = resolve;
+      });
+      queen.port.start('open the file in Notepad');
+      // The new task is at its first look: it works the screen now.
+      await vi.waitFor(() => expect(observed.length).toBeGreaterThan(before));
+      answer('reviewing');
+      await new Promise((resolve) => setImmediate(resolve));
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(stopped()).toBe(0);
+      letLook();
       await queen.manager.idle();
       await new Promise((resolve) => setImmediate(resolve));
       expect(stopped()).toBe(0);

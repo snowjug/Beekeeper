@@ -224,14 +224,24 @@ export function createQueen(deps: QueenDeps): Queen {
 
   /**
    * A step that the engine still holds for the user to confirm must not outlive the task that asked for it: the task
-   * has said it is over, and confirming the step later would make it happen unseen. The engine is only asked, never
-   * started, and a session that holds nothing is left as it is.
+   * has said it is over, and confirming the step later would make it happen unseen. What the engine says about itself
+   * is only a help: an engine that does not answer, or answers garbled, may still be holding the step, so it is
+   * stopped all the same (stopping never starts a program, and ends one that does not confirm it). Only an engine
+   * that says it holds nothing is left as it is, and so is one that a task has begun to work since: it is theirs.
    */
   async function dropHeldStep(): Promise<void> {
-    if (desktop?.peek === undefined) return;
+    if (desktop === undefined || worked.size > 0) return;
+    let state: EngineState | null = null;
     try {
-      const state = await desktop.peek(new AbortController().signal);
-      if (state === 'reviewing') await desktop.stop();
+      state = (await desktop.peek?.(new AbortController().signal)) ?? null;
+    } catch {
+      // An engine that cannot be asked is treated like one that does not answer.
+    }
+    if (state !== null && state !== 'reviewing') return;
+    // The probe took a moment: another task may have begun to work the screen in it.
+    if (worked.size > 0) return;
+    try {
+      await desktop.stop();
     } catch (error) {
       deps.logger.warn('A step that the screen engine held could not be dropped', error);
     }

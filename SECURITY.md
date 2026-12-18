@@ -107,7 +107,8 @@ architecture is built around "renderers cannot do anything the main process has 
   What the model sees on screen is scanned for instructions like any other text. Esc stops the program within
   milliseconds (measured at about 1.3 ms against the real program on Linux; not yet measured on Windows) and a stop that
   it does not confirm in so many words ends it, a task that is cancelled while a step is under way stops that step in the
-  program, a step that the program holds for your confirmation is dropped when the task is over, a program that
+  program, a step that the program holds for your confirmation is dropped when the task is over (also when the program
+  does not say what it holds, but not when another task has begun to work it), a program that
   keeps crashing is left alone, switching the screen engine off in Settings ends the program at once and nothing starts
   it again, not even a look that was under way, removing it waits until the program is gone before its file is deleted,
   every picture that a step takes of its own (before it, while it settles, of its result, and again after a failed one)
