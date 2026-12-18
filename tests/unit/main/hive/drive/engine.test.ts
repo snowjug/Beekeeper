@@ -627,4 +627,20 @@ describe('the state, resuming and stopping', () => {
     await expect(engine.state(signal)).resolves.toBe('ready');
     expect(launcher.started).toHaveLength(6);
   });
+
+  it('does not hold it against the program when a call that was waiting is ended by a release', async () => {
+    const { engine, deskdive, launcher, signal } = setup();
+    for (let round = 0; round < 4; round += 1) {
+      await engine.state(signal);
+      deskdive.silent.add('desktop_observe');
+      const failed = codeOf(engine.observe(signal));
+      await settle();
+      engine.release();
+      expect(await failed).toBe('crashed');
+    }
+    deskdive.silent.clear();
+    // Four calls were cut short, and it still starts: the limit is for a program that keeps ending by itself.
+    await expect(engine.observe(signal)).resolves.toMatchObject({ width: 1280 });
+    expect(launcher.started).toHaveLength(5);
+  });
 });

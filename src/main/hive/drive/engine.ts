@@ -177,7 +177,10 @@ export class DeskDiveEngine implements DesktopPort {
   release(): void {
     const client = this.client;
     this.client = null;
-    client?.close();
+    if (client === null) return;
+    // Ending it on purpose is not the program failing: a call that was waiting is not held against it.
+    this.counted.add(client);
+    client.close();
   }
 
   // -------------------------------------------------------------------------------------------------------------------
