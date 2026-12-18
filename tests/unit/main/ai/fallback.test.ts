@@ -1,0 +1,399 @@
+import { describe, expect, it, vi } from 'vitest';
+import type { ProviderInfo } from '@shared/ai/providers';
+import type { ChatEvent, ChatProvider, ChatRequest } from '@main/ai/chat';
+import { AiError, type AiErrorKind } from '@main/ai/errors';
+import { streamWithFallback, type FallbackOptions, type RunEvent } from '@main/ai/fallback';
+
+function info(id: string, overrides: Partial<ProviderInfo> = {}): ProviderInfo {
+  return {
+    id,
+    label: id.toUpperCase(),
+    kind: 'openai-compatible',
+    model: `${id}-model`,
+    local: false,
+    tier: 'balanced',
+    capabilities: ['tools'],
+    price: { inputPerMillion: 1, outputPerMillion: 4 },
+    ...overrides,
+  };
+}
+
+const A = info('a');
+const B = info('b');
+const C = info('c');
+const D = info('d');
+
+const REQUEST: ChatRequest = { messages: [{ role: 'user', content: 'hello' }] };
+
+const text = (delta: string): ChatEvent => ({ type: 'text', delta });
+const done: ChatEvent = { type: 'done', reason: 'stop' };
+const failure = (kind: AiErrorKind): AiError => new AiError(kind, `${kind} happened`);
+
+type Step = ChatEvent | Error;
+
+/** A provider that plays a script: events in order, an Error is thrown where it stands. */
+function scripted(provider: ProviderInfo, script: readonly Step[]) {
+  const calls = { count: 0, signals: [] as AbortSignal[], requests: [] as ChatRequest[] };
+  const chat: ChatProvider = {
+    info: provider,
+    async *stream(request, signal) {
+      calls.count += 1;
+      calls.signals.push(signal);
+      calls.requests.push(request);
+      for (const step of script) {
+        if (step instanceof Error) throw step;
+        yield step;
+        await Promise.resolve();
+      }
+    },
+  };
+  return { chat, calls };
+}
+
+type Fake = ReturnType<typeof scripted>;
+
+function setup(fakes: Record<string, Fake>, extra: Partial<FallbackOptions> = {}) {
+  const open = vi.fn((candidate: ProviderInfo): ChatProvider => {
+    const fake = fakes[candidate.id];
+    if (fake === undefined) throw new AiError('unconfigured', `${candidate.id} has no key`);
+    return fake.chat;
+  });
+  const logger = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() };
+  const options: FallbackOptions = { open, logger, ...extra };
+  return { open, logger, options };
+}
+
+async function drain(
+  generator: AsyncGenerator<RunEvent>,
+): Promise<{ events: RunEvent[]; error: AiError | null }> {
+  const events: RunEvent[] = [];
+  try {
+    for await (const event of generator) events.push(event);
+    return { events, error: null };
+  } catch (error) {
+    if (!(error instanceof AiError)) throw error;
+    return { events, error };
+  }
+}
+
+function run(
+  candidates: readonly ProviderInfo[],
+  options: FallbackOptions,
+  signal: AbortSignal = new AbortController().signal,
+) {
+  return drain(streamWithFallback(candidates, REQUEST, signal, options));
+}
+
+const kinds = (events: readonly RunEvent[]): string[] => events.map((event) => event.type);
+
+describe('a provider that answers', () => {
+  it('is used alone, and its events reach the caller in order, after the name of the provider', async () => {
+    const a = scripted(A, [
+      text('Hel'),
+      text('lo'),
+      { type: 'usage', inputTokens: 12, outputTokens: 2 },
+      done,
+    ]);
+    const { options } = setup({ a });
+    const { events, error } = await run([A, B], options);
+    expect(error).toBeNull();
+    expect(kinds(events)).toEqual(['provider', 'text', 'text', 'usage', 'done']);
+    expect(events[0]).toEqual({ type: 'provider', info: A });
+    expect(a.calls.count).toBe(1);
+  });
+
+  it('gets the request and the signal it was given', async () => {
+    const a = scripted(A, [text('x'), done]);
+    const controller = new AbortController();
+    const { options } = setup({ a });
+    await run([A], options, controller.signal);
+    expect(a.calls.requests[0]).toBe(REQUEST);
+    expect(a.calls.signals[0]).toBe(controller.signal);
+  });
+
+  it('carries tool calls through', async () => {
+    const call = { id: 'call_1', name: 'open_app', arguments: '{"name":"notepad"}' };
+    const a = scripted(A, [
+      { type: 'tool-call', call },
+      { type: 'done', reason: 'tool-calls' },
+    ]);
+    const { options } = setup({ a });
+    const { events } = await run([A], options);
+    expect(events).toContainEqual({ type: 'tool-call', call });
+  });
+});
+
+describe('a provider that fails before it says anything', () => {
+  it.each(['rate-limit', 'server', 'network', 'timeout', 'auth', 'not-found'] as const)(
+    'hands over to the next one on %s, and says so',
+    async (kind) => {
+      const a = scripted(A, [failure(kind)]);
+      const b = scripted(B, [text('From B'), done]);
+      const { options } = setup({ a, b });
+      const { events, error } = await run([A, B], options);
+      expect(error).toBeNull();
+      expect(kinds(events)).toEqual(['provider', 'fallback', 'provider', 'text', 'done']);
+      expect(events[1]).toEqual({ type: 'fallback', from: A, to: B, reason: kind });
+      expect(events[2]).toEqual({ type: 'provider', info: B });
+      expect(a.calls.count).toBe(1);
+      expect(b.calls.count).toBe(1);
+    },
+  );
+
+  it('hands over when the provider cannot even be opened, such as a missing key', async () => {
+    const b = scripted(B, [text('From B'), done]);
+    const { options, open } = setup({ b });
+    const { events, error } = await run([A, B], options);
+    expect(error).toBeNull();
+    expect(open).toHaveBeenCalledTimes(2);
+    expect(kinds(events)).toEqual(['fallback', 'provider', 'text', 'done']);
+    expect(events[0]).toEqual({ type: 'fallback', from: A, to: B, reason: 'unconfigured' });
+  });
+
+  it('hands over when the stream ends without having said it was done and without any output', async () => {
+    const a = scripted(A, []);
+    const b = scripted(B, [text('From B'), done]);
+    const { options } = setup({ a, b });
+    const { events, error } = await run([A, B], options);
+    expect(error).toBeNull();
+    expect(events.find((event) => event.type === 'fallback')).toMatchObject({ reason: 'network' });
+  });
+
+  it('keeps going down the list, and names each switch', async () => {
+    const a = scripted(A, [failure('rate-limit')]);
+    const b = scripted(B, [failure('server')]);
+    const c = scripted(C, [text('From C'), done]);
+    const { options } = setup({ a, b, c });
+    const { events } = await run([A, B, C], options);
+    expect(events.filter((event) => event.type === 'fallback')).toEqual([
+      { type: 'fallback', from: A, to: B, reason: 'rate-limit' },
+      { type: 'fallback', from: B, to: C, reason: 'server' },
+    ]);
+  });
+
+  it('turns something that is not an AiError into a server failure, and says in the log what it was', async () => {
+    const a = scripted(A, [new TypeError('x is undefined')]);
+    const b = scripted(B, [text('From B'), done]);
+    const { options, logger } = setup({ a, b });
+    const { events, error } = await run([A, B], options);
+    expect(error).toBeNull();
+    expect(events.find((event) => event.type === 'fallback')).toMatchObject({ reason: 'server' });
+    expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('"a"'), expect.any(TypeError));
+  });
+});
+
+describe('a failure that another provider must not paper over', () => {
+  it.each(['content-filter', 'bad-request'] as const)(
+    'ends the run on %s, asking no one else',
+    async (kind) => {
+      const a = scripted(A, [failure(kind)]);
+      const b = scripted(B, [text('From B'), done]);
+      const { options } = setup({ a, b });
+      const { events, error } = await run([A, B], options);
+      expect(error?.kind).toBe(kind);
+      expect(kinds(events)).toEqual(['provider']);
+      expect(b.calls.count).toBe(0);
+    },
+  );
+
+  it('ends the run after the user has seen part of an answer, whatever the failure', async () => {
+    const a = scripted(A, [text('Par'), failure('network')]);
+    const b = scripted(B, [text('From B'), done]);
+    const { options } = setup({ a, b });
+    const { events, error } = await run([A, B], options);
+    expect(error?.kind).toBe('network');
+    expect(kinds(events)).toEqual(['provider', 'text']);
+    expect(b.calls.count).toBe(0);
+  });
+
+  it('counts a tool call as something the user has seen too', async () => {
+    const call = { id: 'c1', name: 'x', arguments: '{}' };
+    const a = scripted(A, [{ type: 'tool-call', call }, failure('server')]);
+    const b = scripted(B, [text('From B'), done]);
+    const { options } = setup({ a, b });
+    const { error } = await run([A, B], options);
+    expect(error?.kind).toBe('server');
+    expect(b.calls.count).toBe(0);
+  });
+
+  it('ends the run when the answer was cut off after some output, rather than starting another', async () => {
+    const a = scripted(A, [text('Par')]);
+    const b = scripted(B, [text('From B'), done]);
+    const { options } = setup({ a, b });
+    const { error } = await run([A, B], options);
+    expect(error?.kind).toBe('network');
+    expect(b.calls.count).toBe(0);
+  });
+
+  it('does not mind usage events that came before the failure: nothing was shown yet', async () => {
+    const a = scripted(A, [{ type: 'usage', inputTokens: 5, outputTokens: 0 }, failure('server')]);
+    const b = scripted(B, [text('From B'), done]);
+    const { options } = setup({ a, b });
+    const { error, events } = await run([A, B], options);
+    expect(error).toBeNull();
+    expect(events.some((event) => event.type === 'fallback')).toBe(true);
+  });
+});
+
+describe('when every provider fails', () => {
+  it('tells the user about the last provider that was tried', async () => {
+    const a = scripted(A, [failure('rate-limit')]);
+    const b = scripted(B, [failure('network')]);
+    const { options } = setup({ a, b });
+    const { error } = await run([A, B], options);
+    expect(error?.kind).toBe('network');
+    expect(a.calls.count).toBe(1);
+    expect(b.calls.count).toBe(1);
+  });
+
+  it('stops after three providers, and says what the third one said', async () => {
+    const fakes = {
+      a: scripted(A, [failure('server')]),
+      b: scripted(B, [failure('rate-limit')]),
+      c: scripted(C, [failure('timeout')]),
+      d: scripted(D, [text('From D'), done]),
+    };
+    const { options } = setup(fakes);
+    const { error } = await run([A, B, C, D], options);
+    expect(error?.kind).toBe('timeout');
+    expect(fakes.d.calls.count).toBe(0);
+  });
+
+  it('can be told to try more, or fewer', async () => {
+    const fakes = {
+      a: scripted(A, [failure('server')]),
+      b: scripted(B, [failure('server')]),
+      c: scripted(C, [failure('server')]),
+      d: scripted(D, [text('From D'), done]),
+    };
+    const more = await run([A, B, C, D], setup(fakes, { maxAttempts: 4 }).options);
+    expect(more.error).toBeNull();
+    const single = scripted(A, [failure('server')]);
+    const fewer = setup({ a: single, b: scripted(B, [text('x'), done]) }, { maxAttempts: 1 });
+    expect((await run([A, B], fewer.options)).error?.kind).toBe('server');
+  });
+
+  it('says that nothing is set up when there was nothing to try', async () => {
+    const { options } = setup({});
+    const { error } = await run([], options);
+    expect(error?.kind).toBe('no-provider');
+  });
+});
+
+describe('the spending limit', () => {
+  const overLimit = (blocked: readonly string[]) => (candidate: ProviderInfo) => {
+    if (blocked.includes(candidate.id)) throw new AiError('budget', 'limit reached');
+  };
+
+  it('keeps a cloud model out and lets one on this PC answer, saying why', async () => {
+    const local = info('local', { local: true, price: null });
+    const cloud = scripted(A, [text('From the cloud'), done]);
+    const onPc = scripted(local, [text('From this PC'), done]);
+    const { options, open } = setup({ a: cloud, local: onPc }, { allow: overLimit(['a']) });
+    const { events, error } = await run([A, local], options);
+    expect(error).toBeNull();
+    expect(open).not.toHaveBeenCalledWith(A);
+    expect(cloud.calls.count).toBe(0);
+    expect(events[0]).toEqual({ type: 'fallback', from: A, to: local, reason: 'budget' });
+    expect(events).toContainEqual({ type: 'text', delta: 'From this PC' });
+  });
+
+  it('does not count a model that was kept out as one of the attempts', async () => {
+    const fakes = {
+      a: scripted(A, [text('no'), done]),
+      b: scripted(B, [text('no'), done]),
+      c: scripted(C, [failure('server')]),
+      d: scripted(D, [failure('server')]),
+      e: scripted(info('e'), [text('From E'), done]),
+    };
+    const { options } = setup(fakes, { allow: overLimit(['a', 'b']), maxAttempts: 3 });
+    const { error, events } = await run([A, B, C, D, info('e')], options);
+    expect(error).toBeNull();
+    expect(events).toContainEqual({ type: 'text', delta: 'From E' });
+  });
+
+  it('says the limit is reached when every model was kept out by it', async () => {
+    const { options } = setup(
+      { a: scripted(A, []), b: scripted(B, []) },
+      { allow: overLimit(['a', 'b']) },
+    );
+    const { error } = await run([A, B], options);
+    expect(error?.kind).toBe('budget');
+  });
+
+  it('tells the user about a model that failed rather than about the limit that kept another out', async () => {
+    const local = info('local', { local: true, price: null });
+    const onPc = scripted(local, [failure('network')]);
+    const { options } = setup({ a: scripted(A, []), local: onPc }, { allow: overLimit(['a']) });
+    const { error } = await run([A, local], options);
+    expect(error?.kind).toBe('network');
+  });
+
+  it('is not hidden when the check itself fails in some other way: that ends the run', async () => {
+    const { options } = setup(
+      { a: scripted(A, []) },
+      {
+        allow: () => {
+          throw new AiError('server', 'meter broke');
+        },
+      },
+    );
+    const { error } = await run([A], options);
+    expect(error?.kind).toBe('server');
+  });
+});
+
+describe('a cancel', () => {
+  it('is never held against the provider: nobody else is asked', async () => {
+    const controller = new AbortController();
+    const a: ChatProvider = {
+      info: A,
+      async *stream(_request, signal) {
+        yield await Promise.resolve(text('Par'));
+        controller.abort();
+        if (signal.aborted) throw new AiError('aborted', 'Cancelled.');
+      },
+    };
+    const b = scripted(B, [text('From B'), done]);
+    const { options } = setup({ b });
+    const withA: FallbackOptions = {
+      ...options,
+      open: (candidate) => (candidate.id === 'a' ? a : b.chat),
+    };
+    const { error } = await run([A, B], withA, controller.signal);
+    expect(error?.kind).toBe('aborted');
+    expect(b.calls.count).toBe(0);
+  });
+
+  it('ends the run before any provider when it was cancelled already', async () => {
+    const controller = new AbortController();
+    controller.abort();
+    const a = scripted(A, [text('x'), done]);
+    const { options, open } = setup({ a });
+    const { error } = await run([A], options, controller.signal);
+    expect(error?.kind).toBe('aborted');
+    expect(open).not.toHaveBeenCalled();
+  });
+
+  it('is told apart from a failure when a provider reports it in its own way', async () => {
+    const controller = new AbortController();
+    const a: ChatProvider = {
+      info: A,
+      // eslint-disable-next-line require-yield
+      async *stream() {
+        controller.abort();
+        await Promise.resolve();
+        throw new DOMException('The operation was aborted', 'AbortError');
+      },
+    };
+    const b = scripted(B, [text('From B'), done]);
+    const { options } = setup({ b });
+    const { error } = await run(
+      [A, B],
+      { ...options, open: (candidate) => (candidate.id === 'a' ? a : b.chat) },
+      controller.signal,
+    );
+    expect(error?.kind).toBe('aborted');
+    expect(b.calls.count).toBe(0);
+  });
+});
