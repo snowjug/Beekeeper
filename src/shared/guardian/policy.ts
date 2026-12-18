@@ -166,6 +166,25 @@ export function matchAppAccess(
   return strictest;
 }
 
+/**
+ * Whether a window is one an agent may not touch, and so may not look at either: a program on the built-in list
+ * (whatever the rules say), or one that the user's rules say never. Guardian refuses a step in such a window as
+ * "app-blocked" by the same test.
+ */
+export function isOffLimits(
+  settings: Pick<GuardianSettings, 'appRules'>,
+  window: {
+    app?: string | undefined;
+    title?: string | undefined;
+    also?: readonly string[] | undefined;
+  },
+): boolean {
+  return (
+    isBuiltinBlockedApp(window.app, window.also) ||
+    matchAppAccess(settings.appRules, window) === 'never'
+  );
+}
+
 /** What the tool says it is about to touch. Every field is data from the tool, never a command. */
 export const ActionTargetSchema = z
   .object({

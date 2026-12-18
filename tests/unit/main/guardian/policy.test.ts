@@ -12,6 +12,7 @@ import {
   DECISION_MESSAGES,
   GuardianSchema,
   isGuideOnly,
+  isOffLimits,
   normalizeAppName,
   type AppRule,
   type AutonomyLevel,
@@ -619,5 +620,57 @@ describe('guide-only mode', () => {
 
   it('is off with the settings a person starts with', () => {
     expect(isGuideOnly(settingsOf({}))).toBe(false);
+  });
+});
+
+describe('windows an agent may not look at', () => {
+  const RULES: AppRule[] = [
+    { app: 'notepad', access: 'never' },
+    { app: 'mail', access: 'ask' },
+    { app: 'calc', access: 'allow' },
+    { app: 'chrome', title: 'bank', access: 'never' },
+  ];
+  const WINDOWS: Array<{ app?: string; title?: string }> = [
+    { app: 'notepad' },
+    { app: 'C:\\Windows\\System32\\Notepad.EXE', title: 'Untitled' },
+    { app: 'mail' },
+    { app: 'calc' },
+    { app: 'chrome', title: 'My Bank - Google Chrome' },
+    { app: 'chrome', title: 'News - Google Chrome' },
+    { app: 'KeePass.exe' },
+    { app: '1Password' },
+    { app: 'C:\\Windows\\System32\\Taskmgr.exe' },
+    { app: 'wt' },
+    { app: 'paint' },
+    { title: 'A window of no program' },
+  ];
+
+  it('is the same question as Guardian refusing a click in that window as one it never touches', () => {
+    const settings = settingsOf({ appRules: RULES });
+    let refused = 0;
+    for (const window of WINDOWS) {
+      const blocked =
+        decide({ kind: 'input.click', target: window }, { settings }).code === 'app-blocked';
+      expect(isOffLimits(settings, window), JSON.stringify(window)).toBe(blocked);
+      if (blocked) refused += 1;
+    }
+    // notepad twice, the bank page, and the four programs that are on the list whatever the rules say.
+    expect(refused).toBe(7);
+  });
+
+  it('is true for a program on the built-in list and for one the user never wants touched, and not for the rest', () => {
+    const settings = settingsOf({ appRules: RULES });
+    expect(isOffLimits(settings, { app: 'KeePass.exe' })).toBe(true);
+    expect(isOffLimits(settings, { app: 'notepad' })).toBe(true);
+    expect(isOffLimits(settings, { app: 'chrome', title: 'My Bank' })).toBe(true);
+    expect(isOffLimits(settings, { app: 'chrome', title: 'News' })).toBe(false);
+    expect(isOffLimits(settings, { app: 'mail' })).toBe(false);
+    expect(isOffLimits(settings, { app: 'paint' })).toBe(false);
+    expect(isOffLimits(settingsOf({}), { app: 'notepad' })).toBe(false);
+  });
+
+  it('cannot be switched off by a rule that allows a program on the built-in list', () => {
+    const settings = settingsOf({ appRules: [{ app: 'keepass', access: 'allow' }] });
+    expect(isOffLimits(settings, { app: 'keepass' })).toBe(true);
   });
 });
