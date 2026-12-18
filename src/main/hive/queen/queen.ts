@@ -113,6 +113,8 @@ export function createQueen(deps: QueenDeps): Queen {
 
   // Which tasks worked the screen and are not over: the finished view no longer says so.
   const worked = new Set<string>();
+  const screenAllowed = (): boolean =>
+    deps.drive?.enabled() === true && deps.settings().guardian.screenAccess !== 'deny';
   const screen =
     deps.drive === undefined
       ? null
@@ -126,6 +128,9 @@ export function createQueen(deps: QueenDeps): Queen {
               title: window.title,
             }),
           sleep: deps.drive.sleep ?? sleep,
+          // The screen may be taken only while the user allows it: Settings' switch and "Your screen" in Guardian. It
+          // is asked again inside every step, because a task that was allowed once goes on after the user took it back.
+          mayCapture: screenAllowed,
           // The task owns the engine from its first ask on, whatever that comes to: it is watched for a takeover and
           // kept from the idle release, so a first look that fails does not leave the program running for good.
           onEngaged: (taskId) => {
@@ -150,7 +155,7 @@ export function createQueen(deps: QueenDeps): Queen {
       // the task has asked for them (use_screen) and the user allowed it.
       visible: (tool, scope) => {
         if (screen === null || !screenTools.has(tool.name)) return true;
-        if (deps.drive?.enabled() !== true) return false;
+        if (!screenAllowed()) return false;
         // The way in is shown until it has been taken, and the tools it opens only after that.
         const open = screen.unlocked(scope.taskId);
         if (tool.name === screen.gateway) return !open;

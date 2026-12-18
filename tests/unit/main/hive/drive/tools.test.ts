@@ -89,6 +89,8 @@ class FakeDesktop implements DesktopPort {
   actAttempts = 0;
   /** Runs while a step is under way, as something that happens to the user's screen meanwhile does. */
   whileActing: (() => void) | null = null;
+  /** Runs while a picture is being taken, as something that happens to the user's settings meanwhile does. */
+  whileObserving: (() => void) | null = null;
   private timeline: readonly ScreenView[] | null = null;
   private tick = 0;
 
@@ -100,6 +102,7 @@ class FakeDesktop implements DesktopPort {
 
   observe(_signal: AbortSignal, options?: ObserveOptions): Promise<ScreenView> {
     this.observed.push(options);
+    this.whileObserving?.();
     const failure = this.observeFailures.shift();
     if (failure !== undefined) return Promise.reject(failure);
     if (this.observeError !== null) return Promise.reject(this.observeError);
@@ -154,6 +157,8 @@ function setup(
     screenText?: string;
     /** Which windows may be looked at: the pictures of the others are not shown to anybody. */
     mayLookAt?: (window: WindowInfo) => boolean;
+    /** Whether the user still allows the screen to be taken: asked before and after every capture of a step. */
+    mayCapture?: () => boolean;
     answers?: (prompt: AskedPrompt) => 'approved' | 'declined';
   } = {},
 ) {
@@ -185,6 +190,7 @@ function setup(
     desktop,
     ...(options.screenText === undefined ? {} : { screenText: { read } }),
     ...(options.mayLookAt === undefined ? {} : { mayLookAt: options.mayLookAt }),
+    ...(options.mayCapture === undefined ? {} : { mayCapture: options.mayCapture }),
     sleep,
     onWorking,
     onEngaged,
@@ -914,6 +920,91 @@ describe('acting on the screen', () => {
     expect(outcome.status).toBe('failed');
     expect(outcome.observation).toContain(words);
     expect(outcome.observation).not.toContain('raw text');
+  });
+});
+
+describe('when the user switches the screen off in the middle of a task', () => {
+  const save = { x: 0.3, y: 0.4, what: 'the Save button' };
+
+  function withSwitch() {
+    const on = { value: true };
+    const made = setup({ mayCapture: () => on.value });
+    return { ...made, on };
+  }
+
+  async function afterTheFirstLook() {
+    const made = withSwitch();
+    const task = made.begin();
+    await made.run(task, 'look_at_screen');
+    made.approvals.asked.length = 0;
+    return { ...made, task, taken: made.desktop.observed.length };
+  }
+
+  it('does not plan a step once it is off: nobody is asked, nothing is taken, nothing is done', async () => {
+    const { run, task, desktop, approvals, on, taken } = await afterTheFirstLook();
+    on.value = false;
+    const outcome = await run(task, 'click', save);
+    expect(outcome.status).toBe('refused');
+    expect(outcome.observation).toContain('switched off');
+    expect(approvals.asked).toEqual([]);
+    expect(desktop.observed).toHaveLength(taken);
+    expect(desktop.acts).toEqual([]);
+  });
+
+  it('takes no picture and does nothing when it is switched off while the user is asked to allow the step', async () => {
+    const { run, task, desktop, approvals, on, taken } = await afterTheFirstLook();
+    approvals.onAsk = (asked) => {
+      on.value = false;
+      asked.answer('approved');
+    };
+    const outcome = await run(task, 'click', save);
+    expect(approvals.asked).toHaveLength(1);
+    expect(desktop.observed).toHaveLength(taken);
+    expect(desktop.acts).toEqual([]);
+    expect(outcome.status).toBe('failed');
+    expect(outcome.observation).toContain('switched off');
+    expect(outcome.pictures).toBeUndefined();
+  });
+
+  it('drops the picture, and does nothing, when it is switched off while the picture is being taken', async () => {
+    const { run, task, desktop, on } = await afterTheFirstLook();
+    desktop.whileObserving = () => {
+      on.value = false;
+    };
+    const outcome = await run(task, 'click', save);
+    expect(desktop.acts).toEqual([]);
+    expect(outcome.status).toBe('failed');
+    expect(outcome.pictures).toBeUndefined();
+  });
+
+  it('does not hand over the picture of the result when it is switched off during the step, and says that the step was done', async () => {
+    const { run, task, desktop, on } = await afterTheFirstLook();
+    desktop.whileActing = () => {
+      on.value = false;
+    };
+    const outcome = await run(task, 'click', save);
+    expect(desktop.acts).toHaveLength(1);
+    expect(outcome.pictures).toBeUndefined();
+    expect(outcome.observation).toContain('switched off');
+    expect(outcome.observation).toContain('was done');
+  });
+
+  it('does not look at all while it is off', async () => {
+    const { run, begin, desktop, on } = withSwitch();
+    on.value = false;
+    const outcome = await run(begin(), 'look_at_screen');
+    expect(outcome.status).toBe('failed');
+    expect(outcome.observation).toContain('switched off');
+    expect(desktop.observed).toEqual([]);
+    expect(outcome.pictures).toBeUndefined();
+  });
+
+  it('goes on as before while it is on', async () => {
+    const { run, task, desktop } = await afterTheFirstLook();
+    const outcome = await run(task, 'click', save);
+    expect(outcome.status).toBe('done');
+    expect(desktop.acts).toHaveLength(1);
+    expect(pixels(outcome)).toEqual(['two']);
   });
 });
 

@@ -184,6 +184,8 @@ describe('the Queen and the screen', () => {
       held?: boolean;
       /** A look is refused with this. */
       observeError?: DesktopError;
+      /** Runs after a look was taken and accepted, as the user changing a setting meanwhile does. */
+      afterLook?: () => void;
       /** While this holds a promise, a look waits for it. */
       observeHold?: { gate: Promise<void> | null };
       /** What the engine shows, one picture for each look, the last one for the rest. */
@@ -245,6 +247,16 @@ describe('the Queen and the screen', () => {
       drive: {
         desktop,
         enabled: options.enabled ?? (() => true),
+        ...(options.afterLook === undefined
+          ? {}
+          : {
+              screenText: {
+                read: () => {
+                  options.afterLook?.();
+                  return Promise.resolve('');
+                },
+              },
+            }),
         // The screen needs no real moment to show what a step did, here.
         sleep: () => Promise.resolve(),
         ...(options.stopAll === undefined ? {} : { stopAll: options.stopAll }),
@@ -732,6 +744,52 @@ describe('the Queen and the screen', () => {
       expect(released()).toBe(0);
       await vi.advanceTimersByTimeAsync(1000);
       expect(released()).toBe(1);
+    });
+  });
+
+  describe('when the user takes "Your screen" back in the middle of a task', () => {
+    it('stops offering the tools for the screen at once, and works no step that the model plans from the old picture', async () => {
+      let take: () => void = () => undefined;
+      const built = withScreen({
+        afterLook: () => take(),
+        turns: [
+          [call('use_screen', WHY, 'u'), done],
+          [call('look_at_screen', {}, 'a'), done],
+          [call('click', { x: 0.2, y: 0.1, what: 'the Save button' }, 'b'), done],
+          [text('I could not click it.'), done],
+        ],
+      });
+      take = () => {
+        built.settings.guardian.screenAccess = 'deny';
+      };
+      built.queen.port.start(REQUEST);
+      await built.queen.manager.idle();
+      // The model is not shown the screen tools in the turn after, and the click it asked for anyway is not a tool.
+      expect(names(built.requests[1])).toContain('click');
+      expect(names(built.requests[2])).not.toContain('click');
+      expect(names(built.requests[2])).not.toContain('look_at_screen');
+      expect(built.acts).toEqual([]);
+      expect(built.observed).toHaveLength(1);
+    });
+
+    it('also takes the tools away when the screen engine is switched off in Settings', async () => {
+      const on = { value: true };
+      let take: () => void = () => undefined;
+      const built = withScreen({
+        enabled: () => on.value,
+        afterLook: () => take(),
+        turns: [
+          [call('use_screen', WHY, 'u'), done],
+          [call('look_at_screen', {}, 'a'), done],
+          [text('Done.'), done],
+        ],
+      });
+      take = () => {
+        on.value = false;
+      };
+      built.queen.port.start(REQUEST);
+      await built.queen.manager.idle();
+      expect(names(built.requests[2])).not.toContain('click');
     });
   });
 

@@ -48,6 +48,13 @@ export interface DriveToolsDeps {
    * Without it every window may be looked at.
    */
   mayLookAt?: (window: WindowInfo) => boolean;
+  /**
+   * Whether the user still allows the screen to be taken for tasks, right now: the switch of the screen engine in
+   * Settings, and "Your screen" in Guardian. It is asked before and after every picture a step takes of its own (the
+   * check before a step, the looks while it settles, the look at the result), because those do not pass the gate as a
+   * look does. Without it the screen is always allowed.
+   */
+  mayCapture?: () => boolean;
   /** Waits; the engine needs a moment to show what a step did. */
   sleep: (milliseconds: number, signal: AbortSignal) => Promise<void>;
   /** The first look of a task worked: from now on the task works the screen, and what the user does to it matters. */
@@ -99,6 +106,19 @@ const MAX_SCREEN_TEXT_CHARS = 1200;
 const MAX_SHOWN_CHARS = 40;
 /** What a task is told when the window in front is one that is not looked at. It never says which window it is. */
 const OFF_LIMITS = 'The window in front is one Beekeeper never looks at.';
+/** What a task is told when the user switched the screen off for tasks while it works. */
+const SCREEN_OFF =
+  'Screen use was switched off, so Beekeeper cannot look at the screen or work it any more. Say what you could not do.';
+const SCREEN_OFF_AFTER =
+  'The step was done, but screen use was switched off, so there is no picture of the result. Say what you did and that you cannot see what came of it.';
+
+/** The user switched the screen off while a step was under way: no picture is taken, or the one taken is dropped. */
+class ScreenOff extends Error {
+  constructor() {
+    super(SCREEN_OFF);
+    this.name = 'ScreenOff';
+  }
+}
 /** The longest name of a monitor a model may give. */
 const MAX_MONITOR_NAME_CHARS = 80;
 /** What a model may say in its reason for working the screen, and how much of it the user is shown. */
@@ -394,6 +414,7 @@ const HELD =
 
 /** What a model is told when the engine could not do a step. Never the words of an error that came from outside. */
 export function describeDesktopError(error: unknown): string {
+  if (error instanceof ScreenOff) return SCREEN_OFF;
   if (error instanceof DesktopError) return ENGINE_WORDS[error.code];
   return ENGINE_WORDS.crashed;
 }
@@ -435,14 +456,22 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
   ): Promise<ScreenView> {
     const where = monitor === undefined ? looks.monitorOf(taskId) : (monitor ?? undefined);
     const asked = where === undefined ? options : { ...options, monitor: where };
+    const stillAllowed = (): void => {
+      if (deps.mayCapture?.() === false) throw new ScreenOff();
+    };
+    stillAllowed();
+    let view: ScreenView;
     try {
-      return await desktop.observe(signal, asked);
+      view = await desktop.observe(signal, asked);
     } catch (error) {
       if (signal.aborted || !(error instanceof DesktopError) || !STUMBLES.has(error.code)) {
         throw error;
       }
-      return desktop.observe(signal, asked);
+      view = await desktop.observe(signal, asked);
     }
+    // Switched off while the picture was being taken: it is dropped here, and goes to nobody.
+    stillAllowed();
+    return view;
   }
 
   /**
@@ -538,6 +567,7 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
       description: spec.description,
       args: spec.args,
       plan: (args, ctx): ToolPlan => {
+        if (deps.mayCapture?.() === false) return { ok: false, message: SCREEN_OFF };
         if (looks.missesOf(ctx.taskId) >= MISSES_BEFORE_GIVING_UP) {
           return { ok: false, message: GIVE_UP };
         }
@@ -920,6 +950,8 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
       const { taskId, action, window, done, mark } = slots as ActSlots;
       const before = looks.of(taskId);
       let marked = false;
+      // The step reached the engine: what comes after it, a picture that cannot be taken, does not undo that.
+      let happened = false;
       try {
         // The user was asked about the window that was in front when the screen was looked at.
         const now = await see(taskId, ctx.signal, { small: true });
@@ -933,6 +965,7 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
         }
         marked = await preview(action, mark, ctx.signal);
         const result = await desktop.act(action, ctx.signal);
+        happened = true;
         await clearMarks(marked, ctx.signal);
         marked = false;
         if (result === 'held') {
@@ -992,6 +1025,11 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
         };
       } catch (error) {
         await clearMarks(marked, ctx.signal);
+        if (error instanceof ScreenOff) {
+          // Not a step that missed, and not the user's takeover: the user switched the screen off.
+          looks.lose(taskId, SCREEN_OFF);
+          return failure(ctx, happened ? SCREEN_OFF_AFTER : SCREEN_OFF);
+        }
         met(taskId, error);
         looks.lose(
           taskId,

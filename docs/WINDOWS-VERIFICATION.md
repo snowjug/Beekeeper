@@ -186,7 +186,9 @@ Notepad open with an empty document.
    runs, press Remove in Settings: the engine ends and is gone (Settings waits for it before it deletes the file), the
    task goes on with a message in words ("The screen engine is not available") and cannot look again, and nothing is
    left running. Do the same with "Let tasks use the screen" switched off in Settings while a look is under way: no
-   picture comes, and `deskdive.exe` is not started again by that look.
+   picture comes, and `deskdive.exe` is not started again by that look. Set Settings > Guardian > Your screen to
+   **Never** while a task works the screen, and ask the task to click again: it is told that screen use was switched
+   off, nothing is clicked and no picture comes.
 8. In Task Manager find `deskdive.exe` while a task works. About a minute after the task ends it is gone, and after
    the quit of Beekeeper it is gone.
 9. A step that DeskDive itself thinks destructive (clicking a button called "Delete") waits for DeskDive's own
