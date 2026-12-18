@@ -74,6 +74,24 @@ function reportedFailure(failures: readonly Failure[]): AiError {
   return new AiError('no-provider', failureMessage('no-provider', ''));
 }
 
+/**
+ * Whether a provider that was made now is the one the route was made for. The route, the local-only rule and the
+ * spending check were decided for the entry as it was listed; a provider is made from the settings as they are when
+ * it is opened, and they may have been edited in between (a server on this PC changed to one in the cloud). Only what
+ * those decisions rest on has to be the same: a new name or tier decides nothing.
+ */
+function sameRoute(planned: ProviderInfo, actual: ProviderInfo): boolean {
+  const abilities = (info: ProviderInfo): string => [...info.capabilities].sort().join(',');
+  return (
+    planned.id === actual.id &&
+    planned.kind === actual.kind &&
+    planned.model === actual.model &&
+    planned.local === actual.local &&
+    JSON.stringify(planned.price) === JSON.stringify(actual.price) &&
+    abilities(planned) === abilities(actual)
+  );
+}
+
 export async function* streamWithFallback(
   candidates: readonly ProviderInfo[],
   request: ChatRequest,
@@ -105,6 +123,10 @@ export async function* streamWithFallback(
     let finished = false;
     try {
       const provider = options.open(info);
+      // Nothing is sent to a provider that is not the one that was chosen and allowed: it is as good as not set up.
+      if (!sameRoute(info, provider.info)) {
+        throw new AiError('unconfigured', failureMessage('unconfigured', info.label));
+      }
       const previous = failures.at(-1);
       if (previous !== undefined) {
         yield { type: 'fallback', from: previous.info, to: info, reason: previous.error.kind };

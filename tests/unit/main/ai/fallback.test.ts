@@ -187,6 +187,56 @@ describe('a provider that fails before it says anything', () => {
   });
 });
 
+describe('a provider that is not the one the route was made for', () => {
+  // The route, the local-only rule and the spending check were decided for the entry as it was listed. A provider
+  // that is made later, from settings that were edited meanwhile, may be another one.
+  const LOCAL_ONE = info('l', { local: true, price: null });
+
+  it('is not used: a local one that became a cloud one is skipped, and the next one is taken', async () => {
+    const nowCloud = scripted(info('l', { local: false }), [text('a private question left'), done]);
+    const b = scripted(B, [text('From B'), done]);
+    const { options } = setup({ l: nowCloud, b });
+    const { events, error } = await run([LOCAL_ONE, B], options);
+    expect(error).toBeNull();
+    expect(nowCloud.calls.count).toBe(0);
+    expect(events.find((event) => event.type === 'fallback')).toMatchObject({
+      from: { id: 'l' },
+      to: { id: 'b' },
+      reason: 'unconfigured',
+    });
+    expect(events).toContainEqual({ type: 'text', delta: 'From B' });
+  });
+
+  it('ends the run when it was the last one, and still asks nothing of it', async () => {
+    const nowCloud = scripted(info('l', { local: false }), [text('a private question left'), done]);
+    const { options } = setup({ l: nowCloud });
+    const { events, error } = await run([LOCAL_ONE], options);
+    expect(error?.kind).toBe('unconfigured');
+    expect(nowCloud.calls.count).toBe(0);
+    expect(kinds(events)).toEqual([]);
+  });
+
+  it.each([
+    ['a price that is another', { price: { inputPerMillion: 0, outputPerMillion: 0 } }],
+    ['a model that is another', { model: 'another-model' }],
+    ['capabilities that are fewer', { capabilities: [] }],
+  ] as const)('is not used either with %s', async (_label, changed) => {
+    const edited = scripted({ ...B, ...changed }, [text('x'), done]);
+    const { options } = setup({ b: edited });
+    const { error } = await run([B], options);
+    expect(error?.kind).toBe('unconfigured');
+    expect(edited.calls.count).toBe(0);
+  });
+
+  it('is used when only its name or its tier changed: that decides nothing', async () => {
+    const renamed = scripted({ ...B, label: 'Renamed', tier: 'fast' }, [text('From B'), done]);
+    const { options } = setup({ b: renamed });
+    const { events, error } = await run([B], options);
+    expect(error).toBeNull();
+    expect(events).toContainEqual({ type: 'text', delta: 'From B' });
+  });
+});
+
 describe('a failure that another provider must not paper over', () => {
   it.each(['content-filter', 'bad-request'] as const)(
     'ends the run on %s, asking no one else',

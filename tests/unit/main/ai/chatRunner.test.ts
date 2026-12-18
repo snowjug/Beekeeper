@@ -6,6 +6,7 @@ import type { ChatEvent, ChatProvider, ChatRequest } from '@main/ai/chat';
 import { createChatRunner, type RunOptions } from '@main/ai/chatRunner';
 import { AiError } from '@main/ai/errors';
 import type { RunEvent } from '@main/ai/fallback';
+import { createRegistry } from '@main/ai/registry';
 import { UsageMeter, type UsageStore } from '@main/ai/usageMeter';
 
 const REQUEST: ChatRequest = { messages: [{ role: 'user', content: 'x'.repeat(40) }] };
@@ -363,5 +364,70 @@ describe('what an answer costs', () => {
     expect((await ask(harness)).error?.kind).toBe('budget');
     harness.configure({ monthlyLimitUsd: 10 });
     expect((await ask(harness)).error).toBeNull();
+  });
+});
+
+describe('a provider that is edited while an earlier one is still being asked', () => {
+  const sse = `data: ${JSON.stringify({ choices: [{ delta: { content: 'Cloud' }, finish_reason: 'stop' }] })}\n\ndata: [DONE]\n\n`;
+
+  function withProviders(baseUrls: Record<'first' | 'backup', string>) {
+    let current = SettingsSchema.parse({
+      ai: {
+        localOnly: true,
+        monthlyLimitUsd: 0,
+        llmProviders: [
+          { id: 'first', label: 'First', model: 'm', baseUrl: baseUrls.first },
+          { id: 'backup', label: 'Backup', model: 'm', baseUrl: baseUrls.backup },
+        ],
+      },
+    });
+    const asked: string[] = [];
+    const logger = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() };
+    const editBackup = (baseUrl: string): void => {
+      current = SettingsSchema.parse({
+        ...current,
+        ai: {
+          ...current.ai,
+          llmProviders: current.ai.llmProviders.map((provider) =>
+            provider.id === 'backup' ? { ...provider, baseUrl } : provider,
+          ),
+        },
+      });
+    };
+    const registry = createRegistry({
+      settings: () => current,
+      keys: { get: (name) => (name === 'llm:backup' ? 'test-only-key' : null) },
+      env: {},
+      logger,
+      fetch: (input) => {
+        const url =
+          typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+        asked.push(url);
+        if (url.startsWith('http://localhost:11434/')) {
+          // The user edits the fallback while the first server is being asked.
+          editBackup('https://cloud.invalid/v1');
+          return Promise.reject(new TypeError('The first local server is unavailable'));
+        }
+        return Promise.resolve(new Response(sse));
+      },
+    });
+    const meter = new UsageMeter({
+      store: new MemoryStore(),
+      limitUsd: () => current.ai.monthlyLimitUsd,
+    });
+    const runner = createChatRunner({ registry, meter, settings: () => current, logger });
+    return { runner, asked, meter };
+  }
+
+  it('is not opened as a cloud server: a private question stays on this PC, and a limit of nothing holds', async () => {
+    const { runner, asked, meter } = withProviders({
+      first: 'http://localhost:11434/v1',
+      backup: 'http://localhost:1234/v1',
+    });
+    const { events, error } = await collect(runner.run(REQUEST, new AbortController().signal));
+    expect(asked).toEqual(['http://localhost:11434/v1/chat/completions']);
+    expect(error).not.toBeNull();
+    expect(events.filter((event) => event.type === 'text')).toEqual([]);
+    expect(meter.summary().total.costUsd).toBe(0);
   });
 });

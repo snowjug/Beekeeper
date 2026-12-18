@@ -48,7 +48,9 @@ architecture is built around "renderers cannot do anything the main process has 
   settings editor and the main process apply the same rule, and a settings file that holds a bad address resets only
   the AI section. A request that carries a key or your question goes to the address that was set up and to nowhere
   else: an answer that redirects (to another host, or from this PC to the internet) is an error, and nothing is sent
-  on.
+  on. A model that is edited while a request is under way is not asked with the old permission: the next one is made
+  from the settings of that moment, and when it is no longer the one that was chosen and allowed (a server on this PC
+  changed to one in the cloud, another price) it is skipped.
 - **Files.** The custom protocol serves only the bundled renderer, the voice model file and
   in-memory captures; path traversal is rejected. Paths received from the UI are checked against
   Beekeeper-owned folders; the Capture Studio only ever touches files it created itself.
