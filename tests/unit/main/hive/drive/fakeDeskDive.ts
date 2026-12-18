@@ -35,6 +35,8 @@ export class FakeDeskDive {
   nextObserve: { text: string; image?: { data: string } } | null = null;
   /** The next picture is refused with this error. */
   nextRefusal: { code: number; message: string } | null = null;
+  /** How session_stop is answered: as the program does, or in a way that does not confirm that it stopped. */
+  stopAnswer: 'confirmed' | 'nothing' | 'error' | 'still-running' = 'confirmed';
   /** Tools that never answer. */
   readonly silent = new Set<string>();
   readonly calls: Call[] = [];
@@ -102,8 +104,22 @@ export class FakeDeskDive {
         proc.reply(id, this.result(this.status()));
         return;
       case 'session_stop':
-        this.state = 'terminated';
-        proc.reply(id, this.result(this.status()));
+        switch (this.stopAnswer) {
+          case 'nothing':
+            proc.reply(id, null);
+            return;
+          case 'error':
+            proc.reply(id, this.result({ error: 'not now' }, true));
+            return;
+          case 'still-running':
+            this.state = 'running';
+            proc.reply(id, this.result(this.status()));
+            return;
+          case 'confirmed':
+            this.state = 'terminated';
+            proc.reply(id, this.result(this.status()));
+            return;
+        }
         return;
       case 'session_resume':
         if (this.state !== 'running') this.state = 'ready';

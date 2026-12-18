@@ -190,7 +190,10 @@ Control V` while the clipboard permission in Settings > Guardian is **Never**: t
 9. A step that DeskDive itself thinks destructive (clicking a button called "Delete") waits for DeskDive's own
    confirmation on the screen: Beekeeper says so ("The step waits for the user to confirm it on the screen
    themselves") and does not click again. Click **Confirm** on DeskDive's overlay within ten seconds: the step happens.
-   If you ignore it, nothing happens.
+   If you ignore it, nothing happens. Ask for the same step again, and this time cancel the task on its card (or let it
+   end) while DeskDive's overlay still waits for you: the overlay goes away, and nothing happens even if you click where
+   **Confirm** was. Start a step that takes a while (a wait of several seconds) and cancel the task during it: the step
+   stops at once.
 10. With the model in the cloud, confirm in Settings > Privacy and PRIVACY.md that pictures of the screen are only sent
     after you allowed the look, and not at all with **Keep questions on this PC** on and only a cloud model enabled.
 

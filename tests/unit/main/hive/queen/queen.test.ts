@@ -180,6 +180,8 @@ describe('the Queen and the screen', () => {
       actGate?: Promise<void>;
       /** A step is refused with this. */
       actError?: DesktopError;
+      /** The engine keeps every step for the user to confirm on the screen. */
+      held?: boolean;
       /** What the engine shows, one picture for each look, the last one for the rest. */
       pictures?: readonly ScreenView[];
       /** How long the engine is kept after the last task that worked the screen. */
@@ -196,6 +198,7 @@ describe('the Queen and the screen', () => {
     let peeked = 0;
     let resumed = 0;
     let released = 0;
+    let stopped = 0;
     const desktop: DesktopPort = {
       observe: (_signal, observeOptions) => {
         observed.push(observeOptions);
@@ -205,7 +208,7 @@ describe('the Queen and the screen', () => {
         acts.push(action);
         if (options.actError !== undefined) throw options.actError;
         if (options.actGate !== undefined) await options.actGate;
-        return 'done';
+        return options.held === true ? 'held' : 'done';
       },
       show: () => Promise.resolve(),
       state: () => Promise.resolve('ready'),
@@ -217,7 +220,10 @@ describe('the Queen and the screen', () => {
         options.onResume?.();
         return Promise.resolve();
       },
-      stop: () => Promise.resolve(),
+      stop: () => {
+        stopped += 1;
+        return Promise.resolve();
+      },
       ...(options.peek === undefined
         ? {}
         : {
@@ -247,6 +253,7 @@ describe('the Queen and the screen', () => {
       peeked: () => peeked,
       resumed: () => resumed,
       released: () => released,
+      stopped: () => stopped,
     };
   }
 
@@ -658,6 +665,60 @@ describe('the Queen and the screen', () => {
       await queen.manager.idle();
       await vi.advanceTimersByTimeAsync(10_000);
       expect(released()).toBe(0);
+    });
+  });
+
+  describe('a step that the engine holds for the user to confirm on the screen', () => {
+    const HELD: readonly (readonly RunEvent[])[] = [
+      [call('use_screen', WHY, 'u'), done],
+      [call('look_at_screen', {}, 'a'), done],
+      [call('click', { x: 0.2, y: 0.1, what: 'Delete all' }, 'b'), done],
+      [text('It waits for you to confirm it.'), done],
+      [text('NOT DONE: it was not confirmed yet.'), done],
+      [text('It waits for you to confirm it.'), done],
+    ];
+
+    it('is dropped when the task is over, so that confirming it later cannot make it happen after the task said it was over', async () => {
+      const { queen, acts, stopped } = withScreen({
+        held: true,
+        peek: () => 'reviewing',
+        turns: HELD,
+      });
+      queen.port.start(REQUEST);
+      await queen.manager.idle();
+      expect(acts).toHaveLength(1);
+      await vi.waitFor(() => expect(stopped()).toBe(1));
+    });
+
+    it('is dropped when the task is cancelled', async () => {
+      let open: () => void = () => undefined;
+      const actGate = new Promise<void>((resolve) => {
+        open = resolve;
+      });
+      const { queen, acts, stopped } = withScreen({
+        held: true,
+        actGate,
+        peek: () => 'reviewing',
+        turns: HELD,
+      });
+      const started = queen.port.start(REQUEST);
+      await vi.waitFor(() => expect(acts).toHaveLength(1));
+      if (started.ok) queen.manager.control(started.view.id, 'cancel');
+      open();
+      await queen.manager.idle();
+      expect(queen.manager.list()[0]).toMatchObject({ state: 'cancelled' });
+      await vi.waitFor(() => expect(stopped()).toBe(1));
+    });
+
+    it('leaves an engine alone that has nothing held: a task that ends well does not stop it', async () => {
+      const { queen, stopped } = withScreen({
+        peek: () => 'ready',
+        turns: HELD.slice(0, 2).concat([[text('It is open.'), done]]),
+      });
+      queen.port.start(REQUEST);
+      await queen.manager.idle();
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(stopped()).toBe(0);
     });
   });
 

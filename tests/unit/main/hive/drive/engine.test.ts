@@ -591,6 +591,55 @@ describe('doing things on the screen', () => {
     expect(deskdive.called('session_stop')).toHaveLength(1);
     expect(deskdive.state).toBe('terminated');
   });
+
+  it('stops the engine when the task is cancelled while a step is under way: the step that was sent must not happen after the cancel', async () => {
+    const { engine, deskdive } = setup();
+    await engine.state(new AbortController().signal);
+    deskdive.silent.add('desktop_act');
+    const cancel = new AbortController();
+    const failed = codeOf(
+      engine.act({ type: 'click', at: ORIGIN, button: 'left', count: 1 }, cancel.signal),
+    );
+    await settle();
+    expect(deskdive.called('desktop_act')).toHaveLength(1);
+    cancel.abort();
+    expect(await failed).toBe('stopped');
+    await settle();
+    expect(deskdive.called('session_stop')).toHaveLength(1);
+    expect(deskdive.state).toBe('terminated');
+  });
+
+  it('does not stop the engine for a step that was cancelled before it was sent: there is nothing to stop', async () => {
+    const { engine, deskdive } = setup();
+    await engine.state(new AbortController().signal);
+    const cancel = new AbortController();
+    cancel.abort();
+    expect(await codeOf(engine.act({ type: 'move', at: ORIGIN }, cancel.signal))).toBe('stopped');
+    await settle();
+    expect(deskdive.called('desktop_act')).toHaveLength(0);
+    expect(deskdive.called('session_stop')).toHaveLength(0);
+  });
+
+  it('does not stop the engine for a step that was cancelled while the program started: it was never sent', async () => {
+    const { engine, deskdive, launcher } = setup();
+    launcher.mute = true;
+    const cancel = new AbortController();
+    const failed = codeOf(engine.act({ type: 'move', at: ORIGIN }, cancel.signal));
+    await settle();
+    const proc = launcher.last;
+    cancel.abort();
+    // The program shakes hands after the task has gone.
+    proc.reply(proc.idOf(0), {
+      protocolVersion: '2024-11-05',
+      capabilities: {},
+      serverInfo: { name: 'deskdive', version: '0.3.0' },
+    });
+    deskdive.attach(proc);
+    expect(await failed).toBe('stopped');
+    await settle();
+    expect(deskdive.called('desktop_act')).toHaveLength(0);
+    expect(deskdive.called('session_stop')).toHaveLength(0);
+  });
 });
 
 describe('marks on the screen', () => {
@@ -793,6 +842,30 @@ describe('the state, resuming and stopping', () => {
     launcher.last.breakPipe = true;
     await expect(engine.stop()).resolves.toBeUndefined();
     expect(launcher.last.killed).toBe(true);
+  });
+
+  it.each([
+    ['nothing', 'nothing'],
+    ['an error of the tool', 'error'],
+    ['that the session still runs', 'still-running'],
+  ] as const)(
+    'ends the program when its answer to a stop is %s: a stop that is not confirmed is not taken for one',
+    async (_label, answer) => {
+      const { engine, deskdive, launcher, signal } = setup();
+      await engine.state(signal);
+      deskdive.stopAnswer = answer;
+      await expect(engine.stop()).resolves.toBeUndefined();
+      expect(launcher.last.killed).toBe(true);
+    },
+  );
+
+  it('keeps the program when it confirms the stop: the next task goes on with it', async () => {
+    const { engine, launcher, signal } = setup();
+    await engine.state(signal);
+    await engine.stop();
+    expect(launcher.last.killed).toBe(false);
+    await expect(engine.state(signal)).resolves.toBe('stopped');
+    expect(launcher.started).toHaveLength(1);
   });
 
   it('ends the program at the quit of the app, and nothing starts it again', async () => {

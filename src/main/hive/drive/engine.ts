@@ -126,7 +126,9 @@ export class DeskDiveEngine implements DesktopPort {
   async act(action: DesktopAction, signal: AbortSignal): Promise<ActResult> {
     const wire = toWireAction(action);
     try {
-      const result = await this.call('desktop_act', { action: wire }, signal, this.timeouts.actMs);
+      const result = await this.call('desktop_act', { action: wire }, signal, this.timeouts.actMs, {
+        stopIfGivenUp: true,
+      });
       return this.parse(() => parseActOutcome(result)) === 'held' ? 'held' : 'done';
     } catch (error) {
       // A step that is late may still happen: nothing may be left running that nobody waits for.
@@ -171,16 +173,23 @@ export class DeskDiveEngine implements DesktopPort {
     await this.call('session_resume', {}, signal, this.timeouts.observeMs);
   }
 
-  /** Stops what the program does and lets go of every key and button. Never throws, and starts nothing. */
+  /**
+   * Stops what the program does and lets go of every key and button. Never throws, and starts nothing. A program that
+   * does not say, in so many words, that the session is over is not trusted to have stopped: it is ended.
+   */
   async stop(): Promise<void> {
     const client = this.client;
     if (client === null || client.closed) return;
     try {
-      await client.request(
+      const raw = await client.request(
         'tools/call',
         { name: 'session_stop', arguments: {} },
         { timeoutMs: this.timeouts.stopMs },
       );
+      const answer = parseToolResult(raw);
+      if (answer.isError === true || parseSessionState(answer) !== 'stopped') {
+        throw new Error('The program did not say that the session was over.');
+      }
     } catch (error) {
       this.deps.logger.warn('DeskDive did not confirm the stop, so it was ended', describe(error));
       this.drop(client);
@@ -226,8 +235,11 @@ export class DeskDiveEngine implements DesktopPort {
     args: Record<string, unknown>,
     signal: AbortSignal,
     timeoutMs: number,
+    options: { stopIfGivenUp?: boolean } = {},
   ): Promise<ToolResult> {
     const client = await this.ensure(signal);
+    // A request of a signal that is aborted already is not sent, so there is nothing of it to stop.
+    const sent = !signal.aborted;
     try {
       const raw = await client.request(
         'tools/call',
@@ -236,7 +248,13 @@ export class DeskDiveEngine implements DesktopPort {
       );
       return this.parse(() => parseToolResult(raw));
     } catch (error) {
-      throw this.failureOf(error, client);
+      const failed = this.failureOf(error, client);
+      // The task gave up on a step that is under way (it was cancelled): the program has the step, and a reply that
+      // nobody waits for any more does not take it back. Only a stop does.
+      if (options.stopIfGivenUp === true && sent && failed.code === 'stopped' && signal.aborted) {
+        void this.stop();
+      }
+      throw failed;
     }
   }
 

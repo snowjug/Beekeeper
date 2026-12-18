@@ -111,6 +111,8 @@ export function createQueen(deps: QueenDeps): Queen {
           ...(deps.drive?.idleMs === undefined ? {} : { afterMs: deps.drive.idleMs }),
         });
 
+  // Which tasks worked the screen and are not over: the finished view no longer says so.
+  const worked = new Set<string>();
   const screen =
     deps.drive === undefined
       ? null
@@ -125,6 +127,7 @@ export function createQueen(deps: QueenDeps): Queen {
             }),
           sleep: deps.drive.sleep ?? sleep,
           onWorking: (taskId) => {
+            worked.add(taskId);
             watch?.begin(taskId);
             idle?.begin(taskId);
             manager.screenInUse(taskId);
@@ -197,7 +200,23 @@ export function createQueen(deps: QueenDeps): Queen {
     if (!isTaskFinished(view.state)) return;
     watch?.end(view.id);
     idle?.end(view.id);
+    if (worked.delete(view.id)) void dropHeldStep();
   });
+
+  /**
+   * A step that the engine still holds for the user to confirm must not outlive the task that asked for it: the task
+   * has said it is over, and confirming the step later would make it happen unseen. The engine is only asked, never
+   * started, and a session that holds nothing is left as it is.
+   */
+  async function dropHeldStep(): Promise<void> {
+    if (desktop?.peek === undefined) return;
+    try {
+      const state = await desktop.peek(new AbortController().signal);
+      if (state === 'reviewing') await desktop.stop();
+    } catch (error) {
+      deps.logger.warn('A step that the screen engine held could not be dropped', error);
+    }
+  }
 
   return {
     manager,
