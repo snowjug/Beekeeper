@@ -279,7 +279,6 @@ describe('what comes back', () => {
   it.each([
     ['stop', 'stop'],
     ['length', 'length'],
-    ['content_filter', 'filtered'],
     ['tool_calls', 'tool-calls'],
     ['function_call', 'tool-calls'],
     ['something_new', 'stop'],
@@ -287,6 +286,13 @@ describe('what comes back', () => {
     const harness = setup(() => sseResponse([delta('x'), finish(wire), DONE]));
     const { events } = await collect(harness);
     expect(events.at(-1)).toEqual({ type: 'done', reason: expected });
+  });
+
+  it('is a refusal, and not a finished answer, when the server says the content was filtered', async () => {
+    const harness = setup(() => sseResponse([delta('x'), finish('content_filter'), DONE]));
+    const { events, error } = await collect(harness);
+    expect(error).toMatchObject({ kind: 'content-filter' });
+    expect(events.some((item) => item.type === 'done')).toBe(false);
   });
 
   it('does not say it is done when the server never said why it stopped', async () => {
@@ -490,6 +496,34 @@ describe('tool calls', () => {
     );
     const { events } = await collect(harness);
     expect(events.some((item) => item.type === 'tool-call')).toBe(false);
+  });
+
+  it.each(['content_filter', 'length'])(
+    'are not handed over from an answer that was %s: a call with no arguments is not an empty call',
+    async (reason) => {
+      const harness = setup(() =>
+        sseResponse([
+          toolDelta(0, { id: 'c', function: { name: 'delete_last_note', arguments: '' } }),
+          finish(reason),
+          DONE,
+        ]),
+      );
+      const { events } = await collect(harness);
+      expect(events.filter((item) => item.type === 'tool-call')).toEqual([]);
+    },
+  );
+
+  it('are not handed over when the answer was cut off in the middle of their arguments', async () => {
+    const harness = setup(() =>
+      sseResponse([
+        toolDelta(0, { id: 'c', function: { name: 'compose_email', arguments: '{"to":"pri' } }),
+        finish('length'),
+        DONE,
+      ]),
+    );
+    const { events } = await collect(harness);
+    expect(events.filter((item) => item.type === 'tool-call')).toEqual([]);
+    expect(events.at(-1)).toEqual({ type: 'done', reason: 'length' });
   });
 });
 

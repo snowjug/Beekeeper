@@ -182,7 +182,13 @@ class Assembler {
       for (const call of delta?.tool_calls ?? []) this.addToolCall(call);
       if (choice.finish_reason) {
         this.finish = finishReasonOf(choice.finish_reason, this.calls.size > 0);
-        yield* this.flushCalls();
+        // A filtered answer is a refusal: calls that were started in it are not run, and it is not "done".
+        if (this.finish === 'filtered') {
+          throw new AiError('content-filter', failureMessage('content-filter', this.label));
+        }
+        // A call that was cut off is not complete, whatever it looks like (no arguments are `{}`): only an answer
+        // that ended in its calls has calls to hand over.
+        if (this.finish !== 'length') yield* this.flushCalls();
       }
     }
 

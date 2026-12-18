@@ -495,6 +495,44 @@ describe('AiService with the real models behind it', () => {
     expect(body.messages[1]).toEqual({ role: 'user', content: 'hi' });
   });
 
+  it('is a refusal, and not an empty answer that went well, when the content filter of the model stopped it', async () => {
+    const fetchMock = vi.fn((_url: string, _init: RequestInit) =>
+      Promise.resolve(sse({ choices: [{ delta: {}, finish_reason: 'content_filter' }] })),
+    );
+    const { ai } = service({
+      ai: FULL,
+      keys: { openai: 'azure-key' },
+      fetch: fetchMock as unknown as typeof fetch,
+    });
+    const events: Array<Record<string, unknown>> = [];
+    await ai.stream({ cardId: 'c', prompt: 'hi', turns: [] }, new AbortController().signal, (e) =>
+      events.push(e as unknown as Record<string, unknown>),
+    );
+    expect(events.at(-1)).toMatchObject({ cardId: 'c' });
+    expect(String(events.at(-1)?.['error'])).toMatch(/content filter/);
+    expect(events.some((event) => event['done'] === true)).toBe(false);
+  });
+
+  it('says that an answer was cut off when the model ran out of room, and still shows what there is of it', async () => {
+    const fetchMock = vi.fn((_url: string, _init: RequestInit) =>
+      Promise.resolve(
+        sse({ choices: [{ delta: { content: 'The first half of' }, finish_reason: 'length' }] }),
+      ),
+    );
+    const { ai } = service({
+      ai: FULL,
+      keys: { openai: 'azure-key' },
+      fetch: fetchMock as unknown as typeof fetch,
+    });
+    const events: Array<Record<string, unknown>> = [];
+    await ai.stream({ cardId: 'c', prompt: 'hi', turns: [] }, new AbortController().signal, (e) =>
+      events.push(e as unknown as Record<string, unknown>),
+    );
+    expect(events).toContainEqual({ cardId: 'c', delta: 'The first half of' });
+    expect(events.some((event) => String(event['notice']).includes('cut off'))).toBe(true);
+    expect(events.at(-1)).toEqual({ cardId: 'c', done: true });
+  });
+
   it('keeps going past thirty seconds: a long answer is not cut off by a total timeout', async () => {
     vi.useFakeTimers();
     try {

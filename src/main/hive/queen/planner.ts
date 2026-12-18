@@ -6,7 +6,7 @@
  */
 import type { Picture } from '@shared/cards';
 import type { Logger } from '@shared/logger';
-import type { ChatMessage, ChatPart, ChatRequest, ToolCall } from '../../ai/chat';
+import type { ChatMessage, ChatPart, ChatRequest, FinishReason, ToolCall } from '../../ai/chat';
 import { describeFailure } from '../../ai/errors';
 import { AiError } from '../../ai/errors';
 import { describeFallback, type RunEvent } from '../../ai/fallback';
@@ -97,6 +97,8 @@ export const PLAN_OPTIONS: RunOptions = { needs: ['tools'], mode: 'deliberate' }
 interface Turn {
   text: string;
   calls: ToolCall[];
+  /** Why the model stopped, when it said. */
+  finish: FinishReason | null;
 }
 
 async function collectTurn(
@@ -106,7 +108,7 @@ async function collectTurn(
   options: RunOptions,
   emit: (event: PlanEvent) => void,
 ): Promise<Turn> {
-  const turn: Turn = { text: '', calls: [] };
+  const turn: Turn = { text: '', calls: [], finish: null };
   for await (const event of deps.model.run(request, signal, options)) {
     switch (event.type) {
       case 'text':
@@ -121,8 +123,10 @@ async function collectTurn(
       case 'fallback':
         emit({ type: 'notice', text: describeFallback(event) });
         break;
-      case 'usage':
       case 'done':
+        turn.finish = event.reason;
+        break;
+      case 'usage':
         break;
     }
   }
@@ -270,6 +274,26 @@ export async function runPlan(
         return finish('succeeded', `${check.draft}\n\n(I could not check the result.)`);
       }
       return finish('failed', describeFailure(error));
+    }
+
+    // A turn that the model did not finish is not an answer, and nothing in it is run: a call that was cut off is no
+    // call, and a text that was cut off is not "done".
+    if (turn.finish === 'length' || turn.finish === 'filtered') {
+      deps.logger.warn(`The planner got a turn that the model did not finish (${turn.finish})`);
+      if (check !== null) {
+        // The work is done as far as the model said; only the check could not be made.
+        endCheck('unchecked');
+        return finish('succeeded', `${check.draft}\n\n(I could not check the result.)`);
+      }
+      const why =
+        turn.finish === 'length'
+          ? 'The model ran out of room and its answer was cut off.'
+          : 'The model declined to go on.';
+      const partial = turn.text.trim();
+      return finish(
+        'failed',
+        partial === '' ? `${why} Nothing more was done.` : `${partial}\n\n(${why})`,
+      );
     }
 
     const calls = turn.calls.slice(0, MAX_CALLS_PER_TURN + 8).map((call) => {

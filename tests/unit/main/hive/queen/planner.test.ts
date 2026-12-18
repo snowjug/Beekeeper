@@ -143,6 +143,60 @@ const kinds = (events: readonly PlanEvent[]): string[] => events.map((event) => 
 const roles = (messages: readonly ChatMessage[]): string[] =>
   messages.map((message) => message.role);
 
+describe('a turn that the model did not finish', () => {
+  const length: RunEvent = { type: 'done', reason: 'length' };
+  const filtered: RunEvent = { type: 'done', reason: 'filtered' };
+
+  it('is not an answer: the text that was cut off is shown as cut off, and the task did not go well', async () => {
+    const { start, run } = setup([[text('The first half of the answ'), length]]);
+    const result = await start();
+    expect(result.state).toBe('failed');
+    expect(result.answer).toContain('The first half of the answ');
+    expect(result.answer).toContain('cut off');
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it('is not "Done." when nothing was said before it was cut off', async () => {
+    const { start } = setup([[length]]);
+    const result = await start();
+    expect(result.state).toBe('failed');
+    expect(result.answer).toContain('cut off');
+    expect(result.answer).not.toBe('Done.');
+  });
+
+  it('runs no call that was part of it, however complete the call looks', async () => {
+    const { start, run } = setup([[call('calculate', { value: '2+2' }), length]]);
+    const result = await start();
+    expect(result.state).toBe('failed');
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it('is not an answer either when the model filtered it: nothing is run, and the task says why', async () => {
+    const { start, run } = setup([[call('calculate', { value: '2+2' }), filtered]]);
+    const result = await start();
+    expect(result.state).toBe('failed');
+    expect(result.answer).toContain('declined');
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it('does not stop a task that was already done when only the check of the result is cut off', async () => {
+    const { start } = setup(
+      [
+        [call('calculate', { value: '1' }), done],
+        [text('It is open.'), done],
+        [text('CHEC'), length],
+      ],
+      undefined,
+      undefined,
+      { checked: new Set(['calculate']) },
+    );
+    const result = await start();
+    expect(result.state).toBe('succeeded');
+    expect(result.answer).toContain('It is open.');
+    expect(result.answer).toContain('could not check');
+  });
+});
+
 describe('a request that needs no tool', () => {
   it('is answered at once, by a model that is asked for careful thinking and for tools', async () => {
     const { start, requests, optionsSeen, run, events } = setup([[text('Hello there.'), done]]);

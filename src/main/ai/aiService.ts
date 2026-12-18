@@ -176,6 +176,10 @@ export class AiService implements AnswerStreamer {
         if (event.type === 'text') sink.delta(event.delta);
         else if (event.type === 'provider') sink.source({ model: event.info.model });
         else if (event.type === 'fallback') sink.source({ notice: describeFallback(event) });
+        // An answer that ran out of room is shown as far as it goes, and said to be cut off.
+        else if (event.type === 'done' && event.reason === 'length') {
+          sink.source({ notice: 'The answer was cut off: the model ran out of room.' });
+        }
       }
       sink.done();
     } catch (error) {
