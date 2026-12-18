@@ -1,0 +1,390 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { AuditLog, AuditWriteError, entryHash, GENESIS_HASH } from '@main/guardian/audit';
+import { createFolderAuditStorage } from '@main/guardian/auditFiles';
+import type { AuditEntry } from '@shared/guardian/audit';
+import { MemoryAuditStorage } from './support';
+
+const START = Date.UTC(2026, 11, 18, 9, 30, 0);
+
+function setup(options: { maxFileBytes?: number; maxFiles?: number } = {}) {
+  const storage = new MemoryAuditStorage();
+  let time = START;
+  const clock = {
+    now: () => time,
+    tick: (ms = 1000) => {
+      time += ms;
+    },
+  };
+  const open = () => new AuditLog({ storage, now: clock.now, ...options });
+  return { storage, clock, open, log: open() };
+}
+
+function fill(log: AuditLog, clock: { tick: () => void }, count: number): void {
+  for (let index = 0; index < count; index += 1) {
+    log.append({ type: 'decision', kind: 'input.click', verdict: 'ask', summary: `step ${index}` });
+    clock.tick();
+  }
+}
+
+describe('appending', () => {
+  it('numbers entries, stamps the time and chains each hash to the one before', () => {
+    const { log, clock } = setup();
+    const first = log.append({
+      type: 'decision',
+      kind: 'input.click',
+      verdict: 'deny',
+      code: 'read-only',
+    });
+    clock.tick(2500);
+    const second = log.append({ type: 'result', outcome: 'ok', durationMs: 41.6 });
+
+    expect(first).toMatchObject({
+      v: 1,
+      seq: 1,
+      ts: '2026-12-18T09:30:00.000Z',
+      prev: GENESIS_HASH,
+    });
+    expect(second).toMatchObject({
+      seq: 2,
+      ts: '2026-12-18T09:30:02.500Z',
+      prev: first.hash,
+      durationMs: 42,
+    });
+    expect(first.hash).toMatch(/^[0-9a-f]{64}$/);
+    expect(second.hash).not.toBe(first.hash);
+  });
+
+  it('writes one JSON object per line and keeps only the fields it was given', () => {
+    const { log, storage } = setup();
+    log.append({ type: 'stop', actor: 'esc', note: 'cancelled 2 operations' });
+    const [name] = storage.list();
+    expect(name).toBe('audit-000001.jsonl');
+    const line = storage.lines(name ?? '')[0] ?? '';
+    const parsed = JSON.parse(line) as AuditEntry;
+    expect(Object.keys(parsed).sort()).toEqual(
+      ['actor', 'hash', 'note', 'prev', 'seq', 'ts', 'type', 'v'].sort(),
+    );
+  });
+
+  it('keeps the hash of an entry stable across releases (sha-256 of the ordered JSON)', () => {
+    const { log } = setup();
+    const entry = log.append({
+      type: 'decision',
+      taskId: 't1',
+      actor: 'queen',
+      kind: 'input.click',
+      verdict: 'ask',
+      code: 'ask-every-time',
+      risk: 'medium',
+      summary: 'Click "Save"',
+    });
+    expect(entry.hash).toBe('aac0c2e6360e049e427b3af393ac1b901b8cf9abd715da7b9aa10f0cf7cb43ec');
+  });
+
+  it('redacts secrets, drops hidden characters and shortens long text', () => {
+    const { log } = setup();
+    const entry = log.append({
+      type: 'decision',
+      summary: 'Type api_key=abcd1234efgh5678 into the box\nthen\u202e press\u200b Enter',
+      detail: 'x'.repeat(900),
+      note: 'Bearer abcdefghijklmnopqrstuvwxyz0123456789',
+    });
+    expect(entry.summary).toBe('Type api_key=[redacted] into the box then press Enter');
+    expect(entry.detail).toHaveLength(500);
+    expect(entry.detail?.endsWith('\u2026')).toBe(true);
+    expect(entry.note).toBe('Bearer [redacted]');
+  });
+
+  it('refuses to chain an entry that could not be stored and carries on afterwards', () => {
+    const { log, storage } = setup();
+    const first = log.append({ type: 'system', note: 'opened' });
+    storage.failNextAppend = true;
+    expect(() => log.append({ type: 'decision', verdict: 'allow' })).toThrow(AuditWriteError);
+    const second = log.append({ type: 'decision', verdict: 'allow' });
+    expect(second.seq).toBe(2);
+    expect(second.prev).toBe(first.hash);
+    expect(log.verify()).toMatchObject({ ok: true, entries: 2 });
+  });
+});
+
+describe('verify', () => {
+  it('passes an untouched log and an empty one', () => {
+    const { log, clock } = setup();
+    expect(log.verify()).toEqual({ ok: true, entries: 0, files: 0, firstSeq: null, lastSeq: null });
+    fill(log, clock, 5);
+    expect(log.verify()).toEqual({ ok: true, entries: 5, files: 1, firstSeq: 1, lastSeq: 5 });
+  });
+
+  it('finds an entry that was edited', () => {
+    const { log, clock, storage } = setup();
+    fill(log, clock, 4);
+    const lines = storage.lines('audit-000001.jsonl');
+    lines[2] = (lines[2] ?? '').replace('"verdict":"ask"', '"verdict":"allow"');
+    storage.setLines('audit-000001.jsonl', lines);
+    expect(log.verify()).toMatchObject({ ok: false, problem: 'hash-mismatch', line: 3 });
+  });
+
+  it('finds an entry that was removed', () => {
+    const { log, clock, storage } = setup();
+    fill(log, clock, 4);
+    const lines = storage.lines('audit-000001.jsonl');
+    lines.splice(1, 1);
+    storage.setLines('audit-000001.jsonl', lines);
+    expect(log.verify()).toMatchObject({ ok: false, problem: 'sequence-gap', line: 2 });
+  });
+
+  it('finds an entry that was inserted or repeated', () => {
+    const { log, clock, storage } = setup();
+    fill(log, clock, 3);
+    const lines = storage.lines('audit-000001.jsonl');
+    lines.splice(2, 0, lines[1] ?? '');
+    storage.setLines('audit-000001.jsonl', lines);
+    expect(log.verify()).toMatchObject({ ok: false, problem: 'sequence-gap', line: 3 });
+  });
+
+  it('finds lines that were swapped', () => {
+    const { log, clock, storage } = setup();
+    fill(log, clock, 3);
+    const lines = storage.lines('audit-000001.jsonl');
+    [lines[0], lines[1]] = [lines[1] ?? '', lines[0] ?? ''];
+    storage.setLines('audit-000001.jsonl', lines);
+    expect(log.verify().ok).toBe(false);
+  });
+
+  it('finds an edited entry even when its own hash was recomputed', () => {
+    const { log, clock, storage } = setup();
+    fill(log, clock, 3);
+    const lines = storage.lines('audit-000001.jsonl');
+    const { hash: _old, ...body } = JSON.parse(lines[1] ?? '') as AuditEntry;
+    const forged = { ...body, verdict: 'allow' as const };
+    lines[1] = JSON.stringify({ ...forged, hash: entryHash(forged) });
+    storage.setLines('audit-000001.jsonl', lines);
+    // The forged line is consistent with itself; the entry after it still points at the old hash.
+    expect(log.verify()).toMatchObject({ ok: false, problem: 'broken-chain', line: 3 });
+  });
+
+  it('finds entries cut off the end while Beekeeper is running', () => {
+    const { log, clock, storage } = setup();
+    fill(log, clock, 4);
+    storage.setLines('audit-000001.jsonl', storage.lines('audit-000001.jsonl').slice(0, 2));
+    expect(log.verify()).toMatchObject({ ok: false, problem: 'truncated' });
+  });
+
+  it('finds a first entry that does not start the chain', () => {
+    const { log, clock, storage } = setup();
+    fill(log, clock, 2);
+    const lines = storage.lines('audit-000001.jsonl');
+    const first = JSON.parse(lines[0] ?? '') as AuditEntry;
+    first.prev = 'f'.repeat(64);
+    lines[0] = JSON.stringify(first);
+    storage.setLines('audit-000001.jsonl', lines);
+    expect(log.verify()).toMatchObject({ ok: false, problem: 'broken-chain', line: 1 });
+  });
+
+  it.each([
+    ['garbage', 'this is not json', 'bad-line'],
+    ['an array', '[1,2,3]', 'bad-entry'],
+    ['the wrong version', JSON.stringify({ v: 2, seq: 1 }), 'bad-entry'],
+    [
+      'an unknown event type',
+      JSON.stringify({
+        v: 1,
+        seq: 1,
+        ts: 'x',
+        type: 'party',
+        prev: '0'.repeat(64),
+        hash: '1'.repeat(64),
+      }),
+      'bad-entry',
+    ],
+  ])('reports %s as %s', (_name, line, problem) => {
+    const { log, storage } = setup();
+    storage.setLines('audit-000001.jsonl', [line]);
+    expect(log.verify()).toMatchObject({ ok: false, problem, file: 'audit-000001.jsonl', line: 1 });
+  });
+});
+
+describe('rotation', () => {
+  it('starts a new file when the current one is full and keeps the chain across files', () => {
+    const { log, clock, storage } = setup({ maxFileBytes: 700, maxFiles: 50 });
+    fill(log, clock, 12);
+    expect(storage.list().length).toBeGreaterThan(2);
+    expect(storage.list()[0]).toBe('audit-000001.jsonl');
+    expect(storage.list()[1]).toBe('audit-000002.jsonl');
+    expect(log.verify()).toMatchObject({ ok: true, entries: 12 });
+  });
+
+  it('never puts an entry that does not fit in an empty file into the next one', () => {
+    const { log, storage } = setup({ maxFileBytes: 50 });
+    log.append({ type: 'system', note: 'one' });
+    expect(storage.list()).toEqual(['audit-000001.jsonl']);
+    log.append({ type: 'system', note: 'two' });
+    expect(storage.list()).toEqual(['audit-000001.jsonl', 'audit-000002.jsonl']);
+    expect(log.verify()).toMatchObject({ ok: true, entries: 2 });
+  });
+
+  it('deletes the oldest files beyond the limit and still verifies what is left', () => {
+    const { log, clock, storage } = setup({ maxFileBytes: 700, maxFiles: 3 });
+    fill(log, clock, 20);
+    expect(storage.list()).toHaveLength(3);
+    expect(storage.list()[0]).not.toBe('audit-000001.jsonl');
+    const result = log.verify();
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.firstSeq).toBeGreaterThan(1);
+      expect(result.lastSeq).toBe(20);
+    }
+  });
+
+  it('finds a file that was deleted from the middle', () => {
+    const { log, clock, storage } = setup({ maxFileBytes: 700, maxFiles: 50 });
+    fill(log, clock, 12);
+    storage.remove('audit-000002.jsonl');
+    expect(log.verify()).toMatchObject({ ok: false, problem: 'sequence-gap' });
+  });
+});
+
+describe('reading back', () => {
+  it('lists the newest entries first, across files, up to the limit', () => {
+    const { log, clock } = setup({ maxFileBytes: 700, maxFiles: 50 });
+    fill(log, clock, 10);
+    const newest = log.recent(4);
+    expect(newest.map((entry) => entry.seq)).toEqual([10, 9, 8, 7]);
+    expect(log.recent(100)).toHaveLength(10);
+  });
+
+  it('skips lines it cannot read', () => {
+    const { log, clock, storage } = setup();
+    fill(log, clock, 3);
+    storage.files.set('audit-000001.jsonl', `${storage.read('audit-000001.jsonl')}garbage\n`);
+    expect(log.recent(10).map((entry) => entry.seq)).toEqual([3, 2, 1]);
+  });
+
+  it('reports the size and the newest time', () => {
+    const { log, clock } = setup();
+    expect(log.status()).toMatchObject({
+      entries: 0,
+      files: 0,
+      lastSeq: 0,
+      lastAt: null,
+      healthy: true,
+    });
+    fill(log, clock, 3);
+    const status = log.status();
+    expect(status).toMatchObject({
+      entries: 3,
+      files: 1,
+      lastSeq: 3,
+      healthy: true,
+      problem: null,
+    });
+    expect(status.bytes).toBeGreaterThan(300);
+    expect(status.lastAt).toBe('2026-12-18T09:30:02.000Z');
+  });
+});
+
+describe('opening an existing log', () => {
+  it('carries on where it stopped', () => {
+    const { log, clock, open } = setup();
+    fill(log, clock, 3);
+    const lastHash = log.recent(1)[0]?.hash;
+    const reopened = open();
+    const next = reopened.append({ type: 'system', note: 'opened again' });
+    expect(next.seq).toBe(4);
+    expect(next.prev).toBe(lastHash);
+    expect(reopened.verify()).toMatchObject({ ok: true, entries: 4 });
+    expect(reopened.status().healthy).toBe(true);
+  });
+
+  it('says so when the log fails its check, and keeps what was there', () => {
+    const { log, clock, open, storage } = setup();
+    fill(log, clock, 4);
+    const lines = storage.lines('audit-000001.jsonl');
+    lines[1] = (lines[1] ?? '').replace('step 1', 'step X');
+    storage.setLines('audit-000001.jsonl', lines);
+
+    const reopened = open();
+    const status = reopened.status();
+    expect(status.healthy).toBe(false);
+    expect(status.problem).toContain('changed after it was written');
+    expect(status.problem).toContain('line 2');
+    expect(storage.lines('audit-000001.jsonl')).toHaveLength(4);
+
+    const next = reopened.append({ type: 'system', note: 'still running' });
+    expect(next.seq).toBe(5);
+    expect(reopened.verify().ok).toBe(false);
+    expect(log.verify().ok).toBe(false);
+  });
+});
+
+describe('clearing', () => {
+  it('deletes every file and begins a new chain that says why', () => {
+    const { log, clock, storage } = setup({ maxFileBytes: 700, maxFiles: 50 });
+    fill(log, clock, 10);
+    const removed = log.clear();
+    expect(removed).toBeGreaterThan(1);
+    expect(storage.list()).toEqual(['audit-000001.jsonl']);
+    const [entry] = log.recent(5);
+    expect(entry).toMatchObject({ seq: 1, prev: GENESIS_HASH, type: 'system', actor: 'user' });
+    expect(entry?.note).toContain('cleared');
+    expect(log.verify()).toMatchObject({ ok: true, entries: 1 });
+    expect(log.status().healthy).toBe(true);
+  });
+
+  it('clears a log that failed its check', () => {
+    const { log, clock, storage } = setup();
+    fill(log, clock, 3);
+    storage.setLines('audit-000001.jsonl', ['nonsense']);
+    expect(log.verify().ok).toBe(false);
+    log.clear();
+    expect(log.verify().ok).toBe(true);
+  });
+});
+
+describe('the folder on disk', () => {
+  const folders: string[] = [];
+  afterEach(() => {
+    for (const folder of folders.splice(0)) rmSync(folder, { recursive: true, force: true });
+  });
+
+  function folder(): string {
+    const dir = mkdtempSync(join(tmpdir(), 'beekeeper-audit-'));
+    folders.push(dir);
+    return dir;
+  }
+
+  it('keeps a verifiable log that survives a restart', () => {
+    const dir = join(folder(), 'audit');
+    const storage = createFolderAuditStorage(dir);
+    const first = new AuditLog({ storage, now: () => START, maxFileBytes: 600, maxFiles: 4 });
+    for (let index = 0; index < 8; index += 1) {
+      first.append({ type: 'decision', kind: 'file.read', summary: `read ${index}` });
+    }
+    const second = new AuditLog({ storage, now: () => START + 1, maxFileBytes: 600, maxFiles: 4 });
+    expect(second.append({ type: 'system', note: 'back' }).seq).toBe(9);
+    expect(second.verify()).toMatchObject({ ok: true, lastSeq: 9 });
+    expect(storage.list().length).toBeLessThanOrEqual(4);
+    expect(second.status().bytes).toBeGreaterThan(0);
+  });
+
+  it('only touches files named like audit files', () => {
+    const dir = folder();
+    writeFileSync(join(dir, 'notes.txt'), 'keep me');
+    const storage = createFolderAuditStorage(dir);
+    expect(storage.list()).toEqual([]);
+    expect(() => storage.read('notes.txt')).toThrow('Not an audit file name');
+    expect(() => storage.append('../audit-000001.jsonl', 'x')).toThrow('Not an audit file name');
+    expect(() => storage.remove('..\\audit-000001.jsonl')).toThrow('Not an audit file name');
+    expect(storage.size('audit-000009.jsonl')).toBe(0);
+  });
+
+  it('lists nothing when the folder does not exist yet', () => {
+    const storage = createFolderAuditStorage(join(folder(), 'missing'));
+    expect(storage.list()).toEqual([]);
+    new AuditLog({ storage, now: () => START }).append({ type: 'system' });
+    expect(storage.list()).toEqual(['audit-000001.jsonl']);
+  });
+});
