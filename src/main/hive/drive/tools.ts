@@ -129,10 +129,15 @@ const ENGINE_WORDS: Readonly<Record<DesktopError['code'], string>> = {
   paused:
     'The user took over the mouse or keyboard, so the screen engine paused. Stop here and tell the user.',
   stopped: 'The user stopped the screen engine. Stop here.',
+  reviewing:
+    'The screen engine is waiting for the user to confirm a step on the screen. Wait a few seconds for them, then look at the screen again.',
   rejected: 'The screen engine refused that.',
   timeout: 'The screen engine did not answer in time. Look at the screen again before you go on.',
   crashed: 'The screen engine stopped working. Look at the screen again before you go on.',
 };
+
+const HELD =
+  'The step waits for the user to confirm it on the screen themselves. Do not do it again. Wait a few seconds, then look at the screen to see whether it happened.';
 
 /** What a model is told when the engine could not do a step. Never the words of an error that came from outside. */
 export function describeDesktopError(error: unknown): string {
@@ -441,6 +446,11 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
       const { taskId } = slots as { taskId: string };
       let view: ScreenView;
       try {
+        // The first look of a task is the user's new request: an engine they stopped or took over before it goes on.
+        if (looks.of(taskId) === null) {
+          const state = await desktop.state(ctx.signal);
+          if (state === 'stopped' || state === 'paused') await desktop.resume(ctx.signal);
+        }
         view = await desktop.observe(ctx.signal);
       } catch (error) {
         return failure(ctx, describeDesktopError(error));
@@ -479,7 +489,9 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
             'The window in front changed since you looked, so nothing was done. Look at the screen again.',
           );
         }
-        await desktop.act(action, ctx.signal);
+        if ((await desktop.act(action, ctx.signal)) === 'held') {
+          return { cards: [note(ctx, HELD)] };
+        }
         await deps.sleep(SETTLE_MS, ctx.signal);
         const after = await desktop.observe(ctx.signal);
         const changed = before === null || hashOf(after.png) !== before.hash;

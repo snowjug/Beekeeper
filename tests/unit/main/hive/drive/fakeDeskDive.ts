@@ -1,0 +1,216 @@
+import type { SidecarLauncher } from '@main/hive/drive/sidecar';
+import { FakeSidecar } from './fakeSidecar';
+
+/** A one-pixel PNG: it is a picture as far as anything that reads the first bytes can tell. */
+export const TINY_PNG =
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
+
+export type FakeState =
+  'ready' | 'listening' | 'running' | 'paused' | 'editing' | 'reviewing' | 'terminated';
+
+const BLOCKED: ReadonlySet<FakeState> = new Set(['paused', 'editing', 'reviewing', 'terminated']);
+
+interface Call {
+  tool: string;
+  args: Record<string, unknown>;
+}
+
+/**
+ * DeskDive's side of the conversation, as far as Beekeeper meets it, written after the program's own source
+ * (src/mcp.rs): the same shapes of replies, the same refusals while a session is paused, held for a review or
+ * stopped, and `session_stop` answered at once. The tests of the engine talk to this instead of to a program.
+ */
+export class FakeDeskDive {
+  state: FakeState = 'ready';
+  name = 'deskdive';
+  version = '0.3.0';
+  png = TINY_PNG;
+  width = 1280;
+  height = 720;
+  bounds = { x: 0, y: 0, width: 1920, height: 1080 };
+  activeWindow: unknown = { id: '0x1', title: 'Untitled - Notepad', app: 'notepad', bounds: null };
+  /** What the next desktop_act answers instead of doing it, once. */
+  nextAct: 'reviewing' | 'failed' | 'nack' | null = null;
+  /** Replaces the next picture's description and picture with this, as it is. */
+  nextObserve: { text: string; image?: { data: string } } | null = null;
+  /** The next picture is refused with this error. */
+  nextRefusal: { code: number; message: string } | null = null;
+  /** Tools that never answer. */
+  readonly silent = new Set<string>();
+  readonly calls: Call[] = [];
+  initializes = 0;
+  initialized = 0;
+  private observations = 0;
+
+  attach(proc: FakeSidecar): void {
+    proc.onMessage = (message) => this.handle(proc, message);
+  }
+
+  called(tool: string): Call[] {
+    return this.calls.filter((call) => call.tool === tool);
+  }
+
+  private status() {
+    return {
+      state: this.state,
+      session_id: 'session-1',
+      generation_id: 1,
+      scene_revision: 0,
+      observation_id: this.observations === 0 ? null : this.observations,
+      next_seq: this.calls.length + 1,
+      review_id: this.state === 'reviewing' ? 3 : null,
+    };
+  }
+
+  private handle(proc: FakeSidecar, message: Record<string, unknown>): void {
+    const id = message['id'];
+    const method = message['method'];
+    if (method === 'notifications/initialized') this.initialized += 1;
+    if (typeof id !== 'number') return;
+    if (method === 'initialize') {
+      this.initializes += 1;
+      proc.reply(id, {
+        protocolVersion: '2024-11-05',
+        capabilities: { tools: { listChanged: false } },
+        serverInfo: { name: this.name, version: this.version },
+      });
+      return;
+    }
+    if (method !== 'tools/call') {
+      proc.fail(id, -32601, 'Method not found');
+      return;
+    }
+    const params = (message['params'] ?? {}) as {
+      name?: string;
+      arguments?: Record<string, unknown>;
+    };
+    const tool = params.name ?? '';
+    this.calls.push({ tool, args: params.arguments ?? {} });
+    if (this.silent.has(tool)) return;
+    this.answer(proc, id, tool);
+  }
+
+  private blocked(proc: FakeSidecar, id: number): boolean {
+    if (!BLOCKED.has(this.state)) return false;
+    proc.fail(id, -32001, `Action blocked: the session is ${this.state}`, { state: this.state });
+    return true;
+  }
+
+  private answer(proc: FakeSidecar, id: number, tool: string): void {
+    switch (tool) {
+      case 'session_status':
+        proc.reply(id, this.result(this.status()));
+        return;
+      case 'session_stop':
+        this.state = 'terminated';
+        proc.reply(id, this.result(this.status()));
+        return;
+      case 'session_resume':
+        if (this.state !== 'running') this.state = 'ready';
+        proc.reply(id, this.result(this.status()));
+        return;
+      case 'desktop_observe': {
+        if (this.blocked(proc, id)) return;
+        if (this.nextRefusal !== null) {
+          const refusal = this.nextRefusal;
+          this.nextRefusal = null;
+          proc.fail(id, refusal.code, refusal.message);
+          return;
+        }
+        this.observations += 1;
+        const meta = {
+          observation_id: this.observations,
+          envelope: { session_id: 'session-1', command_id: `mcp-${this.observations}` },
+          bounds: this.bounds,
+          monitors: [{ id: 'screen', bounds: this.bounds, scale_factor: 1, primary: true }],
+          active_window: this.activeWindow,
+          pointer: null,
+          width: this.width,
+          height: this.height,
+        };
+        const taken = this.nextObserve;
+        this.nextObserve = null;
+        proc.reply(id, {
+          content: [
+            { type: 'text', text: taken === null ? JSON.stringify(meta) : taken.text },
+            { type: 'image', mimeType: 'image/png', data: taken?.image?.data ?? this.png },
+          ],
+          isError: false,
+        });
+        return;
+      }
+      case 'desktop_act': {
+        if (this.blocked(proc, id)) return;
+        const outcome = this.nextAct;
+        this.nextAct = null;
+        if (outcome === 'reviewing') {
+          this.state = 'reviewing';
+          proc.reply(id, this.result({ status: 'reviewing', review_id: 3, reason: 'Destructive' }));
+        } else if (outcome === 'failed') {
+          proc.reply(
+            id,
+            this.result({ status: 'failed', reason: 'Could not click C:\\secret\\path' }, true),
+          );
+        } else if (outcome === 'nack') {
+          proc.reply(
+            id,
+            this.result(
+              { status: 'nack', reason: 'stale', current_generation: 1, current_revision: 0 },
+              true,
+            ),
+          );
+        } else {
+          this.state = 'running';
+          proc.reply(
+            id,
+            this.result({ status: 'executed', observation_id: this.observations, timings: {} }),
+          );
+        }
+        return;
+      }
+      case 'overlay_annotate':
+        if (this.blocked(proc, id)) return;
+        proc.reply(id, this.result({ status: 'executed', observation_id: this.observations }));
+        return;
+      default:
+        proc.fail(id, -32602, 'Unknown tool');
+    }
+  }
+
+  private result(data: unknown, failed = false) {
+    return {
+      content: [{ type: 'text', text: JSON.stringify(data) }],
+      structuredContent: data,
+      isError: failed,
+    };
+  }
+}
+
+export class FakeLauncher implements SidecarLauncher {
+  readonly started: Array<{ binary: string; args: readonly string[]; proc: FakeSidecar }> = [];
+  /** The next programs started end at once with this reason, as one that cannot start does. */
+  failToStart: string | null = null;
+
+  /** The next programs started never answer, as one that hangs at the start. */
+  mute = false;
+
+  constructor(readonly deskdive: FakeDeskDive) {}
+
+  start(binary: string, args: readonly string[]): FakeSidecar {
+    const proc = new FakeSidecar();
+    this.started.push({ binary, args, proc });
+    if (this.failToStart !== null) {
+      proc.exit(this.failToStart);
+      return proc;
+    }
+    if (!this.mute) this.deskdive.attach(proc);
+    return proc;
+  }
+
+  /** The program that was started last. */
+  get last(): FakeSidecar {
+    const item = this.started.at(-1);
+    if (item === undefined) throw new Error('no program was started');
+    return item.proc;
+  }
+}

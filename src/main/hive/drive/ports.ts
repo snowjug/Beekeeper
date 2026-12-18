@@ -13,6 +13,8 @@ export type DesktopFailure =
   | 'paused'
   /** The user stopped it (Esc twice, Stop). */
   | 'stopped'
+  /** The engine holds a step until the user confirms it on the screen. */
+  | 'reviewing'
   /** The engine refused the request. */
   | 'rejected'
   /** It did not answer in time. */
@@ -35,11 +37,17 @@ export interface ObserveOptions {
   small?: boolean;
 }
 
+/**
+ * What came of an action: it was done, or the engine holds it until the user confirms it on the screen themselves
+ * (a step that looks destructive to the engine), which nothing here can do for them.
+ */
+export type ActResult = 'done' | 'held';
+
 export interface DesktopPort {
   /** Looks at the screen. Throws a `DesktopError`. */
   observe(signal: AbortSignal, options?: ObserveOptions): Promise<ScreenView>;
   /** Does one thing on the screen. Throws a `DesktopError`. */
-  act(action: DesktopAction, signal: AbortSignal): Promise<void>;
+  act(action: DesktopAction, signal: AbortSignal): Promise<ActResult>;
   /** Draws marks over the screen, replacing the ones that were there; an empty list clears them. */
   show(shapes: readonly Shape[], signal: AbortSignal): Promise<void>;
   /** What state the engine's session is in. */

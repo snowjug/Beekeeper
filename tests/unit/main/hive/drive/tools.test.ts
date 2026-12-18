@@ -5,13 +5,18 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Picture } from '@shared/cards';
 import { GuardianSchema, type GuardianSettings } from '@shared/guardian/policy';
-import type { DesktopAction, ScreenView, Shape, WindowInfo } from '@shared/hive/drive';
+import type { DesktopAction, EngineState, ScreenView, Shape, WindowInfo } from '@shared/hive/drive';
 import { allCommands } from '@main/commands';
 import { AuditLog } from '@main/guardian/audit';
 import { Guardian } from '@main/guardian/gate';
 import { EmergencyStop } from '@main/guardian/stop';
 import { createDriveTools, describeDesktopError, SETTLE_MS } from '@main/hive/drive/tools';
-import { DesktopError, type DesktopPort, type ObserveOptions } from '@main/hive/drive/ports';
+import {
+  DesktopError,
+  type ActResult,
+  type DesktopPort,
+  type ObserveOptions,
+} from '@main/hive/drive/ports';
 import { createToolRunner, type StepOutcome } from '@main/hive/tools/executor';
 import { Toolbox } from '@main/hive/tools/toolbox';
 import { createFakeLogger, createFakeServices, NOW } from '../../commands/helpers';
@@ -35,6 +40,10 @@ class FakeDesktop implements DesktopPort {
   observeError: DesktopError | null = null;
   /** Whether doing something moves on to the next screen. */
   advances = true;
+  /** The engine keeps the next step for the user to confirm on the screen. */
+  holds = false;
+  engineState: EngineState = 'ready';
+  resumed = 0;
 
   constructor(private readonly screens: readonly ScreenView[]) {}
 
@@ -48,11 +57,12 @@ class FakeDesktop implements DesktopPort {
     return Promise.resolve(this.current);
   }
 
-  act(action: DesktopAction): Promise<void> {
+  act(action: DesktopAction): Promise<ActResult> {
     if (this.actError !== null) return Promise.reject(this.actError);
     this.acts.push(action);
+    if (this.holds) return Promise.resolve('held');
     if (this.advances) this.index += 1;
-    return Promise.resolve();
+    return Promise.resolve('done');
   }
 
   show(shapes: readonly Shape[]): Promise<void> {
@@ -60,11 +70,13 @@ class FakeDesktop implements DesktopPort {
     return Promise.resolve();
   }
 
-  state(): Promise<'ready'> {
-    return Promise.resolve('ready');
+  state(): Promise<EngineState> {
+    return Promise.resolve(this.engineState);
   }
 
   resume(): Promise<void> {
+    this.resumed += 1;
+    this.engineState = 'ready';
     return Promise.resolve();
   }
 
@@ -184,6 +196,18 @@ describe('looking at the screen', () => {
     expect(task.tainted).toBe(true);
   });
 
+  it('does not take the screen back from the user in the middle of a task: a stop stays a stop', async () => {
+    const { run, begin, desktop } = setup();
+    const task = begin();
+    await run(task, 'look_at_screen');
+    desktop.engineState = 'stopped';
+    desktop.observeError = new DesktopError('stopped', 'raw');
+    const outcome = await run(task, 'look_at_screen');
+    expect(outcome.status).toBe('failed');
+    expect(outcome.observation).toContain('stopped the screen engine');
+    expect(desktop.resumed).toBe(0);
+  });
+
   it('still gives the picture when the words on it cannot be read', async () => {
     const approvals = new FakeApprovals();
     approvals.autoAnswer = 'approved';
@@ -221,6 +245,41 @@ describe('looking at the screen', () => {
     );
     expect(outcome.status).toBe('done');
     expect(pixels(outcome)).toEqual(['one']);
+  });
+});
+
+describe('the first look of a task', () => {
+  it.each(['stopped', 'paused'] as const)(
+    'lets the engine go on when it was %s by the user before this task began: the task is a new request',
+    async (state) => {
+      const { run, begin, desktop } = setup();
+      desktop.engineState = state;
+      const outcome = await run(begin(), 'look_at_screen');
+      expect(outcome.status).toBe('done');
+      expect(desktop.resumed).toBe(1);
+    },
+  );
+
+  it.each(['ready', 'running', 'reviewing'] as const)(
+    'leaves an engine that is %s as it is',
+    async (state) => {
+      const { run, begin, desktop } = setup();
+      desktop.engineState = state;
+      await run(begin(), 'look_at_screen');
+      expect(desktop.resumed).toBe(0);
+    },
+  );
+
+  it('does it once for a task, and again for the next one', async () => {
+    const { run, begin, desktop } = setup();
+    const first = begin('task-1');
+    desktop.engineState = 'stopped';
+    await run(first, 'look_at_screen');
+    await run(first, 'look_at_screen');
+    expect(desktop.resumed).toBe(1);
+    desktop.engineState = 'paused';
+    await run(begin('task-2'), 'look_at_screen');
+    expect(desktop.resumed).toBe(2);
   });
 });
 
@@ -288,6 +347,21 @@ describe('acting on the screen', () => {
     expect(desktop.acts).toEqual([]);
   });
 
+  it('says when the engine holds the step for the user to confirm on the screen, and not that it was done', async () => {
+    const { run, begin, desktop, sleep } = setup();
+    const task = begin();
+    await run(task, 'look_at_screen');
+    desktop.holds = true;
+    const outcome = await run(task, 'click', { x: 0.5, y: 0.5, what: 'Delete all' });
+    expect(outcome.status).toBe('done');
+    expect(outcome.observation).toContain('waits for the user to confirm it on the screen');
+    expect(outcome.observation).toContain('Do not do it again');
+    expect(outcome.observation).not.toContain('Clicked.');
+    // Nothing happened yet, so there is nothing new to see.
+    expect(outcome.pictures).toBeUndefined();
+    expect(sleep).not.toHaveBeenCalled();
+  });
+
   it('is not done when the user says no, and is not asked again for the same thing', async () => {
     const { run, begin, desktop } = setup({
       answers: (prompt) => (prompt.prompt.title.startsWith('Click') ? 'declined' : 'approved'),
@@ -325,6 +399,7 @@ describe('acting on the screen', () => {
   it.each([
     ['DesktopError paused', 'paused', 'took over'],
     ['DesktopError stopped', 'stopped', 'stopped the screen engine'],
+    ['DesktopError reviewing', 'reviewing', 'waiting for the user to confirm'],
     ['DesktopError crashed', 'crashed', 'stopped working'],
     ['DesktopError timeout', 'timeout', 'did not answer in time'],
   ] as const)('tells the model in words what went wrong: %s', async (_label, code, words) => {
@@ -525,6 +600,7 @@ describe('what a model is told about the engine', () => {
       'unavailable',
       'paused',
       'stopped',
+      'reviewing',
       'rejected',
       'timeout',
       'crashed',
