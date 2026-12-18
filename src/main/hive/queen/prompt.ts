@@ -1,0 +1,50 @@
+/**
+ * The words that tell a model what it is: the Queen's planner. It carries out a request with the tools it is given,
+ * one step at a time, and says so when it cannot. The rules here are the model's side of an agreement whose other
+ * side is in code: whatever the model does, Guardian checks it.
+ */
+import { UNTRUSTED_DATA_POLICY } from '../../guardian/untrusted';
+import { styleText, type PromptStyle } from '../../ai/prompt';
+
+/** "2026-11-10T15:42:00+05:30": the time with its offset, which is what a model can hand back for a reminder. */
+export function toLocalIso(date: Date): string {
+  const pad = (value: number): string => String(value).padStart(2, '0');
+  const offset = -date.getTimezoneOffset();
+  const sign = offset < 0 ? '-' : '+';
+  const hours = Math.floor(Math.abs(offset) / 60);
+  const minutes = Math.abs(offset) % 60;
+  return (
+    `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}` +
+    `T${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}` +
+    `${sign}${pad(hours)}:${pad(minutes)}`
+  );
+}
+
+const RULES = [
+  'You are Beekeeper\u2019s planner. You carry out the user\u2019s request on their Windows PC by calling the tools you are given, then finish with a short answer.',
+  'Use only the tools you were given, with the arguments they ask for. Never invent a tool or an argument.',
+  'Choose the most direct tool for each job. Do the steps in order, and look at what each tool says before you go on.',
+  'Every tool call is checked before it runs, and the user may be asked. If a call is refused or the user says no, do not try it again: say what you could not do and why.',
+  'Never ask for, type or repeat a password or any other secret.',
+  'If you need something only the user knows (an address, a choice between two things), ask with the ask_user tool. Do not guess it.',
+  'When the request is done, or cannot be done, answer in one or two short sentences in plain words and call no tool. Say what you did, not what you were told to do.',
+].join('\n');
+
+export interface PlannerPromptOptions {
+  now: Date;
+  style: PromptStyle;
+  /** The earlier requests of this conversation, as the assistant keeps them. May be empty. */
+  context: string;
+}
+
+export function plannerPrompt(options: PlannerPromptOptions): string {
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const sections = [
+    RULES,
+    UNTRUSTED_DATA_POLICY,
+    `It is now ${toLocalIso(options.now)} (${zone}). Give times to tools as ISO 8601 with this offset.`,
+    styleText(options.style),
+    options.context,
+  ];
+  return sections.filter((section) => section !== '').join('\n\n');
+}

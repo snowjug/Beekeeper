@@ -1,0 +1,255 @@
+/**
+ * The Queen's planner loop: ask a model what to do next, run the tools it calls through the gate one at a time,
+ * tell it what happened, and go on until it answers without a tool, the task is stopped, or a budget runs out.
+ * Pure orchestration: the model, the tools, the clock and the user are all handed in, so the whole loop is tested
+ * with a scripted model. Nothing here touches the computer: every step is `runTool`, which asks Guardian.
+ */
+import type { Logger } from '@shared/logger';
+import type { ChatMessage, ChatRequest, ToolCall } from '../../ai/chat';
+import { describeFailure } from '../../ai/errors';
+import { AiError } from '../../ai/errors';
+import { describeFallback, type RunEvent } from '../../ai/fallback';
+import type { RunOptions } from '../../ai/chatRunner';
+import type { GuardTask } from '../../guardian/gate';
+import type { StepOutcome, ToolRunner } from '../tools/executor';
+import type { Toolbox } from '../tools/toolbox';
+
+export interface PlannerModel {
+  run(request: ChatRequest, signal: AbortSignal, options?: RunOptions): AsyncGenerator<RunEvent>;
+}
+
+export interface PlanBudget {
+  /** Most turns a model may take. */
+  maxSteps: number;
+  /** Most tool calls in all. */
+  maxToolCalls: number;
+  /** Most active time (a pause does not count), in milliseconds. */
+  maxMillis: number;
+}
+
+export const DEFAULT_BUDGET: PlanBudget = {
+  maxSteps: 12,
+  maxToolCalls: 24,
+  maxMillis: 10 * 60_000,
+};
+
+/** The most tool calls one model turn may make: the rest are skipped, and the model is told. */
+const MAX_CALLS_PER_TURN = 4;
+/** The same call, refused or declined this many times, ends the task: the model is going round in circles. */
+const MAX_REPEATS = 3;
+
+/** What the user and the loop may do to a task while it runs. */
+export interface PlanControl {
+  /** Resolves when the task may go on; false when it was cancelled while it waited (a pause). */
+  proceed(): Promise<boolean>;
+  /** What the user added since the last look, oldest first. */
+  amendments(): string[];
+  /** Active milliseconds so far, a pause not counted. */
+  elapsedMs(): number;
+}
+
+export type PlanEvent =
+  | { type: 'thinking' }
+  | { type: 'model'; model: string }
+  | { type: 'notice'; text: string }
+  | { type: 'message'; text: string }
+  | { type: 'step-started'; id: string; tool: string }
+  | { type: 'step-finished'; id: string; tool: string; outcome: StepOutcome }
+  | { type: 'amended'; text: string };
+
+export interface PlanResult {
+  state: 'succeeded' | 'failed' | 'cancelled';
+  /** What the user is told at the end. */
+  answer: string;
+  steps: number;
+  toolCalls: number;
+}
+
+export interface PlannerDeps {
+  model: PlannerModel;
+  toolbox: Toolbox;
+  runTool: ToolRunner;
+  /** The tools the planner answers itself, by name (it asks the user, nothing else). */
+  own?: Readonly<Record<string, (call: ToolCall, signal: AbortSignal) => Promise<StepOutcome>>>;
+  newId: () => string;
+  logger: Logger;
+}
+
+export interface PlanInput {
+  /** The system message: see `plannerPrompt`. */
+  system: string;
+  instruction: string;
+  budget?: PlanBudget;
+  /** Which kind of model to ask. Default: one made for careful thinking. */
+  options?: RunOptions;
+}
+
+interface Turn {
+  text: string;
+  calls: ToolCall[];
+}
+
+async function collectTurn(
+  deps: PlannerDeps,
+  request: ChatRequest,
+  signal: AbortSignal,
+  options: RunOptions,
+  emit: (event: PlanEvent) => void,
+): Promise<Turn> {
+  const turn: Turn = { text: '', calls: [] };
+  for await (const event of deps.model.run(request, signal, options)) {
+    switch (event.type) {
+      case 'text':
+        turn.text += event.delta;
+        break;
+      case 'tool-call':
+        turn.calls.push(event.call);
+        break;
+      case 'provider':
+        emit({ type: 'model', model: event.info.model });
+        break;
+      case 'fallback':
+        emit({ type: 'notice', text: describeFallback(event) });
+        break;
+      case 'usage':
+      case 'done':
+        break;
+    }
+  }
+  return turn;
+}
+
+function signatureOf(call: ToolCall): string {
+  return `${call.name}\u0000${call.arguments.replace(/\s+/g, '')}`;
+}
+
+export async function runPlan(
+  deps: PlannerDeps,
+  task: GuardTask,
+  input: PlanInput,
+  control: PlanControl,
+  emit: (event: PlanEvent) => void,
+): Promise<PlanResult> {
+  const budget = input.budget ?? DEFAULT_BUDGET;
+  const options: RunOptions = input.options ?? { needs: ['tools'], mode: 'deliberate' };
+  const messages: ChatMessage[] = [
+    { role: 'system', content: input.system },
+    { role: 'user', content: input.instruction },
+  ];
+  const tools = deps.toolbox.definitions();
+  const seenIds = new Set<string>();
+  const failedCalls = new Map<string, { count: number; outcome: StepOutcome }>();
+  let steps = 0;
+  let toolCalls = 0;
+
+  const finish = (state: PlanResult['state'], answer: string): PlanResult => ({
+    state,
+    answer,
+    steps,
+    toolCalls,
+  });
+  const stopped = (): PlanResult => finish('cancelled', 'Stopped. Nothing more was done.');
+
+  for (;;) {
+    if (!(await control.proceed()) || task.signal.aborted) return stopped();
+    for (const text of control.amendments()) {
+      messages.push({ role: 'user', content: `The user changed the request: ${text}` });
+      emit({ type: 'amended', text });
+    }
+    if (steps >= budget.maxSteps || toolCalls >= budget.maxToolCalls) {
+      return finish(
+        'failed',
+        `I stopped after ${steps} step${steps === 1 ? '' : 's'} without finishing. Ask again with a smaller request, or say what to do next.`,
+      );
+    }
+    if (control.elapsedMs() > budget.maxMillis) {
+      return finish(
+        'failed',
+        'I ran out of the time I am allowed for one task, so I stopped. Say what to do next.',
+      );
+    }
+
+    steps += 1;
+    emit({ type: 'thinking' });
+    let turn: Turn;
+    try {
+      turn = await collectTurn(
+        deps,
+        // Copies: a request is handed over as it is now, whatever is added to the conversation later.
+        { messages: [...messages], tools, toolChoice: 'auto' },
+        task.signal,
+        options,
+        emit,
+      );
+    } catch (error) {
+      if (task.signal.aborted || (error instanceof AiError && error.kind === 'aborted'))
+        return stopped();
+      deps.logger.warn('The planner could not get an answer from a model', describeFailure(error));
+      return finish('failed', describeFailure(error));
+    }
+
+    const calls = turn.calls.slice(0, MAX_CALLS_PER_TURN + 8).map((call) => {
+      const unique = call.id !== '' && !seenIds.has(call.id) ? call.id : deps.newId();
+      seenIds.add(unique);
+      return unique === call.id ? call : { ...call, id: unique };
+    });
+    if (calls.length === 0) {
+      const answer = turn.text.trim();
+      return finish('succeeded', answer === '' ? 'Done.' : answer);
+    }
+
+    messages.push({ role: 'assistant', content: turn.text, toolCalls: calls });
+    if (turn.text.trim() !== '') emit({ type: 'message', text: turn.text.trim() });
+
+    for (const [index, call] of calls.entries()) {
+      if (index >= MAX_CALLS_PER_TURN) {
+        messages.push({
+          role: 'tool',
+          toolCallId: call.id,
+          content: `Skipped: at most ${MAX_CALLS_PER_TURN} tool calls are allowed at a time. Call it again next.`,
+        });
+        continue;
+      }
+      if (toolCalls >= budget.maxToolCalls) {
+        messages.push({
+          role: 'tool',
+          toolCallId: call.id,
+          content: 'Skipped: no more tool calls are allowed in this task.',
+        });
+        continue;
+      }
+      toolCalls += 1;
+      const stepId = deps.newId();
+      emit({ type: 'step-started', id: stepId, tool: call.name });
+
+      const signature = signatureOf(call);
+      const before = failedCalls.get(signature);
+      let outcome: StepOutcome;
+      if (before !== undefined) {
+        // The user already said no (or the policy refused): asking again would only pester them.
+        before.count += 1;
+        outcome = {
+          ...before.outcome,
+          observation: `${before.outcome.observation} (You already tried exactly this. Do not try it again.)`,
+        };
+      } else {
+        const own = deps.own?.[call.name];
+        outcome = await (own === undefined ? deps.runTool(call, task) : own(call, task.signal));
+        if (outcome.status === 'declined' || outcome.status === 'denied') {
+          failedCalls.set(signature, { count: 1, outcome });
+        }
+      }
+      emit({ type: 'step-finished', id: stepId, tool: call.name, outcome });
+      messages.push({ role: 'tool', toolCallId: call.id, content: outcome.observation });
+
+      if (outcome.status === 'stopped' || task.signal.aborted) return stopped();
+      const repeats = failedCalls.get(signature)?.count ?? 0;
+      if (repeats >= MAX_REPEATS) {
+        return finish(
+          'failed',
+          'I kept trying something that was not allowed, so I stopped. Tell me what to do instead.',
+        );
+      }
+    }
+  }
+}

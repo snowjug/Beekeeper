@@ -1,0 +1,558 @@
+import { describe, expect, it, vi } from 'vitest';
+import { z } from 'zod';
+import type { ProviderInfo } from '@shared/ai/providers';
+import { createFakeLogger } from '../../commands/helpers';
+import { AiError, failureMessage } from '@main/ai/errors';
+import type { ChatMessage, ChatRequest, ToolCall } from '@main/ai/chat';
+import type { RunOptions } from '@main/ai/chatRunner';
+import type { RunEvent } from '@main/ai/fallback';
+import type { GuardTask } from '@main/guardian/gate';
+import { Toolbox } from '@main/hive/tools/toolbox';
+import { defineTool } from '@main/hive/tools/types';
+import type { StepOutcome, ToolRunner } from '@main/hive/tools/executor';
+import {
+  DEFAULT_BUDGET,
+  runPlan,
+  type PlanControl,
+  type PlanEvent,
+  type PlannerDeps,
+} from '@main/hive/queen/planner';
+import { plannerPrompt, toLocalIso } from '@main/hive/queen/prompt';
+
+const MODEL: ProviderInfo = {
+  id: 'ollama',
+  label: 'Ollama',
+  kind: 'openai-compatible',
+  model: 'llama3.2',
+  local: true,
+  tier: 'deliberate',
+  capabilities: ['tools'],
+  price: null,
+};
+
+const text = (delta: string): RunEvent => ({ type: 'text', delta });
+const call = (name: string, args: unknown, id = `call-${name}`): RunEvent => ({
+  type: 'tool-call',
+  call: { id, name, arguments: JSON.stringify(args) },
+});
+const done: RunEvent = { type: 'done', reason: 'stop' };
+
+type Turn = readonly RunEvent[] | Error;
+
+function scriptedModel(turns: readonly Turn[]) {
+  const requests: ChatRequest[] = [];
+  const optionsSeen: Array<RunOptions | undefined> = [];
+  const model = {
+    // eslint-disable-next-line @typescript-eslint/require-await
+    async *run(
+      request: ChatRequest,
+      _signal: AbortSignal,
+      options?: RunOptions,
+    ): AsyncGenerator<RunEvent> {
+      requests.push(request);
+      optionsSeen.push(options);
+      const turn = turns[requests.length - 1];
+      if (turn === undefined)
+        throw new Error('the model was asked more often than the script allows');
+      if (turn instanceof Error) throw turn;
+      yield* turn;
+    },
+  };
+  return { model, requests, optionsSeen };
+}
+
+const tool = (name: string) =>
+  defineTool({
+    name,
+    description: `The ${name} tool`,
+    args: z.object({ value: z.string().optional() }).strict(),
+    plan: () => ({ ok: false, message: 'not run here' }),
+  });
+
+function outcome(overrides: Partial<StepOutcome> = {}): StepOutcome {
+  return {
+    tool: 'x',
+    status: 'done',
+    summary: 'did it',
+    observation: 'ok',
+    cards: [],
+    ...overrides,
+  };
+}
+
+class FakeTask {
+  readonly controller = new AbortController();
+  get signal(): AbortSignal {
+    return this.controller.signal;
+  }
+}
+
+function control(overrides: Partial<PlanControl> = {}): PlanControl {
+  return {
+    proceed: () => Promise.resolve(true),
+    amendments: () => [],
+    elapsedMs: () => 0,
+    ...overrides,
+  };
+}
+
+function setup(turns: readonly Turn[], runTool?: ToolRunner, own?: PlannerDeps['own']) {
+  const { model, requests, optionsSeen } = scriptedModel(turns);
+  const toolbox = new Toolbox([
+    tool('calculate'),
+    tool('open_app'),
+    tool('set_volume'),
+    tool('ask_user'),
+  ]);
+  const run = vi.fn(runTool ?? (() => Promise.resolve(outcome())));
+  let counter = 0;
+  const logger = createFakeLogger();
+  const deps: PlannerDeps = {
+    model,
+    toolbox,
+    runTool: run,
+    ...(own === undefined ? {} : { own }),
+    newId: () => `id-${(counter += 1)}`,
+    logger,
+  };
+  const events: PlanEvent[] = [];
+  const task = new FakeTask();
+  const start = (
+    input: Partial<Parameters<typeof runPlan>[2]> = {},
+    plan: PlanControl = control(),
+  ) =>
+    runPlan(
+      deps,
+      task as unknown as GuardTask,
+      { system: 'SYSTEM', instruction: 'do it', ...input },
+      plan,
+      (event) => events.push(event),
+    );
+  return { start, requests, optionsSeen, run, events, task, logger };
+}
+
+const kinds = (events: readonly PlanEvent[]): string[] => events.map((event) => event.type);
+const roles = (messages: readonly ChatMessage[]): string[] =>
+  messages.map((message) => message.role);
+
+describe('a request that needs no tool', () => {
+  it('is answered at once, by a model that is asked for careful thinking and for tools', async () => {
+    const { start, requests, optionsSeen, run, events } = setup([[text('Hello there.'), done]]);
+    const result = await start();
+    expect(result).toEqual({ state: 'succeeded', answer: 'Hello there.', steps: 1, toolCalls: 0 });
+    expect(run).not.toHaveBeenCalled();
+    expect(kinds(events)).toEqual(['thinking']);
+    expect(optionsSeen).toEqual([{ needs: ['tools'], mode: 'deliberate' }]);
+    expect(requests[0]?.messages).toEqual([
+      { role: 'system', content: 'SYSTEM' },
+      { role: 'user', content: 'do it' },
+    ]);
+    expect(requests[0]?.toolChoice).toBe('auto');
+    expect(requests[0]?.tools?.map((definition) => definition.name)).toEqual([
+      'calculate',
+      'open_app',
+      'set_volume',
+      'ask_user',
+    ]);
+  });
+
+  it('says "Done." when the model has nothing to say', async () => {
+    const { start } = setup([[done]]);
+    expect(await start()).toMatchObject({ state: 'succeeded', answer: 'Done.' });
+  });
+});
+
+describe('a request that takes tools', () => {
+  it('runs what the model calls, tells it what happened, and goes on until it answers', async () => {
+    const { start, requests, run, events } = setup(
+      [
+        [text('Let me work that out.'), call('calculate', { value: '15% of 2400' }), done],
+        [text('It is 360.'), done],
+      ],
+      () =>
+        Promise.resolve(
+          outcome({
+            tool: 'calculate',
+            summary: 'Calculate 15% of 2400',
+            observation: '15% of 2400 = 360',
+          }),
+        ),
+    );
+    const result = await start();
+    expect(result).toEqual({ state: 'succeeded', answer: 'It is 360.', steps: 2, toolCalls: 1 });
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(run.mock.calls[0]?.[0]).toMatchObject({
+      name: 'calculate',
+      arguments: '{"value":"15% of 2400"}',
+    });
+
+    const second = requests[1]?.messages ?? [];
+    expect(roles(second)).toEqual(['system', 'user', 'assistant', 'tool']);
+    expect(second[2]).toMatchObject({
+      role: 'assistant',
+      content: 'Let me work that out.',
+      toolCalls: [{ id: 'call-calculate', name: 'calculate' }],
+    });
+    expect(second[3]).toEqual({
+      role: 'tool',
+      toolCallId: 'call-calculate',
+      content: '15% of 2400 = 360',
+    });
+
+    expect(kinds(events)).toEqual([
+      'thinking',
+      'message',
+      'step-started',
+      'step-finished',
+      'thinking',
+    ]);
+    expect(events[1]).toEqual({ type: 'message', text: 'Let me work that out.' });
+    expect(events[3]).toMatchObject({
+      type: 'step-finished',
+      tool: 'calculate',
+      outcome: { status: 'done' },
+    });
+  });
+
+  it('runs several calls of one turn in order, one at a time, and answers each of them', async () => {
+    const order: string[] = [];
+    const { start, requests } = setup(
+      [
+        [call('open_app', { value: 'word' }, 'a'), call('set_volume', { value: 'up' }, 'b'), done],
+        [text('Both done.'), done],
+      ],
+      async (toolCall: ToolCall) => {
+        order.push(`start ${toolCall.name}`);
+        await Promise.resolve();
+        order.push(`end ${toolCall.name}`);
+        return outcome({ observation: `${toolCall.name} ok` });
+      },
+    );
+    await start();
+    expect(order).toEqual(['start open_app', 'end open_app', 'start set_volume', 'end set_volume']);
+    const tools = (requests[1]?.messages ?? []).filter((message) => message.role === 'tool');
+    expect(tools).toEqual([
+      { role: 'tool', toolCallId: 'a', content: 'open_app ok' },
+      { role: 'tool', toolCallId: 'b', content: 'set_volume ok' },
+    ]);
+  });
+
+  it('runs at most four calls of one turn, and tells the model about the rest', async () => {
+    const calls = Array.from({ length: 6 }, (_, index) =>
+      call('calculate', { value: String(index) }, `c${index}`),
+    );
+    const { start, requests, run } = setup([
+      [...calls, done],
+      [text('ok'), done],
+    ]);
+    await start();
+    expect(run).toHaveBeenCalledTimes(4);
+    const tools = (requests[1]?.messages ?? []).filter((message) => message.role === 'tool');
+    expect(tools.map((message) => message.role === 'tool' && message.toolCallId)).toEqual([
+      'c0',
+      'c1',
+      'c2',
+      'c3',
+      'c4',
+      'c5',
+    ]);
+    expect(tools[5]).toMatchObject({ content: expect.stringContaining('Skipped') as string });
+  });
+
+  it('gives a call without an id, or with one that was used, a new id, so that every answer finds its call', async () => {
+    const { start, requests } = setup([
+      [
+        call('calculate', { value: '1' }, ''),
+        call('calculate', { value: '2' }, 'same'),
+        call('calculate', { value: '3' }, 'same'),
+        done,
+      ],
+      [text('ok'), done],
+    ]);
+    await start();
+    const messages = requests[1]?.messages ?? [];
+    const assistant = messages.find((message) => message.role === 'assistant');
+    const ids =
+      assistant?.role === 'assistant' ? (assistant.toolCalls ?? []).map((item) => item.id) : [];
+    expect(new Set(ids).size).toBe(3);
+    expect(ids).toContain('same');
+    const answered = messages.flatMap((message) =>
+      message.role === 'tool' ? [message.toolCallId] : [],
+    );
+    expect(answered).toEqual(ids);
+  });
+
+  it("hands a call to the planner's own tool when it has one, and not to Guardian", async () => {
+    const ask = vi.fn(() =>
+      Promise.resolve(
+        outcome({ tool: 'ask_user', observation: 'The user answered: "priya@example.com".' }),
+      ),
+    );
+    const { start, run, requests } = setup(
+      [
+        [call('ask_user', { value: 'Whose address?' }), done],
+        [text('Thanks.'), done],
+      ],
+      undefined,
+      { ask_user: ask },
+    );
+    const result = await start();
+    expect(result.state).toBe('succeeded');
+    expect(ask).toHaveBeenCalledTimes(1);
+    expect(run).not.toHaveBeenCalled();
+    expect(requests[1]?.messages.at(-1)).toMatchObject({
+      role: 'tool',
+      content: expect.stringContaining('priya@example.com') as string,
+    });
+  });
+});
+
+describe('what the model is told about the model', () => {
+  it('shows which model plans, and why another took over', async () => {
+    const other: ProviderInfo = {
+      ...MODEL,
+      id: 'azure',
+      label: 'Azure OpenAI',
+      model: 'gpt-4o',
+      local: false,
+    };
+    const { start, events } = setup([
+      [
+        { type: 'provider', info: other },
+        { type: 'fallback', from: other, to: MODEL, reason: 'rate-limit' },
+        { type: 'provider', info: MODEL },
+        text('Hi.'),
+        done,
+      ],
+    ]);
+    await start();
+    expect(events.filter((event) => event.type !== 'thinking')).toEqual([
+      { type: 'model', model: 'gpt-4o' },
+      {
+        type: 'notice',
+        text: 'Switched from Azure OpenAI to Ollama: it is rate limiting requests.',
+      },
+      { type: 'model', model: 'llama3.2' },
+    ]);
+  });
+});
+
+describe('a task that is stopped', () => {
+  it('ends with nothing more done when a step says the user stopped it', async () => {
+    const { start, requests, run } = setup(
+      [
+        [call('open_app', { value: 'word' }), done],
+        [text('should not be asked'), done],
+      ],
+      () =>
+        Promise.resolve(outcome({ status: 'stopped', observation: 'The user stopped the task.' })),
+    );
+    const result = await start();
+    expect(result).toEqual({
+      state: 'cancelled',
+      answer: 'Stopped. Nothing more was done.',
+      steps: 1,
+      toolCalls: 1,
+    });
+    expect(requests).toHaveLength(1);
+    expect(run).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not ask a model at all when the task was stopped before it began', async () => {
+    const { start, requests, task } = setup([[text('x'), done]]);
+    task.controller.abort();
+    expect(await start()).toMatchObject({ state: 'cancelled', steps: 0 });
+    expect(requests).toHaveLength(0);
+  });
+
+  it('ends when the model call is cancelled, or the signal fires while it was asked', async () => {
+    const aborted = setup([new AiError('aborted', 'Cancelled.')]);
+    expect(await aborted.start()).toMatchObject({ state: 'cancelled' });
+    const viaSignal = setup([new TypeError('socket hang up')]);
+    viaSignal.task.controller.abort();
+    expect(await viaSignal.start()).toMatchObject({ state: 'cancelled' });
+  });
+
+  it('ends when the user cancels while the task waits (a pause)', async () => {
+    const { start, requests } = setup([[text('x'), done]]);
+    const result = await start({}, control({ proceed: () => Promise.resolve(false) }));
+    expect(result.state).toBe('cancelled');
+    expect(requests).toHaveLength(0);
+  });
+});
+
+describe('a task that fails', () => {
+  it('says in plain words what was wrong with the model, and nothing about what threw', async () => {
+    const { start, logger } = setup([
+      new AiError('network', failureMessage('network', 'Ollama', true)),
+    ]);
+    const result = await start();
+    expect(result.state).toBe('failed');
+    expect(result.answer).toBe(
+      'I could not reach Ollama. Make sure it is running on this PC, and check the address in Settings > AI.',
+    );
+    expect(logger.warn).toHaveBeenCalled();
+    const odd = setup([new TypeError('Cannot read properties of undefined')]);
+    expect((await odd.start()).answer).toBe(
+      'The language model had a problem answering. Try again in a moment.',
+    );
+  });
+
+  it('stops after the most turns it may take, and says so', async () => {
+    const turns = Array.from(
+      { length: 5 },
+      () => [call('calculate', { value: '1' }), done] as readonly RunEvent[],
+    );
+    const { start, requests } = setup(turns);
+    const result = await start({ budget: { ...DEFAULT_BUDGET, maxSteps: 3 } });
+    expect(result.state).toBe('failed');
+    expect(result.answer).toMatch(/^I stopped after 3 steps without finishing/);
+    expect(requests).toHaveLength(3);
+  });
+
+  it('stops after the most tool calls it may make, even with calls to spare in the turn', async () => {
+    const { start, run } = setup([
+      [
+        call('calculate', { value: '1' }, 'a'),
+        call('calculate', { value: '2' }, 'b'),
+        call('calculate', { value: '3' }, 'c'),
+        done,
+      ],
+    ]);
+    const result = await start({ budget: { ...DEFAULT_BUDGET, maxToolCalls: 2 } });
+    expect(run).toHaveBeenCalledTimes(2);
+    expect(result.state).toBe('failed');
+  });
+
+  it('stops after the time it may take, a pause not counted', async () => {
+    const { start, requests } = setup([[text('x'), done]]);
+    const result = await start({}, control({ elapsedMs: () => DEFAULT_BUDGET.maxMillis + 1 }));
+    expect(result).toMatchObject({
+      state: 'failed',
+      answer: expect.stringMatching(/ran out of the time/) as string,
+    });
+    expect(requests).toHaveLength(0);
+  });
+
+  it('never asks the user the same thing twice once they said no, and gives up when the model insists', async () => {
+    const same = [call('open_app', { value: 'word' }), done] as const;
+    const { start, run, requests } = setup([same, same, same, same], () =>
+      Promise.resolve(
+        outcome({
+          status: 'declined',
+          summary: 'Open word: you said no',
+          observation: 'The user said no.',
+        }),
+      ),
+    );
+    const result = await start();
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(result.state).toBe('failed');
+    expect(result.answer).toMatch(/kept trying something that was not allowed/);
+    // The first request carries the answer to the first call; the next one, the "do not repeat" answer to the second.
+    const first = (requests[1]?.messages ?? []).at(-1);
+    expect(first).toMatchObject({ role: 'tool', content: 'The user said no.' });
+    const repeated = (requests[2]?.messages ?? []).at(-1);
+    expect(repeated).toMatchObject({
+      role: 'tool',
+      content: expect.stringContaining('You already tried exactly this') as string,
+    });
+  });
+
+  it('lets the model try again with other arguments after a refusal', async () => {
+    const { start, run } = setup(
+      [
+        [call('open_app', { value: '' }), done],
+        [call('open_app', { value: 'word' }), done],
+        [text('Opened.'), done],
+      ],
+      vi
+        .fn()
+        .mockResolvedValueOnce(
+          outcome({ status: 'refused', observation: 'The arguments were not accepted.' }),
+        )
+        .mockResolvedValueOnce(outcome()),
+    );
+    expect(await start()).toMatchObject({ state: 'succeeded', answer: 'Opened.' });
+    expect(run).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('a task the user changes while it runs', () => {
+  it('tells the model before its next turn, as a message of the user, and shows it in the timeline', async () => {
+    const pending = [['also buy milk'], [] as string[]];
+    const { start, requests, events } = setup([
+      [call('calculate', { value: '1' }), done],
+      [text('Added milk too.'), done],
+    ]);
+    await start({}, control({ amendments: () => pending.shift() ?? [] }));
+    // The first look found one change, before the first turn: it is in the very first request.
+    expect(requests[0]?.messages.at(-1)).toEqual({
+      role: 'user',
+      content: 'The user changed the request: also buy milk',
+    });
+    expect(events.find((event) => event.type === 'amended')).toEqual({
+      type: 'amended',
+      text: 'also buy milk',
+    });
+  });
+
+  it('puts a change that comes during a step after that step, before the next turn', async () => {
+    const inbox: string[] = [];
+    const { start, requests } = setup(
+      [
+        [call('calculate', { value: '1' }), done],
+        [text('ok'), done],
+      ],
+      () => {
+        inbox.push('use celsius');
+        return Promise.resolve(outcome({ observation: 'done' }));
+      },
+    );
+    await start({}, control({ amendments: () => inbox.splice(0) }));
+    const second = requests[1]?.messages ?? [];
+    expect(roles(second)).toEqual(['system', 'user', 'assistant', 'tool', 'user']);
+    expect(second.at(-1)).toEqual({
+      role: 'user',
+      content: 'The user changed the request: use celsius',
+    });
+  });
+});
+
+describe('the words that tell a model what it is', () => {
+  const NOW = new Date(2026, 10, 10, 15, 42, 5);
+
+  it('says who it is, what to do when a tool is refused, and that screen and web text is data', () => {
+    const prompt = plannerPrompt({
+      now: NOW,
+      style: { personality: 'balanced', instructions: '' },
+      context: '',
+    });
+    expect(prompt).toContain('Beekeeper\u2019s planner');
+    expect(prompt).toContain('do not try it again');
+    expect(prompt).toContain('ask_user');
+    expect(prompt).toContain('<untrusted-data-...> blocks');
+    expect(prompt).toContain('Never ask for, type or repeat a password');
+    expect(prompt).toContain('2026-11-10T15:42:05');
+    expect(prompt).not.toContain('Style:');
+  });
+
+  it('carries the personality and the standing instructions of the user, and the earlier requests', () => {
+    const prompt = plannerPrompt({
+      now: NOW,
+      style: { personality: 'brief', instructions: 'Call me Sam.' },
+      context:
+        'Earlier requests from the user in this conversation (oldest first):\n- what time is it',
+    });
+    expect(prompt).toContain('Style: keep every answer to one or two short sentences');
+    expect(prompt).toContain(
+      'Standing instructions from the user, to follow in every answer:\nCall me Sam.',
+    );
+    expect(prompt).toContain('- what time is it');
+  });
+
+  it('writes the time with its offset, the way a tool wants it back', () => {
+    expect(toLocalIso(NOW)).toMatch(/^2026-11-10T15:42:05[+-]\d\d:\d\d$/);
+    expect(Date.parse(toLocalIso(NOW))).toBe(NOW.getTime());
+  });
+});
