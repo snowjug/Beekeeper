@@ -247,7 +247,7 @@ export function describeEngine(status: EngineStatus): ModelSummary {
         phase: 'ready',
         tone: 'success',
         label: 'Ready',
-        detail: `Version ${status.version} is stored on this PC. It starts only when a task needs the screen.`,
+        detail: `Version ${status.version} is stored on this PC. It starts when a task needs the screen, and ends a minute after the last such task.`,
         canRemove: true,
       };
     case 'error':

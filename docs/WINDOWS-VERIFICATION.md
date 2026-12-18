@@ -125,6 +125,10 @@ and a first look at the Windows SmartScreen note: the screen engine is not code 
    screen, Remove ends the engine first (DR-02 step 7).
 7. Open Task Manager: no `deskdive.exe` runs while no task has looked at the screen, and none runs after you switch
    **Let tasks use the screen** off.
+8. Run a screen task to its end and watch `deskdive.exe` in Task Manager > Details: it runs while the task works and
+   for about a minute after it ends, and then it is gone. Start another screen task within that minute: the same
+   process (same PID) is used. Start one after the minute: a new process (new PID) is started by its first look, and
+   the task works as before.
 
 ### DR-02: Click, type, scroll, drag and navigate applications
 
@@ -151,7 +155,8 @@ Notepad open with an empty document.
 7. Ask for a screen task again: the first look resumes the engine (it was stopped by you), and it works. While a task
    runs, press Remove in Settings: the engine ends, the task goes on with a message in words ("The screen engine
    stopped working") and cannot look again, and nothing is left running.
-8. In Task Manager find `deskdive.exe` while a task works. After the quit of Beekeeper it is gone.
+8. In Task Manager find `deskdive.exe` while a task works. About a minute after the task ends it is gone, and after
+   the quit of Beekeeper it is gone.
 9. A step that DeskDive itself thinks destructive (clicking a button called "Delete") waits for DeskDive's own
    confirmation on the screen: Beekeeper says so ("The step waits for the user to confirm it on the screen
    themselves") and does not click again. Click **Confirm** on DeskDive's overlay within ten seconds: the step happens.
@@ -219,7 +224,8 @@ on its own line`) and move the mouse while it types. The task stops moving the p
 4. Start another screen task right away: it works. Its first look lets the engine go on, because you stopped it during
    an earlier task.
 5. Open Task Manager and watch `deskdive.exe` while a task is paused after step 1: it is still there (paused), and
-   after the task ends (or after **Cancel**) it stays until Beekeeper quits or you remove the engine.
+   it stays for as long as the task lives. About a minute after the task ends (or after **Cancel**) it is gone, and the
+   next task that uses the screen starts it again.
 
 ### DR-10: Automatically detect failed actions and attempt recovery
 
@@ -234,7 +240,8 @@ Same set-up as DR-02.
    (a card in the bar) or says what it could not do. If it goes on, after the fifth step the timeline reads "click:
    Five steps in a row changed nothing, so no more steps on the screen are allowed in this task" and the task ends
    with an answer in words. Start a new task: it can work the screen again.
-3. Run a screen task to its end, so that `deskdive.exe` is running (Task Manager > Details). Start another screen task
+3. Run a screen task to its end, so that `deskdive.exe` is running (Task Manager > Details; it goes away a minute after
+   a task ends, so do the rest within that minute). Start another screen task
    and, while its first card ("Let Beekeeper look at your screen for this task?") is open, end `deskdive.exe` (End
    task), then press **Allow**: the look that follows still works (the engine is started again, or the look is repeated
    once by itself) and the task goes on.

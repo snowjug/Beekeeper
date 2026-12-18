@@ -64,7 +64,7 @@ export function DriveCard() {
       {supported ? (
         <DownloadRow
           title="Screen engine"
-          description="DeskDive, an open-source program (MIT or Apache-2.0) that takes the pictures of your screen and moves the mouse. It is downloaded once from github.com, checked against a checksum that is part of Beekeeper, and started only when a task needs the screen."
+          description="DeskDive, an open-source program (MIT or Apache-2.0) that takes the pictures of your screen and moves the mouse. It is downloaded once from github.com, checked against a checksum that is part of Beekeeper, started when a task needs the screen and ended again a minute after the last such task is over."
           summary={summary}
           unavailable={
             summary === null && failure !== null

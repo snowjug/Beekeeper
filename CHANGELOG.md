@@ -99,7 +99,8 @@ All notable changes to Beekeeper are documented here. The format follows
   step at a time, asks you to tell it when you did it and looks again to see that it worked. Settings > AI > Using the
   screen says so when that is how Beekeeper is set. When the screen has more than one monitor, a task is told which
   monitors there are and how big each is, and can look at one of them, larger, and work on that one: a click lands on the
-  monitor it last looked at.
+  monitor it last looked at. The screen engine is ended a minute after the last task that used the screen is over, and
+  started again by the next one, so that an idle Beekeeper does not carry it; it is never ended while a task works.
 
 ### Changed
 
