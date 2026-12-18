@@ -4,11 +4,21 @@ import { toolDefinition, type HiveTool } from './types';
 
 const NAME = /^[a-z][a-z0-9_]{0,39}$/;
 
+export interface ToolboxOptions {
+  /**
+   * Whether a tool is offered right now. Asked at every look-up, so that a switch in Settings takes effect on the
+   * very next call; a tool that is not offered is neither shown to a model nor found when a model calls it.
+   */
+  visible?: (tool: HiveTool) => boolean;
+}
+
 /** The tools a task may use: looked up by the name a model calls, and shown to the model as definitions. */
 export class Toolbox {
   private readonly byName = new Map<string, HiveTool>();
+  private readonly visible: (tool: HiveTool) => boolean;
 
-  constructor(tools: readonly HiveTool[]) {
+  constructor(tools: readonly HiveTool[], options: ToolboxOptions = {}) {
+    this.visible = options.visible ?? (() => true);
     for (const tool of tools) {
       if (!NAME.test(tool.name)) throw new Error(`"${tool.name}" is not a name a model can call`);
       if (this.byName.has(tool.name)) throw new Error(`Two tools are called "${tool.name}"`);
@@ -16,16 +26,21 @@ export class Toolbox {
     }
   }
 
+  private offered(): HiveTool[] {
+    return [...this.byName.values()].filter((tool) => this.visible(tool));
+  }
+
   get(name: string): HiveTool | undefined {
-    return this.byName.get(name);
+    const tool = this.byName.get(name);
+    return tool !== undefined && this.visible(tool) ? tool : undefined;
   }
 
   names(): string[] {
-    return [...this.byName.keys()];
+    return this.offered().map((tool) => tool.name);
   }
 
   definitions(): ChatToolSpec[] {
-    return [...this.byName.values()].map((tool) => toolDefinition(tool));
+    return this.offered().map((tool) => toolDefinition(tool));
   }
 }
 

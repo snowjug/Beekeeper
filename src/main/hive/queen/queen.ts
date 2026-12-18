@@ -11,6 +11,9 @@ import { earlierRequests } from '../../ai/prompt';
 import type { ChatRunner } from '../../ai/chatRunner';
 import { allCommands } from '../../commands';
 import type { CommandServices, CommandSettings } from '../../commands/types';
+import type { DesktopPort, ScreenTextPort } from '../drive/ports';
+import { sleep } from '../drive/sleep';
+import { createDriveTools } from '../drive/tools';
 import { askUserTool } from '../tools/askUser';
 import { COMMAND_TOOLS } from '../tools/commandTools';
 import { createToolRunner } from '../tools/executor';
@@ -29,6 +32,17 @@ export interface QueenDeps {
   settings: () => Settings;
   files: FilePort;
   mail: MailPort;
+  /**
+   * The screen engine, when there is one: with it, and while `enabled` says the user allows it, a task has tools to
+   * look at the screen and work it (each asked of Guardian like every other step). Without it, it has none.
+   */
+  drive?: {
+    desktop: DesktopPort;
+    /** Reads the words on a picture of the screen, so that Guardian can scan them. Optional: a look works without. */
+    screenText?: ScreenTextPort;
+    /** Asked whenever the tools are looked up, so that a switch in Settings takes effect at once. */
+    enabled: () => boolean;
+  };
   /** What the commands run on (the system, notes, timers), as they are right now. */
   services: () => CommandServices;
   commandSettings: () => CommandSettings;
@@ -52,11 +66,23 @@ export interface Queen {
 export function createQueen(deps: QueenDeps): Queen {
   const clock = (): Date => deps.now?.() ?? new Date();
   const fileTools = createFileTools({ files: deps.files, mail: deps.mail });
-  const toolbox = new Toolbox([...COMMAND_TOOLS, ...fileTools.tools, askUserTool]);
+  const screen =
+    deps.drive === undefined
+      ? null
+      : createDriveTools({
+          desktop: deps.drive.desktop,
+          ...(deps.drive.screenText === undefined ? {} : { screenText: deps.drive.screenText }),
+          sleep,
+        });
+  const screenTools = new Set<string>((screen?.tools ?? []).map((tool) => tool.name));
+  const toolbox = new Toolbox(
+    [...COMMAND_TOOLS, ...fileTools.tools, ...(screen?.tools ?? []), askUserTool],
+    { visible: (tool) => !screenTools.has(tool.name) || deps.drive?.enabled() === true },
+  );
 
   const runTool = createToolRunner({
     toolbox,
-    modules: [...allCommands, ...fileTools.modules],
+    modules: [...allCommands, ...fileTools.modules, ...(screen?.modules ?? [])],
     services: deps.services,
     settings: deps.commandSettings,
     turns: deps.turns,

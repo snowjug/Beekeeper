@@ -6,6 +6,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { ProviderInfo } from '@shared/ai/providers';
 import { GuardianSchema } from '@shared/guardian/policy';
+import type { DesktopAction, ScreenView } from '@shared/hive/drive';
 import { SettingsSchema, type Settings } from '@shared/settings';
 import type { ChatRequest } from '@main/ai/chat';
 import type { RunEvent } from '@main/ai/fallback';
@@ -14,7 +15,8 @@ import { allCommands } from '@main/commands';
 import { AuditLog } from '@main/guardian/audit';
 import { Guardian } from '@main/guardian/gate';
 import { EmergencyStop } from '@main/guardian/stop';
-import { createQueen } from '@main/hive/queen/queen';
+import type { DesktopPort } from '@main/hive/drive/ports';
+import { createQueen, type QueenDeps } from '@main/hive/queen/queen';
 import { PLAN_OPTIONS } from '@main/hive/queen/planner';
 import type { FoundFile, MailDraft } from '@main/hive/tools/ports';
 import { createFakeLogger, createFakeServices, NOW } from '../../commands/helpers';
@@ -54,6 +56,7 @@ function setup(
     available?: boolean;
     earlier?: readonly string[];
     isPrivate?: boolean;
+    drive?: QueenDeps['drive'];
   } = {},
 ) {
   const settings = SettingsSchema.parse({ ai: { agentEnabled: true, ...options.ai } });
@@ -120,6 +123,7 @@ function setup(
     logger: createFakeLogger(),
     newId: () => `id-${(counter += 1)}`,
     now: () => NOW,
+    ...(options.drive === undefined ? {} : { drive: options.drive }),
   });
   return { queen, requests, optionsSeen, isAvailable, find, open, compose, approvals, settings };
 }
@@ -146,6 +150,113 @@ describe('when the Queen takes a request', () => {
 
     const some = setup({ available: true });
     expect(some.queen.port.takes('open the report')).toBe(true);
+  });
+});
+
+describe('the Queen and the screen', () => {
+  const REQUEST = 'click Save in the open Notepad window';
+  const PICTURES = ['one', 'two'].map((png): ScreenView => ({
+    png,
+    width: 1280,
+    height: 720,
+    monitor: 'screen',
+    activeWindow: { title: 'Untitled - Notepad', app: 'notepad' },
+  }));
+
+  function withScreen(
+    options: { enabled?: () => boolean; turns?: readonly (readonly RunEvent[])[] } = {},
+  ) {
+    const acts: DesktopAction[] = [];
+    let looked = 0;
+    const desktop: DesktopPort = {
+      observe: () =>
+        Promise.resolve(PICTURES[Math.min(looked++, PICTURES.length - 1)] ?? PICTURES[0]!),
+      act: (action) => {
+        acts.push(action);
+        return Promise.resolve('done');
+      },
+      show: () => Promise.resolve(),
+      state: () => Promise.resolve('ready'),
+      resume: () => Promise.resolve(),
+      stop: () => Promise.resolve(),
+    };
+    const built = setup({
+      ...(options.turns === undefined ? {} : { turns: options.turns }),
+      drive: { desktop, enabled: options.enabled ?? (() => true) },
+    });
+    return { ...built, acts };
+  }
+
+  const names = (request: ChatRequest | undefined): string[] =>
+    (request?.tools ?? []).map((tool) => tool.name);
+
+  it('has no tools for the screen unless it was given an engine', async () => {
+    const { queen, requests } = setup({ turns: [[text('Done.'), done]] });
+    queen.port.start(REQUEST);
+    await queen.manager.idle();
+    expect(names(requests[0])).not.toContain('look_at_screen');
+    expect(names(requests[0])).not.toContain('click');
+  });
+
+  it('has them when the user switched them on, and not when they did not', async () => {
+    const on = withScreen({ turns: [[text('Done.'), done]] });
+    on.queen.port.start(REQUEST);
+    await on.queen.manager.idle();
+    for (const tool of ['look_at_screen', 'click', 'type_text', 'press_keys', 'scroll']) {
+      expect(names(on.requests[0])).toContain(tool);
+    }
+
+    const off = withScreen({ enabled: () => false, turns: [[text('Done.'), done]] });
+    off.queen.port.start(REQUEST);
+    await off.queen.manager.idle();
+    expect(names(off.requests[0])).not.toContain('look_at_screen');
+    expect(names(off.requests[0])).toContain('open_app');
+  });
+
+  it('does not let a model use a tool for the screen that it was not shown', async () => {
+    const off = withScreen({
+      enabled: () => false,
+      turns: [
+        [call('look_at_screen', {}, 'a'), done],
+        [text('Done.'), done],
+      ],
+    });
+    off.queen.port.start(REQUEST);
+    await off.queen.manager.idle();
+    const answer = off.requests[1]?.messages.at(-1);
+    expect(answer).toMatchObject({ role: 'tool' });
+    expect(JSON.stringify(answer)).toContain('There is no tool called');
+    expect(off.approvals.asked).toHaveLength(0);
+  });
+
+  it('carries out a task on the screen: looks, asks, clicks, looks again, and the model is shown the pictures', async () => {
+    const { queen, requests, optionsSeen, acts, approvals } = withScreen({
+      turns: [
+        [call('look_at_screen', {}, 'a'), done],
+        [call('click', { x: 0.2, y: 0.1, what: 'the Save button' }, 'b'), done],
+        [text('I clicked Save.'), done],
+      ],
+    });
+    queen.port.start(REQUEST);
+    await queen.manager.idle();
+
+    const [view] = queen.manager.list();
+    expect(view).toMatchObject({ state: 'succeeded', answer: 'I clicked Save.' });
+    expect(acts).toEqual([{ type: 'click', at: { x: 0.2, y: 0.1 }, button: 'left', count: 1 }]);
+    expect(approvals.asked.map((asked) => asked.prompt.title)).toEqual([
+      'Let Beekeeper look at your screen for this task?',
+      'Click the Save button',
+    ]);
+    // The picture comes with the result of the look, and from then on a model that can see is needed.
+    const withPicture = requests[1]?.messages.some(
+      (message) =>
+        message.role === 'user' &&
+        typeof message.content !== 'string' &&
+        message.content.some((part) => part.type === 'image'),
+    );
+    expect(withPicture).toBe(true);
+    expect(optionsSeen[0]?.needs).toEqual(['tools']);
+    expect(optionsSeen[1]?.needs).toEqual(['tools', 'vision']);
   });
 });
 
