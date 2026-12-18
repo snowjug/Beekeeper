@@ -41,6 +41,19 @@ export function hasToolModel(ai: AiSettings): boolean {
   );
 }
 
+/**
+ * Whether some model that is switched on can both call tools and see pictures, which a task that looks at the
+ * screen needs in one and the same model.
+ */
+export function hasSeeingToolModel(
+  ai: Pick<Settings['ai'], 'useAzureOpenAi' | 'azureVision' | 'llmProviders'>,
+): boolean {
+  return (
+    (ai.useAzureOpenAi && ai.azureVision) ||
+    ai.llmProviders.some((provider) => provider.enabled && provider.tools && provider.vision)
+  );
+}
+
 /** A whole number from a select, or null when it is not one. */
 export function wholeNumber(text: string): number | null {
   const value = Number(text);

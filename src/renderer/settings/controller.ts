@@ -22,6 +22,7 @@ export type SecretName = InvokeInput<'ai:test'>['service'];
 export type KeyName = InvokeInput<'ai:setKey'>['name'];
 
 const SPEECH_UNAVAILABLE = 'On-device speech is not available right now.';
+const DRIVE_UNAVAILABLE = 'The state of the screen engine could not be read right now.';
 
 export function applyTheme(theme: 'light' | 'dark'): void {
   document.documentElement.dataset['theme'] = theme;
@@ -66,6 +67,7 @@ export class SettingsController {
       bridge.on('updates:state', (updates) => store.setState({ updates })),
       bridge.on('voice:modelProgress', (model) => store.setState({ model })),
       bridge.on('speech:state', (speech) => this.applySpeech(speech)),
+      bridge.on('drive:status', (drive) => store.setState({ drive, driveError: null })),
       bridge.on('voice:wakeStatus', (wake) => store.setState({ wake })),
       bridge.on('toast:show', (toast) => this.showMainToast(toast)),
     ];
@@ -85,6 +87,7 @@ export class SettingsController {
     void this.syncInfo();
     void this.refreshHotkeys();
     void this.refreshSpeech();
+    void this.refreshDrive();
     void bridge
       .invoke('voice:modelStatus')
       .then((model) => store.setState({ model }))
@@ -292,6 +295,32 @@ export class SettingsController {
     }
   }
 
+  /** Reads whether the screen engine is downloaded. Failing leaves a friendly reason in the store. */
+  async refreshDrive(): Promise<void> {
+    try {
+      this.store.setState({ drive: await this.bridge.invoke('drive:status'), driveError: null });
+    } catch (error) {
+      this.report('drive:status', error);
+      this.store.setState({ driveError: friendlyError(error, DRIVE_UNAVAILABLE) });
+    }
+  }
+
+  /** Starts the download of the screen engine; the progress comes as events. */
+  async installDrive(): Promise<void> {
+    await this.driveRequest(
+      'drive:install',
+      'The download could not be started. Try again in a moment.',
+    );
+  }
+
+  async cancelDrive(): Promise<void> {
+    await this.driveRequest('drive:cancel', 'The download could not be cancelled.');
+  }
+
+  async removeDrive(): Promise<void> {
+    await this.driveRequest('drive:remove', 'The screen engine could not be removed.');
+  }
+
   /** Opens an https link in the default browser (the main process validates it). */
   async openExternal(url: string): Promise<void> {
     const opened = await this.run('Could not open the link', (bridge) =>
@@ -321,6 +350,19 @@ export class SettingsController {
         ...(failure.stack ? { stack: failure.stack.slice(0, 7900) } : {}),
       })
       .catch(() => undefined);
+  }
+
+  private async driveRequest(
+    channel: 'drive:install' | 'drive:cancel' | 'drive:remove',
+    refused: string,
+  ): Promise<void> {
+    this.store.setState({ driveError: null });
+    try {
+      this.store.setState({ drive: await this.bridge.invoke(channel) });
+    } catch (error) {
+      this.report(channel, error);
+      this.store.setState({ driveError: friendlyError(error, refused) });
+    }
   }
 
   private async syncInfo(): Promise<void> {

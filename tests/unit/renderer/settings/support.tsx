@@ -3,6 +3,7 @@ import { MotionConfig } from 'framer-motion';
 import type { ReactElement } from 'react';
 import { expect } from 'vitest';
 import type { Bridge } from '@shared/ipc/bridge';
+import type { EngineStatus } from '@shared/hive/engine';
 import type { EventChannelFor, InvokeChannelFor } from '@shared/ipc/channels';
 import type { EventPayload, InvokeInput, InvokeOutput } from '@shared/ipc/schemas';
 import type {
@@ -162,6 +163,23 @@ export function makeSpeech(
   };
 }
 
+/** The screen engine, not downloaded yet unless the overrides say otherwise. */
+export function makeEngine(overrides: Partial<EngineStatus> = {}): EngineStatus {
+  return {
+    state: 'missing',
+    supported: true,
+    version: '0.3.0',
+    name: 'DeskDive',
+    license: 'MIT or Apache-2.0',
+    homepage: 'https://github.com/lymvista/DeskDive',
+    totalBytes: 5_742_948,
+    receivedBytes: 0,
+    bytesPerSecond: 0,
+    etaSeconds: null,
+    ...overrides,
+  };
+}
+
 /**
  * The bridge types `settings:update` input as `unknown` (the shared schema is cast without an input
  * type), so handlers narrow it here.
@@ -175,6 +193,7 @@ export interface StartOptions {
   info?: AppInfo;
   model?: VoiceModelState;
   speech?: SpeechState;
+  drive?: EngineStatus;
   hotkeys?: HotkeyStatus;
   section?: SettingsPage;
   handlers?: Handlers;
@@ -200,6 +219,7 @@ export async function startController(options: StartOptions = {}): Promise<Harne
     'hotkeys:status': () => options.hotkeys ?? HOTKEY_STATUS,
     'voice:modelStatus': () => options.model ?? makeModel(),
     'speech:status': () => options.speech ?? makeSpeech(),
+    'drive:status': () => options.drive ?? makeEngine(),
     'updates:state': () => ({ status: 'idle' as const }),
     'app:log': () => undefined,
     ...options.handlers,

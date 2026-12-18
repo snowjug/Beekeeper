@@ -1,3 +1,4 @@
+import type { EngineStatus } from '@shared/hive/engine';
 import type {
   HotkeyStatusEntry,
   SpeechPackState,
@@ -201,6 +202,65 @@ export function describePack(state: SpeechPackState, fallbackTotal: number): Mod
         error: state.message ?? 'The download did not finish. Check your connection and try again.',
         primary: 'retry',
         canRemove: state.receivedBytes > 0,
+      };
+  }
+}
+
+/** Turns the state of the screen engine (DeskDive) into the labels and actions of its card. */
+export function describeEngine(status: EngineStatus): ModelSummary {
+  const total = status.totalBytes;
+  const fraction = fractionOf(status.receivedBytes, total);
+  switch (status.state) {
+    case 'missing':
+      return {
+        ...NO_ACTIONS,
+        phase: 'missing',
+        tone: 'neutral',
+        label: 'Not downloaded',
+        detail: `About ${formatBytes(total)}. Downloaded once, then it works offline.`,
+        primary: 'download',
+      };
+    case 'downloading':
+      return {
+        ...NO_ACTIONS,
+        phase: 'downloading',
+        tone: 'info',
+        label: 'Downloading',
+        detail: transferDetail(status, total),
+        fraction,
+        downloading: true,
+        canCancel: true,
+      };
+    case 'extracting':
+      return {
+        ...NO_ACTIONS,
+        phase: 'finishing',
+        tone: 'info',
+        label: 'Checking',
+        detail: 'Unpacking the download and making sure it is the program that was expected.',
+        fraction: 1,
+        downloading: true,
+      };
+    case 'ready':
+      return {
+        ...NO_ACTIONS,
+        phase: 'ready',
+        tone: 'success',
+        label: 'Ready',
+        detail: `Version ${status.version} is stored on this PC. It starts only when a task needs the screen.`,
+        canRemove: true,
+      };
+    case 'error':
+      return {
+        ...NO_ACTIONS,
+        phase: 'error',
+        tone: 'danger',
+        label: 'Not ready',
+        detail: 'Check your connection, then try again.',
+        error:
+          status.message ?? 'The download did not finish. Check your connection and try again.',
+        primary: 'retry',
+        canRemove: true,
       };
   }
 }

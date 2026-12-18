@@ -5,6 +5,7 @@ import { SectionPage } from '../ui/SectionPage';
 import { AgentCard } from './ai/AgentCard';
 import { AzureOpenAiCard } from './ai/AzureOpenAiCard';
 import { AzureSpeechCard } from './ai/AzureSpeechCard';
+import { DriveCard } from './ai/DriveCard';
 import { LanguageModelsCard } from './ai/LanguageModelsCard';
 import { PersonalityCard } from './ai/PersonalityCard';
 import { RoutingCard } from './ai/RoutingCard';
@@ -26,6 +27,7 @@ export function AiSection() {
           <RoutingCard />
           <PersonalityCard />
           <AgentCard />
+          <DriveCard />
           <SpendingCard />
         </>
       ) : null}

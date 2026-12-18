@@ -1,0 +1,305 @@
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, describe, expect, it } from 'vitest';
+import type { LlmProvider } from '@shared/ai/settings';
+import { AiSection } from '@renderer/settings/sections/AiSection';
+import { hasSeeingToolModel } from '@renderer/settings/lib/agent';
+import { describeEngine } from '@renderer/settings/lib/describe';
+import {
+  clearToasts,
+  makeEngine,
+  makeView,
+  renderWithController,
+  startController,
+  type StartOptions,
+} from './support';
+
+afterEach(clearToasts);
+
+const SEEING: LlmProvider = {
+  id: 'ollama',
+  label: 'Ollama',
+  baseUrl: 'http://localhost:11434/v1',
+  model: 'llava',
+  tier: 'fast',
+  tools: true,
+  vision: true,
+  price: null,
+  enabled: true,
+};
+
+type View = Parameters<NonNullable<Parameters<typeof makeView>[0]>>[0];
+
+const withAi =
+  (patch: Partial<View['ai']>) =>
+  (view: View): void => {
+    Object.assign(view.ai, patch);
+  };
+
+async function mount(
+  configure: (view: View) => void = withAi({ llmProviders: [SEEING] }),
+  extra: Omit<StartOptions, 'view'> = {},
+) {
+  const h = await startController({ view: makeView(configure), ...extra });
+  const ui = renderWithController(<AiSection />, h.controller);
+  return { h, ...ui };
+}
+
+const card = (): HTMLElement => screen.getByRole('group', { name: 'Using the screen' });
+
+describe('Using the screen: when the card is there', () => {
+  it('is not shown while there is no model to plan with', async () => {
+    const { h } = await mount(withAi({}));
+    expect(screen.queryByRole('group', { name: 'Using the screen' })).toBeNull();
+    h.stop();
+  });
+
+  it('is shown once a model was added, off, and says Guardian still decides and where pictures go', async () => {
+    const { h } = await mount();
+    const group = within(card());
+    expect(group.getByRole('switch', { name: 'Let tasks use the screen' })).not.toBeChecked();
+    expect(group.getByText(/goes through Guardian/)).toBeInTheDocument();
+    expect(group.getByText(/Esc stops everything/)).toBeInTheDocument();
+    expect(group.getByText(/Pictures of your screen go to the language model/)).toBeInTheDocument();
+    h.stop();
+  });
+});
+
+describe('Let tasks use the screen', () => {
+  it('is saved as that setting alone when it is switched on, and again when it is switched off', async () => {
+    const user = userEvent.setup();
+    const { h } = await mount();
+    const toggle = within(card()).getByRole('switch', { name: 'Let tasks use the screen' });
+
+    await user.click(toggle);
+    await waitFor(() =>
+      expect(h.inputsOf('settings:update')).toEqual([{ ai: { driveEnabled: true } }]),
+    );
+    expect(toggle).toBeChecked();
+
+    await user.click(toggle);
+    await waitFor(() => expect(h.inputsOf('settings:update')).toHaveLength(2));
+    expect(h.inputsOf('settings:update')[1]).toEqual({ ai: { driveEnabled: false } });
+    h.stop();
+  });
+
+  it('says what is missing, one thing at a time, when it is on', async () => {
+    const everything = await mount(
+      withAi({ llmProviders: [{ ...SEEING, vision: false }], driveEnabled: true }),
+    );
+    const group = within(card());
+    expect(group.getByText(/Tasks are off, so this does nothing yet/)).toBeInTheDocument();
+    expect(group.getByText(/The screen engine is not downloaded yet/)).toBeInTheDocument();
+    expect(group.getByText(/No model that can use tools and see pictures/)).toBeInTheDocument();
+    everything.h.stop();
+  });
+
+  it('says nothing is missing when the engine is there, tasks are on and a model can see', async () => {
+    const { h } = await mount(
+      withAi({ llmProviders: [SEEING], driveEnabled: true, agentEnabled: true }),
+      { drive: makeEngine({ state: 'ready', receivedBytes: 5_742_948 }) },
+    );
+    const group = within(card());
+    expect(group.queryByText(/Tasks are off/)).toBeNull();
+    expect(group.queryByText(/not downloaded yet/)).toBeNull();
+    expect(group.queryByText(/No model that can use tools and see pictures/)).toBeNull();
+    h.stop();
+  });
+
+  it('says nothing while it is off, whatever is missing', async () => {
+    const { h } = await mount(withAi({ llmProviders: [{ ...SEEING, vision: false }] }));
+    const group = within(card());
+    expect(group.queryByText(/does nothing yet/)).toBeNull();
+    expect(group.queryByText(/not downloaded yet/)).toBeNull();
+    expect(group.queryByText(/see pictures/)).toBeNull();
+    h.stop();
+  });
+});
+
+describe('The screen engine', () => {
+  it('is offered for download, with what it is, where it comes from and how big it is', async () => {
+    const { h } = await mount();
+    const group = within(card());
+    expect(group.getByText('Not downloaded')).toBeInTheDocument();
+    expect(group.getByText(/DeskDive, an open-source program/)).toBeInTheDocument();
+    expect(group.getByText(/downloaded once from github.com/)).toBeInTheDocument();
+    expect(group.getByText(/About 5\.48 MB/)).toBeInTheDocument();
+    expect(group.getByRole('button', { name: 'Download' })).toBeEnabled();
+    h.stop();
+  });
+
+  it('is downloaded by one request, and the answer to it is shown at once', async () => {
+    const user = userEvent.setup();
+    const { h } = await mount(undefined, {
+      handlers: {
+        'drive:install': () => makeEngine({ state: 'downloading', receivedBytes: 1_000_000 }),
+      },
+    });
+    await user.click(within(card()).getByRole('button', { name: 'Download' }));
+    await waitFor(() => expect(h.inputsOf('drive:install')).toHaveLength(1));
+    expect(await within(card()).findByText('Downloading')).toBeInTheDocument();
+    expect(within(card()).getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
+    h.stop();
+  });
+
+  it('follows the progress the main process sends, up to ready, and then offers to remove it', async () => {
+    const { h } = await mount();
+    h.emit(
+      'drive:status',
+      makeEngine({ state: 'downloading', receivedBytes: 2_871_474, bytesPerSecond: 1_000_000 }),
+    );
+    expect(await within(card()).findByText('50%')).toBeInTheDocument();
+    h.emit('drive:status', makeEngine({ state: 'extracting', receivedBytes: 5_742_948 }));
+    expect(await within(card()).findByText('Checking')).toBeInTheDocument();
+    h.emit('drive:status', makeEngine({ state: 'ready', receivedBytes: 5_742_948 }));
+    expect(await within(card()).findByText('Ready')).toBeInTheDocument();
+    expect(within(card()).getByRole('button', { name: 'Remove' })).toBeInTheDocument();
+    expect(within(card()).queryByRole('button', { name: 'Download' })).toBeNull();
+    h.stop();
+  });
+
+  it('is cancelled by one request while it downloads', async () => {
+    const user = userEvent.setup();
+    const { h } = await mount(undefined, {
+      drive: makeEngine({ state: 'downloading', receivedBytes: 100_000 }),
+      handlers: { 'drive:cancel': () => makeEngine() },
+    });
+    await user.click(await within(card()).findByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(h.inputsOf('drive:cancel')).toHaveLength(1));
+    expect(await within(card()).findByText('Not downloaded')).toBeInTheDocument();
+    h.stop();
+  });
+
+  it('is removed after the user says yes, and not before', async () => {
+    const user = userEvent.setup();
+    const { h } = await mount(undefined, {
+      drive: makeEngine({ state: 'ready', receivedBytes: 5_742_948 }),
+      handlers: { 'drive:remove': () => makeEngine() },
+    });
+    await user.click(await within(card()).findByRole('button', { name: 'Remove' }));
+    expect(h.inputsOf('drive:remove')).toHaveLength(0);
+    await user.click(within(card()).getByRole('button', { name: 'Yes, remove' }));
+    await waitFor(() => expect(h.inputsOf('drive:remove')).toHaveLength(1));
+    expect(await within(card()).findByText('Not downloaded')).toBeInTheDocument();
+    h.stop();
+  });
+
+  it('says in the words of the main process why it could not be installed, and offers to try again', async () => {
+    const { h } = await mount(undefined, {
+      drive: makeEngine({
+        state: 'error',
+        message: 'The program in the download did not match its checksum, so it was discarded.',
+      }),
+    });
+    const group = within(card());
+    expect(await group.findByText('Not ready')).toBeInTheDocument();
+    expect(group.getByText(/did not match its checksum/)).toBeInTheDocument();
+    expect(group.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+    h.stop();
+  });
+
+  it('says so when a request is refused: the sentence of the main process, or its own when there is none', async () => {
+    const user = userEvent.setup();
+    const answers = [
+      "Error invoking remote method 'drive:install': Error: Beekeeper cannot reach the download server.",
+      '',
+    ];
+    const { h } = await mount(undefined, {
+      handlers: {
+        'drive:install': () => {
+          throw new Error(answers.shift());
+        },
+      },
+    });
+    const group = within(card());
+    await user.click(group.getByRole('button', { name: 'Download' }));
+    expect(
+      await group.findByText('Beekeeper cannot reach the download server.'),
+    ).toBeInTheDocument();
+    await user.click(group.getByRole('button', { name: 'Download' }));
+    expect(
+      await group.findByText('The download could not be started. Try again in a moment.'),
+    ).toBeInTheDocument();
+    expect(group.queryByText(/cannot reach the download server/)).toBeNull();
+    h.stop();
+  });
+
+  it('offers to try again when its state cannot be read', async () => {
+    const { h } = await mount(undefined, {
+      handlers: {
+        'drive:status': () => {
+          throw new Error('not there');
+        },
+      },
+    });
+    const group = within(card());
+    expect(await group.findByText('Unavailable')).toBeInTheDocument();
+    expect(group.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+    h.stop();
+  });
+
+  it('is replaced by a notice on a PC it is not pinned for', async () => {
+    const { h } = await mount(undefined, {
+      drive: makeEngine({ supported: false, totalBytes: 0 }),
+    });
+    const group = within(card());
+    expect(await group.findByText(/not available for this PC/)).toBeInTheDocument();
+    expect(group.queryByRole('button', { name: 'Download' })).toBeNull();
+    expect(group.queryByText(/not downloaded yet/)).toBeNull();
+    h.stop();
+  });
+});
+
+describe('what the card says of the engine, and of the models', () => {
+  it('describes every state with the actions that fit it', () => {
+    expect(describeEngine(makeEngine())).toMatchObject({
+      phase: 'missing',
+      primary: 'download',
+      canCancel: false,
+      canRemove: false,
+    });
+    expect(describeEngine(makeEngine({ state: 'downloading', receivedBytes: 1000 }))).toMatchObject(
+      { phase: 'downloading', downloading: true, canCancel: true, primary: null },
+    );
+    expect(describeEngine(makeEngine({ state: 'extracting' }))).toMatchObject({
+      phase: 'finishing',
+      fraction: 1,
+      canCancel: false,
+    });
+    expect(describeEngine(makeEngine({ state: 'ready' }))).toMatchObject({
+      phase: 'ready',
+      canRemove: true,
+      primary: null,
+    });
+    expect(describeEngine(makeEngine({ state: 'error', message: 'No.' }))).toMatchObject({
+      phase: 'error',
+      error: 'No.',
+      primary: 'retry',
+      canRemove: true,
+    });
+  });
+
+  it('needs one model that can use tools and see pictures: not two models that each can do one', () => {
+    const ai = (patch: Partial<Parameters<typeof hasSeeingToolModel>[0]>) => ({
+      useAzureOpenAi: false,
+      azureVision: false,
+      llmProviders: [] as LlmProvider[],
+      ...patch,
+    });
+    expect(hasSeeingToolModel(ai({ llmProviders: [SEEING] }))).toBe(true);
+    expect(hasSeeingToolModel(ai({ llmProviders: [{ ...SEEING, enabled: false }] }))).toBe(false);
+    expect(
+      hasSeeingToolModel(
+        ai({
+          llmProviders: [
+            { ...SEEING, vision: false },
+            { ...SEEING, id: 'b', tools: false },
+          ],
+        }),
+      ),
+    ).toBe(false);
+    expect(hasSeeingToolModel(ai({ useAzureOpenAi: true, azureVision: true }))).toBe(true);
+    expect(hasSeeingToolModel(ai({ useAzureOpenAi: true }))).toBe(false);
+    expect(hasSeeingToolModel(ai({ azureVision: true }))).toBe(false);
+  });
+});

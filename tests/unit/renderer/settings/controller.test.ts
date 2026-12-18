@@ -9,6 +9,7 @@ import {
   clearToasts,
   createFakeBridge,
   gate,
+  makeEngine,
   makeInfo,
   makeModel,
   makeSpeech,
@@ -55,6 +56,7 @@ describe('loading', () => {
       }),
       'voice:modelStatus': () => makeModel(),
       'speech:status': () => makeSpeech(),
+      'drive:status': () => makeEngine(),
       'updates:state': () => ({ status: 'idle' }),
       'app:log': () => undefined,
     });

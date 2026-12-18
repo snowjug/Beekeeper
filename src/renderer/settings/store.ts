@@ -1,4 +1,5 @@
 import { createStore, type StoreApi } from 'zustand';
+import type { EngineStatus } from '@shared/hive/engine';
 import type {
   AppInfo,
   HotkeyStatus,
@@ -38,6 +39,10 @@ export interface SettingsState {
   speechError: string | null;
   /** Friendly reason the main process refused a pack action (start, cancel or remove). */
   packErrors: Partial<Record<SpeechPackId, string>>;
+  /** The screen engine (DeskDive) that tasks use to work the screen; null until its state was read. */
+  drive: EngineStatus | null;
+  /** Why the screen engine's state could not be read, or why the last request about it was refused. */
+  driveError: string | null;
   /** Latest report of the wake-word worker; null until it has reported once. */
   wake: WorkerStatus | null;
   section: SettingsPage;
@@ -67,6 +72,8 @@ export function createSettingsStore(section: SettingsPage = DEFAULT_SECTION): Se
     speech: null,
     speechError: null,
     packErrors: {},
+    drive: null,
+    driveError: null,
     wake: null,
     section,
   }));
