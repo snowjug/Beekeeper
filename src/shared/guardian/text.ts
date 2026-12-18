@@ -52,6 +52,16 @@ export function stripHidden(text: string): string {
   return result;
 }
 
+/**
+ * The text as a person reads it: hidden characters gone and look-alike forms (full-width letters, ligatures) written
+ * plainly. What is matched against a word list (a button that pastes or sends, a window that asks for a password, a
+ * secret) is matched on this, so that a word cannot be made to slip past by a character that is not seen. Look-alike
+ * letters of other alphabets are not made plain by it.
+ */
+export function asRead(text: string): string {
+  return stripHidden(text).normalize('NFKC');
+}
+
 /** One short line: hidden characters gone, whitespace collapsed, cut to `max` with an ellipsis. */
 export function singleLine(text: string, max: number): string {
   const flat = stripHidden(text).replace(/\s+/g, ' ').trim();

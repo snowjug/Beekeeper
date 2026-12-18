@@ -27,6 +27,7 @@ import {
   type GuardianSettings,
   type Verdict,
 } from '@shared/guardian/policy';
+import { asRead } from '@shared/guardian/text';
 
 export interface PolicyInput {
   /** Checked against the catalogue here: anything else is refused. */
@@ -114,14 +115,18 @@ function escalate(
 ): { risk: Risk; warnings: string[] } {
   let risk = base;
   const warnings: string[] = [];
-  if (target?.label !== undefined && LABELLED_KINDS.has(kind) && RISKY_LABEL.test(target.label)) {
+  if (
+    target?.label !== undefined &&
+    LABELLED_KINDS.has(kind) &&
+    RISKY_LABEL.test(asRead(target.label))
+  ) {
     risk = maxRisk(risk, 'high');
     warnings.push('This looks like a button that sends, deletes, pays or installs.');
   }
   if (
     target?.title !== undefined &&
     WINDOW_INPUT_KINDS.has(kind) &&
-    SENSITIVE_TITLE.test(target.title)
+    SENSITIVE_TITLE.test(asRead(target.title))
   ) {
     risk = maxRisk(risk, 'high');
     warnings.push('This window looks like a sign-in, payment or banking page.');

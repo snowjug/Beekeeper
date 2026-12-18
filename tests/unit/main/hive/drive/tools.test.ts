@@ -1245,6 +1245,18 @@ describe('pasting what is on the clipboard', () => {
     expect(desktop.acts).toEqual([]);
   });
 
+  it.each([
+    ['a hidden character inside the word', 'Pa\u200bste'],
+    ['the other direction of writing in it', 'Pa\u202este'],
+    ['full-width letters', '\uff30\uff41\uff53\uff54\uff45'],
+    ['a soft hyphen', 'Pas\u00adte in the Edit menu'],
+  ])('does not click a control that says it pastes with %s in it either', async (_label, what) => {
+    const { run, task, desktop } = await ready({});
+    const outcome = await run(task, 'click', { x: 0.2, y: 0.1, what });
+    expect(outcome.status).toBe('denied');
+    expect(desktop.acts).toEqual([]);
+  });
+
   it('asks the user for the clipboard first, shows the step, and does nothing if the answer is no', async () => {
     const { run, task, approvals, desktop } = await ready({ clipboardAccess: 'ask' });
     approvals.onAsk = (asked) => asked.answer('declined');

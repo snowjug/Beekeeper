@@ -422,6 +422,24 @@ describe('risk that depends on what is clicked', () => {
     },
   );
 
+  it.each([
+    ['a hidden character inside', 'Se\u200bnd'],
+    ['the other direction of writing inside', 'De\u202elete'],
+    ['full-width letters', '\uff33\uff45\uff4e\uff44'],
+    ['a soft hyphen', 'Del\u00adete'],
+  ])('reads a label as it looks, with %s: a click on it is still high risk', (_why, label) => {
+    const result = run({ kind: 'input.click', target: { app: 'mail', label } }, allowListed);
+    expect(result).toMatchObject({ verdict: 'ask', code: 'always-ask', risk: 'high' });
+  });
+
+  it('reads the title of a window as it looks too', () => {
+    const result = run(
+      { kind: 'input.click', target: { app: 'mail', title: 'Sign\u200b in - Contoso' } },
+      allowListed,
+    );
+    expect(result).toMatchObject({ verdict: 'ask', code: 'always-ask', risk: 'high' });
+  });
+
   it('does not read a label as a command when typing', () => {
     const result = run(
       { kind: 'input.type', target: { app: 'mail', label: 'Delete' } },

@@ -13,6 +13,7 @@ import { z } from 'zod';
 import type { CommandResult, Picture, TextCard } from '@shared/cards';
 import type { ActionKind } from '@shared/guardian/actions';
 import type { ActionTarget } from '@shared/guardian/policy';
+import { asRead } from '@shared/guardian/text';
 import {
   chordKind,
   MAX_LABEL_CHARS,
@@ -723,7 +724,7 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
       const side: MouseButton = button ?? 'left';
       return {
         action: { type: 'click', at: { x, y }, button: side, count: double === true ? 2 : 1 },
-        kind: PASTE_LABEL.test(label) ? 'clipboard.paste' : 'input.click',
+        kind: PASTE_LABEL.test(asRead(label)) ? 'clipboard.paste' : 'input.click',
         summary: `${double === true ? 'Double-click' : side === 'right' ? 'Right-click' : 'Click'} ${shorten(label, 60)}`,
         detail: `At ${wherePoint({ x, y })}.`,
         label,

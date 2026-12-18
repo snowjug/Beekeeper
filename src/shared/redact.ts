@@ -2,7 +2,7 @@
  * Secret redaction used by the logger (spec 6: "keys never logged, redact in logger") and by the audit log.
  * Pure so it can be unit-tested; main wires it into electron-log hooks.
  */
-import { stripHidden } from './guardian/text';
+import { asRead } from './guardian/text';
 
 const REDACTED = '[redacted]';
 
@@ -15,9 +15,6 @@ const OPENAI_STYLE = /\bsk-[A-Za-z0-9_-]{16,}\b/g;
 const ACCOUNT_KEY = /AccountKey=[A-Za-z0-9+/=]{20,}/g;
 // Azure Cognitive Services keys are 32 hex characters.
 const HEX_KEY = /\b[a-f0-9]{32}\b/gi;
-
-/** The text as it reads: invisible characters gone and look-alike forms (full-width letters) written plainly. */
-const asRead = (text: string): string => stripHidden(text).normalize('NFKC');
 
 function redactPlain(input: string): string {
   return input
