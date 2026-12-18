@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { DEFAULT_HOTKEYS } from './constants';
+import { GuardianSchema } from './guardian/policy';
 import { parseAccelerator } from './hotkeys';
 import { DEFAULT_NATURAL_VOICE, NATURAL_VOICE_IDS } from './speech/voices';
 
@@ -154,6 +155,7 @@ export const SettingsSchema = z.object({
   dictation: DictationSchema.prefault({}),
   ai: AiSchema.prefault({}),
   privacy: PrivacySchema.prefault({}),
+  guardian: GuardianSchema.prefault({}),
   updates: UpdatesSchema.prefault({}),
   onboarding: OnboardingSchema.prefault({}),
 });
@@ -170,6 +172,7 @@ export const SETTINGS_SECTIONS = [
   'dictation',
   'ai',
   'privacy',
+  'guardian',
   'updates',
   'onboarding',
 ] as const satisfies readonly SettingsSection[];
@@ -200,6 +203,7 @@ export const SettingsPatchSchema = z
     dictation: patchOf(DictationSchema).optional(),
     ai: patchOf(AiSchema).optional(),
     privacy: patchOf(PrivacySchema).optional(),
+    guardian: patchOf(GuardianSchema).optional(),
     updates: patchOf(UpdatesSchema).optional(),
     onboarding: patchOf(OnboardingSchema).optional(),
   })

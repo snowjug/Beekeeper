@@ -1,0 +1,232 @@
+/**
+ * Guardian's contracts: autonomy levels, per-app rules, the shape of a request to act and of the
+ * decision that comes back. Pure data and zod schemas, shared by the main process (the policy engine
+ * and the gate) and by the settings window (the Guardian page).
+ */
+import { z } from 'zod';
+import type { Capability, Risk } from './actions';
+
+/** From the most cautious to the most independent. The default is "ask". */
+export const AUTONOMY_LEVELS = ['suggest', 'ask', 'ask-risky', 'allow-list'] as const;
+export type AutonomyLevel = (typeof AUTONOMY_LEVELS)[number];
+
+export const AUTONOMY_LABELS: Readonly<
+  Record<AutonomyLevel, { label: string; description: string }>
+> = {
+  suggest: {
+    label: 'Suggest only',
+    description: 'Beekeeper tells you what it would do and leaves every step to you.',
+  },
+  ask: {
+    label: 'Ask every time',
+    description: 'Beekeeper asks before every step that changes anything.',
+  },
+  'ask-risky': {
+    label: 'Ask for risky steps',
+    description: 'Small, easily undone steps run on their own. Anything that changes content asks.',
+  },
+  'allow-list': {
+    label: 'Autonomous inside my allow-list',
+    description:
+      'Steps inside apps you allowed run on their own. Everything else, and every risky step, asks.',
+  },
+};
+
+/** What an agent may do with one of the things it can look at. */
+export const CAPABILITY_MODES = ['deny', 'ask', 'allow'] as const;
+export type CapabilityMode = (typeof CAPABILITY_MODES)[number];
+
+/** Per app: never touch it, ask first, or allow it. */
+export const APP_ACCESS = ['never', 'ask', 'allow'] as const;
+export type AppAccess = (typeof APP_ACCESS)[number];
+
+export const MAX_APP_RULES = 100;
+
+export const AppRuleSchema = z.object({
+  /** Program name as Windows shows it ("notepad" or "notepad.exe"), case-insensitive. */
+  app: z
+    .string()
+    .trim()
+    .min(1)
+    .max(80)
+    .regex(/^[\w .()+&-]+$/, 'Letters, digits, spaces and . ( ) + & - only'),
+  /** The rule only applies to windows whose title contains this text (case-insensitive). */
+  title: z.string().trim().max(80).optional(),
+  access: z.enum(APP_ACCESS),
+});
+
+export type AppRule = z.infer<typeof AppRuleSchema>;
+
+export const GuardianSchema = z.object({
+  autonomy: z.enum(AUTONOMY_LEVELS).default('ask'),
+  /** Observe and answer, never act (also blocks the agent's own steps). */
+  readOnly: z.boolean().default(false),
+  screenAccess: z.enum(CAPABILITY_MODES).default('ask'),
+  clipboardAccess: z.enum(CAPABILITY_MODES).default('deny'),
+  fileAccess: z.enum(CAPABILITY_MODES).default('ask'),
+  appRules: z.array(AppRuleSchema).max(MAX_APP_RULES).default([]),
+});
+
+export type GuardianSettings = z.infer<typeof GuardianSchema>;
+
+/** Programs an agent never touches or captures, whatever the rules say: secrets and shells. */
+export const BUILTIN_BLOCKED_APPS: readonly string[] = [
+  '1password',
+  'bitwarden',
+  'dashlane',
+  'enpass',
+  'keepass',
+  'keepassxc',
+  'lastpass',
+  'nordpass',
+  'roboform',
+  'credwiz',
+  'consent',
+  'credentialuibroker',
+  'logonui',
+  'lockapp',
+  'securityhealthsystray',
+  'windowsdefender',
+  'regedit',
+  'mmc',
+  'taskmgr',
+  'cmd',
+  'conhost',
+  'powershell',
+  'powershell_ise',
+  'pwsh',
+  'windowsterminal',
+  'wt',
+  'wsl',
+  'bash',
+];
+
+/** "C:\\Program Files\\Notepad\\Notepad.EXE" -> "notepad". */
+export function normalizeAppName(value: string): string {
+  const base = value
+    .trim()
+    .replace(/^.*[\\/]/, '')
+    .toLowerCase();
+  return base.endsWith('.exe') ? base.slice(0, -4) : base;
+}
+
+export function isBuiltinBlockedApp(app: string | undefined): boolean {
+  return app !== undefined && BUILTIN_BLOCKED_APPS.includes(normalizeAppName(app));
+}
+
+const ACCESS_STRICTNESS: Readonly<Record<AppAccess, number>> = { allow: 0, ask: 1, never: 2 };
+
+/**
+ * The most restrictive rule that matches the window, or null when none does. A rule with a title
+ * cannot be checked without one, so it still applies when it can only make things stricter.
+ */
+export function matchAppAccess(
+  rules: readonly AppRule[],
+  target: { app?: string | undefined; title?: string | undefined },
+): AppAccess | null {
+  if (target.app === undefined) return null;
+  const app = normalizeAppName(target.app);
+  const title = target.title?.toLowerCase();
+  let strictest: AppAccess | null = null;
+  for (const rule of rules) {
+    if (normalizeAppName(rule.app) !== app) continue;
+    if (rule.title) {
+      const needle = rule.title.toLowerCase();
+      const applies = title === undefined ? rule.access !== 'allow' : title.includes(needle);
+      if (!applies) continue;
+    }
+    if (strictest === null || ACCESS_STRICTNESS[rule.access] > ACCESS_STRICTNESS[strictest]) {
+      strictest = rule.access;
+    }
+  }
+  return strictest;
+}
+
+/** What the tool says it is about to touch. Every field is data from the tool, never a command. */
+export const ActionTargetSchema = z
+  .object({
+    /** Program name of the window the action lands in. */
+    app: z.string().max(260).optional(),
+    /** Title of that window. */
+    title: z.string().max(300).optional(),
+    /** File or folder the action reads or changes. */
+    path: z.string().max(1024).optional(),
+    /** Visible text of the control being used ("Send", "Delete"). */
+    label: z.string().max(200).optional(),
+    /** The control is a password field. */
+    passwordField: z.boolean().optional(),
+  })
+  .strict();
+
+export type ActionTarget = z.infer<typeof ActionTargetSchema>;
+
+const requestShape = {
+  /** Checked against the catalogue by the policy: an unknown kind is refused and audited. */
+  kind: z.string().min(1).max(60),
+  /** One line for the confirmation card and the audit log, written by the tool. */
+  summary: z.string().trim().min(1).max(300),
+  detail: z.string().max(2000).optional(),
+  target: ActionTargetSchema.optional(),
+};
+
+/** What a tool hands the gate. The task and the agent are added by the gate, never by the tool. */
+export const GateRequestSchema = z.object(requestShape).strict();
+
+/** A request to act with the task and the agent that asked. */
+export const ActionRequestSchema = z
+  .object({
+    ...requestShape,
+    /** Which agent or tool asks ("queen", "worker"). */
+    actor: z.string().min(1).max(40),
+    taskId: z.string().min(1).max(120),
+  })
+  .strict();
+
+export type ActionRequest = z.infer<typeof ActionRequestSchema>;
+
+export const DECISION_MESSAGES = {
+  // allow
+  observe: 'Looking only: nothing on the PC changes.',
+  'low-risk': 'A small step that is easily undone, so it runs on its own.',
+  autonomous: 'Allowed by your autonomy level and the rule for this app.',
+  granted: 'You already allowed this for the current task.',
+  // ask
+  'ask-every-time': 'Your autonomy level is "Ask every time".',
+  'risky-step': 'This step changes something, so Beekeeper asks first.',
+  'always-ask': 'This kind of step always needs your click.',
+  'app-ask': 'You asked Beekeeper to check with you before it touches this app.',
+  'not-allow-listed': 'This app is not on your allow-list.',
+  tainted:
+    'Something Beekeeper read on screen or on the web tried to give it instructions, so every change needs your click.',
+  'capability-ask': 'Beekeeper asks permission before it looks at this.',
+  // deny
+  stopped: 'You stopped Beekeeper, so this step was dropped.',
+  'unknown-kind': 'That is not something Beekeeper can do.',
+  forbidden: 'Beekeeper never does this by itself.',
+  'read-only': 'Read-only mode is on: Beekeeper answers but does not act.',
+  'suggest-only': 'Suggest-only mode: Beekeeper tells you the step and leaves it to you.',
+  'app-blocked': 'This app is on the never-touch list.',
+  'capability-off': 'You switched this permission off in Settings > Guardian.',
+  'protected-path': 'This location belongs to Beekeeper or Windows and is protected.',
+  'password-field': 'Beekeeper never types into a password field.',
+  'invalid-request': 'The request was malformed, so it was dropped.',
+  'audit-failed': 'The audit log could not be written, so Beekeeper did not act.',
+} as const;
+
+export type DecisionCode = keyof typeof DECISION_MESSAGES;
+
+export const DECISION_CODES = Object.keys(DECISION_MESSAGES) as readonly DecisionCode[];
+
+export type Verdict = 'allow' | 'ask' | 'deny';
+
+export interface Decision {
+  verdict: Verdict;
+  code: DecisionCode;
+  /** Fixed sentence for the code; never contains text that came from a model. */
+  message: string;
+  /** Risk after escalation (a "Delete" button makes a click high risk). */
+  risk: Risk;
+  /** Capability the user is asked to grant for the task, when the ask is about one. */
+  capability?: Capability;
+  warnings: string[];
+}

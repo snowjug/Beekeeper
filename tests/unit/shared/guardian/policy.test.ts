@@ -1,0 +1,199 @@
+import { describe, expect, it } from 'vitest';
+import {
+  ActionRequestSchema,
+  APP_ACCESS,
+  AppRuleSchema,
+  AUTONOMY_LABELS,
+  AUTONOMY_LEVELS,
+  BUILTIN_BLOCKED_APPS,
+  DECISION_CODES,
+  DECISION_MESSAGES,
+  GateRequestSchema,
+  GuardianSchema,
+  isBuiltinBlockedApp,
+  matchAppAccess,
+  normalizeAppName,
+  type AppRule,
+} from '@shared/guardian/policy';
+import { DEFAULT_SETTINGS, parseStoredSettings, SettingsPatchSchema } from '@shared/settings';
+
+describe('guardian settings', () => {
+  it('default to the careful choices', () => {
+    expect(DEFAULT_SETTINGS.guardian).toEqual({
+      autonomy: 'ask',
+      readOnly: false,
+      screenAccess: 'ask',
+      clipboardAccess: 'deny',
+      fileAccess: 'ask',
+      appRules: [],
+    });
+  });
+
+  it('load from a settings.json written before Guardian existed', () => {
+    const restored = parseStoredSettings({ general: { theme: 'dark' }, privacy: {} });
+    expect(restored.general.theme).toBe('dark');
+    expect(restored.guardian).toEqual(GuardianSchema.parse({}));
+  });
+
+  it('reset only the guardian section when it is corrupt', () => {
+    const restored = parseStoredSettings({
+      general: { theme: 'dark' },
+      guardian: { autonomy: 'reckless', appRules: 'everything' },
+    });
+    expect(restored.general.theme).toBe('dark');
+    expect(restored.guardian).toEqual(DEFAULT_SETTINGS.guardian);
+  });
+
+  it('accept a patch for one field and reject a bad one', () => {
+    expect(SettingsPatchSchema.safeParse({ guardian: { readOnly: true } }).success).toBe(true);
+    expect(SettingsPatchSchema.safeParse({ guardian: { autonomy: 'allow-list' } }).success).toBe(
+      true,
+    );
+    expect(SettingsPatchSchema.safeParse({ guardian: { autonomy: 'yolo' } }).success).toBe(false);
+    expect(SettingsPatchSchema.safeParse({ guardian: { screenAccess: 'maybe' } }).success).toBe(
+      false,
+    );
+  });
+
+  it('cap the number of app rules', () => {
+    const rule = { app: 'notepad', access: 'allow' } as const;
+    expect(
+      GuardianSchema.safeParse({ appRules: Array.from({ length: 100 }, () => rule) }).success,
+    ).toBe(true);
+    expect(
+      GuardianSchema.safeParse({ appRules: Array.from({ length: 101 }, () => rule) }).success,
+    ).toBe(false);
+  });
+
+  it('describe every autonomy level for the settings page', () => {
+    for (const level of AUTONOMY_LEVELS) {
+      expect(AUTONOMY_LABELS[level].label.length).toBeGreaterThan(3);
+      expect(AUTONOMY_LABELS[level].description.length).toBeGreaterThan(10);
+    }
+  });
+});
+
+describe('app rules', () => {
+  it('accept program names and reject path tricks', () => {
+    expect(AppRuleSchema.safeParse({ app: 'notepad.exe', access: 'ask' }).success).toBe(true);
+    expect(AppRuleSchema.safeParse({ app: 'Visual Studio Code', access: 'allow' }).success).toBe(
+      true,
+    );
+    expect(AppRuleSchema.safeParse({ app: '', access: 'ask' }).success).toBe(false);
+    expect(AppRuleSchema.safeParse({ app: 'a/b', access: 'ask' }).success).toBe(false);
+    expect(AppRuleSchema.safeParse({ app: 'x;rm', access: 'ask' }).success).toBe(false);
+    expect(AppRuleSchema.safeParse({ app: 'notepad', access: 'sometimes' }).success).toBe(false);
+    expect(APP_ACCESS).toEqual(['never', 'ask', 'allow']);
+  });
+
+  it('normalise names the way Windows shows them', () => {
+    expect(normalizeAppName('Notepad.EXE')).toBe('notepad');
+    expect(normalizeAppName('C:\\Windows\\System32\\Notepad.exe')).toBe('notepad');
+    expect(normalizeAppName('/usr/bin/Code')).toBe('code');
+    expect(normalizeAppName('  chrome  ')).toBe('chrome');
+    expect(normalizeAppName('')).toBe('');
+  });
+
+  it('block password managers, security prompts and shells whatever the rules say', () => {
+    for (const app of ['KeePass.exe', '1Password', 'cmd.exe', 'PowerShell.exe', 'consent.exe']) {
+      expect(isBuiltinBlockedApp(app), app).toBe(true);
+    }
+    expect(isBuiltinBlockedApp('notepad.exe')).toBe(false);
+    expect(isBuiltinBlockedApp(undefined)).toBe(false);
+    for (const app of BUILTIN_BLOCKED_APPS) expect(normalizeAppName(app)).toBe(app);
+  });
+
+  const rules: AppRule[] = [
+    { app: 'notepad', access: 'allow' },
+    { app: 'chrome', access: 'ask' },
+    { app: 'chrome', title: 'Bank', access: 'never' },
+    { app: 'mail', title: 'inbox', access: 'allow' },
+  ];
+
+  it.each([
+    ['notepad.exe', undefined, 'allow'],
+    ['NOTEPAD', 'Untitled', 'allow'],
+    ['chrome.exe', 'Docs', 'ask'],
+    ['chrome.exe', 'My bank - Sign in', 'never'],
+    ['chrome.exe', undefined, 'never'],
+    ['code', 'x', null],
+    [undefined, 'Bank', null],
+    ['mail.exe', 'Inbox (3)', 'allow'],
+    ['mail.exe', 'Drafts', null],
+    ['mail.exe', undefined, null],
+  ] as const)('match %s with title %s to %s', (app, title, expected) => {
+    expect(matchAppAccess(rules, { app, title })).toBe(expected);
+  });
+
+  it('take the strictest of several matching rules regardless of their order', () => {
+    const shuffled = [...rules].reverse();
+    expect(matchAppAccess(shuffled, { app: 'chrome', title: 'bank' })).toBe('never');
+  });
+});
+
+describe('action requests', () => {
+  const valid = {
+    kind: 'input.click',
+    summary: 'Click "Save"',
+    target: { app: 'notepad', label: 'Save' },
+    actor: 'queen',
+    taskId: 'task-1',
+  };
+
+  it('accept a well-formed request', () => {
+    expect(ActionRequestSchema.safeParse(valid).success).toBe(true);
+  });
+
+  it.each([
+    ['an empty summary', { ...valid, summary: '   ' }],
+    ['a giant summary', { ...valid, summary: 'x'.repeat(301) }],
+    ['an extra field', { ...valid, command: 'calc.exe' }],
+    ['an extra target field', { ...valid, target: { app: 'x', exec: 'y' } }],
+    ['no task', { ...valid, taskId: '' }],
+    ['no kind', { ...valid, kind: '' }],
+  ])('refuse %s', (_name, request) => {
+    expect(ActionRequestSchema.safeParse(request).success).toBe(false);
+  });
+
+  it('leave the kind to the catalogue so an unknown one can be audited as such', () => {
+    expect(ActionRequestSchema.safeParse({ ...valid, kind: 'shell.run' }).success).toBe(true);
+  });
+});
+
+describe('what a tool hands the gate', () => {
+  const request = {
+    kind: 'input.click',
+    summary: 'Click "Save"',
+    target: { app: 'notepad', label: 'Save' },
+  };
+
+  it('is the request without the task and the agent, which only the gate may add', () => {
+    expect(GateRequestSchema.safeParse(request).success).toBe(true);
+    expect(GateRequestSchema.safeParse({ ...request, taskId: 'someone-else' }).success).toBe(false);
+    expect(GateRequestSchema.safeParse({ ...request, actor: 'root' }).success).toBe(false);
+    expect(GateRequestSchema.safeParse({ ...request, command: 'calc.exe' }).success).toBe(false);
+  });
+
+  it('shares its limits with the full request', () => {
+    expect(GateRequestSchema.safeParse({ ...request, summary: ' ' }).success).toBe(false);
+    expect(GateRequestSchema.safeParse({ ...request, summary: 'x'.repeat(301) }).success).toBe(
+      false,
+    );
+    expect(GateRequestSchema.safeParse({ ...request, detail: 'x'.repeat(2001) }).success).toBe(
+      false,
+    );
+    expect(
+      GateRequestSchema.safeParse({ ...request, target: { path: 'x'.repeat(1025) } }).success,
+    ).toBe(false);
+  });
+});
+
+describe('decision messages', () => {
+  it('give every code a fixed sentence', () => {
+    expect(DECISION_CODES.length).toBe(Object.keys(DECISION_MESSAGES).length);
+    for (const code of DECISION_CODES) {
+      expect(DECISION_MESSAGES[code].length, code).toBeGreaterThan(15);
+      expect(DECISION_MESSAGES[code], code).toMatch(/[.!"]$/);
+    }
+  });
+});

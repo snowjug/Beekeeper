@@ -1,0 +1,112 @@
+/**
+ * The closed catalogue of what an agent may ask Beekeeper to do to the computer. Guardian decides per
+ * kind, so a kind that is not listed here cannot run at all (the gate refuses it). Adding a kind
+ * means adding a row here with its risk and a policy test; the tests fail until you do.
+ */
+
+/** Ordered from harmless to never allowed. */
+export const RISKS = ['observe', 'low', 'medium', 'high', 'critical', 'forbidden'] as const;
+export type Risk = (typeof RISKS)[number];
+
+/** What an agent may look at. Each one has its own switch in Settings > Guardian. */
+export const CAPABILITIES = ['screen', 'clipboard', 'files'] as const;
+export type Capability = (typeof CAPABILITIES)[number];
+
+export interface ActionSpec {
+  /**
+   * observe: reads, changes nothing. low: trivially undone. medium: changes content you could lose.
+   * high: hard to undo or visible to other people. critical: affects the whole PC. forbidden: never.
+   */
+  readonly risk: Risk;
+  /** Observation that needs the matching permission to be on. */
+  readonly capability?: Capability;
+  /** Short label for the confirmation card and the audit log. */
+  readonly label: string;
+  /** "system" acts on the PC or on Beekeeper itself, so per-app rules do not apply. Default: "app". */
+  readonly scope?: 'app' | 'system';
+}
+
+export const ACTION_CATALOG = {
+  'screen.capture': { risk: 'observe', capability: 'screen', label: 'Look at the screen' },
+  'screen.read': { risk: 'observe', capability: 'screen', label: 'Read text on the screen' },
+  'window.list': { risk: 'observe', capability: 'screen', label: 'List the open windows' },
+  'system.info': { risk: 'observe', label: 'Read system information', scope: 'system' },
+  'clipboard.read': {
+    risk: 'observe',
+    capability: 'clipboard',
+    label: 'Read the clipboard',
+    scope: 'system',
+  },
+  'file.read': { risk: 'observe', capability: 'files', label: 'Read a file', scope: 'system' },
+  'file.list': {
+    risk: 'observe',
+    capability: 'files',
+    label: 'List the files in a folder',
+    scope: 'system',
+  },
+
+  'app.open': { risk: 'low', label: 'Open an app' },
+  'app.focus': { risk: 'low', label: 'Switch to a window' },
+  'input.move': { risk: 'low', label: 'Move the pointer' },
+  'input.scroll': { risk: 'low', label: 'Scroll' },
+  'system.volume': { risk: 'low', label: 'Change the volume', scope: 'system' },
+  'system.brightness': { risk: 'low', label: 'Change the brightness', scope: 'system' },
+  'system.theme': { risk: 'low', label: 'Switch between light and dark mode', scope: 'system' },
+  'timer.set': { risk: 'low', label: 'Set a timer, alarm or reminder', scope: 'system' },
+  'note.write': { risk: 'low', label: 'Save a note', scope: 'system' },
+
+  'input.click': { risk: 'medium', label: 'Click' },
+  'input.drag': { risk: 'medium', label: 'Drag' },
+  'input.type': { risk: 'medium', label: 'Type text' },
+  'input.key': { risk: 'medium', label: 'Press keys' },
+  'clipboard.write': { risk: 'medium', label: 'Copy to the clipboard', scope: 'system' },
+  'file.write': { risk: 'medium', label: 'Create or change a file', scope: 'system' },
+  'message.compose': { risk: 'medium', label: 'Write a message draft', scope: 'system' },
+
+  'app.close': { risk: 'high', label: 'Close an app' },
+  'file.move': { risk: 'high', label: 'Move or rename a file', scope: 'system' },
+  'file.delete': { risk: 'high', label: 'Delete a file', scope: 'system' },
+  'message.send': { risk: 'high', label: 'Send a message', scope: 'system' },
+  'system.setting': { risk: 'high', label: 'Change a Windows setting', scope: 'system' },
+  'power.lock': { risk: 'high', label: 'Lock the PC', scope: 'system' },
+
+  'app.forceClose': { risk: 'critical', label: 'Force an app to close' },
+  'trash.empty': { risk: 'critical', label: 'Empty the Recycle Bin', scope: 'system' },
+  'power.sleep': { risk: 'critical', label: 'Put the PC to sleep', scope: 'system' },
+  'power.restart': { risk: 'critical', label: 'Restart the PC', scope: 'system' },
+  'power.shutdown': { risk: 'critical', label: 'Shut down the PC', scope: 'system' },
+
+  'credential.enter': { risk: 'forbidden', label: 'Type a password or secret' },
+  'privilege.elevate': { risk: 'forbidden', label: 'Run as administrator' },
+  'guardian.change': { risk: 'forbidden', label: 'Change Guardian or its audit log' },
+} as const satisfies Record<string, ActionSpec>;
+
+export type ActionKind = keyof typeof ACTION_CATALOG;
+
+export const ACTION_KINDS = Object.keys(ACTION_CATALOG) as readonly ActionKind[];
+
+export function isActionKind(value: unknown): value is ActionKind {
+  return typeof value === 'string' && Object.hasOwn(ACTION_CATALOG, value);
+}
+
+export function specOf(kind: ActionKind): ActionSpec {
+  return ACTION_CATALOG[kind];
+}
+
+/** True for kinds that act inside a window of some app, where a per-app rule can apply. */
+export function actsInApp(kind: ActionKind): boolean {
+  return (ACTION_CATALOG[kind] as ActionSpec).scope !== 'system';
+}
+
+export function riskRank(risk: Risk): number {
+  return RISKS.indexOf(risk);
+}
+
+/** True when `risk` is at least `floor` on the scale observe < low < medium < high < critical < forbidden. */
+export function riskAtLeast(risk: Risk, floor: Risk): boolean {
+  return riskRank(risk) >= riskRank(floor);
+}
+
+export function maxRisk(a: Risk, b: Risk): Risk {
+  return riskRank(a) >= riskRank(b) ? a : b;
+}
