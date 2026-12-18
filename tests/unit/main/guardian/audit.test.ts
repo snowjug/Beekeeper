@@ -103,6 +103,8 @@ describe('appending', () => {
       'api_\u200bkey=NotARealCredential123456',
       'pass\u202eword=NotARealCredential123456',
       'Bearer AbCdEfGh\u200bIjKlMnOpQr',
+      'api_\u180bkey=NotARealCredential123456',
+      'Bearer AbCdEfGh\u3164IjKlMnOpQr',
     ]) {
       for (const field of ['summary', 'detail', 'note'] as const) {
         const { log, storage } = setup();

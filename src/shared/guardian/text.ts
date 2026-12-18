@@ -4,21 +4,20 @@
  * and the text is cut to a fixed length on one line.
  */
 
+// What a reader does not see, as Unicode defines it and not as a list of known tricks: the characters to be ignored
+// when text is drawn (zero-width and direction controls, variation selectors, the Hangul and Khmer fillers, tags),
+// the format characters (which also hold the interlinear marks) and the control characters.
+const HIDDEN = /[\p{Default_Ignorable_Code_Point}\p{Cf}\p{Cc}]/gu;
+const INVISIBLE = /^[\p{Default_Ignorable_Code_Point}\p{Cf}]$/u;
+const WHITESPACE = new Set(['\n', '\r', '\t']);
+
 /** Characters that render as nothing or that reorder the text around them. */
 export function isInvisibleCodePoint(codePoint: number): boolean {
   return (
-    codePoint === 0x00ad ||
-    codePoint === 0x034f ||
-    codePoint === 0x061c ||
-    codePoint === 0x180e ||
-    (codePoint >= 0x200b && codePoint <= 0x200f) ||
-    (codePoint >= 0x202a && codePoint <= 0x202e) ||
-    (codePoint >= 0x2060 && codePoint <= 0x206f) ||
-    (codePoint >= 0xfe00 && codePoint <= 0xfe0f) ||
-    codePoint === 0xfeff ||
-    (codePoint >= 0xfff9 && codePoint <= 0xfffb) ||
-    (codePoint >= 0xe0000 && codePoint <= 0xe007f) ||
-    (codePoint >= 0xe0100 && codePoint <= 0xe01ef)
+    Number.isInteger(codePoint) &&
+    codePoint >= 0 &&
+    codePoint <= 0x10ffff &&
+    INVISIBLE.test(String.fromCodePoint(codePoint))
   );
 }
 
@@ -30,26 +29,15 @@ export function isControlCodePoint(codePoint: number): boolean {
 /** How many invisible or control characters (other than ordinary whitespace) the text contains. */
 export function countHidden(text: string): number {
   let count = 0;
-  for (const char of text) {
-    const codePoint = char.codePointAt(0) ?? 0;
-    if (char === '\n' || char === '\r' || char === '\t') continue;
-    if (isControlCodePoint(codePoint) || isInvisibleCodePoint(codePoint)) count += 1;
+  for (const match of text.matchAll(HIDDEN)) {
+    if (!WHITESPACE.has(match[0])) count += 1;
   }
   return count;
 }
 
 /** Removes invisible and control characters, keeping line breaks and tabs as they are. */
 export function stripHidden(text: string): string {
-  let result = '';
-  for (const char of text) {
-    const codePoint = char.codePointAt(0) ?? 0;
-    if (char === '\n' || char === '\r' || char === '\t') {
-      result += char;
-    } else if (!isControlCodePoint(codePoint) && !isInvisibleCodePoint(codePoint)) {
-      result += char;
-    }
-  }
-  return result;
+  return text.replace(HIDDEN, (char) => (WHITESPACE.has(char) ? char : ''));
 }
 
 /**

@@ -75,7 +75,8 @@ architecture is built around "renderers cannot do anything the main process has 
   It never asks a model and never waits for the work to finish: the abort signal of a task fires at once and the
   task's result is dropped. Every stop that reached something is recorded in a hash-chained audit log
   (`%APPDATA%\Beekeeper\audit`, up to 5 files of 1 MB, secrets redacted even when they are written with hidden or
-  full-width characters inside). Changes of the Guardian settings are recorded
+  full-width characters inside; hidden is whatever Unicode says is not drawn: zero-width and direction marks,
+  variation selectors, fillers, tags, format and control characters). Changes of the Guardian settings are recorded
   there too. The log is tamper-evident, not
   tamper-proof: whoever can rewrite every file can forge a consistent chain, and nobody can change, insert or remove an
   entry from the middle without `verify()` pointing at it. Entries cut off the very start or end of the log while

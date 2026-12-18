@@ -67,7 +67,45 @@ describe('redactString, against a secret that is written to look like something 
     '\u2060',
     '\u0000',
     '\u007f',
+    '\u180b',
+    '\u180d',
+    '\u115f',
+    '\u1160',
+    '\u17b4',
+    '\u17b5',
+    '\u3164',
+    '\uffa0',
+    String.fromCodePoint(0x1d173),
+    String.fromCodePoint(0xe0001),
   ];
+
+  // Not on the usual lists of tricks, yet drawn as nothing: Unicode says to ignore them (default ignorable) or they
+  // are format characters.
+  it.each([
+    ['a Mongolian free variation selector', '\u180b'],
+    ['another Mongolian free variation selector', '\u180c'],
+    ['a Hangul choseong filler', '\u115f'],
+    ['a Hangul jungseong filler', '\u1160'],
+    ['a Khmer inherent vowel', '\u17b4'],
+    ['the Hangul filler', '\u3164'],
+    ['the half-width Hangul filler', '\uffa0'],
+    ['an interlinear annotation anchor', '\ufff9'],
+    ['a musical symbol format character', String.fromCodePoint(0x1d173)],
+    ['a language tag', String.fromCodePoint(0xe0001)],
+  ])('still finds a secret with %s inside it', (_name, hidden) => {
+    for (const text of [
+      `key sk-abcdefghij${hidden}klmnopqrstuvwxyz1234 end`,
+      `Bearer AbCdEfGh${hidden}IjKlMnOpQrStUv`,
+      `hex 0123456789abcdef${hidden}0123456789abcdef here`,
+      `api_${hidden}key=NotARealCredential123456`,
+    ]) {
+      const shown = redactString(text);
+      expect(shown, JSON.stringify(text)).toContain('[redacted]');
+      expect(stripHidden(shown), JSON.stringify(text)).not.toMatch(
+        /klmnopqrstuvwxyz1234|IjKlMnOpQrStUv|0123456789abcdef0123456789abcdef|NotARealCredential/,
+      );
+    }
+  });
 
   property(
     'never leaves a secret readable, wherever invisible characters are put in it',

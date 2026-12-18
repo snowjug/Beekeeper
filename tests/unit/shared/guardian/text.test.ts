@@ -12,6 +12,20 @@ describe('hidden characters', () => {
     ['a variation selector', '\ufe0f'],
     ['a tag character used to smuggle text', String.fromCodePoint(0xe0041)],
     ['a supplementary variation selector', String.fromCodePoint(0xe0101)],
+    ['a Mongolian free variation selector', '\u180b'],
+    ['the second Mongolian free variation selector', '\u180c'],
+    ['the third Mongolian free variation selector', '\u180d'],
+    ['the fourth Mongolian free variation selector', '\u180f'],
+    ['a Hangul choseong filler', '\u115f'],
+    ['a Hangul jungseong filler', '\u1160'],
+    ['a Khmer inherent vowel', '\u17b4'],
+    ['the other Khmer inherent vowel', '\u17b5'],
+    ['the Hangul filler', '\u3164'],
+    ['the half-width Hangul filler', '\uffa0'],
+    ['an interlinear annotation anchor', '\ufff9'],
+    ['a musical symbol format character', String.fromCodePoint(0x1d173)],
+    ['a language tag', String.fromCodePoint(0xe0001)],
+    ['an Egyptian hieroglyph format control', String.fromCodePoint(0x13430)],
     ['a null byte', '\u0000'],
     ['a bell', '\u0007'],
     ['a C1 control', '\u0085'],
@@ -28,13 +42,35 @@ describe('hidden characters', () => {
     expect(stripHidden(text)).toBe(text);
   });
 
+  it('leaves the letters of the scripts whose fillers and selectors it removes alone', () => {
+    const text = [
+      '\ud55c\uad6d\uc5b4',
+      '\u1780\u17b6\u179f\u17b6',
+      '\u182e\u1823\u1829\u182d\u1823\u182f',
+      '\u1112\u1161\u11ab',
+    ].join(' ');
+    expect(countHidden(text)).toBe(0);
+    expect(stripHidden(text)).toBe(text);
+  });
+
   it('knows the boundaries of the ranges it removes', () => {
     expect(isInvisibleCodePoint(0x200a)).toBe(false);
     expect(isInvisibleCodePoint(0x200b)).toBe(true);
     expect(isInvisibleCodePoint(0x200f)).toBe(true);
     expect(isInvisibleCodePoint(0x2010)).toBe(false);
-    expect(isInvisibleCodePoint(0xe007f)).toBe(true);
-    expect(isInvisibleCodePoint(0xe0080)).toBe(false);
+    expect(isInvisibleCodePoint(0x180a)).toBe(false);
+    expect(isInvisibleCodePoint(0x180b)).toBe(true);
+    expect(isInvisibleCodePoint(0x180f)).toBe(true);
+    expect(isInvisibleCodePoint(0x1810)).toBe(false);
+    expect(isInvisibleCodePoint(0xe0fff)).toBe(true);
+    expect(isInvisibleCodePoint(0xe1000)).toBe(false);
+  });
+
+  it('never throws for a number that is not a code point', () => {
+    expect(isInvisibleCodePoint(-1)).toBe(false);
+    expect(isInvisibleCodePoint(0x110000)).toBe(false);
+    expect(isInvisibleCodePoint(1.5)).toBe(false);
+    expect(isInvisibleCodePoint(Number.NaN)).toBe(false);
   });
 });
 

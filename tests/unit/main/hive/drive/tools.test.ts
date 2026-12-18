@@ -1890,6 +1890,25 @@ describe('each way of working the screen', () => {
     expect(approvals.asked).toEqual([]);
   });
 
+  it.each([
+    ['a zero-width space', '\u200b'],
+    ['a Mongolian free variation selector', '\u180b'],
+    ['a Hangul filler', '\u3164'],
+    ['a Khmer inherent vowel', '\u17b4'],
+  ])('never types a key with %s hidden inside it, nor asks about it', async (_name, hidden) => {
+    const { run, task, desktop, approvals } = await looked();
+    for (const text of [
+      `sk-${'x'.repeat(10)}${hidden}${'x'.repeat(14)}`,
+      `Bearer ${'a'.repeat(15)}${hidden}${'a'.repeat(15)}`,
+    ]) {
+      const outcome = await run(task, 'type_text', { text });
+      expect(outcome.status, JSON.stringify(text)).toBe('refused');
+      expect(outcome.observation).toContain('looks like a password or a key');
+    }
+    expect(desktop.acts).toEqual([]);
+    expect(approvals.asked).toEqual([]);
+  });
+
   it('presses chords, in the form the engine wants them', async () => {
     const { run, task, desktop } = await looked();
     await run(task, 'press_keys', { keys: ['Ctrl', 'S'] });
