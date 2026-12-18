@@ -22,7 +22,8 @@ export function isInvisibleCodePoint(codePoint: number): boolean {
   );
 }
 
-function isControl(codePoint: number): boolean {
+/** A control character of the first block (below the space), the delete character or one of the second block. */
+export function isControlCodePoint(codePoint: number): boolean {
   return codePoint < 0x20 || (codePoint >= 0x7f && codePoint <= 0x9f);
 }
 
@@ -32,7 +33,7 @@ export function countHidden(text: string): number {
   for (const char of text) {
     const codePoint = char.codePointAt(0) ?? 0;
     if (char === '\n' || char === '\r' || char === '\t') continue;
-    if (isControl(codePoint) || isInvisibleCodePoint(codePoint)) count += 1;
+    if (isControlCodePoint(codePoint) || isInvisibleCodePoint(codePoint)) count += 1;
   }
   return count;
 }
@@ -44,7 +45,7 @@ export function stripHidden(text: string): string {
     const codePoint = char.codePointAt(0) ?? 0;
     if (char === '\n' || char === '\r' || char === '\t') {
       result += char;
-    } else if (!isControl(codePoint) && !isInvisibleCodePoint(codePoint)) {
+    } else if (!isControlCodePoint(codePoint) && !isInvisibleCodePoint(codePoint)) {
       result += char;
     }
   }

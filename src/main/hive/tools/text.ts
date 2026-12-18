@@ -1,11 +1,9 @@
 /** The shapes of text a tool takes from a model: nothing in it that could hide something from the person who reads it. */
 import { z } from 'zod';
+import { isControlCodePoint } from '@shared/guardian/text';
 
 export function isPlain(text: string): boolean {
-  return [...text].every((character) => {
-    const code = character.charCodeAt(0);
-    return code >= 0x20 && code !== 0x7f;
-  });
+  return [...text].every((character) => !isControlCodePoint(character.codePointAt(0) ?? 0));
 }
 
 /** One line of text: no line breaks and no control characters, so nothing can be hidden in it. */

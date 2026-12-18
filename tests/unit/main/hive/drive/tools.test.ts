@@ -1490,6 +1490,12 @@ describe('the arguments of a model', () => {
     ['a button that is not there', 'click', { x: 0.5, y: 0.5, what: 'x', button: 'back' }],
     ['text that is too long', 'type_text', { text: 'x'.repeat(501) }],
     ['text with a control character', 'type_text', { text: 'a\u0007b' }],
+    ['text with a control character of the second block', 'type_text', { text: 'a\u0085b' }],
+    [
+      'a description with a control character of the second block',
+      'click',
+      { x: 0.5, y: 0.5, what: 'a\u009bb' },
+    ],
     ['no keys', 'press_keys', { keys: [] }],
     [
       'too many marks',

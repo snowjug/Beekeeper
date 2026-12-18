@@ -21,6 +21,7 @@ import {
   type Shape,
 } from '@shared/hive/drive';
 import { DesktopError, type DesktopFailure } from './ports';
+import { isPlain } from '../tools/text';
 
 /** A rectangle of the screen, in the pixels of the display it is on. */
 export interface Rect {
@@ -91,6 +92,10 @@ export function toWireAction(action: DesktopAction): Record<string, unknown> {
     case 'type':
       if (action.text.length === 0 || action.text.length > MAX_TYPED_CHARS) {
         refuse('That is not a text to type.');
+      }
+      // A new line and a tab are typed as they are; no other control character is part of a text a person types.
+      if (!isPlain(action.text.replace(/[\n\t]/g, ' '))) {
+        refuse('That text has control characters in it.');
       }
       return { text: action.text };
     case 'key': {
