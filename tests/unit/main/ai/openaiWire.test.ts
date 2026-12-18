@@ -1,0 +1,751 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { ProviderInfo } from '@shared/ai/providers';
+import type { ChatEvent, ChatRequest } from '@main/ai/chat';
+import { AiError } from '@main/ai/errors';
+import {
+  createWireProvider,
+  toWireBody,
+  toWireMessages,
+  type WireProviderConfig,
+} from '@main/ai/openaiWire';
+
+const INFO: ProviderInfo = {
+  id: 'ollama',
+  label: 'Ollama llama3.2',
+  kind: 'openai-compatible',
+  model: 'llama3.2',
+  local: true,
+  tier: 'fast',
+  capabilities: ['tools'],
+  price: null,
+};
+
+const URL_ = 'http://localhost:11434/v1/chat/completions';
+const SECRET = 'sk-very-secret-key-123';
+const encoder = new TextEncoder();
+
+const REQUEST: ChatRequest = { messages: [{ role: 'user', content: 'Hello there' }] };
+
+/** One server-sent event. */
+const event = (payload: unknown): string => `data: ${JSON.stringify(payload)}\n\n`;
+const DONE = 'data: [DONE]\n\n';
+const delta = (content: string, extra: Record<string, unknown> = {}) =>
+  event({ choices: [{ index: 0, delta: { content }, finish_reason: null, ...extra }] });
+const finish = (reason: string) =>
+  event({ choices: [{ index: 0, delta: {}, finish_reason: reason }] });
+const usageChunk = (prompt: number, completion: number) =>
+  event({ choices: [], usage: { prompt_tokens: prompt, completion_tokens: completion } });
+const toolDelta = (index: number | undefined, fields: Record<string, unknown>) =>
+  event({
+    choices: [
+      {
+        index: 0,
+        delta: {
+          tool_calls: [{ ...(index === undefined ? {} : { index }), type: 'function', ...fields }],
+        },
+        finish_reason: null,
+      },
+    ],
+  });
+
+function bodyOf(chunks: readonly string[]): ReadableStream<Uint8Array> {
+  return new ReadableStream<Uint8Array>({
+    start(controller) {
+      for (const chunk of chunks) controller.enqueue(encoder.encode(chunk));
+      controller.close();
+    },
+  });
+}
+
+function sseResponse(chunks: readonly string[], init: ResponseInit = { status: 200 }): Response {
+  return new Response(bodyOf(chunks), init);
+}
+
+interface Harness {
+  provider: ReturnType<typeof createWireProvider>;
+  fetchMock: ReturnType<typeof vi.fn>;
+  logger: {
+    debug: ReturnType<typeof vi.fn>;
+    info: ReturnType<typeof vi.fn>;
+    warn: ReturnType<typeof vi.fn>;
+    error: ReturnType<typeof vi.fn>;
+  };
+  headers: ReturnType<typeof vi.fn>;
+}
+
+function setup(
+  respond: (url: string, init: RequestInit) => Response | Promise<Response>,
+  overrides: Partial<WireProviderConfig> = {},
+): Harness {
+  const fetchMock = vi.fn((url: string, init: RequestInit) => Promise.resolve(respond(url, init)));
+  const logger = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() };
+  const headers = vi.fn(() => ({ Authorization: `Bearer ${SECRET}` }));
+  const provider = createWireProvider({
+    info: INFO,
+    url: URL_,
+    headers,
+    body: { extra: { model: 'llama3.2' } },
+    fetch: fetchMock as unknown as typeof fetch,
+    logger,
+    ...overrides,
+  });
+  return { provider, fetchMock, logger, headers };
+}
+
+async function collect(
+  harness: Harness,
+  request: ChatRequest = REQUEST,
+  signal: AbortSignal = new AbortController().signal,
+): Promise<{ events: ChatEvent[]; error: AiError | null }> {
+  const events: ChatEvent[] = [];
+  try {
+    for await (const item of harness.provider.stream(request, signal)) events.push(item);
+    return { events, error: null };
+  } catch (error) {
+    if (!(error instanceof AiError)) throw error;
+    return { events, error };
+  }
+}
+
+function requestBody(harness: Harness): Record<string, unknown> {
+  const init = harness.fetchMock.mock.calls[0]?.[1] as RequestInit;
+  return JSON.parse(init.body as string) as Record<string, unknown>;
+}
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe('what is sent', () => {
+  it('maps every kind of message to the wire format', () => {
+    expect(
+      toWireMessages([
+        { role: 'system', content: 'Be brief.' },
+        { role: 'user', content: 'Hi' },
+        {
+          role: 'user',
+          content: [
+            { type: 'text', text: 'What is this?' },
+            { type: 'image', mimeType: 'image/png', data: 'AAAA' },
+          ],
+        },
+        {
+          role: 'assistant',
+          content: 'Opening it.',
+          toolCalls: [{ id: 'call_1', name: 'open_app', arguments: '{"name":"notepad"}' }],
+        },
+        { role: 'tool', toolCallId: 'call_1', content: 'opened' },
+        { role: 'assistant', content: 'Done.' },
+      ]),
+    ).toEqual([
+      { role: 'system', content: 'Be brief.' },
+      { role: 'user', content: 'Hi' },
+      {
+        role: 'user',
+        content: [
+          { type: 'text', text: 'What is this?' },
+          { type: 'image_url', image_url: { url: 'data:image/png;base64,AAAA' } },
+        ],
+      },
+      {
+        role: 'assistant',
+        content: 'Opening it.',
+        tool_calls: [
+          {
+            id: 'call_1',
+            type: 'function',
+            function: { name: 'open_app', arguments: '{"name":"notepad"}' },
+          },
+        ],
+      },
+      { role: 'tool', tool_call_id: 'call_1', content: 'opened' },
+      { role: 'assistant', content: 'Done.' },
+    ]);
+  });
+
+  it('sends no text at all, rather than an empty one, with the tool calls of a silent turn', () => {
+    const [message] = toWireMessages([
+      {
+        role: 'assistant',
+        content: '',
+        toolCalls: [{ id: 'c', name: 'x', arguments: '{}' }],
+      },
+    ]);
+    expect(message).toMatchObject({ role: 'assistant', content: null });
+  });
+
+  it('asks for a stream with token counts, and carries the model of the endpoint', () => {
+    expect(toWireBody(REQUEST, { extra: { model: 'llama3.2' } })).toEqual({
+      model: 'llama3.2',
+      messages: [{ role: 'user', content: 'Hello there' }],
+      stream: true,
+      stream_options: { include_usage: true },
+    });
+  });
+
+  it('leaves the token counts out for a server that refuses the option', () => {
+    expect(toWireBody(REQUEST, { includeUsage: false })).not.toHaveProperty('stream_options');
+  });
+
+  it('describes the tools and lets the model choose unless told otherwise', () => {
+    const tools = [
+      {
+        name: 'open_app',
+        description: 'Opens an app',
+        parameters: { type: 'object', properties: {} },
+      },
+    ];
+    const auto = toWireBody({ ...REQUEST, tools });
+    expect(auto['tools']).toEqual([
+      {
+        type: 'function',
+        function: {
+          name: 'open_app',
+          description: 'Opens an app',
+          parameters: { type: 'object', properties: {} },
+        },
+      },
+    ]);
+    expect(auto['tool_choice']).toBe('auto');
+    expect(toWireBody({ ...REQUEST, tools, toolChoice: 'required' })['tool_choice']).toBe(
+      'required',
+    );
+    expect(toWireBody({ ...REQUEST, tools: [] })).not.toHaveProperty('tool_choice');
+    expect(toWireBody(REQUEST)).not.toHaveProperty('tools');
+  });
+
+  it('passes the temperature and the length limit under the name the server knows', () => {
+    const request = { ...REQUEST, temperature: 0.2, maxOutputTokens: 300 };
+    expect(toWireBody(request)).toMatchObject({ temperature: 0.2, max_tokens: 300 });
+    expect(toWireBody(request, { maxTokensField: 'max_completion_tokens' })).toMatchObject({
+      max_completion_tokens: 300,
+    });
+    expect(toWireBody(request, { maxTokensField: 'max_completion_tokens' })).not.toHaveProperty(
+      'max_tokens',
+    );
+    expect(toWireBody(REQUEST)).not.toHaveProperty('temperature');
+  });
+
+  it('never lets the fields of the configuration replace the request itself', () => {
+    const body = toWireBody(REQUEST, {
+      extra: { model: 'm', messages: 'hijacked', stream: false },
+    });
+    expect(body['messages']).toEqual([{ role: 'user', content: 'Hello there' }]);
+    expect(body['stream']).toBe(true);
+    expect(body['model']).toBe('m');
+  });
+
+  it('posts to the address with the credentials of that moment, and sends the body once', async () => {
+    const harness = setup(() => sseResponse([delta('Hi'), finish('stop'), DONE]));
+    await collect(harness);
+    expect(harness.fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = harness.fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe(URL_);
+    expect(init.method).toBe('POST');
+    expect(init.headers).toEqual({
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${SECRET}`,
+    });
+    expect(requestBody(harness)).toMatchObject({ model: 'llama3.2', stream: true });
+    await collect(harness);
+    expect(harness.headers).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('what comes back', () => {
+  it('streams the text, then the usage, then why it stopped', async () => {
+    const harness = setup(() =>
+      sseResponse([
+        event({
+          choices: [{ index: 0, delta: { role: 'assistant', content: '' }, finish_reason: null }],
+        }),
+        delta('Hel'),
+        delta('lo'),
+        finish('stop'),
+        usageChunk(12, 2),
+        DONE,
+      ]),
+    );
+    const { events, error } = await collect(harness);
+    expect(error).toBeNull();
+    expect(events).toEqual([
+      { type: 'text', delta: 'Hel' },
+      { type: 'text', delta: 'lo' },
+      { type: 'usage', inputTokens: 12, outputTokens: 2 },
+      { type: 'done', reason: 'stop' },
+    ]);
+  });
+
+  it.each([
+    ['stop', 'stop'],
+    ['length', 'length'],
+    ['content_filter', 'filtered'],
+    ['tool_calls', 'tool-calls'],
+    ['function_call', 'tool-calls'],
+    ['something_new', 'stop'],
+  ] as const)('reads the finish reason %s as %s', async (wire, expected) => {
+    const harness = setup(() => sseResponse([delta('x'), finish(wire), DONE]));
+    const { events } = await collect(harness);
+    expect(events.at(-1)).toEqual({ type: 'done', reason: expected });
+  });
+
+  it('does not say it is done when the server never said why it stopped', async () => {
+    const harness = setup(() => sseResponse([delta('Par'), delta('tial')]));
+    const { events, error } = await collect(harness);
+    expect(error).toBeNull();
+    expect(events.map((item) => item.type)).toEqual(['text', 'text']);
+  });
+
+  it('reads an answer that arrives in pieces cut anywhere, even in the middle of a line', async () => {
+    const whole = `${delta('Hello')}${finish('stop')}${DONE}`;
+    const pieces = whole.match(/[\s\S]{1,7}/g) ?? [];
+    const harness = setup(() => sseResponse(pieces));
+    const { events } = await collect(harness);
+    expect(events).toEqual([
+      { type: 'text', delta: 'Hello' },
+      { type: 'done', reason: 'stop' },
+    ]);
+  });
+
+  it('reads lines that end the Windows way, and skips comments and what is not JSON', async () => {
+    const harness = setup(() =>
+      sseResponse([
+        ': keep-alive\r\n\r\n',
+        'data: not json at all\r\n\r\n',
+        `data: ${JSON.stringify({ unexpected: true })}\r\n\r\n`,
+        `data: ${JSON.stringify({ choices: [{ delta: { content: 'ok' }, finish_reason: null }] })}\r\n\r\n`,
+        finish('stop').replace(/\n/g, '\r\n'),
+        DONE,
+      ]),
+    );
+    const { events, error } = await collect(harness);
+    expect(error).toBeNull();
+    expect(events).toEqual([
+      { type: 'text', delta: 'ok' },
+      { type: 'done', reason: 'stop' },
+    ]);
+  });
+
+  it('ignores the reasoning a thinking model streams next to its answer', async () => {
+    const harness = setup(() =>
+      sseResponse([
+        event({
+          choices: [{ delta: { reasoning_content: 'Let me think...' }, finish_reason: null }],
+        }),
+        delta('42'),
+        finish('stop'),
+        DONE,
+      ]),
+    );
+    const { events } = await collect(harness);
+    expect(events.map((item) => (item.type === 'text' ? item.delta : item.type))).toEqual([
+      '42',
+      'done',
+    ]);
+  });
+
+  it('does not report usage that carries no numbers', async () => {
+    const harness = setup(() =>
+      sseResponse([
+        delta('x'),
+        finish('stop'),
+        event({ choices: [], usage: {} }),
+        event({ choices: [], usage: null }),
+        DONE,
+      ]),
+    );
+    const { events } = await collect(harness);
+    expect(events.some((item) => item.type === 'usage')).toBe(false);
+  });
+
+  it('reads whichever of the two counts the server gives', async () => {
+    const harness = setup(() =>
+      sseResponse([
+        delta('x'),
+        finish('stop'),
+        event({ choices: [], usage: { prompt_tokens: 7 } }),
+        DONE,
+      ]),
+    );
+    const { events } = await collect(harness);
+    expect(events).toContainEqual({ type: 'usage', inputTokens: 7, outputTokens: 0 });
+  });
+});
+
+describe('tool calls', () => {
+  it('are put together from the pieces, and arrive whole once the model has finished', async () => {
+    const harness = setup(() =>
+      sseResponse([
+        toolDelta(0, { id: 'call_a', function: { name: 'open_app', arguments: '' } }),
+        toolDelta(0, { function: { arguments: '{"na' } }),
+        toolDelta(0, { function: { arguments: 'me":"notepad"}' } }),
+        finish('tool_calls'),
+        usageChunk(30, 8),
+        DONE,
+      ]),
+    );
+    const { events } = await collect(harness);
+    expect(events).toEqual([
+      {
+        type: 'tool-call',
+        call: { id: 'call_a', name: 'open_app', arguments: '{"name":"notepad"}' },
+      },
+      { type: 'usage', inputTokens: 30, outputTokens: 8 },
+      { type: 'done', reason: 'tool-calls' },
+    ]);
+  });
+
+  it('keeps several calls apart by their index, in order', async () => {
+    const harness = setup(() =>
+      sseResponse([
+        toolDelta(1, { id: 'call_b', function: { name: 'set_volume', arguments: '{"level"' } }),
+        toolDelta(0, { id: 'call_a', function: { name: 'open_app', arguments: '{"name":"x"}' } }),
+        toolDelta(1, { function: { arguments: ':40}' } }),
+        finish('tool_calls'),
+        DONE,
+      ]),
+    );
+    const { events } = await collect(harness);
+    expect(events.filter((item) => item.type === 'tool-call')).toEqual([
+      { type: 'tool-call', call: { id: 'call_a', name: 'open_app', arguments: '{"name":"x"}' } },
+      { type: 'tool-call', call: { id: 'call_b', name: 'set_volume', arguments: '{"level":40}' } },
+    ]);
+  });
+
+  it('say "tool calls" even when the server says "stop", and speak before they are made', async () => {
+    const harness = setup(() =>
+      sseResponse([
+        delta('Opening it. '),
+        toolDelta(0, { id: 'c1', function: { name: 'open_app', arguments: '{}' } }),
+        finish('stop'),
+        DONE,
+      ]),
+    );
+    const { events } = await collect(harness);
+    expect(events.map((item) => item.type)).toEqual(['text', 'tool-call', 'done']);
+    expect(events.at(-1)).toEqual({ type: 'done', reason: 'tool-calls' });
+  });
+
+  it('get an empty argument list when the model gave none, and an id when the server gave none', async () => {
+    const harness = setup(() =>
+      sseResponse([
+        toolDelta(2, { function: { name: 'stop_music', arguments: '' } }),
+        finish('tool_calls'),
+        DONE,
+      ]),
+    );
+    const { events } = await collect(harness);
+    expect(events[0]).toEqual({
+      type: 'tool-call',
+      call: { id: 'call_2', name: 'stop_music', arguments: '{}' },
+    });
+  });
+
+  it('keep the name when a server repeats it in every piece', async () => {
+    const harness = setup(() =>
+      sseResponse([
+        toolDelta(0, { id: 'c', function: { name: 'open_app', arguments: '{"a":' } }),
+        toolDelta(0, { function: { name: 'open_app', arguments: '1}' } }),
+        finish('tool_calls'),
+        DONE,
+      ]),
+    );
+    const { events } = await collect(harness);
+    expect(events[0]).toEqual({
+      type: 'tool-call',
+      call: { id: 'c', name: 'open_app', arguments: '{"a":1}' },
+    });
+  });
+
+  it('continue the last call when a server sends no index', async () => {
+    const harness = setup(() =>
+      sseResponse([
+        toolDelta(undefined, { id: 'c', function: { name: 'open_app', arguments: '{"a":' } }),
+        toolDelta(undefined, { function: { arguments: '1}' } }),
+        finish('tool_calls'),
+        DONE,
+      ]),
+    );
+    const { events } = await collect(harness);
+    expect(events.filter((item) => item.type === 'tool-call')).toEqual([
+      { type: 'tool-call', call: { id: 'c', name: 'open_app', arguments: '{"a":1}' } },
+    ]);
+  });
+
+  it('are dropped, and the answer counts as cut off, when the stream ends in the middle of one', async () => {
+    const harness = setup(() =>
+      sseResponse([toolDelta(0, { id: 'c', function: { name: 'open_app', arguments: '{"na' } })]),
+    );
+    const { events } = await collect(harness);
+    expect(events).toEqual([]);
+  });
+
+  it('are not made up for a piece that has no name', async () => {
+    const harness = setup(() =>
+      sseResponse([
+        toolDelta(0, { id: 'c', function: { arguments: '{}' } }),
+        finish('tool_calls'),
+        DONE,
+      ]),
+    );
+    const { events } = await collect(harness);
+    expect(events.some((item) => item.type === 'tool-call')).toBe(false);
+  });
+});
+
+describe('a failure in the answer', () => {
+  it('is a content filter when the server says so in the stream', async () => {
+    const harness = setup(() =>
+      sseResponse([delta('Par'), event({ error: { code: 'content_filter', message: 'blocked' } })]),
+    );
+    const { events, error } = await collect(harness);
+    expect(error).toMatchObject({ kind: 'content-filter' });
+    expect(error?.message).toContain('Ollama llama3.2');
+    expect(events).toEqual([{ type: 'text', delta: 'Par' }]);
+  });
+
+  it('is a server failure for any other error in the stream, without the words the server used', async () => {
+    const harness = setup(() =>
+      sseResponse([event({ error: { message: 'secret internal detail', code: 500 } })]),
+    );
+    const { error } = await collect(harness);
+    expect(error).toMatchObject({ kind: 'server' });
+    expect(error?.message).not.toContain('secret internal detail');
+  });
+
+  it('ends a server that never stops talking', async () => {
+    const big = 'x'.repeat(1_000_001);
+    const harness = setup(() => sseResponse([delta(big), delta(big), delta('too much')]));
+    const { error } = await collect(harness);
+    expect(error).toMatchObject({ kind: 'server' });
+  });
+});
+
+describe('an answer that is an error status', () => {
+  it.each([
+    [401, 'auth'],
+    [403, 'auth'],
+    [404, 'not-found'],
+    [408, 'timeout'],
+    [429, 'rate-limit'],
+    [504, 'timeout'],
+    [400, 'bad-request'],
+    [422, 'bad-request'],
+    [500, 'server'],
+    [502, 'server'],
+    [503, 'server'],
+  ] as const)('%i is %s', async (status, kind) => {
+    const harness = setup(() => new Response('{"error":"nope"}', { status }));
+    const { error, events } = await collect(harness);
+    expect(error).toMatchObject({ kind, status });
+    expect(error?.message).toContain('Ollama llama3.2');
+    expect(events).toEqual([]);
+  });
+
+  it('tells a content filter apart from a bad request by the body', async () => {
+    const harness = setup(
+      () => new Response('{"error":{"code":"content_filter"}}', { status: 400 }),
+    );
+    expect((await collect(harness)).error).toMatchObject({ kind: 'content-filter' });
+  });
+
+  it('keeps the key, the prompt and the words of the server out of the message and the log', async () => {
+    const harness = setup(
+      () => new Response(`{"error":"bad key ${SECRET} for prompt Hello there"}`, { status: 401 }),
+    );
+    const { error } = await collect(harness);
+    const everything = JSON.stringify([
+      error?.message,
+      harness.logger.warn.mock.calls,
+      harness.logger.error.mock.calls,
+    ]);
+    expect(everything).not.toContain(SECRET);
+    expect(everything).not.toContain('Hello there');
+    expect(harness.logger.warn).toHaveBeenCalledWith('Language model "ollama" answered HTTP 401');
+  });
+
+  it('is a server failure when a good answer has no body', async () => {
+    const harness = setup(() => new Response(null, { status: 200 }));
+    expect((await collect(harness)).error).toMatchObject({ kind: 'server' });
+  });
+});
+
+describe('a connection that fails', () => {
+  it('is a network failure, in words that name the provider and never the address', async () => {
+    const harness = setup(() => {
+      throw new TypeError('fetch failed: ECONNREFUSED 127.0.0.1:11434');
+    });
+    const { error } = await collect(harness);
+    expect(error).toMatchObject({ kind: 'network' });
+    expect(error?.message).toContain('Ollama llama3.2');
+    expect(error?.message).not.toContain('ECONNREFUSED');
+  });
+
+  it('is a network failure when the body breaks off in the middle', async () => {
+    let step = 0;
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        step += 1;
+        if (step === 1) controller.enqueue(encoder.encode(delta('Par')));
+        else controller.error(new TypeError('terminated'));
+      },
+    });
+    const harness = setup(() => new Response(body, { status: 200 }));
+    const { events, error } = await collect(harness);
+    expect(error).toMatchObject({ kind: 'network' });
+    expect(events).toEqual([{ type: 'text', delta: 'Par' }]);
+  });
+
+  it('is a failure to set up when the credentials cannot be had', async () => {
+    const harness = setup(() => sseResponse([]), {
+      headers: () => {
+        throw new AiError('unconfigured', 'no key');
+      },
+    });
+    expect((await collect(harness)).error).toMatchObject({ kind: 'unconfigured' });
+    expect(harness.fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+/** A response whose body the test feeds by hand, and that breaks when the request is aborted. */
+function manual(signalOf: () => AbortSignal | undefined) {
+  let controller!: ReadableStreamDefaultController<Uint8Array>;
+  const body = new ReadableStream<Uint8Array>({
+    start(c) {
+      controller = c;
+    },
+  });
+  const watch = (): void => {
+    signalOf()?.addEventListener('abort', () => {
+      try {
+        controller.error(new DOMException('aborted', 'AbortError'));
+      } catch {
+        // already closed
+      }
+    });
+  };
+  return {
+    response: new Response(body, { status: 200 }),
+    push: (text: string) => controller.enqueue(encoder.encode(text)),
+    close: () => controller.close(),
+    watch,
+  };
+}
+
+describe('a cancel', () => {
+  it('ends the run before anything is sent when it was cancelled already', async () => {
+    const controller = new AbortController();
+    controller.abort();
+    const harness = setup(() => sseResponse([]));
+    const { error } = await collect(harness, REQUEST, controller.signal);
+    expect(error).toMatchObject({ kind: 'aborted' });
+    expect(harness.fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('ends the run in the middle of an answer, as a cancel and not as a failure', async () => {
+    const controller = new AbortController();
+    let signal: AbortSignal | undefined;
+    const feed = manual(() => signal);
+    const harness = setup((_url, init) => {
+      signal = init.signal as AbortSignal;
+      feed.watch();
+      return feed.response;
+    });
+    const seen: ChatEvent[] = [];
+    const run = (async () => {
+      try {
+        for await (const item of harness.provider.stream(REQUEST, controller.signal)) {
+          seen.push(item);
+          controller.abort();
+        }
+      } catch (error) {
+        return error;
+      }
+      return null;
+    })();
+    feed.push(delta('Par'));
+    const error = await run;
+    expect(error).toBeInstanceOf(AiError);
+    expect((error as AiError).kind).toBe('aborted');
+    expect(seen).toEqual([{ type: 'text', delta: 'Par' }]);
+  });
+
+  it('stops the request when the caller stops reading, so nothing goes on in the background', async () => {
+    let signal: AbortSignal | undefined;
+    const harness = setup((_url, init) => {
+      signal = init.signal as AbortSignal;
+      return sseResponse([delta('One'), delta('Two'), delta('Three'), finish('stop'), DONE]);
+    });
+    for await (const item of harness.provider.stream(REQUEST, new AbortController().signal)) {
+      if (item.type === 'text') break;
+    }
+    expect(signal?.aborted).toBe(true);
+  });
+});
+
+describe('time', () => {
+  it('gives up with a timeout when the server never starts to answer', async () => {
+    vi.useFakeTimers();
+    const harness = setup(
+      (_url, init) =>
+        new Promise<Response>((_resolve, reject) => {
+          init.signal?.addEventListener('abort', () => {
+            reject(new DOMException('aborted', 'AbortError'));
+          });
+        }),
+      { headerTimeoutMs: 5_000 },
+    );
+    const result = collect(harness);
+    await vi.advanceTimersByTimeAsync(5_000);
+    const { error } = await result;
+    expect(error).toMatchObject({ kind: 'timeout' });
+  });
+
+  it('gives up with a timeout when an answer stops coming', async () => {
+    vi.useFakeTimers();
+    let signal: AbortSignal | undefined;
+    const feed = manual(() => signal);
+    const harness = setup(
+      (_url, init) => {
+        signal = init.signal as AbortSignal;
+        feed.watch();
+        return feed.response;
+      },
+      { idleTimeoutMs: 10_000 },
+    );
+    const result = collect(harness);
+    await vi.advanceTimersByTimeAsync(0);
+    feed.push(delta('Par'));
+    await vi.advanceTimersByTimeAsync(10_000);
+    const { events, error } = await result;
+    expect(error).toMatchObject({ kind: 'timeout' });
+    expect(events).toEqual([{ type: 'text', delta: 'Par' }]);
+  });
+
+  it('lets a long answer run for as long as it keeps arriving, far past the time to a first reply', async () => {
+    vi.useFakeTimers();
+    let signal: AbortSignal | undefined;
+    const feed = manual(() => signal);
+    const harness = setup(
+      (_url, init) => {
+        signal = init.signal as AbortSignal;
+        feed.watch();
+        return feed.response;
+      },
+      { headerTimeoutMs: 30_000, idleTimeoutMs: 60_000 },
+    );
+    const result = collect(harness);
+    await vi.advanceTimersByTimeAsync(0);
+    for (let i = 0; i < 12; i += 1) {
+      feed.push(delta(`piece ${i} `));
+      await vi.advanceTimersByTimeAsync(20_000);
+    }
+    feed.push(finish('stop'));
+    feed.push(DONE);
+    feed.close();
+    const { events, error } = await result;
+    expect(error).toBeNull();
+    expect(events.filter((item) => item.type === 'text')).toHaveLength(12);
+    expect(events.at(-1)).toEqual({ type: 'done', reason: 'stop' });
+  });
+});

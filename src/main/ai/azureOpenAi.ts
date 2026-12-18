@@ -1,9 +1,12 @@
 import type { Logger } from '@shared/logger';
 import type { AiTestResult } from '@shared/ipc/types';
 import { AiError, failureMessage, type AiErrorKind } from './errors';
+import { readSse } from './sse';
 
 // The error type is shared by every provider; it started life here.
 export { AiError, type AiErrorKind } from './errors';
+// So is the reader of server-sent events.
+export { readSse } from './sse';
 
 export interface AzureOpenAiConfig {
   /** https://<resource>.openai.azure.com (a trailing slash is tolerated). */
@@ -63,32 +66,6 @@ export function buildChatUrl(config: AzureOpenAiConfig): string {
   const deployment = encodeURIComponent(config.deployment.trim());
   const version = encodeURIComponent(config.apiVersion.trim());
   return `${base}/openai/deployments/${deployment}/chat/completions?api-version=${version}`;
-}
-
-/** Yields the payload of every `data:` line of a server-sent-events body until `[DONE]`. */
-export async function* readSse(body: ReadableStream<Uint8Array>): AsyncGenerator<string> {
-  const reader = body.getReader();
-  const decoder = new TextDecoder();
-  let buffer = '';
-  const payloadOf = (line: string): string | null =>
-    line.startsWith('data:') ? line.slice(5).trim() : null;
-  try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      buffer += decoder.decode(value, { stream: true });
-      for (let end = buffer.indexOf('\n'); end >= 0; end = buffer.indexOf('\n')) {
-        const payload = payloadOf(buffer.slice(0, end).replace(/\r$/, ''));
-        buffer = buffer.slice(end + 1);
-        if (payload === '[DONE]') return;
-        if (payload) yield payload;
-      }
-    }
-    const rest = payloadOf(buffer.trim());
-    if (rest && rest !== '[DONE]') yield rest;
-  } finally {
-    await reader.cancel().catch(() => undefined);
-  }
 }
 
 interface ChatChunk {

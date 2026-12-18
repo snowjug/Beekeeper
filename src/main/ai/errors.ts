@@ -74,3 +74,19 @@ export function failureMessage(kind: AiErrorKind, label: string): string {
       return 'No language model is set up. Add one in Settings > AI.';
   }
 }
+
+/** The error for an HTTP status that a provider answered with; the body only tells filters apart. */
+export function errorFromHttpStatus(status: number, body: string, label: string): AiError {
+  const make = (kind: AiErrorKind): AiError =>
+    new AiError(kind, failureMessage(kind, label), status);
+  if (status === 401 || status === 403) return make('auth');
+  if (status === 404) return make('not-found');
+  if (status === 408 || status === 504) return make('timeout');
+  if (status === 429) return make('rate-limit');
+  if (status === 400 || status === 422) {
+    return /content_filter|ResponsibleAIPolicyViolation/i.test(body)
+      ? make('content-filter')
+      : make('bad-request');
+  }
+  return make('server');
+}

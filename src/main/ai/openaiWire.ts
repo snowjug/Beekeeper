@@ -1,0 +1,338 @@
+/**
+ * The chat-completions protocol that OpenAI, Azure OpenAI and most local servers (Ollama, LM Studio, vLLM,
+ * llama.cpp) speak, behind the language-model port. One adapter serves them all: what differs (the
+ * address, how the key is sent, where the model is named) is configuration. Text, tool calls, pictures
+ * and token usage are read from the stream; nothing the user asked is ever written to the log.
+ */
+import { z } from 'zod';
+import type { ProviderInfo } from '@shared/ai/providers';
+import { silentLogger, type Logger } from '@shared/logger';
+import type {
+  ChatEvent,
+  ChatMessage,
+  ChatProvider,
+  ChatRequest,
+  FinishReason,
+  ToolCall,
+} from './chat';
+import { AiError, errorFromHttpStatus, failureMessage } from './errors';
+import { readSse } from './sse';
+
+type WireObject = Record<string, unknown>;
+
+/** Text and tool arguments together: a server that never stops talking is cut off here. */
+const MAX_STREAM_CHARS = 2_000_000;
+const DEFAULT_HEADER_TIMEOUT_MS = 30_000;
+const DEFAULT_IDLE_TIMEOUT_MS = 60_000;
+
+export function toWireMessages(messages: readonly ChatMessage[]): WireObject[] {
+  return messages.map((message): WireObject => {
+    switch (message.role) {
+      case 'system':
+        return { role: 'system', content: message.content };
+      case 'user':
+        return {
+          role: 'user',
+          content:
+            typeof message.content === 'string'
+              ? message.content
+              : message.content.map((part): WireObject =>
+                  part.type === 'text'
+                    ? { type: 'text', text: part.text }
+                    : {
+                        type: 'image_url',
+                        image_url: { url: `data:${part.mimeType};base64,${part.data}` },
+                      },
+                ),
+        };
+      case 'assistant': {
+        const calls = message.toolCalls ?? [];
+        if (calls.length === 0) return { role: 'assistant', content: message.content };
+        return {
+          role: 'assistant',
+          content: message.content === '' ? null : message.content,
+          tool_calls: calls.map((call) => ({
+            id: call.id,
+            type: 'function',
+            function: { name: call.name, arguments: call.arguments },
+          })),
+        };
+      }
+      case 'tool':
+        return { role: 'tool', tool_call_id: message.toolCallId, content: message.content };
+    }
+  });
+}
+
+export interface WireBodyOptions {
+  /** Newer OpenAI models want `max_completion_tokens`; most servers still use `max_tokens`. */
+  maxTokensField?: 'max_tokens' | 'max_completion_tokens';
+  /** Ask for token counts in the last chunk. A few old servers refuse the option. Default true. */
+  includeUsage?: boolean;
+  /** Fields every request carries, such as the model name. They cannot override the request itself. */
+  extra?: WireObject;
+}
+
+export function toWireBody(request: ChatRequest, options: WireBodyOptions = {}): WireObject {
+  const body: WireObject = {
+    ...options.extra,
+    messages: toWireMessages(request.messages),
+    stream: true,
+  };
+  if (options.includeUsage !== false) body['stream_options'] = { include_usage: true };
+  if (request.tools !== undefined && request.tools.length > 0) {
+    body['tools'] = request.tools.map((tool) => ({
+      type: 'function',
+      function: { name: tool.name, description: tool.description, parameters: tool.parameters },
+    }));
+    body['tool_choice'] = request.toolChoice ?? 'auto';
+  }
+  if (request.temperature !== undefined) body['temperature'] = request.temperature;
+  if (request.maxOutputTokens !== undefined) {
+    body[options.maxTokensField ?? 'max_tokens'] = request.maxOutputTokens;
+  }
+  return body;
+}
+
+const ChunkSchema = z.object({
+  choices: z
+    .array(
+      z.object({
+        delta: z
+          .object({
+            content: z.string().nullish(),
+            tool_calls: z
+              .array(
+                z.object({
+                  index: z.number().int().min(0).optional(),
+                  id: z.string().nullish(),
+                  function: z
+                    .object({ name: z.string().nullish(), arguments: z.string().nullish() })
+                    .optional(),
+                }),
+              )
+              .nullish(),
+          })
+          .optional(),
+        finish_reason: z.string().nullish(),
+      }),
+    )
+    .optional(),
+  usage: z
+    .object({ prompt_tokens: z.number().optional(), completion_tokens: z.number().optional() })
+    .nullish(),
+  error: z
+    .object({
+      message: z.string().optional(),
+      code: z.union([z.string(), z.number()]).optional(),
+      type: z.string().optional(),
+    })
+    .optional(),
+});
+
+interface PendingCall {
+  id: string;
+  name: string;
+  args: string;
+}
+
+function finishReasonOf(reason: string, hasToolCalls: boolean): FinishReason {
+  if (reason === 'length') return 'length';
+  if (reason === 'content_filter') return 'filtered';
+  if (reason === 'tool_calls' || reason === 'function_call') return 'tool-calls';
+  // Some servers say "stop" even when the model asked for a tool.
+  return hasToolCalls ? 'tool-calls' : 'stop';
+}
+
+/** Turns the chunks of one streamed answer into events, tool calls whole and `done` only if it was said. */
+class Assembler {
+  private readonly calls = new Map<number, PendingCall>();
+  private lastIndex = -1;
+  private finish: FinishReason | null = null;
+  private flushed = false;
+  private characters = 0;
+
+  constructor(private readonly label: string) {}
+
+  *push(payload: string): Generator<ChatEvent> {
+    let json: unknown;
+    try {
+      json = JSON.parse(payload);
+    } catch {
+      return; // keep-alive or a line that is not for us
+    }
+    const parsed = ChunkSchema.safeParse(json);
+    if (!parsed.success) return;
+    const chunk = parsed.data;
+
+    if (chunk.error !== undefined) {
+      const filtered = chunk.error.code === 'content_filter';
+      const kind = filtered ? 'content-filter' : 'server';
+      throw new AiError(kind, failureMessage(kind, this.label));
+    }
+
+    for (const choice of chunk.choices ?? []) {
+      const delta = choice.delta;
+      if (delta?.content) {
+        this.count(delta.content.length);
+        yield { type: 'text', delta: delta.content };
+      }
+      for (const call of delta?.tool_calls ?? []) this.addToolCall(call);
+      if (choice.finish_reason) {
+        this.finish = finishReasonOf(choice.finish_reason, this.calls.size > 0);
+        yield* this.flushCalls();
+      }
+    }
+
+    const usage = chunk.usage;
+    if (usage !== null && usage !== undefined) {
+      const inputTokens = usage.prompt_tokens;
+      const outputTokens = usage.completion_tokens;
+      if (inputTokens !== undefined || outputTokens !== undefined) {
+        yield { type: 'usage', inputTokens: inputTokens ?? 0, outputTokens: outputTokens ?? 0 };
+      }
+    }
+  }
+
+  /** The end of the stream: `done` is only said when the server said why it stopped. */
+  *end(): Generator<ChatEvent> {
+    if (this.finish !== null) yield { type: 'done', reason: this.finish };
+  }
+
+  private count(characters: number): void {
+    this.characters += characters;
+    if (this.characters > MAX_STREAM_CHARS) {
+      throw new AiError('server', failureMessage('server', this.label));
+    }
+  }
+
+  private addToolCall(call: {
+    index?: number | undefined;
+    id?: string | null | undefined;
+    function?:
+      { name?: string | null | undefined; arguments?: string | null | undefined } | undefined;
+  }): void {
+    // A call without an index continues the last one, unless it brings an id of its own.
+    const index = call.index ?? (call.id ? this.lastIndex + 1 : Math.max(this.lastIndex, 0));
+    this.lastIndex = index;
+    const pending = this.calls.get(index) ?? { id: '', name: '', args: '' };
+    if (call.id) pending.id = call.id;
+    // The name comes whole in the first piece; some servers repeat it in every piece, so the first one wins.
+    if (call.function?.name && pending.name === '') pending.name = call.function.name;
+    if (call.function?.arguments) {
+      this.count(call.function.arguments.length);
+      pending.args += call.function.arguments;
+    }
+    this.calls.set(index, pending);
+  }
+
+  private *flushCalls(): Generator<ChatEvent> {
+    if (this.flushed) return;
+    this.flushed = true;
+    for (const [index, pending] of [...this.calls].sort(([a], [b]) => a - b)) {
+      if (pending.name === '') continue;
+      const call: ToolCall = {
+        id: pending.id === '' ? `call_${index}` : pending.id,
+        name: pending.name,
+        arguments: pending.args === '' ? '{}' : pending.args,
+      };
+      yield { type: 'tool-call', call };
+    }
+  }
+}
+
+export interface WireProviderConfig {
+  info: ProviderInfo;
+  /** The full address of the chat-completions endpoint, query string included. */
+  url: string;
+  /** Headers that carry the credentials, read when a request is made so a changed key counts at once. */
+  headers: () => Record<string, string>;
+  body?: WireBodyOptions;
+  fetch: typeof fetch;
+  logger?: Logger;
+  /** Time allowed until the response starts. Default 30 s. */
+  headerTimeoutMs?: number;
+  /** Time allowed between two pieces of the answer. Default 60 s. */
+  idleTimeoutMs?: number;
+}
+
+export function createWireProvider(config: WireProviderConfig): ChatProvider {
+  const { info } = config;
+  const logger = config.logger ?? silentLogger;
+  const headerTimeoutMs = config.headerTimeoutMs ?? DEFAULT_HEADER_TIMEOUT_MS;
+  const idleTimeoutMs = config.idleTimeoutMs ?? DEFAULT_IDLE_TIMEOUT_MS;
+
+  return {
+    info,
+    async *stream(request, signal): AsyncGenerator<ChatEvent> {
+      const controller = new AbortController();
+      const stopOnCancel = (): void => controller.abort();
+      if (signal.aborted) throw new AiError('aborted', failureMessage('aborted', info.label));
+      signal.addEventListener('abort', stopOnCancel, { once: true });
+
+      let timer: ReturnType<typeof setTimeout> | null = null;
+      let timedOut = false;
+      const disarm = (): void => {
+        if (timer !== null) clearTimeout(timer);
+        timer = null;
+      };
+      const arm = (ms: number): void => {
+        disarm();
+        timer = setTimeout(() => {
+          timedOut = true;
+          controller.abort();
+        }, ms);
+      };
+      const classify = (error: unknown): AiError => {
+        if (error instanceof AiError) return error;
+        if (signal.aborted) return new AiError('aborted', failureMessage('aborted', info.label));
+        if (timedOut) return new AiError('timeout', failureMessage('timeout', info.label));
+        const name = error instanceof Error ? error.name : '';
+        return name === 'AbortError'
+          ? new AiError('aborted', failureMessage('aborted', info.label))
+          : new AiError('network', failureMessage('network', info.label));
+      };
+
+      try {
+        arm(headerTimeoutMs);
+        let response: Response;
+        try {
+          response = await config.fetch(config.url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', ...config.headers() },
+            body: JSON.stringify(toWireBody(request, config.body)),
+            signal: controller.signal,
+          });
+        } catch (error) {
+          throw classify(error);
+        }
+        // The headers are here: from now on only silence between pieces counts, not the length of the answer.
+        arm(idleTimeoutMs);
+        if (!response.ok) {
+          const text = await response.text().catch(() => '');
+          logger.warn(`Language model "${info.id}" answered HTTP ${response.status}`);
+          throw errorFromHttpStatus(response.status, text, info.label);
+        }
+        if (response.body === null) {
+          throw new AiError('server', failureMessage('server', info.label));
+        }
+
+        const assembler = new Assembler(info.label);
+        try {
+          for await (const payload of readSse(response.body)) {
+            arm(idleTimeoutMs);
+            yield* assembler.push(payload);
+          }
+        } catch (error) {
+          throw classify(error);
+        }
+        yield* assembler.end();
+      } finally {
+        disarm();
+        signal.removeEventListener('abort', stopOnCancel);
+        // If the caller stopped reading early, the request must not go on in the background.
+        controller.abort();
+      }
+    },
+  };
+}
