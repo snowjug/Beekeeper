@@ -196,7 +196,7 @@ export function createQueen(deps: QueenDeps): Queen {
         now: clock(),
         style: { personality: ai.personality, instructions: ai.instructions },
         context: earlierRequests(deps.turns()),
-        screen: deps.drive?.enabled() === true,
+        screen: screenAllowed(),
         guide: guided(),
       });
     },

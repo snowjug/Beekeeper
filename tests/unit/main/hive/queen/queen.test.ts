@@ -366,6 +366,17 @@ describe('the Queen and the screen', () => {
     off.queen.port.start(REQUEST);
     await off.queen.manager.idle();
     expect(systemOf(off.requests[0])).not.toContain('use_screen');
+
+    // The engine is on but the user said Never to "Your screen": the tools are hidden, so the rules are not given.
+    const never = withScreen({
+      guardian: { screenAccess: 'deny' },
+      turns: [[text('Done.'), done]],
+    });
+    never.queen.port.start(REQUEST);
+    await never.queen.manager.idle();
+    expect(names(never.requests[0])).not.toContain('use_screen');
+    expect(systemOf(never.requests[0])).not.toContain('use_screen');
+    expect(systemOf(never.requests[0])).not.toContain('Direct tools first');
   });
 
   it('does not let a model use a tool for the screen that it was not shown', async () => {
