@@ -162,9 +162,12 @@ Do this with Guardian on "Ask for risky steps" and **Plan tasks** on (see "HiveD
    and the lock screen stay as they were, no timer is set and no confirmation card asks about the Recycle Bin. With
    spoken answers on you hear "Read-only mode is on, so I can't do that."
 4. Say or type "stop": it works as always. Ask "what can you do": the list of commands appears.
-5. Switch **Read-only mode** off: "open notepad" opens Notepad again. In the Audit log of Settings > Guardian the two
+5. Type words that no command knows, such as "purple monkey dishwasher unicorn" (with no model set up and the Queen
+   off, they are normally searched on the web): the bar shows **Read-only mode is on** and no browser tab opens. With
+   a model set up, the same words are answered in the bar as usual.
+6. Switch **Read-only mode** off: "open notepad" opens Notepad again. In the Audit log of Settings > Guardian the two
    newest entries read "Guardian settings changed" (`read-only on`, `read-only off`).
-6. If you turned the Queen on (see AG-01), switch read-only mode on again and ask "open the report and email it to
+7. If you turned the Queen on (see AG-01), switch read-only mode on again and ask "open the report and email it to
    Priya": the task's steps show "Not allowed" in its timeline, and nothing opens.
 
 ### GU-11: Configurable autonomy levels

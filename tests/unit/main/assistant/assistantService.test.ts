@@ -435,6 +435,31 @@ describe('read-only mode, for the commands the user says or types', () => {
     expect(service.getTurns()).toMatchObject([{ text: 'shut down my pc', commandId: 'power' }]);
   });
 
+  it('does not open a web search for words that no command knows, since that opens a browser like the search command does', async () => {
+    const { service, services } = setup({ readOnly: true });
+    const result = await service.submit('purple monkey dishwasher unicorn', 'text');
+    expect(result.cards).toMatchObject([
+      { kind: 'status', tone: 'warning', title: 'Read-only mode is on' },
+    ]);
+    expect(result.speech).toBe("Read-only mode is on, so I can't do that.");
+    expect(services.ui.openExternal).not.toHaveBeenCalled();
+
+    const off = setup({ readOnly: false });
+    const searched = await off.service.submit('purple monkey dishwasher unicorn', 'text');
+    expect(searched.cards[0]?.kind).toBe('search');
+    expect(off.services.ui.openExternal).toHaveBeenCalledOnce();
+  });
+
+  it('still lets a model answer words that no command knows, since an answer changes nothing', async () => {
+    const stream = vi.fn(() => Promise.resolve());
+    const streamer = { isConfigured: () => true, modelName: () => 'llama3.2', stream };
+    const { service, services } = setup({ readOnly: true, streamer });
+    const result = await service.submit('purple monkey dishwasher unicorn', 'text');
+    expect(result.cards[0]).toMatchObject({ kind: 'answer' });
+    expect(stream).toHaveBeenCalledOnce();
+    expect(services.ui.openExternal).not.toHaveBeenCalled();
+  });
+
   it('does not stop the Queen from being asked, since Guardian judges each of her steps itself', async () => {
     const takes = vi.fn((_text: string) => true);
     const start = vi.fn((_text: string): StartResult => ({

@@ -168,7 +168,7 @@ export class AssistantService {
     let result: CommandResult = intent
       ? (this.readOnlyRefusal(intent.command.id, intent.slots, settings, context) ??
         (await runIntent(intent, context)))
-      : await this.fallback(text, context);
+      : await this.fallback(text, context, settings);
     if (spoken.locale === 'hi') {
       result = localizeResult(result, {
         commandId: intent?.command.id ?? null,
@@ -225,6 +225,10 @@ export class AssistantService {
     if (!settings.guardian.readOnly) return null;
     const kind = kindOfCommand(commandId, slots);
     if (kind === 'none' || (kind !== null && ACTION_CATALOG[kind].risk === 'observe')) return null;
+    return this.readOnlyAnswer(context);
+  }
+
+  private readOnlyAnswer(context: RunContext): CommandResult {
     return {
       cards: [
         {
@@ -242,7 +246,11 @@ export class AssistantService {
     };
   }
 
-  private async fallback(text: string, context: RunContext): Promise<CommandResult> {
+  private async fallback(
+    text: string,
+    context: RunContext,
+    settings: Settings,
+  ): Promise<CommandResult> {
     // A request to get something done that no command knows is the Queen's, when she is on.
     const queen = this.deps.queen;
     if (queen?.takes(text)) {
@@ -289,6 +297,8 @@ export class AssistantService {
         });
       return { cards: [card], pin: true };
     }
+    // The words went to no model and no task, so they would open a browser tab: a change, like the search command.
+    if (settings.guardian.readOnly) return this.readOnlyAnswer(context);
     return webSearchFallback(text, context);
   }
 }

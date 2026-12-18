@@ -93,6 +93,9 @@ All notable changes to Beekeeper are documented here. The format follows
   open "Task Manager", "Command Prompt", "Registry Editor", "Git Bash" or "Windows Terminal" was not recognised as
   `taskmgr`, `cmd`, `regedit`, `bash` or `windowsterminal`, and a rule for `code` did not apply to "VS Code". The
   question to force an app closed is held to the same lists. "Try it" in Settings > Guardian shows the same answer.
+- Read-only mode (Settings > Guardian) now also stops the last resort for words that no command knows: with no model
+  and no task assistant set up, those words are searched on the web, which opens a browser tab, so it now answers
+  "Read-only mode is on" instead. Before, a mistyped or misheard command opened a browser even then.
 - A long answer of the optional Azure OpenAI feature is no longer cut off after 30 seconds. The old client limited the
   whole answer to 30 seconds; the time limit now applies to the start of the answer and to silences in it.
 
