@@ -23,7 +23,6 @@ import {
   MAX_WAIT_MS,
   parseChord,
   sameWindow,
-  typedByChord,
   type DesktopAction,
   type EngineState,
   type MonitorInfo,
@@ -48,6 +47,7 @@ import {
   type ScreenTextPort,
 } from './ports';
 import { readPlaces, type PlaceReading } from './placeText';
+import { editOfChord, MAX_FIELD_CHARS, TypedField, type FieldEdit } from './typedField';
 import {
   overlaps,
   pixelAt,
@@ -145,10 +145,10 @@ const UNREAD_WORDS =
 const MAX_SHOWN_CHARS = 40;
 /** How much of what was read at the place of a step the user is shown with the question. */
 const MAX_READ_SHOWN_CHARS = 80;
-/** How much of what a task typed is remembered, to see whether a secret that is typed in pieces has become whole. */
-const MAX_TYPED_MEMORY_CHARS = 200;
+/** What a task is told when what it typed so far, with a new piece, is a secret: nothing is typed. */
 const SECRET_IN_PIECES =
   'What has been typed so far, with this, looks like a password or a key. Never type secrets: the user types them.';
+const TOO_MUCH_TYPED = `Beekeeper does not type more than ${MAX_FIELD_CHARS} characters in one task by itself. Say that the user has to type the rest.`;
 /** What a task is told when the screen is not looked at: only the code of the failure matters, not this text. */
 const WORDS_OF_TAKEOVER = 'The user took over the screen engine during the task.';
 /** What a task is told when the window in front is one that is not looked at. It never says which window it is. */
@@ -217,8 +217,8 @@ class Looks {
   private monitor: string | undefined = undefined;
   /** The monitors the last look listed. Kept when that look is lost: their names are still good. */
   private known: readonly MonitorInfo[] = [];
-  /** The last of what the task typed, by text and by keys: a secret that is typed in pieces is whole in here. */
-  private typed = '';
+  /** What the task has typed, followed as a field with its cursor: a secret that is typed in pieces is whole in here. */
+  private field = new TypedField();
 
   private enter(taskId: string): void {
     if (taskId === this.taskId) return;
@@ -233,17 +233,13 @@ class Looks {
     this.interruption = false;
     this.monitor = undefined;
     this.known = [];
-    this.typed = '';
+    this.field = new TypedField();
   }
 
-  typedOf(taskId: string): string {
-    return taskId === this.taskId ? this.typed : '';
-  }
-
-  /** The task is about to type this: it joins what was typed before, of which only the last part is kept. */
-  typeMore(taskId: string, text: string): void {
+  /** What the task has typed so far. A step is checked against it when it is planned, and taken into it when it is done. */
+  fieldOf(taskId: string): TypedField {
     this.enter(taskId);
-    this.typed = `${this.typed}${text}`.slice(-MAX_TYPED_MEMORY_CHARS);
+    return this.field;
   }
 
   /** The task has asked to work the screen, and the user allowed it: the tools for it are offered from now on. */
@@ -532,6 +528,8 @@ interface ActSlots {
   points: readonly Point[];
   /** Where the picture was on the screen when the places were turned into pixels. */
   bounds: PixelRect | null;
+  /** What the step does to the field the task types into: taken into it right before the step, and never before. */
+  edit?: FieldEdit;
   /** The sentence for what was done. */
   done: string;
   /** What the user is shown beside the place where the step lands, in a few words. */
@@ -550,8 +548,8 @@ interface Step {
   label?: string;
   /** The places a pointer step lands on (both ends of a drag); absent for keys and typing, which land in the window in front. */
   points?: readonly Point[];
-  /** The text that the step puts into a field, for what is typed in pieces to be seen as one; absent for the rest. */
-  typed?: string;
+  /** What the step does to the field it types into, for a secret typed in pieces to be seen whole; absent when nothing. */
+  edit?: FieldEdit;
   done: string;
 }
 
@@ -854,18 +852,13 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
         // A window whose program is not known cannot be judged by any rule: it is not worked (Beekeeper's own windows
         // are: Guardian refuses those by name).
         if (window.app === null && !window.own) return { ok: false, message: UNKNOWN_PROGRAM };
-        // A secret may be typed in pieces, each of them harmless: what is typed is held against what the task typed
-        // before it, in either order (a piece can be put in front of the others by moving the cursor).
-        if (step.typed !== undefined) {
-          const earlier = looks.typedOf(ctx.taskId);
-          if (
-            [`${earlier}${step.typed}`, `${step.typed}${earlier}`].some(
-              (together) => redactString(together) !== together,
-            )
-          ) {
-            return { ok: false, message: SECRET_IN_PIECES };
-          }
-          looks.typeMore(ctx.taskId, step.typed);
+        // A secret may be typed in pieces, each of them harmless: a step is held against the field that all of what was
+        // typed makes, with its cursor. It is only checked here; the field takes it when the step is about to be done,
+        // so that one that is declined, denied or never done leaves no trace.
+        if (step.edit !== undefined) {
+          const problem = looks.fieldOf(ctx.taskId).check(step.edit);
+          if (problem === 'secret') return { ok: false, message: SECRET_IN_PIECES };
+          if (problem === 'too-much') return { ok: false, message: TOO_MUCH_TYPED };
         }
         // What a model calls a control is only its word for it. What is written at the place is read by Beekeeper
         // itself: a "Continue" that is really a "Send", or a "Paste", is judged as that, and a place that nothing could
@@ -893,6 +886,7 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
           landing: window,
           points: step.points ?? [],
           bounds: look.view.bounds ?? null,
+          ...(step.edit === undefined ? {} : { edit: step.edit }),
           done: step.done,
           mark: step.summary,
         };
@@ -992,6 +986,8 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
         detail: `At ${wherePoint({ x, y })}.`,
         label,
         points: [{ x, y }],
+        // A click may put the cursor anywhere: in another field, or into the text that was typed.
+        edit: { kind: 'lost' },
         done: 'Clicked.',
       };
     },
@@ -1054,6 +1050,8 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
         { x: fromX, y: fromY },
         { x: toX, y: toY },
       ],
+      // A drag may select text, or put the cursor anywhere.
+      edit: { kind: 'lost' },
       done: 'Dragged.',
     }),
   });
@@ -1069,7 +1067,7 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
             kind: 'input.type',
             summary: `Type "${shorten(text)}"`,
             detail: text,
-            typed: text,
+            edit: { kind: 'type', text },
             done: 'Typed it.',
           }
         : 'That text looks like a password or a key. Never type secrets: the user types them.',
@@ -1084,12 +1082,12 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
       const chord = parseChord(keys);
       if (!chord.ok) return chord.message;
       const kind = chordKind(chord.keys);
-      const typed = typedByChord(chord.keys);
+      const edit = editOfChord(chord.keys);
       return {
         action: { type: 'key', keys: chord.keys },
         kind,
         summary: `Press ${chord.keys.join('+')}${kind === 'app.close' ? ' (closes the window)' : kind === 'input.delete' ? ' (deletes)' : kind === 'clipboard.paste' ? ' (pastes the clipboard)' : ''}`,
-        ...(typed === undefined ? {} : { typed }),
+        ...(edit === undefined ? {} : { edit }),
         done: 'Pressed the keys.',
       };
     },
@@ -1309,6 +1307,9 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
           looks.miss(taskId);
           return failure(ctx, moved);
         }
+        // The step is about to be done: what it types or moves is taken into the field that is followed, and only now,
+        // so that a step that was declined, denied or dropped before this point never counts as typed.
+        if (planned.edit !== undefined) looks.fieldOf(taskId).apply(planned.edit);
         const result = await desktop.act(action, ctx.signal);
         happened = true;
         await clearMarks(marked, ctx.signal);

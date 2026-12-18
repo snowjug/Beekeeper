@@ -129,24 +129,6 @@ export function chordKind(
   return 'input.key';
 }
 
-/**
- * The text that a chord puts into a field, when it puts any: a letter (a capital with shift), a digit, a space, a line
- * break or a tab. A chord with ctrl or alt is a shortcut, and the other keys move or delete. What a task has typed, by
- * text and by keys, is what a secret that is typed in pieces is whole in.
- */
-export function typedByChord(keys: readonly string[]): string | undefined {
-  const names = new Set(keys);
-  if (names.has('ctrl') || names.has('alt')) return undefined;
-  const plain = keys.find((key) => !(MODIFIERS as readonly string[]).includes(key));
-  if (plain === undefined) return undefined;
-  if (LETTERS.includes(plain)) return names.has('shift') ? plain.toUpperCase() : plain;
-  if (DIGITS.includes(plain)) return plain;
-  if (plain === 'space') return ' ';
-  if (plain === 'enter') return '\n';
-  if (plain === 'tab') return '\t';
-  return undefined;
-}
-
 /** What the engine says about the window in front: its title and the program it belongs to, when it can tell. */
 export interface WindowInfo {
   title: string;

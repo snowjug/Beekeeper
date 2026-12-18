@@ -1,0 +1,358 @@
+import { describe, expect, it } from 'vitest';
+import { redactString } from '@shared/redact';
+import {
+  editOfChord,
+  MAX_FIELD_CHARS,
+  TypedField,
+  type FieldEdit,
+} from '@main/hive/drive/typedField';
+import { property, type Random } from '../../../support/property';
+
+const FILLER = 'x'.repeat(24);
+const ZERO_WIDTH = '\u200b';
+// 32 hexadecimal characters, built here so that no key-shaped text is written in this file.
+const HEX = '0123456789abcdef'.repeat(2);
+
+const type = (text: string): FieldEdit => ({ kind: 'type', text });
+const move = (to: 'left' | 'right' | 'home' | 'end'): FieldEdit => ({ kind: 'move', to });
+const erase = (direction: 'back' | 'forward'): FieldEdit => ({ kind: 'erase', direction });
+const LOST: FieldEdit = { kind: 'lost' };
+
+/** Does each step in turn, the way the tools do: checked, then taken. Says which step was the first not allowed. */
+function run(
+  field: TypedField,
+  steps: readonly FieldEdit[],
+): { stoppedAt: number | null; why?: string } {
+  for (const [index, step] of steps.entries()) {
+    const problem = field.check(step);
+    if (problem !== null) return { stoppedAt: index, why: problem };
+    field.apply(step);
+  }
+  return { stoppedAt: null };
+}
+
+describe('a secret that is typed in pieces', () => {
+  it('is refused where it becomes whole, and the piece before it is not', () => {
+    expect(run(new TypedField(), [type('sk-'), type(FILLER)])).toEqual({
+      stoppedAt: 1,
+      why: 'secret',
+    });
+    expect(run(new TypedField(), [type('sk-')])).toEqual({ stoppedAt: null });
+  });
+
+  it('is refused when invisible characters pad it out, however many: the field holds them, a reader does not see them', () => {
+    expect(
+      run(new TypedField(), [type('sk-'), type(ZERO_WIDTH.repeat(200)), type(FILLER)]),
+    ).toEqual({ stoppedAt: 2, why: 'secret' });
+    expect(
+      run(new TypedField(), [
+        type('sk-'),
+        type(ZERO_WIDTH.repeat(450)),
+        type(ZERO_WIDTH.repeat(450)),
+        type(FILLER),
+      ]),
+    ).toEqual({ stoppedAt: 3, why: 'secret' });
+  });
+
+  it('is refused when a piece is put into the text that is there: the cursor is followed', () => {
+    // "s-" and the rest, then Home, Right and "k": the field now reads sk- and the rest.
+    expect(
+      run(new TypedField(), [type(`s-${FILLER}`), move('home'), move('right'), type('k')]),
+    ).toEqual({ stoppedAt: 3, why: 'secret' });
+    // The start of the key typed last, in front of the rest.
+    expect(
+      run(new TypedField(), [
+        type(`k-${FILLER}`),
+        move('home'),
+        move('right'),
+        move('left'),
+        type('s'),
+      ]),
+    ).toEqual({ stoppedAt: 4, why: 'secret' });
+    // The dash put in the middle of the start.
+    expect(
+      run(new TypedField(), [
+        type(`sk${FILLER}`),
+        move('home'),
+        move('right'),
+        move('right'),
+        type('-'),
+      ]),
+    ).toEqual({ stoppedAt: 4, why: 'secret' });
+  });
+
+  it('is refused when deleting makes it whole', () => {
+    // Thirty-three characters of hexadecimal are not a key of thirty-two; with the last one deleted they are.
+    expect(run(new TypedField(), [type(`${HEX}z`), erase('back')])).toEqual({
+      stoppedAt: 1,
+      why: 'secret',
+    });
+    expect(run(new TypedField(), [type(`${HEX}z`), move('left'), erase('forward')])).toEqual({
+      stoppedAt: 2,
+      why: 'secret',
+    });
+  });
+
+  it('is refused when what stands between the pieces could be deleted: a dot, a space', () => {
+    expect(run(new TypedField(), [type('sk-.'), type(FILLER)])).toEqual({
+      stoppedAt: 1,
+      why: 'secret',
+    });
+    expect(run(new TypedField(), [type('sk- '), type(FILLER)])).toEqual({
+      stoppedAt: 1,
+      why: 'secret',
+    });
+    // Even a sentence in between, which may have been typed into another field: they could end up side by side.
+    expect(
+      run(new TypedField(), [type('sk-'), type('a harmless sentence in another field. ')]),
+    ).toEqual({ stoppedAt: 1, why: 'secret' });
+  });
+
+  it('is refused when the cursor cannot be followed any more: the piece may go anywhere in what was typed', () => {
+    // A click, or a key that moves the cursor in a way that cannot be followed: the end of a key typed after its start,
+    // and the start of a key typed after its end.
+    expect(run(new TypedField(), [type('sk-'), LOST, type(FILLER)])).toEqual({
+      stoppedAt: 2,
+      why: 'secret',
+    });
+    expect(run(new TypedField(), [type(FILLER), LOST, type('sk-')])).toEqual({
+      stoppedAt: 2,
+      why: 'secret',
+    });
+    expect(run(new TypedField(), [type('sk-aaaaa'), LOST, type('b'.repeat(15))])).toEqual({
+      stoppedAt: 2,
+      why: 'secret',
+    });
+    // A piece between the others, which is where a click can put it.
+    expect(
+      run(new TypedField(), [type('sk-'), type('.'), LOST, type('x'.repeat(20))]),
+    ).toMatchObject({ stoppedAt: 3 });
+  });
+});
+
+describe('typing that is not a secret', () => {
+  it('goes on, whatever is done with the cursor', () => {
+    const steps = [
+      type('Dear Priya, '),
+      type('thank you for the files you sent.'),
+      move('home'),
+      type('Hello! '),
+      move('end'),
+      erase('back'),
+      type('!'),
+      LOST,
+      type(' Best wishes'),
+    ];
+    expect(run(new TypedField(), steps)).toEqual({ stoppedAt: null });
+  });
+
+  it('is not changed by a step that is only checked: what is declined or refused was never typed', () => {
+    const field = new TypedField();
+    expect(field.check(type('sk-'))).toBeNull();
+    expect(field.check(type('sk-'))).toBeNull();
+    // Nothing was taken, so the rest is not the end of a key.
+    expect(field.check(type(FILLER))).toBeNull();
+    field.apply(type('sk-'));
+    expect(field.check(type(FILLER))).toBe('secret');
+  });
+
+  it('is limited: a task does not type without end, because all of the text is followed', () => {
+    const field = new TypedField();
+    const chunk = 'a sentence that is only words, and nothing else. '.repeat(10);
+    let typed = 0;
+    for (let step = 0; step < 200; step += 1) {
+      const edit = type(chunk);
+      const problem = field.check(edit);
+      if (problem !== null) {
+        expect(problem).toBe('too-much');
+        break;
+      }
+      field.apply(edit);
+      typed += chunk.length;
+    }
+    expect(typed).toBeGreaterThan(0);
+    expect(typed).toBeLessThanOrEqual(MAX_FIELD_CHARS);
+    expect(typed + chunk.length).toBeGreaterThan(MAX_FIELD_CHARS);
+  });
+
+  it('is tried at every place of a long text, however far the rest of a key is from the end', () => {
+    // Words, then the rest of a key at the end of 2,400 characters; the cursor is lost; the start of the key is typed.
+    const words = 'a sentence that is only words, and nothing else. '.repeat(10);
+    const field = new TypedField();
+    expect(
+      run(field, [...Array.from({ length: 5 }, () => type(words)), type(FILLER), LOST]),
+    ).toEqual({ stoppedAt: null });
+    expect(field.check(type('sk-'))).toBe('secret');
+    // And a piece that is not the start of a key is let through, however long the text.
+    expect(field.check(type('Best wishes'))).toBeNull();
+  });
+});
+
+describe('the cursor in a field', () => {
+  it('stays where it is at the start, and cannot go before it or beyond the end', () => {
+    const field = new TypedField();
+    expect(
+      run(field, [move('left'), move('home'), erase('back'), erase('forward'), type('ab')]),
+    ).toEqual({ stoppedAt: null });
+    expect(run(field, [move('right'), move('right'), move('right'), type('c')])).toEqual({
+      stoppedAt: null,
+    });
+    // abc: nothing was lost on the way, so a key started at the front and finished at the end is whole.
+    expect(run(field, [move('home'), type('sk-'), move('end'), type(FILLER)])).toMatchObject({
+      stoppedAt: 3,
+    });
+  });
+
+  it('is followed to where it is: a piece typed in front of the text is not one typed after it', () => {
+    // Typed at the start of a text that is there, FILLER is in front of "sk-": not a key.
+    expect(run(new TypedField(), [type('sk-'), move('home'), type(FILLER)])).toEqual({
+      stoppedAt: null,
+    });
+  });
+
+  it('is not followed over what is not plain: an emoji, a mark that combines, a line break or a tab may be more than one step', () => {
+    for (const odd of ['\u{1F600}', 'e\u0301', '\n', '\t']) {
+      const field = new TypedField();
+      // After one of them the cursor is not known, so the next piece is tried at every place.
+      expect(
+        run(field, [
+          type(`${odd}sk-`),
+          move('left'),
+          move('left'),
+          move('left'),
+          move('left'),
+          type(FILLER),
+        ]),
+      ).toMatchObject({ stoppedAt: 5 });
+    }
+  });
+
+  it('is not followed to the start or the end of a line in a text of more than one line', () => {
+    // In two lines Home is the start of a line, which is not known to be the start of the text: the cursor is lost,
+    // and the piece is tried at every place, among them after "sk-".
+    expect(run(new TypedField(), [type('first\nsk-'), move('home'), type(FILLER)])).toMatchObject({
+      stoppedAt: 2,
+    });
+  });
+});
+
+describe('what a chord does to a field', () => {
+  it.each([
+    [['a'], type('a')],
+    [['z'], type('z')],
+    [['7'], type('7')],
+    [['shift', 'a'], type('A')],
+    [['a', 'shift'], type('A')],
+    [['space'], type(' ')],
+    [['left'], move('left')],
+    [['right'], move('right')],
+    [['home'], move('home')],
+    [['end'], move('end')],
+    [['backspace'], erase('back')],
+    [['delete'], erase('forward')],
+  ] as Array<[string[], FieldEdit]>)('is %j: %j', (keys, edit) => {
+    expect(editOfChord(keys)).toEqual(edit);
+  });
+
+  it.each([
+    [['enter']],
+    [['tab']],
+    [['up']],
+    [['down']],
+    [['pageup']],
+    [['pagedown']],
+    [['escape']],
+    [['f2']],
+    [['ctrl', 'a']],
+    [['ctrl', 'v']],
+    [['ctrl', 'backspace']],
+    [['alt', 'left']],
+    [['shift', 'left']],
+    [['shift', 'end']],
+    [['shift', 'delete']],
+    [['shift', 'backspace']],
+    [['shift', '1']],
+  ])('is a change of the field that cannot be followed for %j', (keys) => {
+    expect(editOfChord(keys)).toEqual(LOST);
+  });
+
+  it.each([[['shift']], [['ctrl']], [['alt']], [['ctrl', 'shift']]])(
+    'is nothing for %j, which presses no key',
+    (keys) => {
+      expect(editOfChord(keys)).toBeUndefined();
+    },
+  );
+});
+
+describe('for any steps that can be followed, the field never holds a key that was let through', () => {
+  // The field as the program has it: text and the cursor, edited the way a text box is.
+  class Truth {
+    text = '';
+    caret = 0;
+    do(edit: FieldEdit): void {
+      if (edit.kind === 'type') {
+        this.text = this.text.slice(0, this.caret) + edit.text + this.text.slice(this.caret);
+        this.caret += edit.text.length;
+      } else if (edit.kind === 'move') {
+        const to = {
+          left: this.caret - 1,
+          right: this.caret + 1,
+          home: 0,
+          end: this.text.length,
+        }[edit.to];
+        this.caret = Math.min(this.text.length, Math.max(0, to));
+      } else if (edit.kind === 'erase') {
+        if (edit.direction === 'back' && this.caret > 0) {
+          this.text = this.text.slice(0, this.caret - 1) + this.text.slice(this.caret);
+          this.caret -= 1;
+        } else if (edit.direction === 'forward') {
+          this.text = this.text.slice(0, this.caret) + this.text.slice(this.caret + 1);
+        }
+      }
+    }
+  }
+
+  const PIECES = [
+    's',
+    'k',
+    '-',
+    'sk',
+    'sk-',
+    'x',
+    'xxxx',
+    'xxxxxxxx',
+    'xxxxxxxxxxxxxxxx',
+    ' ',
+    '.',
+    '0',
+    'a1',
+    'Bearer ',
+    'password=',
+    'abcdef01',
+    'abcdef0123456789',
+  ];
+
+  function step(random: Random): FieldEdit {
+    const kind = random.int(0, 10);
+    if (kind <= 5) return type(random.pick(PIECES));
+    if (kind <= 8) return move(random.pick(['left', 'right', 'home', 'end'] as const));
+    return erase(random.pick(['back', 'forward'] as const));
+  }
+
+  property(
+    'whatever is typed in whatever order and wherever the cursor is put',
+    (random) => {
+      const field = new TypedField();
+      const truth = new Truth();
+      for (const edit of random.list(1, 60, () => step(random))) {
+        if (field.check(edit) !== null) continue;
+        field.apply(edit);
+        truth.do(edit);
+        if (redactString(truth.text) !== truth.text) {
+          throw new Error(`The field holds a secret: ${JSON.stringify(truth.text)}`);
+        }
+      }
+    },
+    { runs: 400 },
+  );
+});

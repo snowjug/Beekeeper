@@ -6,7 +6,6 @@ import {
   normaliseKey,
   parseChord,
   sameWindow,
-  typedByChord,
 } from '@shared/hive/drive';
 
 describe('the keys a task may press', () => {
@@ -104,36 +103,6 @@ describe('a chord', () => {
       expect(chordKind(keys)).toBe('input.key');
     },
   );
-});
-
-describe('what a chord types', () => {
-  it.each([
-    [['a'], 'a'],
-    [['z'], 'z'],
-    [['7'], '7'],
-    [['shift', 'a'], 'A'],
-    [['a', 'shift'], 'A'],
-    [['space'], ' '],
-    [['enter'], '\n'],
-    [['tab'], '\t'],
-  ])('is %j: %j', (keys, typed) => {
-    expect(typedByChord(keys)).toBe(typed);
-  });
-
-  it.each([
-    [['ctrl', 'e']],
-    [['alt', 'a']],
-    [['ctrl', 'shift', 'a']],
-    [['shift']],
-    [['f5']],
-    [['escape']],
-    [['backspace']],
-    [['delete']],
-    [['left']],
-    [['home']],
-  ])('is nothing for %j, which types no text', (keys) => {
-    expect(typedByChord(keys)).toBeUndefined();
-  });
 });
 
 describe('the window in front', () => {

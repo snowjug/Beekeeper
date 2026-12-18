@@ -122,8 +122,14 @@ architecture is built around "renderers cannot do anything the main process has 
   that the window in front is the one you were asked about, press only keys on a short list (never the Windows key; Alt+F4
   and Delete always ask; a paste, Ctrl+V or a control that says Paste, needs the clipboard permission as reading the
   clipboard does, and is refused while it is off, which is how Beekeeper starts), refuse to type text that looks like a
-  password or a key (also when it is typed in pieces over several steps, by text or by keys: what a task typed is held
-  against what it typed before in the same task), and treat everything the program
+  password or a key (also when it is typed in pieces over several steps, by text or by keys: what a task typed is
+  followed as the text of a field with its cursor, through typing, Left, Right, Home, End, Backspace and Delete, and each
+  step is held against the field it would make, with invisible characters left out as a reader leaves them out. A click,
+  Enter, Tab, a shortcut or any key that cannot be followed loses the cursor, after which a piece is tried at every
+  place of what was typed, also with what stands between the pieces deleted; a step that is declined or denied is not
+  counted as typed, and a task does not type more than 3,000 characters by itself. The limit: a secret that is
+  assembled from three or more pieces after the cursor was lost, by edits that cannot be followed, may not be
+  recognised), and treat everything the program
   answers as data: parsed against a schema, window titles cut to one clean line, its own words never shown to a model.
   A click, a scroll, a pointer move or a drag goes to the window under the pointer, not to the one in front, so Windows
   is asked which window that is (both ends of a drag, which must be in one window) and Guardian is asked about that

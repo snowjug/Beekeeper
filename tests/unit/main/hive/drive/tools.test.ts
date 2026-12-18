@@ -2273,12 +2273,122 @@ describe('each way of working the screen', () => {
       expect(desktop.acts).toEqual([{ type: 'type', text: 'sk-' }]);
     });
 
-    it('is refused when the pieces come in the other order: the end is typed first, then the start put before it', async () => {
+    it('is refused when the pieces come in the other order and the start is put in front of the end by the cursor', async () => {
       const { run, task, desktop } = await looked(changing());
       expect((await run(task, 'type_text', { text: FILLER })).status).toBe('done');
+      expect((await run(task, 'press_keys', { keys: ['home'] })).status).toBe('done');
       const second = await run(task, 'type_text', { text: 'sk-' });
       expect(second.status).toBe('refused');
-      expect(desktop.acts).toEqual([{ type: 'type', text: FILLER }]);
+      expect(second.observation).toContain('looks like a password or a key');
+      expect(desktop.acts).toEqual([
+        { type: 'type', text: FILLER },
+        { type: 'key', keys: ['home'] },
+      ]);
+    });
+
+    it('is not refused when the start is typed after the end where the cursor is: that makes no key', async () => {
+      const { run, task } = await looked(changing());
+      expect((await run(task, 'type_text', { text: FILLER })).status).toBe('done');
+      expect((await run(task, 'type_text', { text: 'sk-' })).status).toBe('done');
+    });
+
+    it('is refused when invisible characters pad it out: they are in the field, and a reader does not see them', async () => {
+      const { run, task, desktop } = await looked(changing());
+      expect((await run(task, 'type_text', { text: 'sk-' })).status).toBe('done');
+      expect((await run(task, 'type_text', { text: '\u200b'.repeat(200) })).status).toBe('done');
+      const last = await run(task, 'type_text', { text: FILLER });
+      expect(last.status).toBe('refused');
+      expect(desktop.acts).toHaveLength(2);
+    });
+
+    it('is refused when a piece is put into the text that is there, wherever the cursor is moved to', async () => {
+      const { run, task, desktop } = await looked(changing());
+      expect((await run(task, 'type_text', { text: `s-${FILLER}` })).status).toBe('done');
+      expect((await run(task, 'press_keys', { keys: ['home'] })).status).toBe('done');
+      expect((await run(task, 'press_keys', { keys: ['right'] })).status).toBe('done');
+      const k = await run(task, 'press_keys', { keys: ['k'] });
+      expect(k.status).toBe('refused');
+      expect(k.observation).toContain('looks like a password or a key');
+      expect(desktop.acts).toHaveLength(3);
+    });
+
+    it('is refused when deleting makes it whole', async () => {
+      const { run, task, desktop } = await looked(changing());
+      expect((await run(task, 'type_text', { text: `${HEX}ez` })).status).toBe('done');
+      const erased = await run(task, 'press_keys', { keys: ['backspace'] });
+      expect(erased.status).toBe('refused');
+      expect(desktop.acts).toHaveLength(1);
+    });
+
+    it.each([
+      ['a click, which may put the cursor in the text', ['click']],
+      ['Enter, which may leave the field or take a new line', ['press', 'enter']],
+      ['Tab, which may go to another field', ['press', 'tab']],
+      ['a shortcut that selects or pastes', ['press', 'ctrl', 'a']],
+    ] as const)(
+      'is refused when the cursor was lost on the way: %s, and then the start is typed, which may be put in front',
+      async (_what, how) => {
+        const { run, task, desktop } = await looked(changing());
+        expect((await run(task, 'type_text', { text: FILLER })).status).toBe('done');
+        const away =
+          how[0] === 'click'
+            ? await run(task, 'click', { x: 0.1, y: 0.5, what: 'the field' })
+            : await run(task, 'press_keys', { keys: how.slice(1) });
+        expect(away.status).toBe('done');
+        const start = await run(task, 'type_text', { text: 'sk-' });
+        expect(start.status).toBe('refused');
+        expect(desktop.acts).toHaveLength(2);
+      },
+    );
+
+    it('is refused at the end of a key typed after the cursor was lost, as well', async () => {
+      const { run, task } = await looked(changing());
+      expect((await run(task, 'type_text', { text: 'sk-' })).status).toBe('done');
+      expect((await run(task, 'click', { x: 0.1, y: 0.5, what: 'the field' })).status).toBe('done');
+      expect((await run(task, 'type_text', { text: FILLER })).status).toBe('refused');
+    });
+
+    it('does not count what was declined: the rest of a key is not the end of one that nobody typed', async () => {
+      const made = setup({
+        ...changing(),
+        answers: (prompt) => (prompt.prompt.title.includes('sk-') ? 'declined' : 'approved'),
+      });
+      const task = made.begin();
+      await made.run(task, 'look_at_screen');
+      const declined = await made.run(task, 'type_text', { text: 'sk-' });
+      expect(declined.status).toBe('declined');
+      const rest = await made.run(task, 'type_text', { text: FILLER });
+      expect(rest.status).toBe('done');
+      expect(made.desktop.acts).toEqual([{ type: 'type', text: FILLER }]);
+    });
+
+    it('does not count what Guardian did not allow either', async () => {
+      const options: Parameters<typeof setup>[0] = { ...changing(), guardian: {} };
+      const made = setup(options);
+      const task = made.begin();
+      await made.run(task, 'look_at_screen');
+      options.guardian = { readOnly: true };
+      const denied = await made.run(task, 'type_text', { text: 'sk-' });
+      expect(denied.status).toBe('denied');
+      options.guardian = {};
+      const rest = await made.run(task, 'type_text', { text: FILLER });
+      expect(rest.status).toBe('done');
+      expect(made.desktop.acts).toEqual([{ type: 'type', text: FILLER }]);
+    });
+
+    it('does not type more than a task is allowed to by itself, and says so', async () => {
+      const { run, task, desktop } = await looked(changing());
+      const words = 'a sentence that is only words, and nothing else. '.repeat(10);
+      let typed = 0;
+      let last = await run(task, 'type_text', { text: words });
+      while (last.status === 'done') {
+        typed += 1;
+        last = await run(task, 'type_text', { text: words });
+      }
+      expect(last.status).toBe('refused');
+      expect(last.observation).toContain('user has to type the rest');
+      expect(desktop.acts).toHaveLength(typed);
+      expect(typed).toBeGreaterThan(3);
     });
 
     it('counts the keys that type a letter or a digit, with or without shift, as typing', async () => {
