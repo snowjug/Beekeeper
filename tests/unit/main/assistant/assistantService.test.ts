@@ -37,6 +37,7 @@ function setup(
     ai?: boolean;
     history?: boolean;
     readOnly?: boolean;
+    localOnly?: boolean;
     isPrivate?: () => boolean;
   } = {},
 ) {
@@ -56,7 +57,10 @@ function setup(
   const logger = createFakeLogger();
   const emitStream = vi.fn();
   const settings = SettingsSchema.parse({
-    ai: { useAzureOpenAi: options.ai ?? false },
+    ai: {
+      useAzureOpenAi: options.ai ?? false,
+      ...(options.localOnly === undefined ? {} : { localOnly: options.localOnly }),
+    },
     privacy: { saveHistory: options.history ?? true },
     guardian: { readOnly: options.readOnly ?? false },
   });
@@ -470,6 +474,43 @@ describe('read-only mode, for the commands the user says or types', () => {
     const { service } = setup({ readOnly: true, queen: { takes, start } });
     await service.submit('purple monkey dishwasher unicorn', 'text');
     expect(start).toHaveBeenCalledOnce();
+  });
+});
+
+describe('"Keep questions on this PC"', () => {
+  const WORDS = 'purple monkey dishwasher unicorn';
+
+  it('does not search the web with words that no command knows when no model on this PC could answer them', async () => {
+    const { service, services } = setup({ localOnly: true });
+    const result = await service.submit(WORDS, 'text');
+    expect(result.cards).toMatchObject([
+      { kind: 'status', tone: 'warning', title: 'Keep questions on this PC is on' },
+    ]);
+    expect(JSON.stringify(result.cards)).toContain('Settings > AI');
+    expect(services.ui.openExternal).not.toHaveBeenCalled();
+    // The words are in the conversation, like any other, and went nowhere.
+    expect(service.getTurns()).toMatchObject([{ text: WORDS }]);
+
+    const off = setup({ localOnly: false });
+    const searched = await off.service.submit(WORDS, 'text');
+    expect(searched.cards[0]?.kind).toBe('search');
+    expect(off.services.ui.openExternal).toHaveBeenCalledOnce();
+  });
+
+  it('still lets a model on this PC answer', async () => {
+    const stream = vi.fn(() => Promise.resolve());
+    const streamer = { isConfigured: () => true, modelName: () => 'llama3.2', stream };
+    const { service, services } = setup({ localOnly: true, streamer });
+    const result = await service.submit(WORDS, 'text');
+    expect(result.cards[0]).toMatchObject({ kind: 'answer' });
+    expect(services.ui.openExternal).not.toHaveBeenCalled();
+  });
+
+  it('does not stop a search that the user asked for by name: those words are theirs, and a command', async () => {
+    const { service, services } = setup({ localOnly: true });
+    const result = await service.submit('search the web for purple monkeys', 'text');
+    expect(result.cards[0]?.kind).toBe('search');
+    expect(services.ui.openExternal).toHaveBeenCalledOnce();
   });
 });
 

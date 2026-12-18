@@ -71,7 +71,9 @@ the worst. The roadmap asks for this number to be published with the release.
 10. Switch **Plan tasks** off and ask `open the report, then e-mail it to Priya` again: no task card; you get an answer
     in words or a web search, as before.
 11. Turn on **Keep questions on this PC** (Settings > AI > Choosing a model) with only a cloud model switched on and
-    ask for a task: no task starts (it needs a model on this PC) and nothing is sent to the cloud.
+    ask for a task: no task starts (it needs a model on this PC), the card reads "Keep questions on this PC is on"
+    and says that no model on this PC can answer, no browser tab opens (the words are not searched on the web either),
+    and nothing is sent to the cloud.
 
 ### DR-07: Change instructions while a task is running
 

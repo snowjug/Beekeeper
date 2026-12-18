@@ -299,6 +299,27 @@ export class AssistantService {
     }
     // The words went to no model and no task, so they would open a browser tab: a change, like the search command.
     if (settings.guardian.readOnly) return this.readOnlyAnswer(context);
+    // And they would carry the user's words to a search engine, which "Keep questions on this PC" promises never to do:
+    // the user did not ask for a search, only for an answer, and none can be had on this PC.
+    if (settings.ai.localOnly) return this.localOnlyAnswer(context);
     return webSearchFallback(text, context);
+  }
+
+  private localOnlyAnswer(context: RunContext): CommandResult {
+    return {
+      cards: [
+        {
+          kind: 'status',
+          id: this.deps.newId(),
+          createdAt: context.now.getTime(),
+          tone: 'warning',
+          icon: 'lock',
+          title: 'Keep questions on this PC is on',
+          detail:
+            'No model on this PC can answer that, and I will not search the web with your words. Set up a model on this PC in Settings > AI, or turn "Keep questions on this PC" off.',
+        },
+      ],
+      speech: 'No model on this PC can answer that, so I did not search the web.',
+    };
   }
 }
