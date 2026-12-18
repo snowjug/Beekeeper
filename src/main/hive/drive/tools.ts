@@ -55,6 +55,8 @@ export interface DriveTools {
   modules: AnyCommandModule[];
   /** The tools whose steps change what is on the screen: a task that used one is checked before it ends. */
   acting: string[];
+  /** The tools that move the pointer or press keys: with them Beekeeper works the screen in the place of the user. */
+  hands: string[];
   /** The tool that opens the way: the others are for a task that has called it (see `unlocked`). */
   gateway: string;
   /** Whether the task asked to work the screen, and the user allowed it, so that its tools may be offered. */
@@ -847,6 +849,7 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
     ] as HiveTool[],
     modules,
     acting: [click, scroll, drag, typeText, pressKeys].map((tool) => tool.name),
+    hands: [click, movePointer, scroll, drag, typeText, pressKeys].map((tool) => tool.name),
     gateway: useScreen.name,
     unlocked: (taskId) => looks.unlocked(taskId),
     interrupted: (taskId) => {

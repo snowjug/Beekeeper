@@ -149,7 +149,7 @@ function setup(
   );
   const onWorking = vi.fn((_taskId: string) => undefined);
   const onTakeover = vi.fn((_taskId: string, _what: 'paused' | 'stopped') => undefined);
-  const { tools, modules, acting, unlocked, gateway, interrupted } = createDriveTools({
+  const { tools, modules, acting, hands, unlocked, gateway, interrupted } = createDriveTools({
     desktop,
     ...(options.screenText === undefined ? {} : { screenText: { read } }),
     sleep,
@@ -189,6 +189,7 @@ function setup(
     read,
     toolNames,
     acting,
+    hands,
     unlocked,
     gateway,
     interrupted,
@@ -1262,6 +1263,20 @@ describe('the arguments of a model', () => {
   it('says which of them change what is on the screen, so that a task that used one is checked', () => {
     const { acting } = setup();
     expect(acting).toEqual(['click', 'scroll', 'drag', 'type_text', 'press_keys']);
+  });
+
+  it('says which of them are the hands, the ones that move the pointer or press keys, and not those that look, show or wait', () => {
+    const { hands, toolNames } = setup();
+    expect([...hands].sort()).toEqual([
+      'click',
+      'drag',
+      'move_pointer',
+      'press_keys',
+      'scroll',
+      'type_text',
+    ]);
+    const others = toolNames.filter((name) => !hands.includes(name));
+    expect(others).toEqual(['use_screen', 'look_at_screen', 'wait', 'point_at']);
   });
 
   it('are the only tools there are, and none of them can run a command line', () => {
