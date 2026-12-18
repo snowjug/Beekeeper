@@ -274,6 +274,29 @@ Same set-up as DR-02, with Guardian on "Ask every time" and "Your screen" (Setti
 5. Switch **Let tasks use the screen** off in Settings > AI and repeat step 2: the task cannot use the screen at all,
    not even to ask for it, and says so.
 
+### DR-15: Guide-only mode without taking control of the computer
+
+Same set-up as DR-02, with Notepad open and Guardian on **Suggest only** (Settings > Guardian). How well the task guides
+depends on the model: write down which one you used.
+
+1. In Settings > AI, the card "Using the screen" says: "“Suggest only” is on in Guardian, so tasks will look at your
+   screen and show you where to click and what to type, but will not click, type or scroll for you." Choose "Ask every
+   time" and the line goes away. Switch **Observe and answer, never act** (read-only mode) on instead and it says "Read-only
+   mode is on in Guardian, so tasks will ...".
+2. Ask `show me how to save this document in Notepad`. The task asks the one question about the screen ("Let Beekeeper
+   look at your screen for this task?"): press **Allow**. It looks, draws a ring or an arrow with a few words on the
+   File menu, says in words what to do, and asks you to tell it when you have done it. The mouse does not move by
+   itself, nothing is typed, the timeline has no "Click" or "Type" step and no card asks to allow one.
+3. Open the File menu yourself and answer `done`. The task looks again, sees that the menu is open (or says that it is
+   not) and shows the next step, "Save", or says what went wrong.
+4. Ask `click the File menu in Notepad`. Nothing is clicked: the task shows where the File menu is and says that you
+   should click it.
+5. Press Esc while a ring is showing: the task stops and the ring is gone within a few seconds.
+6. Set Guardian back to "Ask every time" and repeat step 4: this time the task clicks (after the card that asks to
+   allow the click).
+7. Back on Suggest only, switch **Let tasks use the screen** off (Settings > AI) and repeat step 2: the task does not
+   use the screen; it says in words what you could do.
+
 ## HiveGuardian
 
 ### GU-04: Emergency stop independent of AI reasoning

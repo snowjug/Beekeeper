@@ -116,6 +116,46 @@ describe('Let tasks use the screen', () => {
   });
 });
 
+describe('Using the screen: when Guardian leaves every step to the user', () => {
+  const on =
+    (patch: Partial<View['guardian']>, screenOn = true) =>
+    (view: View): void => {
+      Object.assign(view.ai, { llmProviders: [SEEING], driveEnabled: screenOn });
+      Object.assign(view.guardian, patch);
+    };
+
+  it('says that tasks will show where to click and what to type, and not do it, at Suggest only', async () => {
+    const { h } = await mount(on({ autonomy: 'suggest' }));
+    expect(within(card()).getByText(/“Suggest only” is on in Guardian/)).toBeInTheDocument();
+    expect(
+      within(card()).getByText(/show you where to click and what to type/),
+    ).toBeInTheDocument();
+    expect(within(card()).getByText(/not click, type or scroll for you/)).toBeInTheDocument();
+    h.stop();
+  });
+
+  it('says the same, and why, in read-only mode', async () => {
+    const { h } = await mount(on({ readOnly: true }));
+    expect(within(card()).getByText(/Read-only mode is on in Guardian/)).toBeInTheDocument();
+    expect(
+      within(card()).getByText(/show you where to click and what to type/),
+    ).toBeInTheDocument();
+    h.stop();
+  });
+
+  it('says nothing of it at the levels where Beekeeper does the steps, nor while the screen is off', async () => {
+    for (const autonomy of ['ask', 'ask-risky', 'allow-list'] as const) {
+      const { h, unmount } = await mount(on({ autonomy }));
+      expect(within(card()).queryByText(/show you where to click/)).toBeNull();
+      h.stop();
+      unmount();
+    }
+    const off = await mount(on({ autonomy: 'suggest' }, false));
+    expect(within(card()).queryByText(/show you where to click/)).toBeNull();
+    off.h.stop();
+  });
+});
+
 describe('The screen engine', () => {
   it('is offered for download, with what it is, where it comes from and how big it is', async () => {
     const { h } = await mount();

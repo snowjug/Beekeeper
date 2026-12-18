@@ -1,4 +1,5 @@
 import { useMemo } from 'react';
+import { isGuideOnly } from '@shared/guardian/policy';
 import { ToggleRow, SettingsGroup } from '@renderer/components/forms';
 import { useController, useSettingsStore, useSetter, useView } from '../../context';
 import { hasSeeingToolModel } from '../../lib/agent';
@@ -8,7 +9,7 @@ import { InlineNotice } from '../../ui/InlineNotice';
 
 /** Whether tasks may look at the screen and work it, and the engine (DeskDive) that does it for them. */
 export function DriveCard() {
-  const { ai } = useView();
+  const { ai, guardian } = useView();
   const setAi = useSetter('ai');
   const controller = useController();
   const status = useSettingsStore((store) => store.drive);
@@ -16,6 +17,7 @@ export function DriveCard() {
   const summary = useMemo(() => (status === null ? null : describeEngine(status)), [status]);
   const supported = status?.supported ?? true;
   const ready = status?.state === 'ready';
+  const leftToYou = isGuideOnly(guardian);
 
   return (
     <SettingsGroup
@@ -45,6 +47,15 @@ export function DriveCard() {
                 No model that can use tools and see pictures is switched on, so tasks cannot use the
                 screen. Turn on “Can use tools” and “Can see pictures” for a model under Language
                 models.
+              </InlineNotice>
+            ) : null}
+            {ai.driveEnabled && leftToYou ? (
+              <InlineNotice icon="info">
+                {guardian.autonomy === 'suggest'
+                  ? '“Suggest only” is on in Guardian'
+                  : 'Read-only mode is on in Guardian'}
+                , so tasks will look at your screen and show you where to click and what to type,
+                but will not click, type or scroll for you.
               </InlineNotice>
             ) : null}
           </>

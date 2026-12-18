@@ -93,7 +93,11 @@ All notable changes to Beekeeper are documented here. The format follows
   line on its card that says why; Resume lets it go on, and it looks at the screen again before it acts. Pressing Esc
   twice stops the engine and, with it, everything Beekeeper is doing for you. Before a click, a move, a scroll or a drag
   a ring (an arrow for a drag) and a few words are drawn over the screen where the step will land, for a moment, so that
-  you see it coming; and a task can draw marks to show you where a button, a field or a menu is.
+  you see it coming; and a task can draw marks to show you where a button, a field or a menu is. With the level "Suggest
+  only" (or with read-only mode) in Guardian a task does not click or type at all: it is not even given the tools for it.
+  It looks at your screen and shows you, with a ring or an arrow and a few words, where to click and what to type, one
+  step at a time, asks you to tell it when you did it and looks again to see that it worked. Settings > AI > Using the
+  screen says so when that is how Beekeeper is set.
 
 ### Changed
 

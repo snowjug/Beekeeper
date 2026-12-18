@@ -15,7 +15,8 @@ export const AUTONOMY_LABELS: Readonly<
 > = {
   suggest: {
     label: 'Suggest only',
-    description: 'Beekeeper tells you what it would do and leaves every step to you.',
+    description:
+      'Beekeeper tells you what it would do and leaves every step to you. On the screen it shows you where to click.',
   },
   ask: {
     label: 'Ask every time',
