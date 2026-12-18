@@ -754,6 +754,30 @@ describe('a step that shows a picture of the screen', () => {
     expect(JSON.stringify(last)).not.toContain('shot-1');
   });
 
+  it('keeps two pictures, and not two messages of pictures: a turn with four steps does not bring four pictures along', async () => {
+    let shots = 0;
+    const fourCalls = (prefix: string): RunEvent[] =>
+      [1, 2, 3, 4].map((n) => call('calculate', { value: `${prefix}${n}` }, `${prefix}${n}`));
+    const { start, requests } = setup(
+      [
+        [...fourCalls('a'), done],
+        [...fourCalls('b'), done],
+        [text('Done.'), done],
+      ],
+      () => Promise.resolve(outcome({ pictures: [picture(`shot-${(shots += 1)}`)] })),
+    );
+    await start();
+
+    expect(imagesIn(requests[1]?.messages ?? [])).toEqual(['shot-3', 'shot-4']);
+    const last = requests[2]?.messages ?? [];
+    expect(imagesIn(last)).toEqual(['shot-7', 'shot-8']);
+    expect(JSON.stringify(last)).not.toContain('shot-1"');
+    expect(JSON.stringify(last)).not.toContain('shot-5"');
+    expect(
+      JSON.stringify(last).split('an older picture of the screen was removed').length - 1,
+    ).toBe(6);
+  });
+
   it('puts the pictures of several steps of one turn into one message', async () => {
     let shots = 0;
     const { start, requests } = setup(
