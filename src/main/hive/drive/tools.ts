@@ -1,0 +1,541 @@
+/**
+ * The tools with which the Queen looks at the screen and works it when no direct tool can do the job: look, click,
+ * type, press keys, scroll, drag, point at something, wait. Each is a tool and a small hidden command module over
+ * the `DesktopPort`; the executor runs it like any other, through the gate.
+ *
+ * Working the screen is an escalation, and it is kept honest in three ways. A task may only act on what it has
+ * looked at (no clicking blind), so that looking, which the user is asked about, always comes first. Right before an
+ * action, the window in front must still be the one the user was asked about, or nothing happens. And what the
+ * screen shows, including the words in it, reaches the model as data.
+ */
+import { createHash } from 'node:crypto';
+import { z } from 'zod';
+import type { CommandResult, Picture, TextCard } from '@shared/cards';
+import type { ActionKind } from '@shared/guardian/actions';
+import type { ActionTarget } from '@shared/guardian/policy';
+import {
+  chordKind,
+  MAX_LABEL_CHARS,
+  MAX_SCROLL,
+  MAX_SHAPES,
+  MAX_TYPED_CHARS,
+  MAX_WAIT_MS,
+  parseChord,
+  sameWindow,
+  type DesktopAction,
+  type MouseButton,
+  type ScreenView,
+  type Shape,
+  type WindowInfo,
+} from '@shared/hive/drive';
+import { redactString } from '@shared/redact';
+import { statusCard } from '../../commands/lib/status';
+import type { AnyCommandModule, RunContext } from '../../commands/types';
+import type { GateRequest } from '../../guardian/gate';
+import { line, paragraph } from '../tools/text';
+import { defineTool, type HiveTool, type ToolPlan } from '../tools/types';
+import { DesktopError, type DesktopPort, type ScreenTextPort } from './ports';
+
+export interface DriveToolsDeps {
+  desktop: DesktopPort;
+  /** Reads the words on a picture of the screen, so that they are scanned for injection like any other data. */
+  screenText?: ScreenTextPort;
+  /** Waits; the engine needs a moment to show what a step did. */
+  sleep: (milliseconds: number, signal: AbortSignal) => Promise<void>;
+}
+
+export interface DriveTools {
+  tools: HiveTool[];
+  /** The command modules the tools run. Give them to the executor next to the commands. */
+  modules: AnyCommandModule[];
+}
+
+/** The time the engine is given to show what a step did before the screen is looked at again. */
+export const SETTLE_MS = 400;
+const MAX_SCREEN_TEXT_CHARS = 1200;
+const MAX_SHOWN_CHARS = 40;
+
+const fraction = z.number().min(0).max(1);
+const place = { x: fraction, y: fraction };
+const what = line(MAX_LABEL_CHARS + 20);
+
+interface Look {
+  view: ScreenView;
+  hash: string;
+}
+
+/** What the task last saw of the screen: the one thing the tools remember from one call to the next. */
+class Looks {
+  private taskId: string | null = null;
+  private look: Look | null = null;
+
+  of(taskId: string | undefined): Look | null {
+    return taskId !== undefined && taskId === this.taskId ? this.look : null;
+  }
+
+  remember(taskId: string, look: Look): void {
+    this.taskId = taskId;
+    this.look = look;
+  }
+}
+
+const hashOf = (png: string): string => createHash('sha256').update(png).digest('hex');
+const pictureOf = (view: ScreenView): Picture => ({ mimeType: 'image/png', data: view.png });
+const percent = (fractionValue: number): string => `${Math.round(fractionValue * 100)}%`;
+const wherePoint = (point: { x: number; y: number }): string =>
+  `${percent(point.x)} from the left, ${percent(point.y)} from the top`;
+
+function shorten(text: string, max = MAX_SHOWN_CHARS): string {
+  const flat = text.replace(/\s+/g, ' ').trim();
+  return flat.length > max ? `${flat.slice(0, max - 1)}\u2026` : flat;
+}
+
+function request(
+  kind: ActionKind,
+  summary: string,
+  extra: Pick<GateRequest, 'detail' | 'target'> = {},
+): GateRequest {
+  return {
+    kind,
+    summary,
+    ...(extra.detail === undefined ? {} : { detail: extra.detail }),
+    ...(extra.target === undefined ? {} : { target: extra.target }),
+  };
+}
+
+/** The window an action lands in, as Guardian's rules for programs and titles want it. */
+function targetOf(window: WindowInfo | null, label?: string): ActionTarget | undefined {
+  const target: ActionTarget = {
+    ...(window?.app ? { app: window.app.slice(0, 260) } : {}),
+    ...(window ? { title: window.title.slice(0, 300) } : {}),
+    ...(label === undefined ? {} : { label: label.slice(0, 200) }),
+  };
+  return Object.keys(target).length === 0 ? undefined : target;
+}
+
+function describeView(view: ScreenView): string {
+  const front =
+    view.activeWindow === null
+      ? ''
+      : ` In front: "${view.activeWindow.title}"${view.activeWindow.app === null ? '' : ` (${view.activeWindow.app})`}.`;
+  return (
+    `Screen ${view.width} by ${view.height}.${front} Give places as fractions of the picture: ` +
+    'x from 0 (left) to 1 (right), y from 0 (top) to 1 (bottom).'
+  );
+}
+
+const ENGINE_WORDS: Readonly<Record<DesktopError['code'], string>> = {
+  unavailable: 'The screen engine is not available. Say that you cannot work the screen.',
+  paused:
+    'The user took over the mouse or keyboard, so the screen engine paused. Stop here and tell the user.',
+  stopped: 'The user stopped the screen engine. Stop here.',
+  rejected: 'The screen engine refused that.',
+  timeout: 'The screen engine did not answer in time. Look at the screen again before you go on.',
+  crashed: 'The screen engine stopped working. Look at the screen again before you go on.',
+};
+
+/** What a model is told when the engine could not do a step. Never the words of an error that came from outside. */
+export function describeDesktopError(error: unknown): string {
+  if (error instanceof DesktopError) return ENGINE_WORDS[error.code];
+  return ENGINE_WORDS.crashed;
+}
+
+interface ActSlots {
+  taskId: string;
+  action: DesktopAction;
+  /** The window the user was asked about. */
+  window: WindowInfo | null;
+  /** The sentence for what was done. */
+  done: string;
+}
+
+interface Step {
+  action: DesktopAction;
+  kind: ActionKind;
+  summary: string;
+  detail?: string;
+  label?: string;
+  done: string;
+}
+
+export function createDriveTools(deps: DriveToolsDeps): DriveTools {
+  const { desktop } = deps;
+  const looks = new Looks();
+
+  const failure = (ctx: RunContext, text: string): CommandResult => ({
+    cards: [statusCard(ctx, { tone: 'error', icon: 'error', title: text })],
+    failed: true,
+  });
+  const note = (ctx: RunContext, markdown: string): TextCard => ({
+    kind: 'text',
+    id: ctx.newId(),
+    createdAt: ctx.now.getTime(),
+    markdown,
+  });
+
+  /** An action tool: it needs a look first, and it is checked once more right before it is done. */
+  function actionTool<A>(spec: {
+    name: string;
+    description: string;
+    args: z.ZodType<A>;
+    step: (args: A) => Step | string;
+  }): HiveTool<A> {
+    return defineTool({
+      name: spec.name,
+      description: spec.description,
+      args: spec.args,
+      plan: (args, ctx): ToolPlan => {
+        const look = looks.of(ctx.taskId);
+        if (look === null || ctx.taskId === undefined) {
+          return {
+            ok: false,
+            message:
+              'Look at the screen first with look_at_screen: you may only act on what you have seen.',
+          };
+        }
+        const step = spec.step(args);
+        if (typeof step === 'string') return { ok: false, message: step };
+        const target = targetOf(look.view.activeWindow, step.label);
+        const slots: ActSlots = {
+          taskId: ctx.taskId,
+          action: step.action,
+          window: look.view.activeWindow,
+          done: step.done,
+        };
+        return {
+          ok: true,
+          command: 'screen-act',
+          slots,
+          gate: request(step.kind, step.summary, {
+            ...(step.detail === undefined ? {} : { detail: step.detail }),
+            ...(target === undefined ? {} : { target }),
+          }),
+        };
+      },
+    });
+  }
+
+  const lookAtScreen = defineTool({
+    name: 'look_at_screen',
+    description:
+      'Take a picture of the screen. Use it only when no other tool can do the job, for example to click in an app. You must look before you click, type or press keys, and look again to check what a step did. The user is asked first.',
+    args: z.object({}).strict(),
+    plan: (_args, ctx) => ({
+      ok: true,
+      command: 'screen-look',
+      slots: { taskId: ctx.taskId ?? '' },
+      gate: request('screen.capture', 'Look at the screen'),
+    }),
+  });
+
+  const click = actionTool({
+    name: 'click',
+    description:
+      'Click a place you saw in the last picture. x and y are fractions of the picture (0 to 1, from the left and from the top). "what" says in a few words what is being clicked, for the user. The user is asked first.',
+    args: z
+      .object({
+        ...place,
+        what,
+        button: z.enum(['left', 'right']).optional(),
+        double: z.boolean().optional(),
+      })
+      .strict(),
+    step: ({ x, y, what: label, button, double }) => {
+      const side: MouseButton = button ?? 'left';
+      return {
+        action: { type: 'click', at: { x, y }, button: side, count: double === true ? 2 : 1 },
+        kind: 'input.click',
+        summary: `${double === true ? 'Double-click' : side === 'right' ? 'Right-click' : 'Click'} ${shorten(label, 60)}`,
+        detail: `At ${wherePoint({ x, y })}.`,
+        label,
+        done: 'Clicked.',
+      };
+    },
+  });
+
+  const movePointer = actionTool({
+    name: 'move_pointer',
+    description:
+      'Move the pointer to a place you saw in the last picture, for example to point at something while you talk.',
+    args: z.object({ ...place, what }).strict(),
+    step: ({ x, y, what: label }) => ({
+      action: { type: 'move', at: { x, y } },
+      kind: 'input.move',
+      summary: `Move the pointer to ${shorten(label, 60)}`,
+      detail: `To ${wherePoint({ x, y })}.`,
+      label,
+      done: 'Moved the pointer.',
+    }),
+  });
+
+  const scroll = actionTool({
+    name: 'scroll',
+    description: `Scroll where the pointer is put: a positive amount goes down, a negative one up (1 is a notch of the wheel, at most ${MAX_SCROLL}).`,
+    args: z
+      .object({
+        ...place,
+        amount: z.number().int().min(-MAX_SCROLL).max(MAX_SCROLL),
+        what: what.optional(),
+      })
+      .strict(),
+    step: ({ x, y, amount, what: label }) =>
+      amount === 0
+        ? 'Scroll by a number that is not 0.'
+        : {
+            action: { type: 'scroll', at: { x, y }, amount },
+            kind: 'input.scroll',
+            summary: `Scroll ${amount > 0 ? 'down' : 'up'}${label === undefined ? '' : ` in ${shorten(label, 60)}`}`,
+            detail: `At ${wherePoint({ x, y })}, ${Math.abs(amount)} step${Math.abs(amount) === 1 ? '' : 's'}.`,
+            ...(label === undefined ? {} : { label }),
+            done: 'Scrolled.',
+          },
+  });
+
+  const drag = actionTool({
+    name: 'drag',
+    description:
+      'Press at one place of the last picture, drag to another and let go, for example to move a slider or select text.',
+    args: z
+      .object({ fromX: fraction, fromY: fraction, toX: fraction, toY: fraction, what })
+      .strict(),
+    step: ({ fromX, fromY, toX, toY, what: label }) => ({
+      action: { type: 'drag', from: { x: fromX, y: fromY }, to: { x: toX, y: toY } },
+      kind: 'input.drag',
+      summary: `Drag ${shorten(label, 60)}`,
+      detail: `From ${wherePoint({ x: fromX, y: fromY })} to ${wherePoint({ x: toX, y: toY })}.`,
+      label,
+      done: 'Dragged.',
+    }),
+  });
+
+  const typeText = actionTool({
+    name: 'type_text',
+    description: `Type text where the keyboard focus is (click the field first). At most ${MAX_TYPED_CHARS} characters. Never type a password, a key or any other secret: the user does that.`,
+    args: z.object({ text: paragraph(MAX_TYPED_CHARS) }).strict(),
+    step: ({ text }) =>
+      redactString(text) === text
+        ? {
+            action: { type: 'type', text },
+            kind: 'input.type',
+            summary: `Type "${shorten(text)}"`,
+            detail: text,
+            done: 'Typed it.',
+          }
+        : 'That text looks like a password or a key. Never type secrets: the user types them.',
+  });
+
+  const pressKeys = actionTool({
+    name: 'press_keys',
+    description:
+      'Press keys together, for example ["ctrl", "s"] or ["enter"]. Letters, digits, f1 to f12, ctrl, shift, alt, enter, tab, escape, space, backspace, delete, home, end, pageup, pagedown and the arrows. Never the Windows key.',
+    args: z.object({ keys: z.array(line(12)).min(1).max(4) }).strict(),
+    step: ({ keys }) => {
+      const chord = parseChord(keys);
+      if (!chord.ok) return chord.message;
+      const kind = chordKind(chord.keys);
+      return {
+        action: { type: 'key', keys: chord.keys },
+        kind,
+        summary: `Press ${chord.keys.join('+')}${kind === 'app.close' ? ' (closes the window)' : kind === 'input.delete' ? ' (deletes)' : ''}`,
+        done: 'Pressed the keys.',
+      };
+    },
+  });
+
+  const wait = defineTool({
+    name: 'wait',
+    description: `Wait for something to load or finish, up to ${MAX_WAIT_MS / 1000} seconds, before you look at the screen again.`,
+    args: z.object({ milliseconds: z.number().int().min(100).max(MAX_WAIT_MS) }).strict(),
+    plan: ({ milliseconds }) => ({
+      ok: true,
+      command: 'screen-wait',
+      slots: { milliseconds },
+      gate: request('task.wait', `Wait ${(milliseconds / 1000).toFixed(1)} seconds`),
+    }),
+  });
+
+  const shape = z.discriminatedUnion('type', [
+    z
+      .object({
+        type: z.literal('circle'),
+        ...place,
+        radius: z.number().min(5).max(400).optional(),
+      })
+      .strict(),
+    z
+      .object({
+        type: z.literal('box'),
+        fromX: fraction,
+        fromY: fraction,
+        toX: fraction,
+        toY: fraction,
+      })
+      .strict(),
+    z
+      .object({
+        type: z.literal('arrow'),
+        fromX: fraction,
+        fromY: fraction,
+        toX: fraction,
+        toY: fraction,
+      })
+      .strict(),
+    z.object({ type: z.literal('label'), ...place, text: line(MAX_LABEL_CHARS) }).strict(),
+  ]);
+
+  const pointAt = defineTool({
+    name: 'point_at',
+    description: `Draw marks (circle, box, arrow, label) over the screen, to show the user where something is. They replace the marks that were there, never click anything and go away by themselves; an empty list clears them. At most ${MAX_SHAPES}.`,
+    args: z.object({ shapes: z.array(shape).max(MAX_SHAPES) }).strict(),
+    plan: ({ shapes }) => {
+      const marks: Shape[] = shapes.map((entry): Shape => {
+        switch (entry.type) {
+          case 'circle':
+            return { type: 'circle', at: { x: entry.x, y: entry.y }, radiusPx: entry.radius ?? 40 };
+          case 'box':
+            return {
+              type: 'box',
+              from: { x: entry.fromX, y: entry.fromY },
+              to: { x: entry.toX, y: entry.toY },
+            };
+          case 'arrow':
+            return {
+              type: 'arrow',
+              from: { x: entry.fromX, y: entry.fromY },
+              to: { x: entry.toX, y: entry.toY },
+            };
+          case 'label':
+            return { type: 'label', at: { x: entry.x, y: entry.y }, text: entry.text };
+        }
+      });
+      return {
+        ok: true,
+        command: 'screen-mark',
+        slots: { marks },
+        gate: request(
+          'screen.annotate',
+          marks.length === 0 ? 'Clear the marks on the screen' : 'Point at something on the screen',
+        ),
+      };
+    },
+  });
+
+  const hidden = (
+    id: string,
+    number: number,
+    title: string,
+    run: AnyCommandModule['run'],
+  ): AnyCommandModule => ({
+    id,
+    number,
+    group: 'assistant',
+    title,
+    icon: 'screenshot',
+    examples: [],
+    match: () => null,
+    run,
+  });
+
+  const modules: AnyCommandModule[] = [
+    hidden('screen-look', 110, 'Look at the screen', async (slots, ctx): Promise<CommandResult> => {
+      const { taskId } = slots as { taskId: string };
+      let view: ScreenView;
+      try {
+        view = await desktop.observe(ctx.signal);
+      } catch (error) {
+        return failure(ctx, describeDesktopError(error));
+      }
+      looks.remember(taskId, { view, hash: hashOf(view.png) });
+      let written = '';
+      if (deps.screenText !== undefined) {
+        try {
+          written = shorten(
+            await deps.screenText.read(view.png, ctx.signal),
+            MAX_SCREEN_TEXT_CHARS,
+          );
+        } catch {
+          // The picture is still worth having when the words cannot be read.
+        }
+      }
+      const parts = [
+        describeView(view),
+        written === '' ? '' : `Text read from the screen: ${written}`,
+      ];
+      return {
+        cards: [note(ctx, parts.filter((part) => part !== '').join('\n'))],
+        pictures: [pictureOf(view)],
+      };
+    }),
+
+    hidden('screen-act', 111, 'Work the screen', async (slots, ctx): Promise<CommandResult> => {
+      const { taskId, action, window, done } = slots as ActSlots;
+      const before = looks.of(taskId);
+      try {
+        // The user was asked about the window that was in front when the screen was looked at.
+        const now = await desktop.observe(ctx.signal, { small: true });
+        if (!sameWindow(now.activeWindow, window)) {
+          return failure(
+            ctx,
+            'The window in front changed since you looked, so nothing was done. Look at the screen again.',
+          );
+        }
+        await desktop.act(action, ctx.signal);
+        await deps.sleep(SETTLE_MS, ctx.signal);
+        const after = await desktop.observe(ctx.signal);
+        const changed = before === null || hashOf(after.png) !== before.hash;
+        looks.remember(taskId, { view: after, hash: hashOf(after.png) });
+        return {
+          cards: [
+            note(
+              ctx,
+              `${done} The screen ${changed ? 'changed' : 'did not change'}.${changed ? '' : ' The step may have missed: look before you try again.'}`,
+            ),
+          ],
+          ...(changed ? { pictures: [pictureOf(after)] } : {}),
+        };
+      } catch (error) {
+        return failure(ctx, describeDesktopError(error));
+      }
+    }),
+
+    hidden(
+      'screen-mark',
+      112,
+      'Point at the screen',
+      async (slots, ctx): Promise<CommandResult> => {
+        const { marks } = slots as { marks: Shape[] };
+        try {
+          await desktop.show(marks, ctx.signal);
+        } catch (error) {
+          return failure(ctx, describeDesktopError(error));
+        }
+        return {
+          cards: [
+            note(ctx, marks.length === 0 ? 'The marks are gone.' : 'The marks are on the screen.'),
+          ],
+        };
+      },
+    ),
+
+    hidden('screen-wait', 113, 'Wait', async (slots, ctx): Promise<CommandResult> => {
+      const { milliseconds } = slots as { milliseconds: number };
+      await deps.sleep(milliseconds, ctx.signal);
+      return { cards: [note(ctx, `Waited ${(milliseconds / 1000).toFixed(1)} seconds.`)] };
+    }),
+  ];
+
+  return {
+    tools: [
+      lookAtScreen,
+      click,
+      movePointer,
+      scroll,
+      drag,
+      typeText,
+      pressKeys,
+      wait,
+      pointAt,
+    ] as HiveTool[],
+    modules,
+  };
+}

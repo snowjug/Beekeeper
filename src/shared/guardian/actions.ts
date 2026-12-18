@@ -30,6 +30,12 @@ export const ACTION_CATALOG = {
   'screen.capture': { risk: 'observe', capability: 'screen', label: 'Look at the screen' },
   'screen.read': { risk: 'observe', capability: 'screen', label: 'Read text on the screen' },
   'window.list': { risk: 'observe', capability: 'screen', label: 'List the open windows' },
+  'screen.annotate': {
+    risk: 'observe',
+    label: 'Point at something on the screen',
+    scope: 'system',
+  },
+  'task.wait': { risk: 'observe', label: 'Wait for a moment' },
   'system.info': { risk: 'observe', label: 'Read system information', scope: 'system' },
   'info.query': {
     risk: 'observe',
@@ -70,6 +76,7 @@ export const ACTION_CATALOG = {
   'note.delete': { risk: 'medium', label: 'Delete a note', scope: 'system' },
 
   'app.close': { risk: 'high', label: 'Close an app' },
+  'input.delete': { risk: 'high', label: 'Press the Delete key' },
   'file.move': { risk: 'high', label: 'Move or rename a file', scope: 'system' },
   'file.delete': { risk: 'high', label: 'Delete a file', scope: 'system' },
   'message.send': { risk: 'high', label: 'Send a message', scope: 'system' },

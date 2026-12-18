@@ -10,28 +10,8 @@ import { statusCard } from '../../commands/lib/status';
 import type { AnyCommandModule, RunContext } from '../../commands/types';
 import type { GateRequest } from '../../guardian/gate';
 import type { FilePort, FoundFile, MailPort } from './ports';
+import { line, paragraph } from './text';
 import { defineTool, type HiveTool } from './types';
-
-function isPlain(text: string): boolean {
-  return [...text].every((character) => {
-    const code = character.charCodeAt(0);
-    return code >= 0x20 && code !== 0x7f;
-  });
-}
-
-const line = (max: number) =>
-  z.string().trim().min(1).max(max).refine(isPlain, 'Use one line of plain text.');
-
-const paragraph = (max: number) =>
-  z
-    .string()
-    .trim()
-    .min(1)
-    .max(max)
-    .refine(
-      (text) => isPlain(text.replace(/[\n\t]/g, ' ')),
-      'Use plain text without control characters.',
-    );
 
 /** What a file may be to be opened from a task: documents, pictures, sound and video, never a program. */
 export const OPENABLE_EXTENSIONS: ReadonlySet<string> = new Set([

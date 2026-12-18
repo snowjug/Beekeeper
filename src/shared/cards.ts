@@ -311,6 +311,12 @@ export type Card =
 
 export type CardKind = Card['kind'];
 
+/** A picture for a language model to look at: a PNG as base64 text. */
+export interface Picture {
+  mimeType: 'image/png';
+  data: string;
+}
+
 /** What a command returns to the assistant. */
 export interface CommandResult {
   cards: Card[];
@@ -324,6 +330,10 @@ export interface CommandResult {
   closeNow?: boolean;
   /** Free-form data remembered with this turn for follow-ups ("what about tomorrow?"). */
   context?: Record<string, unknown>;
+  /** For a planner and nobody else: what a model should be shown, such as what is on the screen. */
+  pictures?: Picture[];
+  /** The command could not do what it was asked: its cards say why. Set by the commands of a planner only. */
+  failed?: boolean;
 }
 
 /** One exchange kept in short-term memory (last 5) for follow-up questions. */

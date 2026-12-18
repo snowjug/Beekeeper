@@ -12,6 +12,8 @@ import type { ToolSpec as ChatToolSpec } from '../../ai/chat';
 export interface ToolContext {
   /** The moment the task runs in: tools that take a time check it against this, never against the clock. */
   now: Date;
+  /** The task the call belongs to, for the tools that must remember something from one call to the next. */
+  taskId?: string;
 }
 
 export type ToolPlan =

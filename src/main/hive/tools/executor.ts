@@ -5,7 +5,7 @@
  * Guardian instead, as the kind of step it is. What comes back is data: it reaches a model only inside an
  * untrusted block that Guardian has scanned for injection.
  */
-import type { Card, CommandResult, ConfirmCard, ConversationTurn } from '@shared/cards';
+import type { Card, CommandResult, ConfirmCard, ConversationTurn, Picture } from '@shared/cards';
 import type { Logger } from '@shared/logger';
 import type { ToolCall } from '../../ai/chat';
 import { runIntent } from '../../commands/runner';
@@ -32,6 +32,8 @@ export interface StepOutcome {
   summary: string;
   /** What the command showed the user, when it ran. */
   cards: Card[];
+  /** What the model is shown next to the text, such as what is on the screen. */
+  pictures?: Picture[];
 }
 
 export interface ExecutorDeps {
@@ -130,7 +132,7 @@ export function createToolRunner(deps: ExecutorDeps): ToolRunner {
     if (!parsed.success) {
       return outcome(name, 'refused', `${name}: bad arguments`, describeArgsProblem(parsed.error));
     }
-    const planned = tool.plan(parsed.data, { now: now() });
+    const planned = tool.plan(parsed.data, { now: now(), taskId: task.taskId });
     if (!planned.ok)
       return outcome(name, 'refused', `${name}: ${planned.message}`, planned.message);
 
@@ -205,7 +207,7 @@ export function createToolRunner(deps: ExecutorDeps): ToolRunner {
 
     const lines: string[] = [];
     const cards = result.cards.filter((card) => card.kind !== 'confirm');
-    let status: StepStatus = 'done';
+    let status: StepStatus = result.failed === true ? 'failed' : 'done';
     let lastSummary = summary;
     for (const request of asked) {
       const kind = planned.confirmations?.[request.action];
@@ -237,11 +239,24 @@ export function createToolRunner(deps: ExecutorDeps): ToolRunner {
     }
 
     const text = observationOf({ ...result, cards });
+    const pictures = result.pictures ?? [];
     const data =
       text === '' || text === 'Done.'
         ? ''
-        : task.observe(text, { source: 'tool', label: name, maxChars: MAX_OBSERVATION_CHARS }).text;
+        : task.observe(text, {
+            // What a picture came with is text from the screen: the scan treats it as such.
+            source: pictures.length > 0 ? 'screen' : 'tool',
+            label: name,
+            maxChars: MAX_OBSERVATION_CHARS,
+          }).text;
     const observation = [...lines, data].filter((part) => part !== '').join('\n');
-    return outcome(name, status, lastSummary, observation === '' ? 'Done.' : observation, cards);
+    const finished = outcome(
+      name,
+      status,
+      lastSummary,
+      observation === '' ? 'Done.' : observation,
+      cards,
+    );
+    return pictures.length === 0 ? finished : { ...finished, pictures };
   };
 }

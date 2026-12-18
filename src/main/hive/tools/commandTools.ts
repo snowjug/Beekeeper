@@ -11,29 +11,7 @@ import type { GateRequest } from '../../guardian/gate';
 import { parseWebsite } from '../../commands/apps-web/domain';
 import { UNITS } from '../../commands/lib/units';
 import { defineTool, type HiveTool, type ToolPlan } from './types';
-
-function isPlain(text: string): boolean {
-  return [...text].every((character) => {
-    const code = character.charCodeAt(0);
-    return code >= 0x20 && code !== 0x7f;
-  });
-}
-
-/** One line of text: no line breaks and no control characters, so nothing can be hidden in it. */
-const line = (max: number) =>
-  z.string().trim().min(1).max(max).refine(isPlain, 'Use one line of plain text.');
-
-/** A few lines of text: line breaks and tabs are fine, other control characters are not. */
-const paragraph = (max: number) =>
-  z
-    .string()
-    .trim()
-    .min(1)
-    .max(max)
-    .refine(
-      (text) => isPlain(text.replace(/[\n\t]/g, ' ')),
-      'Use plain text without control characters.',
-    );
+import { line, paragraph } from './text';
 
 const MAX_AHEAD_MS = 366 * 24 * 60 * 60 * 1000;
 const MIN_AHEAD_MS = 5_000;

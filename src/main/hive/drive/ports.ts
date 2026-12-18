@@ -1,0 +1,56 @@
+/**
+ * What the tools that work the screen need of the engine that does it, as a port: the real one is a sidecar program
+ * (DeskDive) behind a JSON-RPC pipe, the tests' one is a few lines of fake. Nothing in `src/main/hive` starts a
+ * process or touches the screen: it asks the port, after the gate has allowed it.
+ */
+import type { DesktopAction, EngineState, ScreenView, Shape } from '@shared/hive/drive';
+
+/** Why the engine could not do what it was asked. */
+export type DesktopFailure =
+  /** The engine is not installed, not started or gone. */
+  | 'unavailable'
+  /** The user took over (moved the mouse, pressed a key) and the engine paused itself. */
+  | 'paused'
+  /** The user stopped it (Esc twice, Stop). */
+  | 'stopped'
+  /** The engine refused the request. */
+  | 'rejected'
+  /** It did not answer in time. */
+  | 'timeout'
+  /** It died while it was asked. */
+  | 'crashed';
+
+export class DesktopError extends Error {
+  constructor(
+    readonly code: DesktopFailure,
+    message: string,
+  ) {
+    super(message);
+    this.name = 'DesktopError';
+  }
+}
+
+export interface ObserveOptions {
+  /** Only which window is in front: the picture may be as small as the engine can make it. */
+  small?: boolean;
+}
+
+export interface DesktopPort {
+  /** Looks at the screen. Throws a `DesktopError`. */
+  observe(signal: AbortSignal, options?: ObserveOptions): Promise<ScreenView>;
+  /** Does one thing on the screen. Throws a `DesktopError`. */
+  act(action: DesktopAction, signal: AbortSignal): Promise<void>;
+  /** Draws marks over the screen, replacing the ones that were there; an empty list clears them. */
+  show(shapes: readonly Shape[], signal: AbortSignal): Promise<void>;
+  /** What state the engine's session is in. */
+  state(signal: AbortSignal): Promise<EngineState>;
+  /** Lets a session that was paused (the user took over) go on. */
+  resume(signal: AbortSignal): Promise<void>;
+  /** Stops everything the engine does and lets go of every key and button it holds. Never throws. */
+  stop(): Promise<void>;
+}
+
+/** Text that is on the screen, read from a picture of it. */
+export interface ScreenTextPort {
+  read(png: string, signal: AbortSignal): Promise<string>;
+}
