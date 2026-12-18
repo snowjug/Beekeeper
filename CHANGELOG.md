@@ -19,7 +19,7 @@ All notable changes to Beekeeper are documented here. The format follows
   always) and give single programs a rule (never touch, ask first, allowed; optionally only for windows whose title
   contains some text). Password managers, Windows security prompts, Task Manager, the registry editor and command
   lines are never touched or captured. "Try it" shows what Guardian would do with a step and "Stop now" is the
-  emergency stop. The agent features themselves arrive in later versions and start off.
+  emergency stop. The agent features start off.
 - **Audit log viewer.** Settings > Guardian > Audit log lists the newest entries of the audit log in plain words,
   checks the hash chain ("The chain is intact", or the file and line where it breaks) and can clear the log. Every
   change of the Guardian settings is now recorded there too, so loosening a rule leaves a trace.

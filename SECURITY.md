@@ -64,14 +64,14 @@ architecture is built around "renderers cannot do anything the main process has 
 - **Dangerous actions need confirmation.** Shutdown, restart, sleep, empty recycle bin and force
   close always ask first; power actions add a 10 second cancel countdown.
 - **One emergency stop.** Esc and the `stop` command end everything that runs on your behalf
-  (pending confirmations, streamed answers, speech and, in later versions, agent tasks) through a single registry.
+  (pending confirmations, streamed answers, speech and the tasks of the Queen) through a single registry.
   It never asks a model and never waits for the work to finish: the abort signal of a task fires at once and the
   task's result is dropped. Every stop that reached something is recorded in a hash-chained audit log
   (`%APPDATA%\Beekeeper\audit`, up to 5 files of 1 MB, secrets redacted). Changes of the Guardian settings are recorded
   there too. The log is tamper-evident, not
   tamper-proof: whoever can rewrite every file can forge a consistent chain, but nobody can change, remove or insert
   one entry without `verify()` pointing at it. Settings > Guardian shows the newest entries and runs that check.
-- **One gate, and questions you can see.** In later versions every step an agent takes on your PC passes a single
+- **One gate, and questions you can see.** Every step a task takes on your PC passes a single
   gate in code (not a prompt) that allows, asks or refuses, writes the decision to the audit log before anything runs,
   and never lets a model grant its own permission. When it asks, the question is a card in the assistant bar ("Beekeeper
   asks permission", with Cancel focused so Enter cannot allow it). The bar opens and stays open until you answer.

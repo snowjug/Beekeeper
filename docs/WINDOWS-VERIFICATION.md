@@ -256,8 +256,8 @@ sees pictures (`ollama pull llava`) is only needed for AI-06.
 6. Switch **Use Azure OpenAI** on without an endpoint: the favourites list "Azure OpenAI" too, but it is never asked
    until it is set up (the next question is still answered by "Quick"). Switch it off again.
 
-(AI-05: the **Answers** switch in step 3 is the quick or careful choice. It applies to every question until the planner
-of a later version asks for a mode per task, so the row stays "Foundation".)
+(AI-05: the **Answers** switch in step 3 is the quick or careful choice. It applies to every question, but not to a
+task of the Queen, which always asks for careful thinking, so the row stays "Foundation".)
 
 ### AI-06: Separate capabilities for voice, vision and reasoning
 
