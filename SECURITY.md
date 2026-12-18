@@ -67,7 +67,8 @@ architecture is built around "renderers cannot do anything the main process has 
   (pending confirmations, streamed answers, speech and the tasks of the Queen) through a single registry.
   It never asks a model and never waits for the work to finish: the abort signal of a task fires at once and the
   task's result is dropped. Every stop that reached something is recorded in a hash-chained audit log
-  (`%APPDATA%\Beekeeper\audit`, up to 5 files of 1 MB, secrets redacted). Changes of the Guardian settings are recorded
+  (`%APPDATA%\Beekeeper\audit`, up to 5 files of 1 MB, secrets redacted even when they are written with hidden or
+  full-width characters inside). Changes of the Guardian settings are recorded
   there too. The log is tamper-evident, not
   tamper-proof: whoever can rewrite every file can forge a consistent chain, but nobody can change, remove or insert
   one entry without `verify()` pointing at it. Settings > Guardian shows the newest entries and runs that check.

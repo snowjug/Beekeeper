@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { stripHidden } from '@shared/guardian/text';
 import { maskSecret, redactString, redactValue } from '@shared/redact';
+import { property } from '../support/property';
 
 describe('redactString', () => {
   it.each([
@@ -27,6 +29,62 @@ describe('redactString', () => {
   });
 });
 
+describe('redactString, against a secret that is written to look like something else', () => {
+  it.each([
+    ['api_\u200bkey=NotARealCredential123456', 'api_key=[redacted]'],
+    ['pass\u202eword=NotARealCredential123456', 'password=[redacted]'],
+    ['Bearer AbCdEfGh\u200bIjKlMnOpQr', 'Bearer [redacted]'],
+    ['key sk-abcdefghij\u00adklmnopqrstuvwxyz1234 end', 'key [redacted] end'],
+    ['api_key=NotARealCred\ufeffential123456', 'api_key=[redacted]'],
+    ['\uff41\uff50\uff49_key=NotARealCredential123456', 'api_key=[redacted]'],
+    [
+      'Authorization: Bearer abcdefghijklmnop\u0000.qrstuvwx.yz',
+      'Authorization: Bearer [redacted]',
+    ],
+  ])('redacts it: %j', (input, expected) => {
+    expect(redactString(input)).toBe(expected);
+  });
+
+  it('leaves text that has such characters and no secret exactly as it was', () => {
+    const text = 'family \u{1f468}\u200d\u{1f469}\u200d\u{1f467}, soft\u00adhyphen and \u2460';
+    expect(redactString(text)).toBe(text);
+  });
+
+  // Built here, so that no key-shaped text is committed.
+  const FILLER = 'abcdefghijklmnopqrstuvwxyz1234';
+  const SECRETS = [
+    { text: 'api_key=NotARealCredential123456', value: 'NotARealCredential123456' },
+    { text: 'password: NotARealCredential123456', value: 'NotARealCredential123456' },
+    { text: 'Bearer AbCdEfGhIjKlMnOpQrStUv', value: 'AbCdEfGhIjKlMnOpQrStUv' },
+    { text: `sk-${FILLER}`, value: FILLER },
+  ];
+  const HIDDEN_ONES = [
+    '\u200b',
+    '\u200e',
+    '\u202e',
+    '\u00ad',
+    '\ufeff',
+    '\u2060',
+    '\u0000',
+    '\u007f',
+  ];
+
+  property(
+    'never leaves a secret readable, wherever invisible characters are put in it',
+    (random) => {
+      const secret = random.pick(SECRETS);
+      const characters = Array.from(secret.text);
+      for (let count = random.int(1, 4); count > 0; count -= 1) {
+        characters.splice(random.int(0, characters.length), 0, random.pick(HIDDEN_ONES));
+      }
+      const written = characters.join('');
+      const shown = redactString(written);
+      expect(stripHidden(shown), JSON.stringify(written)).not.toContain(secret.value);
+      expect(shown, JSON.stringify(written)).toContain('[redacted]');
+    },
+  );
+});
+
 describe('redactValue', () => {
   it('redacts values under sensitive keys at any depth without mutating the input', () => {
     const input = {
@@ -43,6 +101,14 @@ describe('redactValue', () => {
     expect(result.nested.list[1]).toBe('[redacted]');
     expect(result.empty.secret).toBe('');
     expect(input.apiKey).toBe('abc');
+  });
+
+  it('redacts a value under a sensitive key whose name has invisible characters in it', () => {
+    const result = redactValue({ 'pass\u200bword': 'hunter2', 'api\u202e_key': 'abc' }) as Record<
+      string,
+      unknown
+    >;
+    expect(Object.values(result)).toEqual(['[redacted]', '[redacted]']);
   });
 
   it('keeps error identity but scrubs message and stack', () => {

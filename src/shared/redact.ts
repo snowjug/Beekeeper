@@ -1,7 +1,8 @@
 /**
- * Secret redaction used by the logger (spec 6: "keys never logged, redact in logger").
+ * Secret redaction used by the logger (spec 6: "keys never logged, redact in logger") and by the audit log.
  * Pure so it can be unit-tested; main wires it into electron-log hooks.
  */
+import { stripHidden } from './guardian/text';
 
 const REDACTED = '[redacted]';
 
@@ -15,13 +16,25 @@ const ACCOUNT_KEY = /AccountKey=[A-Za-z0-9+/=]{20,}/g;
 // Azure Cognitive Services keys are 32 hex characters.
 const HEX_KEY = /\b[a-f0-9]{32}\b/gi;
 
-export function redactString(input: string): string {
+/** The text as it reads: invisible characters gone and look-alike forms (full-width letters) written plainly. */
+const asRead = (text: string): string => stripHidden(text).normalize('NFKC');
+
+function redactPlain(input: string): string {
   return input
     .replace(BEARER, (_match, scheme: string) => `${scheme} ${REDACTED}`)
     .replace(KEY_VALUE, (_match, name: string) => `${name}=${REDACTED}`)
     .replace(OPENAI_STYLE, REDACTED)
     .replace(ACCOUNT_KEY, `AccountKey=${REDACTED}`)
     .replace(HEX_KEY, REDACTED);
+}
+
+export function redactString(input: string): string {
+  const plain = asRead(input);
+  const redacted = redactPlain(plain);
+  // A secret that is written with a zero-width character inside its name or its value is not matched as written, and
+  // is whole again the moment anything takes the character out. Text that hides a secret is therefore shown as read;
+  // any other text keeps every character it had (an emoji sequence, a soft hyphen).
+  return redacted === plain ? input : redacted;
 }
 
 /** Deeply redacts strings and values stored under sensitive keys. Never mutates the input. */
@@ -39,7 +52,7 @@ export function redactValue(value: unknown, depth = 0): unknown {
     const result: Record<string, unknown> = {};
     for (const [key, entry] of Object.entries(value)) {
       result[key] =
-        SENSITIVE_KEY.test(key) && entry !== null && entry !== undefined && entry !== ''
+        SENSITIVE_KEY.test(asRead(key)) && entry !== null && entry !== undefined && entry !== ''
           ? REDACTED
           : redactValue(entry, depth + 1);
     }

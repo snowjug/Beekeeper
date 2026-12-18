@@ -98,6 +98,22 @@ describe('appending', () => {
     expect(entry.note).toBe('Bearer [redacted]');
   });
 
+  it('does not put a secret back together by taking its hidden characters out afterwards', () => {
+    for (const sample of [
+      'api_\u200bkey=NotARealCredential123456',
+      'pass\u202eword=NotARealCredential123456',
+      'Bearer AbCdEfGh\u200bIjKlMnOpQr',
+    ]) {
+      for (const field of ['summary', 'detail', 'note'] as const) {
+        const { log, storage } = setup();
+        const entry = log.append({ type: 'decision', [field]: sample });
+        expect(entry[field], `${field} ${JSON.stringify(sample)}`).toContain('[redacted]');
+        const onDisk = [...storage.files.values()].join('');
+        expect(onDisk).not.toMatch(/NotARealCredential|AbCdEfGh|IjKlMnOpQr/);
+      }
+    }
+  });
+
   it('refuses to chain an entry that could not be stored and carries on afterwards', () => {
     const { log, storage } = setup();
     const first = log.append({ type: 'system', note: 'opened' });
