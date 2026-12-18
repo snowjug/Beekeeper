@@ -89,6 +89,23 @@ architecture is built around "renderers cannot do anything the main process has 
   is only ever a draft in your mail app. The emergency stop, the stop of one task and read-only mode cannot be called,
   changed or argued with by a model. A task ends by itself after a number of steps and minutes you can lower (24 steps
   and 10 minutes at first), a call you said no to is never asked again, and only one task runs at a time.
+- **The screen engine is a program from outside, so it is pinned, checked and kept on a short leash.** Working the
+  screen is done by DeskDive (open source, MIT or Apache-2.0), which you download once from its own GitHub release. The
+  version and two SHA-256 sums (of the archive and of the program inside it) are part of Beekeeper: a download that
+  does not match is thrown away, the archive may hold that one file and nothing else, and the program is checked against
+  its sum again every time it is started, so a file changed afterwards is never run. It is started with no shell, the
+  arguments as a list and an environment without any key or token of Beekeeper's, only by the Queen's screen tools after
+  Guardian said yes, never by a model's words. Those tools make a task look before it acts, check right before a step
+  that the window in front is the one you were asked about, press only keys on a short list (never the Windows key; Alt+F4
+  and Delete always ask), refuse to type text that looks like a password or a key, and treat everything the program
+  answers as data: parsed against a schema, window titles cut to one clean line, its own words never shown to a model.
+  What the model sees on screen is scanned for instructions like any other text. Esc stops the program within
+  milliseconds (measured at about 1.3 ms against the real program on Linux; not yet measured on Windows), a program that
+  keeps crashing is left alone, and DeskDive keeps its own safety: your physical mouse or keyboard pauses it, a double
+  Escape stops it, and a step it finds destructive waits for a Confirm on its own overlay that nothing in Beekeeper can
+  press. Honest limits: the Windows build of DeskDive is not code signed, it runs with your own rights (it is not
+  sandboxed), and it cannot tell which control is a password field, so what keeps a password out of a task is the
+  refusal to type anything that looks like one and the rule that password managers are never touched.
 - **Your instructions are only words.** The personality and the standing instructions of Settings > AI are added to
   the system message of a question as plain text, labelled as yours, after the rules Beekeeper sets itself; the
   question stays a separate message. They can change how an answer sounds. They cannot grant a permission, because what

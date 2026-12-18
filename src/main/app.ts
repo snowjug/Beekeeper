@@ -18,6 +18,7 @@ import {
 } from 'electron';
 import type { StatusCard } from '@shared/cards';
 import { emptyUsageFile, UsageFileSchema, type UsageFile } from '@shared/ai/usage';
+import { DESKDIVE_VERSION, engineSpecFor } from '@shared/hive/engine';
 import type { UpdateState } from '@shared/ipc/types';
 import { APP_ID } from '@shared/constants';
 import { getModelUrlPath } from '@shared/models';
@@ -42,6 +43,9 @@ import { CircleWindowController } from './circle/windowController';
 import { allCommands, createCommandEngine } from './commands';
 import type { CommandServices } from './commands/types';
 import type { AppContext } from './context';
+import { EngineManager } from './drive/engineManager';
+import { registerDriveHandlers } from './drive/handlers';
+import { createSpawnLauncher } from './drive/spawnSidecar';
 import { loadDotEnvFiles, readAzureEnv } from './env';
 import { HotkeyManager } from './hotkeys';
 import { createFeatures, type Features } from './features';
@@ -57,6 +61,7 @@ import { auditGuardianSettings } from './guardian/settingsAudit';
 import { STOP_OPERATIONS } from './guardian/stopReport';
 import { diskFileSystem } from './hive/files/disk';
 import { createFilePort, createMailPort } from './hive/files/port';
+import { DeskDiveEngine } from './hive/drive/engine';
 import { registerHiveHandlers } from './hive/handlers';
 import { presentTasks } from './hive/presenter';
 import { createQueen, type Queen } from './hive/queen/queen';
@@ -587,6 +592,25 @@ export function bootstrap(mainDir: string): AppContext {
         return [];
       }
     });
+  // The screen engine (DeskDive): downloaded once, checked against sums that are part of this version of Beekeeper,
+  // and started only when a task that the user allowed to use the screen asks to look. Esc stops it with everything
+  // else, and the program is never started by anything but the Queen's tools, after Guardian has said yes.
+  const engines = new EngineManager({
+    rootDir: join(paths.userData, 'engines', 'deskdive'),
+    fetch: netFetch,
+    logger,
+    spec: engineSpecFor(process.platform, process.arch),
+  });
+  const screenEngine = new DeskDiveEngine({
+    launcher: createSpawnLauncher(),
+    binary: () => engines.binaryPath(),
+    logger,
+    version: DESKDIVE_VERSION,
+    appVersion: app.getVersion(),
+  });
+  stop.register({ id: 'screen-engine', cancel: () => screenEngine.stop() });
+  registerDriveHandlers({ router, engines, release: () => screenEngine.release() });
+  engines.onChange(() => windows.send('settings', 'drive:status', engines.status()));
   queen = createQueen({
     guardian,
     chat,
@@ -598,6 +622,14 @@ export function bootstrap(mainDir: string): AppContext {
       openPath: async (path) => (await shell.openPath(path)) === '',
     }),
     mail: createMailPort({ openExternal: (url) => shell.openExternal(url) }),
+    drive: {
+      desktop: screenEngine,
+      screenText: {
+        read: async (png, signal) =>
+          (await ocr.recognize(Buffer.from(png, 'base64'), { signal })).text,
+      },
+      enabled: () => settings.get().ai.driveEnabled && engines.status().state === 'ready',
+    },
     services: () => services,
     commandSettings: () => toCommandSettings(settings.get(), ai.isConfigured()),
     turns: () => assistantService.getTurns(),
@@ -649,6 +681,8 @@ export function bootstrap(mainDir: string): AppContext {
   };
   settings.onChange((next, previous) => {
     if (next.general.theme !== previous.general.theme) nativeTheme.themeSource = next.general.theme;
+    // Switched off: the screen engine is not left running.
+    if (previous.ai.driveEnabled && !next.ai.driveEnabled) screenEngine.release();
     if (next.general.startWithWindows !== previous.general.startWithWindows) {
       applyLoginItem(next.general.startWithWindows);
     }
@@ -721,6 +755,8 @@ export function bootstrap(mainDir: string): AppContext {
   app.on('before-quit', () => {
     // Nothing started on the user's behalf may outlive the app.
     stop.trigger('shutdown');
+    screenEngine.shutdown();
+    engines.dispose();
     hotkeys.dispose();
     updates.stop();
     timers.dispose();

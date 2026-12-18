@@ -36,6 +36,7 @@ only while you use them and are released after three idle minutes.
 | Natural voice                       | GitHub Releases (`k2-fsa/sherpa-onnx`, a Supertonic 3 package)                                           | A plain file download, verified with a pinned SHA-256                                                   | Once, when you choose to download    |
 | Whisper recognition                 | Hugging Face (`csukuangfj/sherpa-onnx-whisper-small` / `-base`)                                          | A plain file download, verified with a pinned SHA-256                                                   | Once, when you choose to download    |
 | Light voice model                   | GitHub Pages / raw.githubusercontent.com (alphacephei Vosk model mirror)                                 | A plain file download                                                                                   | Once, when you choose to download    |
+| Screen engine                       | GitHub Releases (`lymvista/DeskDive`, version 0.3.0)                                                     | A plain file download (about 5.5 MB), verified with two pinned SHA-256 sums                             | Once, when you choose to download    |
 | Web search / translate              | Your default browser (Bing)                                                                              | What you chose to search for                                                                            | Search, Translate, Visual Search     |
 | Updates                             | GitHub Releases (`electron-updater`)                                                                     | A version check                                                                                         | At start and every 6 hours           |
 | Azure Speech (optional)             | Azure AI Speech in the region you configure                                                              | Your voice (recognition) or the reply text (speech), over TLS                                           | Only if you enable and configure     |
@@ -61,6 +62,18 @@ names and folders of the files it found, your notes if it listed them, the weath
 same model, on this PC or in the cloud, that you set up under Language models, and "Keep questions on this PC" keeps all
 of it on this PC. File contents are never read, only names. An e-mail draft opens in your own mail app and Beekeeper never
 sends it. The audit log keeps what you asked for, as it does for every step, unless a private session is on.
+
+Using the screen (Settings > AI > Using the screen, off until you switch it on, and it needs the screen engine, a program
+you download once) adds pictures to that. When a task looks at your screen, it asks you first, then takes one picture of
+the whole screen, shrinks it to fit within 1280 by 800 pixels and sends it to the model that plans the task, together with
+the words that OCR reads on this PC from the same picture (which Guardian scans for instructions meant for the assistant
+and which are never treated as instructions). The picture is never saved by Beekeeper: it lives in memory until the task
+ends, and the model is shown only the newest two. With a model in the cloud the pictures leave this PC, and anything
+visible on the screen at that moment goes with them, so close what is private before you allow a look; "Keep questions on
+this PC" keeps them on this PC. The screen engine itself (DeskDive) runs on this PC only when a task needs it, is given
+no key or token of Beekeeper's, and is never connected to a model or to the network by Beekeeper: it only takes the
+pictures and moves the pointer and the keyboard when it is told to. Text that looks like a password or a key is never typed
+by a task, and a window of a password manager, or of an app you listed as never to be touched, is refused.
 
 ## Your control
 

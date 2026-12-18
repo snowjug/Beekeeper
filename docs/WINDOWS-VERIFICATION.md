@@ -96,6 +96,68 @@ files named "report"", "Open Q3 Report.docx"), never a sentence of the model.
    Narrator on, the button is announced as expanded or collapsed.
 3. When the task has ended the card keeps its answer and its **Show steps (N)** button.
 
+## HiveDrive: working the screen
+
+The checks below need what the Queen needs (see above) and a model that can use tools **and** see pictures (for example
+`llava` or `qwen2.5-vl` in Ollama with "Can use tools" and "Can see pictures" switched on, or Azure OpenAI with a
+vision-capable deployment). Windows 10 or 11 on an x64 PC, a local account that can run programs from your own profile,
+and a first look at the Windows SmartScreen note: the screen engine is not code signed (see SECURITY).
+
+### Screen engine: download, checks and safety
+
+1. In Settings > AI find **Using the screen** (it is under "Tasks with several steps"): **Let tasks use the screen** is
+   off and the row **Screen engine** reads "Not downloaded" with "About 5.48 MB" and a **Download** button.
+2. Switch **Let tasks use the screen** on. Notices say what is missing, one by one: "Tasks are off..." (turn on **Plan
+   tasks**), "The screen engine is not downloaded yet..." and, if no model can use tools and see pictures, "No model
+   that can use tools and see pictures...". Fix them one at a time and each notice goes away.
+3. Press **Download**. The row shows "Downloading" with a progress bar, then "Checking", then **Ready** with
+   **Remove**. Open `%APPDATA%\Beekeeper\engines\deskdive\0.3.0`: it holds only `deskdive.exe` (13,872,128 bytes) and a
+   note `engine.json`. In PowerShell, `Get-FileHash .\deskdive.exe` shows
+   `EC4BE660B61F09675ADB0BF3C495591B9E35792AE4E61966B9D656B787FACA6E`.
+4. Close Beekeeper (tray > Quit). Change one byte of `deskdive.exe` (for example with a hex editor), start Beekeeper:
+   the row reads **Ready** (only the size is checked at the start), but the first look of a task (DR-02 step 2) is
+   refused as unavailable, and the row now reads **Not ready** with "The engine file was changed after it was
+   downloaded, so it will not be started." Press **Remove**, then **Download** again: **Ready**.
+5. While it downloads press **Cancel**: the row goes back to "Not downloaded" without an error. Switch your network
+   off and press **Download**: the row reads **Not ready** with "Beekeeper could not reach the download server. Check
+   your internet connection."; switch it on and press **Retry**: it finishes.
+6. Press **Remove** and **Yes, remove**: the folder is gone and the row reads "Not downloaded". While a task uses the
+   screen, Remove ends the engine first (DR-02 step 7).
+7. Open Task Manager: no `deskdive.exe` runs while no task has looked at the screen, and none runs after you switch
+   **Let tasks use the screen** off.
+
+### DR-02: Click, type, scroll, drag and navigate applications
+
+Have **Plan tasks** and **Let tasks use the screen** on, the engine downloaded, Guardian on "Ask every time", and
+Notepad open with an empty document.
+
+1. Type in the bar `click in the Notepad window and type hello`. A card asks "Let Beekeeper look at your screen for this
+   task?": press **Allow**. The task card lists "Look at the screen".
+2. A card asks "Click" followed by what the model says it is clicking, with "At 50% from the left, 40% from the top"
+   or similar: press **Allow**. The pointer moves to that place and clicks. A second card asks "Type hello" and shows
+   all of the text: press **Allow**. "hello" appears in Notepad.
+3. After each step the task card shows "The screen changed" or "The screen did not change", and the model's next step
+   is based on the new picture. When the step did not change anything, the model is told to look again before it
+   tries again.
+4. Ask `scroll down in the Notepad window` with a long document open: the card reads "Scroll down", and the document
+   scrolls **down** (not up).
+5. Ask `press Control S`: a card reads "Press ctrl+s". Ask `press the Windows key` and `press Alt F4`: the Windows key is
+   refused ("a key a task may press") and Alt+F4 asks with a warning colour ("closes the window"). Ask `press delete`:
+   it asks with the same colour ("deletes").
+6. While a step runs, press Esc: the task stops ("Stopped. Nothing more was done."), the permission card goes away and
+   the pointer does not move any more. In the audit log (Settings > Guardian > Audit log) the stop has a line for the
+   task. The stop reaches the engine at once, so DeskDive's own overlay (if it is showing) goes back to idle.
+7. Ask for a screen task again: the first look resumes the engine (it was stopped by you), and it works. While a task
+   runs, press Remove in Settings: the engine ends, the task goes on with a message in words ("The screen engine
+   stopped working") and cannot look again, and nothing is left running.
+8. In Task Manager find `deskdive.exe` while a task works. After the quit of Beekeeper it is gone.
+9. A step that DeskDive itself thinks destructive (clicking a button called "Delete") waits for DeskDive's own
+   confirmation on the screen: Beekeeper says so ("The step waits for the user to confirm it on the screen
+   themselves") and does not click again. Click **Confirm** on DeskDive's overlay within ten seconds: the step happens.
+   If you ignore it, nothing happens.
+10. With the model in the cloud, confirm in Settings > Privacy and PRIVACY.md that pictures of the screen are only sent
+    after you allowed the look, and not at all with **Keep questions on this PC** on and only a cloud model enabled.
+
 ## HiveGuardian
 
 ### GU-04: Emergency stop independent of AI reasoning

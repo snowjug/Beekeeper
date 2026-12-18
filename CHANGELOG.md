@@ -70,6 +70,15 @@ All notable changes to Beekeeper are documented here. The format follows
   buttons, a "Change the request" field and, when the Queen needs an answer, the question with a field. Pause lets the
   step that is running finish and holds the next one; Cancel ends that task alone. When you close the bar while a task
   goes on, it is still there when you open it again, and a notification tells you when the task asks something or ends.
+- **Using the screen (Settings > AI > Using the screen).** Download the screen engine once (DeskDive 0.3.0, about 5.5 MB,
+  open source, checked against checksums that are part of Beekeeper) and switch on "Let tasks use the screen": when a step
+  cannot be done with a command, a task can look at your screen (one picture, after you allowed it) and click, type, press
+  keys and scroll in an app, one step at a time, checking after each step whether the screen changed. Each look and each
+  step is asked of Guardian like any other; keys come from a short list (never the Windows key, and Alt+F4 and Delete
+  always ask), text that looks like a password or a key is never typed, a task checks that the window in front is the one
+  you were asked about, and Esc stops the engine with everything else. Off until you switch it on, and it needs a model
+  that can use tools and see pictures. Your language model gets the pictures, so with a model in the cloud they leave
+  this PC; "Keep questions on this PC" keeps them here (see PRIVACY).
 
 ### Changed
 
