@@ -93,8 +93,9 @@ the worst. The roadmap asks for this number to be published with the release.
 4. Press **Cancel** while a permission card or a question is open: the task is headed **Task - Stopped** ("Stopped.
    Nothing more was done."), the open card goes away and nothing else runs.
 5. Start another task and press Esc: the task stops too, and so does the bar.
-6. Start another task and press Esc to hide the bar while the task waits for you. Press the hotkey again: the bar
-   comes back **with the task card**, still waiting.
+6. Start another task and, while it waits for you (a question or a permission card), hide the bar with the hotkey
+   `Ctrl+Shift+Space`, not with Esc: Esc is the emergency stop and ends the task, as step 5 shows. Press the hotkey
+   again: the bar comes back **with the task card**, still waiting.
 7. In Settings > Guardian > Audit log press **Refresh**: each task has its "task" entry at the start and one at the end
    with how it ended ("cancelled" for 4 and 5).
 
@@ -104,11 +105,13 @@ the worst. The roadmap asks for this number to be published with the release.
 2. Press **Show steps**. Every step is listed in order with what became of it ("Done", "Not allowed", "You said no",
    "Did not work", "Stopped") and the time since the start ("+4s", "+1m 05s"). A new step appears without pressing
    anything while the task goes on.
-3. Hide the bar (Esc) while a task waits for your answer. A Windows notification "Beekeeper has a question" appears
-   once, with the question. Click it: the bar opens with the question.
-4. Start a task and hide the bar. When the task ends a notification says "Task finished" (or "Task stopped", or
-   "Beekeeper couldn't finish the task") with the first words of the answer. Click it: the bar shows the finished task.
-   The bar did not steal the keyboard while you typed in another app.
+3. Start a task whose request leaves something open, so that the model asks you (for example `e-mail the report to a
+friend`, which makes it ask who), and hide the bar at once with `Ctrl+Shift+Space` (not Esc, which stops the task).
+   When the question arises a Windows notification "Beekeeper has a question" appears once, with the question. Click
+   it: the bar opens with the question.
+4. Start a task and hide the bar with the hotkey. When the task ends a notification says "Task finished" (or "Task
+   stopped", or "Beekeeper couldn't finish the task") with the first words of the answer. Click it: the bar shows the
+   finished task. The bar did not steal the keyboard while you typed in another app.
 
 ### UX-07: Real-time execution timeline
 
@@ -499,6 +502,9 @@ Do this with Guardian on "Ask for risky steps" and **Plan tasks** on (see "HiveD
 6. Switch **Read-only mode** on and off twice (four new entries). Quit Beekeeper, delete one whole line from the middle
    of the file and start it again: the red notice reads "Entries are missing: the numbering jumps." Press **Clear
    log** once more to leave a clean log.
+7. The known limit: quit Beekeeper, delete the **last** line of the file and start it again. **Check** still reports an
+   intact chain (a shorter one): entries cut off the very end, or the very start, while Beekeeper is closed are not
+   found yet. Write down that this is what you saw, and press **Clear log** to leave a clean log.
 
 ### GU-14: Private sessions
 
@@ -600,7 +606,8 @@ Continue with the questions asked in AI-04 and AI-07.
 3. Optional, with the cloud model of AI-01 step 7 and **Price** `0.15 / 0.60`: make it the favourite, ask, press
    **Refresh**: its line ends with "about $0.00" followed by some digits (amounts below one cent show four decimals).
 4. Open `%APPDATA%\Beekeeper\usage.json` in Notepad: it holds only month names, model ids and numbers, never a
-   question, an answer or a key.
+   question, an answer or a key. The models on this PC are in it too, with their counts (the file is the same for
+   models on this PC and in the cloud; months older than thirteen are dropped).
 5. Press **Clear usage** and then **Yes, clear it**: the lines are gone, the group reads "Nothing has been used yet."
    and a toast says "Usage cleared". Ask a question, quit Beekeeper from the tray, start it and press **Refresh**: the
    request is still counted.
@@ -620,6 +627,9 @@ You need the cloud model of AI-01 step 7 (any OpenAI-compatible key) next to "Qu
    price `0.15 / 0.60` back: the warning goes and the note reads "$5.00 left of $5.00 this month."
 5. Ask a question that the cloud model answers and press **Refresh**: the note reads an amount just under $5.00 left.
    Empty the limit field and press Tab: the note is gone.
+6. The one exception: write `0` as the limit again and press **Test** on the cloud model in **Language models**. It
+   still answers "Connected to ..." (one tiny question, a few tokens): a test is neither held back by the limit nor
+   counted in **Refresh**. Empty the limit again.
 
 ### AI-11: Custom AI instructions and personalities
 
@@ -639,3 +649,14 @@ You need one working model, for example "Quick" from AI-04 (the group below appe
    use the instructions).
 7. Open `%APPDATA%\Beekeeper\settings.json` in Notepad: `"personality"` and `"instructions"` are in the `ai` section
    and no key is.
+
+## What PRIVACY.md says
+
+### PV-01: What deleting the Beekeeper folder removes
+
+1. Take a screenshot (Alt+Shift+S) with "Save automatically" on in Settings > Capture Studio: a picture appears in
+   `Pictures\Beekeeper` (or the folder you chose there).
+2. Quit Beekeeper from the tray and delete `%APPDATA%\Beekeeper`.
+3. The picture is still in `Pictures\Beekeeper`, as PRIVACY.md says under "Your control": the folder removes what
+   Beekeeper keeps in your user profile (settings, history, notes, logs, audit log, usage counts, models, wallpaper
+   copies) and not the pictures you saved. Delete them yourself.

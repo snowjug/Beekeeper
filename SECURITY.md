@@ -77,8 +77,11 @@ architecture is built around "renderers cannot do anything the main process has 
   (`%APPDATA%\Beekeeper\audit`, up to 5 files of 1 MB, secrets redacted even when they are written with hidden or
   full-width characters inside). Changes of the Guardian settings are recorded
   there too. The log is tamper-evident, not
-  tamper-proof: whoever can rewrite every file can forge a consistent chain, but nobody can change, remove or insert
-  one entry without `verify()` pointing at it. Settings > Guardian shows the newest entries and runs that check.
+  tamper-proof: whoever can rewrite every file can forge a consistent chain, and nobody can change, insert or remove an
+  entry from the middle without `verify()` pointing at it. Entries cut off the very start or end of the log while
+  Beekeeper is closed are the exception: the shorter log looks intact after the restart (a durable record of where the
+  log begins and ends is not kept yet).
+  Settings > Guardian shows the newest entries and runs that check.
 - **One gate, and questions you can see.** Every step a task takes on your PC passes a single
   gate in code (not a prompt) that allows, asks or refuses, writes the decision to the audit log before anything runs,
   and never lets a model grant its own permission. When it asks, the question is a card in the assistant bar ("Beekeeper

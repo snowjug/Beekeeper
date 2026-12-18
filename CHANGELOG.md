@@ -18,7 +18,8 @@ All notable changes to Beekeeper are documented here. The format follows
   read-only mode, decide whether agents may look at your screen, clipboard or files (never, ask for each task,
   always) and give single programs a rule (never touch, ask first, allowed; optionally only for windows whose title
   contains some text). Password managers, Windows security prompts, Task Manager, the registry editor and command
-  lines are never touched or captured. "Try it" shows what Guardian would do with a step and "Stop now" is the
+  lines are never touched, and no picture is taken for an agent while one of them is the window in front (one beside
+  it can still be in the picture). "Try it" shows what Guardian would do with a step and "Stop now" is the
   emergency stop. The agent features start off.
 - **Audit log viewer.** Settings > Guardian > Audit log lists the newest entries of the audit log in plain words,
   checks the hash chain ("The chain is intact", or the file and line where it breaks) and can clear the log. Every
@@ -45,7 +46,9 @@ All notable changes to Beekeeper are documented here. The format follows
   card saying so. The Azure OpenAI card has the same "Best for", "Can see pictures" and "Price" rows as the other models.
 - **Spending limit and usage (Settings > AI).** "Spending and usage" sets a monthly limit in US dollars: once the
   estimate from the prices you entered reaches it, cloud models are not asked until next month (0 stops every cloud
-  model, models on this PC are always free) and a cloud model without a price, which cannot be counted, is not asked while
+  model, models on this PC are always free; the "Test" button of a model is the one exception: it asks one tiny
+  question that costs a few tokens, which are neither counted nor held back by the limit) and a cloud model without a
+  price, which cannot be counted, is not asked while
   a limit is set; the page says which ones before you are surprised. It also lists what each model used this month
   (requests and tokens, an estimate of the cost) with "Refresh" and "Clear usage". Only counts are kept, on this PC.
 - **Personality and instructions (Settings > AI).** Choose how a language model sounds (balanced, brief, friendly,
