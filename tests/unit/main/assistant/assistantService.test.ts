@@ -14,24 +14,51 @@ import {
 import type { StartResult } from '@main/hive/queen/manager';
 import { createFakeLogger, createFakeServices, NOW } from '../commands/helpers';
 
+/** The same object, with every function of it writing its name in `calls` before it does what it did. */
+function recording<T extends object>(target: T, name: string, calls: string[]): T {
+  const wrapped = Object.fromEntries(
+    Object.entries(target).map(([key, value]: [string, unknown]) => [
+      key,
+      typeof value === 'function'
+        ? (...args: unknown[]): unknown => {
+            calls.push(`${name}.${key}`);
+            return (value as (...inner: unknown[]) => unknown)(...args);
+          }
+        : value,
+    ]),
+  );
+  return wrapped as T;
+}
+
 function setup(
   options: {
     streamer?: AnswerStreamer | null;
     queen?: QueenPort | null;
     ai?: boolean;
     history?: boolean;
+    readOnly?: boolean;
     isPrivate?: () => boolean;
   } = {},
 ) {
   const historyAdd = vi.fn((entry: Omit<HistoryEntry, 'id'>) => ({ id: 'history-1', ...entry }));
-  const services = createFakeServices([], {
+  const base = createFakeServices([], {
     history: { add: historyAdd, list: () => [], clear: () => 0 },
   });
+  // What a command asked of the PC, in order: a service that was never called was never asked.
+  const effects: string[] = [];
+  const services = {
+    ...base,
+    system: recording(base.system, 'system', effects),
+    notes: recording(base.notes, 'notes', effects),
+    timers: recording(base.timers, 'timers', effects),
+    confirm: recording(base.confirm, 'confirm', effects),
+  };
   const logger = createFakeLogger();
   const emitStream = vi.fn();
   const settings = SettingsSchema.parse({
     ai: { useAzureOpenAi: options.ai ?? false },
     privacy: { saveHistory: options.history ?? true },
+    guardian: { readOnly: options.readOnly ?? false },
   });
   let counter = 0;
   const service = new AssistantService({
@@ -51,7 +78,7 @@ function setup(
     confirmations: 0,
     streams: service.cancelStreams(),
   }));
-  return { service, services, historyAdd, emitStream, logger };
+  return { service, services, historyAdd, emitStream, logger, effects };
 }
 
 describe('AssistantService.submit', () => {
@@ -338,6 +365,86 @@ describe('a request for the Queen', () => {
       const result = await service.submit('purple monkey dishwasher unicorn', 'text');
       expect(result.cards[0]?.kind).toBe('search');
     }
+  });
+});
+
+describe('read-only mode, for the commands the user says or types', () => {
+  const CHANGES = [
+    'open notepad',
+    'close notepad',
+    'take a note buy milk',
+    'delete my last note',
+    'set volume to 40%',
+    'mute',
+    'decrease brightness by 20',
+    'turn on dark mode',
+    'lock my pc',
+    'set a 5 minute timer for tea',
+    'put my pc to sleep',
+    'shut down my pc',
+    'empty the recycle bin',
+    'google best pizza',
+    'open wifi settings',
+  ];
+  const LOOKS = [
+    'calculate 15% of 2400',
+    'what time is it',
+    'show my notes',
+    'show my timers',
+    'how much ram do i have',
+    "what's the volume",
+    'battery level',
+    'convert 5 km to miles',
+  ];
+
+  it.each(CHANGES)('refuses "%s", and asks nothing of the PC', async (text) => {
+    const { service, effects } = setup({ readOnly: true });
+    const result = await service.submit(text, 'text');
+    expect(result.cards).toMatchObject([
+      { kind: 'status', tone: 'warning', title: 'Read-only mode is on' },
+    ]);
+    expect(result.speech).toBe("Read-only mode is on, so I can't do that.");
+    expect(effects).toEqual([]);
+  });
+
+  it.each(LOOKS)('lets "%s" through', async (text) => {
+    const { service } = setup({ readOnly: true });
+    const result = await service.submit(text, 'text');
+    expect(result.cards.length).toBeGreaterThan(0);
+    expect(result.cards[0]).not.toMatchObject({ title: 'Read-only mode is on' });
+  });
+
+  it('keeps the stop and the help working, so that the switch can always be turned off again', async () => {
+    const { service } = setup({ readOnly: true });
+    const stop = await service.submit('stop', 'text');
+    expect(stop.cards[0]).not.toMatchObject({ title: 'Read-only mode is on' });
+    const help = await service.submit('what can you do', 'text');
+    expect(help.cards[0]?.kind).toBe('gallery');
+  });
+
+  it('is not in the way when it is off', async () => {
+    const { service, effects } = setup({ readOnly: false });
+    const result = await service.submit('take a note buy milk', 'text');
+    expect(result.cards[0]).not.toMatchObject({ title: 'Read-only mode is on' });
+    expect(effects).toContain('notes.add');
+  });
+
+  it('writes the turn like any other, and the refusal is what the user sees as the answer', async () => {
+    const { service } = setup({ readOnly: true });
+    await service.submit('shut down my pc', 'text');
+    expect(service.getTurns()).toMatchObject([{ text: 'shut down my pc', commandId: 'power' }]);
+  });
+
+  it('does not stop the Queen from being asked, since Guardian judges each of her steps itself', async () => {
+    const takes = vi.fn((_text: string) => true);
+    const start = vi.fn((_text: string): StartResult => ({
+      ok: false,
+      reason: 'busy',
+      message: 'busy',
+    }));
+    const { service } = setup({ readOnly: true, queen: { takes, start } });
+    await service.submit('purple monkey dishwasher unicorn', 'text');
+    expect(start).toHaveBeenCalledOnce();
   });
 });
 

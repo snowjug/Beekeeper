@@ -1,4 +1,5 @@
 import type { AnswerCard, Card, CommandResult, ConversationTurn } from '@shared/cards';
+import { ACTION_CATALOG } from '@shared/guardian/actions';
 import { taskCardOf } from '@shared/hive/task';
 import type { StreamEvent, SubmitResult } from '@shared/ipc/types';
 import type { Logger } from '@shared/logger';
@@ -6,6 +7,7 @@ import type { Settings } from '@shared/settings';
 import { runIntent, webSearchFallback, type CommandEngine } from '../commands';
 import { localizeResult, normalizeUtterance } from '../commands/hindi';
 import type { CommandServices, CommandSettings, RunContext } from '../commands/types';
+import { kindOfCommand } from '../hive/tools/effects';
 import type { StartResult } from '../hive/queen/manager';
 
 /** Streams an AI answer into an AnswerCard (implemented by the Azure OpenAI service). */
@@ -164,7 +166,8 @@ export class AssistantService {
     };
 
     let result: CommandResult = intent
-      ? await runIntent(intent, context)
+      ? (this.readOnlyRefusal(intent.command.id, intent.slots, settings, context) ??
+        (await runIntent(intent, context)))
       : await this.fallback(text, context);
     if (spoken.locale === 'hi') {
       result = localizeResult(result, {
@@ -206,6 +209,36 @@ export class AssistantService {
       ...(result.autoCloseMs !== undefined ? { autoCloseMs: result.autoCloseMs } : {}),
       ...(result.pin ? { pin: true } : {}),
       ...(result.closeNow ? { closeNow: true } : {}),
+    };
+  }
+
+  /**
+   * Read-only mode (GU-10): a command that only looks goes through, and one that changes something is refused,
+   * the same way Guardian refuses the step of a task. The stop and the help always work.
+   */
+  private readOnlyRefusal(
+    commandId: string,
+    slots: unknown,
+    settings: Settings,
+    context: RunContext,
+  ): CommandResult | null {
+    if (!settings.guardian.readOnly) return null;
+    const kind = kindOfCommand(commandId, slots);
+    if (kind === 'none' || (kind !== null && ACTION_CATALOG[kind].risk === 'observe')) return null;
+    return {
+      cards: [
+        {
+          kind: 'status',
+          id: this.deps.newId(),
+          createdAt: context.now.getTime(),
+          tone: 'warning',
+          icon: 'lock',
+          title: 'Read-only mode is on',
+          detail:
+            "I can look things up, but I won't change anything on this PC. You can turn read-only mode off in Settings > Guardian.",
+        },
+      ],
+      speech: "Read-only mode is on, so I can't do that.",
     };
   }
 

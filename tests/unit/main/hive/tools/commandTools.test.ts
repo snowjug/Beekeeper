@@ -4,6 +4,7 @@ import { ACTION_CATALOG, isActionKind, riskRank, type ActionKind } from '@shared
 import { GateRequestSchema } from '@shared/guardian/policy';
 import { allCommands } from '@main/commands';
 import { COMMAND_TOOLS, EXCLUDED_COMMANDS } from '@main/hive/tools/commandTools';
+import { kindOfCommand } from '@main/hive/tools/effects';
 import { commandToolbox, Toolbox } from '@main/hive/tools/toolbox';
 import {
   defineTool,
@@ -414,6 +415,24 @@ describe('what a tool asks of the command', () => {
       expect(result.cards.length, label(testCase)).toBeGreaterThan(0);
       if (testCase.kind === null) {
         expect(Object.keys(planned.confirmations ?? {}), label(testCase)).toContain(asked[0]);
+      }
+    },
+  );
+});
+
+describe('the commands the user says and the tools of the Queen', () => {
+  it.each(CASES.filter((testCase) => testCase.phrase !== undefined))(
+    '"$phrase" is the same kind of step as $tool $args',
+    (testCase) => {
+      const planned = planOf(testCase);
+      const parsed = matchOf(commandNamed(planned.command), testCase.phrase ?? '');
+      expect(parsed, testCase.phrase).not.toBeNull();
+      const kind = kindOfCommand(planned.command, parsed?.slots);
+      if (testCase.kind === null) {
+        // The command asks for confirmation itself: the kind is the one of the question it asks.
+        expect(Object.values(planned.confirmations ?? {}), testCase.phrase).toContain(kind);
+      } else {
+        expect(kind, testCase.phrase).toBe(testCase.kind);
       }
     },
   );

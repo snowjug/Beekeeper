@@ -50,6 +50,22 @@ Esc and the `stop` command both end up in one registry of everything that runs f
    window title `My bank` is **Refused**; with the title `Docs` it is not.
 7. Close Settings and open it again. The rules are still there.
 
+### GU-10: Read-only assistant mode
+
+1. Open Settings > Guardian and switch **Read-only mode** on.
+2. In the bar ask "what time is it", "calculate 15% of 2400", "show my notes", "what's the volume" and "battery
+   level": each answers as it always did.
+3. Ask "open notepad", "take a note buy milk", "set volume to 40%", "turn on dark mode", "set a 5 minute timer",
+   "lock my pc" and "empty the recycle bin": each shows **Read-only mode is on** ("I can look things up, but I won't
+   change anything on this PC") and nothing happens: Notepad does not open, no note is saved, the volume, the theme
+   and the lock screen stay as they were, no timer is set and no confirmation card asks about the Recycle Bin. With
+   spoken answers on you hear "Read-only mode is on, so I can't do that."
+4. Say or type "stop": it works as always. Ask "what can you do": the list of commands appears.
+5. Switch **Read-only mode** off: "open notepad" opens Notepad again. In the Audit log of Settings > Guardian the two
+   newest entries read "Guardian settings changed" (`read-only on`, `read-only off`).
+6. If you turned the Queen on (see AG-01), switch read-only mode on again and ask "open the report and email it to
+   Priya": the task's steps show "Not allowed" in its timeline, and nothing opens.
+
 ### GU-11: Configurable autonomy levels
 
 1. Open Settings > Guardian. "Ask every time" is selected and marked "Default".
