@@ -39,9 +39,14 @@ architecture is built around "renderers cannot do anything the main process has 
 - **Navigation is blocked.** Windows cannot navigate away from `beekeeper://app/...` and cannot
   open new windows; external links open in the default browser through `shell.openExternal`, only
   for validated `http(s)` URLs (and `mailto:` built from a validated address).
-- **Secrets.** Azure and ElevenLabs keys are stored with Electron `safeStorage` (Windows DPAPI), never reach a
+- **Secrets.** Azure, ElevenLabs and the keys of the language models you add in Settings > AI (stored under
+  `llm:<id>`) are stored with Electron `safeStorage` (Windows DPAPI), never reach a
   renderer (the UI only sees a masked hint) and are redacted from logs. The Speech SDK gets a
   short-lived token minted in the main process; ElevenLabs requests are made by the main process only.
+- **Model addresses are checked twice.** An address typed for a language model must be `https://`, or `http://` only
+  when it points at this PC (`localhost`, `127.x.x.x`, `::1`); it may not carry a user name, a query or a fragment. The
+  settings editor and the main process apply the same rule, and a settings file that holds a bad address resets only
+  the AI section.
 - **Files.** The custom protocol serves only the bundled renderer, the voice model file and
   in-memory captures; path traversal is rejected. Paths received from the UI are checked against
   Beekeeper-owned folders; the Capture Studio only ever touches files it created itself.

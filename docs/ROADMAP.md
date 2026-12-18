@@ -32,7 +32,7 @@ The IDs (`DR-01`, `VI-04` ...) are stable: use them in issues, commits and pull 
 
 <!-- snapshot:start -->
 
-**179 requirements** in 11 pillars: **41** shipped, **5** built, **45** with a foundation, **88** planned.
+**179 requirements** in 11 pillars: **41** shipped, **6** built, **44** with a foundation, **88** planned.
 
 | Pillar                       | ✅ Shipped | 🧪 Built | 🟡 Foundation | 🔜 Planned |   Total |
 | :--------------------------- | ---------: | -------: | ------------: | ---------: | ------: |
@@ -45,9 +45,9 @@ The IDs (`DR-01`, `VI-04` ...) are stable: use them in issues, commits and pull 
 | HiveTools                    |          4 |        0 |             2 |         13 |      19 |
 | The Hive                     |          0 |        0 |             5 |         12 |      17 |
 | HiveGuardian                 |          6 |        5 |             6 |          1 |      18 |
-| AI model flexibility         |          3 |        0 |             4 |          4 |      11 |
+| AI model flexibility         |          3 |        1 |             3 |          4 |      11 |
 | Desktop experience and UI/UX |         15 |        0 |             2 |          8 |      25 |
-| **All pillars**              |     **41** |    **5** |        **45** |     **88** | **179** |
+| **All pillars**              |     **41** |    **6** |        **44** |     **88** | **179** |
 
 <!-- snapshot:end -->
 
@@ -247,19 +247,19 @@ Real-time AI-powered desktop control, built on the open-source [DeskDive](https:
 
 ### 10. AI model flexibility
 
-| ID    | Requirement                                           | Status | Today (1.1.1) and what is new                                                                                                                                |
-| ----- | ----------------------------------------------------- | :----: | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| AI-01 | Support multiple AI providers                         |   🟡   | Azure AI Speech, Azure OpenAI and ElevenLabs sit next to the on-device models; more language-model providers are new.                                        |
-| AI-02 | Bring-your-own API key functionality                  |   ✅   | Keys typed in Settings are encrypted with DPAPI, never shown again and never logged. Azure and ElevenLabs were never run against live services.              |
-| AI-03 | Local and cloud AI models                             |   ✅   | On-device Whisper, Supertonic 3, Vosk and Tesseract; optional cloud speech and chat. A local language model is on the roadmap.                               |
-| AI-04 | Automatic model selection based on task requirements  |   🟡   | Speech engines are resolved automatically with fallbacks (Whisper to Vosk, natural voice to the Windows voice); there is no per-task language-model routing. |
-| AI-05 | Fast and advanced reasoning modes                     |   🔜   | A per-task choice between a quick and a deliberate model.                                                                                                    |
-| AI-06 | Separate capabilities for voice, vision and reasoning |   🟡   | Recognition, voice and chat or vision are separate settings today.                                                                                           |
-| AI-07 | Automatic provider fallback                           |   🟡   | Speech falls back from Azure or ElevenLabs to the on-device engines; chat has a single provider.                                                             |
-| AI-08 | Offline operation for supported tasks                 |   ✅   | Everything except weather, definitions, web search and the optional cloud features works offline.                                                            |
-| AI-09 | Model usage and cost monitoring                       |   🔜   | Tokens, requests and an estimate per provider.                                                                                                               |
-| AI-10 | Configurable spending limits                          |   🔜   | A hard stop with a clear message.                                                                                                                            |
-| AI-11 | Custom AI instructions and personalities              |   🔜   | The system prompt is fixed today.                                                                                                                            |
+| ID    | Requirement                                           | Status | Today (1.1.1) and what is new                                                                                                                                                                                                                                                                                                                                                 |
+| ----- | ----------------------------------------------------- | :----: | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| AI-01 | Support multiple AI providers                         |   🧪   | Settings > AI > Language models adds Ollama, LM Studio, OpenAI and any other OpenAI-compatible server (on this PC or in the cloud) next to Azure OpenAI, each with its own key, address, model, tier, capabilities and price, behind one tested adapter. Unit-tested with fakes, never run on Windows ([check](WINDOWS-VERIFICATION.md#ai-01-support-multiple-ai-providers)). |
+| AI-02 | Bring-your-own API key functionality                  |   ✅   | Keys typed in Settings are encrypted with DPAPI, never shown again and never logged. Azure and ElevenLabs were never run against live services.                                                                                                                                                                                                                               |
+| AI-03 | Local and cloud AI models                             |   ✅   | On-device Whisper, Supertonic 3, Vosk and Tesseract; optional cloud speech and chat. Local language models (Ollama, LM Studio) are built and wait for their Windows check (AI-01).                                                                                                                                                                                            |
+| AI-04 | Automatic model selection based on task requirements  |   🟡   | Speech engines are resolved automatically with fallbacks (Whisper to Vosk, natural voice to the Windows voice); there is no per-task language-model routing.                                                                                                                                                                                                                  |
+| AI-05 | Fast and advanced reasoning modes                     |   🔜   | A per-task choice between a quick and a deliberate model.                                                                                                                                                                                                                                                                                                                     |
+| AI-06 | Separate capabilities for voice, vision and reasoning |   🟡   | Recognition, voice and chat or vision are separate settings today.                                                                                                                                                                                                                                                                                                            |
+| AI-07 | Automatic provider fallback                           |   🟡   | Speech falls back from Azure or ElevenLabs to the on-device engines; chat has a single provider.                                                                                                                                                                                                                                                                              |
+| AI-08 | Offline operation for supported tasks                 |   ✅   | Everything except weather, definitions, web search and the optional cloud features works offline.                                                                                                                                                                                                                                                                             |
+| AI-09 | Model usage and cost monitoring                       |   🔜   | Tokens, requests and an estimate per provider.                                                                                                                                                                                                                                                                                                                                |
+| AI-10 | Configurable spending limits                          |   🔜   | A hard stop with a clear message.                                                                                                                                                                                                                                                                                                                                             |
+| AI-11 | Custom AI instructions and personalities              |   🔜   | The system prompt is fixed today.                                                                                                                                                                                                                                                                                                                                             |
 
 ### 11. Desktop experience and UI/UX
 

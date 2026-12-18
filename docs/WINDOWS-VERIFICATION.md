@@ -94,3 +94,31 @@ Esc and the `stop` command both end up in one registry of everything that runs f
 5. Switch the session on in the bar, ask "calculate 2 + 2", end it and say "repeat that": the card reads "Nothing to
    repeat yet" (the conversation was forgotten when the session ended).
 6. Switch it on, quit Beekeeper from the tray and start it again: the session is off (it lives in memory only).
+
+## AI model flexibility
+
+### AI-01: Support multiple AI providers
+
+You need [Ollama for Windows](https://ollama.com/download) running with a small model (`ollama pull llama3.2` once). A
+cloud model is optional (step 7): it needs a key of any OpenAI-compatible service.
+
+1. Open Settings > AI and scroll to **Language models**. It reads "No models added yet".
+2. Under **Add a model** choose "Ollama (on this PC)" and press **Add model**. A card "Ollama" appears with the pill
+   "On this PC", the address `http://localhost:11434/v1`, the model `llama3.2`, and a note "It is switched off. Check
+   the address and the model name, test it, then switch it on." Close and reopen Settings: the card is still there.
+3. Switch **Use this model** on and press **Test connection**: it reads "Connected" with a time in milliseconds.
+4. Quit Ollama from its tray icon and press **Test connection** again: it reads "Connection failed" with a sentence
+   that names Ollama and no key or server text. Start Ollama again.
+5. Open the assistant bar (Ctrl+Shift+Space) and ask "why is the sky blue". The answer streams in a card titled
+   "Answer - llama3.2". Ask something long ("write a long story") and press Esc while it streams: it stops.
+6. On the Ollama card write `http://example.com/v1` in **Address**: the field refuses it and says to use https, or http
+   for a server on this PC, and the saved address does not change. Write `http://127.0.0.1:11434/v1`: it is accepted, the
+   pill stays "On this PC" and **Test connection** reads "Connected" again.
+7. Optional, with a key: add "OpenAI" (or "Another server" with the address of your service). The card says "In the
+   cloud" and "It is in the cloud, so it needs your key before it can be used.", and **Test connection** is greyed out.
+   Paste the key into **API key**: the field then shows only bullets and the last four characters. Switch the model on
+   and press **Test connection**: "Connected".
+8. Press **Remove model** on each card, then **Yes, remove the model**. The cards disappear, "No models added yet"
+   is back, and the key of the cloud model is gone (add the model again: **API key** is empty).
+9. Close Settings, open `%APPDATA%\Beekeeper\settings.json` in Notepad: it holds no key, only the addresses and model
+   names of the models that are left. `%APPDATA%\Beekeeper\secrets.json` is unreadable text.

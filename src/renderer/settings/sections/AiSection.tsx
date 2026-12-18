@@ -2,6 +2,7 @@ import { InlineNotice } from '../ui/InlineNotice';
 import { SectionPage } from '../ui/SectionPage';
 import { AzureOpenAiCard } from './ai/AzureOpenAiCard';
 import { AzureSpeechCard } from './ai/AzureSpeechCard';
+import { LanguageModelsCard } from './ai/LanguageModelsCard';
 
 export function AiSection() {
   return (
@@ -12,6 +13,7 @@ export function AiSection() {
       </InlineNotice>
       <AzureSpeechCard />
       <AzureOpenAiCard />
+      <LanguageModelsCard />
     </SectionPage>
   );
 }

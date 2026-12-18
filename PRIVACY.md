@@ -28,23 +28,28 @@ only while you use them and are released after three idle minutes.
 
 ## What can use the network
 
-| Feature                 | Service                                                                  | What is sent                                                   | When                              |
-| ----------------------- | ------------------------------------------------------------------------ | -------------------------------------------------------------- | --------------------------------- |
-| Weather                 | [Open-Meteo](https://open-meteo.com) (forecast + geocoding)              | The city (or your approximate coordinates), no account, no key | When you ask for the weather      |
-| Automatic location      | ipwho.is / geojs.io / ipapi.co (first one that answers)                  | Your IP address, to estimate a city                            | Weather without a city, if "Auto" |
-| Dictionary              | [dictionaryapi.dev](https://dictionaryapi.dev)                           | The word                                                       | "define ..."                      |
-| Natural voice           | GitHub Releases (`k2-fsa/sherpa-onnx`, a Supertonic 3 package)           | A plain file download, verified with a pinned SHA-256          | Once, when you choose to download |
-| Whisper recognition     | Hugging Face (`csukuangfj/sherpa-onnx-whisper-small` / `-base`)          | A plain file download, verified with a pinned SHA-256          | Once, when you choose to download |
-| Light voice model       | GitHub Pages / raw.githubusercontent.com (alphacephei Vosk model mirror) | A plain file download                                          | Once, when you choose to download |
-| Web search / translate  | Your default browser (Bing)                                              | What you chose to search for                                   | Search, Translate, Visual Search  |
-| Updates                 | GitHub Releases (`electron-updater`)                                     | A version check                                                | At start and every 6 hours        |
-| Azure Speech (optional) | Azure AI Speech in the region you configure                              | Your voice (recognition) or the reply text (speech), over TLS  | Only if you enable and configure  |
-| Azure OpenAI (optional) | The endpoint you configure                                               | Your question (and the circled image for "Ask about this")     | Only if you enable and configure  |
-| ElevenLabs (optional)   | `api.elevenlabs.io`                                                      | The text of the replies Beekeeper speaks, with your own key    | Only if you choose that voice     |
+| Feature                             | Service                                                                                                  | What is sent                                                                                            | When                                 |
+| ----------------------------------- | -------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- | ------------------------------------ |
+| Weather                             | [Open-Meteo](https://open-meteo.com) (forecast + geocoding)                                              | The city (or your approximate coordinates), no account, no key                                          | When you ask for the weather         |
+| Automatic location                  | ipwho.is / geojs.io / ipapi.co (first one that answers)                                                  | Your IP address, to estimate a city                                                                     | Weather without a city, if "Auto"    |
+| Dictionary                          | [dictionaryapi.dev](https://dictionaryapi.dev)                                                           | The word                                                                                                | "define ..."                         |
+| Natural voice                       | GitHub Releases (`k2-fsa/sherpa-onnx`, a Supertonic 3 package)                                           | A plain file download, verified with a pinned SHA-256                                                   | Once, when you choose to download    |
+| Whisper recognition                 | Hugging Face (`csukuangfj/sherpa-onnx-whisper-small` / `-base`)                                          | A plain file download, verified with a pinned SHA-256                                                   | Once, when you choose to download    |
+| Light voice model                   | GitHub Pages / raw.githubusercontent.com (alphacephei Vosk model mirror)                                 | A plain file download                                                                                   | Once, when you choose to download    |
+| Web search / translate              | Your default browser (Bing)                                                                              | What you chose to search for                                                                            | Search, Translate, Visual Search     |
+| Updates                             | GitHub Releases (`electron-updater`)                                                                     | A version check                                                                                         | At start and every 6 hours           |
+| Azure Speech (optional)             | Azure AI Speech in the region you configure                                                              | Your voice (recognition) or the reply text (speech), over TLS                                           | Only if you enable and configure     |
+| Azure OpenAI (optional)             | The endpoint you configure                                                                               | Your question (and the circled image for "Ask about this")                                              | Only if you enable and configure     |
+| ElevenLabs (optional)               | `api.elevenlabs.io`                                                                                      | The text of the replies Beekeeper speaks, with your own key                                             | Only if you choose that voice        |
+| Your own language models (optional) | The address you type for each model in Settings > AI (a model on this PC, or a cloud service you choose) | Your question (and the circled image for "Ask about this" if the model reads images), with your own key | Only for a model you add and turn on |
 
 Everything else - commands, calculator, unit conversion, timers, notes, OCR, Capture Studio, dictation, speech recognition
 and the natural voice, the wake word - runs locally. You can turn updates off in Settings > Updates and never enable the
-Azure or ElevenLabs options.
+Azure, ElevenLabs or language-model options.
+
+A model you add in Settings > AI starts turned off. Beekeeper only sends a question to an address you typed yourself, over
+https; plain http is accepted only for an address on this PC (for example a local Ollama or LM Studio). Keys for these models
+are encrypted with Windows DPAPI in `secrets.json`, like the other keys, and are never written to the settings file.
 
 ## Your control
 

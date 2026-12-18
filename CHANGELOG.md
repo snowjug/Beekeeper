@@ -30,6 +30,12 @@ All notable changes to Beekeeper are documented here. The format follows
 - **Questions of future agents appear in the bar.** When an agent needs your permission the question is a card
   ("Beekeeper asks permission") that opens the bar and keeps it open until you answer. Allowing a step shows "Allowed",
   never "Done". Closing the bar, Esc, the stop or two minutes without an answer all count as "no".
+- **Your own language models (Settings > AI).** Add a model that runs on this PC (Ollama, LM Studio) or any
+  OpenAI-compatible cloud service: give it a name, an address, a model name and, for a cloud service, your own key.
+  Each model has a "Test connection" button, what it is best for (quick answers, in between, careful thinking),
+  switches for tools and pictures, an optional price per million tokens and a "Remove model" button that also deletes
+  its key. A new model starts turned off, and the card says in plain words whether questions stay on this PC or go to
+  the cloud and what is still missing.
 
 ### Changed
 

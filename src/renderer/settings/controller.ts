@@ -201,6 +201,17 @@ export class SettingsController {
     }
   }
 
+  /** Tests one language-model provider with a tiny question; a failing handler reads as a friendly result. */
+  async testProvider(id: string): Promise<AiTestResult> {
+    await this.flush();
+    try {
+      return await this.bridge.invoke('ai:testProvider', { id });
+    } catch (error) {
+      this.report(`ai:testProvider:${id}`, error);
+      return { ok: false, message: 'Could not run the test. Please try again in a moment.' };
+    }
+  }
+
   async checkForUpdates(): Promise<void> {
     this.store.setState({ updates: { status: 'checking' } });
     try {
