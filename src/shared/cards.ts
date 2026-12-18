@@ -229,7 +229,14 @@ export interface GalleryCard extends CardBase {
   }>;
 }
 
-export type ConfirmAction = 'shutdown' | 'restart' | 'sleep' | 'empty-recycle-bin' | 'force-close';
+export type ConfirmAction =
+  | 'shutdown'
+  | 'restart'
+  | 'sleep'
+  | 'empty-recycle-bin'
+  | 'force-close'
+  /** A step that an agent wants to take; Guardian asks before it runs. */
+  | 'agent-action';
 
 /** Asks the user to confirm a risky action. Power actions continue into a countdown card. */
 export interface ConfirmCard extends CardBase {

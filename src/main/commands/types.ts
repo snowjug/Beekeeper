@@ -188,6 +188,8 @@ export interface ConfirmRequest {
   countdownSeconds?: number;
   /** Executed once the user confirmed (and the countdown elapsed, if any). */
   run: () => Promise<void>;
+  /** Called when the request ends without running: the user cancelled it or it expired. */
+  onCancel?: (reason: 'cancelled' | 'expired') => void;
 }
 
 export interface ConfirmationService {

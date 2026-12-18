@@ -39,6 +39,7 @@ const COUNTDOWN_TITLES: Readonly<Record<ConfirmAction, string>> = {
   sleep: 'Going to sleep',
   'empty-recycle-bin': 'Emptying the Recycle Bin',
   'force-close': 'Closing the app',
+  'agent-action': 'Running the step',
 };
 
 const FAILURE_PHRASES: Readonly<Record<ConfirmAction, string>> = {
@@ -47,6 +48,7 @@ const FAILURE_PHRASES: Readonly<Record<ConfirmAction, string>> = {
   sleep: 'put the PC to sleep',
   'empty-recycle-bin': 'empty the Recycle Bin',
   'force-close': 'close that app',
+  'agent-action': 'do that step',
 };
 
 type Phase = 'pending' | 'counting' | 'running' | 'settled';
@@ -144,6 +146,7 @@ export class ConfirmationServiceImpl implements ConfirmationService {
     }
     this.clearTimer(entry.timer);
     this.entries.delete(confirmId);
+    this.cancelled(entry, 'cancelled');
     this.notify({ confirmId, action: entry.request.action, status: 'cancelled' });
     return true;
   }
@@ -224,12 +227,21 @@ export class ConfirmationServiceImpl implements ConfirmationService {
     const entry = this.entries.get(confirmId);
     if (entry === undefined || entry.phase !== 'pending') return;
     this.entries.delete(confirmId);
+    this.cancelled(entry, 'expired');
     this.notify({
       confirmId,
       action: entry.request.action,
       status: 'expired',
       message: 'That confirmation expired. Ask again if you still want to do it.',
     });
+  }
+
+  private cancelled(entry: Entry, reason: 'cancelled' | 'expired'): void {
+    try {
+      entry.request.onCancel?.(reason);
+    } catch (error) {
+      this.logger.error('Confirmation cancel hook failed', error);
+    }
   }
 
   private dropStale(): void {

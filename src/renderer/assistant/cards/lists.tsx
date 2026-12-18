@@ -99,14 +99,16 @@ export function ConfirmCardView({ card, index }: { card: ConfirmCard; index: num
           ? 'trash'
           : card.action === 'force-close'
             ? 'close'
-            : 'power';
+            : card.action === 'agent-action'
+              ? 'sparkle'
+              : 'power';
 
   return (
     <CardShell
       card={card}
       index={index}
       icon={icon}
-      title="Please confirm"
+      title={card.action === 'agent-action' ? 'Beekeeper asks permission' : 'Please confirm'}
       className="ring-1 ring-accent/30"
     >
       <p className="text-lg font-semibold">{card.title}</p>

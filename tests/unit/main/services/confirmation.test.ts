@@ -423,6 +423,76 @@ describe('cancel and expiry', () => {
   });
 });
 
+describe('the cancel hook of a request', () => {
+  it('is told when the request is cancelled, once, and never when it runs', async () => {
+    const { service } = setup();
+    const onCancel = vi.fn();
+    const cancelled = service.request(build({ onCancel }).request);
+    expect(onCancel).not.toHaveBeenCalled();
+    expect(service.cancel(cancelled.confirmId)).toBe(true);
+    expect(service.cancel(cancelled.confirmId)).toBe(false);
+    expect(onCancel).toHaveBeenCalledTimes(1);
+    expect(onCancel).toHaveBeenCalledWith('cancelled');
+
+    const ran = vi.fn();
+    const executed = service.request(build({ onCancel: ran }).request);
+    await service.confirm(executed.confirmId);
+    expect(ran).not.toHaveBeenCalled();
+  });
+
+  it('is told when cancelAll sweeps the request up', () => {
+    const { service } = setup();
+    const onCancel = vi.fn();
+    service.request(build({ onCancel }).request);
+    service.cancelAll();
+    expect(onCancel).toHaveBeenCalledWith('cancelled');
+  });
+
+  it('is told when the request expires', () => {
+    const { service, clock } = setup();
+    const onCancel = vi.fn();
+    service.request(build({ onCancel }).request);
+    clock.advance(CONFIRM_TTL_MS);
+    expect(onCancel).toHaveBeenCalledTimes(1);
+    expect(onCancel).toHaveBeenCalledWith('expired');
+  });
+
+  it('is told when a counting-down request is cancelled before it ran', async () => {
+    const { service, clock } = setup();
+    const onCancel = vi.fn();
+    const { request, run } = build({ countdownSeconds: 10, onCancel });
+    const card = service.request(request);
+    await service.confirm(card.confirmId);
+    clock.advance(4_000);
+    service.cancel(card.confirmId);
+    expect(onCancel).toHaveBeenCalledWith('cancelled');
+    clock.advance(20_000);
+    await flush();
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it('cannot break the cancel when it throws', () => {
+    const clock = new FakeClock(START);
+    const logger = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() };
+    const service = createConfirmationService({
+      now: clock.now,
+      setTimer: clock.setTimer,
+      clearTimer: clock.clearTimer,
+      logger,
+    });
+    const card = service.request(
+      build({
+        onCancel: () => {
+          throw new Error('hook bug');
+        },
+      }).request,
+    );
+    expect(service.cancel(card.confirmId)).toBe(true);
+    expect(service.pendingCount()).toBe(0);
+    expect(logger.error).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('with real timers', () => {
   it('runs after a short countdown', async () => {
     const service = createConfirmationService();

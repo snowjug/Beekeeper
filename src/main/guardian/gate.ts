@@ -1,0 +1,425 @@
+/**
+ * The Guardian gate: the one way an agent acts on the computer. A task asks `authorize` or, better,
+ * hands `run` the work itself, and only Guardian decides whether it happens. For every request it
+ * validates the shape, applies the policy, writes the audit log first (no audit, no action), asks the
+ * human when the policy says so, runs the work under the emergency stop and records how it ended.
+ * A model can ask; only this code can allow.
+ */
+import { randomBytes } from 'node:crypto';
+import type { ActionKind, Capability } from '@shared/guardian/actions';
+import type { AuditRecord } from '@shared/guardian/audit';
+import {
+  DECISION_MESSAGES,
+  GateRequestSchema,
+  type ActionRequest,
+  type ActionTarget,
+  type Decision,
+  type DecisionCode,
+  type GuardianSettings,
+} from '@shared/guardian/policy';
+import { singleLine } from '@shared/guardian/text';
+import { silentLogger, type Logger } from '@shared/logger';
+import type { AuditSink } from './audit';
+import { decide } from './policy';
+import type { EmergencyStop, StopScope } from './stop';
+import {
+  describeScan,
+  taints,
+  wrapUntrusted,
+  type UntrustedSource,
+  type WrappedContent,
+} from './untrusted';
+
+/** What a tool asks for. The kind is one of the catalogue; the rest describes this one step. */
+export interface GateRequest {
+  kind: ActionKind;
+  /** One line for the confirmation card and the audit log, written by the tool. */
+  summary: string;
+  detail?: string;
+  target?: ActionTarget;
+}
+
+export interface ApprovalPrompt {
+  title: string;
+  detail?: string;
+  confirmLabel: string;
+  danger: boolean;
+  /** Seconds the user may still cancel after clicking (power steps). */
+  countdownSeconds?: number;
+}
+
+export type ApprovalAnswer = 'approved' | 'declined' | 'expired';
+
+export interface ApprovalHandle {
+  answer: Promise<ApprovalAnswer>;
+  /** Withdraws the question (the user stopped everything). */
+  cancel(): void;
+}
+
+/** Shows the user a question and reports the answer. The real one is a confirmation card. */
+export interface ApprovalPort {
+  ask(prompt: ApprovalPrompt): ApprovalHandle;
+}
+
+export interface GuardianDeps {
+  settings: () => GuardianSettings;
+  audit: AuditSink;
+  stop: EmergencyStop;
+  approvals: ApprovalPort;
+  /** Private session: the audit log keeps what happened but not what it was about. */
+  privateMode: () => boolean;
+  /** Places an agent may neither read nor change. */
+  protectedPaths: () => readonly string[];
+  /** A fresh random string for each untrusted block. Default: random bytes. */
+  newNonce?: () => string;
+  /** Milliseconds clock for the duration of a step. Default Date.now. */
+  now?: () => number;
+  logger?: Logger;
+}
+
+export type Approver = 'policy' | 'user';
+
+export type GateOutcome =
+  | { status: 'allowed'; decision: Decision; approvedBy: Approver }
+  | { status: 'denied'; decision: Decision }
+  | { status: 'declined'; decision: Decision; answer: 'declined' | 'expired' }
+  | { status: 'stopped'; decision: Decision };
+
+export type GateRun<T> =
+  | { status: 'done'; value: T; decision: Decision; approvedBy: Approver }
+  | { status: 'failed'; decision: Decision; message: string }
+  | Exclude<GateOutcome, { status: 'allowed' }>;
+
+export interface TaskInfo {
+  taskId: string;
+  /** Who runs it ("queen"). */
+  actor: string;
+  /** What the user asked for; kept in the audit log unless the session is private. */
+  instruction?: string;
+}
+
+export interface GuardTask {
+  readonly taskId: string;
+  /** Aborted by the emergency stop. Hand it to everything that can wait. */
+  readonly signal: AbortSignal;
+  /** Untrusted content with signs of injection was read: every change needs a click now. */
+  readonly tainted: boolean;
+  authorize(request: GateRequest): Promise<GateOutcome>;
+  /** Authorizes, runs the work under the stop and records how it went. */
+  run<T>(request: GateRequest, execute: (signal: AbortSignal) => Promise<T>): Promise<GateRun<T>>;
+  /** Wraps text read from the screen, the web or a file as data and watches it for injection. */
+  observe(
+    content: string,
+    options: { source: UntrustedSource; label?: string; maxChars?: number },
+  ): WrappedContent;
+  end(outcome?: 'ok' | 'failed' | 'cancelled'): void;
+}
+
+const CAPABILITY_QUESTIONS: Readonly<Record<Capability, string>> = {
+  screen: 'Let Beekeeper look at your screen for this task?',
+  clipboard: 'Let Beekeeper read your clipboard for this task?',
+  files: 'Let Beekeeper read files for this task?',
+};
+
+const COUNTDOWN_KINDS: ReadonlySet<string> = new Set([
+  'power.sleep',
+  'power.restart',
+  'power.shutdown',
+]);
+const POWER_COUNTDOWN_SECONDS = 10;
+const STOPPED = Symbol('stopped');
+
+function randomNonce(): string {
+  return randomBytes(8).toString('hex');
+}
+
+/** Resolves when the signal aborts; `dispose` removes the listener. */
+function whenAborted(signal: AbortSignal): { promise: Promise<typeof STOPPED>; dispose(): void } {
+  let listener: (() => void) | null = null;
+  const promise = new Promise<typeof STOPPED>((resolve) => {
+    if (signal.aborted) {
+      resolve(STOPPED);
+      return;
+    }
+    listener = () => resolve(STOPPED);
+    signal.addEventListener('abort', listener, { once: true });
+  });
+  return {
+    promise,
+    dispose: () => {
+      if (listener !== null) signal.removeEventListener('abort', listener);
+    },
+  };
+}
+
+function synthetic(code: DecisionCode, risk: Decision['risk'] = 'forbidden'): Decision {
+  return { verdict: 'deny', code, message: DECISION_MESSAGES[code], risk, warnings: [] };
+}
+
+function promptFor(action: ActionRequest, decision: Decision): ApprovalPrompt {
+  if (decision.capability !== undefined) {
+    return {
+      title: CAPABILITY_QUESTIONS[decision.capability],
+      detail: singleLine(`${action.summary} ${decision.message}`, 600),
+      confirmLabel: 'Allow',
+      danger: false,
+    };
+  }
+  const detail = [
+    decision.message,
+    ...decision.warnings,
+    ...(action.detail === undefined ? [] : [action.detail]),
+  ].join(' ');
+  return {
+    title: singleLine(action.summary, 140),
+    detail: singleLine(detail, 600),
+    confirmLabel: 'Allow',
+    danger: decision.risk === 'high' || decision.risk === 'critical',
+    ...(COUNTDOWN_KINDS.has(action.kind) ? { countdownSeconds: POWER_COUNTDOWN_SECONDS } : {}),
+  };
+}
+
+export class Guardian {
+  private readonly logger: Logger;
+
+  constructor(private readonly deps: GuardianDeps) {
+    this.logger = deps.logger ?? silentLogger;
+  }
+
+  get stop(): EmergencyStop {
+    return this.deps.stop;
+  }
+
+  /** What the policy would say right now, for the Settings page. Nothing is recorded or run. */
+  preview(input: { kind: string; target?: ActionTarget }): Decision {
+    return decide(input, {
+      settings: this.deps.settings(),
+      protectedPaths: this.deps.protectedPaths(),
+    });
+  }
+
+  beginTask(info: TaskInfo): GuardTask {
+    const task = new Task(this.deps, this.logger, this.deps.stop.begin(info.taskId), info);
+    task.begin();
+    return task;
+  }
+}
+
+class Task implements GuardTask {
+  readonly taskId: string;
+  private readonly grants = new Set<Capability>();
+  private isTainted = false;
+  private ended = false;
+
+  constructor(
+    private readonly deps: GuardianDeps,
+    private readonly logger: Logger,
+    private readonly scope: StopScope,
+    private readonly info: TaskInfo,
+  ) {
+    this.taskId = info.taskId;
+  }
+
+  get signal(): AbortSignal {
+    return this.scope.signal;
+  }
+
+  get tainted(): boolean {
+    return this.isTainted;
+  }
+
+  begin(): void {
+    this.record({
+      type: 'task',
+      note: 'started',
+      ...(this.info.instruction === undefined ? {} : { summary: this.info.instruction }),
+    });
+  }
+
+  end(outcome?: 'ok' | 'failed' | 'cancelled'): void {
+    if (this.ended) return;
+    this.ended = true;
+    const stopped = this.scope.stopped;
+    this.scope.end();
+    this.record({
+      type: 'task',
+      note: 'ended',
+      outcome: outcome ?? (stopped ? 'cancelled' : 'ok'),
+    });
+  }
+
+  observe(
+    content: string,
+    options: { source: UntrustedSource; label?: string; maxChars?: number },
+  ): WrappedContent {
+    const nonce = (this.deps.newNonce ?? randomNonce)();
+    const wrapped = wrapUntrusted(content, { ...options, nonce });
+    if (wrapped.scan.findings.length > 0) {
+      this.record({
+        type: 'taint',
+        risk: wrapped.scan.severity,
+        note: describeScan(wrapped.scan, options.source),
+      });
+    }
+    if (taints(wrapped.scan)) this.isTainted = true;
+    return wrapped;
+  }
+
+  async authorize(request: GateRequest): Promise<GateOutcome> {
+    if (this.ended) throw new Error('This Guardian task has ended.');
+    const parsed = GateRequestSchema.safeParse(request);
+    if (!parsed.success) {
+      const decision = synthetic('invalid-request');
+      const kind: unknown = (request as { kind?: unknown }).kind;
+      this.record({
+        type: 'decision',
+        ...(typeof kind === 'string' ? { kind } : {}),
+        verdict: 'deny',
+        code: decision.code,
+        risk: decision.risk,
+      });
+      return { status: 'denied', decision };
+    }
+    const action: ActionRequest = {
+      ...parsed.data,
+      actor: this.info.actor,
+      taskId: this.taskId,
+    };
+
+    const decision = this.decide(action);
+    const audited = this.record({
+      type: 'decision',
+      kind: action.kind,
+      verdict: decision.verdict,
+      code: decision.code,
+      risk: decision.risk,
+      summary: action.summary,
+      ...(decision.warnings.length > 0 ? { note: decision.warnings.join(' ') } : {}),
+    });
+    // No audit, no action: a step that cannot be written down does not happen.
+    if (!audited) return { status: 'denied', decision: synthetic('audit-failed', decision.risk) };
+
+    if (decision.verdict === 'deny') return this.refused(decision);
+    if (decision.verdict === 'allow') return { status: 'allowed', decision, approvedBy: 'policy' };
+    return this.askUser(action, decision);
+  }
+
+  async run<T>(
+    request: GateRequest,
+    execute: (signal: AbortSignal) => Promise<T>,
+  ): Promise<GateRun<T>> {
+    const outcome = await this.authorize(request);
+    if (outcome.status !== 'allowed') return outcome;
+    const { decision, approvedBy } = outcome;
+    const now = this.deps.now ?? Date.now;
+    const startedAt = now();
+    const result = (how: AuditRecord['outcome'], note?: string): void => {
+      this.record({
+        type: 'result',
+        kind: request.kind,
+        outcome: how,
+        durationMs: now() - startedAt,
+        ...(note === undefined ? {} : { note }),
+      });
+    };
+
+    // The stop may have come while the user was answering: nothing starts after it.
+    if (this.scope.stopped) {
+      result('cancelled', 'stopped before the step started');
+      return { status: 'stopped', decision: synthetic('stopped', decision.risk) };
+    }
+    const aborted = whenAborted(this.signal);
+    const running = (async () => execute(this.signal))();
+    // A step abandoned because of a stop must not become an unhandled rejection later.
+    running.catch(() => undefined);
+    try {
+      const value = await Promise.race([running, aborted.promise]);
+      if (value === STOPPED) {
+        result('cancelled', 'stopped before the step finished');
+        return { status: 'stopped', decision: synthetic('stopped', decision.risk) };
+      }
+      result('ok');
+      return { status: 'done', value, decision, approvedBy };
+    } catch (error) {
+      if (this.scope.stopped) {
+        result('cancelled', 'stopped while the step ran');
+        return { status: 'stopped', decision: synthetic('stopped', decision.risk) };
+      }
+      const message = error instanceof Error ? singleLine(error.message, 200) : '';
+      result('failed', message === '' ? 'the step failed' : message);
+      return {
+        status: 'failed',
+        decision,
+        message: message === '' ? 'The step failed.' : message,
+      };
+    } finally {
+      aborted.dispose();
+    }
+  }
+
+  private decide(action: ActionRequest): Decision {
+    return decide(
+      { kind: action.kind, ...(action.target === undefined ? {} : { target: action.target }) },
+      {
+        settings: this.deps.settings(),
+        protectedPaths: this.deps.protectedPaths(),
+        stopped: this.scope.stopped,
+        tainted: this.isTainted,
+        granted: this.grants,
+      },
+    );
+  }
+
+  private refused(decision: Decision): GateOutcome {
+    return decision.code === 'stopped'
+      ? { status: 'stopped', decision }
+      : { status: 'denied', decision };
+  }
+
+  private async askUser(action: ActionRequest, decision: Decision): Promise<GateOutcome> {
+    const handle = this.deps.approvals.ask(promptFor(action, decision));
+    const aborted = whenAborted(this.signal);
+    const answer = await Promise.race([handle.answer, aborted.promise]);
+    aborted.dispose();
+
+    const approval = (outcome: 'approved' | 'declined' | 'expired' | 'cancelled'): void => {
+      this.record({
+        type: 'approval',
+        kind: action.kind,
+        code: decision.code,
+        risk: decision.risk,
+        outcome,
+      });
+    };
+    if (answer === STOPPED) {
+      handle.cancel();
+      approval('cancelled');
+      return { status: 'stopped', decision: synthetic('stopped', decision.risk) };
+    }
+    approval(answer);
+    if (answer !== 'approved') return { status: 'declined', decision, answer };
+
+    if (decision.capability !== undefined) this.grants.add(decision.capability);
+    // The settings may have changed while the question was open: a hard no still wins.
+    const again = this.decide(action);
+    if (again.verdict === 'deny') return this.refused(again);
+    return { status: 'allowed', decision, approvedBy: 'user' };
+  }
+
+  /** Writes to the audit log; false when it could not be written. */
+  private record(record: AuditRecord): boolean {
+    const full: AuditRecord = { ...record, taskId: this.taskId, actor: this.info.actor };
+    try {
+      if (this.deps.privateMode()) {
+        const { summary: _summary, detail: _detail, note: _note, ...rest } = full;
+        this.deps.audit.append(rest);
+      } else {
+        this.deps.audit.append(full);
+      }
+      return true;
+    } catch (error) {
+      this.logger.error('The audit log could not be written', error);
+      return false;
+    }
+  }
+}
