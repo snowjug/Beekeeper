@@ -1,0 +1,592 @@
+/**
+ * The commands Beekeeper already has, as tools a model may call: each with the arguments it must send, the step
+ * Guardian is asked about and the slots its command module expects. This file is the classification of the
+ * commands: a command that is not here as a tool is listed in `EXCLUDED_COMMANDS` with the reason, and a test
+ * fails for a command that is in neither.
+ */
+import { z } from 'zod';
+import type { ActionKind } from '@shared/guardian/actions';
+import type { ActionTarget } from '@shared/guardian/policy';
+import type { GateRequest } from '../../guardian/gate';
+import { parseWebsite } from '../../commands/apps-web/domain';
+import { UNITS } from '../../commands/lib/units';
+import { defineTool, type HiveTool, type ToolPlan } from './types';
+
+function isPlain(text: string): boolean {
+  return [...text].every((character) => {
+    const code = character.charCodeAt(0);
+    return code >= 0x20 && code !== 0x7f;
+  });
+}
+
+/** One line of text: no line breaks and no control characters, so nothing can be hidden in it. */
+const line = (max: number) =>
+  z.string().trim().min(1).max(max).refine(isPlain, 'Use one line of plain text.');
+
+/** A few lines of text: line breaks and tabs are fine, other control characters are not. */
+const paragraph = (max: number) =>
+  z
+    .string()
+    .trim()
+    .min(1)
+    .max(max)
+    .refine(
+      (text) => isPlain(text.replace(/[\n\t]/g, ' ')),
+      'Use plain text without control characters.',
+    );
+
+const MAX_AHEAD_MS = 366 * 24 * 60 * 60 * 1000;
+const MIN_AHEAD_MS = 5_000;
+
+function request(
+  kind: ActionKind,
+  summary: string,
+  extra: { detail?: string; target?: ActionTarget } = {},
+): GateRequest {
+  return {
+    kind,
+    summary,
+    ...(extra.detail === undefined ? {} : { detail: extra.detail }),
+    ...(extra.target === undefined ? {} : { target: extra.target }),
+  };
+}
+
+function plan(
+  command: string,
+  slots: unknown,
+  gate: GateRequest | null,
+  confirmations?: Extract<ToolPlan, { ok: true }>['confirmations'],
+): ToolPlan {
+  return {
+    ok: true,
+    command,
+    slots,
+    gate,
+    ...(confirmations === undefined ? {} : { confirmations }),
+  };
+}
+
+function refuse(message: string): ToolPlan {
+  return { ok: false, message };
+}
+
+/** A moment from the model, as an epoch time, when it is a sensible time ahead of `now`. */
+function momentAhead(iso: string, now: Date): number | string {
+  const at = Date.parse(iso);
+  if (Number.isNaN(at)) return 'That is not a date and time.';
+  if (at < now.getTime() + MIN_AHEAD_MS)
+    return 'That time has already passed. Pick a time in the future.';
+  if (at > now.getTime() + MAX_AHEAD_MS)
+    return 'That is more than a year away. Pick an earlier time.';
+  return at;
+}
+
+function describeWhen(at: number): string {
+  return new Date(at).toLocaleString('en-US', {
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+  });
+}
+
+function describeSeconds(seconds: number): string {
+  if (seconds % 3600 === 0) return `${seconds / 3600} hour${seconds === 3600 ? '' : 's'}`;
+  if (seconds % 60 === 0) return `${seconds / 60} minute${seconds === 60 ? '' : 's'}`;
+  return `${seconds} second${seconds === 1 ? '' : 's'}`;
+}
+
+/** What the apps are called to Guardian: the way the user said it, lower case, in one line. */
+const appName = line(80);
+const when = z.iso.datetime({ offset: true, local: true });
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Apps and the web
+// ---------------------------------------------------------------------------------------------------------------------
+
+const openApp = defineTool({
+  name: 'open_app',
+  description:
+    'Open an app installed on this PC by its name, for example "notepad", "chrome" or "vs code". Does not open files or web addresses.',
+  args: z.object({ name: appName }).strict(),
+  plan: ({ name }) =>
+    plan(
+      'open-app',
+      { query: name.toLowerCase().replace(/\s+/g, ' ') },
+      request('app.open', `Open ${name}`, { target: { app: name } }),
+    ),
+});
+
+const closeApp = defineTool({
+  name: 'close_app',
+  description:
+    'Close an app by its name. It asks the app to close; if the app does not close (it may be asking to save work) Beekeeper asks the user whether to force it.',
+  args: z.object({ name: appName }).strict(),
+  plan: ({ name }) =>
+    plan(
+      'close-app',
+      { query: name.toLowerCase().replace(/\s+/g, ' ') },
+      request('app.close', `Close ${name}`, { target: { app: name } }),
+      { 'force-close': 'app.forceClose' },
+    ),
+});
+
+const openWebsite = defineTool({
+  name: 'open_website',
+  description:
+    'Open a web address (a site such as "github.com" or a full https address) in the default browser. Only http and https addresses work.',
+  args: z
+    .object({
+      address: line(300).refine(
+        (value) => parseWebsite(value) !== null,
+        'That is not a web address.',
+      ),
+    })
+    .strict(),
+  plan: ({ address }) => {
+    const site = parseWebsite(address);
+    if (site === null) return refuse('That is not a web address.');
+    return plan(
+      'open-website',
+      { url: site.url, host: site.host },
+      request('app.open', `Open ${site.host} in the browser`, { detail: site.url }),
+    );
+  },
+});
+
+const searchWeb = defineTool({
+  name: 'search_web',
+  description:
+    'Search the web: opens the search results in the default browser. The words searched for are sent to the search engine.',
+  args: z.object({ query: line(200), engine: z.enum(['google', 'bing']).optional() }).strict(),
+  plan: ({ query, engine }) =>
+    plan(
+      'web-search',
+      { engine: engine ?? 'bing', query },
+      request('app.open', `Search the web for "${query}"`),
+    ),
+});
+
+const playYoutube = defineTool({
+  name: 'play_youtube',
+  description: 'Search YouTube for something: opens the results in the default browser.',
+  args: z.object({ query: line(200) }).strict(),
+  plan: ({ query }) =>
+    plan('youtube', { query }, request('app.open', `Search YouTube for "${query}"`)),
+});
+
+const openWindowsSettings = defineTool({
+  name: 'open_windows_settings',
+  description: 'Open a page of the Windows Settings app: wifi, bluetooth, display or sound.',
+  args: z.object({ page: z.enum(['wifi', 'bluetooth', 'display', 'sound']) }).strict(),
+  plan: ({ page }) =>
+    plan('settings-pages', { page }, request('app.open', `Open the ${page} settings of Windows`)),
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Looking things up
+// ---------------------------------------------------------------------------------------------------------------------
+
+const getWeather = defineTool({
+  name: 'get_weather',
+  description:
+    'The weather forecast for a place (the usual place when none is given), for today or one of the next six days.',
+  args: z
+    .object({
+      place: line(80).optional(),
+      day: z.number().int().min(0).max(6).optional(),
+      question: z.enum(['general', 'rain', 'temperature']).optional(),
+    })
+    .strict(),
+  plan: ({ place, day, question }) =>
+    plan(
+      'weather',
+      {
+        ...(place === undefined ? {} : { place: place.toLowerCase() }),
+        day: day ?? 0,
+        question: question ?? 'general',
+      },
+      request(
+        'info.query',
+        place === undefined ? 'Look up the weather' : `Look up the weather in ${place}`,
+      ),
+    ),
+});
+
+const defineWord = defineTool({
+  name: 'define_word',
+  description: 'The dictionary definition of an English word.',
+  args: z.object({ word: line(60) }).strict(),
+  plan: ({ word }) =>
+    plan(
+      'define',
+      { word: word.toLowerCase() },
+      request('info.query', `Look up "${word}" in the dictionary`),
+    ),
+});
+
+const calculate = defineTool({
+  name: 'calculate',
+  description:
+    'Work out a sum, a percentage or a formula, for example "15% of 2400" or "sqrt(144) + 2^3". Always use this for arithmetic instead of working it out yourself.',
+  args: z.object({ expression: line(200) }).strict(),
+  plan: ({ expression }) =>
+    plan('calculate', { source: expression }, request('info.query', `Calculate ${expression}`)),
+});
+
+const UNIT_IDS = UNITS.map((unit) => unit.id) as [string, ...string[]];
+
+const convertUnits = defineTool({
+  name: 'convert_units',
+  description:
+    'Convert a number between units of length, weight, temperature or data size. The units are named by their short id.',
+  args: z
+    .object({
+      value: z.number().finite().min(-1e15).max(1e15),
+      from: z.enum(UNIT_IDS),
+      to: z.enum(UNIT_IDS),
+    })
+    .strict(),
+  plan: ({ value, from, to }) =>
+    plan(
+      'convert',
+      { value, from, to },
+      request('info.query', `Convert ${value} ${from} to ${to}`),
+    ),
+});
+
+const getTime = defineTool({
+  name: 'get_time',
+  description:
+    "The current time, date or weekday, in a place (this PC's time zone when none is given).",
+  args: z
+    .object({ focus: z.enum(['time', 'date', 'day']).optional(), place: line(80).optional() })
+    .strict(),
+  plan: ({ focus, place }) =>
+    plan(
+      'datetime',
+      { focus: focus ?? 'time', ...(place === undefined ? {} : { place }) },
+      request(
+        'info.query',
+        place === undefined ? 'Look up the time' : `Look up the time in ${place}`,
+      ),
+    ),
+});
+
+const getBattery = defineTool({
+  name: 'get_battery',
+  description: 'The battery level of this PC, or whether it is charging.',
+  args: z.object({ focus: z.enum(['level', 'charging']).optional() }).strict(),
+  plan: ({ focus }) =>
+    plan('battery', { focus: focus ?? 'level' }, request('system.info', 'Read the battery')),
+});
+
+const getSystemInfo = defineTool({
+  name: 'get_system_info',
+  description:
+    'How this PC is doing: an overview, the memory, the processor, the disk or the uptime.',
+  args: z
+    .object({ focus: z.enum(['overview', 'ram', 'cpu', 'disk', 'uptime']).optional() })
+    .strict(),
+  plan: ({ focus }) =>
+    plan(
+      'system-info',
+      { focus: focus ?? 'overview' },
+      request('system.info', 'Read system information'),
+    ),
+});
+
+const dailyBriefing = defineTool({
+  name: 'daily_briefing',
+  description:
+    'A short briefing: the time, the weather and the timers and reminders that are coming up.',
+  args: z.object({}).strict(),
+  plan: () => plan('briefing', {}, request('info.query', 'Prepare the daily briefing')),
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Timers, alarms, reminders and notes
+// ---------------------------------------------------------------------------------------------------------------------
+
+const startTimer = defineTool({
+  name: 'start_timer',
+  description:
+    'Start a countdown timer for up to 24 hours. For something later, or at a clock time, use set_reminder or set_alarm.',
+  args: z
+    .object({ seconds: z.number().int().min(1).max(86_400), label: line(60).optional() })
+    .strict(),
+  plan: ({ seconds, label }) =>
+    plan(
+      'timer',
+      {
+        action: 'start',
+        durationMs: seconds * 1000,
+        // The command writes the label with a capital, like the ones it hears.
+        ...(label === undefined ? {} : { label: label.charAt(0).toUpperCase() + label.slice(1) }),
+      },
+      request(
+        'timer.set',
+        `Start a ${describeSeconds(seconds)} timer${label === undefined ? '' : ` for ${label}`}`,
+      ),
+    ),
+});
+
+const setAlarm = defineTool({
+  name: 'set_alarm',
+  description:
+    'Set an alarm for a date and time, given as ISO 8601 (for example 2026-12-19T07:30:00+05:30). It rings at that time.',
+  args: z.object({ at: when, repeating: z.boolean().optional() }).strict(),
+  plan: ({ at, repeating }, ctx) => {
+    const moment = momentAhead(at, ctx.now);
+    if (typeof moment === 'string') return refuse(moment);
+    return plan(
+      'alarm',
+      { at: moment, ...(repeating === true ? { repeating: true } : {}) },
+      request('timer.set', `Set an alarm for ${describeWhen(moment)}`),
+    );
+  },
+});
+
+const setReminder = defineTool({
+  name: 'set_reminder',
+  description:
+    'Remind the user of something at a date and time, given as ISO 8601 (for example 2026-12-19T09:00:00+05:30).',
+  args: z.object({ text: line(200), at: when, repeating: z.boolean().optional() }).strict(),
+  plan: ({ text, at, repeating }, ctx) => {
+    const moment = momentAhead(at, ctx.now);
+    if (typeof moment === 'string') return refuse(moment);
+    return plan(
+      'reminder',
+      { text, at: moment, ...(repeating === true ? { repeating: true } : {}) },
+      request('timer.set', `Remind you "${text}" on ${describeWhen(moment)}`),
+    );
+  },
+});
+
+const SCHEDULED_COMMANDS = { timer: 'timer', alarm: 'alarm', reminder: 'reminder' } as const;
+
+const listTimers = defineTool({
+  name: 'list_timers',
+  description: 'List the timers, the alarms or the reminders that are set.',
+  args: z.object({ kind: z.enum(['timer', 'alarm', 'reminder']) }).strict(),
+  plan: ({ kind }) =>
+    plan(SCHEDULED_COMMANDS[kind], { action: 'list' }, request('info.query', `List the ${kind}s`)),
+});
+
+const cancelTimers = defineTool({
+  name: 'cancel_timers',
+  description: 'Cancel the latest timer, alarm or reminder that was set, or all of them.',
+  args: z
+    .object({
+      kind: z.enum(['timer', 'alarm', 'reminder']),
+      which: z.enum(['latest', 'all']),
+    })
+    .strict(),
+  plan: ({ kind, which }) =>
+    plan(
+      SCHEDULED_COMMANDS[kind],
+      { action: 'cancel', target: { kind: which } },
+      request(
+        'timer.set',
+        which === 'all' ? `Cancel all the ${kind}s` : `Cancel the latest ${kind}`,
+      ),
+    ),
+});
+
+const addNote = defineTool({
+  name: 'add_note',
+  description:
+    'Save a note for the user, a few lines of text at most, so that they can find it later.',
+  args: z.object({ text: paragraph(1000) }).strict(),
+  plan: ({ text }) => plan('notes', { action: 'add', text }, request('note.write', 'Save a note')),
+});
+
+const listNotes = defineTool({
+  name: 'list_notes',
+  description: 'List the saved notes, or only those that contain some words.',
+  args: z.object({ query: line(80).optional() }).strict(),
+  plan: ({ query }) =>
+    plan(
+      'notes',
+      { action: 'list', ...(query === undefined ? {} : { query }) },
+      request('info.query', 'List the notes'),
+    ),
+});
+
+const deleteLastNote = defineTool({
+  name: 'delete_last_note',
+  description: 'Delete the most recent note.',
+  args: z.object({}).strict(),
+  plan: () =>
+    plan('notes', { action: 'delete-last' }, request('note.delete', 'Delete the latest note')),
+});
+
+const clearNotes = defineTool({
+  name: 'clear_notes',
+  description: 'Delete every note. This cannot be undone.',
+  args: z.object({}).strict(),
+  // Guardian asks first, so the command is told that the question has been answered.
+  plan: () =>
+    plan('notes', { action: 'clear', confirmed: true }, request('note.clear', 'Delete all notes')),
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The PC
+// ---------------------------------------------------------------------------------------------------------------------
+
+const DEFAULT_STEP = 10;
+
+const levelShape = {
+  percent: z.number().int().min(0).max(100).optional(),
+  amount: z.number().int().min(1).max(100).optional(),
+};
+
+type LevelArgs = {
+  action: 'set' | 'up' | 'down' | 'get' | 'mute' | 'unmute';
+  percent?: number | undefined;
+  amount?: number | undefined;
+};
+
+function levelSlots(args: LevelArgs): object | null {
+  switch (args.action) {
+    case 'set':
+      return args.percent === undefined ? null : { action: 'set', percent: args.percent };
+    case 'up':
+    case 'down':
+      return { action: 'step', direction: args.action, amount: args.amount ?? DEFAULT_STEP };
+    case 'get':
+      return { action: 'get' };
+    case 'mute':
+    case 'unmute':
+      return { action: args.action };
+  }
+}
+
+const setVolume = defineTool({
+  name: 'set_volume',
+  description:
+    'Change or read the speaker volume: set it to a percentage, turn it up or down (by 10 unless an amount is given), mute, unmute or just read it.',
+  args: z
+    .object({ action: z.enum(['set', 'up', 'down', 'mute', 'unmute', 'get']), ...levelShape })
+    .strict(),
+  plan: (args) => {
+    const slots = levelSlots(args);
+    if (slots === null) return refuse('To set the volume, say the percentage to set it to.');
+    return args.action === 'get'
+      ? plan('volume', slots, request('system.info', 'Read the volume'))
+      : plan('volume', slots, request('system.volume', 'Change the volume'));
+  },
+});
+
+const setBrightness = defineTool({
+  name: 'set_brightness',
+  description:
+    'Change or read the screen brightness: set it to a percentage, raise or lower it (by 10 unless an amount is given) or just read it.',
+  args: z.object({ action: z.enum(['set', 'up', 'down', 'get']), ...levelShape }).strict(),
+  plan: (args) => {
+    const slots = levelSlots(args);
+    if (slots === null) return refuse('To set the brightness, say the percentage to set it to.');
+    return args.action === 'get'
+      ? plan('brightness', slots, request('system.info', 'Read the brightness'))
+      : plan('brightness', slots, request('system.brightness', 'Change the brightness'));
+  },
+});
+
+const setDarkMode = defineTool({
+  name: 'set_dark_mode',
+  description: 'Switch Windows to dark mode or light mode, or switch between them.',
+  args: z.object({ mode: z.enum(['dark', 'light', 'toggle']) }).strict(),
+  plan: ({ mode }) =>
+    plan(
+      'dark-mode',
+      { mode },
+      request(
+        'system.theme',
+        mode === 'toggle' ? 'Switch between light and dark mode' : `Switch to ${mode} mode`,
+      ),
+    ),
+});
+
+const lockPc = defineTool({
+  name: 'lock_pc',
+  description: 'Lock the PC, so that the user has to sign in again to use it.',
+  args: z.object({}).strict(),
+  plan: () => plan('lock', {}, request('power.lock', 'Lock the PC')),
+});
+
+const power = defineTool({
+  name: 'power',
+  description:
+    'Put the PC to sleep, restart it or shut it down. The user is always asked first and has ten seconds to cancel.',
+  args: z.object({ action: z.enum(['sleep', 'restart', 'shutdown']) }).strict(),
+  // The command asks for confirmation itself: that question is the one put to Guardian.
+  plan: ({ action }) =>
+    plan('power', { action }, null, {
+      sleep: 'power.sleep',
+      restart: 'power.restart',
+      shutdown: 'power.shutdown',
+    }),
+});
+
+const emptyRecycleBin = defineTool({
+  name: 'empty_recycle_bin',
+  description:
+    'Empty the Recycle Bin. This deletes its files for good, so the user is always asked first.',
+  args: z.object({}).strict(),
+  plan: () => plan('recycle-bin', {}, null, { 'empty-recycle-bin': 'trash.empty' }),
+});
+
+const takeScreenshot = defineTool({
+  name: 'take_screenshot',
+  description: 'Take a screenshot of the screen and open it in Capture Studio.',
+  args: z.object({}).strict(),
+  plan: () => plan('screenshot', {}, request('screen.capture', 'Take a screenshot')),
+});
+
+/** The commands that are tools, in the order of the product spec. */
+export const COMMAND_TOOLS: readonly HiveTool[] = [
+  openApp,
+  closeApp,
+  openWebsite,
+  searchWeb,
+  playYoutube,
+  openWindowsSettings,
+  getWeather,
+  defineWord,
+  calculate,
+  convertUnits,
+  getTime,
+  getBattery,
+  getSystemInfo,
+  dailyBriefing,
+  startTimer,
+  setAlarm,
+  setReminder,
+  listTimers,
+  cancelTimers,
+  addNote,
+  listNotes,
+  deleteLastNote,
+  clearNotes,
+  setVolume,
+  setBrightness,
+  setDarkMode,
+  lockPc,
+  power,
+  emptyRecycleBin,
+  takeScreenshot,
+] as readonly HiveTool[];
+
+/** Commands a model must not call, and why. A command is a tool or is listed here: never neither. */
+export const EXCLUDED_COMMANDS: Readonly<Record<string, string>> = {
+  stop: 'The emergency stop belongs to the user: a model must never be able to call it, or to stop it.',
+  repeat:
+    'It reads the last answer aloud, which only means something in the conversation with the user.',
+  'copy-that':
+    'It copies the last answer on screen, which a task does not have. A clipboard tool will come with the file tools.',
+  dictate:
+    "It starts the microphone for the user to speak, which a task cannot do on the user's behalf.",
+  'circle-to-search': 'It opens an overlay for the user to draw on, which needs the user.',
+  'settings-and-help': "The user opens Beekeeper's own settings and help; a task has no reason to.",
+};

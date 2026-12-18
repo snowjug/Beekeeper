@@ -1,0 +1,69 @@
+/**
+ * What a tool is: a name and a description a model can read, the arguments it must send (checked before anything
+ * runs), and a plan that turns valid arguments into the step Guardian is asked about and the work a command does.
+ * Pure data and functions: a tool never touches the computer itself, the executor does that through the gate.
+ */
+import { z } from 'zod';
+import type { ConfirmAction } from '@shared/cards';
+import type { ActionKind } from '@shared/guardian/actions';
+import type { GateRequest } from '../../guardian/gate';
+import type { ToolSpec as ChatToolSpec } from '../../ai/chat';
+
+export interface ToolContext {
+  /** The moment the task runs in: tools that take a time check it against this, never against the clock. */
+  now: Date;
+}
+
+export type ToolPlan =
+  | {
+      ok: true;
+      /** The command module that does the work. */
+      command: string;
+      /** What the command expects, built from the arguments and nothing else. */
+      slots: unknown;
+      /**
+       * What Guardian is asked before the command runs, or null when the command asks for confirmation itself:
+       * `confirmations` then says which kind of step each of its questions is when it is put to Guardian.
+       */
+      gate: GateRequest | null;
+      confirmations?: Readonly<Partial<Record<ConfirmAction, ActionKind>>>;
+    }
+  | { ok: false; message: string };
+
+export interface HiveTool<A = unknown> {
+  /** What the model calls: lower-case letters, digits and "_", at most 40 characters. */
+  readonly name: string;
+  /** What it does and when to use it, for the model. */
+  readonly description: string;
+  /** The arguments the model must send. An object that is `.strict()`: anything else is refused. */
+  readonly args: z.ZodType<A>;
+  plan(args: A, ctx: ToolContext): ToolPlan;
+}
+
+export function defineTool<A>(tool: {
+  name: string;
+  description: string;
+  args: z.ZodType<A>;
+  plan: (args: A, ctx: ToolContext) => ToolPlan;
+}): HiveTool<A> {
+  return tool;
+}
+
+/** A tool as a model is shown it: the name, the description and the JSON Schema of the arguments. */
+export function toolDefinition(tool: HiveTool): ChatToolSpec {
+  const schema = z.toJSONSchema(tool.args, { target: 'draft-7', io: 'input' }) as Record<
+    string,
+    unknown
+  >;
+  delete schema['$schema'];
+  return { name: tool.name, description: tool.description, parameters: schema };
+}
+
+/** Why a model's arguments were refused, in one line a model can act on. Never echoes what was sent. */
+export function describeArgsProblem(error: z.ZodError): string {
+  const issues = error.issues.slice(0, 3).map((issue) => {
+    const where = issue.path.length === 0 ? 'the arguments' : `"${issue.path.join('.')}"`;
+    return `${where}: ${issue.message}`;
+  });
+  return `The arguments were not accepted (${issues.join('; ')}).`;
+}

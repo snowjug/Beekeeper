@@ -31,6 +31,11 @@ export const ACTION_CATALOG = {
   'screen.read': { risk: 'observe', capability: 'screen', label: 'Read text on the screen' },
   'window.list': { risk: 'observe', capability: 'screen', label: 'List the open windows' },
   'system.info': { risk: 'observe', label: 'Read system information', scope: 'system' },
+  'info.query': {
+    risk: 'observe',
+    label: 'Look something up: the weather, a word, a sum or the time',
+    scope: 'system',
+  },
   'clipboard.read': {
     risk: 'observe',
     capability: 'clipboard',
@@ -62,11 +67,13 @@ export const ACTION_CATALOG = {
   'clipboard.write': { risk: 'medium', label: 'Copy to the clipboard', scope: 'system' },
   'file.write': { risk: 'medium', label: 'Create or change a file', scope: 'system' },
   'message.compose': { risk: 'medium', label: 'Write a message draft', scope: 'system' },
+  'note.delete': { risk: 'medium', label: 'Delete a note', scope: 'system' },
 
   'app.close': { risk: 'high', label: 'Close an app' },
   'file.move': { risk: 'high', label: 'Move or rename a file', scope: 'system' },
   'file.delete': { risk: 'high', label: 'Delete a file', scope: 'system' },
   'message.send': { risk: 'high', label: 'Send a message', scope: 'system' },
+  'note.clear': { risk: 'high', label: 'Delete all notes', scope: 'system' },
   'system.setting': { risk: 'high', label: 'Change a Windows setting', scope: 'system' },
   'power.lock': { risk: 'high', label: 'Lock the PC', scope: 'system' },
 
