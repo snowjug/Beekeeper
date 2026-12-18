@@ -4,6 +4,8 @@ import type { AppPaths } from './paths';
 import type { AssistantService } from './assistant/assistantService';
 import type { CircleWindowController } from './circle/windowController';
 import type { WakeWordController } from './wake/controller';
+import type { AuditLog } from './guardian/audit';
+import type { EmergencyStop } from './guardian/stop';
 import type { ConfirmationServiceImpl } from './services/confirmation';
 import type { HistoryServiceImpl } from './services/history';
 import type { ModelManager } from './services/modelManager';
@@ -46,6 +48,10 @@ export interface AppContext {
   notes: NotesService;
   timers: TimersServiceImpl;
   confirmations: ConfirmationServiceImpl;
+  /** The emergency stop: Esc, "stop" and the Stop buttons all end up here. */
+  stop: EmergencyStop;
+  /** Guardian's audit log, opened on first use. */
+  audit: () => AuditLog;
   models: ModelManager;
   updates: UpdateController;
   settingsView: () => SettingsView;

@@ -8,6 +8,7 @@ import type { Card } from '../cards';
 import { SettingsPatchSchema, type SettingsView } from '../settings';
 import type { WindowRole } from '../windows';
 import { dictationEventSchemas, dictationInvokeSchemas } from './areas/dictation.contract';
+import { guardianInvokeSchemas } from './areas/guardian.contract';
 import { speechEventSchemas, speechInvokeSchemas } from './areas/speech.contract';
 import { studioEventSchemas, studioInvokeSchemas } from './areas/studio.contract';
 import { EVENT_CHANNELS, INVOKE_CHANNELS, type EventChannel, type InvokeChannel } from './channels';
@@ -81,6 +82,7 @@ export const invokeSchemas = {
   ...speechInvokeSchemas,
   ...studioInvokeSchemas,
   ...dictationInvokeSchemas,
+  ...guardianInvokeSchemas,
   'app:info': { input: z.void(), output: out<AppInfo>() },
   'app:log': {
     input: z.object({

@@ -40,6 +40,9 @@ import type { AppContext } from './context';
 import { loadDotEnvFiles, readAzureEnv } from './env';
 import { HotkeyManager } from './hotkeys';
 import { createFeatures, type Features } from './features';
+import { createGuardianCore } from './guardian';
+import { registerGuardianHandlers } from './guardian/handlers';
+import { STOP_OPERATIONS } from './guardian/stopReport';
 import { registerAiHandlers, registerCircleHandlers } from './ipc/circleHandlers';
 import { registerCoreHandlers } from './ipc/handlers';
 import { IpcRouter } from './ipc/router';
@@ -144,6 +147,10 @@ export function bootstrap(mainDir: string): AppContext {
     `Starting Beekeeper ${app.getVersion()} (electron ${process.versions.electron}, ${dev ? 'dev' : 'packaged'}${portable ? ', portable' : ''})`,
   );
 
+  // The emergency stop exists from the start: whatever can run on the user's behalf registers with it.
+  const guardianCore = createGuardianCore({ auditDir: paths.auditDir, logger });
+  const { stop } = guardianCore;
+
   // ---- configuration --------------------------------------------------------------------------
   const dotenv = loadDotEnvFiles([
     join(paths.userData, '.env'),
@@ -216,6 +223,14 @@ export function bootstrap(mainDir: string): AppContext {
         confirmId: event.confirmId,
         replacement,
       });
+    },
+  });
+  // Esc, "stop" and the Stop buttons end a pending confirmation, a streamed answer and speech together.
+  stop.register({ id: STOP_OPERATIONS.confirmations, cancel: () => confirmations.cancelAll() });
+  stop.register({
+    id: STOP_OPERATIONS.speech,
+    cancel: () => {
+      windows.send('assistant', 'assistant:stopSpeaking', {});
     },
   });
   const models = new ModelManager({ modelsDir: paths.modelsDir, fetch: netFetch, logger });
@@ -331,6 +346,7 @@ export function bootstrap(mainDir: string): AppContext {
     emitStream: (event) => windows.send('assistant', 'assistant:stream', event),
     newId: randomUUID,
   });
+  stop.register({ id: STOP_OPERATIONS.streams, cancel: () => assistantService.cancelStreams() });
   const services: CommandServices = {
     system,
     weather,
@@ -342,7 +358,7 @@ export function bootstrap(mainDir: string): AppContext {
     ui: createUiBridge({
       windows,
       openers,
-      confirmations,
+      stop,
       getAssistant: () => assistantService,
       startCircle: () => startCircle('voice'),
       // Late-bound: the feature modules are created once the IPC router exists.
@@ -456,6 +472,8 @@ export function bootstrap(mainDir: string): AppContext {
     notes,
     timers,
     confirmations,
+    stop,
+    audit: guardianCore.audit,
     models,
     updates,
     settingsView,
@@ -469,6 +487,7 @@ export function bootstrap(mainDir: string): AppContext {
     logger,
   });
   registerCoreHandlers(router, ctx);
+  registerGuardianHandlers({ router, stop });
   registerCircleHandlers(router, { service: circleService, controller: circle, windows });
   registerAiHandlers(router, {
     ai,
@@ -570,6 +589,8 @@ export function bootstrap(mainDir: string): AppContext {
     // Beekeeper lives in the tray: closing windows must not quit the app.
   });
   app.on('before-quit', () => {
+    // Nothing started on the user's behalf may outlive the app.
+    stop.trigger('shutdown');
     hotkeys.dispose();
     updates.stop();
     timers.dispose();

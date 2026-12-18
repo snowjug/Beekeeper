@@ -4,6 +4,7 @@ import type { ConfirmResult, VoiceModelState } from '@shared/ipc/types';
 import type { ModelProgress } from '@shared/models';
 import { parseSafeExternalUrl } from '@shared/url';
 import type { AppContext } from '../context';
+import { cancelledTotal } from '../guardian/stopReport';
 import { isAllowedUserPath } from '../pathGuard';
 import { displayUnderCursor } from '../windows/assistantController';
 import { toVoiceModelState } from './modelState';
@@ -102,7 +103,7 @@ export function registerCoreHandlers(router: IpcRouter, ctx: AppContext): void {
 
   router.handle('assistant:cancelPending', ({ confirmId }) => {
     if (confirmId) return { cancelled: ctx.confirmations.cancel(confirmId) ? 1 : 0 };
-    return { cancelled: ctx.confirmations.cancelAll() + ctx.assistantService.cancelStreams() };
+    return { cancelled: cancelledTotal(ctx.stop.trigger('ui')) };
   });
 
   router.handle('assistant:cardAction', async ({ action }) => {
@@ -134,6 +135,8 @@ export function registerCoreHandlers(router: IpcRouter, ctx: AppContext): void {
     ctx.assistant.setPinned(pinned);
   });
   router.handle('assistant:close', ({ reason }) => {
+    // Esc is the user's "stop": it ends whatever is still running for them, then closes the bar.
+    if (reason === 'escape') ctx.stop.trigger('esc');
     ctx.assistant.hide(reason === 'escape' ? 'escape' : 'api');
   });
   router.handle('assistant:hidden', () => {

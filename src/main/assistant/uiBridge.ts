@@ -2,7 +2,8 @@ import { clipboard, shell } from 'electron';
 import type { Logger } from '@shared/logger';
 import { parseSafeExternalUrl } from '@shared/url';
 import type { UiBridge } from '../commands/types';
-import type { ConfirmationServiceImpl } from '../services/confirmation';
+import type { EmergencyStop } from '../guardian/stop';
+import { pendingCounts } from '../guardian/stopReport';
 import type { WindowManager } from '../windows/manager';
 import type { WindowOpeners } from '../windows/openers';
 import type { AssistantService } from './assistantService';
@@ -10,7 +11,8 @@ import type { AssistantService } from './assistantService';
 export interface UiBridgeDeps {
   windows: WindowManager;
   openers: WindowOpeners;
-  confirmations: ConfirmationServiceImpl;
+  /** The emergency stop: "stop" cancels pending confirmations and streamed answers through it. */
+  stop: Pick<EmergencyStop, 'trigger'>;
   /** Late-bound: the assistant service is created after the services that contain this bridge. */
   getAssistant: () => AssistantService;
   startCircle: () => void;
@@ -42,10 +44,7 @@ export function createUiBridge(deps: UiBridgeDeps): UiBridge {
       deps.windows.send('assistant', 'assistant:stopSpeaking', {});
     },
     cancelPending() {
-      return {
-        confirmations: deps.confirmations.cancelAll(),
-        streams: deps.getAssistant().cancelStreams(),
-      };
+      return pendingCounts(deps.stop.trigger('voice'));
     },
     copyToClipboard(text) {
       void clipboard

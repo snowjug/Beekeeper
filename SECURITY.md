@@ -58,6 +58,13 @@ architecture is built around "renderers cannot do anything the main process has 
   Windows refuses synthetic input (an elevated app), the text goes to the clipboard instead. Transcripts are never logged.
 - **Dangerous actions need confirmation.** Shutdown, restart, sleep, empty recycle bin and force
   close always ask first; power actions add a 10 second cancel countdown.
+- **One emergency stop.** Esc and the `stop` command end everything that runs on your behalf
+  (pending confirmations, streamed answers, speech and, in later versions, agent tasks) through a single registry.
+  It never asks a model and never waits for the work to finish: the abort signal of a task fires at once and the
+  task's result is dropped. Every stop that reached something is recorded in a hash-chained audit log
+  (`%APPDATA%\Beekeeper\audit`, up to 5 files of 1 MB, secrets redacted). The log is tamper-evident, not
+  tamper-proof: whoever can rewrite every file can forge a consistent chain, but nobody can change, remove or insert
+  one entry without `verify()` pointing at it.
 - **Updates** come from GitHub Releases over HTTPS through `electron-updater` (and are disabled for the
   portable build). Releases are **not code signed**, so Windows SmartScreen shows a warning on first
   run ("More info" > "Run anyway"). Verify downloads against the release page.

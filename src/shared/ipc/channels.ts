@@ -5,6 +5,7 @@
  */
 import type { WindowRole } from '../windows';
 import { DICTATION_EVENTS, DICTATION_INVOKE } from './areas/dictation.channels';
+import { GUARDIAN_INVOKE } from './areas/guardian.channels';
 import { SPEECH_EVENTS, SPEECH_INVOKE } from './areas/speech.channels';
 import { STUDIO_EVENTS, STUDIO_INVOKE } from './areas/studio.channels';
 
@@ -29,6 +30,7 @@ export const INVOKE_CHANNELS = {
   ...SPEECH_INVOKE,
   ...STUDIO_INVOKE,
   ...DICTATION_INVOKE,
+  ...GUARDIAN_INVOKE,
 
   // app
   'app:info': ALL,

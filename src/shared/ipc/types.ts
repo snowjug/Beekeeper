@@ -9,6 +9,7 @@ export type {
   DictationStatus,
   DictationSubmitResult,
 } from './areas/dictation.contract';
+export type { GuardianStopResult } from './areas/guardian.contract';
 export type {
   SpeechPackState,
   SpeechState,

@@ -4,6 +4,21 @@ All notable changes to Beekeeper are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- **One emergency stop (Guardian).** Everything that runs on your behalf now registers with a single stop: a
+  pending confirmation, a streamed answer and speech today, and the agent tasks the next versions add. Esc in the
+  assistant bar and the `stop` command both trigger it, it never asks a model and never waits for anything to
+  finish. Every stop that reached something is written to a new tamper-evident audit log
+  (`%APPDATA%\Beekeeper\audit`): who pressed what, what was cancelled and how fast.
+
+### Changed
+
+- Esc in the assistant bar now also cancels a pending confirmation and a streamed answer, as the `stop` command always
+  did. Before, it only closed the bar, stopped the voice and the microphone.
+
 ## [1.1.1] - 2026-11-11
 
 ### Changed

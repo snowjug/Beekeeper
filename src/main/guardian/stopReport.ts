@@ -1,0 +1,38 @@
+/** What an emergency stop did, in the forms the audit log, the stop command and the windows need. */
+import type { StopResult } from './stop';
+
+/** Names of the operations the application registers with the stop. */
+export const STOP_OPERATIONS = {
+  confirmations: 'confirmations',
+  streams: 'ai-streams',
+  speech: 'speech',
+} as const;
+
+/** Things that were actually cancelled (a confirmation, an answer, a task), not merely asked to stop. */
+export function cancelledTotal(result: StopResult): number {
+  return Object.values(result.cancelled).reduce((sum, count) => sum + count, 0);
+}
+
+/** True when the stop reached something, which makes it worth a line in the audit log. */
+export function stopMattered(result: StopResult): boolean {
+  return cancelledTotal(result) > 0 || result.failed.length > 0;
+}
+
+/** What the "stop" command has always reported back. */
+export function pendingCounts(result: StopResult): { confirmations: number; streams: number } {
+  return {
+    confirmations: result.cancelled[STOP_OPERATIONS.confirmations] ?? 0,
+    streams: result.cancelled[STOP_OPERATIONS.streams] ?? 0,
+  };
+}
+
+/** One line for the audit log: "cancelled confirmations 1, task:7f3a 1; could not cancel speech". */
+export function describeStop(result: StopResult): string {
+  const done = Object.entries(result.cancelled)
+    .filter(([, count]) => count > 0)
+    .map(([id, count]) => `${id} ${count}`);
+  const sentences: string[] = [];
+  if (done.length > 0) sentences.push(`cancelled ${done.join(', ')}`);
+  if (result.failed.length > 0) sentences.push(`could not cancel ${result.failed.join(', ')}`);
+  return sentences.length === 0 ? 'nothing was running' : sentences.join('; ');
+}
