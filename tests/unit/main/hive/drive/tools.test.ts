@@ -2338,6 +2338,16 @@ describe('each way of working the screen', () => {
       expect(desktop.acts).toHaveLength(1);
     });
 
+    it('is refused at its last piece when a space that kept it apart was deleted first', async () => {
+      const { run, task, desktop } = await looked(changing());
+      expect((await run(task, 'type_text', { text: 'sk-12345678 ' })).status).toBe('done');
+      expect((await run(task, 'press_keys', { keys: ['backspace'] })).status).toBe('done');
+      const last = await run(task, 'type_text', { text: 'abcdefghij' });
+      expect(last.status).toBe('refused');
+      expect(last.observation).toContain('looks like a password or a key');
+      expect(desktop.acts).toHaveLength(2);
+    });
+
     it.each([
       ['a click, which may put the cursor in the text', ['click']],
       ['Enter, which may leave the field or take a new line', ['press', 'enter']],
