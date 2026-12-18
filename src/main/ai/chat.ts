@@ -1,0 +1,65 @@
+/** The language-model port: what Beekeeper asks of a model and what comes back, whoever provides it. */
+import type { ProviderInfo } from '@shared/ai/providers';
+
+export interface ChatText {
+  type: 'text';
+  text: string;
+}
+
+export interface ChatImage {
+  type: 'image';
+  mimeType: 'image/png' | 'image/jpeg' | 'image/webp';
+  /** Base64 of the picture, without a "data:" prefix. */
+  data: string;
+}
+
+export type ChatPart = ChatText | ChatImage;
+
+export interface ToolCall {
+  id: string;
+  name: string;
+  /** The arguments as JSON text, exactly as the model wrote them: validate before use. */
+  arguments: string;
+}
+
+export type ChatMessage =
+  | { role: 'system'; content: string }
+  | { role: 'user'; content: string | readonly ChatPart[] }
+  | { role: 'assistant'; content: string; toolCalls?: readonly ToolCall[] }
+  | { role: 'tool'; toolCallId: string; content: string };
+
+export interface ToolSpec {
+  /** Letters, digits, "_" and "-", at most 64 characters (what every provider accepts). */
+  name: string;
+  description: string;
+  /** JSON Schema of the arguments: an object schema. */
+  parameters: Record<string, unknown>;
+}
+
+export type ToolChoice = 'auto' | 'none' | 'required';
+
+export interface ChatRequest {
+  messages: readonly ChatMessage[];
+  tools?: readonly ToolSpec[];
+  toolChoice?: ToolChoice;
+  temperature?: number;
+  maxOutputTokens?: number;
+}
+
+export type FinishReason = 'stop' | 'tool-calls' | 'length' | 'filtered';
+
+/** What a streamed answer is made of. A tool call is only emitted once it is complete. */
+export type ChatEvent =
+  | { type: 'text'; delta: string }
+  | { type: 'tool-call'; call: ToolCall }
+  | { type: 'usage'; inputTokens: number; outputTokens: number }
+  | { type: 'done'; reason: FinishReason };
+
+export interface ChatProvider {
+  readonly info: ProviderInfo;
+  /**
+   * Streams the answer. Failures are thrown as `AiError` (never a raw network error), and an aborted
+   * `signal` ends the stream at once with an `aborted` error.
+   */
+  stream(request: ChatRequest, signal: AbortSignal): AsyncIterable<ChatEvent>;
+}

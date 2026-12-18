@@ -1,0 +1,98 @@
+import { describe, expect, it } from 'vitest';
+import { AiError, failureMessage, shouldFailOver, type AiErrorKind } from '@main/ai/errors';
+import { AiError as AzureAiError, describeAiError } from '@main/ai/azureOpenAi';
+
+const ALL_KINDS: readonly AiErrorKind[] = [
+  'unconfigured',
+  'auth',
+  'not-found',
+  'rate-limit',
+  'content-filter',
+  'bad-request',
+  'server',
+  'network',
+  'timeout',
+  'aborted',
+  'budget',
+  'no-provider',
+];
+
+describe('what happens next after a failure', () => {
+  it('goes on to another provider when the trouble is the provider', () => {
+    for (const kind of [
+      'unconfigured',
+      'auth',
+      'not-found',
+      'rate-limit',
+      'server',
+      'network',
+      'timeout',
+    ] as const) {
+      expect(shouldFailOver(kind), kind).toBe(true);
+    }
+  });
+
+  it('stops when going on would dodge a refusal, break a limit or ignore a cancel', () => {
+    for (const kind of [
+      'content-filter',
+      'bad-request',
+      'aborted',
+      'budget',
+      'no-provider',
+    ] as const) {
+      expect(shouldFailOver(kind), kind).toBe(false);
+    }
+  });
+
+  it('decides for every kind', () => {
+    const failOver = ALL_KINDS.filter((kind) => shouldFailOver(kind));
+    expect(failOver).toHaveLength(7);
+  });
+});
+
+describe('what the user is told', () => {
+  it('names the provider in every sentence that is about one, and is never empty', () => {
+    for (const kind of ALL_KINDS) {
+      const message = failureMessage(kind, 'Ollama llama3.2');
+      expect(message, kind).not.toBe('');
+      if (!['aborted', 'budget', 'no-provider'].includes(kind)) {
+        expect(message, kind).toContain('Ollama llama3.2');
+      }
+    }
+  });
+
+  it('points to the place where each problem is fixed', () => {
+    expect(failureMessage('auth', 'X')).toBe(
+      'X rejected the API key. Check the key in Settings > AI.',
+    );
+    expect(failureMessage('budget', 'X')).toMatch(/spending limit/);
+    expect(failureMessage('budget', 'X')).toMatch(/Settings > AI/);
+    expect(failureMessage('no-provider', 'X')).toBe(
+      'No language model is set up. Add one in Settings > AI.',
+    );
+  });
+
+  it('never carries anything but the provider name that it was given', () => {
+    for (const kind of ALL_KINDS) {
+      expect(failureMessage(kind, 'Label'), kind).not.toMatch(/sk-|Bearer|api-key/i);
+    }
+  });
+});
+
+describe('the error type shared with the Azure client', () => {
+  it('is the same class, so an Azure failure is understood by every provider', () => {
+    expect(AzureAiError).toBe(AiError);
+    const error = new AzureAiError('rate-limit', 'slow down', 429);
+    expect(error).toBeInstanceOf(AiError);
+    expect(shouldFailOver(error.kind)).toBe(true);
+    expect(error.status).toBe(429);
+  });
+
+  it('is described for the new kinds too, without a wrong word about Azure', () => {
+    expect(describeAiError(new AiError('budget', 'x'))).toMatch(/spending limit/);
+    expect(describeAiError(new AiError('no-provider', 'x'))).toMatch(/No language model/);
+    expect(describeAiError(new AiError('auth', 'x'))).toBe(
+      'Azure rejected the API key. Check the key in Settings > AI.',
+    );
+  });
+});

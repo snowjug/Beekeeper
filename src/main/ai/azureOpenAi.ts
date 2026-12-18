@@ -1,5 +1,9 @@
 import type { Logger } from '@shared/logger';
 import type { AiTestResult } from '@shared/ipc/types';
+import { AiError, failureMessage, type AiErrorKind } from './errors';
+
+// The error type is shared by every provider; it started life here.
+export { AiError, type AiErrorKind } from './errors';
 
 export interface AzureOpenAiConfig {
   /** https://<resource>.openai.azure.com (a trailing slash is tolerated). */
@@ -17,30 +21,9 @@ export interface ChatMessage {
   content: string | ChatPart[];
 }
 
-export type AiErrorKind =
-  | 'unconfigured'
-  | 'auth'
-  | 'not-found'
-  | 'rate-limit'
-  | 'content-filter'
-  | 'bad-request'
-  | 'server'
-  | 'network'
-  | 'timeout'
-  | 'aborted';
+type AzureErrorKind = Exclude<AiErrorKind, 'budget' | 'no-provider'>;
 
-export class AiError extends Error {
-  constructor(
-    readonly kind: AiErrorKind,
-    message: string,
-    readonly status?: number,
-  ) {
-    super(message);
-    this.name = 'AiError';
-  }
-}
-
-const FRIENDLY: Record<AiErrorKind, string> = {
+const FRIENDLY: Record<AzureErrorKind, string> = {
   unconfigured: 'Azure OpenAI is not set up. Add an endpoint, deployment and key in Settings > AI.',
   auth: 'Azure rejected the API key. Check the key in Settings > AI.',
   'not-found':
@@ -56,7 +39,10 @@ const FRIENDLY: Record<AiErrorKind, string> = {
 
 /** User-facing sentence for any failure (never contains keys or response bodies). */
 export function describeAiError(error: unknown): string {
-  return error instanceof AiError ? FRIENDLY[error.kind] : FRIENDLY.server;
+  if (!(error instanceof AiError)) return FRIENDLY.server;
+  return error.kind === 'budget' || error.kind === 'no-provider'
+    ? failureMessage(error.kind, 'Azure OpenAI')
+    : FRIENDLY[error.kind];
 }
 
 export function errorFromStatus(status: number, body: string): AiError {
