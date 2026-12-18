@@ -23,6 +23,7 @@ import {
   MAX_WAIT_MS,
   parseChord,
   sameWindow,
+  typedByChord,
   type DesktopAction,
   type EngineState,
   type MonitorInfo,
@@ -144,6 +145,10 @@ const UNREAD_WORDS =
 const MAX_SHOWN_CHARS = 40;
 /** How much of what was read at the place of a step the user is shown with the question. */
 const MAX_READ_SHOWN_CHARS = 80;
+/** How much of what a task typed is remembered, to see whether a secret that is typed in pieces has become whole. */
+const MAX_TYPED_MEMORY_CHARS = 200;
+const SECRET_IN_PIECES =
+  'What has been typed so far, with this, looks like a password or a key. Never type secrets: the user types them.';
 /** What a task is told when the screen is not looked at: only the code of the failure matters, not this text. */
 const WORDS_OF_TAKEOVER = 'The user took over the screen engine during the task.';
 /** What a task is told when the window in front is one that is not looked at. It never says which window it is. */
@@ -212,6 +217,8 @@ class Looks {
   private monitor: string | undefined = undefined;
   /** The monitors the last look listed. Kept when that look is lost: their names are still good. */
   private known: readonly MonitorInfo[] = [];
+  /** The last of what the task typed, by text and by keys: a secret that is typed in pieces is whole in here. */
+  private typed = '';
 
   private enter(taskId: string): void {
     if (taskId === this.taskId) return;
@@ -226,6 +233,17 @@ class Looks {
     this.interruption = false;
     this.monitor = undefined;
     this.known = [];
+    this.typed = '';
+  }
+
+  typedOf(taskId: string): string {
+    return taskId === this.taskId ? this.typed : '';
+  }
+
+  /** The task is about to type this: it joins what was typed before, of which only the last part is kept. */
+  typeMore(taskId: string, text: string): void {
+    this.enter(taskId);
+    this.typed = `${this.typed}${text}`.slice(-MAX_TYPED_MEMORY_CHARS);
   }
 
   /** The task has asked to work the screen, and the user allowed it: the tools for it are offered from now on. */
@@ -532,6 +550,8 @@ interface Step {
   label?: string;
   /** The places a pointer step lands on (both ends of a drag); absent for keys and typing, which land in the window in front. */
   points?: readonly Point[];
+  /** The text that the step puts into a field, for what is typed in pieces to be seen as one; absent for the rest. */
+  typed?: string;
   done: string;
 }
 
@@ -834,6 +854,19 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
         // A window whose program is not known cannot be judged by any rule: it is not worked (Beekeeper's own windows
         // are: Guardian refuses those by name).
         if (window.app === null && !window.own) return { ok: false, message: UNKNOWN_PROGRAM };
+        // A secret may be typed in pieces, each of them harmless: what is typed is held against what the task typed
+        // before it, in either order (a piece can be put in front of the others by moving the cursor).
+        if (step.typed !== undefined) {
+          const earlier = looks.typedOf(ctx.taskId);
+          if (
+            [`${earlier}${step.typed}`, `${step.typed}${earlier}`].some(
+              (together) => redactString(together) !== together,
+            )
+          ) {
+            return { ok: false, message: SECRET_IN_PIECES };
+          }
+          looks.typeMore(ctx.taskId, step.typed);
+        }
         // What a model calls a control is only its word for it. What is written at the place is read by Beekeeper
         // itself: a "Continue" that is really a "Send", or a "Paste", is judged as that, and a place that nothing could
         // be read at is one that is not known, and is asked about.
@@ -1036,6 +1069,7 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
             kind: 'input.type',
             summary: `Type "${shorten(text)}"`,
             detail: text,
+            typed: text,
             done: 'Typed it.',
           }
         : 'That text looks like a password or a key. Never type secrets: the user types them.',
@@ -1050,10 +1084,12 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
       const chord = parseChord(keys);
       if (!chord.ok) return chord.message;
       const kind = chordKind(chord.keys);
+      const typed = typedByChord(chord.keys);
       return {
         action: { type: 'key', keys: chord.keys },
         kind,
         summary: `Press ${chord.keys.join('+')}${kind === 'app.close' ? ' (closes the window)' : kind === 'input.delete' ? ' (deletes)' : kind === 'clipboard.paste' ? ' (pastes the clipboard)' : ''}`,
+        ...(typed === undefined ? {} : { typed }),
         done: 'Pressed the keys.',
       };
     },

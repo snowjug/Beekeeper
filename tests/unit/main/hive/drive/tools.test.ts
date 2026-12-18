@@ -2126,13 +2126,18 @@ describe('telling the rest of the app about the screen', () => {
 });
 
 describe('each way of working the screen', () => {
-  async function looked() {
-    const harness = setup();
+  async function looked(options: Parameters<typeof setup>[0] = {}) {
+    const harness = setup(options);
     const task = harness.begin();
     await harness.run(task, 'look_at_screen');
     harness.approvals.asked.length = 0;
     return { ...harness, task };
   }
+
+  /** A screen that is different after every step, so that no step is taken to have missed. */
+  const changing = (): Parameters<typeof setup>[0] => ({
+    screens: Array.from({ length: 100 }, (_, index) => screen(`step-${index}`)),
+  });
 
   it('moves the pointer, and scrolls down or up', async () => {
     const { run, task, desktop, approvals } = await looked();
@@ -2183,6 +2188,78 @@ describe('each way of working the screen', () => {
     }
     expect(desktop.acts).toEqual([]);
     expect(approvals.asked).toEqual([]);
+  });
+
+  describe('a secret that is typed in pieces', () => {
+    const FILLER = 'x'.repeat(24);
+    const HEX = '0123456789abcdef0123456789abcde';
+
+    it('is refused at the piece that makes it whole, though each piece alone is harmless', async () => {
+      const { run, task, desktop } = await looked(changing());
+      const first = await run(task, 'type_text', { text: 'sk-' });
+      expect(first.status).toBe('done');
+      const second = await run(task, 'type_text', { text: FILLER });
+      expect(second.status).toBe('refused');
+      expect(second.observation).toContain('looks like a password or a key');
+      expect(desktop.acts).toEqual([{ type: 'type', text: 'sk-' }]);
+    });
+
+    it('is refused when the pieces come in the other order: the end is typed first, then the start put before it', async () => {
+      const { run, task, desktop } = await looked(changing());
+      expect((await run(task, 'type_text', { text: FILLER })).status).toBe('done');
+      const second = await run(task, 'type_text', { text: 'sk-' });
+      expect(second.status).toBe('refused');
+      expect(desktop.acts).toEqual([{ type: 'type', text: FILLER }]);
+    });
+
+    it('counts the keys that type a letter or a digit, with or without shift, as typing', async () => {
+      const { run, task, desktop } = await looked(changing());
+      expect((await run(task, 'type_text', { text: HEX })).status).toBe('done');
+      for (const keys of [['e'], ['shift', 'e']]) {
+        const last = await run(task, 'press_keys', { keys });
+        expect(last.status, keys.join('+')).toBe('refused');
+        expect(last.observation).toContain('looks like a password or a key');
+      }
+      expect(desktop.acts).toEqual([{ type: 'type', text: HEX }]);
+    });
+
+    it('counts the pieces that were typed by keys as well as the ones that were typed as text', async () => {
+      const { run, task } = await looked(changing());
+      for (const key of HEX.split('')) {
+        expect((await run(task, 'press_keys', { keys: [key] })).status, key).toBe('done');
+      }
+      const last = await run(task, 'press_keys', { keys: ['e'] });
+      expect(last.status).toBe('refused');
+    });
+
+    it('is not mixed with what a key that is not typing does: a chord for a shortcut is not text', async () => {
+      const { run, task } = await looked(changing());
+      expect((await run(task, 'type_text', { text: HEX })).status).toBe('done');
+      // Typed, "e" would make the 32 characters of a key; as a shortcut it types nothing.
+      expect((await run(task, 'press_keys', { keys: ['ctrl', 'e'] })).status).toBe('done');
+      expect((await run(task, 'press_keys', { keys: ['alt', 'e'] })).status).toBe('done');
+      expect((await run(task, 'press_keys', { keys: ['left'] })).status).toBe('done');
+    });
+
+    it('is forgotten at the end of the task: the next task starts with nothing typed', async () => {
+      const made = await looked(changing());
+      expect((await made.run(made.task, 'type_text', { text: 'sk-' })).status).toBe('done');
+      const next = made.begin('task-2');
+      await made.run(next, 'look_at_screen');
+      expect((await made.run(next, 'type_text', { text: FILLER })).status).toBe('done');
+    });
+
+    it('is not held against text that is only long: harmless words typed across calls are not a secret', async () => {
+      const { run, task } = await looked(changing());
+      for (const text of [
+        'Dear Priya, ',
+        'thank you for the ',
+        'files you sent. ',
+        'Best wishes',
+      ]) {
+        expect((await run(task, 'type_text', { text })).status, text).toBe('done');
+      }
+    });
   });
 
   it.each([

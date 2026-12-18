@@ -85,7 +85,7 @@ A window on a monitor that the picture does not show does not count. The same ho
 after a step. The screen engine itself (DeskDive) runs on this PC only while a task needs it, and ends
 a minute after the last one, is given no key or token of Beekeeper's, and is never connected to a model or to the network
 by Beekeeper: it only takes the pictures and moves the pointer and the keyboard when it is told to. Text that looks like
-a password or a key is never typed by a task, and a step in a window of a password manager, or of an app you listed as
+a password or a key is never typed by a task, not even in pieces over several steps, and a step in a window of a password manager, or of an app you listed as
 never to be touched, is refused.
 
 ## Your control

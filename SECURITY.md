@@ -117,7 +117,8 @@ architecture is built around "renderers cannot do anything the main process has 
   that the window in front is the one you were asked about, press only keys on a short list (never the Windows key; Alt+F4
   and Delete always ask; a paste, Ctrl+V or a control that says Paste, needs the clipboard permission as reading the
   clipboard does, and is refused while it is off, which is how Beekeeper starts), refuse to type text that looks like a
-  password or a key, and treat everything the program
+  password or a key (also when it is typed in pieces over several steps, by text or by keys: what a task typed is held
+  against what it typed before in the same task), and treat everything the program
   answers as data: parsed against a schema, window titles cut to one clean line, its own words never shown to a model.
   A click, a scroll, a pointer move or a drag goes to the window under the pointer, not to the one in front, so Windows
   is asked which window that is (both ends of a drag, which must be in one window) and Guardian is asked about that
