@@ -585,6 +585,83 @@ describe('what is written where a step lands, as against what the model says it 
   });
 });
 
+describe('programs that start other programs', () => {
+  const allowed = (app: string) => ({
+    autonomy: 'allow-list' as const,
+    appRules: [{ app, access: 'allow' as const }],
+    clipboardAccess: 'allow' as const,
+  });
+
+  it.each([
+    'explorer',
+    'Explorer.EXE',
+    'SearchHost',
+    'StartMenuExperienceHost',
+    'ShellExperienceHost',
+  ])(
+    'always asks about typing, keys and a paste in %s, though it is allowed and the level is the highest',
+    (app) => {
+      for (const kind of ['input.type', 'input.key', 'clipboard.paste'] as const) {
+        const result = run({ kind, target: { app } }, allowed(app));
+        expect(result, `${app} ${kind}`).toMatchObject({
+          verdict: 'ask',
+          code: 'always-ask',
+          risk: 'high',
+        });
+        expect(result.warnings).toHaveLength(1);
+      }
+    },
+  );
+
+  it('asks about a click or a drag in the Start menu and in search, which start programs, but not in File Explorer', () => {
+    for (const app of [
+      'SearchHost',
+      'StartMenuExperienceHost',
+      'ShellExperienceHost',
+      'SearchApp',
+    ]) {
+      for (const kind of ['input.click', 'input.drag'] as const) {
+        expect(run({ kind, target: { app } }, allowed(app)), `${app} ${kind}`).toMatchObject({
+          verdict: 'ask',
+          code: 'always-ask',
+        });
+      }
+    }
+    expect(
+      run({ kind: 'input.click', target: { app: 'explorer' } }, allowed('explorer')),
+    ).toMatchObject({
+      verdict: 'allow',
+      code: 'autonomous',
+    });
+  });
+
+  it('does not make a question of scrolling or pointing in them, which start nothing', () => {
+    for (const kind of ['input.scroll', 'input.move'] as const) {
+      expect(run({ kind, target: { app: 'SearchHost' } }, allowed('SearchHost')).verdict).toBe(
+        'allow',
+      );
+    }
+  });
+
+  it('goes by every name of the program, as Windows and a tool may each have their own', () => {
+    const result = run(
+      { kind: 'input.type', target: { app: 'File Explorer' } },
+      allowed('File Explorer'),
+      { programsOf: (app) => (app === 'File Explorer' ? ['explorer'] : []) },
+    );
+    expect(result).toMatchObject({ verdict: 'ask', code: 'always-ask' });
+  });
+
+  it('does not make a question of typing in an ordinary program', () => {
+    expect(
+      run({ kind: 'input.type', target: { app: 'notepad' } }, allowed('notepad')),
+    ).toMatchObject({
+      verdict: 'allow',
+      code: 'autonomous',
+    });
+  });
+});
+
 describe('password fields', () => {
   it('refuses to type or press keys into one', () => {
     for (const kind of ['input.type', 'input.key'] as const) {

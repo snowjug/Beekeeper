@@ -124,6 +124,9 @@ architecture is built around "renderers cannot do anything the main process has 
   program and that window, and again right before the step: it is done only if the very same window (the same handle,
   program and title) is still there. Where Windows cannot say, or says a program it cannot name, nothing is done, and
   a step in a window of Beekeeper's own (the bar, a question, the settings) is never allowed, by the pointer or by the keys.
+  What is typed, pressed or pasted in File Explorer (its address bar starts programs, as does Enter on a file) or in the
+  Start menu and search, and every click or drag in the Start menu and search, always asks, whatever the rules and the
+  level say; File Explorer clicks are not asked about for this reason, so allowing it lets a task open the files there.
   A label or a window title is read as a person reads it (hidden characters are dropped, full-width letters become
   ordinary ones) before it is matched against the words that make a step ask, such as Send, Delete or Sign in; letters
   of another alphabet that only look like Latin ones are not recognised.

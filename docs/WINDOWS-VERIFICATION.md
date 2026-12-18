@@ -238,6 +238,10 @@ Notepad open with an empty document.
     magnifier) or an empty text field with no label near it: the card says "Beekeeper could not read what is at that
     place on the screen, so it asks you before it presses it", also at "Autonomous inside my allow-list". The same click
     on a word runs on its own. Scrolling and moving the pointer never ask for this reason.
+17. Programs that start programs always ask. With "Autonomous inside my allow-list" and File Explorer allowed under
+    Apps, ask `type notepad in the address bar of the Explorer window and press Enter`: both the typing and the Enter
+    ask, with the warning "This window can start programs". A click on a folder in the same window runs on its own.
+    Open the Start menu and ask the task to click an entry in it: that asks too.
 
 ### DR-04: Understand live screen changes during execution
 

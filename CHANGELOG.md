@@ -18,8 +18,8 @@ All notable changes to Beekeeper are documented here. The format follows
   read-only mode, decide whether agents may look at your screen, clipboard or files (never, ask for each task,
   always) and give single programs a rule (never touch, ask first, allowed; optionally only for windows whose title
   contains some text). Password managers, Windows security prompts, Task Manager, the registry editor and command
-  lines are never touched, and no picture is taken for an agent while one of them is the window in front (one beside
-  it can still be in the picture). "Try it" shows what Guardian would do with a step and "Stop now" is the
+  lines are never touched, and no picture is taken for an agent while one of them is on the screen the picture shows
+  (in front or beside the one in front). "Try it" shows what Guardian would do with a step and "Stop now" is the
   emergency stop. The agent features start off.
 - **Audit log viewer.** Settings > Guardian > Audit log lists the newest entries of the audit log in plain words,
   checks the hash chain ("The chain is intact", or the file and line where it breaks) and can clear the log. Every
@@ -112,7 +112,9 @@ All notable changes to Beekeeper are documented here. The format follows
   nothing says which window it was), or while Windows cannot say which windows are there. What a model calls a control
   is only its word for it: the words at the place of a click or a drag are read on this PC too, so that a button that
   reads Send or Delete asks whatever the task calls it, a place that reads Paste needs the clipboard permission, and a
-  place where nothing can be read (an icon, an empty field) always asks. A task that works the screen says so on its card
+  place where nothing can be read (an icon, an empty field) always asks. What is typed, pressed or pasted in File Explorer
+  or the Start menu, and every click in the Start menu and search, always asks too, since they start programs. A task
+  that works the screen says so on its card
   ("Using your screen. Press Esc twice to stop it.") for as long as it goes on.
 
 ### Changed

@@ -21,6 +21,7 @@ import {
   DECISION_MESSAGES,
   isBuiltinBlockedApp,
   matchAppAccess,
+  normalizeAppName,
   type ActionTarget,
   type Decision,
   type DecisionCode,
@@ -85,6 +86,28 @@ const RISKY_LABEL =
 /** The steps that press something at a place of the screen: they ask when nothing could be read there. */
 const PRESSING_KINDS: ReadonlySet<ActionKind> = new Set(['input.click', 'input.drag']);
 
+/**
+ * Programs that start other programs. What is typed or pressed in one can run anything (a command in the address bar
+ * of File Explorer, a name in the box of the Start menu, the Run dialog), so a step there is never "just typing",
+ * whatever the rules and the level say.
+ */
+const LAUNCHER_PROGRAMS: ReadonlySet<string> = new Set([
+  'explorer',
+  'searchhost',
+  'searchapp',
+  'searchui',
+  'startmenuexperiencehost',
+  'shellexperiencehost',
+]);
+/** Those that are only a launcher (the Start menu, search): a click or a drag in them starts programs as well. */
+const PURE_LAUNCHERS: ReadonlySet<string> = new Set([
+  'searchhost',
+  'searchapp',
+  'searchui',
+  'startmenuexperiencehost',
+  'shellexperiencehost',
+]);
+
 /** Windows where a keystroke or click can sign in, pay or reveal a secret. */
 const SENSITIVE_TITLE =
   /\b(password|passcode|sign ?in|log ?in|payment|checkout|banking|bank|credit card|wallet|seed phrase|recovery key|two-factor|authenticator)\b/i;
@@ -115,6 +138,7 @@ function escalate(
   kind: ActionKind,
   base: Risk,
   target: ActionTarget | undefined,
+  programs: readonly string[],
 ): { risk: Risk; warnings: string[] } {
   let risk = base;
   const warnings: string[] = [];
@@ -128,6 +152,16 @@ function escalate(
   ) {
     risk = maxRisk(risk, 'high');
     warnings.push('This looks like a button that sends, deletes, pays or installs.');
+  }
+  const names = programs.map(normalizeAppName);
+  if (
+    (TYPING_KINDS.has(kind) && names.some((name) => LAUNCHER_PROGRAMS.has(name))) ||
+    (PRESSING_KINDS.has(kind) && names.some((name) => PURE_LAUNCHERS.has(name)))
+  ) {
+    risk = maxRisk(risk, 'high');
+    warnings.push(
+      'This window can start programs, so a step like this one always needs your click.',
+    );
   }
   if (
     target?.title !== undefined &&
@@ -211,7 +245,12 @@ export function decide(input: PolicyInput, ctx: PolicyContext): Decision {
 
   if (settings.autonomy === 'suggest') return decision('deny', 'suggest-only', spec.risk);
 
-  const { risk, warnings } = escalate(kind, spec.risk, target);
+  const { risk, warnings } = escalate(
+    kind,
+    spec.risk,
+    target,
+    target?.app === undefined ? [] : [target.app, ...also],
+  );
   const inApp = actsInApp(kind);
   const rule = inApp ? appAccess : null;
   const result = (verdict: Verdict, code: DecisionCode): Decision =>
