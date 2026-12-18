@@ -1,0 +1,247 @@
+/**
+ * Runs one tool call of a model. The model's words are checked first (a known tool, arguments that parse and
+ * pass the tool's schema, a plan that makes sense); then Guardian decides, and only then the command runs, under
+ * the emergency stop. A question the command asks of the user (power, the Recycle Bin, a force close) is put to
+ * Guardian instead, as the kind of step it is. What comes back is data: it reaches a model only inside an
+ * untrusted block that Guardian has scanned for injection.
+ */
+import type { Card, CommandResult, ConfirmCard, ConversationTurn } from '@shared/cards';
+import type { Logger } from '@shared/logger';
+import type { ToolCall } from '../../ai/chat';
+import { runIntent } from '../../commands/runner';
+import type {
+  AnyCommandModule,
+  CommandServices,
+  CommandSettings,
+  ConfirmRequest,
+  RunContext,
+} from '../../commands/types';
+import type { GateRequest, GateRun, GuardTask } from '../../guardian/gate';
+import { observationOf } from './observation';
+import type { Toolbox } from './toolbox';
+import { describeArgsProblem } from './types';
+
+export type StepStatus = 'done' | 'refused' | 'denied' | 'declined' | 'stopped' | 'failed';
+
+export interface StepOutcome {
+  tool: string;
+  status: StepStatus;
+  /** What the model is told. Whatever came from outside is already inside an untrusted block. */
+  observation: string;
+  /** One line for the timeline the user sees. */
+  summary: string;
+  /** What the command showed the user, when it ran. */
+  cards: Card[];
+}
+
+export interface ExecutorDeps {
+  toolbox: Toolbox;
+  modules: readonly AnyCommandModule[];
+  services: () => CommandServices;
+  settings: () => CommandSettings;
+  turns: () => readonly ConversationTurn[];
+  logger: Logger;
+  newId: () => string;
+  now?: () => Date;
+}
+
+export type ToolRunner = (call: ToolCall, task: GuardTask) => Promise<StepOutcome>;
+
+const MAX_OBSERVATION_CHARS = 1500;
+const MAX_NAME_SHOWN = 40;
+const NO_INPUT = { raw: '', text: '', tokens: [] as string[] };
+
+function clip(text: string): string {
+  const flat = text.replace(/\s+/g, ' ').trim();
+  return flat.length > MAX_NAME_SHOWN ? `${flat.slice(0, MAX_NAME_SHOWN - 1)}\u2026` : flat;
+}
+
+function outcome(
+  tool: string,
+  status: StepStatus,
+  summary: string,
+  observation: string,
+  cards: Card[] = [],
+): StepOutcome {
+  return { tool, status, summary, observation, cards };
+}
+
+function parseArguments(text: string): { ok: true; value: unknown } | { ok: false } {
+  try {
+    return { ok: true, value: JSON.parse(text.trim() === '' ? '{}' : text) as unknown };
+  } catch {
+    return { ok: false };
+  }
+}
+
+/** Why Guardian did not let a step run, in words for the model, and what the user sees. */
+function notRun(
+  tool: string,
+  summary: string,
+  run: Exclude<GateRun<unknown>, { status: 'done' } | { status: 'failed' }>,
+): StepOutcome {
+  switch (run.status) {
+    case 'denied':
+      return outcome(
+        tool,
+        'denied',
+        `${summary}: not allowed`,
+        `Not allowed: ${run.decision.message}`,
+      );
+    case 'declined':
+      return outcome(
+        tool,
+        'declined',
+        `${summary}: ${run.answer === 'expired' ? 'no answer' : 'you said no'}`,
+        run.answer === 'expired'
+          ? 'The user did not answer in time, so the step was not done.'
+          : 'The user said no, so the step was not done. Do not try it again unless the user asks.',
+      );
+    case 'stopped':
+      return outcome(tool, 'stopped', `${summary}: stopped`, 'The user stopped the task.');
+  }
+}
+
+export function createToolRunner(deps: ExecutorDeps): ToolRunner {
+  const now = (): Date => deps.now?.() ?? new Date();
+
+  return async (call, task) => {
+    const name = call.name;
+    const tool = deps.toolbox.get(name);
+    if (tool === undefined) {
+      return outcome(
+        clip(name),
+        'refused',
+        `Unknown tool "${clip(name)}"`,
+        `There is no tool called "${clip(name)}". The tools are: ${deps.toolbox.names().join(', ')}.`,
+      );
+    }
+
+    const raw = parseArguments(call.arguments);
+    if (!raw.ok) {
+      return outcome(
+        name,
+        'refused',
+        `${name}: bad arguments`,
+        'The arguments were not valid JSON.',
+      );
+    }
+    const parsed = tool.args.safeParse(raw.value);
+    if (!parsed.success) {
+      return outcome(name, 'refused', `${name}: bad arguments`, describeArgsProblem(parsed.error));
+    }
+    const planned = tool.plan(parsed.data, { now: now() });
+    if (!planned.ok)
+      return outcome(name, 'refused', `${name}: ${planned.message}`, planned.message);
+
+    const module = deps.modules.find((candidate) => candidate.id === planned.command);
+    if (module === undefined) {
+      deps.logger.error(
+        `Tool "${name}" names the command "${planned.command}", which does not exist`,
+      );
+      return outcome(name, 'failed', `${name} is not available`, 'This tool is not available.');
+    }
+
+    const asked: ConfirmRequest[] = [];
+    const services: CommandServices = {
+      ...deps.services(),
+      confirm: {
+        request(request): ConfirmCard {
+          asked.push(request);
+          return {
+            kind: 'confirm',
+            id: deps.newId(),
+            createdAt: now().getTime(),
+            confirmId: deps.newId(),
+            action: request.action,
+            title: request.title,
+            confirmLabel: request.confirmLabel,
+            danger: request.danger,
+            ...(request.detail === undefined ? {} : { detail: request.detail }),
+          };
+        },
+      },
+    };
+    const work = (signal: AbortSignal): Promise<CommandResult> => {
+      const ctx: RunContext = {
+        now: now(),
+        turns: deps.turns(),
+        settings: deps.settings(),
+        services,
+        logger: deps.logger,
+        signal,
+        newId: deps.newId,
+      };
+      return runIntent({ command: module, slots: planned.slots, score: 1, input: NO_INPUT }, ctx);
+    };
+
+    const summary = planned.gate?.summary ?? `${name}`;
+    let result: CommandResult;
+    if (planned.gate !== null) {
+      const ran = await task.run(planned.gate, work);
+      if (ran.status === 'failed') {
+        return outcome(
+          name,
+          'failed',
+          `${summary}: it did not work`,
+          'The step failed. Try something else or say so.',
+        );
+      }
+      if (ran.status !== 'done') return notRun(name, summary, ran);
+      result = ran.value;
+    } else {
+      if (task.signal.aborted) {
+        return outcome(name, 'stopped', `${name}: stopped`, 'The user stopped the task.');
+      }
+      result = await work(task.signal);
+      if (asked.length === 0) {
+        // A command with no gate step of its own must only ever ask: anything else ran without being allowed.
+        deps.logger.error(
+          `Tool "${name}" has no gate step and the command did not ask for confirmation`,
+        );
+        return outcome(name, 'failed', `${name} did not ask first`, 'This tool is not available.');
+      }
+    }
+
+    const lines: string[] = [];
+    const cards = result.cards.filter((card) => card.kind !== 'confirm');
+    let status: StepStatus = 'done';
+    let lastSummary = summary;
+    for (const request of asked) {
+      const kind = planned.confirmations?.[request.action];
+      if (kind === undefined) {
+        lines.push(
+          `The command asked something this tool may not ask (${clip(request.title)}), so it was not done.`,
+        );
+        status = 'refused';
+        continue;
+      }
+      const gate: GateRequest = {
+        kind,
+        summary: request.title,
+        ...(request.detail === undefined ? {} : { detail: request.detail }),
+      };
+      lastSummary = request.title;
+      const ran = await task.run(gate, () => request.run());
+      if (ran.status === 'done') {
+        lines.push(`Done: ${request.title}.`);
+      } else if (ran.status === 'failed') {
+        lines.push(`${request.title} did not work.`);
+        status = 'failed';
+      } else {
+        const refused = notRun(name, request.title, ran);
+        lines.push(refused.observation);
+        status = refused.status;
+        lastSummary = refused.summary;
+      }
+    }
+
+    const text = observationOf({ ...result, cards });
+    const data =
+      text === '' || text === 'Done.'
+        ? ''
+        : task.observe(text, { source: 'tool', label: name, maxChars: MAX_OBSERVATION_CHARS }).text;
+    const observation = [...lines, data].filter((part) => part !== '').join('\n');
+    return outcome(name, status, lastSummary, observation === '' ? 'Done.' : observation, cards);
+  };
+}
