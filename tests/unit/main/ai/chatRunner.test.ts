@@ -682,3 +682,55 @@ describe('a request that gave nothing to show, through the real wire and the met
     expect(() => meter.assertAllowed(info)).toThrow(/spending limit/);
   });
 });
+
+describe('a request that a filter refused, and then the connection failed, through the real wire', () => {
+  it.each([
+    ['an error in the stream', (): Response => new Response(`${refusal}${errorFrame}`)],
+    [
+      'a connection that breaks',
+      (): Response => {
+        let step = 0;
+        return new Response(
+          new ReadableStream<Uint8Array>({
+            pull(controller) {
+              step += 1;
+              if (step === 1) controller.enqueue(new TextEncoder().encode(refusal));
+              else controller.error(new TypeError('terminated'));
+            },
+          }),
+        );
+      },
+    ],
+  ])('is not sent to the next model after %s', async (_what, answer) => {
+    const current = SettingsSchema.parse({
+      ai: {
+        llmProviders: [
+          { id: 'first', label: 'First', model: 'm', baseUrl: 'http://localhost:11434/v1' },
+          { id: 'cloud', label: 'Cloud', model: 'm', baseUrl: 'https://cloud.invalid/v1' },
+        ],
+      },
+    });
+    const asked: string[] = [];
+    const logger = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() };
+    const registry = createRegistry({
+      settings: () => current,
+      keys: { get: (name) => (name === 'llm:cloud' ? 'test-only-key' : null) },
+      env: {},
+      logger,
+      fetch: (input) => {
+        const url =
+          typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+        asked.push(url);
+        return Promise.resolve(url.startsWith('http://localhost:') ? answer() : new Response(''));
+      },
+    });
+    const meter = new UsageMeter({ store: new MemoryStore(), limitUsd: () => null });
+    const runner = createChatRunner({ registry, meter, settings: () => current, logger });
+    const { error } = await collect(runner.run(REQUEST, new AbortController().signal));
+    expect(error?.kind).toBe('content-filter');
+    expect(asked).toEqual(['http://localhost:11434/v1/chat/completions']);
+  });
+});
+
+const refusal = `data: ${JSON.stringify({ choices: [{ delta: {}, finish_reason: 'content_filter' }] })}\n\n`;
+const errorFrame = `data: ${JSON.stringify({ error: { message: 'boom', code: 500 } })}\n\n`;

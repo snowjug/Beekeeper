@@ -159,6 +159,11 @@ class Assembler {
 
   constructor(private readonly label: string) {}
 
+  /** The server said that a filter declined the answer: that is what the answer is, whatever follows it. */
+  get refused(): boolean {
+    return this.filtered;
+  }
+
   *push(payload: string): Generator<ChatEvent> {
     let json: unknown;
     try {
@@ -374,7 +379,13 @@ export function createWireProvider(config: WireProviderConfig): ChatProvider {
         } catch (error) {
           // What the model had written in calls that will never be handed over was still produced.
           yield* assembler.withhold();
-          throw classify(error);
+          const failure = classify(error);
+          // A refusal that the server already gave is the answer, whatever went wrong after it: a request that was
+          // refused is not asked of anybody else. Only a cancel is still a cancel.
+          if (assembler.refused && failure.kind !== 'aborted') {
+            throw new AiError('content-filter', failureMessage('content-filter', info.label));
+          }
+          throw failure;
         }
         yield* assembler.end();
       } finally {

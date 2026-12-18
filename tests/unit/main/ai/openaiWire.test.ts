@@ -483,6 +483,75 @@ describe('what the server says it used, next to a refusal', () => {
   });
 });
 
+describe('a refusal, and what goes wrong after it', () => {
+  it('stays a refusal when the server sends an error after it', async () => {
+    const harness = setup(() =>
+      sseResponse([finish('content_filter'), event({ error: { message: 'boom', code: 500 } })]),
+    );
+    const { events, error } = await collect(harness);
+    expect(error).toMatchObject({ kind: 'content-filter' });
+    expect(events).toEqual([{ type: 'withheld', characters: 0 }]);
+  });
+
+  it('stays a refusal when the connection breaks after it, so that nobody else is asked', async () => {
+    let step = 0;
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        step += 1;
+        if (step === 1) controller.enqueue(encoder.encode(finish('content_filter')));
+        else controller.error(new TypeError('terminated'));
+      },
+    });
+    const harness = setup(() => new Response(body, { status: 200 }));
+    const { error } = await collect(harness);
+    expect(error).toMatchObject({ kind: 'content-filter' });
+  });
+
+  it('stays a refusal when the server then goes silent and the wait for what it used runs out', async () => {
+    vi.useFakeTimers();
+    let signal: AbortSignal | undefined;
+    const feed = manual(() => signal);
+    const harness = setup(
+      (_url, init) => {
+        signal = init.signal as AbortSignal;
+        feed.watch();
+        return feed.response;
+      },
+      { idleTimeoutMs: 10_000 },
+    );
+    const result = collect(harness);
+    await vi.advanceTimersByTimeAsync(0);
+    feed.push(finish('content_filter'));
+    await vi.advanceTimersByTimeAsync(10_000);
+    const { error } = await result;
+    expect(error).toMatchObject({ kind: 'content-filter' });
+  });
+
+  it('is still a cancel when the user cancels after it', async () => {
+    const controller = new AbortController();
+    let signal: AbortSignal | undefined;
+    const feed = manual(() => signal);
+    const harness = setup((_url, init) => {
+      signal = init.signal as AbortSignal;
+      feed.watch();
+      return feed.response;
+    });
+    const result = collect(harness, REQUEST, controller.signal);
+    feed.push(finish('content_filter'));
+    await Promise.resolve();
+    controller.abort();
+    const { error } = await result;
+    expect(error).toMatchObject({ kind: 'aborted' });
+  });
+
+  it('is not an error of the stream before it: a failure with no refusal is still a failure', async () => {
+    const harness = setup(() =>
+      sseResponse([delta('Par'), event({ error: { message: 'boom', code: 500 } })]),
+    );
+    expect((await collect(harness)).error).toMatchObject({ kind: 'server' });
+  });
+});
+
 describe('tool calls', () => {
   it('are put together from the pieces, and arrive whole once the model has finished', async () => {
     const harness = setup(() =>
