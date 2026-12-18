@@ -70,7 +70,9 @@ interface Run {
   amended: number;
   /** Settles the open question, when there is one. */
   question: ((answer: string | null) => void) | null;
-  /** Active milliseconds, not counting a pause or the wait for an answer. */
+  /** Guardian waits for the user to answer one of its questions (a step to allow). */
+  waiting: boolean;
+  /** Active milliseconds, not counting a pause or a wait for the user. */
   activeMs: number;
   since: number | null;
 }
@@ -120,7 +122,18 @@ export class TaskManager {
     if (this.active !== null) return { ok: false, reason: 'busy', message: BUSY };
 
     const id = this.deps.planner.newId();
-    const task = this.deps.gate.beginTask({ taskId: id, actor: 'queen', instruction: text });
+    const task = this.deps.gate.beginTask({
+      taskId: id,
+      actor: 'queen',
+      instruction: text,
+      // The time the user takes to decide on a step is theirs, as the time of a pause or of a question is.
+      onWaiting: (waiting) => {
+        const current = this.active;
+        if (current === null || current.view.id !== id) return;
+        current.waiting = waiting;
+        this.tick(current);
+      },
+    });
     const now = this.deps.now();
     const run: Run = {
       view: { id, instruction: text, state: 'running', steps: [], startedAt: now },
@@ -130,6 +143,7 @@ export class TaskManager {
       amendments: [],
       amended: 0,
       question: null,
+      waiting: false,
       activeMs: 0,
       since: now,
     };
@@ -331,9 +345,9 @@ export class TaskManager {
     this.emit(run);
   }
 
-  /** The clock runs only while the task works: not at a pause, and not while it waits for the user's answer. */
+  /** The clock runs only while the task works: not at a pause, and not while it waits for the user. */
   private tick(run: Run): void {
-    const counting = run.view.state === 'running' && run.question === null;
+    const counting = run.view.state === 'running' && run.question === null && !run.waiting;
     const now = this.deps.now();
     if (counting && run.since === null) {
       run.since = now;

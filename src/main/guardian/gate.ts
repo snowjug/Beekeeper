@@ -98,6 +98,11 @@ export interface TaskInfo {
   actor: string;
   /** What the user asked for; kept in the audit log unless the session is private. */
   instruction?: string;
+  /**
+   * Called with true when the task starts to wait for the user to answer a question of Guardian's, and with false
+   * when that ends, whichever way (an answer, none in time, a stop). The time spent waiting is not the task's work.
+   */
+  onWaiting?: (waiting: boolean) => void;
 }
 
 export interface GuardTask {
@@ -389,9 +394,14 @@ class Task implements GuardTask {
   private async askUser(action: ActionRequest, decision: Decision): Promise<GateOutcome> {
     const handle = this.deps.approvals.ask(promptFor(action, decision));
     const aborted = whenAborted(this.signal);
-    const answer = await Promise.race([handle.answer, aborted.promise]);
-    aborted.dispose();
-
+    this.notifyWaiting(true);
+    let answer: ApprovalAnswer | typeof STOPPED;
+    try {
+      answer = await Promise.race([handle.answer, aborted.promise]);
+    } finally {
+      aborted.dispose();
+      this.notifyWaiting(false);
+    }
     const approval = (outcome: 'approved' | 'declined' | 'expired' | 'cancelled'): void => {
       this.record({
         type: 'approval',
@@ -415,6 +425,15 @@ class Task implements GuardTask {
     const again = this.decide(action);
     if (again.verdict === 'deny') return this.refused(again);
     return { status: 'allowed', decision, approvedBy: 'user' };
+  }
+
+  /** Tells the owner of the task that it waits for the user, or no longer does. A listener that fails changes nothing. */
+  private notifyWaiting(waiting: boolean): void {
+    try {
+      this.info.onWaiting?.(waiting);
+    } catch (error) {
+      this.logger.warn('The listener of a task that waits for the user failed', error);
+    }
   }
 
   /** Writes to the audit log; false when it could not be written. */

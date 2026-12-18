@@ -218,6 +218,73 @@ describe('a step that needs the human', () => {
     expect(await pending).toMatchObject({ status: 'done' });
   });
 
+  describe('tells its owner when it waits for the answer, so that the wait is not counted as work', () => {
+    it.each(['approved', 'declined', 'expired'] as const)(
+      'from the question until the answer: %s',
+      async (answer) => {
+        const { guardian, approvals } = setup();
+        const seen: boolean[] = [];
+        const task = guardian.beginTask({
+          taskId: 't',
+          actor: 'queen',
+          onWaiting: (waiting) => seen.push(waiting),
+        });
+        const execute = vi.fn(() => Promise.resolve(1));
+        const pending = task.run(click, execute);
+        await new Promise((resolve) => setImmediate(resolve));
+        // The user has not answered yet, and the work has not started.
+        expect(seen).toEqual([true]);
+        expect(execute).not.toHaveBeenCalled();
+        approvals.asked[0]?.answer(answer);
+        await pending;
+        expect(seen).toEqual([true, false]);
+      },
+    );
+
+    it('until the stop, when the stop is what ended the question', async () => {
+      const { guardian, stop } = setup();
+      const seen: boolean[] = [];
+      const task = guardian.beginTask({
+        taskId: 't',
+        actor: 'queen',
+        onWaiting: (waiting) => seen.push(waiting),
+      });
+      const pending = task.run(click, () => Promise.resolve(1));
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(seen).toEqual([true]);
+      stop.trigger('esc');
+      await pending;
+      expect(seen).toEqual([true, false]);
+    });
+
+    it('never, for a step the policy decides alone', async () => {
+      const { guardian } = setup(allowNotepad);
+      const seen: boolean[] = [];
+      const task = guardian.beginTask({
+        taskId: 't',
+        actor: 'queen',
+        onWaiting: (waiting) => seen.push(waiting),
+      });
+      await task.run(click, () => Promise.resolve(1));
+      expect(seen).toEqual([]);
+    });
+
+    it('and the step goes on when the listener throws', async () => {
+      const { guardian, approvals, logger } = setup();
+      approvals.autoAnswer = 'approved';
+      const task = guardian.beginTask({
+        taskId: 't',
+        actor: 'queen',
+        onWaiting: () => {
+          throw new Error('listener broke');
+        },
+      });
+      const execute = vi.fn(() => Promise.resolve('ok'));
+      expect(await task.run(click, execute)).toMatchObject({ status: 'done', value: 'ok' });
+      expect(logger.warn).toHaveBeenCalled();
+    });
+  });
+
   it('makes a dangerous step stand out, with the warnings the policy found', async () => {
     const { guardian, approvals } = setup(allowNotepad);
     approvals.autoAnswer = 'declined';

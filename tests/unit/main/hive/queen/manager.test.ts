@@ -320,6 +320,65 @@ describe('a task that runs to its end', () => {
   });
 });
 
+describe('the time of a task', () => {
+  const OPEN_IT = { kind: 'app.open', summary: 'Open it' } as const;
+
+  it('does not run while the user decides on a question of Guardian, so a slow answer does not use up the time', async () => {
+    const { manager, approvals, clock, begin } = setup({
+      turns: [
+        [call('open_app', {}, 'a'), done],
+        [text('Opened.'), done],
+      ],
+      budget: { maxMillis: 60_000 },
+      runTool: async (toolCall, task) => {
+        const ran = await task.run(OPEN_IT, () => Promise.resolve('ok'));
+        return outcome({ tool: toolCall.name, status: ran.status === 'done' ? 'done' : 'denied' });
+      },
+    });
+    begin();
+    await tick();
+    expect(approvals.asked).toHaveLength(1);
+
+    // Five minutes with the question open, against a limit of one minute of work.
+    clock.now += 5 * 60_000;
+    approvals.asked[0]?.answer('approved');
+    await manager.idle();
+    expect(manager.list()[0]).toMatchObject({ state: 'succeeded', answer: 'Opened.' });
+  });
+
+  it('counts the time the user does not spend on a question, and the wait of the next one is left out as well', async () => {
+    const { manager, approvals, clock, begin } = setup({
+      turns: [
+        [call('open_app', {}, 'a'), done],
+        [call('open_app', {}, 'b'), done],
+        [text('Opened.'), done],
+      ],
+      budget: { maxMillis: 60_000 },
+      runTool: async (toolCall, task) => {
+        // Work of its own, 40 seconds a step, as the clock sees it.
+        const ran = await task.run(OPEN_IT, () => {
+          clock.now += 40_000;
+          return Promise.resolve('ok');
+        });
+        return outcome({ tool: toolCall.name, status: ran.status === 'done' ? 'done' : 'denied' });
+      },
+    });
+    begin();
+    await tick();
+    clock.now += 10 * 60_000;
+    approvals.asked[0]?.answer('approved');
+    await tick();
+    await tick();
+    // 40 s of work so far: the second step may still start, and its own 40 s then use the minute up.
+    expect(approvals.asked).toHaveLength(2);
+    clock.now += 10 * 60_000;
+    approvals.asked[1]?.answer('approved');
+    await manager.idle();
+    expect(manager.list()[0]).toMatchObject({ state: 'failed' });
+    expect(manager.list()[0]?.answer).toMatch(/ran out of the time/);
+  });
+});
+
 describe('pause and resume', () => {
   it('holds the next move until resume; the step already running finishes, and the pause is not counted against the time', async () => {
     const { manager, views, requests, clock, begin, heldAt } = setup({
