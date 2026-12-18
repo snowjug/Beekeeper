@@ -629,6 +629,10 @@ export function bootstrap(mainDir: string): AppContext {
           (await ocr.recognize(Buffer.from(png, 'base64'), { signal })).text,
       },
       enabled: () => settings.get().ai.driveEnabled && engines.status().state === 'ready',
+      // The engine stops itself when the user presses Escape twice: that is the emergency stop, for everything.
+      stopAll: () => {
+        stop.trigger('takeover');
+      },
     },
     services: () => services,
     commandSettings: () => toCommandSettings(settings.get(), ai.isConfigured()),

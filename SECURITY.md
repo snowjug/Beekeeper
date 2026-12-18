@@ -103,9 +103,14 @@ architecture is built around "renderers cannot do anything the main process has 
   milliseconds (measured at about 1.3 ms against the real program on Linux; not yet measured on Windows), a program that
   keeps crashing is left alone, and DeskDive keeps its own safety: your physical mouse or keyboard pauses it, a double
   Escape stops it, and a step it finds destructive waits for a Confirm on its own overlay that nothing in Beekeeper can
-  press. Honest limits: the Windows build of DeskDive is not code signed, it runs with your own rights (it is not
-  sandboxed), and it cannot tell which control is a password field, so what keeps a password out of a task is the
-  refusal to type anything that looks like one and the rule that password managers are never touched.
+  press. While a task works the screen Beekeeper asks the program a few times a second (it never starts it to ask)
+  whether that happened: a takeover holds the task with a line that says why and makes it look at the screen again
+  before it acts, resuming the task lets the program go on, and a double Escape becomes Beekeeper's own emergency stop,
+  for everything. A real person's hands were not tried on a virtual display, so the pause itself is the program's own
+  word until it is checked on Windows. Honest limits: the Windows build of DeskDive is not code signed, it runs with
+  your own rights (it is not sandboxed), and it cannot tell which control is a password field, so what keeps a password
+  out of a task is the refusal to type anything that looks like one and the rule that password managers are never
+  touched.
 - **Your instructions are only words.** The personality and the standing instructions of Settings > AI are added to
   the system message of a question as plain text, labelled as yours, after the rules Beekeeper sets itself; the
   question stays a separate message. They can change how an answer sounds. They cannot grant a permission, because what

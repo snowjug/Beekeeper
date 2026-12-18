@@ -175,6 +175,24 @@ Same set-up as DR-02, and Microsoft Edge open on a blank tab.
 4. Start a video on a page and ask for a click on it: the task still goes on after about two seconds (the screen never
    settles, so the model is told "It was still changing when I looked") and nothing waits for ever.
 
+### DR-09: Instant manual takeover through mouse or keyboard
+
+Same set-up as DR-02, with DeskDive's own bar showing on the screen (the default).
+
+1. Start a task that works the screen for a while (for example `open Notepad and type the numbers one to twenty, each
+on its own line`) and move the mouse while it types. The task stops moving the pointer and typing at once (DeskDive
+   pauses itself), and within a quarter of a second the task card reads **Paused** with "You took over the mouse or
+   keyboard, so the task is paused. Press Resume to let it go on." No more text appears in Notepad.
+2. Press **Resume** on the task card. The task goes on: it looks at the screen again first (no new question about the
+   screen: it is allowed for this task) and then continues from what is on the screen now.
+3. Press Esc twice quickly while a task works the screen. DeskDive stops, and so does everything else Beekeeper does for
+   you: the task ends ("Stopped. Nothing more was done."), a permission card that was open goes away, and Settings >
+   Guardian > Audit log has a line for the stop.
+4. Start another screen task right away: it works. Its first look lets the engine go on, because you stopped it during
+   an earlier task.
+5. Open Task Manager and watch `deskdive.exe` while a task is paused after step 1: it is still there (paused), and
+   after the task ends (or after **Cancel**) it stays until Beekeeper quits or you remove the engine.
+
 ### DR-10: Automatically detect failed actions and attempt recovery
 
 Same set-up as DR-02.

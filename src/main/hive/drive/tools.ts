@@ -42,6 +42,10 @@ export interface DriveToolsDeps {
   screenText?: ScreenTextPort;
   /** Waits; the engine needs a moment to show what a step did. */
   sleep: (milliseconds: number, signal: AbortSignal) => Promise<void>;
+  /** The first look of a task worked: from now on the task works the screen, and what the user does to it matters. */
+  onWorking?: (taskId: string) => void;
+  /** A look, a step or a mark was refused because the user took over the mouse or keyboard, or stopped the engine. */
+  onTakeover?: (taskId: string, what: 'paused' | 'stopped') => void;
 }
 
 export interface DriveTools {
@@ -54,6 +58,8 @@ export interface DriveTools {
   gateway: string;
   /** Whether the task asked to work the screen, and the user allowed it, so that its tools may be offered. */
   unlocked: (taskId: string | undefined) => boolean;
+  /** The user took over the mouse or keyboard: whatever the task saw before may have changed under it. */
+  interrupted: (taskId: string) => void;
 }
 
 /** The pause before each look that tells whether the screen has stopped changing after a step. */
@@ -94,6 +100,9 @@ class Looks {
   private lost: string | null = null;
   private missed = 0;
   private screen = false;
+  private looked = false;
+  /** The user took over: the picture a step takes of its own result does not bring the old one back. */
+  private interruption = false;
 
   private enter(taskId: string): void {
     if (taskId === this.taskId) return;
@@ -102,6 +111,8 @@ class Looks {
     this.lost = null;
     this.missed = 0;
     this.screen = false;
+    this.looked = false;
+    this.interruption = false;
   }
 
   /** The task has asked to work the screen, and the user allowed it: the tools for it are offered from now on. */
@@ -119,19 +130,36 @@ class Looks {
     return taskId !== undefined && taskId === this.taskId ? this.look : null;
   }
 
-  /** Whether the task has looked at all: a look that was lost is not a task that has not begun. */
+  /** Whether the task has looked at the screen: a look that was lost is not a task that has not begun. */
   began(taskId: string): boolean {
-    return taskId === this.taskId;
+    return taskId === this.taskId && this.looked;
   }
 
   whyLost(taskId: string | undefined): string | null {
     return taskId !== undefined && taskId === this.taskId ? this.lost : null;
   }
 
+  /** A look the task made on purpose: from now on it may act on this. */
   remember(taskId: string, look: Look): void {
     this.enter(taskId);
     this.look = look;
     this.lost = null;
+    this.looked = true;
+    this.interruption = false;
+  }
+
+  /** The picture a step takes of its own result: it becomes what the task saw, unless the user took over meanwhile. */
+  rememberAfterStep(taskId: string, look: Look): void {
+    if (taskId === this.taskId && this.interruption) return;
+    this.remember(taskId, look);
+  }
+
+  /** The user took over the mouse or keyboard: what the task saw is out of date until it looks again. */
+  interrupt(taskId: string, why: string): void {
+    if (!this.began(taskId)) return;
+    this.look = null;
+    this.lost = why;
+    this.interruption = true;
   }
 
   /** A step ended in doubt: what was seen before it cannot be acted on any more. */
@@ -211,7 +239,7 @@ function windowName(window: WindowInfo | null): string {
 const ENGINE_WORDS: Readonly<Record<DesktopError['code'], string>> = {
   unavailable: 'The screen engine is not available. Say that you cannot work the screen.',
   paused:
-    'The user took over the mouse or keyboard, so the screen engine paused. Stop here and tell the user.',
+    'The user took over the mouse or keyboard, so the screen engine paused and the task is held until they let it go on. When it goes on, look at the screen again before you do anything.',
   stopped: 'The user stopped the screen engine. Stop here.',
   reviewing:
     'The screen engine is waiting for the user to confirm a step on the screen. Wait a few seconds for them, then look at the screen again.',
@@ -262,6 +290,14 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
       return desktop.observe(signal, options);
     }
   }
+
+  /** A refusal because the user took over the mouse or keyboard, or stopped the engine, is told at once. */
+  const met = (taskId: string, error: unknown): void => {
+    if (taskId === '') return;
+    if (error instanceof DesktopError && (error.code === 'paused' || error.code === 'stopped')) {
+      deps.onTakeover?.(taskId, error.code);
+    }
+  };
 
   /** Looks a few times, a pause apart, until two looks in a row are the same: a page that is loading is not done. */
   async function settle(signal: AbortSignal): Promise<boolean> {
@@ -520,7 +556,7 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
     name: 'point_at',
     description: `Draw marks (circle, box, arrow, label) over the screen, to show the user where something is. They replace the marks that were there, never click anything and go away by themselves; an empty list clears them. At most ${MAX_SHAPES}.`,
     args: z.object({ shapes: z.array(shape).max(MAX_SHAPES) }).strict(),
-    plan: ({ shapes }) => {
+    plan: ({ shapes }, ctx) => {
       const marks: Shape[] = shapes.map((entry): Shape => {
         switch (entry.type) {
           case 'circle':
@@ -544,7 +580,7 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
       return {
         ok: true,
         command: 'screen-mark',
-        slots: { marks },
+        slots: { marks, taskId: ctx.taskId ?? '' },
         gate: request(
           'screen.annotate',
           marks.length === 0 ? 'Clear the marks on the screen' : 'Point at something on the screen',
@@ -590,18 +626,21 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
     }),
     hidden('screen-look', 110, 'Look at the screen', async (slots, ctx): Promise<CommandResult> => {
       const { taskId } = slots as { taskId: string };
+      const first = !looks.began(taskId);
       let view: ScreenView;
       try {
         // The first look of a task is the user's new request: an engine they stopped or took over before it goes on.
-        if (!looks.began(taskId)) {
+        if (first) {
           const state = await desktop.state(ctx.signal);
           if (state === 'stopped' || state === 'paused') await desktop.resume(ctx.signal);
         }
         view = await see(ctx.signal);
       } catch (error) {
+        met(taskId, error);
         return failure(ctx, describeDesktopError(error));
       }
       looks.remember(taskId, { view, hash: hashOf(view.png) });
+      if (first && taskId !== '') deps.onWorking?.(taskId);
       let written = '';
       if (deps.screenText !== undefined) {
         try {
@@ -647,7 +686,7 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
         const settled = await settle(ctx.signal);
         const after = await see(ctx.signal);
         const changed = before === null || hashOf(after.png) !== before.hash;
-        looks.remember(taskId, { view: after, hash: hashOf(after.png) });
+        looks.rememberAfterStep(taskId, { view: after, hash: hashOf(after.png) });
         // A pointer that moves is not meant to change the picture: only the other steps can miss.
         const meant = action.type !== 'move';
         const missed = meant && !changed ? looks.miss(taskId) : 0;
@@ -680,6 +719,7 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
               : {}),
         };
       } catch (error) {
+        met(taskId, error);
         looks.lose(
           taskId,
           'The last step did not finish cleanly, so what you saw may be out of date.',
@@ -694,10 +734,11 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
       112,
       'Point at the screen',
       async (slots, ctx): Promise<CommandResult> => {
-        const { marks } = slots as { marks: Shape[] };
+        const { marks, taskId } = slots as { marks: Shape[]; taskId: string };
         try {
           await desktop.show(marks, ctx.signal);
         } catch (error) {
+          met(taskId, error);
           return failure(ctx, describeDesktopError(error));
         }
         return {
@@ -732,5 +773,11 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
     acting: [click, scroll, drag, typeText, pressKeys].map((tool) => tool.name),
     gateway: useScreen.name,
     unlocked: (taskId) => looks.unlocked(taskId),
+    interrupted: (taskId) => {
+      looks.interrupt(
+        taskId,
+        'The user took over the mouse or keyboard, so what you saw may be out of date.',
+      );
+    },
   };
 }

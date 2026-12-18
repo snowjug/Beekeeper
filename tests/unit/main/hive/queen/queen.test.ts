@@ -6,7 +6,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { ProviderInfo } from '@shared/ai/providers';
 import { GuardianSchema } from '@shared/guardian/policy';
-import type { DesktopAction, ScreenView } from '@shared/hive/drive';
+import type { DesktopAction, EngineState, ScreenView } from '@shared/hive/drive';
 import { SettingsSchema, type Settings } from '@shared/settings';
 import type { ChatRequest } from '@main/ai/chat';
 import type { RunEvent } from '@main/ai/fallback';
@@ -15,7 +15,7 @@ import { allCommands } from '@main/commands';
 import { AuditLog } from '@main/guardian/audit';
 import { Guardian } from '@main/guardian/gate';
 import { EmergencyStop } from '@main/guardian/stop';
-import type { DesktopPort } from '@main/hive/drive/ports';
+import { DesktopError, type DesktopPort } from '@main/hive/drive/ports';
 import { createQueen, type QueenDeps } from '@main/hive/queen/queen';
 import { PLAN_OPTIONS } from '@main/hive/queen/planner';
 import type { FoundFile, MailDraft } from '@main/hive/tools/ports';
@@ -164,27 +164,62 @@ describe('the Queen and the screen', () => {
   }));
 
   function withScreen(
-    options: { enabled?: () => boolean; turns?: readonly (readonly RunEvent[])[] } = {},
+    options: {
+      enabled?: () => boolean;
+      turns?: readonly (readonly RunEvent[])[];
+      /** What the engine says its state is, when it is asked without being started. */
+      peek?: () => EngineState | null;
+      /** A step waits for this before it is done. */
+      actGate?: Promise<void>;
+      /** A step is refused with this. */
+      actError?: DesktopError;
+      onResume?: () => void;
+      stopAll?: () => void;
+      pollMs?: number;
+    } = {},
   ) {
     const acts: DesktopAction[] = [];
     let looked = 0;
+    let peeked = 0;
+    let resumed = 0;
     const desktop: DesktopPort = {
       observe: () =>
         Promise.resolve(PICTURES[Math.min(looked++, PICTURES.length - 1)] ?? PICTURES[0]!),
-      act: (action) => {
+      act: async (action) => {
         acts.push(action);
-        return Promise.resolve('done');
+        if (options.actError !== undefined) throw options.actError;
+        if (options.actGate !== undefined) await options.actGate;
+        return 'done';
       },
       show: () => Promise.resolve(),
       state: () => Promise.resolve('ready'),
-      resume: () => Promise.resolve(),
+      resume: () => {
+        resumed += 1;
+        options.onResume?.();
+        return Promise.resolve();
+      },
       stop: () => Promise.resolve(),
+      ...(options.peek === undefined
+        ? {}
+        : {
+            peek: () => {
+              peeked += 1;
+              return Promise.resolve(options.peek?.() ?? null);
+            },
+          }),
     };
     const built = setup({
       ...(options.turns === undefined ? {} : { turns: options.turns }),
-      drive: { desktop, enabled: options.enabled ?? (() => true) },
+      drive: {
+        desktop,
+        enabled: options.enabled ?? (() => true),
+        // The screen needs no real moment to show what a step did, here.
+        sleep: () => Promise.resolve(),
+        ...(options.stopAll === undefined ? {} : { stopAll: options.stopAll }),
+        ...(options.pollMs === undefined ? {} : { pollMs: options.pollMs }),
+      },
     });
-    return { ...built, acts };
+    return { ...built, acts, peeked: () => peeked, resumed: () => resumed };
   }
 
   const names = (request: ChatRequest | undefined): string[] =>
@@ -370,6 +405,170 @@ describe('the Queen and the screen', () => {
       answer: 'Notepad is open and empty.',
     });
     expect(requests).toHaveLength(3);
+  });
+
+  describe('when the user takes over the screen', () => {
+    const SCRIPT: readonly (readonly RunEvent[])[] = [
+      [call('use_screen', WHY, 'u'), done],
+      [call('look_at_screen', {}, 'a'), done],
+      [call('click', { x: 0.2, y: 0.1, what: 'the Save button' }, 'b'), done],
+      [text('I clicked Save.'), done],
+      [text('CHECKED: the title bar no longer shows a star.'), done],
+    ];
+
+    /** A step that does not finish until the test lets it, and an engine whose state the test sets. */
+    function underWay(
+      extra: { stopAll?: () => void } = {},
+      turns: readonly (readonly RunEvent[])[] = SCRIPT,
+    ) {
+      const engine = { state: 'running' as EngineState | null };
+      let release: () => void = () => undefined;
+      const actGate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const built = withScreen({
+        turns,
+        peek: () => engine.state,
+        actGate,
+        pollMs: 5,
+        onResume: () => {
+          engine.state = 'ready';
+        },
+        ...extra,
+      });
+      return { ...built, engine, release };
+    }
+
+    it('holds the task and says why, lets the step that runs finish, and goes on when the user resumes it', async () => {
+      const { queen, requests, acts, engine, release, resumed } = underWay();
+      queen.port.start(REQUEST);
+      await vi.waitFor(() => expect(acts).toHaveLength(1));
+
+      engine.state = 'paused';
+      await vi.waitFor(() => expect(queen.manager.current()?.state).toBe('paused'));
+      expect(queen.manager.current()?.notice).toContain('You took over the mouse or keyboard');
+
+      release();
+      // The step that was running finishes, and then nothing moves: the model is not asked for anything.
+      await vi.waitFor(() =>
+        expect(queen.manager.current()?.steps.at(-1)).toMatchObject({ state: 'done' }),
+      );
+      await new Promise((resolve) => setTimeout(resolve, 40));
+      expect(requests).toHaveLength(3);
+      expect(queen.manager.current()).toMatchObject({ state: 'paused' });
+      expect(resumed()).toBe(0);
+
+      const id = queen.manager.current()?.id ?? '';
+      expect(queen.manager.control(id, 'resume')).toBe(true);
+      expect(resumed()).toBe(1);
+      await queen.manager.idle();
+      expect(queen.manager.list()[0]).toMatchObject({
+        state: 'succeeded',
+        answer: 'I clicked Save.\n\nChecked: the title bar no longer shows a star.',
+      });
+      expect(queen.manager.list()[0]?.notice).toBeUndefined();
+    });
+
+    it('makes the task look again after the user had the mouse: a step on the old picture is refused', async () => {
+      const { queen, requests, acts, engine, release } = underWay({}, [
+        [call('use_screen', WHY, 'u'), done],
+        [call('look_at_screen', {}, 'a'), done],
+        [call('click', { x: 0.2, y: 0.1, what: 'the Save button' }, 'b'), done],
+        [call('click', { x: 0.2, y: 0.1, what: 'the Save button' }, 'c'), done],
+        [text('Done.'), done],
+        [text('CHECKED: it is saved.'), done],
+      ]);
+      queen.port.start(REQUEST);
+      await vi.waitFor(() => expect(acts).toHaveLength(1));
+      engine.state = 'paused';
+      await vi.waitFor(() => expect(queen.manager.current()?.state).toBe('paused'));
+      release();
+      await vi.waitFor(() =>
+        expect(queen.manager.current()?.steps.at(-1)).toMatchObject({ state: 'done' }),
+      );
+      queen.manager.control(queen.manager.current()?.id ?? '', 'resume');
+      await queen.manager.idle();
+
+      // The second click was refused and not done, and the model was told why.
+      expect(acts).toHaveLength(1);
+      expect(JSON.stringify(requests[4]?.messages.at(-1))).toContain(
+        'took over the mouse or keyboard',
+      );
+    });
+
+    it('stops everything when the user stopped the engine, once', async () => {
+      const stopAll = vi.fn();
+      const { queen, acts, engine, release, peeked } = underWay({ stopAll });
+      queen.port.start(REQUEST);
+      await vi.waitFor(() => expect(acts).toHaveLength(1));
+
+      engine.state = 'stopped';
+      await vi.waitFor(() => expect(stopAll).toHaveBeenCalledTimes(1));
+      const asked = peeked();
+      await new Promise((resolve) => setTimeout(resolve, 40));
+      // It was said once, and nobody asks the engine any more.
+      expect(stopAll).toHaveBeenCalledTimes(1);
+      expect(peeked()).toBe(asked);
+      release();
+      await queen.manager.idle();
+    });
+
+    it('does not ask the engine about a task that has not looked at the screen', async () => {
+      const { queen, peeked } = withScreen({
+        turns: [[text('Done.'), done]],
+        peek: () => 'running',
+        pollMs: 5,
+      });
+      queen.port.start(REQUEST);
+      await queen.manager.idle();
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      expect(peeked()).toBe(0);
+    });
+
+    it('stops asking when the task is over', async () => {
+      const { queen, peeked, release, acts } = underWay();
+      queen.port.start(REQUEST);
+      await vi.waitFor(() => expect(acts).toHaveLength(1));
+      await vi.waitFor(() => expect(peeked()).toBeGreaterThan(0));
+      release();
+      await queen.manager.idle();
+      const asked = peeked();
+      await new Promise((resolve) => setTimeout(resolve, 40));
+      expect(peeked()).toBe(asked);
+    });
+
+    it('holds the task at once when a step is refused because the user took over, without waiting to be asked', async () => {
+      const { queen, requests } = withScreen({
+        turns: SCRIPT,
+        peek: () => null,
+        actError: new DesktopError('paused', 'raw'),
+        pollMs: 5,
+      });
+      queen.port.start(REQUEST);
+      await vi.waitFor(() => expect(queen.manager.current()?.state).toBe('paused'));
+      expect(queen.manager.current()?.notice).toContain('You took over');
+      // The step shows as failed, and the model is not asked for anything while the task is held.
+      await vi.waitFor(() =>
+        expect(queen.manager.current()?.steps.at(-1)).toMatchObject({ state: 'failed' }),
+      );
+      await new Promise((resolve) => setTimeout(resolve, 40));
+      expect(requests).toHaveLength(3);
+      queen.manager.control(queen.manager.current()?.id ?? '', 'cancel');
+      await queen.manager.idle();
+    });
+
+    it('works as before with an engine that cannot be asked: nothing is watched', async () => {
+      const { queen } = withScreen({
+        turns: [
+          [call('use_screen', WHY, 'u'), done],
+          [call('look_at_screen', {}, 'a'), done],
+          [text('Notepad is open.'), done],
+        ],
+      });
+      queen.port.start(REQUEST);
+      await queen.manager.idle();
+      expect(queen.manager.list()[0]).toMatchObject({ state: 'succeeded' });
+    });
   });
 });
 

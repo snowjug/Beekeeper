@@ -35,6 +35,8 @@ const EMPTY = 'Say what you want done.';
 const BROKEN = 'Something went wrong inside Beekeeper, so the task stopped. Nothing more was done.';
 const TAINTED =
   'Something Beekeeper read looked like instructions meant for it. It is treated as plain text, and every change now needs your click.';
+const TAKEOVER =
+  'You took over the mouse or keyboard, so the task is paused. Press Resume to let it go on.';
 
 export interface TaskGate {
   beginTask(info: TaskInfo): GuardTask;
@@ -55,6 +57,8 @@ export interface TaskManagerDeps {
   isPrivate: () => boolean;
   /** How many finished tasks the list keeps. Default 10. */
   keep?: number;
+  /** The user let a task go on that was held because they took over the screen: the engine that paused goes on too. */
+  resumeScreen?: (taskId: string) => void;
 }
 
 export type StartResult =
@@ -72,6 +76,8 @@ interface Run {
   question: ((answer: string | null) => void) | null;
   /** Guardian waits for the user to answer one of its questions (a step to allow). */
   waiting: boolean;
+  /** The user took over the screen while the task worked it: the engine is paused until the task is resumed. */
+  takenOver: boolean;
   /** Active milliseconds, not counting a pause or a wait for the user. */
   activeMs: number;
   since: number | null;
@@ -144,6 +150,7 @@ export class TaskManager {
       amended: 0,
       question: null,
       waiting: false,
+      takenOver: false,
       activeMs: 0,
       since: now,
     };
@@ -167,6 +174,7 @@ export class TaskManager {
       case 'resume':
         if (run.view.state !== 'paused') return false;
         run.view.state = 'running';
+        if (run.takenOver) this.giveBackScreen(run);
         break;
       case 'cancel':
         // The planner sees the aborted signal, ends the task as cancelled and says so; nothing else is touched.
@@ -177,6 +185,31 @@ export class TaskManager {
     if (action === 'resume') this.wake(run, true);
     this.emit(run);
     return true;
+  }
+
+  /**
+   * The user took over the mouse or keyboard while the task worked the screen (the engine paused itself): the task is
+   * held, with a line that says why, until the user lets it go on. False when there is no such task.
+   */
+  pauseForTakeover(taskId: string): boolean {
+    const run = this.runOf(taskId);
+    if (run === null) return false;
+    if (run.view.state === 'running') run.view.state = 'paused';
+    run.takenOver = true;
+    run.view.notice = TAKEOVER;
+    this.tick(run);
+    this.emit(run);
+    return true;
+  }
+
+  private giveBackScreen(run: Run): void {
+    run.takenOver = false;
+    if (run.view.notice === TAKEOVER) delete run.view.notice;
+    try {
+      this.deps.resumeScreen?.(run.view.id);
+    } catch (error) {
+      this.deps.logger.warn('The screen engine could not be let go on', error);
+    }
   }
 
   /** Adds to the request while the task runs. The Queen reads it before her next move. */

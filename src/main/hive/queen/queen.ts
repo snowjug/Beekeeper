@@ -5,6 +5,7 @@
  */
 import type { ConversationTurn } from '@shared/cards';
 import { wantsAction } from '@shared/hive/intent';
+import { isTaskFinished } from '@shared/hive/task';
 import type { Logger } from '@shared/logger';
 import type { Settings } from '@shared/settings';
 import { earlierRequests } from '../../ai/prompt';
@@ -13,6 +14,7 @@ import { allCommands } from '../../commands';
 import type { CommandServices, CommandSettings } from '../../commands/types';
 import type { DesktopPort, ScreenTextPort } from '../drive/ports';
 import { sleep } from '../drive/sleep';
+import { TakeoverWatch } from '../drive/takeover';
 import { createDriveTools } from '../drive/tools';
 import { askUserTool } from '../tools/askUser';
 import { COMMAND_TOOLS } from '../tools/commandTools';
@@ -42,6 +44,12 @@ export interface QueenDeps {
     screenText?: ScreenTextPort;
     /** Asked whenever the tools are looked up, so that a switch in Settings takes effect at once. */
     enabled: () => boolean;
+    /** The user stopped the engine (a double Escape): everything that is being done for them stops. */
+    stopAll?: () => void;
+    /** How long between two questions to the engine about whether the user took over. Default 250 ms. */
+    pollMs?: number;
+    /** Waits, for the screen tools (the screen needs a moment to show what a step did). Default: really waits. */
+    sleep?: (milliseconds: number, signal: AbortSignal) => Promise<void>;
   };
   /** What the commands run on (the system, notes, timers), as they are right now. */
   services: () => CommandServices;
@@ -66,13 +74,37 @@ export interface Queen {
 export function createQueen(deps: QueenDeps): Queen {
   const clock = (): Date => deps.now?.() ?? new Date();
   const fileTools = createFileTools({ files: deps.files, mail: deps.mail });
+
+  // While a task works the screen the engine is asked, a few times a second, whether the user took over: the engine
+  // pauses itself at the first touch of the mouse or keyboard, and stops itself on a double Escape.
+  const desktop = deps.drive?.desktop;
+  const watch =
+    desktop?.peek === undefined
+      ? null
+      : new TakeoverWatch({
+          peek: (signal) => desktop.peek?.(signal) ?? Promise.resolve(null),
+          react: (taskId, what) => {
+            if (what === 'paused') {
+              // What the task saw may have changed while the user had the mouse: it must look again.
+              screen?.interrupted(taskId);
+              manager.pauseForTakeover(taskId);
+            } else {
+              deps.drive?.stopAll?.();
+            }
+          },
+          logger: deps.logger,
+          ...(deps.drive?.pollMs === undefined ? {} : { intervalMs: deps.drive.pollMs }),
+        });
+
   const screen =
     deps.drive === undefined
       ? null
       : createDriveTools({
           desktop: deps.drive.desktop,
           ...(deps.drive.screenText === undefined ? {} : { screenText: deps.drive.screenText }),
-          sleep,
+          sleep: deps.drive.sleep ?? sleep,
+          onWorking: (taskId) => watch?.begin(taskId),
+          onTakeover: (taskId, what) => watch?.seen(taskId, what),
         });
   const screenTools = new Set<string>((screen?.tools ?? []).map((tool) => tool.name));
   const toolbox = new Toolbox(
@@ -123,6 +155,15 @@ export function createQueen(deps: QueenDeps): Queen {
     budget: () => budgetFromSettings(deps.settings().ai),
     now: () => clock().getTime(),
     isPrivate: deps.isPrivate,
+    resumeScreen: () => {
+      // The user let the task go on after they took over: the engine that paused itself goes on as well.
+      void desktop?.resume(new AbortController().signal).catch((error: unknown) => {
+        deps.logger.warn('The screen engine could not be let go on', error);
+      });
+    },
+  });
+  manager.onChange((view) => {
+    if (isTaskFinished(view.state)) watch?.end(view.id);
   });
 
   return {

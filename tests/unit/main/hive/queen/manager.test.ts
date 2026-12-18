@@ -93,6 +93,7 @@ function setup(
     keep?: number;
   } = {},
 ) {
+  const resumeScreen = vi.fn((_taskId: string) => undefined);
   const clock = { now: 1_000_000 };
   const storage = new MemoryAuditStorage();
   const audit = new AuditLog({ storage, now: () => clock.now });
@@ -149,6 +150,7 @@ function setup(
     budget: () => ({ ...DEFAULT_BUDGET, ...options.budget }),
     now: () => clock.now,
     isPrivate: () => options.isPrivate ?? false,
+    resumeScreen,
     ...(options.keep === undefined ? {} : { keep: options.keep }),
   });
   const views: TaskView[] = [];
@@ -184,6 +186,7 @@ function setup(
     audit,
     logger,
     begin,
+    resumeScreen,
   };
 }
 
@@ -468,6 +471,124 @@ describe('pause and resume', () => {
     for (const action of ['pause', 'resume', 'cancel'] as const) {
       expect(manager.control(id, action)).toBe(false);
     }
+  });
+});
+
+describe('a user who takes over the screen', () => {
+  const script: readonly Turn[] = [
+    [call('open_app', {}, 'a'), done],
+    [text('Done.'), done],
+  ];
+
+  it('holds the task, with a line that says why: the step that runs finishes and nothing else moves', async () => {
+    const { manager, requests, begin, heldAt } = setup({ turns: script });
+    const id = begin();
+    await tick();
+
+    expect(manager.pauseForTakeover(id)).toBe(true);
+    expect(manager.current()).toMatchObject({ state: 'paused' });
+    expect(manager.current()?.notice).toContain('You took over the mouse or keyboard');
+    expect(manager.current()?.notice).toContain('Resume');
+    heldAt(0).release();
+    await tick();
+    await tick();
+    expect(requests).toHaveLength(1);
+    expect(manager.current()).toMatchObject({ state: 'paused', steps: [{ state: 'done' }] });
+  });
+
+  it('lets the engine go on, and takes the line away, when the user lets the task go on', async () => {
+    const { manager, begin, heldAt, resumeScreen } = setup({ turns: script });
+    const id = begin();
+    await tick();
+    manager.pauseForTakeover(id);
+    heldAt(0).release();
+    await tick();
+    expect(resumeScreen).not.toHaveBeenCalled();
+
+    expect(manager.control(id, 'resume')).toBe(true);
+    expect(resumeScreen).toHaveBeenCalledTimes(1);
+    expect(resumeScreen).toHaveBeenCalledWith(id);
+    expect(manager.current()?.notice).toBeUndefined();
+    await manager.idle();
+    expect(manager.list()[0]).toMatchObject({ state: 'succeeded', answer: 'Done.' });
+  });
+
+  it('leaves the engine alone when the user resumes a task that they paused themselves', async () => {
+    const { manager, begin, heldAt, resumeScreen } = setup({ turns: script });
+    const id = begin();
+    await tick();
+    manager.control(id, 'pause');
+    manager.control(id, 'resume');
+    expect(resumeScreen).not.toHaveBeenCalled();
+    heldAt(0).release();
+    await manager.idle();
+  });
+
+  it('also holds a task that the user had paused, and lets the engine go on when it is resumed', async () => {
+    const { manager, begin, heldAt, resumeScreen } = setup({ turns: script });
+    const id = begin();
+    await tick();
+    manager.control(id, 'pause');
+    expect(manager.pauseForTakeover(id)).toBe(true);
+    expect(manager.current()?.state).toBe('paused');
+    expect(manager.current()?.notice).toContain('took over');
+    manager.control(id, 'resume');
+    expect(resumeScreen).toHaveBeenCalledWith(id);
+    heldAt(0).release();
+    await manager.idle();
+  });
+
+  it('lets the engine go on once only: a pause of the user later on is theirs alone', async () => {
+    const { manager, begin, heldAt, resumeScreen } = setup({ turns: script });
+    const id = begin();
+    await tick();
+    manager.pauseForTakeover(id);
+    manager.pauseForTakeover(id);
+    manager.control(id, 'resume');
+    manager.control(id, 'resume');
+    expect(resumeScreen).toHaveBeenCalledTimes(1);
+
+    manager.control(id, 'pause');
+    manager.control(id, 'resume');
+    expect(resumeScreen).toHaveBeenCalledTimes(1);
+    heldAt(0).release();
+    await manager.idle();
+  });
+
+  it('does not touch the engine when the task is cancelled while it is held', async () => {
+    const { manager, begin, heldAt, resumeScreen } = setup({ turns: script });
+    const id = begin();
+    await tick();
+    manager.pauseForTakeover(id);
+    heldAt(0).release();
+    await tick();
+    expect(manager.control(id, 'cancel')).toBe(true);
+    await manager.idle();
+    expect(manager.list()[0]).toMatchObject({ state: 'cancelled' });
+    expect(resumeScreen).not.toHaveBeenCalled();
+  });
+
+  it('is refused for a task that is not there, or that is over', async () => {
+    const { manager, begin } = setup({ turns: [[text('Ok.'), done]] });
+    expect(manager.pauseForTakeover('nope')).toBe(false);
+    const id = begin();
+    await manager.idle();
+    expect(manager.pauseForTakeover(id)).toBe(false);
+  });
+
+  it('goes on when what lets the engine go on fails, and says so in the log', async () => {
+    const { manager, begin, heldAt, resumeScreen, logger } = setup({ turns: script });
+    resumeScreen.mockImplementation(() => {
+      throw new Error('the engine is gone');
+    });
+    const id = begin();
+    await tick();
+    manager.pauseForTakeover(id);
+    expect(manager.control(id, 'resume')).toBe(true);
+    expect(logger.warn).toHaveBeenCalled();
+    heldAt(0).release();
+    await manager.idle();
+    expect(manager.list()[0]).toMatchObject({ state: 'succeeded' });
   });
 });
 

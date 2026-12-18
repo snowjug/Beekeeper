@@ -88,7 +88,10 @@ All notable changes to Beekeeper are documented here. The format follows
   is missing it goes back to work, and if it is still not done the task ends as failed and says what is missing. A task
   uses the commands and the file tools first: the tools for the screen are not even shown to the model until it has
   said, with a short reason, that no other tool can do a step (`use_screen`), and then you are asked once about the
-  screen for that task ("Your screen" in Settings > Guardian can say never or always instead).
+  screen for that task ("Your screen" in Settings > Guardian can say never or always instead). When you take the mouse
+  or the keyboard while a task works the screen, the screen engine pauses itself and the task is held at once, with a
+  line on its card that says why; Resume lets it go on, and it looks at the screen again before it acts. Pressing Esc
+  twice stops the engine and, with it, everything Beekeeper is doing for you.
 
 ### Changed
 

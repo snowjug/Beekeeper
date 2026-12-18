@@ -43,6 +43,7 @@ class FakeDesktop implements DesktopPort {
   index = 0;
   actError: DesktopError | null = null;
   observeError: DesktopError | null = null;
+  showError: DesktopError | null = null;
   /** Whether doing something moves on to the next screen. */
   advances = true;
   /** The engine keeps the next step for the user to confirm on the screen. */
@@ -54,6 +55,8 @@ class FakeDesktop implements DesktopPort {
   /** Failures the next looks end in, one each, before they work again. */
   observeFailures: DesktopError[] = [];
   actAttempts = 0;
+  /** Runs while a step is under way, as something that happens to the user's screen meanwhile does. */
+  whileActing: (() => void) | null = null;
   private timeline: readonly ScreenView[] | null = null;
   private tick = 0;
 
@@ -78,6 +81,7 @@ class FakeDesktop implements DesktopPort {
 
   act(action: DesktopAction): Promise<ActResult> {
     this.actAttempts += 1;
+    this.whileActing?.();
     if (this.actError !== null) return Promise.reject(this.actError);
     this.acts.push(action);
     if (this.holds) return Promise.resolve('held');
@@ -88,6 +92,7 @@ class FakeDesktop implements DesktopPort {
   }
 
   show(shapes: readonly Shape[]): Promise<void> {
+    if (this.showError !== null) return Promise.reject(this.showError);
     this.shown.push([...shapes]);
     return Promise.resolve();
   }
@@ -136,10 +141,14 @@ function setup(
   const read = vi.fn((_png: string, _signal: AbortSignal) =>
     Promise.resolve(options.screenText ?? ''),
   );
-  const { tools, modules, acting, unlocked, gateway } = createDriveTools({
+  const onWorking = vi.fn((_taskId: string) => undefined);
+  const onTakeover = vi.fn((_taskId: string, _what: 'paused' | 'stopped') => undefined);
+  const { tools, modules, acting, unlocked, gateway, interrupted } = createDriveTools({
     desktop,
     ...(options.screenText === undefined ? {} : { screenText: { read } }),
     sleep,
+    onWorking,
+    onTakeover,
   });
   let counter = 0;
   const runTool = createToolRunner({
@@ -176,6 +185,9 @@ function setup(
     acting,
     unlocked,
     gateway,
+    interrupted,
+    onWorking,
+    onTakeover,
   };
 }
 
@@ -228,6 +240,17 @@ describe('switching to the screen', () => {
     await run(begin('task-2'), 'look_at_screen');
     expect(unlocked('task-2')).toBe(false);
     expect(unlocked('task-1')).toBe(false);
+  });
+
+  it('still lets go of an engine that the user stopped before this task, at the first look after the way in', async () => {
+    const { run, begin, desktop, onWorking } = setup();
+    desktop.engineState = 'stopped';
+    const task = begin('task-1');
+    await run(task, 'use_screen', reason);
+    const looked = await run(task, 'look_at_screen');
+    expect(looked.status).toBe('done');
+    expect(desktop.resumed).toBe(1);
+    expect(onWorking).toHaveBeenCalledWith('task-1');
   });
 
   it('is not done, and unlocks nothing, when the user says no', async () => {
@@ -829,6 +852,125 @@ describe('when a step goes wrong', () => {
       expect(clicked.status).toBe('failed');
       expect(desktop.actAttempts).toBe(1);
     });
+  });
+});
+
+describe('telling the rest of the app about the screen', () => {
+  const open = { x: 0.5, y: 0.5, what: 'Open' };
+
+  it('says that a task works the screen after its first look, and only once', async () => {
+    const { run, begin, onWorking } = setup();
+    const task = begin('task-1');
+    expect(onWorking).not.toHaveBeenCalled();
+    await run(task, 'look_at_screen');
+    await run(task, 'look_at_screen');
+    await run(task, 'click', open);
+    expect(onWorking).toHaveBeenCalledTimes(1);
+    expect(onWorking).toHaveBeenCalledWith('task-1');
+  });
+
+  it('says nothing of a look that did not work, and says it of the first look that did', async () => {
+    const { run, begin, desktop, onWorking } = setup();
+    const task = begin('task-1');
+    desktop.observeError = new DesktopError('unavailable', 'raw');
+    await run(task, 'look_at_screen');
+    expect(onWorking).not.toHaveBeenCalled();
+    desktop.observeError = null;
+    await run(task, 'look_at_screen');
+    expect(onWorking).toHaveBeenCalledTimes(1);
+  });
+
+  it('says it again for the next task', async () => {
+    const { run, begin, onWorking } = setup();
+    await run(begin('task-1'), 'look_at_screen');
+    await run(begin('task-2'), 'look_at_screen');
+    expect(onWorking.mock.calls).toEqual([['task-1'], ['task-2']]);
+  });
+
+  it.each([
+    ['a step', 'click'],
+    ['a look', 'look_at_screen'],
+    ['a mark', 'point_at'],
+  ] as const)(
+    'says at once that the user took over when %s is refused because of it',
+    async (_name, tool) => {
+      const { run, begin, desktop, onTakeover } = setup();
+      const task = begin('task-1');
+      await run(task, 'look_at_screen');
+      desktop.actError = new DesktopError('paused', 'raw');
+      desktop.observeError = new DesktopError('paused', 'raw');
+      desktop.showError = new DesktopError('paused', 'raw');
+      await run(task, tool, tool === 'click' ? open : tool === 'point_at' ? { shapes: [] } : {});
+      expect(onTakeover).toHaveBeenCalledWith('task-1', 'paused');
+    },
+  );
+
+  it('says that the user stopped the engine, when a step is refused because of it', async () => {
+    const { run, begin, desktop, onTakeover } = setup();
+    const task = begin('task-1');
+    await run(task, 'look_at_screen');
+    desktop.actError = new DesktopError('stopped', 'raw');
+    await run(task, 'click', open);
+    expect(onTakeover).toHaveBeenCalledWith('task-1', 'stopped');
+  });
+
+  it('says nothing of the failures that are not the user taking over', async () => {
+    const { run, begin, desktop, onTakeover } = setup();
+    const task = begin('task-1');
+    await run(task, 'look_at_screen');
+    for (const code of ['timeout', 'crashed', 'rejected', 'unavailable', 'reviewing'] as const) {
+      desktop.actError = new DesktopError(code, 'raw');
+      desktop.observeError = null;
+      await run(task, 'look_at_screen');
+      await run(task, 'click', open);
+    }
+    expect(onTakeover).not.toHaveBeenCalled();
+  });
+
+  it('forgets what it saw when told that the user took over, so that the next step needs a new look', async () => {
+    const { run, begin, desktop, interrupted, approvals } = setup();
+    const task = begin('task-1');
+    await run(task, 'look_at_screen');
+    interrupted('task-1');
+
+    approvals.asked.length = 0;
+    const blind = await run(task, 'click', open);
+    expect(blind.status).toBe('refused');
+    expect(blind.observation).toContain('took over the mouse or keyboard');
+    expect(blind.observation).toContain('look_at_screen');
+    expect(desktop.acts).toEqual([]);
+    expect(approvals.asked).toHaveLength(0);
+
+    await run(task, 'look_at_screen');
+    expect((await run(task, 'click', open)).status).toBe('done');
+  });
+
+  it('does not take the old picture back when a step that was under way ends after the takeover', async () => {
+    const { run, begin, desktop, interrupted } = setup();
+    const task = begin('task-1');
+    await run(task, 'look_at_screen');
+    desktop.whileActing = () => interrupted('task-1');
+    const finished = await run(task, 'click', open);
+    expect(finished.status).toBe('done');
+
+    desktop.whileActing = null;
+    desktop.acts.length = 0;
+    const blind = await run(task, 'click', open);
+    expect(blind.status).toBe('refused');
+    expect(blind.observation).toContain('took over the mouse or keyboard');
+    expect(desktop.acts).toEqual([]);
+
+    // A look the user allowed after that makes it right again.
+    await run(task, 'look_at_screen');
+    expect((await run(task, 'click', open)).status).toBe('done');
+  });
+
+  it('leaves alone a task that it was not told about: its memory is not moved to another task', async () => {
+    const { run, begin, interrupted } = setup();
+    const task = begin('task-1');
+    await run(task, 'look_at_screen');
+    interrupted('another-task');
+    expect((await run(task, 'click', open)).status).toBe('done');
   });
 });
 
