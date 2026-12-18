@@ -235,13 +235,17 @@ describe('the Queen and the screen', () => {
         [call('look_at_screen', {}, 'a'), done],
         [call('click', { x: 0.2, y: 0.1, what: 'the Save button' }, 'b'), done],
         [text('I clicked Save.'), done],
+        [text('CHECKED: the title bar no longer shows a star.'), done],
       ],
     });
     queen.port.start(REQUEST);
     await queen.manager.idle();
 
     const [view] = queen.manager.list();
-    expect(view).toMatchObject({ state: 'succeeded', answer: 'I clicked Save.' });
+    expect(view).toMatchObject({
+      state: 'succeeded',
+      answer: 'I clicked Save.\n\nChecked: the title bar no longer shows a star.',
+    });
     expect(acts).toEqual([{ type: 'click', at: { x: 0.2, y: 0.1 }, button: 'left', count: 1 }]);
     expect(approvals.asked.map((asked) => asked.prompt.title)).toEqual([
       'Let Beekeeper look at your screen for this task?',
@@ -257,6 +261,50 @@ describe('the Queen and the screen', () => {
     expect(withPicture).toBe(true);
     expect(optionsSeen[0]?.needs).toEqual(['tools']);
     expect(optionsSeen[1]?.needs).toEqual(['tools', 'vision']);
+    // Before the task was said to be done the model was asked to check what the screen shows, and a line says so.
+    expect(requests).toHaveLength(4);
+    expect(JSON.stringify(requests[3]?.messages.at(-1))).toContain('CHECKED:');
+    expect(view?.steps.map((step) => step.summary)).toEqual([
+      'Look at the screen',
+      'Click the Save button',
+      'Checked the result',
+    ]);
+  });
+
+  it('does not say that a task that worked the screen is done when the model finds that it is not', async () => {
+    const { queen, requests } = withScreen({
+      turns: [
+        [call('look_at_screen', {}, 'a'), done],
+        [call('click', { x: 0.2, y: 0.1, what: 'the Save button' }, 'b'), done],
+        [text('I clicked Save.'), done],
+        [text('NOT DONE: no Save dialog came up.'), done],
+        [text('I could not save it: no dialog came up.'), done],
+      ],
+    });
+    queen.port.start(REQUEST);
+    await queen.manager.idle();
+    const [view] = queen.manager.list();
+    expect(view).toMatchObject({
+      state: 'failed',
+      answer: 'I could not save it: no dialog came up.',
+    });
+    expect(requests).toHaveLength(5);
+  });
+
+  it('does not ask for a check of a task that only looked at the screen', async () => {
+    const { queen, requests } = withScreen({
+      turns: [
+        [call('look_at_screen', {}, 'a'), done],
+        [text('Notepad is open and empty.'), done],
+      ],
+    });
+    queen.port.start(REQUEST);
+    await queen.manager.idle();
+    expect(queen.manager.list()[0]).toMatchObject({
+      state: 'succeeded',
+      answer: 'Notepad is open and empty.',
+    });
+    expect(requests).toHaveLength(2);
   });
 });
 

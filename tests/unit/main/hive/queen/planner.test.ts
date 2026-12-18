@@ -97,7 +97,12 @@ function control(overrides: Partial<PlanControl> = {}): PlanControl {
   };
 }
 
-function setup(turns: readonly Turn[], runTool?: ToolRunner, own?: PlannerDeps['own']) {
+function setup(
+  turns: readonly Turn[],
+  runTool?: ToolRunner,
+  own?: PlannerDeps['own'],
+  extra: Partial<PlannerDeps> = {},
+) {
   const { model, requests, optionsSeen } = scriptedModel(turns);
   const toolbox = new Toolbox([
     tool('calculate'),
@@ -115,6 +120,7 @@ function setup(turns: readonly Turn[], runTool?: ToolRunner, own?: PlannerDeps['
     ...(own === undefined ? {} : { own }),
     newId: () => `id-${(counter += 1)}`,
     logger,
+    ...extra,
   };
   const events: PlanEvent[] = [];
   const task = new FakeTask();
@@ -689,6 +695,271 @@ describe('a step that shows a picture of the screen', () => {
     await start();
     expect(roles(requests[1]?.messages ?? [])).toEqual(['system', 'user', 'assistant', 'tool']);
     expect(optionsSeen[1]).toEqual({ needs: ['tools'], mode: 'deliberate' });
+  });
+});
+
+describe('a task that worked the screen is checked before it ends', () => {
+  // "open_app" stands for a step that changes what is on the screen.
+  const checked = { checked: new Set(['open_app']) };
+  const asksAgain = (requests: readonly ChatRequest[], index: number): string => {
+    const last = requests[index]?.messages.at(-1);
+    return last?.role === 'user' && typeof last.content === 'string' ? last.content : '';
+  };
+  const checkSteps = (events: readonly PlanEvent[]) =>
+    events.flatMap((event) =>
+      event.type === 'step-finished' && event.tool === 'check' ? [event.outcome] : [],
+    );
+
+  it('asks the model to check what it did, and ends with what it saw', async () => {
+    const { start, requests, events } = setup(
+      [
+        [call('open_app', {}), done],
+        [text('I opened the report.'), done],
+        [text('CHECKED: the report is open in the front window.'), done],
+      ],
+      undefined,
+      undefined,
+      checked,
+    );
+    const result = await start();
+
+    expect(result.state).toBe('succeeded');
+    expect(result.answer).toBe(
+      'I opened the report.\n\nChecked: the report is open in the front window.',
+    );
+    expect(requests).toHaveLength(3);
+    expect(asksAgain(requests, 2)).toContain('CHECKED:');
+    expect(asksAgain(requests, 2)).toContain('NOT DONE:');
+    // The draft is part of the conversation the model checks.
+    expect(roles(requests[2]?.messages ?? [])).toEqual([
+      'system',
+      'user',
+      'assistant',
+      'tool',
+      'assistant',
+      'user',
+    ]);
+    // The timeline gets a line written by Beekeeper, never the model's words.
+    expect(
+      events.filter((event) => event.type === 'step-started' && event.tool === 'check'),
+    ).toHaveLength(1);
+    expect(checkSteps(events)).toEqual([
+      expect.objectContaining({ status: 'done', summary: 'Checked the result' }),
+    ]);
+  });
+
+  it('does not ask for a check when no step changed the screen', async () => {
+    const { start, requests } = setup(
+      [
+        [call('calculate', {}), done],
+        [text('It is 42.'), done],
+      ],
+      undefined,
+      undefined,
+      checked,
+    );
+    const result = await start();
+    expect(result.answer).toBe('It is 42.');
+    expect(requests).toHaveLength(2);
+  });
+
+  it('does not ask for a check when the step that would change the screen was not done', async () => {
+    const { start, requests } = setup(
+      [
+        [call('open_app', {}), done],
+        [text('You said no, so I did nothing.'), done],
+      ],
+      () => Promise.resolve(outcome({ status: 'declined' })),
+      undefined,
+      checked,
+    );
+    const result = await start();
+    expect(result.answer).toBe('You said no, so I did nothing.');
+    expect(requests).toHaveLength(2);
+  });
+
+  it('asks nothing extra when no tool is named as one that changes the screen', async () => {
+    const { start, requests } = setup([
+      [call('open_app', {}), done],
+      [text('Done.'), done],
+    ]);
+    expect((await start()).answer).toBe('Done.');
+    expect(requests).toHaveLength(2);
+  });
+
+  it('goes on when the model says that it is not done, and ends well only after a new check', async () => {
+    const { start, requests, run } = setup(
+      [
+        [call('open_app', {}, 'a'), done],
+        [text('Saved it.'), done],
+        [text('NOT DONE: the title still says Untitled.'), done],
+        [call('open_app', {}, 'b'), done],
+        [text('Now it is saved.'), done],
+        [text('CHECKED: the title reads report.docx.'), done],
+      ],
+      undefined,
+      undefined,
+      checked,
+    );
+    const result = await start();
+    expect(result.state).toBe('succeeded');
+    expect(result.answer).toBe('Now it is saved.\n\nChecked: the title reads report.docx.');
+    expect(run).toHaveBeenCalledTimes(2);
+    expect(asksAgain(requests, 3)).toContain('do what is missing');
+    expect(asksAgain(requests, 5)).toContain('CHECKED:');
+  });
+
+  it('fails when it is still not done at the second check, and says what is missing', async () => {
+    const { start, requests, events } = setup(
+      [
+        [call('open_app', {}, 'a'), done],
+        [text('Saved it.'), done],
+        [text('NOT DONE: the title still says Untitled.'), done],
+        [call('open_app', {}, 'b'), done],
+        [text('Saved it now.'), done],
+        [text('NOT DONE: the title still says Untitled.'), done],
+      ],
+      undefined,
+      undefined,
+      checked,
+    );
+    const result = await start();
+    expect(result.state).toBe('failed');
+    expect(result.answer).toBe('I could not finish this: the title still says Untitled.');
+    expect(requests).toHaveLength(6);
+    expect(checkSteps(events).map((step) => step.status)).toEqual(['failed', 'failed']);
+  });
+
+  it('ends as failed when the model said that it is not done and then gave up', async () => {
+    const { start } = setup(
+      [
+        [call('open_app', {}), done],
+        [text('Saved it.'), done],
+        [text('NOT DONE: no save dialog appeared.'), done],
+        [text('I could not save it: no dialog appeared.'), done],
+      ],
+      undefined,
+      undefined,
+      checked,
+    );
+    const result = await start();
+    expect(result.state).toBe('failed');
+    expect(result.answer).toBe('I could not save it: no dialog appeared.');
+  });
+
+  it('says that it could not check when the model does not answer in the form asked', async () => {
+    const { start, events } = setup(
+      [
+        [call('open_app', {}), done],
+        [text('Opened it.'), done],
+        [text('Looks fine to me.'), done],
+      ],
+      undefined,
+      undefined,
+      checked,
+    );
+    const result = await start();
+    expect(result.state).toBe('succeeded');
+    expect(result.answer).toBe('Opened it.\n\n(I could not check the result.)');
+    expect(checkSteps(events)[0]).toMatchObject({
+      status: 'failed',
+      summary: 'Could not check the result',
+    });
+  });
+
+  it('does not count "checked" with nothing said about what was seen', async () => {
+    const { start } = setup(
+      [
+        [call('open_app', {}), done],
+        [text('Opened it.'), done],
+        [text('CHECKED:'), done],
+      ],
+      undefined,
+      undefined,
+      checked,
+    );
+    expect((await start()).answer).toBe('Opened it.\n\n(I could not check the result.)');
+  });
+
+  it('lets the model look again to check, and reads its verdict when it has looked', async () => {
+    const { start, requests, run } = setup(
+      [
+        [call('open_app', {}, 'a'), done],
+        [text('Opened it.'), done],
+        [call('calculate', {}, 'b'), done],
+        [text('CHECKED: the window shows the report.'), done],
+      ],
+      undefined,
+      undefined,
+      checked,
+    );
+    const result = await start();
+    expect(result.answer).toBe('Opened it.\n\nChecked: the window shows the report.');
+    expect(run).toHaveBeenCalledTimes(2);
+    expect(requests).toHaveLength(4);
+  });
+
+  it('does not fail a task that is done because the model only wanted to look when the steps ran out', async () => {
+    const { start, run } = setup(
+      [
+        [call('open_app', {}), done],
+        [text('Opened it.'), done],
+        [call('calculate', {}), done],
+      ],
+      undefined,
+      undefined,
+      checked,
+    );
+    const result = await start({ budget: { maxSteps: 1, maxToolCalls: 24, maxMillis: 600_000 } });
+    expect(result.state).toBe('succeeded');
+    expect(result.answer).toBe(
+      'Opened it.\n\n(I ran out of steps before I could check the result.)',
+    );
+    expect(run).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not fail a task that is done because the model could not be asked to check', async () => {
+    const { start, events, logger } = setup(
+      [
+        [call('open_app', {}), done],
+        [text('Opened it.'), done],
+        new AiError('network', failureMessage('network', 'Ollama', true)),
+      ],
+      undefined,
+      undefined,
+      checked,
+    );
+    const result = await start();
+    expect(result.state).toBe('succeeded');
+    expect(result.answer).toBe('Opened it.\n\n(I could not check the result.)');
+    expect(logger.warn).toHaveBeenCalled();
+    expect(checkSteps(events)[0]).toMatchObject({ status: 'failed' });
+  });
+
+  it('ends as stopped, with nothing said to be done, when the user stops it while it checks', async () => {
+    const { start, task } = setup(
+      [
+        [call('open_app', {}), done],
+        [text('Opened it.'), done],
+      ],
+      undefined,
+      undefined,
+      checked,
+    );
+    let proceeds = 0;
+    const result = await start(
+      {},
+      control({
+        proceed: () => {
+          proceeds += 1;
+          // The fourth time the loop asks is at the start of the check turn: the user cancels then.
+          if (proceeds === 4) task.controller.abort();
+          return Promise.resolve(proceeds !== 4);
+        },
+      }),
+    );
+    expect(result.state).toBe('cancelled');
+    expect(result.answer).toBe('Stopped. Nothing more was done.');
   });
 });
 

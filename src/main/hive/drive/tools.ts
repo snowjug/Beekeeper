@@ -48,6 +48,8 @@ export interface DriveTools {
   tools: HiveTool[];
   /** The command modules the tools run. Give them to the executor next to the commands. */
   modules: AnyCommandModule[];
+  /** The tools whose steps change what is on the screen: a task that used one is checked before it ends. */
+  acting: string[];
 }
 
 /** The pause before each look that tells whether the screen has stopped changing after a step. */
@@ -676,5 +678,6 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
       pointAt,
     ] as HiveTool[],
     modules,
+    acting: [click, scroll, drag, typeText, pressKeys].map((tool) => tool.name),
   };
 }

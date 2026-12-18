@@ -136,7 +136,7 @@ function setup(
   const read = vi.fn((_png: string, _signal: AbortSignal) =>
     Promise.resolve(options.screenText ?? ''),
   );
-  const { tools, modules } = createDriveTools({
+  const { tools, modules, acting } = createDriveTools({
     desktop,
     ...(options.screenText === undefined ? {} : { screenText: { read } }),
     sleep,
@@ -164,7 +164,7 @@ function setup(
   ): Promise<StepOutcome> =>
     runTool({ id: `call-${name}`, name, arguments: JSON.stringify(args) }, task);
   const toolNames = tools.map((tool) => tool.name);
-  return { desktop, approvals, guardian, begin, run, sleep, read, toolNames };
+  return { desktop, approvals, guardian, begin, run, sleep, read, toolNames, acting };
 }
 
 const pixels = (outcome: StepOutcome): string[] =>
@@ -885,6 +885,11 @@ describe('the arguments of a model', () => {
     expect(outcome.status).toBe('refused');
     expect(approvals.asked).toEqual([]);
     expect(desktop.acts).toEqual([]);
+  });
+
+  it('says which of them change what is on the screen, so that a task that used one is checked', () => {
+    const { acting } = setup();
+    expect(acting).toEqual(['click', 'scroll', 'drag', 'type_text', 'press_keys']);
   });
 
   it('are the only tools there are, and none of them can run a command line', () => {

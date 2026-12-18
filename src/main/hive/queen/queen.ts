@@ -93,7 +93,13 @@ export function createQueen(deps: QueenDeps): Queen {
 
   const manager = new TaskManager({
     gate: deps.guardian,
-    planner: { model: deps.chat, toolbox, runTool, newId: deps.newId },
+    planner: {
+      model: deps.chat,
+      toolbox,
+      runTool,
+      newId: deps.newId,
+      ...(screen === null ? {} : { checked: new Set(screen.acting) }),
+    },
     logger: deps.logger,
     prompt: () => {
       const { ai } = deps.settings();

@@ -83,7 +83,9 @@ All notable changes to Beekeeper are documented here. The format follows
   card says when it changed nothing. A step that did not work, found another window in front or ended in doubt makes the
   task look again before it acts, a look the engine stumbled over is tried once more by itself, and after three steps in
   a row that changed nothing the task is told to ask you instead of trying more (after five it may not work the screen
-  any more).
+  any more). Before a task that worked the screen says that it is done, the model has to look at the result and say what
+  it saw: the task card gets a line "Checked the result" and the answer says "Checked: ...". If it finds that something
+  is missing it goes back to work, and if it is still not done the task ends as failed and says what is missing.
 
 ### Changed
 

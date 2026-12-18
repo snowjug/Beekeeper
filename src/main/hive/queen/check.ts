@@ -1,0 +1,45 @@
+/**
+ * The check that comes before a task that worked the screen may end well. A model that clicked and typed tends to
+ * say "done" because it did what it had planned, not because the screen shows it. So before its answer is accepted
+ * it is asked to look at the result and to say, in a form code can read, what it saw that shows the request is done,
+ * or what is still missing. Code cannot judge a picture. What it does is make sure the question is asked, refuse a
+ * bare "yes", send a model that says "not done" back to work, and tell the user when the result could not be checked.
+ */
+
+/** How often a task is checked: once, and once more after the model has finished what was missing. */
+export const MAX_CHECKS = 2;
+const MAX_DETAIL_CHARS = 300;
+
+export const CHECK_REQUEST =
+  'Before you tell the user that it is done, check it: look at the last picture of the screen (look at the screen again only if you must) and compare what it shows with what was asked. ' +
+  'Answer in one line, with no tool call unless you must look again first: "CHECKED: " and what you can see that shows the request is done, or "NOT DONE: " and what is still missing.';
+
+/** What the model is told after it said that something is missing. */
+export const CONTINUE_REQUEST = 'Then do what is missing. When it is done, say so.';
+
+export interface Verdict {
+  kind: 'done' | 'not-done';
+  /** What the model said it saw, or what it said is missing. May be empty. */
+  detail: string;
+}
+
+// Quote marks, bullets and emphasis that a model puts before and between the words of its answer.
+const LEAD = /^[\s>*_`"'#\u2022\u2013\u2014-]+/;
+const VERDICT = /^(not\s+done|checked|done)\b[\s:.*_`"'\u2013\u2014-]*(.*)$/i;
+const TRAIL = /[\s*_`]+$/;
+
+/** Reads the first line of what a model said after it was asked to check. Null when it is not in the form asked. */
+export function readVerdict(text: string): Verdict | null {
+  const first = text
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .find((line) => line !== '');
+  if (first === undefined) return null;
+  const match = VERDICT.exec(first.replace(LEAD, ''));
+  const word = match?.[1];
+  if (match === null || word === undefined) return null;
+  const flat = (match[2] ?? '').replace(/\s+/g, ' ').replace(TRAIL, '').trim();
+  const detail =
+    flat.length > MAX_DETAIL_CHARS ? `${flat.slice(0, MAX_DETAIL_CHARS - 1)}\u2026` : flat;
+  return { kind: word.toLowerCase().startsWith('not') ? 'not-done' : 'done', detail };
+}

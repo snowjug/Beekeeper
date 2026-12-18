@@ -14,6 +14,7 @@ import type { RunOptions } from '../../ai/chatRunner';
 import type { GuardTask } from '../../guardian/gate';
 import type { StepOutcome, ToolRunner } from '../tools/executor';
 import type { Toolbox } from '../tools/toolbox';
+import { CHECK_REQUEST, CONTINUE_REQUEST, MAX_CHECKS, readVerdict } from './check';
 
 export interface PlannerModel {
   run(request: ChatRequest, signal: AbortSignal, options?: RunOptions): AsyncGenerator<RunEvent>;
@@ -72,6 +73,11 @@ export interface PlannerDeps {
   runTool: ToolRunner;
   /** The tools the planner answers itself, by name (it asks the user, nothing else). */
   own?: Readonly<Record<string, (call: ToolCall, signal: AbortSignal) => Promise<StepOutcome>>>;
+  /**
+   * The tools whose steps change what is on the screen. A task that did one of them is checked before it may end
+   * well: the model is asked to look at the result and to say what shows that the request is done.
+   */
+  checked?: ReadonlySet<string>;
   newId: () => string;
   logger: Logger;
 }
@@ -127,6 +133,8 @@ function signatureOf(call: ToolCall): string {
   return `${call.name}\u0000${call.arguments.replace(/\s+/g, '')}`;
 }
 
+const sentence = (text: string): string => (/[.!?]$/.test(text) ? text : `${text}.`);
+
 /** How many pictures of the screen the conversation keeps: more cost a great deal and a model needs the newest. */
 const MAX_PICTURES = 2;
 const SCREEN_NOTE =
@@ -178,6 +186,13 @@ export async function runPlan(
   let toolCalls = 0;
   // A call of the last turn was skipped: what the model asked for is not all done, so it cannot say that it is.
   let cutOff = false;
+  // A step that changes the screen has been done since the task was last checked.
+  let acted = false;
+  let checks = 0;
+  // While the task is being checked: the answer that is checked, and the line of the timeline that shows it.
+  let check: { draft: string; id: string } | null = null;
+  // What the model said at its last check was still to do.
+  let missing: string | null = null;
 
   const finish = (state: PlanResult['state'], answer: string): PlanResult => ({
     state,
@@ -185,6 +200,26 @@ export async function runPlan(
     steps,
     toolCalls,
   });
+  const endCheck = (how: 'done' | 'not done' | 'unchecked'): void => {
+    if (check === null) return;
+    emit({
+      type: 'step-finished',
+      id: check.id,
+      tool: 'check',
+      outcome: {
+        tool: 'check',
+        status: how === 'done' ? 'done' : 'failed',
+        summary:
+          how === 'done'
+            ? 'Checked the result'
+            : how === 'not done'
+              ? 'Checked the result: not done'
+              : 'Could not check the result',
+        observation: '',
+        cards: [],
+      },
+    });
+  };
   const stopped = (): PlanResult => finish('cancelled', 'Stopped. Nothing more was done.');
   const outOfSteps = (turns: number): PlanResult =>
     finish(
@@ -225,6 +260,11 @@ export async function runPlan(
       if (task.signal.aborted || (error instanceof AiError && error.kind === 'aborted'))
         return stopped();
       deps.logger.warn('The planner could not get an answer from a model', describeFailure(error));
+      if (check !== null) {
+        // The work is done as far as the model said; only the check could not be made.
+        endCheck('unchecked');
+        return finish('succeeded', `${check.draft}\n\n(I could not check the result.)`);
+      }
       return finish('failed', describeFailure(error));
     }
 
@@ -234,11 +274,60 @@ export async function runPlan(
       return unique === call.id ? call : { ...call, id: unique };
     });
     if (calls.length === 0) {
-      const answer = turn.text.trim();
-      return finish('succeeded', answer === '' ? 'Done.' : answer);
+      const said = turn.text.trim();
+      if (check !== null) {
+        const { draft } = check;
+        const verdict = readVerdict(said);
+        if (verdict === null || (verdict.kind === 'done' && verdict.detail === '')) {
+          endCheck('unchecked');
+          return finish('succeeded', `${draft}\n\n(I could not check the result.)`);
+        }
+        if (verdict.kind === 'done') {
+          endCheck('done');
+          return finish('succeeded', `${draft}\n\nChecked: ${verdict.detail}`);
+        }
+        endCheck('not done');
+        const left = sentence(verdict.detail === '' ? 'part of it is not done' : verdict.detail);
+        if (checks >= MAX_CHECKS) return finish('failed', `I could not finish this: ${left}`);
+        missing = left;
+        check = null;
+        messages.push(
+          { role: 'assistant', content: said },
+          { role: 'user', content: CONTINUE_REQUEST },
+        );
+        continue;
+      }
+      if (acted && checks < MAX_CHECKS) {
+        // Before it is said to be done, the model looks at the result.
+        checks += 1;
+        acted = false;
+        missing = null;
+        const draft = said === '' ? 'Done.' : said;
+        check = { draft, id: deps.newId() };
+        emit({ type: 'step-started', id: check.id, tool: 'check' });
+        messages.push(
+          { role: 'assistant', content: draft },
+          { role: 'user', content: CHECK_REQUEST },
+        );
+        continue;
+      }
+      // It said that something is missing and then stopped trying: that is not a task that went well.
+      if (missing !== null) {
+        return finish('failed', said === '' ? `I could not finish this: ${missing}` : said);
+      }
+      return finish('succeeded', said === '' ? 'Done.' : said);
     }
     // It wants to do more than it may: that turn only counted what it asked for, and nothing it asked is run.
-    if (spent) return outOfSteps(steps - 1);
+    if (spent) {
+      if (check !== null) {
+        endCheck('unchecked');
+        return finish(
+          'succeeded',
+          `${check.draft}\n\n(I ran out of steps before I could check the result.)`,
+        );
+      }
+      return outOfSteps(steps - 1);
+    }
 
     messages.push({ role: 'assistant', content: turn.text, toolCalls: calls });
     if (turn.text.trim() !== '') emit({ type: 'message', text: turn.text.trim() });
@@ -294,6 +383,7 @@ export async function runPlan(
       emit({ type: 'step-finished', id: stepId, tool: call.name, outcome });
       messages.push({ role: 'tool', toolCallId: call.id, content: outcome.observation });
       shown.push(...(outcome.pictures ?? []));
+      if (outcome.status === 'done' && deps.checked?.has(call.name) === true) acted = true;
 
       if (outcome.status === 'stopped' || task.signal.aborted) return stopped();
       const repeats = failedCalls.get(signature)?.count ?? 0;

@@ -193,6 +193,22 @@ Same set-up as DR-02.
 4. Ask `move the pointer to the Start button` three times in a row without anything changing: none of the moves is
    marked "nothing changed" and the task is never stopped for it.
 
+### DR-11: Verify that requested tasks have actually been completed
+
+Same set-up as DR-02, with a model that follows instructions well enough to answer in the form asked.
+
+1. Ask `click in the Notepad window and type hello`. After the typing step the timeline has a line "Checked the
+   result", and the answer ends with "Checked:" and what the model saw ("the Notepad window shows hello"). Ask
+   `set the volume to 30`: no such line, a task of direct commands is not checked.
+2. Ask `type hello in Notepad and save it as hello.txt on the Desktop`. The answer must agree with the screen: when it
+   says "Checked: ... hello.txt" the title bar of Notepad reads `hello.txt`, and `hello.txt` is on the Desktop. When
+   the model found that the Save dialog was still open it answers "NOT DONE" first, the timeline shows "Checked the
+   result: not done", and it goes back to finish the job.
+3. While the last step's card is waiting for **Allow**, stop the model (quit Ollama, or turn the network off for a model
+   in the cloud) and then press **Allow**: the answer ends with "(I could not check the result.)", the timeline has the
+   line "Could not check the result" in the colour of a failure, and the task is not reported as failed.
+4. Press Esc while the check is running: the task stops ("Stopped. Nothing more was done.").
+
 ## HiveGuardian
 
 ### GU-04: Emergency stop independent of AI reasoning

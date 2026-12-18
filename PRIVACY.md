@@ -68,12 +68,14 @@ you download once) adds pictures to that. When a task looks at your screen, it a
 the whole screen, shrinks it to fit within 1280 by 800 pixels and sends it to the model that plans the task, together with
 the words that OCR reads on this PC from the same picture (which Guardian scans for instructions meant for the assistant
 and which are never treated as instructions). The picture is never saved by Beekeeper: it lives in memory until the task
-ends, and the model is shown only the newest two. With a model in the cloud the pictures leave this PC, and anything
-visible on the screen at that moment goes with them, so close what is private before you allow a look; "Keep questions on
-this PC" keeps them on this PC. The screen engine itself (DeskDive) runs on this PC only when a task needs it, is given
-no key or token of Beekeeper's, and is never connected to a model or to the network by Beekeeper: it only takes the
-pictures and moves the pointer and the keyboard when it is told to. Text that looks like a password or a key is never typed
-by a task, and a window of a password manager, or of an app you listed as never to be touched, is refused.
+ends, and the model is shown only the newest two. Before a task that worked the screen may say that it is done, the same
+model is asked once more, with those two pictures, to check the result. With a model in the cloud the pictures leave this
+PC, and anything visible on the screen at that moment goes with them, so close what is private before you allow a look;
+"Keep questions on this PC" keeps them on this PC. The screen engine itself (DeskDive) runs on this PC only when a task
+needs it, is given no key or token of Beekeeper's, and is never connected to a model or to the network by Beekeeper: it
+only takes the pictures and moves the pointer and the keyboard when it is told to. Text that looks like a password or a
+key is never typed by a task, and a window of a password manager, or of an app you listed as never to be touched, is
+refused.
 
 ## Your control
 
