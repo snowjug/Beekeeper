@@ -233,7 +233,9 @@ Notepad open with an empty document.
     Ask `click the Continue button` (or any other name, so that the model's own words are harmless): the card still asks,
     in a warning colour, and says "Read there on this PC: "Delete"" under the question. A click on a button that reads
     **Save** runs on its own. With the clipboard permission on **Never**, a click on a menu item that reads **Paste** is
-    refused, whatever the task calls it.
+    refused, whatever the task calls it. With the clipboard permission on **Always** and a button that reads **Delete**,
+    ask `click the Paste button` for that button: it asks too, since what is read there counts also when the task calls
+    the click Paste.
 16. A place where nothing can be read always asks. Ask the task to click a button that is only an icon (a gear, a
     magnifier) or an empty text field with no label near it: the card says "Beekeeper could not read what is at that
     place on the screen, so it asks you before it presses it", also at "Autonomous inside my allow-list". The same click

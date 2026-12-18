@@ -1523,6 +1523,45 @@ describe('what is at the place of a click, as against what the model calls it', 
     );
   });
 
+  describe('when the model calls the click Paste, which makes it a paste before anything is read', () => {
+    const allowedClipboard = { clipboardAccess: 'allow' } as const;
+
+    it('still judges it by what is at the place: a Send button under it asks, and is shown as one that is risky', async () => {
+      const { run, task, approvals, desktop } = await ready(
+        readingOf(wordAt('Send', 500, 352)),
+        allowedClipboard,
+      );
+      const outcome = await run(task, 'click', { ...here, what: 'Paste' });
+      expect(outcome.status).toBe('done');
+      expect(approvals.asked).toHaveLength(1);
+      expect(approvals.asked[0]?.prompt.danger).toBe(true);
+      expect(approvals.asked[0]?.prompt.detail).toContain('Read there on this PC: "Send"');
+      expect(desktop.acts).toHaveLength(1);
+    });
+
+    it.each([
+      ['an icon: no word is near the place', readingOf(wordAt('Save', 900, 600))],
+      ['a picture whose words could not be read', null],
+    ])('asks about it at %s, though the clipboard is allowed', async (_what, reading) => {
+      const { run, task, approvals } = await ready(reading, allowedClipboard);
+      const outcome = await run(task, 'click', { ...here, what: 'Paste' });
+      expect(outcome.status).toBe('done');
+      expect(approvals.asked).toHaveLength(1);
+      expect(approvals.asked[0]?.prompt.detail).toContain('could not read');
+    });
+
+    it('runs on its own where the screen says Paste as well, with the clipboard allowed and the program too', async () => {
+      const { run, task, approvals, desktop } = await ready(
+        readingOf(wordAt('Paste', 500, 352)),
+        allowedClipboard,
+      );
+      const outcome = await run(task, 'click', { ...here, what: 'Paste' });
+      expect(outcome.status).toBe('done');
+      expect(approvals.asked).toEqual([]);
+      expect(desktop.acts).toHaveLength(1);
+    });
+  });
+
   it.each([
     ['a place with no word near it: an icon', readingOf(wordAt('Save', 900, 600))],
     ['a picture with no words', readingOf()],

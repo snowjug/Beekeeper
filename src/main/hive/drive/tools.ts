@@ -870,7 +870,7 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
         // What a model calls a control is only its word for it. What is written at the place is read by Beekeeper
         // itself: a "Continue" that is really a "Send", or a "Paste", is judged as that, and a place that nothing could
         // be read at is one that is not known, and is asked about.
-        const pressing = step.kind === 'input.click' || step.kind === 'input.drag';
+        const pressing = step.action.type === 'click' || step.action.type === 'drag';
         const read =
           pressing && step.points !== undefined ? readPlaces(look.reading, step.points) : undefined;
         const kind: ActionKind =

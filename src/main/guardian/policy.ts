@@ -83,7 +83,17 @@ const WINDOW_INPUT_KINDS: ReadonlySet<ActionKind> = new Set([
 const RISKY_LABEL =
   /\b(delete|remove|erase|wipe|format|uninstall|send|submit|post|publish|pay|purchase|buy|order|checkout|transfer|withdraw|sign ?out|log ?out|reset|discard|overwrite|install|run anyway|don'?t save)\b/i;
 
-/** The steps that press something at a place of the screen: they ask when nothing could be read there. */
+/**
+ * The steps that press something at a place of the screen: they ask when nothing could be read there. A paste is one
+ * of them when it is a click (the model calls a click "Paste"): the tools only say a place is unread for a step that has
+ * one, so a keystroke paste is never asked about for it.
+ */
+const UNREAD_KINDS: ReadonlySet<ActionKind> = new Set([
+  'input.click',
+  'input.drag',
+  'clipboard.paste',
+]);
+/** The steps that press something at a place of the screen: the pure launchers start programs for them. */
 const PRESSING_KINDS: ReadonlySet<ActionKind> = new Set(['input.click', 'input.drag']);
 
 /**
@@ -284,7 +294,7 @@ export function decide(input: PolicyInput, ctx: PolicyContext): Decision {
 
   // A press at a place where nothing could be read is a press of something that is not known: a model's word for it
   // is not a reason to let it run on its own. It asks, whatever the level and the rule for the app say.
-  if (outcome.verdict === 'allow' && target?.unread === true && PRESSING_KINDS.has(kind)) {
+  if (outcome.verdict === 'allow' && target?.unread === true && UNREAD_KINDS.has(kind)) {
     outcome = decision('ask', 'unread-target', risk, {
       warnings: [
         ...warnings,

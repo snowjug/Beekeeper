@@ -583,6 +583,44 @@ describe('what is written where a step lands, as against what the model says it 
       expect(result.code, kind).not.toBe('unread-target');
     }
   });
+
+  describe('a click that puts the clipboard in, which is a paste with a place', () => {
+    const pasting = { ...allowed, clipboardAccess: 'allow' as const };
+
+    it('asks when nothing could be read at its place, and when what is read there is a button that sends', () => {
+      expect(
+        run(
+          { kind: 'clipboard.paste', target: { app: 'notepad', label: 'Paste', unread: true } },
+          pasting,
+        ),
+      ).toMatchObject({ verdict: 'ask', code: 'unread-target' });
+      expect(
+        run(
+          { kind: 'clipboard.paste', target: { app: 'notepad', label: 'Paste', seen: 'Send' } },
+          pasting,
+        ),
+      ).toMatchObject({ verdict: 'ask', code: 'always-ask', risk: 'high' });
+    });
+
+    it('is a paste that runs on its own where the place was read and says nothing that matters, and so is the keystroke, which has no place', () => {
+      expect(
+        run(
+          { kind: 'clipboard.paste', target: { app: 'notepad', label: 'Paste', seen: 'Paste' } },
+          pasting,
+        ),
+      ).toMatchObject({ verdict: 'allow', code: 'autonomous' });
+      expect(run({ kind: 'clipboard.paste', target: { app: 'notepad' } }, pasting)).toMatchObject({
+        verdict: 'allow',
+        code: 'autonomous',
+      });
+    });
+
+    it('is still refused while the clipboard is off, whatever is read at the place', () => {
+      expect(
+        run({ kind: 'clipboard.paste', target: { app: 'notepad', unread: true } }, allowed),
+      ).toMatchObject({ verdict: 'deny', code: 'capability-off' });
+    });
+  });
 });
 
 describe('programs that start other programs', () => {
