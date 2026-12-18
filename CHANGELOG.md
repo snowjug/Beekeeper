@@ -49,7 +49,9 @@ All notable changes to Beekeeper are documented here. The format follows
   model, models on this PC are always free; the "Test" button of a model is the one exception: it asks one tiny
   question that costs a few tokens, which are neither counted nor held back by the limit) and a cloud model without a
   price, which cannot be counted, is not asked while
-  a limit is set; the page says which ones before you are surprised. It also lists what each model used this month
+  a limit is set (a request that was cut off or turned down by a content filter is counted too, and a count that a
+  provider reports as zero or as an impossible number is estimated from what was sent and received); the page says
+  which ones before you are surprised. It also lists what each model used this month
   (requests and tokens, an estimate of the cost) with "Refresh" and "Clear usage". Only counts are kept, on this PC.
 - **Personality and instructions (Settings > AI).** Choose how a language model sounds (balanced, brief, friendly,
   formal or teacher) and write up to 1,500 characters that Beekeeper should always know or do ("Answer in simple

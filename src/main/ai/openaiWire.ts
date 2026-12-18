@@ -152,6 +152,9 @@ class Assembler {
   private lastIndex = -1;
   private finish: FinishReason | null = null;
   private flushed = false;
+  private filtered = false;
+  private settled = false;
+  private readonly handedOver = new Set<number>();
   private characters = 0;
 
   constructor(private readonly label: string) {}
@@ -173,6 +176,22 @@ class Assembler {
       throw new AiError(kind, failureMessage(kind, this.label));
     }
 
+    // What the provider says it used is read first, from whatever frame it comes in: the same one as a refusal, or
+    // the one after it, is still a request that was made and billed.
+    const usage = chunk.usage;
+    if (usage !== null && usage !== undefined) {
+      const { prompt_tokens: inputTokens, completion_tokens: outputTokens } = usage;
+      if (inputTokens !== undefined || outputTokens !== undefined) {
+        yield {
+          type: 'usage',
+          ...(inputTokens === undefined ? {} : { inputTokens }),
+          ...(outputTokens === undefined ? {} : { outputTokens }),
+        };
+      }
+    }
+    // A refused answer is over: whatever the server goes on to say is not handed over.
+    if (this.filtered) return;
+
     for (const choice of chunk.choices ?? []) {
       const delta = choice.delta;
       if (delta?.content) {
@@ -182,29 +201,43 @@ class Assembler {
       for (const call of delta?.tool_calls ?? []) this.addToolCall(call);
       if (choice.finish_reason) {
         this.finish = finishReasonOf(choice.finish_reason, this.calls.size > 0);
-        // A filtered answer is a refusal: calls that were started in it are not run, and it is not "done".
+        // A filtered answer is a refusal: calls that were started in it are not run, and it is not "done". The
+        // refusal is raised when the stream ends, so that the count that may still follow it is read.
         if (this.finish === 'filtered') {
-          throw new AiError('content-filter', failureMessage('content-filter', this.label));
+          this.filtered = true;
+          return;
         }
         // A call that was cut off is not complete, whatever it looks like (no arguments are `{}`): only an answer
         // that ended in its calls has calls to hand over.
         if (this.finish !== 'length') yield* this.flushCalls();
       }
     }
-
-    const usage = chunk.usage;
-    if (usage !== null && usage !== undefined) {
-      const inputTokens = usage.prompt_tokens;
-      const outputTokens = usage.completion_tokens;
-      if (inputTokens !== undefined || outputTokens !== undefined) {
-        yield { type: 'usage', inputTokens: inputTokens ?? 0, outputTokens: outputTokens ?? 0 };
-      }
-    }
   }
 
-  /** The end of the stream: `done` is only said when the server said why it stopped. */
+  /**
+   * The end of the stream: what was written and not handed over is counted, a refusal is raised, and `done` is only
+   * said when the server said why it stopped.
+   */
   *end(): Generator<ChatEvent> {
+    yield* this.withhold();
+    if (this.filtered) {
+      throw new AiError('content-filter', failureMessage('content-filter', this.label));
+    }
     if (this.finish !== null) yield { type: 'done', reason: this.finish };
+  }
+
+  /**
+   * Says how much the model wrote in calls that were never handed over: they were produced and billed all the same.
+   * Nothing is said when there is nothing to say, except for a refusal, which is a request that was answered.
+   */
+  *withhold(): Generator<ChatEvent> {
+    if (this.settled) return;
+    this.settled = true;
+    let characters = 0;
+    for (const [index, pending] of this.calls) {
+      if (!this.handedOver.has(index)) characters += pending.name.length + pending.args.length;
+    }
+    if (characters > 0 || this.filtered) yield { type: 'withheld', characters };
   }
 
   private count(characters: number): void {
@@ -244,6 +277,7 @@ class Assembler {
         name: pending.name,
         arguments: pending.args === '' ? '{}' : pending.args,
       };
+      this.handedOver.add(index);
       yield { type: 'tool-call', call };
     }
   }
@@ -338,6 +372,8 @@ export function createWireProvider(config: WireProviderConfig): ChatProvider {
             yield* assembler.push(payload);
           }
         } catch (error) {
+          // What the model had written in calls that will never be handed over was still produced.
+          yield* assembler.withhold();
           throw classify(error);
         }
         yield* assembler.end();

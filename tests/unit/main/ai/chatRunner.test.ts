@@ -557,3 +557,109 @@ describe('questions that are set to stay on this PC while a server on it is bein
     expect(events).toContainEqual({ type: 'text', delta: 'Cloud' });
   });
 });
+
+describe('a request that gave nothing to show, through the real wire and the meter', () => {
+  const frame = (payload: unknown): string => `data: ${JSON.stringify(payload)}\n\n`;
+  const DONE_FRAME = 'data: [DONE]\n\n';
+  const call = frame({
+    choices: [
+      {
+        delta: {
+          tool_calls: [
+            { index: 0, id: 'c', function: { name: 'compose_email', arguments: '{"to":"pri' } },
+          ],
+        },
+        finish_reason: null,
+      },
+    ],
+  });
+  // 400 characters at four to a token: 100 tokens in, at a dollar a million, is $0.0001: over this limit.
+  const SENT: ChatRequest = { messages: [{ role: 'user', content: 'x'.repeat(400) }] };
+
+  function withCloud(chunks: readonly string[]) {
+    const current = SettingsSchema.parse({
+      ai: {
+        monthlyLimitUsd: 0.00005,
+        llmProviders: [
+          {
+            id: 'cloud',
+            label: 'Cloud',
+            model: 'm',
+            baseUrl: 'https://cloud.invalid/v1',
+            price: { inputPerMillion: 1, outputPerMillion: 1 },
+          },
+        ],
+      },
+    });
+    const logger = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() };
+    const registry = createRegistry({
+      settings: () => current,
+      keys: { get: (name) => (name === 'llm:cloud' ? 'test-only-key' : null) },
+      env: {},
+      logger,
+      fetch: () => Promise.resolve(new Response(chunks.join(''))),
+    });
+    const meter = new UsageMeter({
+      store: new MemoryStore(),
+      limitUsd: () => current.ai.monthlyLimitUsd,
+    });
+    const runner = createChatRunner({ registry, meter, settings: () => current, logger });
+    const [info] = registry.list();
+    if (info === undefined) throw new Error('the cloud provider was not listed');
+    return { runner, meter, info };
+  }
+
+  it('counts a turn that was only a call and hit the length limit, though nothing was handed over and no usage came', async () => {
+    const { runner, meter, info } = withCloud([
+      call,
+      frame({ choices: [{ delta: {}, finish_reason: 'length' }] }),
+      DONE_FRAME,
+    ]);
+    const { events, error } = await collect(runner.run(SENT, new AbortController().signal));
+    expect(error).toBeNull();
+    expect(events.some((event) => event.type === 'tool-call')).toBe(false);
+    expect(meter.summary().total.requests).toBe(1);
+    expect(meter.summary().total.inputTokens).toBeGreaterThanOrEqual(100);
+    expect(() => meter.assertAllowed(info)).toThrow(/spending limit/);
+  });
+
+  it('counts what a content filter reports in the frame that carries the refusal', async () => {
+    const { runner, meter } = withCloud([
+      call,
+      frame({
+        choices: [{ delta: {}, finish_reason: 'content_filter' }],
+        usage: { prompt_tokens: 100, completion_tokens: 200 },
+      }),
+      DONE_FRAME,
+    ]);
+    const { error } = await collect(runner.run(SENT, new AbortController().signal));
+    expect(error?.kind).toBe('content-filter');
+    expect(meter.summary().total).toMatchObject({
+      requests: 1,
+      inputTokens: 100,
+      outputTokens: 200,
+    });
+  });
+
+  it('counts what a content filter reports in a frame after the refusal', async () => {
+    const { runner, meter } = withCloud([
+      frame({ choices: [{ delta: {}, finish_reason: 'content_filter' }] }),
+      frame({ choices: [], usage: { prompt_tokens: 100, completion_tokens: 200 } }),
+      DONE_FRAME,
+    ]);
+    const { error } = await collect(runner.run(SENT, new AbortController().signal));
+    expect(error?.kind).toBe('content-filter');
+    expect(meter.summary().total).toMatchObject({ inputTokens: 100, outputTokens: 200 });
+  });
+
+  it('counts a refusal that reported nothing, from what was sent', async () => {
+    const { runner, meter, info } = withCloud([
+      frame({ choices: [{ delta: {}, finish_reason: 'content_filter' }] }),
+      DONE_FRAME,
+    ]);
+    const { error } = await collect(runner.run(SENT, new AbortController().signal));
+    expect(error?.kind).toBe('content-filter');
+    expect(meter.summary().total).toMatchObject({ requests: 1, inputTokens: 100 });
+    expect(() => meter.assertAllowed(info)).toThrow(/spending limit/);
+  });
+});

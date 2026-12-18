@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { LlmProviderSchema } from '@shared/ai/settings';
 import type { ProviderInfo } from '@shared/ai/providers';
@@ -11,6 +14,7 @@ import {
   UsageMeter,
   type UsageStore,
 } from '@main/ai/usageMeter';
+import { JsonStore } from '@main/services/jsonStore';
 import { property } from '../../support/property';
 
 const DEC_18 = new Date(2026, 11, 18, 12).getTime();
@@ -83,6 +87,7 @@ const usage = (inputTokens: number, outputTokens: number): RunEvent => ({
   inputTokens,
   outputTokens,
 });
+const withheld = (characters: number): RunEvent => ({ type: 'withheld', characters });
 const done: RunEvent = { type: 'done', reason: 'stop' };
 
 describe('counting a request', () => {
@@ -422,6 +427,116 @@ describe('counting a run, whatever way it ends', () => {
       'The usage of a language model could not be counted',
       expect.any(Error),
     );
+  });
+});
+
+describe('counting a request that gave nothing to show for it', () => {
+  it('counts an answer that was nothing at all: the request was made, and it is counted from what was sent', async () => {
+    const { meter } = setup();
+    await drain(meter.observe(events([provider(CLOUD), done]), REQUEST));
+    expect(meter.summary().total).toMatchObject({ requests: 1, inputTokens: 100, outputTokens: 0 });
+  });
+
+  it('counts what the model wrote and was not handed over, as output', async () => {
+    const { meter } = setup();
+    const list = [provider(CLOUD), withheld(400), { type: 'done', reason: 'length' } as const];
+    await drain(meter.observe(events(list), REQUEST));
+    expect(meter.summary().total).toMatchObject({
+      requests: 1,
+      inputTokens: 100,
+      outputTokens: 100,
+    });
+  });
+
+  it('counts a refused answer even when nothing came of it, and lets the refusal through', async () => {
+    const { meter } = setup();
+    async function* refused(): AsyncGenerator<RunEvent> {
+      yield provider(CLOUD);
+      yield withheld(0);
+      await Promise.resolve();
+      throw new AiError('content-filter', 'declined');
+    }
+    await expect(drain(meter.observe(refused(), REQUEST))).rejects.toThrow('declined');
+    expect(meter.summary().total).toMatchObject({ requests: 1, inputTokens: 100 });
+  });
+
+  it('holds the limit against requests that gave nothing to show', async () => {
+    const { meter } = setup(0.0001);
+    const list = [provider(CLOUD), withheld(4000), { type: 'done', reason: 'length' } as const];
+    await drain(meter.observe(events(list), REQUEST));
+    expect(() => meter.assertAllowed(CLOUD)).toThrow(/spending limit/);
+  });
+});
+
+describe('a count the provider gives only in part, or wrongly', () => {
+  it('estimates the count it left out and uses the one it gave', async () => {
+    const { meter } = setup();
+    await drain(
+      meter.observe(
+        events([provider(CLOUD), text('x'.repeat(80)), { type: 'usage', inputTokens: 7 }, done]),
+        REQUEST,
+      ),
+    );
+    expect(meter.summary().total).toMatchObject({ inputTokens: 7, outputTokens: 20 });
+  });
+
+  it('does the same the other way round', async () => {
+    const { meter } = setup();
+    await drain(
+      meter.observe(
+        events([provider(CLOUD), text('x'.repeat(80)), { type: 'usage', outputTokens: 5 }, done]),
+        REQUEST,
+      ),
+    );
+    expect(meter.summary().total).toMatchObject({ inputTokens: 100, outputTokens: 5 });
+  });
+
+  it('does not take a count of zero for a real one: nothing is sent, or written, in no tokens', async () => {
+    const { meter } = setup(0.0001);
+    await drain(
+      meter.observe(events([provider(CLOUD), text('x'.repeat(80)), usage(0, 0), done]), REQUEST),
+    );
+    expect(meter.summary().total).toMatchObject({ inputTokens: 100, outputTokens: 20 });
+    expect(() => meter.assertAllowed(CLOUD)).toThrow(/spending limit/);
+  });
+
+  it.each([
+    ['more than a request can hold', 1e15],
+    ['beyond what a number can count exactly', Number.MAX_SAFE_INTEGER + 1],
+    ['not a number', Number.NaN],
+    ['without end', Number.POSITIVE_INFINITY],
+    ['below nothing', -5],
+  ])('does not take a count that is %s for a real one', async (_why, nonsense) => {
+    const { meter } = setup();
+    await drain(
+      meter.observe(
+        events([provider(CLOUD), text('x'.repeat(80)), usage(nonsense, nonsense), done]),
+        REQUEST,
+      ),
+    );
+    expect(meter.summary().total).toMatchObject({ inputTokens: 100, outputTokens: 20 });
+  });
+
+  it('keeps what was spent before when a provider reports a count that no file could hold, even after a restart', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'beekeeper-usage-'));
+    try {
+      const open = (): JsonStore<UsageFile> =>
+        new JsonStore({
+          filePath: join(dir, 'usage.json'),
+          defaults: emptyUsageFile,
+          parse: (raw) => UsageFileSchema.parse(raw),
+        });
+      const store = open();
+      const meter = new UsageMeter({ store, now: () => DEC_18, limitUsd: () => 1_000 });
+      meter.record(CLOUD, { inputTokens: 1_000_000, outputTokens: 0 });
+      meter.record(CLOUD, { inputTokens: Number.MAX_SAFE_INTEGER + 1, outputTokens: 1e300 });
+      store.flushSync();
+      const again = new UsageMeter({ store: open(), now: () => DEC_18, limitUsd: () => 1_000 });
+      expect(again.summary().total.requests).toBe(2);
+      expect(again.summary().total.costUsd).toBeGreaterThanOrEqual(2);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 

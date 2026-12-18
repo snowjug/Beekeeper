@@ -127,6 +127,7 @@ async function collectTurn(
         turn.finish = event.reason;
         break;
       case 'usage':
+      case 'withheld':
         break;
     }
   }

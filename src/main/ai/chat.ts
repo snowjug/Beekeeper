@@ -52,7 +52,13 @@ export type FinishReason = 'stop' | 'tool-calls' | 'length' | 'filtered';
 export type ChatEvent =
   | { type: 'text'; delta: string }
   | { type: 'tool-call'; call: ToolCall }
-  | { type: 'usage'; inputTokens: number; outputTokens: number }
+  /** What the provider says it used. Either count may be missing: the meter estimates what is not said. */
+  | { type: 'usage'; inputTokens?: number; outputTokens?: number }
+  /**
+   * Output the model produced and that is not handed over (a tool call that was cut off, what a content filter
+   * declined). It was still produced, and billed, so it still counts; its text is never shown or run.
+   */
+  | { type: 'withheld'; characters: number }
   | { type: 'done'; reason: FinishReason };
 
 export interface ChatProvider {

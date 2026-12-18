@@ -41,6 +41,8 @@ export interface UsageMeterDeps {
 const CHARS_PER_TOKEN = 4;
 /** What a picture costs in input tokens, roughly, for the providers that do not report it. */
 const IMAGE_TOKENS = 800;
+/** More tokens than any one request can hold, by a wide margin: a count above it is never kept as it is. */
+const MAX_TOKENS = 100_000_000;
 
 export function estimateTokens(characters: number): number {
   return Math.ceil(characters / CHARS_PER_TOKEN);
@@ -73,7 +75,18 @@ export function estimateInputTokens(request: ChatRequest): number {
 }
 
 function wholeTokens(value: number): number {
-  return Number.isFinite(value) ? Math.max(0, Math.floor(value)) : 0;
+  return Number.isFinite(value) ? Math.min(MAX_TOKENS, Math.max(0, Math.floor(value))) : 0;
+}
+
+/**
+ * A count that a provider reported and that can be believed. Zero is not one (no request is sent, or answered, in no
+ * tokens, and a server that does not count says so with zeros), and neither is a number no request could reach: it is
+ * a mistake or a trick, and a file that holds it would no longer be read. Anything else is estimated.
+ */
+function believable(value: number | undefined): number | undefined {
+  if (value === undefined || !Number.isFinite(value)) return undefined;
+  const whole = Math.floor(value);
+  return whole >= 1 && whole <= MAX_TOKENS ? whole : undefined;
 }
 
 export class UsageMeter {
@@ -182,7 +195,7 @@ class Tally {
   private info: ProviderInfo | null = null;
   private characters = 0;
   private spoke = false;
-  private reported: { inputTokens: number; outputTokens: number } | null = null;
+  private reported: { inputTokens?: number; outputTokens?: number } = {};
 
   constructor(
     private readonly meter: UsageMeter,
@@ -202,29 +215,43 @@ class Tally {
   }
 
   private count(event: ChatEvent): void {
-    if (event.type === 'text') {
-      this.characters += event.delta.length;
-      this.spoke = true;
-    } else if (event.type === 'tool-call') {
-      this.characters += event.call.name.length + event.call.arguments.length;
-      this.spoke = true;
-    } else if (event.type === 'usage') {
-      this.reported = { inputTokens: event.inputTokens, outputTokens: event.outputTokens };
+    switch (event.type) {
+      case 'text':
+        this.characters += event.delta.length;
+        this.spoke = true;
+        break;
+      case 'tool-call':
+        this.characters += event.call.name.length + event.call.arguments.length;
+        this.spoke = true;
+        break;
+      case 'withheld':
+        // Written and not handed over: still produced, so still counted.
+        this.characters += Number.isFinite(event.characters) ? Math.max(0, event.characters) : 0;
+        this.spoke = true;
+        break;
+      case 'usage':
+        if (event.inputTokens !== undefined) this.reported.inputTokens = event.inputTokens;
+        if (event.outputTokens !== undefined) this.reported.outputTokens = event.outputTokens;
+        break;
+      case 'done':
+        // The provider took the request and answered it, even with nothing to show.
+        this.spoke = true;
+        break;
     }
   }
 
   finish(): void {
-    const { info, spoke, reported } = this;
-    const characters = this.characters;
+    const { info, spoke, reported, characters } = this;
     this.info = null;
     this.characters = 0;
     this.spoke = false;
-    this.reported = null;
-    if (info === null || (!spoke && reported === null)) return;
+    this.reported = {};
+    const said = reported.inputTokens !== undefined || reported.outputTokens !== undefined;
+    if (info === null || (!spoke && !said)) return;
     try {
       this.meter.record(info, {
-        inputTokens: reported?.inputTokens ?? estimateInputTokens(this.request),
-        outputTokens: reported?.outputTokens ?? estimateTokens(characters),
+        inputTokens: believable(reported.inputTokens) ?? estimateInputTokens(this.request),
+        outputTokens: believable(reported.outputTokens) ?? estimateTokens(characters),
       });
     } catch (error) {
       // Counting must never take the answer down with it.

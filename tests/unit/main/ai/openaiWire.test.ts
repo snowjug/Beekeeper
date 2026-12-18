@@ -364,7 +364,7 @@ describe('what comes back', () => {
     expect(events.some((item) => item.type === 'usage')).toBe(false);
   });
 
-  it('reads whichever of the two counts the server gives', async () => {
+  it('reads whichever of the two counts the server gives, and leaves the other for the meter to estimate', async () => {
     const harness = setup(() =>
       sseResponse([
         delta('x'),
@@ -374,7 +374,112 @@ describe('what comes back', () => {
       ]),
     );
     const { events } = await collect(harness);
-    expect(events).toContainEqual({ type: 'usage', inputTokens: 7, outputTokens: 0 });
+    expect(events).toContainEqual({ type: 'usage', inputTokens: 7 });
+    expect(events.some((item) => item.type === 'usage' && 'outputTokens' in item)).toBe(false);
+  });
+});
+
+describe('what the model wrote and was not handed over', () => {
+  const half = toolDelta(0, {
+    id: 'c',
+    function: { name: 'compose_email', arguments: '{"to":"pri' },
+  });
+  const written = 'compose_email'.length + '{"to":"pri'.length;
+
+  it('is said in characters when an answer that was only a call hit the length limit', async () => {
+    const harness = setup(() => sseResponse([half, finish('length'), DONE]));
+    const { events } = await collect(harness);
+    expect(events).toEqual([
+      { type: 'withheld', characters: written },
+      { type: 'done', reason: 'length' },
+    ]);
+  });
+
+  it('is said before the refusal when a content filter declined an answer that was only a call', async () => {
+    const harness = setup(() => sseResponse([half, finish('content_filter'), DONE]));
+    const { events, error } = await collect(harness);
+    expect(events).toEqual([{ type: 'withheld', characters: written }]);
+    expect(error).toMatchObject({ kind: 'content-filter' });
+  });
+
+  it('is said, as nothing, when a content filter declined an answer with nothing in it', async () => {
+    const harness = setup(() => sseResponse([finish('content_filter'), DONE]));
+    const { events, error } = await collect(harness);
+    expect(events).toEqual([{ type: 'withheld', characters: 0 }]);
+    expect(error).toMatchObject({ kind: 'content-filter' });
+  });
+
+  it('is said when the connection broke in the middle of a call', async () => {
+    let step = 0;
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        step += 1;
+        if (step === 1) {
+          controller.enqueue(
+            encoder.encode(
+              toolDelta(0, { id: 'c', function: { name: 'open_app', arguments: '{"na' } }),
+            ),
+          );
+        } else controller.error(new TypeError('terminated'));
+      },
+    });
+    const harness = setup(() => new Response(body, { status: 200 }));
+    const { events, error } = await collect(harness);
+    expect(error).toMatchObject({ kind: 'network' });
+    expect(events).toEqual([{ type: 'withheld', characters: 'open_app'.length + '{"na'.length }]);
+  });
+
+  it('is not said for a call that was handed over', async () => {
+    const harness = setup(() =>
+      sseResponse([
+        toolDelta(0, { id: 'c', function: { name: 'open_app', arguments: '{}' } }),
+        finish('tool_calls'),
+        DONE,
+      ]),
+    );
+    const { events } = await collect(harness);
+    expect(events.some((item) => item.type === 'withheld')).toBe(false);
+  });
+});
+
+describe('what the server says it used, next to a refusal', () => {
+  it('is handed over before the refusal when the same frame brings both', async () => {
+    const harness = setup(() =>
+      sseResponse([
+        event({
+          choices: [{ index: 0, delta: {}, finish_reason: 'content_filter' }],
+          usage: { prompt_tokens: 100, completion_tokens: 200 },
+        }),
+        DONE,
+      ]),
+    );
+    const { events, error } = await collect(harness);
+    expect(events).toContainEqual({ type: 'usage', inputTokens: 100, outputTokens: 200 });
+    expect(error).toMatchObject({ kind: 'content-filter' });
+  });
+
+  it('is read after the refusal when it comes in a frame of its own', async () => {
+    const harness = setup(() =>
+      sseResponse([finish('content_filter'), usageChunk(100, 200), DONE]),
+    );
+    const { events, error } = await collect(harness);
+    expect(events).toContainEqual({ type: 'usage', inputTokens: 100, outputTokens: 200 });
+    expect(error).toMatchObject({ kind: 'content-filter' });
+  });
+
+  it('is all that is read after the refusal: nothing else the server goes on to say is handed over', async () => {
+    const harness = setup(() =>
+      sseResponse([
+        finish('content_filter'),
+        delta('more words'),
+        toolDelta(0, { id: 'c', function: { name: 'open_app', arguments: '{}' } }),
+        finish('tool_calls'),
+        DONE,
+      ]),
+    );
+    const { events, error } = await collect(harness);
+    expect(events.map((item) => item.type)).toEqual(['withheld']);
+    expect(error).toMatchObject({ kind: 'content-filter' });
   });
 });
 
@@ -483,7 +588,7 @@ describe('tool calls', () => {
       sseResponse([toolDelta(0, { id: 'c', function: { name: 'open_app', arguments: '{"na' } })]),
     );
     const { events } = await collect(harness);
-    expect(events).toEqual([]);
+    expect(events.some((item) => item.type === 'tool-call' || item.type === 'done')).toBe(false);
   });
 
   it('are not made up for a piece that has no name', async () => {
