@@ -69,6 +69,14 @@ export const GuardianSchema = z.object({
 
 export type GuardianSettings = z.infer<typeof GuardianSchema>;
 
+/**
+ * Whether Guardian refuses every step that changes anything: the level "Suggest only", or read-only mode. Then an
+ * agent can look and show, and what is to be done is left to the user.
+ */
+export function isGuideOnly(settings: Pick<GuardianSettings, 'autonomy' | 'readOnly'>): boolean {
+  return settings.autonomy === 'suggest' || settings.readOnly;
+}
+
 /** Programs an agent never touches or captures, whatever the rules say: secrets and shells. */
 export const BUILTIN_BLOCKED_APPS: readonly string[] = [
   '1password',

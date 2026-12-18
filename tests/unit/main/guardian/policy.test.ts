@@ -11,6 +11,7 @@ import {
   AUTONOMY_LEVELS,
   DECISION_MESSAGES,
   GuardianSchema,
+  isGuideOnly,
   normalizeAppName,
   type AppRule,
   type AutonomyLevel,
@@ -597,5 +598,26 @@ describe('invariants over the whole catalogue', () => {
     const input = Object.freeze({ kind: 'input.click', target });
     const settings = settingsOf({ appRules: [{ app: 'notepad', access: 'allow' }] });
     expect(() => decide(input, { settings })).not.toThrow();
+  });
+});
+
+describe('guide-only mode', () => {
+  it('is on exactly when Guardian refuses a click, which is every step that changes something', () => {
+    const seen: boolean[] = [];
+    for (const autonomy of AUTONOMY_LEVELS) {
+      for (const readOnly of [false, true]) {
+        const settings = settingsOf({ autonomy, readOnly });
+        const refused = decide({ kind: 'input.click' }, { settings }).verdict === 'deny';
+        expect(isGuideOnly(settings), `${autonomy}, read-only ${String(readOnly)}`).toBe(refused);
+        seen.push(refused);
+      }
+    }
+    // Two of the eight combinations are Suggest only, and read-only mode makes it the other three.
+    expect(seen.filter(Boolean)).toHaveLength(5);
+    expect(seen.filter((refused) => !refused)).toHaveLength(3);
+  });
+
+  it('is off with the settings a person starts with', () => {
+    expect(isGuideOnly(settingsOf({}))).toBe(false);
   });
 });
