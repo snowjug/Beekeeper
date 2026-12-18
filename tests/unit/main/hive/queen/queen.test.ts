@@ -489,6 +489,33 @@ describe('the Queen and the screen', () => {
     });
   });
 
+  it('says on the task that it is using the screen from its first look until it is over, and not of a task that never looked', async () => {
+    const told: Array<[string, boolean | undefined]> = [];
+    const looked = withScreen({
+      turns: [
+        [call('use_screen', WHY, 'u'), done],
+        [call('look_at_screen', {}, 'a'), done],
+        [text('Notepad is open and empty.'), done],
+      ],
+    });
+    looked.queen.manager.onChange((view) => told.push([view.state, view.usingScreen]));
+    looked.queen.port.start(REQUEST);
+    await looked.queen.manager.idle();
+    // Not before the first look, and then for as long as the task runs.
+    const firstTrue = told.findIndex(([, flag]) => flag === true);
+    expect(firstTrue).toBeGreaterThan(0);
+    expect(told.slice(0, firstTrue).every(([, flag]) => flag === undefined)).toBe(true);
+    expect(told[firstTrue]?.[0]).toBe('running');
+    expect(told.at(-1)).toEqual(['succeeded', undefined]);
+
+    const plain: Array<boolean | undefined> = [];
+    const asking = withScreen({ turns: [[text('It is half past three.'), done]] });
+    asking.queen.manager.onChange((view) => plain.push(view.usingScreen));
+    asking.queen.port.start(REQUEST);
+    await asking.queen.manager.idle();
+    expect(plain.every((flag) => flag === undefined)).toBe(true);
+  });
+
   it('does not say that a task that worked the screen is done when the model finds that it is not', async () => {
     const { queen, requests } = withScreen({
       turns: [

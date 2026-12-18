@@ -127,6 +127,7 @@ export function createQueen(deps: QueenDeps): Queen {
           onWorking: (taskId) => {
             watch?.begin(taskId);
             idle?.begin(taskId);
+            manager.screenInUse(taskId);
           },
           onTakeover: (taskId, what) => watch?.seen(taskId, what),
         });
