@@ -1,0 +1,80 @@
+import { describe, expect, it } from 'vitest';
+import type { StatusCard } from '@shared/cards';
+import { replacementForSettled, type StatusCardFactory } from '@main/assistant/settledCards';
+import type { ConfirmationSettledEvent } from '@main/services/confirmation';
+
+const status: StatusCardFactory = (tone, icon, title, detail) => ({
+  kind: 'status',
+  id: 'card',
+  createdAt: 1,
+  tone,
+  icon,
+  title,
+  ...(detail === undefined ? {} : { detail }),
+});
+
+function settle(
+  event: Partial<ConfirmationSettledEvent> & Pick<ConfirmationSettledEvent, 'status'>,
+): StatusCard | null {
+  const card = replacementForSettled(
+    { confirmId: 'c1', action: 'empty-recycle-bin', ...event },
+    status,
+  );
+  return card as StatusCard | null;
+}
+
+describe('the card that replaces a settled confirmation', () => {
+  it('says Done for a power or recycle bin action that ran', () => {
+    expect(settle({ status: 'executed' })).toMatchObject({
+      tone: 'success',
+      icon: 'check',
+      title: 'Done',
+    });
+  });
+
+  it('says only Allowed for a step of an agent: allowing it is not doing it', () => {
+    const card = settle({ action: 'agent-action', status: 'executed' });
+    expect(card).toMatchObject({ tone: 'neutral', icon: 'check', title: 'Allowed' });
+    expect(card?.title).not.toBe('Done');
+  });
+
+  it('tells an expired request to be asked again, except an agent step, which was not done', () => {
+    expect(settle({ status: 'expired' })).toMatchObject({
+      tone: 'warning',
+      title: 'That request expired',
+      detail: 'Ask me again if you still want it.',
+    });
+    expect(settle({ action: 'agent-action', status: 'expired' })).toMatchObject({
+      title: 'That request expired',
+      detail: 'Nothing was done.',
+    });
+  });
+
+  it('reports what went wrong with the message it was given', () => {
+    expect(
+      settle({ status: 'failed', message: "I couldn't empty the Recycle Bin." }),
+    ).toMatchObject({
+      tone: 'error',
+      icon: 'error',
+      title: 'That did not work',
+      detail: "I couldn't empty the Recycle Bin.",
+    });
+  });
+
+  it('puts a card on a cancelled question of an agent, so no Allow button is left, and on no other', () => {
+    expect(settle({ action: 'agent-action', status: 'cancelled' })).toMatchObject({
+      tone: 'neutral',
+      icon: 'stop',
+      title: 'Cancelled',
+    });
+    for (const action of [
+      'shutdown',
+      'restart',
+      'sleep',
+      'empty-recycle-bin',
+      'force-close',
+    ] as const) {
+      expect(settle({ action, status: 'cancelled' }), action).toBeNull();
+    }
+  });
+});

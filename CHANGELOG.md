@@ -27,6 +27,9 @@ All notable changes to Beekeeper are documented here. The format follows
   private session: until you end it or quit Beekeeper nothing you ask is added to the history, and when it ends the
   conversation so far is forgotten. It is off at every start. The audit log notes only that a session started and
   ended.
+- **Questions of future agents appear in the bar.** When an agent needs your permission the question is a card
+  ("Beekeeper asks permission") that opens the bar and keeps it open until you answer. Allowing a step shows "Allowed",
+  never "Done". Closing the bar, Esc, the stop or two minutes without an answer all count as "no".
 
 ### Changed
 

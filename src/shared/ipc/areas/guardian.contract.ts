@@ -1,5 +1,6 @@
 /** IPC schemas and payload types of Guardian. */
 import { z } from 'zod';
+import type { ConfirmCard } from '../../cards';
 import { ACTION_KINDS } from '../../guardian/actions';
 import type { AuditEntry, AuditStatus, AuditVerification } from '../../guardian/audit';
 import { ActionTargetSchema, type Decision } from '../../guardian/policy';
@@ -28,6 +29,11 @@ export interface GuardianState {
   privateSession: boolean;
 }
 
+/** A question for the user: an agent wants to do something Guardian will not allow on its own. */
+export interface GuardianApproval {
+  card: ConfirmCard;
+}
+
 export const guardianInvokeSchemas = {
   'guardian:stop': { input: z.void(), output: out<GuardianStopResult>() },
   'guardian:preview': {
@@ -49,4 +55,5 @@ export const guardianInvokeSchemas = {
 
 export const guardianEventSchemas = {
   'guardian:state': out<GuardianState>(),
+  'guardian:approval': out<GuardianApproval>(),
 };

@@ -391,7 +391,8 @@ class Task implements GuardTask {
         outcome,
       });
     };
-    if (answer === STOPPED) {
+    if (answer === STOPPED || (answer !== 'approved' && this.scope.stopped)) {
+      // A stop also cancels the open question, which the port may report as "declined": it was a stop.
       handle.cancel();
       approval('cancelled');
       return { status: 'stopped', decision: synthetic('stopped', decision.risk) };

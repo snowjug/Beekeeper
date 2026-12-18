@@ -290,6 +290,25 @@ describe('the emergency stop', () => {
     expect(summary().at(-1)).toBe('approval input.click ask-every-time cancelled');
   });
 
+  it('reports a stop that cancels the open question itself as a stop, not as the user saying no', async () => {
+    const { guardian, approvals, stop, summary } = setup();
+    // Like the confirmation service: cancelling every open question answers it "declined".
+    stop.register({
+      id: 'questions',
+      cancel: () => {
+        for (const asked of approvals.asked) asked.answer('declined');
+      },
+    });
+    const task = guardian.beginTask({ taskId: 't', actor: 'queen' });
+    const execute = vi.fn(() => Promise.resolve(1));
+    const pending = task.run(click, execute);
+    await new Promise((resolve) => setImmediate(resolve));
+    stop.trigger('esc');
+    expect(await pending).toMatchObject({ status: 'stopped', decision: { code: 'stopped' } });
+    expect(execute).not.toHaveBeenCalled();
+    expect(summary().at(-1)).toBe('approval input.click ask-every-time cancelled');
+  });
+
   it('frees the task at once when the step does not stop by itself', async () => {
     const { guardian, stop, summary } = setup(allowNotepad);
     const task = guardian.beginTask({ taskId: 't', actor: 'queen' });

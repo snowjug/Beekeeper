@@ -16,7 +16,7 @@ import {
   screen,
   shell,
 } from 'electron';
-import type { Card, StatusCard } from '@shared/cards';
+import type { StatusCard } from '@shared/cards';
 import type { UpdateState } from '@shared/ipc/types';
 import { APP_ID } from '@shared/constants';
 import { getModelUrlPath } from '@shared/models';
@@ -25,6 +25,7 @@ import { AiService } from './ai/aiService';
 import { AzureOpenAiClient } from './ai/azureOpenAi';
 import { buildSettingsView } from './settingsView';
 import { AssistantService } from './assistant/assistantService';
+import { replacementForSettled } from './assistant/settledCards';
 import { createUiBridge } from './assistant/uiBridge';
 import { createOcrService } from './capture/ocr';
 import { resolveOcrAssets } from './capture/ocr-assets';
@@ -42,7 +43,9 @@ import { HotkeyManager } from './hotkeys';
 import { createFeatures, type Features } from './features';
 import { createGuardianCore } from './guardian';
 import { registerGuardianHandlers } from './guardian/handlers';
-import { decide } from './guardian/policy';
+import { createApprovalPresenter, declineWhenBarHides } from './guardian/approvalPresenter';
+import { createConfirmationApprovals } from './guardian/approvals';
+import { Guardian } from './guardian/gate';
 import { wirePrivateSession } from './guardian/privateEffects';
 import { PrivateSession } from './guardian/privateSession';
 import { protectedPaths } from './guardian/protectedPaths';
@@ -216,18 +219,8 @@ export function bootstrap(mainDir: string): AppContext {
   const confirmations = createConfirmationService({
     logger,
     onSettled: (event) => {
-      if (event.status === 'cancelled') return;
-      const replacement: Card =
-        event.status === 'executed'
-          ? statusCard('success', 'check', 'Done')
-          : event.status === 'expired'
-            ? statusCard(
-                'warning',
-                'info',
-                'That request expired',
-                'Ask me again if you still want it.',
-              )
-            : statusCard('error', 'error', 'That did not work', event.message);
+      const replacement = replacementForSettled(event, statusCard);
+      if (replacement === null) return;
       windows.send('assistant', 'assistant:cardUpdate', {
         confirmId: event.confirmId,
         replacement,
@@ -510,11 +503,28 @@ export function bootstrap(mainDir: string): AppContext {
     appRoot: paths.appRoot,
     env: process.env,
   });
+  // The one gate every agent step passes through (the planner of a later version begins its tasks here).
+  // Its questions are confirmation cards in the bar, and a question is declined when the bar goes away.
+  const guardian = new Guardian({
+    settings: () => settings.get().guardian,
+    audit: { append: (record) => guardianCore.audit().append(record) },
+    stop,
+    approvals: createConfirmationApprovals({
+      confirmations,
+      present: createApprovalPresenter({
+        assistant,
+        send: (card) => windows.send('assistant', 'guardian:approval', { card }),
+      }),
+    }),
+    privateMode: () => privateSession.isOn(),
+    protectedPaths: () => protectedRoots,
+    logger,
+  });
+  declineWhenBarHides({ assistant, confirmations });
   registerGuardianHandlers({
     router,
     stop,
-    preview: (input) =>
-      decide(input, { settings: settings.get().guardian, protectedPaths: protectedRoots }),
+    preview: (input) => guardian.preview(input),
     audit: guardianCore.audit,
     privateSession,
   });

@@ -23,4 +23,6 @@ export const GUARDIAN_INVOKE = {
 export const GUARDIAN_EVENTS = {
   /** Something a window shows about Guardian changed (a private session started or ended). */
   'guardian:state': ['assistant', 'settings'],
+  /** An agent needs the user's permission: the card to put in the bar. */
+  'guardian:approval': ['assistant'],
 } as const satisfies Record<string, Roles>;

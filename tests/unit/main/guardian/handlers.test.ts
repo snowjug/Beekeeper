@@ -241,8 +241,10 @@ describe('Guardian private session channels', () => {
         expect(canInvoke(role as never, channel), `${role} ${channel}`).toBe(false);
       }
     }
-    expect(Object.keys(GUARDIAN_EVENTS)).toEqual(['guardian:state']);
-    expect(Object.keys(EVENT_CHANNELS)).toContain('guardian:state');
+    expect(Object.keys(GUARDIAN_EVENTS).sort()).toEqual(['guardian:approval', 'guardian:state']);
+    for (const channel of Object.keys(GUARDIAN_EVENTS)) {
+      expect(Object.keys(EVENT_CHANNELS)).toContain(channel);
+    }
     for (const role of ['assistant', 'settings']) {
       expect(canReceive(role as never, 'guardian:state'), role).toBe(true);
     }
@@ -256,6 +258,22 @@ describe('Guardian private session channels', () => {
       'dictation',
     ]) {
       expect(canReceive(role as never, 'guardian:state'), role).toBe(false);
+    }
+  });
+
+  it('send the question of an agent to the bar and to no other window', () => {
+    expect(canReceive('assistant', 'guardian:approval')).toBe(true);
+    for (const role of [
+      'settings',
+      'circle',
+      'edgeGlow',
+      'onboarding',
+      'worker',
+      'studio',
+      'pin',
+      'dictation',
+    ]) {
+      expect(canReceive(role as never, 'guardian:approval'), role).toBe(false);
     }
   });
 

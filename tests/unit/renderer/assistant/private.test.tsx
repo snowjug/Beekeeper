@@ -1,73 +1,12 @@
 import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Bridge } from '@shared/ipc/bridge';
-import { DEFAULT_SETTINGS, type SettingsView } from '@shared/settings';
 import { useToastStore } from '@renderer/components/Toast';
 import { ControllerContext } from '@renderer/assistant/context';
-import { AssistantController, type VoiceHooks } from '@renderer/assistant/controller';
+import { AssistantController } from '@renderer/assistant/controller';
 import { InputBar } from '@renderer/assistant/InputBar';
 import { useAssistantStore } from '@renderer/assistant/store';
-
-type Handler = (input?: unknown) => unknown;
-
-function createBridge(handlers: Record<string, Handler>) {
-  const calls: Array<{ channel: string; input: unknown }> = [];
-  const listeners = new Map<string, Set<(payload: unknown) => void>>();
-  const bridge = {
-    role: 'assistant',
-    invoke: (channel: string, input?: unknown): Promise<unknown> => {
-      calls.push({ channel, input });
-      const handler = handlers[channel];
-      if (!handler) return Promise.reject(new Error(`No fake handler for ${channel}`));
-      try {
-        return Promise.resolve(handler(input));
-      } catch (error) {
-        return Promise.reject(error instanceof Error ? error : new Error(String(error)));
-      }
-    },
-    on: (channel: string, listener: (payload: unknown) => void): (() => void) => {
-      const set = listeners.get(channel) ?? new Set();
-      set.add(listener);
-      listeners.set(channel, set);
-      return () => {
-        set.delete(listener);
-      };
-    },
-  } as unknown as Bridge<'assistant'>;
-  const emit = (channel: string, payload: unknown): void => {
-    act(() => {
-      for (const listener of listeners.get(channel) ?? []) listener(payload);
-    });
-  };
-  const inputsOf = (channel: string): unknown[] =>
-    calls.filter((call) => call.channel === channel).map((call) => call.input);
-  return { bridge, emit, inputsOf };
-}
-
-function voice(): VoiceHooks {
-  return {
-    speak: vi.fn(),
-    stopSpeaking: vi.fn(),
-    startListening: vi.fn(() => Promise.resolve()),
-    stopListening: vi.fn(),
-    playEarcon: vi.fn(),
-  };
-}
-
-const VIEW: SettingsView = {
-  ...structuredClone(DEFAULT_SETTINGS),
-  secrets: { speechKey: null, openAiKey: null, elevenLabsKey: null },
-};
-
-function baseHandlers(extra: Record<string, Handler> = {}): Record<string, Handler> {
-  return {
-    'settings:get': () => VIEW,
-    'app:info': () => ({ theme: 'dark' }),
-    'guardian:status': () => ({ privateSession: false }),
-    ...extra,
-  };
-}
+import { baseHandlers, createBridge, voice } from './support';
 
 beforeEach(() => {
   act(() => {

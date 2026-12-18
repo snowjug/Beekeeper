@@ -1,0 +1,67 @@
+import { act } from '@testing-library/react';
+import { vi } from 'vitest';
+import type { Bridge } from '@shared/ipc/bridge';
+import { DEFAULT_SETTINGS, type SettingsView } from '@shared/settings';
+import type { VoiceHooks } from '@renderer/assistant/controller';
+
+export type Handler = (input?: unknown) => unknown;
+
+/** A stand-in for window.beekeeper in the assistant bar: answers from `handlers`, emits events. */
+export function createBridge(handlers: Record<string, Handler>) {
+  const calls: Array<{ channel: string; input: unknown }> = [];
+  const listeners = new Map<string, Set<(payload: unknown) => void>>();
+  const bridge = {
+    role: 'assistant',
+    invoke: (channel: string, input?: unknown): Promise<unknown> => {
+      calls.push({ channel, input });
+      const handler = handlers[channel];
+      if (!handler) return Promise.reject(new Error(`No fake handler for ${channel}`));
+      try {
+        return Promise.resolve(handler(input));
+      } catch (error) {
+        return Promise.reject(error instanceof Error ? error : new Error(String(error)));
+      }
+    },
+    on: (channel: string, listener: (payload: unknown) => void): (() => void) => {
+      const set = listeners.get(channel) ?? new Set();
+      set.add(listener);
+      listeners.set(channel, set);
+      return () => {
+        set.delete(listener);
+      };
+    },
+  } as unknown as Bridge<'assistant'>;
+  const emit = (channel: string, payload: unknown): void => {
+    act(() => {
+      for (const listener of listeners.get(channel) ?? []) listener(payload);
+    });
+  };
+  const inputsOf = (channel: string): unknown[] =>
+    calls.filter((call) => call.channel === channel).map((call) => call.input);
+  return { bridge, emit, inputsOf };
+}
+
+export function voice(): VoiceHooks {
+  return {
+    speak: vi.fn(),
+    stopSpeaking: vi.fn(),
+    startListening: vi.fn(() => Promise.resolve()),
+    stopListening: vi.fn(),
+    playEarcon: vi.fn(),
+  };
+}
+
+export const VIEW: SettingsView = {
+  ...structuredClone(DEFAULT_SETTINGS),
+  secrets: { speechKey: null, openAiKey: null, elevenLabsKey: null },
+};
+
+/** What the bar asks the main process for when it starts. */
+export function baseHandlers(extra: Record<string, Handler> = {}): Record<string, Handler> {
+  return {
+    'settings:get': () => VIEW,
+    'app:info': () => ({ theme: 'dark' }),
+    'guardian:status': () => ({ privateSession: false }),
+    ...extra,
+  };
+}

@@ -160,6 +160,15 @@ export class ConfirmationServiceImpl implements ConfirmationService {
     return cancelled;
   }
 
+  /** Cancels what has not run yet and was asked for `action` only; returns how many were cancelled. */
+  cancelAction(action: ConfirmAction): number {
+    let cancelled = 0;
+    for (const [confirmId, entry] of [...this.entries]) {
+      if (entry.request.action === action && this.cancel(confirmId)) cancelled += 1;
+    }
+    return cancelled;
+  }
+
   /** Requests waiting for a click or counting down. */
   pendingCount(): number {
     let count = 0;

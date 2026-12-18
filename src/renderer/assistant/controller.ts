@@ -5,7 +5,7 @@ import type {
   StreamEvent,
   TimerFiredEvent,
 } from '@shared/ipc/types';
-import type { Card, CardAction, StatusCard, TimerCard } from '@shared/cards';
+import type { Card, CardAction, ConfirmCard, StatusCard, TimerCard } from '@shared/cards';
 import { showToast } from '@renderer/components/Toast';
 import { describeCard, useAssistantStore } from './store';
 
@@ -84,6 +84,7 @@ export class AssistantController {
       bridge.on('guardian:state', (state) =>
         this.store.getState().setPrivateSession(state.privateSession),
       ),
+      bridge.on('guardian:approval', ({ card }) => this.onApproval(card)),
       bridge.on('theme:changed', ({ theme }) => this.applyTheme(theme)),
       bridge.on('toast:show', (toast) =>
         showToast({
@@ -230,8 +231,23 @@ export class AssistantController {
 
   // ---- cards --------------------------------------------------------------------------------
 
+  /** An agent needs permission: the card goes into the bar, which stays open until it is answered. */
+  private onApproval(card: ConfirmCard): void {
+    // Whatever was about to close the bar (a finished command) must not do it while a question is open.
+    this.clearAutoClose();
+    const state = this.store.getState();
+    state.addCards([card]);
+    state.setPinned(true);
+  }
+
   async confirm(confirmId: string): Promise<void> {
     const matches = (card: Card): boolean => 'confirmId' in card && card.confirmId === confirmId;
+    // Allowing a step of an agent is not the step being done: the card must not say "Done".
+    const forAgent = this.store
+      .getState()
+      .cards.some(
+        (card) => card.kind === 'confirm' && card.action === 'agent-action' && matches(card),
+      );
     try {
       const outcome = await this.bridge.invoke('assistant:confirm', { confirmId });
       const state = this.store.getState();
@@ -240,7 +256,12 @@ export class AssistantController {
           state.replaceCard(matches, outcome.card);
           break;
         case 'executed':
-          state.replaceCard(matches, statusCard('success', 'check', 'Done'));
+          state.replaceCard(
+            matches,
+            forAgent
+              ? statusCard('neutral', 'check', 'Allowed')
+              : statusCard('success', 'check', 'Done'),
+          );
           break;
         case 'failed':
           state.replaceCard(
@@ -255,7 +276,7 @@ export class AssistantController {
               'warning',
               'info',
               'That request expired',
-              'Ask me again if you still want it.',
+              forAgent ? 'Nothing was done.' : 'Ask me again if you still want it.',
             ),
           );
           break;

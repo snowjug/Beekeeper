@@ -66,6 +66,11 @@ architecture is built around "renderers cannot do anything the main process has 
   there too. The log is tamper-evident, not
   tamper-proof: whoever can rewrite every file can forge a consistent chain, but nobody can change, remove or insert
   one entry without `verify()` pointing at it. Settings > Guardian shows the newest entries and runs that check.
+- **One gate, and questions you can see.** In later versions every step an agent takes on your PC passes a single
+  gate in code (not a prompt) that allows, asks or refuses, writes the decision to the audit log before anything runs,
+  and never lets a model grant its own permission. When it asks, the question is a card in the assistant bar ("Beekeeper
+  asks permission", with Cancel focused so Enter cannot allow it). The bar opens and stays open until you answer.
+  Closing the bar, Esc, the stop and a two minute silence all count as "no": nothing runs, and the audit log says which.
 - **Updates** come from GitHub Releases over HTTPS through `electron-updater` (and are disabled for the
   portable build). Releases are **not code signed**, so Windows SmartScreen shows a warning on first
   run ("More info" > "Run anyway"). Verify downloads against the release page.

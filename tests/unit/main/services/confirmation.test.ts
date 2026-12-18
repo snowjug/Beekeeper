@@ -448,6 +448,48 @@ describe('the cancel hook of a request', () => {
     expect(onCancel).toHaveBeenCalledWith('cancelled');
   });
 
+  it('is told when only the questions of one kind are cancelled, and the others stay', async () => {
+    const { service, settled } = setup();
+    const agentCancel = vi.fn();
+    const powerCancel = vi.fn();
+    const asked = service.request(build({ action: 'agent-action', onCancel: agentCancel }).request);
+    const second = service.request(build({ action: 'agent-action' }).request);
+    const power = service.request(build({ action: 'shutdown', onCancel: powerCancel }).request);
+
+    expect(service.cancelAction('agent-action')).toBe(2);
+    expect(service.cancelAction('agent-action')).toBe(0);
+
+    expect(agentCancel).toHaveBeenCalledTimes(1);
+    expect(agentCancel).toHaveBeenCalledWith('cancelled');
+    expect(powerCancel).not.toHaveBeenCalled();
+    expect(service.pendingCount()).toBe(1);
+    expect(settled.map((event) => [event.confirmId, event.action, event.status])).toEqual([
+      [asked.confirmId, 'agent-action', 'cancelled'],
+      [second.confirmId, 'agent-action', 'cancelled'],
+    ]);
+    // The power question can still be answered.
+    await expect(service.confirm(power.confirmId)).resolves.toEqual({ status: 'executed' });
+  });
+
+  it('does not cancel a question of that kind that is already running', async () => {
+    const { service } = setup();
+    let finish: () => void = () => undefined;
+    const running = service.request(
+      build({
+        action: 'agent-action',
+        run: () =>
+          new Promise<void>((resolve) => {
+            finish = resolve;
+          }),
+      }).request,
+    );
+    const outcome = service.confirm(running.confirmId);
+
+    expect(service.cancelAction('agent-action')).toBe(0);
+    finish();
+    await expect(outcome).resolves.toEqual({ status: 'executed' });
+  });
+
   it('is told when the request expires', () => {
     const { service, clock } = setup();
     const onCancel = vi.fn();
