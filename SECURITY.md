@@ -62,7 +62,9 @@ architecture is built around "renderers cannot do anything the main process has 
   match is deleted. The only archive (`.tar.bz2`) is unpacked with the Windows `tar.exe` after its checksum matched, into a
   scratch folder, and the expected files are verified before they are moved into place. Models are data, never code.
 - **Native code.** The native modules are [koffi](https://koffi.dev) (MIT, prebuilt binary), which calls
-  `user32`/`gdi32` to take a screenshot in about 40 ms and `SendInput` to type dictated text, and
+  `user32`/`gdi32` to take a screenshot in about 40 ms and `SendInput` to type dictated text, and, for the screen tasks, to
+  tell which window is where (`user32`, `dwmapi` and `kernel32`: handles, process ids, titles, rectangles and the name of a
+  program's file, never what is inside a window), and
   [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) (Apache-2.0, prebuilt ONNX Runtime), which runs the speech models
   inside worker threads of the main process. They are loaded lazily in the main process, never from a renderer, and
   Beekeeper falls back to Electron's `desktopCapturer` / the Windows voice if they cannot load.

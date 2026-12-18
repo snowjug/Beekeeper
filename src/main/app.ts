@@ -85,6 +85,7 @@ import { createTimersService, openTimersStore } from './services/timers';
 import { createWeatherService } from './services/weather';
 import { createSystemApi } from './system';
 import { programsOf } from './system/appPrograms';
+import { createLazyWindowProbe } from './system/windowProbe';
 import { readTaskbarTheme, TrayController } from './tray';
 import { TrayStateMachine } from './trayState';
 import { UpdateController } from './updater';
@@ -626,6 +627,12 @@ export function bootstrap(mainDir: string): AppContext {
     mail: createMailPort({ openExternal: (url) => shell.openExternal(url) }),
     drive: {
       desktop: screenEngine,
+      // Which window is where, as Windows tells it: a step is asked about as the window it lands in, and Beekeeper's own
+      // windows and those of the screen engine are never worked. Where it cannot tell, nothing is done on the screen.
+      windows: createLazyWindowProbe({
+        selfPid: process.pid,
+        ownImages: () => [process.execPath, engines.binaryPath()],
+      }),
       screenText: {
         read: async (png, signal) =>
           (await ocr.recognize(Buffer.from(png, 'base64'), { signal })).text,

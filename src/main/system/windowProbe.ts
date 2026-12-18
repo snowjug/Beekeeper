@@ -1,0 +1,292 @@
+/**
+ * Which window is where, asked of Windows (user32, dwmapi and kernel32 through koffi): the window that gets a click at
+ * a pixel, the windows that can be seen from the top down, and the window in front. Only handles, process ids, titles
+ * and rectangles are read, and the name of the file of a program. Off Windows, or where the native module cannot be
+ * loaded, it tells nothing: the screen tools do nothing on a screen they cannot read.
+ */
+import { win32 as winPath } from 'node:path';
+import type { ProbedWindow, WindowProbe } from '../hive/drive/windows';
+import { loadKoffi, type KoffiLike, type KoffiLoader } from './win32';
+
+/** The raw Win32 functions the probe uses. Buffers are filled in place, exactly like the C structures. */
+export interface Win32Probe {
+  /** The window at a physical pixel; the point is a POINT packed in 64 bits (x in the low half, y in the high). */
+  windowFromPhysicalPoint: (point: bigint) => number;
+  getAncestor: (handle: number, flags: number) => number;
+  getForegroundWindow: () => number;
+  getTopWindow: (parent: number) => number;
+  getWindow: (handle: number, command: number) => number;
+  isWindowVisible: (handle: number) => number;
+  isIconic: (handle: number) => number;
+  getWindowRect: (handle: number, rect: Buffer) => number;
+  /** Returns the thread id and writes the process id into the 4-byte `pid` buffer. */
+  getWindowThreadProcessId: (handle: number, pid: Buffer) => number;
+  /** Writes the title as UTF-16 into the buffer and returns how many characters it holds. */
+  getWindowTextW: (handle: number, text: Buffer, max: number) => number;
+  getWindowLongPtrW: (handle: number, index: number) => number;
+  /** A child window of a class (a UTF-16 name, ended by a zero), after another; 0 when there is none. */
+  findWindowExW: (parent: number, after: number, className: Buffer, title: Buffer | null) => number;
+  /** An attribute of a window by DWM; 0 is success. */
+  dwmGetWindowAttribute: (handle: number, attribute: number, value: Buffer, size: number) => number;
+  openProcess: (access: number, inherit: number, pid: number) => number;
+  /** Writes the path as UTF-16 into `name`; `size` (4 bytes) holds its room in characters and gets the length. */
+  queryFullProcessImageNameW: (
+    process: number,
+    flags: number,
+    name: Buffer,
+    size: Buffer,
+  ) => number;
+  closeHandle: (handle: number) => number;
+}
+
+/** Binds the functions through koffi. */
+export function bindWin32Probe(koffi: KoffiLike): Win32Probe {
+  const user32 = koffi.load('user32.dll');
+  const kernel32 = koffi.load('kernel32.dll');
+  const dwmapi = koffi.load('dwmapi.dll');
+  return {
+    // A POINT is eight bytes, which Windows passes in one register as if it were a 64-bit number.
+    windowFromPhysicalPoint: user32.func(
+      'intptr_t WindowFromPhysicalPoint(int64 point)',
+    ) as Win32Probe['windowFromPhysicalPoint'],
+    getAncestor: user32.func(
+      'intptr_t GetAncestor(intptr_t hwnd, uint32 gaFlags)',
+    ) as Win32Probe['getAncestor'],
+    getForegroundWindow: user32.func(
+      'intptr_t GetForegroundWindow()',
+    ) as Win32Probe['getForegroundWindow'],
+    getTopWindow: user32.func('intptr_t GetTopWindow(intptr_t hWnd)') as Win32Probe['getTopWindow'],
+    getWindow: user32.func(
+      'intptr_t GetWindow(intptr_t hWnd, uint32 uCmd)',
+    ) as Win32Probe['getWindow'],
+    isWindowVisible: user32.func(
+      'int IsWindowVisible(intptr_t hWnd)',
+    ) as Win32Probe['isWindowVisible'],
+    isIconic: user32.func('int IsIconic(intptr_t hWnd)') as Win32Probe['isIconic'],
+    getWindowRect: user32.func(
+      'int GetWindowRect(intptr_t hWnd, void *lpRect)',
+    ) as Win32Probe['getWindowRect'],
+    getWindowThreadProcessId: user32.func(
+      'uint32 GetWindowThreadProcessId(intptr_t hWnd, void *lpdwProcessId)',
+    ) as Win32Probe['getWindowThreadProcessId'],
+    getWindowTextW: user32.func(
+      'int GetWindowTextW(intptr_t hWnd, void *lpString, int nMaxCount)',
+    ) as Win32Probe['getWindowTextW'],
+    getWindowLongPtrW: user32.func(
+      'intptr_t GetWindowLongPtrW(intptr_t hWnd, int nIndex)',
+    ) as Win32Probe['getWindowLongPtrW'],
+    findWindowExW: user32.func(
+      'intptr_t FindWindowExW(intptr_t hWndParent, intptr_t hWndChildAfter, void *lpszClass, void *lpszWindow)',
+    ) as Win32Probe['findWindowExW'],
+    dwmGetWindowAttribute: dwmapi.func(
+      'int32 DwmGetWindowAttribute(intptr_t hwnd, uint32 dwAttribute, void *pvAttribute, uint32 cbAttribute)',
+    ) as Win32Probe['dwmGetWindowAttribute'],
+    openProcess: kernel32.func(
+      'intptr_t OpenProcess(uint32 dwDesiredAccess, int bInheritHandle, uint32 dwProcessId)',
+    ) as Win32Probe['openProcess'],
+    queryFullProcessImageNameW: kernel32.func(
+      'int QueryFullProcessImageNameW(intptr_t hProcess, uint32 dwFlags, void *lpExeName, void *lpdwSize)',
+    ) as Win32Probe['queryFullProcessImageNameW'],
+    closeHandle: kernel32.func('int CloseHandle(intptr_t hObject)') as Win32Probe['closeHandle'],
+  };
+}
+
+const GA_ROOT = 2;
+const GW_HWNDNEXT = 2;
+const GWL_EXSTYLE = -20;
+/** A window that lets every click through to what is behind it (an overlay, a mark). */
+const WS_EX_TRANSPARENT = 0x20;
+const DWMWA_EXTENDED_FRAME_BOUNDS = 9;
+const DWMWA_CLOAKED = 14;
+const PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
+const MAX_TITLE_CHARS = 300;
+const MAX_PATH_CHARS = 1024;
+/** More windows than any desktop has: the walk down the stack of windows ends here, whatever it finds. */
+const MAX_WINDOWS = 1024;
+/** Windows 10 and 11 show a program in a frame of this program: what is in it belongs to another. */
+const UWP_FRAME = 'applicationframehost.exe';
+const UWP_CORE_CLASS = 'Windows.UI.Core.CoreWindow';
+
+/** A pixel as the 64-bit number Windows takes a POINT for: x in the low half, y in the high half. */
+export function packPoint(x: number, y: number): bigint {
+  const low = BigInt(Math.trunc(x)) & 0xffff_ffffn;
+  const high = BigInt(Math.trunc(y)) & 0xffff_ffffn;
+  return BigInt.asIntN(64, (high << 32n) | low);
+}
+
+export interface WindowProbeOptions {
+  /** The process of Beekeeper itself: its windows are its own. */
+  selfPid: number;
+  /** The files of the programs that are Beekeeper's own (itself, the screen engine): their windows are its own too. */
+  ownImages: () => readonly (string | null)[];
+}
+
+const utf16 = (text: string): Buffer => Buffer.from(`${text}\0`, 'utf16le');
+
+export function createWindowProbe(win32: Win32Probe, options: WindowProbeOptions): WindowProbe {
+  const sameImage = (a: string, b: string): boolean =>
+    winPath.normalize(a).toLowerCase() === winPath.normalize(b).toLowerCase();
+
+  /** The file of the program a process runs, or null when Windows will not say. */
+  const imageOf = (pid: number, known: Map<number, string | null>): string | null => {
+    if (known.has(pid)) return known.get(pid) ?? null;
+    let path: string | null = null;
+    const process = win32.openProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+    if (process !== 0) {
+      try {
+        const name = Buffer.alloc(MAX_PATH_CHARS * 2);
+        const size = Buffer.alloc(4);
+        size.writeUInt32LE(MAX_PATH_CHARS, 0);
+        if (win32.queryFullProcessImageNameW(process, 0, name, size) !== 0) {
+          const length = Math.min(size.readUInt32LE(0), MAX_PATH_CHARS);
+          path = length > 0 ? name.toString('utf16le', 0, length * 2) : null;
+        }
+      } finally {
+        win32.closeHandle(process);
+      }
+    }
+    known.set(pid, path);
+    return path;
+  };
+
+  const processOf = (handle: number): number => {
+    const pid = Buffer.alloc(4);
+    win32.getWindowThreadProcessId(handle, pid);
+    return pid.readUInt32LE(0);
+  };
+
+  const boundsOf = (handle: number): ProbedWindow['bounds'] | null => {
+    // The frame that is drawn, when Windows says it: the rectangle of a window also holds borders that are not seen.
+    let rect: Buffer | null = Buffer.alloc(16);
+    if (win32.dwmGetWindowAttribute(handle, DWMWA_EXTENDED_FRAME_BOUNDS, rect, 16) !== 0) {
+      rect = Buffer.alloc(16);
+      if (win32.getWindowRect(handle, rect) === 0) rect = null;
+    }
+    if (rect === null) return null;
+    const left = rect.readInt32LE(0);
+    const top = rect.readInt32LE(4);
+    const width = rect.readInt32LE(8) - left;
+    const height = rect.readInt32LE(12) - top;
+    return width > 0 && height > 0 ? { x: left, y: top, width, height } : null;
+  };
+
+  const titleOf = (handle: number): string => {
+    const text = Buffer.alloc((MAX_TITLE_CHARS + 1) * 2);
+    const length = win32.getWindowTextW(handle, text, MAX_TITLE_CHARS + 1);
+    return length > 0 ? text.toString('utf16le', 0, Math.min(length, MAX_TITLE_CHARS) * 2) : '';
+  };
+
+  /** What is known of one top-level window; null when it cannot be told who owns it. */
+  const describe = (handle: number, known: Map<number, string | null>): ProbedWindow | null => {
+    let pid = processOf(handle);
+    if (pid === 0) return null;
+    let image = imageOf(pid, known);
+    // A program of the store is shown in a frame of Windows: what it is, is told by the window inside the frame.
+    if (image !== null && winPath.basename(image).toLowerCase() === UWP_FRAME) {
+      const core = win32.findWindowExW(handle, 0, utf16(UWP_CORE_CLASS), null);
+      const corePid = core === 0 ? 0 : processOf(core);
+      if (corePid !== 0 && corePid !== pid) {
+        pid = corePid;
+        image = imageOf(pid, known);
+      }
+    }
+    const bounds = boundsOf(handle);
+    if (bounds === null) return null;
+    const own =
+      pid === options.selfPid ||
+      (image !== null &&
+        options.ownImages().some((candidate) => candidate !== null && sameImage(candidate, image)));
+    return {
+      id: String(handle),
+      pid,
+      app: image === null ? null : winPath.basename(image).toLowerCase(),
+      title: titleOf(handle),
+      bounds,
+      own,
+    };
+  };
+
+  const topLevel = (handle: number): number => {
+    const root = win32.getAncestor(handle, GA_ROOT);
+    return root === 0 ? handle : root;
+  };
+
+  const shown = (handle: number): boolean => {
+    if (win32.isWindowVisible(handle) === 0 || win32.isIconic(handle) !== 0) return false;
+    // A window of the store that is on another desktop is "visible" but not there.
+    const cloaked = Buffer.alloc(4);
+    if (win32.dwmGetWindowAttribute(handle, DWMWA_CLOAKED, cloaked, 4) === 0) {
+      if (cloaked.readUInt32LE(0) !== 0) return false;
+    }
+    return (win32.getWindowLongPtrW(handle, GWL_EXSTYLE) & WS_EX_TRANSPARENT) === 0;
+  };
+
+  return {
+    at(pixel) {
+      try {
+        const hit = win32.windowFromPhysicalPoint(packPoint(pixel.x, pixel.y));
+        return Promise.resolve(hit === 0 ? null : describe(topLevel(hit), new Map()));
+      } catch {
+        return Promise.resolve(null);
+      }
+    },
+
+    visible() {
+      try {
+        const known = new Map<number, string | null>();
+        const found: ProbedWindow[] = [];
+        let handle = win32.getTopWindow(0);
+        for (let walked = 0; handle !== 0 && walked < MAX_WINDOWS; walked += 1) {
+          if (shown(handle)) {
+            const window = describe(handle, known);
+            if (window !== null) found.push(window);
+          }
+          handle = win32.getWindow(handle, GW_HWNDNEXT);
+        }
+        // A walk that never reached the bottom of the stack has not seen every window: that is not a list to trust.
+        return Promise.resolve(handle === 0 ? found : null);
+      } catch {
+        return Promise.resolve(null);
+      }
+    },
+
+    foreground() {
+      try {
+        const handle = win32.getForegroundWindow();
+        return Promise.resolve(handle === 0 ? null : describe(topLevel(handle), new Map()));
+      } catch {
+        return Promise.resolve(null);
+      }
+    },
+  };
+}
+
+export interface LazyWindowProbeOptions extends WindowProbeOptions {
+  platform?: NodeJS.Platform;
+  load?: KoffiLoader;
+}
+
+/**
+ * The probe of this PC. The native module is loaded at the first question, so that one that cannot be loaded (or a PC
+ * that is not Windows) never keeps the app from starting: such a probe tells nothing, and nothing is done on the screen.
+ */
+export function createLazyWindowProbe(options: LazyWindowProbeOptions): WindowProbe {
+  const none: WindowProbe = {
+    at: () => Promise.resolve(null),
+    visible: () => Promise.resolve(null),
+    foreground: () => Promise.resolve(null),
+  };
+  if ((options.platform ?? process.platform) !== 'win32') return none;
+  let loading: Promise<WindowProbe> | null = null;
+  const probe = (): Promise<WindowProbe> => {
+    loading ??= (options.load ?? loadKoffi)()
+      .then((koffi) => createWindowProbe(bindWin32Probe(koffi), options))
+      .catch(() => none);
+    return loading;
+  };
+  return {
+    at: async (pixel, signal) => (await probe()).at(pixel, signal),
+    visible: async (signal) => (await probe()).visible(signal),
+    foreground: async (signal) => (await probe()).foreground(signal),
+  };
+}
