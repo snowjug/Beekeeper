@@ -76,6 +76,17 @@ describe('field validators (backed by the shared zod schemas)', () => {
     expect(validateEndpoint('http://x.test')).toContain('https');
     expect(validateEndpoint('nope')).toContain('https://');
   });
+
+  it('endpoint has no user name, query or fragment: the key could be sent to another host than the one that was typed first', () => {
+    check(validateEndpoint, [
+      ['https://my-resource.openai.azure.com/', true],
+      ['https://my-resource.openai.azure.com@attacker.example', false],
+      ['https://user:secret@my-resource.openai.azure.com', false],
+      ['https://my-resource.openai.azure.com/?next=attacker', false],
+      ['https://my-resource.openai.azure.com/#attacker', false],
+    ]);
+    expect(validateEndpoint('https://a@b.example')).toContain('no user name');
+  });
 });
 
 describe('validateApiKey', () => {

@@ -68,7 +68,7 @@ export const validateEndpoint: FieldCheck = (value) => {
   if (AiSchema.shape.openAiEndpoint.safeParse(value).success) return null;
   if (value.length > 300) return 'That address is too long.';
   if (/^http:\/\//i.test(value)) return 'Use https:// - plain http is not allowed.';
-  return 'Enter an https:// address, for example https://my-resource.openai.azure.com.';
+  return 'Enter an https:// address, for example https://my-resource.openai.azure.com (no user name, no ? and no #).';
 };
 
 /** Same limits the main process enforces for `ai:setKey` (8-400 characters after trimming). */

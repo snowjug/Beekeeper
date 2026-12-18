@@ -43,8 +43,10 @@ architecture is built around "renderers cannot do anything the main process has 
   `llm:<id>`) are stored with Electron `safeStorage` (Windows DPAPI), never reach a
   renderer (the UI only sees a masked hint) and are redacted from logs. The Speech SDK gets a
   short-lived token minted in the main process; ElevenLabs requests are made by the main process only.
-- **Model addresses are checked twice.** An address typed for a language model must be `https://`, or `http://` only
-  when it points at this PC (`localhost`, `127.x.x.x`, `::1`); it may not carry a user name, a query or a fragment. The
+- **Model addresses are checked twice.** An address typed for a language model, and the Azure OpenAI endpoint, must be
+  `https://` (a language model's address may be `http://` when it points at this PC: `localhost`, `127.x.x.x`, `::1`); it may not carry a user name (the host of such an address is
+  the part after the "@", which is not the one that was typed first), a query or a fragment. The Azure key is attached
+  only to an endpoint that passes the same check, also when the endpoint comes from the environment or a `.env` file. The
   settings editor and the main process apply the same rule, and a settings file that holds a bad address resets only
   the AI section. A request that carries a key or your question goes to the address that was set up and to nowhere
   else: an answer that redirects (to another host, or from this PC to the internet) is an error, and nothing is sent

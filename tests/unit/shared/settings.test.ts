@@ -45,7 +45,13 @@ describe('SettingsPatchSchema', () => {
     [{ hotkeys: { assistant: 'Ctrl+Shift+Space' } }],
     [{ unknown: {} }],
     [{ ai: { openAiEndpoint: 'http://insecure.example.com' } }],
+    [{ ai: { openAiEndpoint: 'http://localhost:11434' } }],
     [{ ai: { openAiEndpoint: 'not a url' } }],
+    // The host of an address with a user name is the part after the "@": the key would leave for that host.
+    [{ ai: { openAiEndpoint: 'https://contoso.openai.azure.com@attacker.example' } }],
+    [{ ai: { openAiEndpoint: 'https://user:secret@contoso.openai.azure.com' } }],
+    [{ ai: { openAiEndpoint: 'https://contoso.openai.azure.com/?next=https://attacker.example' } }],
+    [{ ai: { openAiEndpoint: 'https://contoso.openai.azure.com/#attacker' } }],
     [{ ai: { openAiDeployment: 'has spaces' } }],
     [{ general: { weatherLocation: { mode: 'manual', city: 'x'.repeat(200) } } }],
   ])('rejects %j', (patch) => {

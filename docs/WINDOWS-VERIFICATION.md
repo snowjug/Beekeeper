@@ -597,7 +597,8 @@ cloud model is optional (step 7): it needs a key of any OpenAI-compatible servic
    example `https://example.org/v1`): **API key** is empty again, since the key was deleted at that moment and is never
    sent to a place it was not entered for. Put the first address back and enter the key again. Changing only the path
    (`/v1` to `/v2`), or the case of the host, keeps the key. The same happens to the Azure key when the Azure
-   **Endpoint** points at another host.
+   **Endpoint** points at another host. The **Endpoint** field refuses an address with a user name (for example
+   `https://contoso.openai.azure.com@example.org`), a `?` or a `#`, and plain http.
 9. Press **Remove model** on each card, then **Yes, remove the model**. The cards disappear, "No models added yet"
    is back, and the key of the cloud model is gone (add the model again: **API key** is empty).
 10. Close Settings, open `%APPDATA%\Beekeeper\settings.json` in Notepad: it holds no key, only the addresses and model

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { aiModelsShape } from './ai/settings';
+import { safeBaseUrl } from './ai/providers';
 import { aiStyleShape } from './ai/style';
 import { aiAgentShape } from './hive/settings';
 import { DEFAULT_HOTKEYS } from './constants';
@@ -11,19 +12,18 @@ const accelerator = z.string().refine((value) => parseAccelerator(value) !== nul
   message: 'Invalid keyboard shortcut',
 });
 
+/**
+ * An address the Azure key may be sent to: https, and the same rules as for any model's address (no user name, query
+ * or fragment: with a user name the host is the part after the "@", which is not the one that was typed first).
+ */
 const httpsUrlOrEmpty = z
   .string()
   .trim()
   .max(300)
   .refine((value) => {
     if (value === '') return true;
-    try {
-      const url = new URL(value);
-      return url.protocol === 'https:' && url.hostname.length > 0;
-    } catch {
-      return false;
-    }
-  }, 'Must be an https:// URL');
+    return safeBaseUrl(value)?.startsWith('https://') === true;
+  }, 'Must be an https:// address, without a user name, query or fragment');
 
 export const GeneralSchema = z.object({
   startWithWindows: z.boolean().default(false),

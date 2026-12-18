@@ -163,6 +163,34 @@ describe('AiService configuration', () => {
     });
     expect(ai.modelName()).toBe('gpt-4o');
   });
+
+  it.each([
+    'https://contoso.openai.azure.com@attacker.example',
+    'https://user:secret@contoso.openai.azure.com',
+    'https://contoso.openai.azure.com/?next=attacker',
+    'https://contoso.openai.azure.com/#attacker',
+    'http://localhost:11434',
+  ])(
+    'does not use the endpoint %s from the environment: the key would go where the chat does not, and nothing is sent',
+    async (endpoint) => {
+      const { ai, test } = service({
+        keys: { openai: 'k' },
+        env: { openAiEndpoint: endpoint, openAiDeployment: 'd' },
+      });
+      expect(ai.isConfigured()).toBe(false);
+      const result = await ai.test('openai');
+      expect(result.ok).toBe(false);
+      expect(test).not.toHaveBeenCalled();
+    },
+  );
+
+  it('keeps the address as the chat path reads it: no trailing slash, https only', () => {
+    const { ai } = service({
+      keys: { openai: 'k' },
+      env: { openAiEndpoint: 'https://env.openai.azure.com/', openAiDeployment: 'd' },
+    });
+    expect(ai.openAiConfig()).toMatchObject({ endpoint: 'https://env.openai.azure.com' });
+  });
 });
 
 describe('prompt building', () => {
