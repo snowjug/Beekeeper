@@ -198,6 +198,8 @@ export const ActionTargetSchema = z
     label: z.string().max(200).optional(),
     /** The control is a password field. */
     passwordField: z.boolean().optional(),
+    /** The window is one of Beekeeper's own (the bar, a question, the settings): no step is ever done in it. */
+    own: z.boolean().optional(),
   })
   .strict();
 
@@ -252,6 +254,7 @@ export const DECISION_MESSAGES = {
   'capability-off': 'You switched this permission off in Settings > Guardian.',
   'protected-path': 'This location belongs to Beekeeper or Windows and is protected.',
   'password-field': 'Beekeeper never types into a password field.',
+  'own-window': 'Beekeeper never works its own windows: the bar, a question or the settings.',
   'invalid-request': 'The request was malformed, so it was dropped.',
   'audit-failed': 'The audit log could not be written, so Beekeeper did not act.',
 } as const;

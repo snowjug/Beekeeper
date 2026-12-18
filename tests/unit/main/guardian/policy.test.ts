@@ -467,6 +467,36 @@ describe('risk that depends on what is clicked', () => {
   });
 });
 
+describe("Beekeeper's own windows", () => {
+  it.each([
+    'input.click',
+    'input.type',
+    'input.key',
+    'input.drag',
+    'input.scroll',
+    'input.move',
+  ] as const)('are never worked, whatever the rules and the autonomy say: %s', (kind) => {
+    const result = run(
+      { kind, target: { app: 'beekeeper', own: true } },
+      { autonomy: 'allow-list', appRules: [{ app: 'beekeeper', access: 'allow' }] },
+    );
+    expect(result).toMatchObject({ verdict: 'deny', code: 'own-window' });
+  });
+
+  it('is not about looking: a picture is not a step in the window', () => {
+    const result = run({ kind: 'screen.capture', target: { app: 'beekeeper', own: true } });
+    expect(result.code).not.toBe('own-window');
+  });
+
+  it('does not touch a window that is not one of its own', () => {
+    const result = run(
+      { kind: 'input.click', target: { app: 'notepad', own: false } },
+      { autonomy: 'allow-list', appRules: [{ app: 'notepad', access: 'allow' }] },
+    );
+    expect(result.code).toBe('autonomous');
+  });
+});
+
 describe('password fields', () => {
   it('refuses to type or press keys into one', () => {
     for (const kind of ['input.type', 'input.key'] as const) {

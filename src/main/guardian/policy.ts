@@ -166,6 +166,11 @@ export function decide(input: PolicyInput, ctx: PolicyContext): Decision {
     return decision('deny', 'password-field', spec.risk);
   }
 
+  // A step in a window of Beekeeper itself could answer its own question, or change its own settings: never.
+  if (target?.own === true && spec.risk !== 'observe') {
+    return decision('deny', 'own-window', spec.risk);
+  }
+
   const isFileKind = kind.startsWith('file.');
   if (target?.path !== undefined) {
     const check = checkPath(target.path, ctx.protectedPaths ?? []);
