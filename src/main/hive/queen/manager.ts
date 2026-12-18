@@ -212,6 +212,20 @@ export class TaskManager {
     }
   }
 
+  /**
+   * The task has looked at the screen and works it: the card says so, for as long as the task goes on. False when
+   * there is no such task. Said again, it changes nothing.
+   */
+  screenInUse(taskId: string): boolean {
+    const run = this.runOf(taskId);
+    if (run === null) return false;
+    if (run.view.usingScreen !== true) {
+      run.view.usingScreen = true;
+      this.emit(run);
+    }
+    return true;
+  }
+
   /** Adds to the request while the task runs. The Queen reads it before her next move. */
   amend(taskId: string, text: string): boolean {
     const run = this.runOf(taskId);
@@ -366,6 +380,7 @@ export class TaskManager {
     view.answer = result.answer;
     view.endedAt = this.deps.now();
     delete view.question;
+    delete view.usingScreen;
     for (const step of view.steps) {
       if (step.state === 'running') step.state = 'stopped';
     }

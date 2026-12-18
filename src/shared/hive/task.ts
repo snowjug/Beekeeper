@@ -53,6 +53,8 @@ export interface TaskView {
   warning?: string;
   /** A question the Queen is waiting for the user to answer. */
   question?: string;
+  /** The task has looked at the screen and is working it: the card says so for as long as the task goes on. */
+  usingScreen?: boolean;
   startedAt: number;
   endedAt?: number;
 }

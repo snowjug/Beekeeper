@@ -592,6 +592,47 @@ describe('a user who takes over the screen', () => {
   });
 });
 
+describe('a task that works the screen', () => {
+  const script: readonly Turn[] = [
+    [call('open_app', {}, 'a'), done],
+    [text('Done.'), done],
+  ];
+
+  it('says so on the task, once, and tells the listeners', async () => {
+    const { manager, begin, heldAt } = setup({ turns: script });
+    const told: Array<boolean | undefined> = [];
+    manager.onChange((view) => told.push(view.usingScreen));
+    const id = begin();
+    await tick();
+    expect(manager.current()?.usingScreen).toBeUndefined();
+
+    const before = told.length;
+    expect(manager.screenInUse(id)).toBe(true);
+    expect(manager.current()?.usingScreen).toBe(true);
+    expect(told).toHaveLength(before + 1);
+    expect(told.at(-1)).toBe(true);
+
+    // Said again, it is the same: there is nothing new to show.
+    expect(manager.screenInUse(id)).toBe(true);
+    expect(told).toHaveLength(before + 1);
+    heldAt(0).release();
+    await manager.idle();
+  });
+
+  it('says nothing of a task that is not there, and takes the sign away when the task is over, also from what is kept', async () => {
+    const { manager, begin, heldAt } = setup({ turns: script });
+    expect(manager.screenInUse('nobody')).toBe(false);
+    const id = begin();
+    await tick();
+    manager.screenInUse(id);
+    heldAt(0).release();
+    await manager.idle();
+    expect(manager.list()[0]).toMatchObject({ state: 'succeeded' });
+    expect(manager.list()[0]?.usingScreen).toBeUndefined();
+    expect(manager.screenInUse(id)).toBe(false);
+  });
+});
+
 describe('cancel', () => {
   it('abandons a model that is still thinking, and leaves the manager ready for the next task', async () => {
     const { manager, requests, begin, auditEnds } = setup({
