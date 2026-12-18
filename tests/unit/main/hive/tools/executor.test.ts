@@ -10,6 +10,7 @@ import { AuditLog } from '@main/guardian/audit';
 import { Guardian } from '@main/guardian/gate';
 import { EmergencyStop } from '@main/guardian/stop';
 import { createToolRunner } from '@main/hive/tools/executor';
+import { COMMAND_TOOLS } from '@main/hive/tools/commandTools';
 import { commandToolbox, Toolbox } from '@main/hive/tools/toolbox';
 import { defineTool } from '@main/hive/tools/types';
 import { FakeApprovals } from '../../guardian/fakeApprovals';
@@ -120,6 +121,26 @@ function setup(
 }
 
 describe('a call the model gets wrong', () => {
+  it('does not find a tool that is only offered to another task, and says what this task has', async () => {
+    const secret = defineTool({
+      name: 'secret_tool',
+      description: 'Only for the task that unlocked it',
+      args: z.object({}).strict(),
+      plan: () => ({ ok: false, message: 'the plan says no' }),
+    });
+    const toolbox = new Toolbox([secret, ...COMMAND_TOOLS], {
+      visible: (tool, scope) => tool.name !== 'secret_tool' || scope.taskId === 'other',
+    });
+    const { run, task, call, guardian } = setup({}, { toolbox });
+    const refused = await run(call('secret_tool'), task);
+    expect(refused.observation).toContain('There is no tool called "secret_tool"');
+    expect(refused.observation).not.toContain('secret_tool,');
+
+    const other = guardian.beginTask({ taskId: 'other', actor: 'queen', instruction: 'do things' });
+    const found = await run(call('secret_tool'), other);
+    expect(found.observation).toBe('the plan says no');
+  });
+
   it('names the tools when the tool does not exist, and asks nobody', async () => {
     const { run, task, call, approvals, decisions } = setup();
     const outcome = await run(call('format_disk', { drive: 'C:' }), task);

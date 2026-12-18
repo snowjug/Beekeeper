@@ -38,6 +38,26 @@ describe('which tools are offered', () => {
     expect(box.get('click')).toBeUndefined();
   });
 
+  it('knows which task is asking, so that what one task unlocked is not offered to the next', () => {
+    const unlocked = new Set(['task-1']);
+    const box = new Toolbox([make('open_app'), make('click')], {
+      visible: (tool, scope) =>
+        tool.name !== 'click' || (scope.taskId !== undefined && unlocked.has(scope.taskId)),
+    });
+    const first = { taskId: 'task-1' };
+    const second = { taskId: 'task-2' };
+    expect(box.names(first)).toEqual(['open_app', 'click']);
+    expect(box.definitions(first).map((tool) => tool.name)).toEqual(['open_app', 'click']);
+    expect(box.get('click', first)?.name).toBe('click');
+
+    expect(box.names(second)).toEqual(['open_app']);
+    expect(box.definitions(second).map((tool) => tool.name)).toEqual(['open_app']);
+    expect(box.get('click', second)).toBeUndefined();
+    // Asked about nobody in particular, nothing that needs a task is offered.
+    expect(box.names()).toEqual(['open_app']);
+    expect(box.get('click')).toBeUndefined();
+  });
+
   it('still refuses a name that is used twice or cannot be called, whether it is offered or not', () => {
     const never = { visible: () => false };
     expect(() => new Toolbox([make('a_tool'), make('a_tool')], never)).toThrow(/Two tools/);

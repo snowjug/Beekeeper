@@ -4,18 +4,24 @@ import { toolDefinition, type HiveTool } from './types';
 
 const NAME = /^[a-z][a-z0-9_]{0,39}$/;
 
+/** Who is asking: what a task is offered may depend on what that task has done so far. */
+export interface ToolScope {
+  taskId?: string;
+}
+
 export interface ToolboxOptions {
   /**
-   * Whether a tool is offered right now. Asked at every look-up, so that a switch in Settings takes effect on the
-   * very next call; a tool that is not offered is neither shown to a model nor found when a model calls it.
+   * Whether a tool is offered right now, to the task that asks. Asked at every look-up, so that a switch in Settings
+   * or a step of the task takes effect on the very next call; a tool that is not offered is neither shown to a model
+   * nor found when a model calls it.
    */
-  visible?: (tool: HiveTool) => boolean;
+  visible?: (tool: HiveTool, scope: ToolScope) => boolean;
 }
 
 /** The tools a task may use: looked up by the name a model calls, and shown to the model as definitions. */
 export class Toolbox {
   private readonly byName = new Map<string, HiveTool>();
-  private readonly visible: (tool: HiveTool) => boolean;
+  private readonly visible: (tool: HiveTool, scope: ToolScope) => boolean;
 
   constructor(tools: readonly HiveTool[], options: ToolboxOptions = {}) {
     this.visible = options.visible ?? (() => true);
@@ -26,21 +32,21 @@ export class Toolbox {
     }
   }
 
-  private offered(): HiveTool[] {
-    return [...this.byName.values()].filter((tool) => this.visible(tool));
+  private offered(scope: ToolScope): HiveTool[] {
+    return [...this.byName.values()].filter((tool) => this.visible(tool, scope));
   }
 
-  get(name: string): HiveTool | undefined {
+  get(name: string, scope: ToolScope = {}): HiveTool | undefined {
     const tool = this.byName.get(name);
-    return tool !== undefined && this.visible(tool) ? tool : undefined;
+    return tool !== undefined && this.visible(tool, scope) ? tool : undefined;
   }
 
-  names(): string[] {
-    return this.offered().map((tool) => tool.name);
+  names(scope: ToolScope = {}): string[] {
+    return this.offered(scope).map((tool) => tool.name);
   }
 
-  definitions(): ChatToolSpec[] {
-    return this.offered().map((tool) => toolDefinition(tool));
+  definitions(scope: ToolScope = {}): ChatToolSpec[] {
+    return this.offered(scope).map((tool) => toolDefinition(tool));
   }
 }
 

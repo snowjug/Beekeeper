@@ -83,6 +83,7 @@ function outcome(overrides: Partial<StepOutcome> = {}): StepOutcome {
 
 class FakeTask {
   readonly controller = new AbortController();
+  readonly taskId = 'task-1';
   get signal(): AbortSignal {
     return this.controller.signal;
   }
@@ -170,6 +171,33 @@ describe('a request that needs no tool', () => {
 });
 
 describe('a request that takes tools', () => {
+  it('asks for the tools again at every turn, for the task it runs, so that a tool can appear', async () => {
+    const unlocked = { value: false };
+    const askedAbout: Array<string | undefined> = [];
+    const toolbox = new Toolbox([tool('open_app'), tool('click')], {
+      visible: (candidate, scope) => {
+        askedAbout.push(scope.taskId);
+        return candidate.name !== 'click' || unlocked.value;
+      },
+    });
+    const { start, requests } = setup(
+      [
+        [call('open_app', {}), done],
+        [text('Done.'), done],
+      ],
+      () => {
+        unlocked.value = true;
+        return Promise.resolve(outcome());
+      },
+      undefined,
+      { toolbox },
+    );
+    await start();
+    expect(requests[0]?.tools?.map((spec) => spec.name)).toEqual(['open_app']);
+    expect(requests[1]?.tools?.map((spec) => spec.name)).toEqual(['open_app', 'click']);
+    expect(new Set(askedAbout)).toEqual(new Set(['task-1']));
+  });
+
   it('runs what the model calls, tells it what happened, and goes on until it answers', async () => {
     const { start, requests, run, events } = setup(
       [

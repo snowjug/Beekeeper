@@ -179,7 +179,6 @@ export async function runPlan(
     { role: 'system', content: input.system },
     { role: 'user', content: input.instruction },
   ];
-  const tools = deps.toolbox.definitions();
   const seenIds = new Set<string>();
   const failedCalls = new Map<string, { count: number; outcome: StepOutcome }>();
   let steps = 0;
@@ -250,8 +249,13 @@ export async function runPlan(
     try {
       turn = await collectTurn(
         deps,
-        // Copies: a request is handed over as it is now, whatever is added to the conversation later.
-        { messages: [...messages], tools, toolChoice: 'auto' },
+        // Copies: a request is handed over as it is now, whatever is added to the conversation later. The tools are
+        // asked for again every turn: what a task may use can change with what it has done.
+        {
+          messages: [...messages],
+          tools: deps.toolbox.definitions({ taskId: task.taskId }),
+          toolChoice: 'auto',
+        },
         task.signal,
         options,
         emit,

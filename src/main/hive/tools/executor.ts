@@ -109,13 +109,14 @@ export function createToolRunner(deps: ExecutorDeps): ToolRunner {
 
   return async (call, task) => {
     const name = call.name;
-    const tool = deps.toolbox.get(name);
+    const scope = { taskId: task.taskId };
+    const tool = deps.toolbox.get(name, scope);
     if (tool === undefined) {
       return outcome(
         clip(name),
         'refused',
         `Unknown tool "${clip(name)}"`,
-        `There is no tool called "${clip(name)}". The tools are: ${deps.toolbox.names().join(', ')}.`,
+        `There is no tool called "${clip(name)}". The tools are: ${deps.toolbox.names(scope).join(', ')}.`,
       );
     }
 
