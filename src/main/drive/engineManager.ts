@@ -88,6 +88,8 @@ export class EngineManager {
   private lastEmit = 0;
   /** The program's file is being deleted: it is not handed out to be started. */
   private removing = false;
+  /** The removal that is under way: another request to remove joins it, and an install waits for it. */
+  private removal: Promise<void> | null = null;
   private readonly listeners = new Set<() => void>();
   private readonly now: () => number;
 
@@ -156,6 +158,13 @@ export class EngineManager {
 
   /** Downloads and installs the engine, or joins the install that runs. Never rejects: a failure is in the state. */
   install(): Promise<void> {
+    // Not beside a removal: the two would work in the same folder. It is done when the removal is, if it is still due.
+    if (this.removal !== null) {
+      return this.removal.then(
+        () => this.install(),
+        () => this.install(),
+      );
+    }
     if (this.spec === null || this.state === 'ready') return Promise.resolve();
     if (this.run !== null) return this.run.promise;
 
@@ -203,23 +212,30 @@ export class EngineManager {
    * stays up until the file is gone. A program that could not be ended leaves everything as it was.
    */
   async remove(beforeDelete?: () => Promise<void>): Promise<void> {
+    // A second request joins the removal that is under way.
+    if (this.removal !== null) return this.removal;
     // From now on nothing starts the program: its file is about to go.
     this.removing = true;
-    try {
-      if (this.run !== null) {
-        this.run.abort.abort();
-        await this.run.promise;
-      }
-      await beforeDelete?.();
-      await rm(this.dir(), { recursive: true, force: true });
-      await rm(join(this.options.rootDir, WORK), { recursive: true, force: true });
-      this.state = 'missing';
-      this.receivedBytes = 0;
-      this.message = undefined;
-      this.emit(true);
-    } finally {
+    const removal = this.removeNow(beforeDelete).finally(() => {
       this.removing = false;
+      this.removal = null;
+    });
+    this.removal = removal;
+    return removal;
+  }
+
+  private async removeNow(beforeDelete?: () => Promise<void>): Promise<void> {
+    if (this.run !== null) {
+      this.run.abort.abort();
+      await this.run.promise;
     }
+    await beforeDelete?.();
+    await rm(this.dir(), { recursive: true, force: true });
+    await rm(join(this.options.rootDir, WORK), { recursive: true, force: true });
+    this.state = 'missing';
+    this.receivedBytes = 0;
+    this.message = undefined;
+    this.emit(true);
   }
 
   /** Aborts an install that runs (the quit of the app). */

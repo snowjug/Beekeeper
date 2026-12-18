@@ -1158,14 +1158,15 @@ describe('letting the program go, and when it may not start', () => {
       expect(finished).toBe(true);
     });
 
-    it('does not wait for ever for a program that does not go', async () => {
+    it('does not wait for ever for a program that does not go, and says that it did not end', async () => {
       vi.useFakeTimers();
       const { engine, launcher, signal } = setup();
       launcher.slowToGo = true;
       await engine.state(signal);
       const done = engine.terminate();
+      const refused = expect(done).rejects.toThrow('did not end');
       await vi.advanceTimersByTimeAsync(10_000);
-      await expect(done).resolves.toBeUndefined();
+      await refused;
       expect(launcher.last.killed).toBe(true);
     });
 

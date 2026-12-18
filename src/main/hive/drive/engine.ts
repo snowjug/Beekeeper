@@ -229,7 +229,8 @@ export class DeskDiveEngine implements DesktopPort {
 
   /**
    * Ends the program and waits until it is gone, for what needs its file free (removing it): a program that was
-   * asked to end is not gone yet. It does not wait for ever for one that stays.
+   * asked to end is not gone yet. It does not wait for ever: one that stays is a failure, because the file of a
+   * program that runs cannot be deleted, and whoever asked must not go on as if it were gone.
    */
   async terminate(timeoutMs: number = TERMINATE_MS): Promise<void> {
     this.letGoOfAll();
@@ -237,11 +238,15 @@ export class DeskDiveEngine implements DesktopPort {
     const waiting = [...this.retiring];
     if (waiting.length === 0) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const patience = new Promise<void>((resolve) => {
-      timer = setTimeout(resolve, timeoutMs);
+    const patience = new Promise<'late'>((resolve) => {
+      timer = setTimeout(() => resolve('late'), timeoutMs);
     });
     try {
-      await Promise.race([Promise.all(waiting.map((client) => client.gone)), patience]);
+      const outcome = await Promise.race([
+        Promise.all(waiting.map((client) => client.gone)).then(() => 'gone' as const),
+        patience,
+      ]);
+      if (outcome === 'late') throw new Error('The screen engine did not end in time.');
     } finally {
       clearTimeout(timer);
     }

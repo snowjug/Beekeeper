@@ -5,7 +5,9 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DESKDIVE_WINDOWS_X64, engineSpecFor, type EngineSpec } from '@shared/hive/engine';
 import { EngineManager, type ArchiveExtractor } from '@main/drive/engineManager';
+import { DeskDiveEngine } from '@main/hive/drive/engine';
 import { createFakeLogger } from '../commands/helpers';
+import { FakeDeskDive, FakeLauncher } from '../hive/drive/fakeDeskDive';
 
 const sha = (data: Buffer): string => createHash('sha256').update(data).digest('hex');
 const PROGRAM = Buffer.from('MZ-this-is-the-program'.repeat(40));
@@ -327,6 +329,60 @@ describe('an engine that is there', () => {
     ).rejects.toThrow('it would not end');
     expect(engines.binaryPath()).toBe(join(root, '0.3.0', 'deskdive.exe'));
     expect(await readdir(root)).not.toEqual([]);
+  });
+
+  it('deletes nothing when the real engine has not gone by the deadline: a program that still runs holds its file', async () => {
+    const engines = await installed();
+    const deskdive = new FakeDeskDive();
+    const launcher = new FakeLauncher(deskdive);
+    launcher.slowToGo = true;
+    const engine = new DeskDiveEngine({
+      launcher,
+      binary: () => engines.binaryPath(),
+      logger: createFakeLogger(),
+      version: '0.3.0',
+      timeouts: { handshakeMs: 1000, observeMs: 2000, actMs: 3000, stopMs: 500 },
+    });
+    await engine.state(new AbortController().signal);
+    await expect(engines.remove(() => engine.terminate(30))).rejects.toThrow('did not end');
+    expect(launcher.last.killed).toBe(true);
+    expect(await readdir(root)).not.toEqual([]);
+    expect((await stat(join(root, '0.3.0', 'deskdive.exe'))).size).toBe(PROGRAM.length);
+    expect(engines.status().state).toBe('ready');
+    expect(engines.binaryPath()).toBe(join(root, '0.3.0', 'deskdive.exe'));
+  });
+
+  describe('a request to install while it is being removed', () => {
+    it('does not start a download beside the deletion: it waits for the removal, and then fetches the engine again', async () => {
+      const engines = await installed();
+      fetchSpy.mockClear();
+      let open: () => void = () => undefined;
+      const ending = new Promise<void>((resolve) => {
+        open = resolve;
+      });
+      const removing = engines.remove(() => ending);
+      await new Promise((resolve) => setImmediate(resolve));
+      const installing = engines.install();
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(fetchSpy).not.toHaveBeenCalled();
+      expect(engines.status().state).toBe('ready');
+      open();
+      await removing;
+      await installing;
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+      expect(engines.status().state).toBe('ready');
+    });
+
+    it('has nothing to fetch when the removal failed: the engine is still there', async () => {
+      const engines = await installed();
+      fetchSpy.mockClear();
+      const removing = engines.remove(() => Promise.reject(new Error('it would not end')));
+      const installing = engines.install();
+      await expect(removing).rejects.toThrow('it would not end');
+      await installing;
+      expect(fetchSpy).not.toHaveBeenCalled();
+      expect(engines.status().state).toBe('ready');
+    });
   });
 
   it('is checked against its pinned sum every time it is asked for to be started, not only once', async () => {

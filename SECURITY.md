@@ -114,7 +114,8 @@ architecture is built around "renderers cannot do anything the main process has 
   program, a step that the program holds for your confirmation is dropped when the task is over (also when the program
   does not say what it holds, but not when another task has begun to work it), a program that
   keeps crashing is left alone, switching the screen engine off in Settings ends the program at once and nothing starts
-  it again, not even a look that was under way, removing it waits until the program is gone before its file is deleted,
+  it again, not even a look that was under way, removing it waits until the program is gone before its file is deleted
+  (and deletes nothing when the program does not go in time, nor starts a download beside the deletion),
   marks over the screen never take a picture of their own to be placed (a box needs a look first),
   every picture that a step takes of its own (before it, while it settles, of its result, and again after a failed one)
   is checked against what you allow at that moment, so taking "Your screen" back in Settings > Guardian, or switching
