@@ -66,10 +66,29 @@ class FakeDisk implements FileSystemPort {
     this.nodes.set(this.key(path), node);
   }
 
+  /** Where a path really leads: the first link on the way is replaced by its target, again and again. */
+  private resolve(path: string): string | null {
+    let current = win32.normalize(path);
+    for (let hops = 0; hops < 8; hops += 1) {
+      const here = this.key(current);
+      let found: { length: number; target: string } | null = null;
+      for (const [key, node] of this.nodes) {
+        if (node.kind !== 'link') continue;
+        if (here !== key && !here.startsWith(`${key}\\`)) continue;
+        if (found === null || key.length > found.length) {
+          found = { length: key.length, target: node.target };
+        }
+      }
+      if (found === null) return this.nodes.has(here) ? current : null;
+      current = win32.join(found.target, current.slice(found.length));
+    }
+    return null;
+  }
+
   readdir(path: string): Promise<readonly DirEntry[]> {
     this.readdirCalls.push(path);
     if (this.unreadable.has(this.key(path))) return Promise.reject(new Error('EACCES'));
-    const prefix = `${this.key(path)}\\`;
+    const prefix = `${this.key(this.resolve(path) ?? path)}\\`;
     const entries: DirEntry[] = [];
     for (const [key, node] of this.nodes) {
       if (!key.startsWith(prefix) || key.slice(prefix.length).includes('\\')) continue;
@@ -83,7 +102,8 @@ class FakeDisk implements FileSystemPort {
 
   async stat(path: string) {
     await this.pause('stat', path);
-    const node = this.nodes.get(this.key(path));
+    const real = this.resolve(path);
+    const node = real === null ? undefined : this.nodes.get(this.key(real));
     if (node === undefined || node.kind === 'link') return null;
     return node.kind === 'file'
       ? { isFile: true, sizeBytes: node.sizeBytes, modifiedAt: node.modifiedAt }
@@ -92,9 +112,7 @@ class FakeDisk implements FileSystemPort {
 
   async realpath(path: string): Promise<string | null> {
     await this.pause('realpath', path);
-    const node = this.nodes.get(this.key(path));
-    if (node === undefined) return null;
-    return node.kind === 'link' ? node.target : path;
+    return this.resolve(path);
   }
 }
 
@@ -361,6 +379,77 @@ describe('opening a file', () => {
     gate.release();
     expect(await opening).toBe(true);
     expect(openPath).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('a place Guardian protects, reached by another name', () => {
+  // A program or the user moved the data of Beekeeper among the documents and left a junction where it was, or made
+  // a folder of documents a junction into the protected place: the name is not what counts, the place is.
+  function moved() {
+    const fake = disk();
+    put(fake, DOCUMENTS, dir);
+    put(fake, `${DOCUMENTS}\\Beekeeper`, dir);
+    put(fake, `${DOCUMENTS}\\Beekeeper\\private-report.docx`, doc(1));
+    put(fake, `${DOCUMENTS}\\public-report.docx`, doc(2));
+    put(fake, OWN_DATA, { kind: 'link', target: `${DOCUMENTS}\\Beekeeper` });
+    return fake;
+  }
+
+  it('is not opened by the name it really has, nor by the protected one', async () => {
+    const { port, openPath } = setup(moved(), { roots: [DOCUMENTS] });
+    expect(await port.open(`${DOCUMENTS}\\Beekeeper\\private-report.docx`, never)).toBe(false);
+    expect(await port.open(`${OWN_DATA}\\private-report.docx`, never)).toBe(false);
+    expect(openPath).not.toHaveBeenCalled();
+    expect(await port.open(`${DOCUMENTS}\\public-report.docx`, never)).toBe(true);
+    expect(openPath).toHaveBeenCalledTimes(1);
+  });
+
+  it('is not listed by a search of the folder it really is in', async () => {
+    const { port } = setup(moved(), { roots: [DOCUMENTS] });
+    const found = await port.find('report', 10, never);
+    expect(found.map((file) => file.path)).toEqual([`${DOCUMENTS}\\public-report.docx`]);
+  });
+
+  it('keeps a folder of documents that is really a link into it out of the search and out of opening', async () => {
+    const fake = disk();
+    put(fake, OWN_DATA, dir);
+    put(fake, `${OWN_DATA}\\notes-report.docx`, doc(1));
+    put(fake, DOCUMENTS, { kind: 'link', target: OWN_DATA });
+    const { port, openPath } = setup(fake, { roots: [DOCUMENTS] });
+    expect(await port.find('report', 10, never)).toEqual([]);
+    expect(fake.readdirCalls).toEqual([]);
+    expect(await port.open(`${DOCUMENTS}\\notes-report.docx`, never)).toBe(false);
+    expect(openPath).not.toHaveBeenCalled();
+  });
+
+  it('still finds and opens documents in a folder that is a link to an allowed place, by the name the user knows', async () => {
+    const fake = disk();
+    put(fake, 'D:\\Docs', dir);
+    put(fake, 'D:\\Docs\\Work', dir);
+    put(fake, 'D:\\Docs\\Work\\report.docx', doc(1));
+    put(fake, DOCUMENTS, { kind: 'link', target: 'D:\\Docs' });
+    const { port, openPath } = setup(fake, { roots: [DOCUMENTS] });
+    const [found] = await port.find('report', 10, never);
+    expect(found?.path).toBe(`${DOCUMENTS}\\Work\\report.docx`);
+    expect(await port.open(found?.path ?? '', never)).toBe(true);
+    expect(openPath).toHaveBeenCalledWith('D:\\Docs\\Work\\report.docx');
+  });
+
+  it('keeps a protected folder out when the folder of documents that holds it is reached through a link', async () => {
+    const fake = disk();
+    put(fake, 'D:\\Docs', dir);
+    put(fake, 'D:\\Docs\\Secret', dir);
+    put(fake, 'D:\\Docs\\Secret\\report.docx', doc(1));
+    put(fake, 'D:\\Docs\\report.docx', doc(2));
+    put(fake, DOCUMENTS, { kind: 'link', target: 'D:\\Docs' });
+    const { port, openPath } = setup(fake, {
+      roots: [DOCUMENTS],
+      protectedPaths: ['D:\\Docs\\Secret'],
+    });
+    const found = await port.find('report', 10, never);
+    expect(found.map((file) => file.path)).toEqual([`${DOCUMENTS}\\report.docx`]);
+    expect(await port.open(`${DOCUMENTS}\\Secret\\report.docx`, never)).toBe(false);
+    expect(openPath).not.toHaveBeenCalled();
   });
 });
 

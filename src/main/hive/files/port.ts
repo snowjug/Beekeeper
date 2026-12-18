@@ -71,14 +71,44 @@ export function createFilePort(deps: FilePortDeps): FilePort {
       .filter((root) => win32.isAbsolute(root) && !isProtected(root))
       .map((root) => win32.normalize(root));
 
+  /** The places Guardian protects as they are named and as they really are: a link can make them two places. */
+  const protectedPlaces = async (): Promise<string[]> => {
+    const named = deps
+      .protectedPaths()
+      .filter((place) => win32.isAbsolute(place))
+      .map((place) => win32.normalize(place));
+    const real = await Promise.all(named.map((place) => deps.fs.realpath(place)));
+    return [...named, ...real.flatMap((place) => (place === null ? [] : [win32.normalize(place)]))];
+  };
+  const isProtectedBy = (places: readonly string[], path: string): boolean =>
+    places.some((place) => inside(place, path));
+
+  /** The folders to look in, as the user knows them and as they really are; one that leads into a protected place is out. */
+  const searchRoots = async (
+    places: readonly string[],
+    signal: AbortSignal,
+  ): Promise<{ shown: string; real: string }[]> => {
+    const found: { shown: string; real: string }[] = [];
+    for (const shown of roots()) {
+      const real = await deps.fs.realpath(shown);
+      if (signal.aborted) return [];
+      if (real === null) continue;
+      const canonical = win32.normalize(real);
+      if (!isProtectedBy(places, canonical)) found.push({ shown, real: canonical });
+    }
+    return found;
+  };
+
   return {
     roots,
 
     find: async (query, limit, signal) => {
       const words = wordsOf(query);
       if (words.length === 0) return [];
+      const places = await protectedPlaces();
+      const starts = await searchRoots(places, signal);
       const matches: FoundFile[] = [];
-      const queue = roots().map((root) => ({ root, path: root, depth: 0 }));
+      const queue = starts.map(({ shown, real }) => ({ root: shown, path: shown, real, depth: 0 }));
       let visited = 0;
 
       while (queue.length > 0 && visited < MAX_VISITED && matches.length < MAX_MATCHES) {
@@ -96,11 +126,13 @@ export function createFilePort(deps: FilePortDeps): FilePort {
           if (visited > MAX_VISITED) break;
           const { name } = entry;
           if (name.startsWith('.') || name.startsWith('~$')) continue;
+          // Shown as the user knows it; judged by where it really is, since a folder is never entered through a link.
           const path = win32.join(folder.path, name);
-          if (isProtected(path)) continue;
+          const real = win32.join(folder.real, name);
+          if (isProtectedBy(places, real)) continue;
           if (entry.kind === 'directory') {
             if (folder.depth < MAX_DEPTH && !SKIPPED_FOLDERS.has(name.toLowerCase())) {
-              queue.push({ root: folder.root, path, depth: folder.depth + 1 });
+              queue.push({ root: folder.root, path, real, depth: folder.depth + 1 });
             }
             continue;
           }
@@ -126,10 +158,12 @@ export function createFilePort(deps: FilePortDeps): FilePort {
       // What counts is where the path really leads, whatever links it goes through.
       const real = await deps.fs.realpath(path);
       if (signal.aborted) return false;
-      if (real === null || !isOpenablePath(real) || isProtected(real)) return false;
-      const places = await Promise.all(roots().map((root) => deps.fs.realpath(root)));
+      if (real === null || !isOpenablePath(real)) return false;
+      const places = await protectedPlaces();
+      if (signal.aborted || isProtectedBy(places, real)) return false;
+      const folders = await searchRoots(places, signal);
       if (signal.aborted) return false;
-      if (!places.some((place) => place !== null && inside(place, real))) return false;
+      if (!folders.some((folder) => inside(folder.real, real))) return false;
       const info = await deps.fs.stat(real);
       // The last look, with nothing awaited between it and the call: a stop that came meanwhile is still in time.
       if (signal.aborted || info === null || !info.isFile) return false;

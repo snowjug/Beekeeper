@@ -74,6 +74,15 @@ the worst. The roadmap asks for this number to be published with the release.
     ask for a task: no task starts (it needs a model on this PC), the card reads "Keep questions on this PC is on"
     and says that no model on this PC can answer, no browser tab opens (the words are not searched on the web either),
     and nothing is sent to the cloud.
+12. With a Documents folder that is slow to answer (a share on the network, or a very big folder): press **Allow** on
+    the card that opens `Q3 Report.docx` and at once press **Cancel** on the task card. The task ends as cancelled and
+    the document does not open afterwards (wait ten seconds).
+13. A protected place under another name: put a file `private-report.txt` in a new folder `%APPDATA%\Beekeeper\Secret`
+    and in a Command Prompt run `mklink /J "%USERPROFILE%\Documents\Shortcut to data" "%APPDATA%\Beekeeper"`. Ask
+    `find files named private report`: the card says nothing matches (a link is never followed), and asking to open
+    `%USERPROFILE%\Documents\Shortcut to data\Secret\private-report.txt` is refused. Remove the link with
+    `rmdir "%USERPROFILE%\Documents\Shortcut to data"` (that removes the link and nothing else) and delete the folder
+    `Secret` again.
 
 ### DR-07: Change instructions while a task is running
 
