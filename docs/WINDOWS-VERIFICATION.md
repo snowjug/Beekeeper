@@ -593,10 +593,15 @@ cloud model is optional (step 7): it needs a key of any OpenAI-compatible servic
    cloud" and "It is in the cloud, so it needs your key before it can be used.", and **Test connection** is greyed out.
    Paste the key into **API key**: the field then shows only bullets and the last four characters. Switch the model on
    and press **Test connection**: "Connected".
-8. Press **Remove model** on each card, then **Yes, remove the model**. The cards disappear, "No models added yet"
+8. A key stays with the address it was entered for. On the cloud card change the **Address** to another host (for
+   example `https://example.org/v1`): **API key** is empty again, since the key was deleted at that moment and is never
+   sent to a place it was not entered for. Put the first address back and enter the key again. Changing only the path
+   (`/v1` to `/v2`), or the case of the host, keeps the key. The same happens to the Azure key when the Azure
+   **Endpoint** points at another host.
+9. Press **Remove model** on each card, then **Yes, remove the model**. The cards disappear, "No models added yet"
    is back, and the key of the cloud model is gone (add the model again: **API key** is empty).
-9. Close Settings, open `%APPDATA%\Beekeeper\settings.json` in Notepad: it holds no key, only the addresses and model
-   names of the models that are left. `%APPDATA%\Beekeeper\secrets.json` is unreadable text.
+10. Close Settings, open `%APPDATA%\Beekeeper\settings.json` in Notepad: it holds no key, only the addresses and model
+    names of the models that are left. `%APPDATA%\Beekeeper\secrets.json` is unreadable text.
 
 ### AI-04: Automatic model selection based on task requirements
 

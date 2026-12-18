@@ -48,7 +48,10 @@ architecture is built around "renderers cannot do anything the main process has 
   settings editor and the main process apply the same rule, and a settings file that holds a bad address resets only
   the AI section. A request that carries a key or your question goes to the address that was set up and to nowhere
   else: an answer that redirects (to another host, or from this PC to the internet) is an error, and nothing is sent
-  on. A model that is edited while a request is under way is not asked with the old permission: the next one is made
+  on. A key is kept with the address it was entered for: when the address of a model (or the Azure endpoint) is changed
+  to another host (another scheme, host or port), its key is deleted at that moment and has to be entered again, so a
+  changed address can never send the old key to a new place; a change of the path or of the case keeps it, and so does
+  an endpoint that was empty when the key was entered. A model that is edited while a request is under way is not asked with the old permission: the next one is made
   from the settings of that moment, and when it is no longer the one that was chosen and allowed (a server on this PC
   changed to one in the cloud, another price) it is skipped. An answer that the model's content filter stopped (also
   when the server says so as an error in the stream) is a

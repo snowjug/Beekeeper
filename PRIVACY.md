@@ -50,7 +50,9 @@ Azure, ElevenLabs or language-model options.
 
 A model you add in Settings > AI starts turned off. Beekeeper only sends a question to an address you typed yourself, over
 https; plain http is accepted only for an address on this PC (for example a local Ollama or LM Studio). Keys for these models
-are encrypted with Windows DPAPI in `secrets.json`, like the other keys, and are never written to the settings file.
+are encrypted with Windows DPAPI in `secrets.json`, like the other keys, and are never written to the settings file. A key
+is kept only for the address it was entered for: if you change a model's address (or the Azure endpoint) to another host,
+its key is deleted and you enter it again.
 
 The standing instructions you may write in Settings > AI (up to 1,500 characters) are part of every question: they are
 sent, like the question itself, to whichever model answers, in the cloud or on this PC. They are kept in the settings
