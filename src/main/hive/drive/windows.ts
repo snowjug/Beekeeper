@@ -22,14 +22,20 @@ export interface ProbedWindow {
   bounds: PixelRect;
   /** The window is one of Beekeeper's own (the bar, the settings, a question), which a task never works. */
   own: boolean;
+  /**
+   * The window lets every click through to what is behind it (an overlay, a mark): a click never lands in it, but it is
+   * drawn all the same, so a picture of the screen shows it. Absent for a window that takes the clicks that reach it.
+   */
+  clickThrough?: boolean;
 }
 
 export interface WindowProbe {
   /** The window that gets a click at a pixel of the screen; null when that cannot be told. Never throws. */
   at(pixel: { x: number; y: number }, signal: AbortSignal): Promise<ProbedWindow | null>;
   /**
-   * The windows that can be seen, the one on top first (a window that is hidden, minimised, off every screen or that
-   * lets everything through is not one); null when the probe cannot tell. Never throws.
+   * The windows that can be seen, the one on top first (a window that is hidden, minimised or off every screen is not
+   * one; one that lets every click through is, marked as such: it is drawn, and a picture shows it); null when the
+   * probe cannot tell. Never throws.
    */
   visible(signal: AbortSignal): Promise<readonly ProbedWindow[] | null>;
   /** The window in front, the one that gets the keys; null when that cannot be told. Never throws. */
@@ -58,12 +64,17 @@ export function overlaps(a: PixelRect, b: PixelRect): boolean {
   return a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
 }
 
-/** The window on top at a pixel, from a list that has the one on top first; null when none covers it. */
+/**
+ * The window on top at a pixel, from a list that has the one on top first; null when none covers it. A window that lets
+ * every click through is passed over, as a click passes through it: the window beneath is the one that gets it.
+ */
 export function topAt(
   windows: readonly ProbedWindow[],
   pixel: { x: number; y: number },
 ): ProbedWindow | null {
-  return windows.find((window) => contains(window.bounds, pixel)) ?? null;
+  return (
+    windows.find((window) => window.clickThrough !== true && contains(window.bounds, pixel)) ?? null
+  );
 }
 
 /**

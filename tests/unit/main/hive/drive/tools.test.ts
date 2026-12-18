@@ -1062,6 +1062,36 @@ describe('a window that may not be looked at, beside the one in front', () => {
     }
   });
 
+  it('is shown by a window that lets every click through too: an overlay is drawn on the screen, and a picture has it', async () => {
+    // A layered window with the transparent style (0x80020) is rendered, whether or not a click can reach it.
+    const overlay = win('keepass.exe', 'Vault - overlay', RIGHT, { clickThrough: true });
+    const windows = new FakeWindows([overlay, notepad()]);
+    const { run, begin, read } = setup({ windows, mayLookAt });
+    const outcome = await run(begin(), 'look_at_screen');
+    expect(outcome.status).toBe('failed');
+    expect(outcome.pictures).toBeUndefined();
+    expect(outcome.observation).toContain('never looks at');
+    expect(read).not.toHaveBeenCalled();
+  });
+
+  it('does not take a harmless overlay that lets clicks through for the window a click lands in: the one beneath gets it', async () => {
+    const overlay = win('overlay.exe', 'Overlay', SCREEN_BOUNDS, { clickThrough: true });
+    const windows = new FakeWindows([overlay, notepad()]);
+    // Only Notepad is on the allow-list: a click that landed in the overlay would have to be asked about.
+    const { run, begin, desktop, approvals } = setup({
+      windows,
+      mayLookAt,
+      guardian: { autonomy: 'allow-list', appRules: [{ app: 'notepad', access: 'allow' }] },
+    });
+    const task = begin();
+    expect(pixels(await run(task, 'look_at_screen'))).toEqual(['one']);
+    approvals.asked.length = 0;
+    const clicked = await run(task, 'click', { x: 0.1, y: 0.5, what: 'the text' });
+    expect(clicked.status).toBe('done');
+    expect(approvals.asked).toEqual([]);
+    expect(desktop.acts).toHaveLength(1);
+  });
+
   it('does not show the picture a step ends with when the step brought such a window to the screen', async () => {
     const windows = new FakeWindows([notepad()]);
     const { run, begin, desktop } = setup({ windows, mayLookAt });

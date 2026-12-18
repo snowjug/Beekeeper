@@ -43,6 +43,20 @@ describe('which window covers a pixel', () => {
     expect(topAt([], { x: 1, y: 1 })).toBeNull();
   });
 
+  it('goes through a window that lets every click through, as a click does: the one beneath gets it', () => {
+    const overlay = win(
+      'overlay',
+      'Overlay',
+      { x: 0, y: 0, width: 800, height: 600 },
+      {
+        clickThrough: true,
+      },
+    );
+    expect(topAt([overlay, front, back], { x: 150, y: 150 })).toBe(front);
+    expect(topAt([overlay, back], { x: 500, y: 500 })).toBe(back);
+    expect(topAt([overlay], { x: 500, y: 500 })).toBeNull();
+  });
+
   it('says whether two rectangles share a pixel, and not when they only touch', () => {
     expect(overlaps(front.bounds, back.bounds)).toBe(true);
     expect(

@@ -480,7 +480,8 @@ of Circle to Search and Photo assist.
    move it out of the way; the message does not name the program, and no picture appears on the task card. Cover the
    password manager completely with other windows: still no picture. Minimise it: the look works. Put it on a second
    monitor and ask for a look at the first monitor only (name it in the request): the look works, as that monitor's
-   picture does not show it.
+   picture does not show it. A window of the password manager that lets clicks through (a transparent overlay, for
+   example one drawn by a screen-annotation tool of the same program) is in the picture all the same: no picture.
 6. Start a task that clicks a link which opens the password manager beside the window in front. After the click the
    task says that a window it never looks at is now on the screen and that it cannot see the result; the timeline reads
    "a window that is not looked at is on the screen". Closing the password manager and asking for a new look brings

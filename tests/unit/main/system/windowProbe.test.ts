@@ -292,13 +292,22 @@ describe('the windows that can be seen', () => {
     ['hidden', { visible: false }],
     ['minimised', { minimised: true }],
     ['on another desktop (cloaked)', { cloaked: true }],
-    ['letting every click through', { clickThrough: true }],
     ['without any size', { rect: { left: 5, top: 5, right: 5, bottom: 900 } }],
   ] as const)('leave out a window that is %s', async (_what, change) => {
     const gone: FakeWindow = { handle: 50, pid: 100, title: 'Gone', ...change };
     const { probe } = probeOf({ stack: [gone, NOTEPAD], images: IMAGES });
     const windows = await probe.visible(signal);
     expect(windows?.map((window) => window.id)).toEqual(['10']);
+  });
+
+  it('keep a window that lets every click through, marked as such: it is drawn on the screen, and a picture shows it', async () => {
+    // A layered window with the transparent style (0x80020): clicks pass through it, but it is rendered all the same.
+    const overlay: FakeWindow = { handle: 60, pid: 100, title: 'Overlay', clickThrough: true };
+    const { probe } = probeOf({ stack: [overlay, NOTEPAD], images: IMAGES });
+    const windows = await probe.visible(signal);
+    expect(windows?.map((window) => window.id)).toEqual(['60', '10']);
+    expect(windows?.[0]?.clickThrough).toBe(true);
+    expect(windows?.[1]?.clickThrough).toBeUndefined();
   });
 
   it('ask about the process of a program once, however many windows it has', async () => {

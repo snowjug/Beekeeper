@@ -3,7 +3,7 @@
  * change the list while a task works, as the user does, and count what they were asked.
  */
 import type { PixelRect } from '@shared/hive/drive';
-import { contains, type ProbedWindow, type WindowProbe } from '@main/hive/drive/windows';
+import { topAt, type ProbedWindow, type WindowProbe } from '@main/hive/drive/windows';
 
 export const SCREEN_BOUNDS: PixelRect = { x: 0, y: 0, width: 1280, height: 720 };
 
@@ -65,7 +65,7 @@ export class FakeWindows implements WindowProbe {
     this.asked.push('at');
     this.whenAsked?.('at');
     const windows = this.list();
-    return Promise.resolve(windows?.find((window) => contains(window.bounds, pixel)) ?? null);
+    return Promise.resolve(windows === null ? null : topAt(windows, pixel));
   }
 
   visible(): Promise<readonly ProbedWindow[] | null> {

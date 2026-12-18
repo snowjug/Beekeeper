@@ -196,6 +196,7 @@ export function createWindowProbe(win32: Win32Probe, options: WindowProbeOptions
       pid === options.selfPid ||
       (image !== null &&
         options.ownImages().some((candidate) => candidate !== null && sameImage(candidate, image)));
+    const clickThrough = (win32.getWindowLongPtrW(handle, GWL_EXSTYLE) & WS_EX_TRANSPARENT) !== 0;
     return {
       id: String(handle),
       pid,
@@ -203,6 +204,7 @@ export function createWindowProbe(win32: Win32Probe, options: WindowProbeOptions
       title: titleOf(handle),
       bounds,
       own,
+      ...(clickThrough ? { clickThrough: true } : {}),
     };
   };
 
@@ -211,6 +213,7 @@ export function createWindowProbe(win32: Win32Probe, options: WindowProbeOptions
     return root === 0 ? handle : root;
   };
 
+  /** Whether a window is drawn on the screen: not hidden, not minimised, not on another desktop. */
   const shown = (handle: number): boolean => {
     if (win32.isWindowVisible(handle) === 0 || win32.isIconic(handle) !== 0) return false;
     // A window of the store that is on another desktop is "visible" but not there.
@@ -218,7 +221,8 @@ export function createWindowProbe(win32: Win32Probe, options: WindowProbeOptions
     if (win32.dwmGetWindowAttribute(handle, DWMWA_CLOAKED, cloaked, 4) === 0) {
       if (cloaked.readUInt32LE(0) !== 0) return false;
     }
-    return (win32.getWindowLongPtrW(handle, GWL_EXSTYLE) & WS_EX_TRANSPARENT) === 0;
+    // One that lets every click through is drawn all the same: a picture shows it, so it is listed (marked as such).
+    return true;
   };
 
   return {

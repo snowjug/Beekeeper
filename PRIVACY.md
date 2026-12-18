@@ -78,8 +78,8 @@ PC, and anything visible on the screen at that moment goes with them, so close w
 "Keep questions on this PC" keeps them on this PC. The same reading also says where each word is, and Beekeeper uses it
 on this PC to judge a click for itself: the question shows up to 80 characters of what was read at the place, and
 nothing of it is saved or sent. When a window of a password manager, or of an app you listed as never
-to be touched, is on the screen that the picture shows (the one in front, one beside it, or one that other windows
-partly cover), the picture is dropped on this PC: it is not shown to the model, its words are not read, and nothing says
+to be touched, is on the screen that the picture shows (the one in front, one beside it, one that other windows
+partly cover, or an overlay of it that lets clicks through, which is drawn all the same), the picture is dropped on this PC: it is not shown to the model, its words are not read, and nothing says
 which window it was; the task is only told to ask you to close it or move it out of the way. Windows are asked which
 ones are on the screen before the picture is taken and again after it, so one that is there for only a moment of the two
 counts; when Windows does not say, or a window belongs to a program that cannot be named, no picture is shown either.
