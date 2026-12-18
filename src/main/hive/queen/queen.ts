@@ -4,7 +4,7 @@
  * (files, the mail app, the commands' services) are handed in by `app.ts`; nothing here reaches past a port.
  */
 import type { ConversationTurn } from '@shared/cards';
-import { isGuideOnly } from '@shared/guardian/policy';
+import { isGuideOnly, isOffLimits } from '@shared/guardian/policy';
 import { wantsAction } from '@shared/hive/intent';
 import { isTaskFinished } from '@shared/hive/task';
 import type { Logger } from '@shared/logger';
@@ -117,6 +117,12 @@ export function createQueen(deps: QueenDeps): Queen {
       : createDriveTools({
           desktop: deps.drive.desktop,
           ...(deps.drive.screenText === undefined ? {} : { screenText: deps.drive.screenText }),
+          // The programs that are never touched are not looked at either: a picture of one is never shown.
+          mayLookAt: (window) =>
+            !isOffLimits(deps.settings().guardian, {
+              app: window.app ?? undefined,
+              title: window.title,
+            }),
           sleep: deps.drive.sleep ?? sleep,
           onWorking: (taskId) => {
             watch?.begin(taskId);

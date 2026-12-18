@@ -439,6 +439,56 @@ describe('the Queen and the screen', () => {
     );
   });
 
+  describe('when a window that is never looked at is in front', () => {
+    const asks = (requests: readonly ChatRequest[]): string =>
+      JSON.stringify(requests.at(-1)?.messages);
+    const hasPicture = (request: ChatRequest | undefined): boolean =>
+      (request?.messages ?? []).some(
+        (message) =>
+          message.role === 'user' &&
+          typeof message.content !== 'string' &&
+          message.content.some((part) => part.type === 'image'),
+      );
+    const LOOK: readonly (readonly RunEvent[])[] = [
+      [call('use_screen', WHY, 'u'), done],
+      [call('look_at_screen', {}, 'a'), done],
+      [text('I could not look.'), done],
+    ];
+
+    it('shows the model no picture of a program on the list that is never touched, and does not say which program it is', async () => {
+      const vault: ScreenView = {
+        ...PICTURES[0]!,
+        activeWindow: { title: 'Database.kdbx - KeePass', app: 'KeePass.exe' },
+      };
+      const { queen, requests } = withScreen({ pictures: [vault], turns: LOOK });
+      queen.port.start(REQUEST);
+      await queen.manager.idle();
+      expect(hasPicture(requests[2])).toBe(false);
+      expect(asks(requests)).toContain('never looks at');
+      expect(asks(requests)).not.toMatch(/keepass|kdbx/i);
+      expect(queen.manager.list()[0]).toMatchObject({ answer: 'I could not look.' });
+    });
+
+    it('does the same for a program that the user said never, and for nothing else', async () => {
+      const never = withScreen({
+        guardian: { appRules: [{ app: 'notepad', access: 'never' }] },
+        turns: LOOK,
+      });
+      never.queen.port.start(REQUEST);
+      await never.queen.manager.idle();
+      expect(hasPicture(never.requests[2])).toBe(false);
+      expect(asks(never.requests)).toContain('never looks at');
+
+      const other = withScreen({
+        guardian: { appRules: [{ app: 'winword', access: 'never' }] },
+        turns: LOOK,
+      });
+      other.queen.port.start(REQUEST);
+      await other.queen.manager.idle();
+      expect(hasPicture(other.requests[2])).toBe(true);
+    });
+  });
+
   it('does not say that a task that worked the screen is done when the model finds that it is not', async () => {
     const { queen, requests } = withScreen({
       turns: [
