@@ -372,6 +372,23 @@ describe('the card of a task that runs', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('looked like instructions meant for it');
     expect(screen.getByText(/Switched from OpenAI to Ollama/)).toBeInTheDocument();
   });
+
+  it('says that it is using the screen, and how to stop it, once it works the screen', () => {
+    renderCard(view({ usingScreen: true }));
+    expect(screen.getByText('Using your screen. Press Esc twice to stop it.')).toBeInTheDocument();
+  });
+
+  it('says nothing of the screen for a task that does not work it', () => {
+    renderCard(view());
+    expect(screen.queryByText(/Using your screen/)).not.toBeInTheDocument();
+  });
+
+  it('does not say it of a task that ended, whatever the view still says', () => {
+    renderCard(
+      view({ state: 'succeeded', answer: 'Done.', endedAt: START + 5, usingScreen: true }),
+    );
+    expect(screen.queryByText(/Using your screen/)).not.toBeInTheDocument();
+  });
 });
 
 describe('the card of a task that is paused', () => {

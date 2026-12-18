@@ -323,6 +323,19 @@ depends on the model: write down which one you used.
 
 ## HiveGuardian
 
+### GU-02: Visible microphone and screen activity indicators
+
+This covers what a task that works the screen shows. Same set-up as DR-02.
+
+1. Ask `click the File menu in Notepad`. Until the first look of the task is done, its card says nothing about the
+   screen. Once the task has looked, the card says "Using your screen. Press Esc twice to stop it." with a small
+   screenshot icon, and it says so for as long as the task goes on (also while it waits for your answer or is paused).
+2. When the task ends, the line is gone from its card, and a task that never used the screen (`what time is it`) never
+   showed it.
+3. While the task works, DeskDive's own bar is visible on the screen (write down what it says). It stays for as long as
+   `deskdive.exe` runs, which is about a minute after the last screen task.
+4. Press Esc twice while the line is showing: the task stops and the line goes away.
+
 ### GU-04: Emergency stop independent of AI reasoning
 
 Esc and the `stop` command both end up in one registry of everything that runs for you.
