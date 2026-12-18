@@ -252,10 +252,13 @@ on its own line`) and move the mouse while it types. The task stops moving the p
    pauses itself), and within a quarter of a second the task card reads **Paused** with "You took over the mouse or
    keyboard, so the task is paused. Press Resume to let it go on." No more text appears in Notepad.
 2. Press **Resume** on the task card. The task goes on: it looks at the screen again first (no new question about the
-   screen: it is allowed for this task) and then continues from what is on the screen now.
+   screen: it is allowed for this task) and then continues from what is on the screen now. Take over again right after
+   you pressed Resume (before the task has done anything): the card reads **Paused** again. Start a screen task and
+   move the mouse in the very first second, while it takes its first look: the card reads **Paused** the same way, and
+   the task does not go on by itself, however often the model asks to look; only **Resume** lets it go on.
 3. Press Esc twice quickly while a task works the screen. DeskDive stops, and so does everything else Beekeeper does for
    you: the task ends ("Stopped. Nothing more was done."), a permission card that was open goes away, and Settings >
-   Guardian > Audit log has a line for the stop.
+   Guardian > Audit log has a line for the stop. A look that follows, in the same task, does not let the engine go on.
 4. Start another screen task right away: it works. Its first look lets the engine go on, because you stopped it during
    an earlier task.
 5. Open Task Manager and watch `deskdive.exe` while a task is paused after step 1: it is still there (paused), and

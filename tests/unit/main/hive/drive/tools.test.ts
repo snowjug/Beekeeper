@@ -79,6 +79,8 @@ class FakeDesktop implements DesktopPort {
   /** The engine keeps the next step for the user to confirm on the screen. */
   holds = false;
   engineState: EngineState = 'ready';
+  /** The engine does not say what state it is in. */
+  stateError: DesktopError | null = null;
   resumed = 0;
   /** What the screen shows from the first look after a step on, one picture per look; the last one stays. */
   afterAct: readonly ScreenView[] | null = null;
@@ -130,6 +132,7 @@ class FakeDesktop implements DesktopPort {
   }
 
   state(): Promise<EngineState> {
+    if (this.stateError !== null) return Promise.reject(this.stateError);
     return Promise.resolve(this.engineState);
   }
 
@@ -176,6 +179,7 @@ function setup(
     Promise.resolve(options.screenText ?? ''),
   );
   const onWorking = vi.fn((_taskId: string) => undefined);
+  const onEngaged = vi.fn((_taskId: string) => undefined);
   const onTakeover = vi.fn((_taskId: string, _what: 'paused' | 'stopped') => undefined);
   const { tools, modules, acting, hands, unlocked, gateway, interrupted } = createDriveTools({
     desktop,
@@ -183,6 +187,7 @@ function setup(
     ...(options.mayLookAt === undefined ? {} : { mayLookAt: options.mayLookAt }),
     sleep,
     onWorking,
+    onEngaged,
     onTakeover,
   });
   let counter = 0;
@@ -223,6 +228,7 @@ function setup(
     gateway,
     interrupted,
     onWorking,
+    onEngaged,
     onTakeover,
   };
 }
@@ -474,6 +480,83 @@ describe('the first look of a task', () => {
     desktop.engineState = 'paused';
     await run(begin('task-2'), 'look_at_screen');
     expect(desktop.resumed).toBe(2);
+  });
+});
+
+describe('the task and the engine', () => {
+  const circle = { shapes: [{ type: 'circle', x: 0.5, y: 0.5 }] };
+
+  it('takes the engine for the task at the first thing it asks of it, whatever comes of that, and only once', async () => {
+    const { run, begin, desktop, onEngaged, onWorking } = setup();
+    const task = begin('task-1');
+    expect(onEngaged).not.toHaveBeenCalled();
+    desktop.observeError = new DesktopError('unavailable', 'raw');
+    await run(task, 'look_at_screen');
+    expect(onEngaged.mock.calls).toEqual([['task-1']]);
+    // A look that did not work is not a task that works the screen.
+    expect(onWorking).not.toHaveBeenCalled();
+    desktop.observeError = null;
+    await run(task, 'look_at_screen');
+    await run(task, 'point_at', circle);
+    expect(onEngaged.mock.calls).toEqual([['task-1']]);
+    await run(begin('task-2'), 'look_at_screen');
+    expect(onEngaged.mock.calls).toEqual([['task-1'], ['task-2']]);
+  });
+
+  it('takes it for a task that only points at something, before the engine is asked anything', async () => {
+    const { run, begin, desktop, onEngaged } = setup();
+    desktop.log.length = 0;
+    await run(begin('task-1'), 'point_at', circle);
+    expect(onEngaged).toHaveBeenCalledWith('task-1');
+    expect(desktop.log).toEqual(['show:1']);
+  });
+
+  it('lets the engine go on at the first thing of a task whichever tool it is, when the user stopped it before the task began', async () => {
+    const { run, begin, desktop } = setup();
+    desktop.engineState = 'stopped';
+    await run(begin('task-1'), 'point_at', circle);
+    expect(desktop.resumed).toBe(1);
+    expect(desktop.engineState).toBe('ready');
+  });
+
+  it('holds the task when the user takes over during its first look, and does not let the engine go on at the look that follows', async () => {
+    const { run, begin, desktop, onTakeover } = setup();
+    const task = begin('task-1');
+    desktop.observeError = new DesktopError('paused', 'raw');
+    const first = await run(task, 'look_at_screen');
+    expect(first.status).toBe('failed');
+    expect(onTakeover).toHaveBeenCalledWith('task-1', 'paused');
+    // The user has the mouse: only they let the engine go on, and a look is not their word for it.
+    desktop.engineState = 'paused';
+    const second = await run(task, 'look_at_screen');
+    expect(second.status).toBe('failed');
+    expect(desktop.resumed).toBe(0);
+  });
+
+  it('does not let the engine go on at a look when the user stopped it during this task, after the task pointed at something', async () => {
+    const { run, begin, desktop, onTakeover } = setup();
+    const task = begin('task-1');
+    await run(task, 'point_at', circle);
+    desktop.engineState = 'stopped';
+    desktop.observeError = new DesktopError('stopped', 'raw');
+    const outcome = await run(task, 'look_at_screen');
+    expect(outcome.status).toBe('failed');
+    expect(outcome.observation).toContain('stopped the screen engine');
+    expect(onTakeover).toHaveBeenCalledWith('task-1', 'stopped');
+    expect(desktop.resumed).toBe(0);
+  });
+
+  it('asks again at the next thing when the engine did not say what state it was in: a stop from before the task still goes on', async () => {
+    const { run, begin, desktop } = setup();
+    const task = begin('task-1');
+    desktop.stateError = new DesktopError('unavailable', 'raw');
+    const first = await run(task, 'look_at_screen');
+    expect(first.status).toBe('failed');
+    desktop.stateError = null;
+    desktop.engineState = 'stopped';
+    const second = await run(task, 'look_at_screen');
+    expect(second.status).toBe('done');
+    expect(desktop.resumed).toBe(1);
   });
 });
 

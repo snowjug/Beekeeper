@@ -52,6 +52,12 @@ export interface DriveToolsDeps {
   sleep: (milliseconds: number, signal: AbortSignal) => Promise<void>;
   /** The first look of a task worked: from now on the task works the screen, and what the user does to it matters. */
   onWorking?: (taskId: string) => void;
+  /**
+   * The task asked something of the engine for the first time, whatever came of it (a look, a mark): from now on the
+   * task owns the engine, so it is watched for a takeover and kept from the idle release, even when its first look
+   * fails.
+   */
+  onEngaged?: (taskId: string) => void;
   /** A look, a step or a mark was refused because the user took over the mouse or keyboard, or stopped the engine. */
   onTakeover?: (taskId: string, what: 'paused' | 'stopped') => void;
 }
@@ -123,6 +129,10 @@ class Looks {
   private missed = 0;
   private screen = false;
   private looked = false;
+  /** The task has asked something of the engine: from then on the task owns it, whatever came of the ask. */
+  private engagedFlag = false;
+  /** The engine's state at the task's first ask was read, and an engine the user had stopped before was let go on. */
+  private stateChecked = false;
   /** The user took over: the picture a step takes of its own result does not bring the old one back. */
   private interruption = false;
   /** The monitor the task looks at and works on; none: the whole screen. A step lands on what was looked at last. */
@@ -138,6 +148,8 @@ class Looks {
     this.missed = 0;
     this.screen = false;
     this.looked = false;
+    this.engagedFlag = false;
+    this.stateChecked = false;
     this.interruption = false;
     this.monitor = undefined;
     this.known = [];
@@ -161,6 +173,24 @@ class Looks {
   /** Whether the task has looked at the screen: a look that was lost is not a task that has not begun. */
   began(taskId: string): boolean {
     return taskId === this.taskId && this.looked;
+  }
+
+  /** The task asks something of the engine. True the first time: that is when the task takes the engine for its own. */
+  engage(taskId: string): boolean {
+    this.enter(taskId);
+    if (this.engagedFlag) return false;
+    this.engagedFlag = true;
+    return true;
+  }
+
+  /** Whether the engine's state was read for the task, and an engine that was stopped before the task let go on. */
+  checked(taskId: string): boolean {
+    return taskId === this.taskId && this.stateChecked;
+  }
+
+  check(taskId: string): void {
+    this.enter(taskId);
+    this.stateChecked = true;
   }
 
   whyLost(taskId: string | undefined): string | null {
@@ -455,6 +485,22 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
       deps.onTakeover?.(taskId, error.code);
     }
   };
+
+  /**
+   * The task asks something of the engine. The first time, the task takes the engine for its own (it is watched for a
+   * takeover from here on, and kept from the idle release), whatever the ask comes to. And the first time the engine
+   * says what state it is in, one that the user stopped or took over before this task began goes on: the task is their
+   * new request. After that nothing lets it go on again: a stop or a takeover in the middle of the task is the user's,
+   * and only they undo it.
+   */
+  async function engage(taskId: string, signal: AbortSignal): Promise<void> {
+    if (taskId === '') return;
+    if (looks.engage(taskId)) deps.onEngaged?.(taskId);
+    if (looks.checked(taskId)) return;
+    const state = await desktop.state(signal);
+    if (state === 'stopped' || state === 'paused') await desktop.resume(signal);
+    looks.check(taskId);
+  }
 
   /** Looks a few times, a pause apart, until two looks in a row are the same: a page that is loading is not done. */
   async function settle(taskId: string, signal: AbortSignal): Promise<boolean> {
@@ -823,11 +869,7 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
       const first = !looks.began(taskId);
       let view: ScreenView;
       try {
-        // The first look of a task is the user's new request: an engine they stopped or took over before it goes on.
-        if (first) {
-          const state = await desktop.state(ctx.signal);
-          if (state === 'stopped' || state === 'paused') await desktop.resume(ctx.signal);
-        }
+        await engage(taskId, ctx.signal);
         view = await see(taskId, ctx.signal, undefined, monitor);
       } catch (error) {
         met(taskId, error);
@@ -967,6 +1009,7 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
       async (slots, ctx): Promise<CommandResult> => {
         const { marks, taskId } = slots as { marks: Shape[]; taskId: string };
         try {
+          await engage(taskId, ctx.signal);
           await desktop.show(marks, ctx.signal);
         } catch (error) {
           met(taskId, error);

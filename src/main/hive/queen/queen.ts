@@ -126,10 +126,14 @@ export function createQueen(deps: QueenDeps): Queen {
               title: window.title,
             }),
           sleep: deps.drive.sleep ?? sleep,
-          onWorking: (taskId) => {
+          // The task owns the engine from its first ask on, whatever that comes to: it is watched for a takeover and
+          // kept from the idle release, so a first look that fails does not leave the program running for good.
+          onEngaged: (taskId) => {
             worked.add(taskId);
             watch?.begin(taskId);
             idle?.begin(taskId);
+          },
+          onWorking: (taskId) => {
             manager.screenInUse(taskId);
           },
           onTakeover: (taskId, what) => watch?.seen(taskId, what),
@@ -189,11 +193,15 @@ export function createQueen(deps: QueenDeps): Queen {
     budget: () => budgetFromSettings(deps.settings().ai),
     now: () => clock().getTime(),
     isPrivate: deps.isPrivate,
-    resumeScreen: () => {
-      // The user let the task go on after they took over: the engine that paused itself goes on as well.
-      void desktop?.resume(new AbortController().signal).catch((error: unknown) => {
-        deps.logger.warn('The screen engine could not be let go on', error);
-      });
+    resumeScreen: (taskId) => {
+      // The user let the task go on after they took over: the engine that paused itself goes on as well, and a
+      // takeover that follows is news again.
+      void desktop
+        ?.resume(new AbortController().signal)
+        .then(() => watch?.resumed(taskId))
+        .catch((error: unknown) => {
+          deps.logger.warn('The screen engine could not be let go on', error);
+        });
     },
   });
   manager.onChange((view) => {

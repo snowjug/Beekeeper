@@ -29,6 +29,8 @@ interface Watched {
   abort: AbortController;
   /** What the user was last said to have done: it is not said twice, and is forgotten when the engine goes on. */
   told: Takeover | null;
+  /** Grows each time the engine is let go on: a probe that was sent before saw the engine as it was. */
+  epoch: number;
 }
 
 export class TakeoverWatch {
@@ -40,7 +42,13 @@ export class TakeoverWatch {
   begin(taskId: string): void {
     if (this.current?.taskId === taskId) return;
     this.end();
-    const watched: Watched = { taskId, timer: null, abort: new AbortController(), told: null };
+    const watched: Watched = {
+      taskId,
+      timer: null,
+      abort: new AbortController(),
+      told: null,
+      epoch: 0,
+    };
     this.current = watched;
     this.schedule(watched);
   }
@@ -58,6 +66,18 @@ export class TakeoverWatch {
     return this.current?.taskId === taskId;
   }
 
+  /**
+   * The user let the task go on and the engine did. What was told of a takeover is old news from now on, so that a
+   * second takeover is told even when no poll saw the engine go on in between, and so is what a probe that was under
+   * way saw.
+   */
+  resumed(taskId: string): void {
+    const watched = this.current;
+    if (watched === null || watched.taskId !== taskId) return;
+    watched.told = null;
+    watched.epoch += 1;
+  }
+
   /** A tool met a takeover (a step that was refused because the user took over): said at once, not at the next poll. */
   seen(taskId: string, what: Takeover): void {
     const watched = this.current;
@@ -73,6 +93,7 @@ export class TakeoverWatch {
 
   private async poll(watched: Watched): Promise<void> {
     watched.timer = null;
+    const epoch = watched.epoch;
     let state: EngineState | null;
     try {
       state = await this.deps.peek(watched.abort.signal);
@@ -80,9 +101,12 @@ export class TakeoverWatch {
       state = null;
     }
     if (this.current !== watched) return;
-    if (state === 'paused') this.tell(watched, 'paused');
-    else if (state === 'stopped') this.tell(watched, 'stopped');
-    else if (state !== null) watched.told = null;
+    // The engine went on while the probe was under way: what it saw is what the engine was.
+    if (watched.epoch === epoch) {
+      if (state === 'paused') this.tell(watched, 'paused');
+      else if (state === 'stopped') this.tell(watched, 'stopped');
+      else if (state !== null) watched.told = null;
+    }
     if (this.current === watched) this.schedule(watched);
   }
 

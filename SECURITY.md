@@ -111,7 +111,10 @@ architecture is built around "renderers cannot do anything the main process has 
   Escape stops it, and a step it finds destructive waits for a Confirm on its own overlay that nothing in Beekeeper can
   press. While a task works the screen Beekeeper asks the program a few times a second (it never starts it to ask)
   whether that happened: a takeover holds the task with a line that says why and makes it look at the screen again
-  before it acts, resuming the task lets the program go on, and a double Escape becomes Beekeeper's own emergency stop,
+  before it acts, resuming the task lets the program go on (and a second takeover straight after is told as well),
+  a task is watched from its first ask of the program, whatever comes of that ask, and a stop or a takeover in the middle
+  of a task is never undone by a later look: only the user's Resume lets the program go on. A double Escape becomes
+  Beekeeper's own emergency stop,
   for everything. A real person's hands were not tried on a virtual display, so the pause itself is the program's own
   word until it is checked on Windows. Honest limits: the Windows build of DeskDive is not code signed, it runs with
   your own rights (it is not sandboxed), and it cannot tell which control is a password field, so what keeps a password

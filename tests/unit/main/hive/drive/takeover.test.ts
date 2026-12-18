@@ -79,6 +79,58 @@ describe('watching for a user who takes over', () => {
     watch.end();
   });
 
+  it('tells a second takeover that came before any poll saw the engine go on: the resume is told, not guessed from the polls', async () => {
+    // Every poll sees "paused": the engine was let go on and taken over again between two of them.
+    const { watch, told, polls } = setup(['paused']);
+    watch.begin('t1');
+    await polls(2);
+    expect(told).toEqual([['t1', 'paused']]);
+    watch.resumed('t1');
+    await polls(2);
+    expect(told).toEqual([
+      ['t1', 'paused'],
+      ['t1', 'paused'],
+    ]);
+    watch.end();
+  });
+
+  it('tells a takeover that a tool met right after a resume, which a poll has not seen the end of', async () => {
+    const { watch, told, polls } = setup(['paused']);
+    watch.begin('t1');
+    await polls(1);
+    watch.resumed('t1');
+    watch.seen('t1', 'paused');
+    expect(told).toEqual([
+      ['t1', 'paused'],
+      ['t1', 'paused'],
+    ]);
+    watch.end();
+  });
+
+  it('does not take a probe that was under way before the resume for a new takeover: it saw the engine before it went on', async () => {
+    const { watch, told } = setup(['paused'], { slowMs: 80 });
+    watch.begin('t1');
+    // The first poll is sent at 100 ms and answers "paused" at 180 ms.
+    await vi.advanceTimersByTimeAsync(INTERVAL + 10);
+    watch.resumed('t1');
+    await vi.advanceTimersByTimeAsync(80);
+    expect(told).toEqual([]);
+    // The next poll was sent after the resume, so what it sees is news.
+    await vi.advanceTimersByTimeAsync(180);
+    expect(told).toEqual([['t1', 'paused']]);
+    watch.end();
+  });
+
+  it('forgets nothing about another task when it is told that a task resumed', async () => {
+    const { watch, told, polls } = setup(['paused']);
+    watch.begin('t1');
+    await polls(2);
+    watch.resumed('t2');
+    await polls(2);
+    expect(told).toEqual([['t1', 'paused']]);
+    watch.end();
+  });
+
   it('tells that the user stopped the engine, and watches no more', async () => {
     const { watch, peek, told, polls } = setup(['running', 'stopped', 'running']);
     watch.begin('t1');

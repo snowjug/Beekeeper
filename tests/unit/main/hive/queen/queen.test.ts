@@ -182,6 +182,10 @@ describe('the Queen and the screen', () => {
       actError?: DesktopError;
       /** The engine keeps every step for the user to confirm on the screen. */
       held?: boolean;
+      /** A look is refused with this. */
+      observeError?: DesktopError;
+      /** While this holds a promise, a look waits for it. */
+      observeHold?: { gate: Promise<void> | null };
       /** What the engine shows, one picture for each look, the last one for the rest. */
       pictures?: readonly ScreenView[];
       /** How long the engine is kept after the last task that worked the screen. */
@@ -200,9 +204,11 @@ describe('the Queen and the screen', () => {
     let released = 0;
     let stopped = 0;
     const desktop: DesktopPort = {
-      observe: (_signal, observeOptions) => {
+      observe: async (_signal, observeOptions) => {
         observed.push(observeOptions);
-        return Promise.resolve(shown[Math.min(looked++, shown.length - 1)] ?? PICTURES[0]!);
+        if (options.observeHold?.gate) await options.observeHold.gate;
+        if (options.observeError !== undefined) throw options.observeError;
+        return shown[Math.min(looked++, shown.length - 1)] ?? PICTURES[0]!;
       },
       act: async (action) => {
         acts.push(action);
@@ -666,6 +672,67 @@ describe('the Queen and the screen', () => {
       await vi.advanceTimersByTimeAsync(10_000);
       expect(released()).toBe(0);
     });
+
+    it('lets it go also after a task that only pointed at something: the engine was started for it', async () => {
+      const { queen, released } = withScreen({
+        idleMs: 1000,
+        turns: [
+          [call('use_screen', WHY, 'u'), done],
+          [call('point_at', { shapes: [{ type: 'circle', x: 0.5, y: 0.5 }] }, 'p'), done],
+          [text('It is there.'), done],
+        ],
+      });
+      queen.port.start(REQUEST);
+      await queen.manager.idle();
+      expect(queen.manager.list()[0]).toMatchObject({ state: 'succeeded' });
+      await vi.advanceTimersByTimeAsync(999);
+      expect(released()).toBe(0);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(released()).toBe(1);
+    });
+
+    it('lets it go also after a task whose first look failed: the engine may have been started by it', async () => {
+      const { queen, released } = withScreen({
+        idleMs: 1000,
+        observeError: new DesktopError('timeout', 'raw'),
+        turns: [
+          [call('use_screen', WHY, 'u'), done],
+          [call('look_at_screen', {}, 'a'), done],
+          [text('I could not look at the screen.'), done],
+        ],
+      });
+      queen.port.start(REQUEST);
+      await queen.manager.idle();
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(released()).toBe(1);
+    });
+
+    it('does not let it go while the first look of the next task is under way, though the last task would have run out of time by then', async () => {
+      const hold: { gate: Promise<void> | null } = { gate: null };
+      const { queen, released } = withScreen({
+        idleMs: 1000,
+        observeHold: hold,
+        turns: [...LOOKED, ...LOOKED],
+      });
+      queen.port.start(REQUEST);
+      await queen.manager.idle();
+      await vi.advanceTimersByTimeAsync(900);
+      let open: () => void = () => undefined;
+      hold.gate = new Promise<void>((resolve) => {
+        open = resolve;
+      });
+      queen.port.start(REQUEST);
+      // The look of the new task is slow. The first task's minute runs out in the middle of it.
+      await vi.advanceTimersByTimeAsync(500);
+      expect(released()).toBe(0);
+      open();
+      hold.gate = null;
+      await queen.manager.idle();
+      expect(queen.manager.list()[0]).toMatchObject({ state: 'succeeded' });
+      expect(released()).toBe(0);
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(released()).toBe(1);
+    });
   });
 
   describe('a step that the engine holds for the user to confirm on the screen', () => {
@@ -849,7 +916,7 @@ describe('the Queen and the screen', () => {
 
     /** A step that does not finish until the test lets it, and an engine whose state the test sets. */
     function underWay(
-      extra: { stopAll?: () => void } = {},
+      extra: { stopAll?: () => void; onResume?: () => void } = {},
       turns: readonly (readonly RunEvent[])[] = SCRIPT,
     ) {
       const engine = { state: 'running' as EngineState | null };
@@ -941,6 +1008,36 @@ describe('the Queen and the screen', () => {
       expect(stopAll).toHaveBeenCalledTimes(1);
       expect(peeked()).toBe(asked);
       release();
+      await queen.manager.idle();
+    });
+
+    it('holds the task again when the user takes over a second time, though no poll saw the engine go on in between', async () => {
+      // The engine does not say "ready" after the resume: the user had the mouse again before a poll could see it.
+      const { queen, acts, engine, release, resumed } = underWay({ onResume: () => undefined }, [
+        [call('use_screen', WHY, 'u'), done],
+        [call('look_at_screen', {}, 'a'), done],
+        [call('click', { x: 0.2, y: 0.1, what: 'the Save button' }, 'b'), done],
+        [call('ask_user', { question: 'Shall I go on?' }, 'c'), done],
+        [text('Done.'), done],
+      ]);
+      queen.port.start(REQUEST);
+      await vi.waitFor(() => expect(acts).toHaveLength(1));
+      engine.state = 'paused';
+      await vi.waitFor(() => expect(queen.manager.current()?.state).toBe('paused'));
+      release();
+      await vi.waitFor(() =>
+        expect(queen.manager.current()?.steps.at(-1)).toMatchObject({ state: 'done' }),
+      );
+
+      const id = queen.manager.current()?.id ?? '';
+      expect(queen.manager.control(id, 'resume')).toBe(true);
+      await vi.waitFor(() => expect(resumed()).toBe(1));
+      // The task goes on, and waits for the answer to its question; the user takes over again.
+      await vi.waitFor(() => expect(queen.manager.current()?.question).toBeDefined());
+      await vi.waitFor(() => expect(queen.manager.current()?.state).toBe('paused'));
+      expect(queen.manager.current()?.notice).toContain('You took over');
+      // It stays held until the user lets it go on: end it here.
+      queen.manager.control(id, 'cancel');
       await queen.manager.idle();
     });
 
