@@ -1,0 +1,354 @@
+/**
+ * Downloads, checks and keeps the screen engine (DeskDive). The archive is checked against its pinned SHA-256 as it
+ * comes in, unpacked by the Windows that is running, and what came out must be exactly the one program that is
+ * pinned (its name, its size and its own SHA-256): anything else is thrown away. The program is checked against its
+ * sum again every time it is asked for to be started, so a file that was changed afterwards is never run.
+ */
+import { execFile } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs';
+import { mkdir, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import {
+  DESKDIVE_WINDOWS_X64,
+  type EngineInstallState,
+  type EngineSpec,
+  type EngineStatus,
+} from '@shared/hive/engine';
+import type { Logger } from '@shared/logger';
+import { describeDownloadError, DownloadError, downloadVerified } from '../speech/download';
+
+export type ArchiveExtractor = (
+  archivePath: string,
+  destination: string,
+  signal: AbortSignal,
+) => Promise<void>;
+
+const MARKER = 'engine.json';
+const WORK = '.downloads';
+const PROGRESS_INTERVAL_MS = 150;
+const SPEED_SMOOTHING = 0.3;
+
+const CHANGED =
+  'The engine file was changed after it was downloaded, so it will not be started. Remove it and download it again.';
+
+/** Unpacks a .zip with the bsdtar that ships with Windows 10 and later (System32\tar.exe). */
+export const extractZipWithWindowsTar: ArchiveExtractor = (archivePath, destination, signal) =>
+  new Promise((resolve, reject) => {
+    const tar = join(process.env['SystemRoot'] ?? 'C:\\Windows', 'System32', 'tar.exe');
+    execFile(
+      tar,
+      ['-xf', archivePath, '-C', destination],
+      { windowsHide: true, timeout: 120_000, signal },
+      (error) => {
+        if (error) reject(new Error(`tar failed: ${error.message}`, { cause: error }));
+        else resolve();
+      },
+    );
+  });
+
+/** A download that was not what was pinned, or could not be unpacked: told in words, never with a path. */
+class EngineInstallError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'EngineInstallError';
+  }
+}
+
+function sha256OfFile(path: string): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const hash = createHash('sha256');
+    createReadStream(path)
+      .on('data', (chunk) => hash.update(chunk))
+      .on('end', () => resolve(hash.digest('hex')))
+      .on('error', reject);
+  });
+}
+
+export interface EngineManagerOptions {
+  /** Folder that holds one sub-folder per version. */
+  rootDir: string;
+  fetch: typeof fetch;
+  logger: Logger;
+  /** What is pinned for this computer, or null where there is nothing (nothing is downloaded then). */
+  spec: EngineSpec | null;
+  extract?: ArchiveExtractor;
+  now?: () => number;
+  backoffMs?: (attempt: number) => number;
+}
+
+export class EngineManager {
+  private state: EngineInstallState;
+  private receivedBytes = 0;
+  private bytesPerSecond = 0;
+  private etaSeconds: number | null = null;
+  private message: string | undefined;
+  private run: { abort: AbortController; promise: Promise<void> } | null = null;
+  private lastSample: { at: number; bytes: number } | null = null;
+  private lastEmit = 0;
+  private readonly listeners = new Set<() => void>();
+  private readonly now: () => number;
+
+  constructor(private readonly options: EngineManagerOptions) {
+    this.now = options.now ?? Date.now;
+    this.state = this.verifiedOnDisk() ? 'ready' : 'missing';
+  }
+
+  private get spec(): EngineSpec | null {
+    return this.options.spec;
+  }
+
+  /** Where the engine is kept: one folder for the pinned version. */
+  private dir(): string {
+    return join(this.options.rootDir, this.spec?.version ?? 'none');
+  }
+
+  status(): EngineStatus {
+    const shown = this.spec ?? DESKDIVE_WINDOWS_X64;
+    const total = this.spec?.artifact.archiveBytes ?? 0;
+    return {
+      state: this.state,
+      supported: this.spec !== null,
+      version: shown.version,
+      name: shown.name,
+      license: shown.license,
+      homepage: shown.homepage,
+      totalBytes: total,
+      receivedBytes: this.state === 'ready' ? total : this.receivedBytes,
+      bytesPerSecond: this.bytesPerSecond,
+      etaSeconds: this.etaSeconds,
+      ...(this.message === undefined ? {} : { message: this.message }),
+    };
+  }
+
+  onChange(listener: () => void): () => void {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  }
+
+  /**
+   * Where the program is, to start it, or null when there is none to start. The file is checked against its pinned
+   * sum now, every time: one that was changed since is not handed out.
+   */
+  binaryPath(): string | null {
+    const spec = this.spec;
+    if (spec === null || this.state !== 'ready') return null;
+    const path = join(this.dir(), spec.artifact.file);
+    let sum = '';
+    try {
+      sum = createHash('sha256').update(readFileSync(path)).digest('hex');
+    } catch {
+      // A file that cannot be read is not the program.
+    }
+    if (sum !== spec.artifact.fileSha256) {
+      this.state = 'error';
+      this.message = CHANGED;
+      this.options.logger.warn('The screen engine file does not match its pinned checksum');
+      this.emit(true);
+      return null;
+    }
+    return path;
+  }
+
+  /** Downloads and installs the engine, or joins the install that runs. Never rejects: a failure is in the state. */
+  install(): Promise<void> {
+    if (this.spec === null || this.state === 'ready') return Promise.resolve();
+    if (this.run !== null) return this.run.promise;
+
+    const abort = new AbortController();
+    this.state = 'downloading';
+    this.receivedBytes = 0;
+    this.bytesPerSecond = 0;
+    this.etaSeconds = null;
+    this.message = undefined;
+    this.lastSample = null;
+
+    const promise = this.download(this.spec, abort.signal)
+      .then(() => {
+        this.state = 'ready';
+        this.message = undefined;
+      })
+      .catch(async (error: unknown) => {
+        const cancelled = error instanceof DownloadError && error.kind === 'cancelled';
+        this.state = cancelled ? 'missing' : 'error';
+        this.message = cancelled ? undefined : this.describe(error);
+        if (!cancelled) this.options.logger.warn('The screen engine could not be installed', error);
+        // What is not a network failure will not get better by resuming: nothing of it is kept.
+        if (!(error instanceof DownloadError)) {
+          await rm(join(this.options.rootDir, WORK), { recursive: true, force: true });
+        }
+      })
+      .finally(() => {
+        this.run = null;
+        this.bytesPerSecond = 0;
+        this.etaSeconds = null;
+        this.emit(true);
+      });
+    this.run = { abort, promise };
+    this.emit(true);
+    return promise;
+  }
+
+  cancel(): void {
+    this.run?.abort.abort();
+  }
+
+  /** Deletes the engine (after ending an install that runs). The program must not be running. */
+  async remove(): Promise<void> {
+    if (this.run !== null) {
+      this.run.abort.abort();
+      await this.run.promise;
+    }
+    await rm(this.dir(), { recursive: true, force: true });
+    await rm(join(this.options.rootDir, WORK), { recursive: true, force: true });
+    this.state = 'missing';
+    this.receivedBytes = 0;
+    this.message = undefined;
+    this.emit(true);
+  }
+
+  /** Aborts an install that runs (the quit of the app). */
+  dispose(): void {
+    this.cancel();
+    this.listeners.clear();
+  }
+
+  // -------------------------------------------------------------------------------------------------------------------
+
+  private describe(error: unknown): string {
+    if (error instanceof EngineInstallError) return error.message;
+    if (error instanceof DownloadError) return describeDownloadError(error);
+    return 'The engine could not be installed. Please try again.';
+  }
+
+  /** True when the note is there, says the pinned version and the program is there at the pinned size. */
+  private verifiedOnDisk(): boolean {
+    const spec = this.spec;
+    if (spec === null) return false;
+    const dir = this.dir();
+    const note = join(dir, MARKER);
+    if (!existsSync(note)) return false;
+    try {
+      const parsed = JSON.parse(readFileSync(note, 'utf8')) as {
+        version?: unknown;
+        file?: unknown;
+      };
+      if (parsed.version !== spec.version || parsed.file !== spec.artifact.file) return false;
+      return statSync(join(dir, spec.artifact.file)).size === spec.artifact.fileBytes;
+    } catch {
+      return false;
+    }
+  }
+
+  private async download(spec: EngineSpec, signal: AbortSignal): Promise<void> {
+    const { artifact } = spec;
+    const root = this.options.rootDir;
+    const work = join(root, WORK);
+    const archivePath = join(work, 'engine.zip');
+    await mkdir(work, { recursive: true });
+
+    await downloadVerified({
+      url: artifact.url,
+      target: archivePath,
+      bytes: artifact.archiveBytes,
+      sha256: artifact.archiveSha256,
+      fetch: this.options.fetch,
+      signal,
+      logger: this.options.logger,
+      ...(this.options.backoffMs ? { backoffMs: this.options.backoffMs } : {}),
+      onProgress: (received) => this.progress(received),
+    });
+
+    this.state = 'extracting';
+    this.emit(true);
+    const unpacked = join(work, 'unpacked');
+    await rm(unpacked, { recursive: true, force: true });
+    await mkdir(unpacked, { recursive: true });
+    try {
+      await (this.options.extract ?? extractZipWithWindowsTar)(archivePath, unpacked, signal);
+    } catch (error) {
+      if (signal.aborted)
+        throw new DownloadError('The download was cancelled.', 'cancelled', false);
+      this.options.logger.warn('The engine archive could not be unpacked', error);
+      throw new EngineInstallError('The download could not be unpacked. Please try again.');
+    }
+
+    // Exactly the one program that is pinned: no other file, no folder, no other name.
+    const entries = await readdir(unpacked, { withFileTypes: true });
+    const [only] = entries;
+    if (
+      entries.length !== 1 ||
+      only === undefined ||
+      !only.isFile() ||
+      only.name !== artifact.file
+    ) {
+      throw new EngineInstallError(
+        'The download did not hold the program that was expected, so it was discarded.',
+      );
+    }
+    const file = join(unpacked, artifact.file);
+    if (
+      (await stat(file)).size !== artifact.fileBytes ||
+      (await sha256OfFile(file)) !== artifact.fileSha256
+    ) {
+      throw new EngineInstallError(
+        'The program in the download did not match its checksum, so it was discarded.',
+      );
+    }
+
+    const target = this.dir();
+    await rm(target, { recursive: true, force: true });
+    await mkdir(target, { recursive: true });
+    await rename(file, join(target, artifact.file));
+    await writeFile(
+      join(target, MARKER),
+      JSON.stringify(
+        {
+          version: spec.version,
+          file: artifact.file,
+          fileBytes: artifact.fileBytes,
+          fileSha256: artifact.fileSha256,
+        },
+        null,
+        2,
+      ),
+    );
+    await rm(work, { recursive: true, force: true });
+    if (!this.verifiedOnDisk())
+      throw new EngineInstallError('The engine is incomplete after installing.');
+  }
+
+  private progress(received: number): void {
+    const total = this.spec?.artifact.archiveBytes ?? 0;
+    const at = this.now();
+    if (this.lastSample !== null && at > this.lastSample.at) {
+      const speed = ((received - this.lastSample.bytes) * 1000) / (at - this.lastSample.at);
+      this.bytesPerSecond =
+        this.bytesPerSecond === 0
+          ? speed
+          : this.bytesPerSecond * (1 - SPEED_SMOOTHING) + speed * SPEED_SMOOTHING;
+    }
+    this.lastSample = { at, bytes: received };
+    this.receivedBytes = received;
+    this.etaSeconds =
+      this.bytesPerSecond > 0
+        ? Math.max(0, Math.round((total - received) / this.bytesPerSecond))
+        : null;
+    this.emit(received >= total);
+  }
+
+  private emit(force: boolean): void {
+    const at = this.now();
+    if (!force && at - this.lastEmit < PROGRESS_INTERVAL_MS) return;
+    this.lastEmit = at;
+    for (const listener of [...this.listeners]) {
+      try {
+        listener();
+      } catch (error) {
+        this.options.logger.warn('A listener of the engine status failed', error);
+      }
+    }
+  }
+}

@@ -616,4 +616,15 @@ describe('the state, resuming and stopping', () => {
     expect(await codeOf(engine.state(signal))).toBe('unavailable');
     expect(launcher.started).toHaveLength(1);
   });
+
+  it('can end the program for a while, as removing its file needs, and starts it again when asked, with no failure counted', async () => {
+    const { engine, launcher, signal } = setup();
+    for (let round = 0; round < 5; round += 1) {
+      await engine.state(signal);
+      engine.release();
+      expect(launcher.last.killed).toBe(true);
+    }
+    await expect(engine.state(signal)).resolves.toBe('ready');
+    expect(launcher.started).toHaveLength(6);
+  });
 });

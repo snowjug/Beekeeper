@@ -170,6 +170,11 @@ export class DeskDiveEngine implements DesktopPort {
   /** For the quit of the app: ends the program, and nothing starts it again. */
   shutdown(): void {
     this.shut = true;
+    this.release();
+  }
+
+  /** Ends the program for now, as removing its file needs. It is started again when it is next asked for. */
+  release(): void {
     const client = this.client;
     this.client = null;
     client?.close();
