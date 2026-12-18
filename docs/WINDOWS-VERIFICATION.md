@@ -21,6 +21,33 @@ default level, "Ask every time" (Settings > Guardian). Put any document called `
 folder, and have a mail app that opens `mailto:` links (Outlook, Mail). The Queen is off at every fresh install: the
 card appears in Settings > AI once a model is added.
 
+### DR-01: Control the entire Windows desktop through voice or text
+
+This is the acceptance of Phase 2. Same set-up as DR-02 (**Plan tasks** and **Let tasks use the screen** on, the engine
+downloaded, Guardian on "Ask every time", a model that can use tools and see pictures), on a clean Windows 11 PC with
+only Beekeeper installed. Say or type each request, answer each card that asks, and touch nothing else while a task
+works.
+
+1. `open Notepad and type hello world`
+2. `open Calculator and work out 17 times 23, then tell me the answer`
+3. `create a folder called Test on the Desktop`
+4. `open Settings, go to System, then Display, and tell me what the scale is`
+5. `in Notepad, type three lines and save the file as test.txt in Documents`
+6. `open File Explorer, go to Documents and tell me the names of the first three files`
+7. `open the Start menu and tell me the first app in the list` (the task clicks the Start button: the Windows key is
+   never pressed by a task)
+8. `open Paint, choose the pencil and draw a line from the left edge of the canvas to the right`
+9. With a long page open in the browser: `scroll to the bottom of this page`
+10. `set the volume to 30 and switch to dark mode`
+
+For each, write down whether it finished without help, how long it took, how many cards you answered, and what the task
+said at the end ("Checked: ..."). Tasks 1 to 9 use the screen only where no command can do a step; task 10 must not use
+the screen at all (no question about it, no `deskdive.exe` started for it).
+
+The stop time: start a long task (number 5) and press Esc twice. With a screen recording at 60 frames per second, count
+the frames from the second press to the last movement of the pointer or the last typed letter. Do it five times and note
+the worst. The roadmap asks for this number to be published with the release.
+
 ### DR-03: Execute complex, multi-step tasks across applications
 
 1. In Settings > AI find **Tasks with several steps**: **Plan tasks** is off, "Most steps in a task" reads
