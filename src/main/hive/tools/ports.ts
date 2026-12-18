@@ -26,10 +26,11 @@ export interface FilePort {
    */
   find(query: string, limit: number, signal: AbortSignal): Promise<FoundFile[]>;
   /**
-   * Opens a file with the app Windows uses for it. False when it could not, or when the path is not a file the
-   * port may open (it checks the folder and the kind of file again, whatever it was told).
+   * Opens a file with the app Windows uses for it. False when it could not, when the path is not a file the
+   * port may open (it checks the folder and the kind of file again, whatever it was told), or when the signal was
+   * aborted before the file was handed to Windows: after a cancel or the emergency stop nothing is opened.
    */
-  open(path: string): Promise<boolean>;
+  open(path: string, signal: AbortSignal): Promise<boolean>;
 }
 
 export interface MailDraft {

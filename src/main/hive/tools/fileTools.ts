@@ -217,7 +217,7 @@ export function createFileTools(ports: { files: FilePort; mail: MailPort }): Fil
     }),
     hidden('open-file', 102, 'Open a file', async (slots, ctx): Promise<CommandResult> => {
       const { path } = slots as { path: string };
-      const opened = await files.open(path);
+      const opened = await files.open(path, ctx.signal);
       return {
         cards: [
           opened

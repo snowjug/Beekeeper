@@ -121,15 +121,18 @@ export function createFilePort(deps: FilePortDeps): FilePort {
       return matches.sort((a, b) => b.modifiedAt - a.modifiedAt).slice(0, limit);
     },
 
-    open: async (path) => {
+    open: async (path, signal) => {
       if (!win32.isAbsolute(path)) return false;
       // What counts is where the path really leads, whatever links it goes through.
       const real = await deps.fs.realpath(path);
+      if (signal.aborted) return false;
       if (real === null || !isOpenablePath(real) || isProtected(real)) return false;
       const places = await Promise.all(roots().map((root) => deps.fs.realpath(root)));
+      if (signal.aborted) return false;
       if (!places.some((place) => place !== null && inside(place, real))) return false;
       const info = await deps.fs.stat(real);
-      if (info === null || !info.isFile) return false;
+      // The last look, with nothing awaited between it and the call: a stop that came meanwhile is still in time.
+      if (signal.aborted || info === null || !info.isFile) return false;
       return deps.openPath(real);
     },
   };

@@ -30,7 +30,7 @@ function setup() {
     Promise.resolve([REPORT, OLD_REPORT].slice(0, limit)),
   );
   const roots = vi.fn((): readonly string[] => ROOTS);
-  const open = vi.fn((_path: string) => Promise.resolve(true));
+  const open = vi.fn((_path: string, _signal: AbortSignal) => Promise.resolve(true));
   const compose = vi.fn((_draft: MailDraft) => Promise.resolve(true));
   const built = createFileTools({ files: { roots, find, open }, mail: { compose } });
   const tool = (name: string): HiveTool => {
@@ -241,8 +241,10 @@ describe('open_file', () => {
 
   it('tells what happened, both ways', async () => {
     const { module, open } = setup();
-    const done = await module('open-file').run({ path: REPORT.path }, runContext());
-    expect(open).toHaveBeenCalledWith(REPORT.path);
+    const ctx = runContext();
+    const done = await module('open-file').run({ path: REPORT.path }, ctx);
+    // The port gets the signal of the task, so that a file is not opened after a cancel or the emergency stop.
+    expect(open).toHaveBeenCalledWith(REPORT.path, ctx.signal);
     expect(done.cards[0]).toMatchObject({
       kind: 'status',
       tone: 'success',

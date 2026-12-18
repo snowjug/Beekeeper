@@ -93,7 +93,7 @@ function setup(options: {
   const find = vi.fn((_query: string, _limit: number, _signal: AbortSignal) =>
     Promise.resolve([...(options.found ?? [REPORT])]),
   );
-  const open = vi.fn((_path: string) => Promise.resolve(true));
+  const open = vi.fn((_path: string, _signal: AbortSignal) => Promise.resolve(true));
   const compose = vi.fn((_draft: MailDraft) => Promise.resolve(true));
   const typed = options.typed === undefined ? 'priya@example.com' : options.typed;
   const asked: string[] = [];
@@ -245,7 +245,7 @@ describe('"Open the report, then e-mail it to Priya"', () => {
     // What was done is exactly what was allowed.
     expect(world.find).toHaveBeenCalledTimes(1);
     expect(world.find.mock.calls[0]?.[0]).toBe('Q3 report');
-    expect(world.open).toHaveBeenCalledExactlyOnceWith(REPORT.path);
+    expect(world.open).toHaveBeenCalledExactlyOnceWith(REPORT.path, expect.any(AbortSignal));
     expect(world.compose).toHaveBeenCalledExactlyOnceWith(DRAFT);
     expect(world.asked).toEqual(['What is Priya’s e-mail address?']);
 

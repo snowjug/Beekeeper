@@ -25,9 +25,40 @@ class FakeDisk implements FileSystemPort {
   private readonly names = new Map<string, string>();
   readonly unreadable = new Set<string>();
   readdirCalls: string[] = [];
+  private held: {
+    call: 'realpath' | 'stat';
+    when: (path: string) => boolean;
+    reached: () => void;
+    released: Promise<void>;
+  } | null = null;
 
   private key(path: string): string {
     return win32.normalize(path).toLowerCase();
+  }
+
+  /** Makes the next `realpath` or `stat` of a path that `when` accepts wait until it is released. */
+  hold(
+    call: 'realpath' | 'stat',
+    when: (path: string) => boolean,
+  ): { reached: Promise<void>; release: () => void } {
+    let release: () => void = () => undefined;
+    let reached: () => void = () => undefined;
+    const released = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const reachedPromise = new Promise<void>((resolve) => {
+      reached = resolve;
+    });
+    this.held = { call, when, reached, released };
+    return { reached: reachedPromise, release };
+  }
+
+  private async pause(call: 'realpath' | 'stat', path: string): Promise<void> {
+    const held = this.held;
+    if (held === null || held.call !== call || !held.when(path)) return;
+    this.held = null;
+    held.reached();
+    await held.released;
   }
 
   add(path: string, node: Node): void {
@@ -50,20 +81,20 @@ class FakeDisk implements FileSystemPort {
     return Promise.resolve(entries);
   }
 
-  stat(path: string) {
+  async stat(path: string) {
+    await this.pause('stat', path);
     const node = this.nodes.get(this.key(path));
-    if (node === undefined || node.kind === 'link') return Promise.resolve(null);
-    return Promise.resolve(
-      node.kind === 'file'
-        ? { isFile: true, sizeBytes: node.sizeBytes, modifiedAt: node.modifiedAt }
-        : { isFile: false, sizeBytes: 0, modifiedAt: 0 },
-    );
+    if (node === undefined || node.kind === 'link') return null;
+    return node.kind === 'file'
+      ? { isFile: true, sizeBytes: node.sizeBytes, modifiedAt: node.modifiedAt }
+      : { isFile: false, sizeBytes: 0, modifiedAt: 0 };
   }
 
-  realpath(path: string): Promise<string | null> {
+  async realpath(path: string): Promise<string | null> {
+    await this.pause('realpath', path);
     const node = this.nodes.get(this.key(path));
-    if (node === undefined) return Promise.resolve(null);
-    return Promise.resolve(node.kind === 'link' ? node.target : path);
+    if (node === undefined) return null;
+    return node.kind === 'link' ? node.target : path;
   }
 }
 
@@ -249,10 +280,10 @@ describe('opening a file', () => {
   it('opens a document inside one of the folders, by the path it really has', async () => {
     const fake = withReport();
     const { port, openPath } = setup(fake);
-    expect(await port.open(REPORT)).toBe(true);
+    expect(await port.open(REPORT, never)).toBe(true);
     expect(openPath).toHaveBeenCalledWith(REPORT);
 
-    expect(await port.open(REPORT.toUpperCase().replace('.DOCX', '.docx'))).toBe(true);
+    expect(await port.open(REPORT.toUpperCase().replace('.DOCX', '.docx'), never)).toBe(true);
   });
 
   it('opens what a link leads to only when that is inside a folder too', async () => {
@@ -261,10 +292,10 @@ describe('opening a file', () => {
     put(fake, `${DOCUMENTS}\\sneaky.docx`, { kind: 'link', target: 'D:\\Private\\plan.docx' });
     put(fake, 'D:\\Private\\plan.docx', doc(1));
     const { port, openPath } = setup(fake);
-    expect(await port.open(`${DOCUMENTS}\\shortcut.docx`)).toBe(true);
+    expect(await port.open(`${DOCUMENTS}\\shortcut.docx`, never)).toBe(true);
     expect(openPath).toHaveBeenLastCalledWith(REPORT);
     openPath.mockClear();
-    expect(await port.open(`${DOCUMENTS}\\sneaky.docx`)).toBe(false);
+    expect(await port.open(`${DOCUMENTS}\\sneaky.docx`, never)).toBe(false);
     expect(openPath).not.toHaveBeenCalled();
   });
 
@@ -285,13 +316,51 @@ describe('opening a file', () => {
     put(fake, OWN_DATA, dir);
     put(fake, `${OWN_DATA}\\settings.docx`, doc(1));
     const { port, openPath } = setup(fake, { roots: [DOCUMENTS, OWN_DATA] });
-    expect(await port.open(path)).toBe(false);
+    expect(await port.open(path, never)).toBe(false);
     expect(openPath).not.toHaveBeenCalled();
   });
 
   it('says so when Windows could not open it', async () => {
     const { port } = setup(withReport(), { openPath: () => false });
-    expect(await port.open(REPORT)).toBe(false);
+    expect(await port.open(REPORT, never)).toBe(false);
+  });
+
+  interface Stage {
+    name: string;
+    call: 'realpath' | 'stat';
+    when: (path: string) => boolean;
+  }
+  const STAGES: readonly Stage[] = [
+    { name: 'the path is looked up', call: 'realpath', when: (path) => path === REPORT },
+    { name: 'the folders are looked up', call: 'realpath', when: (path) => path === DOCUMENTS },
+    { name: 'the file is looked at', call: 'stat', when: (path) => path === REPORT },
+  ];
+
+  it.each(STAGES)(
+    'does not open a file once the task was stopped while $name',
+    async ({ call, when }) => {
+      const fake = withReport();
+      const gate = fake.hold(call, when);
+      const { port, openPath } = setup(fake);
+      const stopped = new AbortController();
+      const opening = port.open(REPORT, stopped.signal);
+      await gate.reached;
+      stopped.abort();
+      gate.release();
+      expect(await opening).toBe(false);
+      expect(openPath).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(STAGES)('opens the file when the task goes on after $name', async ({ call, when }) => {
+    const fake = withReport();
+    const gate = fake.hold(call, when);
+    const { port, openPath } = setup(fake);
+    const opening = port.open(REPORT, never);
+    await gate.reached;
+    gate.release();
+    expect(await opening).toBe(true);
+    expect(openPath).toHaveBeenCalledTimes(1);
   });
 });
 

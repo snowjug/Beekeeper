@@ -97,7 +97,8 @@ architecture is built around "renderers cannot do anything the main process has 
   a warning on the task card. The commands that ask you themselves (power, the Recycle Bin, force close) have that
   question put to the gate instead, so there is never a second, hidden way to run them. File steps use only the
   document folders and are checked twice, once as a plan and once by the port that opens the file after resolving every
-  link: nothing outside them, nothing in a place Guardian protects, never a program, a script or a shortcut. An e-mail
+  link: nothing outside them, nothing in a place Guardian protects, never a program, a script or a shortcut. A file is
+  not handed to Windows once the task was cancelled or stopped, whatever the check was still doing. An e-mail
   is only ever a draft in your mail app. The emergency stop, the stop of one task and read-only mode cannot be called,
   changed or argued with by a model. A task ends by itself after a number of steps and minutes you can lower (24 steps
   and 10 minutes at first), a call you said no to is never asked again, and only one task runs at a time.

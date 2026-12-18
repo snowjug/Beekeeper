@@ -106,7 +106,7 @@ function setup(
   const find = vi.fn((_query: string, _limit: number, _signal: AbortSignal) =>
     Promise.resolve([REPORT]),
   );
-  const open = vi.fn((_path: string) => Promise.resolve(true));
+  const open = vi.fn((_path: string, _signal: AbortSignal) => Promise.resolve(true));
   const compose = vi.fn((_draft: MailDraft) => Promise.resolve(true));
   let counter = 0;
   const queen = createQueen({
@@ -1394,7 +1394,7 @@ describe('the Queen at work', () => {
     await queen.manager.idle();
 
     expect(find).toHaveBeenCalledTimes(1);
-    expect(open).toHaveBeenCalledWith(REPORT.path);
+    expect(open).toHaveBeenCalledWith(REPORT.path, expect.any(AbortSignal));
     expect(compose).toHaveBeenCalledWith({
       to: 'priya@example.com',
       subject: 'Q3 report',
