@@ -228,6 +228,16 @@ Notepad open with an empty document.
     press **Allow**: nothing is clicked and the task is told that the window under that place changed.
 14. Open Settings or the assistant bar of Beekeeper, bring it in front and ask the task to click or press Enter in it:
     every step is refused ("Beekeeper never works its own windows") and nothing happens in Beekeeper.
+15. What a model calls a control is only its word for it. Set Guardian to "Autonomous inside my allow-list", allow
+    Notepad (or a browser) under Apps, and open a page or a program with a button that reads **Delete** (or **Send**).
+    Ask `click the Continue button` (or any other name, so that the model's own words are harmless): the card still asks,
+    in a warning colour, and says "Read there on this PC: "Delete"" under the question. A click on a button that reads
+    **Save** runs on its own. With the clipboard permission on **Never**, a click on a menu item that reads **Paste** is
+    refused, whatever the task calls it.
+16. A place where nothing can be read always asks. Ask the task to click a button that is only an icon (a gear, a
+    magnifier) or an empty text field with no label near it: the card says "Beekeeper could not read what is at that
+    place on the screen, so it asks you before it presses it", also at "Autonomous inside my allow-list". The same click
+    on a word runs on its own. Scrolling and moving the pointer never ask for this reason.
 
 ### DR-04: Understand live screen changes during execution
 

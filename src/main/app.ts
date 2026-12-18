@@ -35,6 +35,7 @@ import { createUiBridge } from './assistant/uiBridge';
 import { createOcrService } from './capture/ocr';
 import { resolveOcrAssets } from './capture/ocr-assets';
 import { withIdleRelease } from './capture/ocrIdle';
+import { createScreenText } from './capture/screenText';
 import { CaptureStore } from './capture/store';
 import { captureDisplay, loadScreenGrabber, nativeSize } from './capture/screen';
 import { createCircleActions } from './circle/actions';
@@ -633,10 +634,9 @@ export function bootstrap(mainDir: string): AppContext {
         selfPid: process.pid,
         ownImages: () => [process.execPath, engines.binaryPath()],
       }),
-      screenText: {
-        read: async (png, signal) =>
-          (await ocr.recognize(Buffer.from(png, 'base64'), { signal })).text,
-      },
+      // The words on a picture of the screen, read on this PC: their text for the model, and where each of them is, by
+      // which a step is judged besides what the model says it does.
+      screenText: createScreenText(ocr),
       enabled: () => settings.get().ai.driveEnabled && engines.status().state === 'ready',
       // The engine stops itself when the user presses Escape twice: that is the emergency stop, for everything.
       stopAll: () => {

@@ -109,7 +109,10 @@ All notable changes to Beekeeper are documented here. The format follows
   started again by the next one, so that an idle Beekeeper does not carry it; it is never ended while a task works. A
   picture of the screen is not taken for a model while a window of a password manager or of a program you said never
   is on the screen it shows, in front or beside the one in front (it is dropped on this PC, its words are not read, and
-  nothing says which window it was), or while Windows cannot say which windows are there. A task that works the screen says so on its card
+  nothing says which window it was), or while Windows cannot say which windows are there. What a model calls a control
+  is only its word for it: the words at the place of a click or a drag are read on this PC too, so that a button that
+  reads Send or Delete asks whatever the task calls it, a place that reads Paste needs the clipboard permission, and a
+  place where nothing can be read (an icon, an empty field) always asks. A task that works the screen says so on its card
   ("Using your screen. Press Esc twice to stop it.") for as long as it goes on.
 
 ### Changed

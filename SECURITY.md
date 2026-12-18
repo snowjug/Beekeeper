@@ -127,6 +127,14 @@ architecture is built around "renderers cannot do anything the main process has 
   A label or a window title is read as a person reads it (hidden characters are dropped, full-width letters become
   ordinary ones) before it is matched against the words that make a step ask, such as Send, Delete or Sign in; letters
   of another alphabet that only look like Latin ones are not recognised.
+  What a model calls a control ("Continue") is only its word for it, and it can make a step more careful but never
+  less: the words at the place of every click and drag are read on this PC as well (from the same picture the model was
+  shown, with where each word is), and a button that reads Send or Delete asks whatever the model calls it, a place that
+  reads Paste is a paste (the clipboard permission applies to it), and a place where no word can be read (an icon, an
+  empty field, a picture whose words could not be read) always asks, at every level that would otherwise let it run. The
+  limit: this is Beekeeper's reading of the picture and not the name that the control gives itself (that needs Windows'
+  own description of controls, which the screen tools do not have), so a page that draws one word over another control
+  can still mislead it, and an icon that does something sensitive is only stopped by the question that it asks.
   A task has no command that takes a picture of the whole screen (that one would not look at which windows are in it): it
   sees the screen only through those tools, which show no picture while a window that is never touched is on the screen
   (in front, beside the one in front, or partly covered by others) or while Windows cannot say which windows are there:

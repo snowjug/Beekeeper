@@ -73,7 +73,9 @@ picture whose words cannot be read is handed over as unchecked, after which ever
 ends, and the model is shown only the newest two. Before a task that worked the screen may say that it is done, the same
 model is asked once more, with those two pictures, to check the result. With a model in the cloud the pictures leave this
 PC, and anything visible on the screen at that moment goes with them, so close what is private before you allow a look;
-"Keep questions on this PC" keeps them on this PC. When a window of a password manager, or of an app you listed as never
+"Keep questions on this PC" keeps them on this PC. The same reading also says where each word is, and Beekeeper uses it
+on this PC to judge a click for itself: the question shows up to 80 characters of what was read at the place, and
+nothing of it is saved or sent. When a window of a password manager, or of an app you listed as never
 to be touched, is on the screen that the picture shows (the one in front, one beside it, or one that other windows
 partly cover), the picture is dropped on this PC: it is not shown to the model, its words are not read, and nothing says
 which window it was; the task is only told to ask you to close it or move it out of the way. Windows are asked which

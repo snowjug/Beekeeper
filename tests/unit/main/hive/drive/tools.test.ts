@@ -29,6 +29,13 @@ import { Toolbox } from '@main/hive/tools/toolbox';
 import { createFakeLogger, createFakeServices, NOW } from '../../commands/helpers';
 import { FakeApprovals, type AskedPrompt } from '../../guardian/fakeApprovals';
 import { MemoryAuditStorage } from '../../guardian/support';
+import {
+  fakeScreenText,
+  placeAt,
+  readingOf,
+  wordAt,
+  type FakeScreenTextOptions,
+} from './fakeScreenText';
 import { FakeWindows, SCREEN_BOUNDS, win, windowsOf } from './fakeWindows';
 
 const NOTEPAD: WindowInfo = { title: 'Untitled - Notepad', app: 'notepad' };
@@ -169,6 +176,8 @@ function setup(
     answers?: (prompt: AskedPrompt) => 'approved' | 'declined';
     /** The probe of the windows; absent: one window, the one in front of the fake screen. Null: there is none. */
     windows?: FakeWindows | null;
+    /** Where the words of a picture are: absent, every place is read; null, they could not be read; 'absent', the port cannot tell. */
+    reading?: FakeScreenTextOptions['reading'] | 'absent';
   } = {},
 ) {
   const approvals = new FakeApprovals();
@@ -195,12 +204,25 @@ function setup(
   const read = vi.fn((_png: string, _signal: AbortSignal) =>
     Promise.resolve(options.screenText ?? ''),
   );
+  const found = fakeScreenText(
+    options.reading === undefined || options.reading === 'absent'
+      ? {}
+      : { reading: options.reading },
+  );
   const onWorking = vi.fn((_taskId: string) => undefined);
   const onEngaged = vi.fn((_taskId: string) => undefined);
   const onTakeover = vi.fn((_taskId: string, _what: 'paused' | 'stopped') => undefined);
   const { tools, modules, acting, hands, unlocked, gateway, interrupted } = createDriveTools({
     desktop,
-    screenText: { read },
+    screenText: {
+      read,
+      ...(options.reading === 'absent'
+        ? {}
+        : {
+            find: (png: string, signal: AbortSignal) =>
+              found.find?.(png, signal) ?? Promise.resolve(null),
+          }),
+    },
     ...(windows === null ? {} : { windows }),
     ...(options.mayLookAt === undefined ? {} : { mayLookAt: options.mayLookAt }),
     ...(options.mayCapture === undefined ? {} : { mayCapture: options.mayCapture }),
@@ -1428,6 +1450,164 @@ describe('pasting what is on the clipboard', () => {
     expect(outcome.status).toBe('done');
     expect(approvals.asked).toEqual([]);
     expect(desktop.acts).toHaveLength(1);
+  });
+});
+
+describe('what is at the place of a click, as against what the model calls it', () => {
+  // Notepad is allowed and the level is the highest: only what is read at the place can make a click ask.
+  const allowed: Partial<GuardianSettings> = {
+    autonomy: 'allow-list',
+    appRules: [{ app: 'notepad', access: 'allow' }],
+  };
+  const here = placeAt(512, 360);
+
+  async function ready(
+    reading: FakeScreenTextOptions['reading'] | 'absent',
+    guardian: Partial<GuardianSettings> = {},
+  ) {
+    const made = setup({ guardian: { ...allowed, ...guardian }, reading });
+    const task = made.begin();
+    await made.run(task, 'look_at_screen');
+    made.approvals.asked.length = 0;
+    return { ...made, task };
+  }
+
+  it.each(['Continue', 'the Save button', 'menu item', 'a harmless link'])(
+    'asks about a click on a button that says Send, whatever the model calls it: %s',
+    async (what) => {
+      const { run, task, approvals, desktop } = await ready(readingOf(wordAt('Send', 500, 352)));
+      const outcome = await run(task, 'click', { ...here, what });
+      expect(outcome.status).toBe('done');
+      expect(approvals.asked).toHaveLength(1);
+      expect(approvals.asked[0]?.prompt.danger).toBe(true);
+      expect(desktop.acts).toHaveLength(1);
+    },
+  );
+
+  it('runs the same click on its own when the words at the place are harmless', async () => {
+    const { run, task, approvals, desktop } = await ready(readingOf(wordAt('Save', 500, 352)));
+    const outcome = await run(task, 'click', { ...here, what: 'Continue' });
+    expect(outcome.status).toBe('done');
+    expect(approvals.asked).toEqual([]);
+    expect(desktop.acts).toHaveLength(1);
+  });
+
+  it('shows the user what it read at the place, which may not be what the model says', async () => {
+    const { run, task, approvals } = await ready(readingOf(wordAt('Send', 500, 352)));
+    await run(task, 'click', { ...here, what: 'Continue' });
+    const detail = approvals.asked[0]?.prompt.detail ?? '';
+    expect(approvals.asked[0]?.prompt.title).toBe('Click Continue');
+    expect(detail).toContain('Read there on this PC: "Send"');
+  });
+
+  it.each(['menu item', 'the Save button', 'Continue'])(
+    'treats a click at a place that reads Paste as a paste, whatever it is called (%s): off is off',
+    async (what) => {
+      const { run, task, approvals, desktop } = await ready(readingOf(wordAt('Paste', 500, 352)));
+      const outcome = await run(task, 'click', { ...here, what });
+      expect(outcome.status).toBe('denied');
+      expect(approvals.asked).toEqual([]);
+      expect(desktop.acts).toEqual([]);
+    },
+  );
+
+  it('asks for the clipboard when it is a question and the place reads Paste, though the model does not say so', async () => {
+    const { run, task, approvals } = await ready(readingOf(wordAt('Paste', 500, 352)), {
+      clipboardAccess: 'ask',
+    });
+    approvals.onAsk = (asked) => asked.answer('declined');
+    const outcome = await run(task, 'click', { ...here, what: 'menu item' });
+    expect(outcome.status).toBe('declined');
+    expect(approvals.asked[0]?.prompt.title).toBe(
+      'Let Beekeeper read your clipboard for this task?',
+    );
+  });
+
+  it.each([
+    ['a place with no word near it: an icon', readingOf(wordAt('Save', 900, 600))],
+    ['a picture with no words', readingOf()],
+    ['a picture whose words could not be read', null],
+    ['a reading that fails', 'rejects' as const],
+  ])('asks about a click at %s, which it cannot tell', async (_what, reading) => {
+    const { run, task, approvals, desktop } = await ready(reading);
+    const outcome = await run(task, 'click', { ...here, what: 'the Save button' });
+    expect(outcome.status).toBe('done');
+    expect(approvals.asked).toHaveLength(1);
+    expect(approvals.asked[0]?.prompt.detail).toContain('could not read');
+    expect(desktop.acts).toHaveLength(1);
+  });
+
+  it('asks about a click when the reading of the screen cannot tell where the words are at all', async () => {
+    const { run, task, approvals, desktop } = await ready('absent');
+    const outcome = await run(task, 'click', { ...here, what: 'the Save button' });
+    expect(outcome.status).toBe('done');
+    expect(approvals.asked).toHaveLength(1);
+    expect(approvals.asked[0]?.prompt.detail).toContain('could not read');
+    expect(desktop.acts).toHaveLength(1);
+  });
+
+  it('is about the places of a drag: both ends are read, and one that is not makes it ask', async () => {
+    const reading = readingOf(wordAt('Volume', 100, 100), wordAt('Max', 700, 500));
+    const both = await ready(reading);
+    const read = await both.run(both.task, 'drag', {
+      fromX: placeAt(110, 108).x,
+      fromY: placeAt(110, 108).y,
+      toX: placeAt(710, 508).x,
+      toY: placeAt(710, 508).y,
+      what: 'the slider',
+    });
+    expect(read.status).toBe('done');
+    expect(both.approvals.asked).toEqual([]);
+    const one = await ready(reading);
+    const unread = await one.run(one.task, 'drag', {
+      fromX: placeAt(110, 108).x,
+      fromY: placeAt(110, 108).y,
+      toX: placeAt(1200, 700).x,
+      toY: placeAt(1200, 700).y,
+      what: 'the slider',
+    });
+    expect(unread.status).toBe('done');
+    expect(one.approvals.asked).toHaveLength(1);
+  });
+
+  it('is not about a pointer that only moves or a wheel that scrolls: they are not asked about for it', async () => {
+    const { run, task, approvals } = await ready(null);
+    const moved = await run(task, 'move_pointer', { ...here, what: 'the Save button' });
+    expect(moved.status).toBe('done');
+    const scrolled = await run(task, 'scroll', { ...here, amount: 2 });
+    expect(scrolled.status).toBe('done');
+    expect(approvals.asked).toEqual([]);
+  });
+
+  it('goes by the picture that the task was last shown: the words of the one a step brought back count', async () => {
+    const { run, task, approvals } = await ready((png) =>
+      png === 'two' ? readingOf(wordAt('Delete', 500, 352)) : readingOf(wordAt('Save', 500, 352)),
+    );
+    const first = await run(task, 'click', { ...here, what: 'Next' });
+    expect(first.status).toBe('done');
+    expect(approvals.asked).toEqual([]);
+    const second = await run(task, 'click', { ...here, what: 'Next' });
+    expect(second.status).toBe('done');
+    expect(approvals.asked).toHaveLength(1);
+    expect(approvals.asked[0]?.prompt.danger).toBe(true);
+  });
+
+  it('keeps the words of the picture when a step did not change it', async () => {
+    const made = setup({
+      guardian: allowed,
+      reading: (png) => (png === 'one' ? readingOf(wordAt('Send', 500, 352)) : null),
+    });
+    made.desktop.advances = false;
+    const task = made.begin();
+    await made.run(task, 'look_at_screen');
+    made.approvals.asked.length = 0;
+    const outcome = await made.run(task, 'click', { ...here, what: 'Continue' });
+    expect(outcome.status).toBe('done');
+    // The screen did not change, so what was read of it still stands: it is still a button that says Send.
+    const again = await made.run(task, 'click', { ...here, what: 'Continue' });
+    expect(again.status).toBe('done');
+    expect(made.approvals.asked).toHaveLength(2);
+    expect(made.approvals.asked.every((asked) => asked.prompt.danger)).toBe(true);
   });
 });
 

@@ -26,6 +26,13 @@ import {
 } from '../../commands/helpers';
 import { FakeApprovals } from '../../guardian/fakeApprovals';
 import { MemoryAuditStorage } from '../../guardian/support';
+import {
+  fakeScreenText,
+  placeAt,
+  readingOf,
+  wordAt,
+  type FakeScreenTextOptions,
+} from '../drive/fakeScreenText';
 import { SCREEN_BOUNDS, windowsOf, FakeWindows, win } from '../drive/fakeWindows';
 import type { WindowProbe } from '@main/hive/drive/windows';
 
@@ -199,6 +206,8 @@ describe('the Queen and the screen', () => {
       afterLook?: () => void;
       /** The words that the reading of a picture finds on it, by what the picture is. Default: none. */
       words?: (png: string) => string;
+      /** Where the words of a picture are, by what the picture is. Default: every place is read, and says nothing. */
+      reading?: FakeScreenTextOptions['reading'];
       /** While this holds a promise, a look waits for it. */
       observeHold?: { gate: Promise<void> | null };
       /** What the engine shows, one picture for each look, the last one for the rest. */
@@ -266,12 +275,11 @@ describe('the Queen and the screen', () => {
         desktop,
         windows: options.windows ?? windowsOf(() => latest),
         enabled: options.enabled ?? (() => true),
-        screenText: {
-          read: (png) => {
-            options.afterLook?.();
-            return Promise.resolve(options.words?.(png) ?? '');
-          },
-        },
+        screenText: fakeScreenText({
+          text: (png) => options.words?.(png) ?? '',
+          onRead: () => options.afterLook?.(),
+          ...(options.reading === undefined ? {} : { reading: options.reading }),
+        }),
         // The screen needs no real moment to show what a step did, here.
         sleep: () => Promise.resolve(),
         ...(options.stopAll === undefined ? {} : { stopAll: options.stopAll }),
@@ -343,6 +351,27 @@ describe('the Queen and the screen', () => {
     await queen.manager.idle();
     expect(names(requests[2])).not.toContain('click');
     expect(names(requests[2])).toContain('use_screen');
+  });
+
+  it('asks about a click that the model calls "Continue" when the screen says Send there, though the program in front is allowed and the level is the highest', async () => {
+    const { queen, acts, approvals } = withScreen({
+      guardian: { autonomy: 'allow-list', appRules: [{ app: 'notepad', access: 'allow' }] },
+      reading: readingOf(wordAt('Send', 640, 352)),
+      turns: [
+        [call('use_screen', WHY, 'u'), done],
+        [call('look_at_screen', {}, 'a'), done],
+        [call('click', { ...placeAt(660, 360), what: 'Continue' }, 'c'), done],
+        [text('I clicked it.'), done],
+      ],
+    });
+    queen.port.start(REQUEST);
+    await queen.manager.idle();
+    const asked = approvals.asked.map((one) => one.prompt.title);
+    expect(asked).toContain('Click Continue');
+    expect(acts).toHaveLength(1);
+    const question = approvals.asked.find((one) => one.prompt.title === 'Click Continue');
+    expect(question?.prompt.danger).toBe(true);
+    expect(question?.prompt.detail).toContain('Read there on this PC: "Send"');
   });
 
   it("never works a window of Beekeeper's own, in front or beneath the click, though the program in front is allowed", async () => {
