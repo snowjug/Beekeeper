@@ -55,6 +55,13 @@ The standing instructions you may write in Settings > AI (up to 1,500 characters
 sent, like the question itself, to whichever model answers, in the cloud or on this PC. They are kept in the settings
 file, so keep passwords and other secrets out of them.
 
+Tasks (Settings > AI > Tasks with several steps, off until you switch it on) send more to the model that plans them:
+your request and the last few things you asked, the names of the tools, and what each step returns, for example the
+names and folders of the files it found, your notes if it listed them, the weather, or what the volume is. It is the
+same model, on this PC or in the cloud, that you set up under Language models, and "Keep questions on this PC" keeps all
+of it on this PC. File contents are never read, only names. An e-mail draft opens in your own mail app and Beekeeper never
+sends it. The audit log keeps what you asked for, as it does for every step, unless a private session is on.
+
 ## Your control
 
 - Settings > Privacy: turn history off, clear history, clear notes, open the logs folder.

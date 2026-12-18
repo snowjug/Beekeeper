@@ -54,6 +54,22 @@ All notable changes to Beekeeper are documented here. The format follows
   picture, from the next question on; the commands (calculator, timers, unit conversion) do not use them. Without a
   choice the questions are sent exactly as before. The instructions travel with every question to the model that
   answers, and they only change how it answers: they never give it a permission.
+- **Tasks with several steps (the Queen, Settings > AI).** Switch on "Plan tasks" and ask for something no single
+  command does, such as "open the report, then e-mail it to Priya": a language model that can use tools works out the
+  steps and Beekeeper does them one at a time with its commands plus three new ones: look for files by words of their
+  name in your Documents, Desktop, Downloads and Pictures folders (names only), open a document, picture, sound or video
+  it found (never a program or a script) and write an e-mail draft in your mail app. It never sends anything: the
+  draft is yours to read and send. When it needs something only you know it asks, in the bar. Every step goes through
+  Guardian: it asks you first at the default level, read-only mode and the apps you never want touched apply, text it
+  reads that looks like instructions to it raises every later step to a click and shows a warning on the task, and Esc
+  stops everything. A task stops by itself after 24 steps or 10 minutes of work (both can be changed), and only one
+  runs at a time. Questions and chat keep being answered in words, as before, and the whole feature is off until you
+  switch it on.
+- **The task card (the assistant bar).** A running task is a card with what you asked, what is happening now, a
+  "Show steps" list of every step with what became of it and when it began, **Pause**, **Resume** and **Cancel**
+  buttons, a "Change the request" field and, when the Queen needs an answer, the question with a field. Pause lets the
+  step that is running finish and holds the next one; Cancel ends that task alone. When you close the bar while a task
+  goes on, it is still there when you open it again, and a notification tells you when the task asks something or ends.
 
 ### Changed
 

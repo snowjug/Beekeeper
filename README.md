@@ -375,22 +375,22 @@ Today Beekeeper can hear you, speak, read your screen and run 31 commands. **The
 
 <!-- snapshot:start -->
 
-**179 requirements** in 11 pillars: **41** shipped, **13** built, **41** with a foundation, **84** planned.
+**179 requirements** in 11 pillars: **41** shipped, **19** built, **40** with a foundation, **79** planned.
 
 | Pillar                       | ✅ Shipped | 🧪 Built | 🟡 Foundation | 🔜 Planned |   Total |
 | :--------------------------- | ---------: | -------: | ------------: | ---------: | ------: |
-| HiveDrive                    |          0 |        0 |             7 |          8 |      15 |
+| HiveDrive                    |          0 |        4 |             5 |          6 |      15 |
 | HiveVision                   |          4 |        0 |             6 |          3 |      13 |
 | HiveLive                     |          9 |        0 |             4 |          1 |      14 |
 | HiveMemory                   |          0 |        0 |             4 |         10 |      14 |
 | HiveLearn                    |          0 |        0 |             1 |         15 |      16 |
 | HiveDoctor                   |          0 |        0 |             4 |         13 |      17 |
-| HiveTools                    |          4 |        0 |             2 |         13 |      19 |
+| HiveTools                    |          4 |        0 |             3 |         12 |      19 |
 | The Hive                     |          0 |        0 |             5 |         12 |      17 |
 | HiveGuardian                 |          6 |        6 |             5 |          1 |      18 |
 | AI model flexibility         |          3 |        7 |             1 |          0 |      11 |
-| Desktop experience and UI/UX |         15 |        0 |             2 |          8 |      25 |
-| **All pillars**              |     **41** |   **13** |        **41** |     **84** | **179** |
+| Desktop experience and UI/UX |         15 |        2 |             2 |          6 |      25 |
+| **All pillars**              |     **41** |   **19** |        **40** |     **79** | **179** |
 
 <!-- snapshot:end -->
 

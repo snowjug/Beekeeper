@@ -76,6 +76,19 @@ architecture is built around "renderers cannot do anything the main process has 
   and never lets a model grant its own permission. When it asks, the question is a card in the assistant bar ("Beekeeper
   asks permission", with Cancel focused so Enter cannot allow it). The bar opens and stays open until you answer.
   Closing the bar, Esc, the stop and a two minute silence all count as "no": nothing runs, and the audit log says which.
+- **Tasks go through the same gate, and a model's words are never trusted.** The Queen can call only the tools in a
+  fixed list (every command that is safe to call, three for files and mail, and a question to you); each tool has a
+  strict schema, so an unknown tool, an unknown argument or a control character is refused before anything else
+  happens. Every call is then put to the gate like any other step: policy, your answer, the audit log, the emergency
+  stop. What a tool returns is wrapped as data inside a block with a random boundary the text cannot forge, scanned for
+  signs of injection on normalised text, and a flagged result raises every later step of the task to a click and shows
+  a warning on the task card. The commands that ask you themselves (power, the Recycle Bin, force close) have that
+  question put to the gate instead, so there is never a second, hidden way to run them. File steps use only the
+  document folders and are checked twice, once as a plan and once by the port that opens the file after resolving every
+  link: nothing outside them, nothing in a place Guardian protects, never a program, a script or a shortcut. An e-mail
+  is only ever a draft in your mail app. The emergency stop, the stop of one task and read-only mode cannot be called,
+  changed or argued with by a model. A task ends by itself after a number of steps and minutes you can lower (24 steps
+  and 10 minutes at first), a call you said no to is never asked again, and only one task runs at a time.
 - **Your instructions are only words.** The personality and the standing instructions of Settings > AI are added to
   the system message of a question as plain text, labelled as yours, after the rules Beekeeper sets itself; the
   question stays a separate message. They can change how an answer sounds. They cannot grant a permission, because what
