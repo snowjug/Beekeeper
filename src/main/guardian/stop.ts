@@ -1,0 +1,149 @@
+/**
+ * The emergency stop. Everything that can keep working on the user's behalf (a pending confirmation,
+ * a streamed answer, an agent's task) registers here, and one trigger cancels all of it at once. It
+ * never asks a model, never waits for an operation to finish and never throws: a stop that depends on
+ * the thing it stops is not a stop. Esc, "stop" and the Settings button all end up in `trigger`.
+ */
+import { silentLogger, type Logger } from '@shared/logger';
+
+export type StopSource = 'esc' | 'voice' | 'ui' | 'takeover' | 'shutdown';
+
+export interface StoppableOperation {
+  /** Name for the audit log and the result ("confirmations", "task:7f3a"). */
+  id: string;
+  /**
+   * Cancels the operation. Returns how many things were cancelled, if it knows. It must not wait for
+   * the work to wind down: a promise it returns is not awaited by the stop.
+   */
+  cancel(source: StopSource): number | void | Promise<unknown>;
+}
+
+export interface StopResult {
+  source: StopSource;
+  /** Things cancelled, per operation. */
+  cancelled: Record<string, number>;
+  /** Operations whose cancel threw. They are still counted as asked to stop. */
+  failed: string[];
+  operations: number;
+  /** Milliseconds from the trigger until every cancel had been issued. */
+  durationMs: number;
+}
+
+/** Why a task's signal was aborted: the reason carried by `AbortSignal.reason`. */
+export class StopError extends Error {
+  constructor(readonly source: StopSource) {
+    super(`Stopped (${source}).`);
+    this.name = 'StopError';
+  }
+}
+
+export interface StopScope {
+  readonly id: string;
+  /** Aborted, with a StopError, when the stop is triggered. */
+  readonly signal: AbortSignal;
+  readonly stopped: boolean;
+  /** The work is over: the scope no longer takes part in a stop. */
+  end(): void;
+}
+
+export interface EmergencyStopOptions {
+  /** Milliseconds clock for the measured stop time. Default performance.now. */
+  now?: () => number;
+  logger?: Logger;
+}
+
+export class EmergencyStop {
+  private readonly operations = new Map<number, StoppableOperation>();
+  private readonly listeners = new Set<(result: StopResult) => void>();
+  private readonly now: () => number;
+  private readonly logger: Logger;
+  private nextKey = 1;
+
+  constructor(options: EmergencyStopOptions = {}) {
+    this.now = options.now ?? (() => performance.now());
+    this.logger = options.logger ?? silentLogger;
+  }
+
+  /** Adds an operation to what the next stop cancels. Returns the function that takes it out again. */
+  register(operation: StoppableOperation): () => void {
+    const key = this.nextKey;
+    this.nextKey += 1;
+    this.operations.set(key, operation);
+    return () => {
+      this.operations.delete(key);
+    };
+  }
+
+  /** A scope for one task: its signal is aborted by the stop, and its work should stop with it. */
+  begin(id: string): StopScope {
+    const controller = new AbortController();
+    const unregister = this.register({
+      id: `task:${id}`,
+      cancel: (source) => {
+        if (controller.signal.aborted) return 0;
+        controller.abort(new StopError(source));
+        unregister();
+        return 1;
+      },
+    });
+    return {
+      id,
+      signal: controller.signal,
+      get stopped() {
+        return controller.signal.aborted;
+      },
+      end: unregister,
+    };
+  }
+
+  /** Called after every stop, for the audit log and the UI. A listener that throws is ignored. */
+  onStop(listener: (result: StopResult) => void): () => void {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  }
+
+  /** Cancels everything that is registered, right now. Safe to call at any moment, as often as needed. */
+  trigger(source: StopSource): StopResult {
+    const startedAt = this.now();
+    const cancelled: Record<string, number> = {};
+    const failed: string[] = [];
+    const operations = [...this.operations.values()];
+    for (const operation of operations) {
+      try {
+        const outcome = operation.cancel(source);
+        if (typeof outcome === 'number') {
+          cancelled[operation.id] = (cancelled[operation.id] ?? 0) + outcome;
+        } else if (outcome instanceof Promise) {
+          outcome.catch((error: unknown) => {
+            this.logger.warn(`Stopping "${operation.id}" failed later`, error);
+          });
+        }
+      } catch (error) {
+        failed.push(operation.id);
+        this.logger.warn(`Stopping "${operation.id}" failed`, error);
+      }
+    }
+    const result: StopResult = {
+      source,
+      cancelled,
+      failed,
+      operations: operations.length,
+      durationMs: Math.max(0, this.now() - startedAt),
+    };
+    for (const listener of [...this.listeners]) {
+      try {
+        listener(result);
+      } catch (error) {
+        this.logger.warn('A stop listener failed', error);
+      }
+    }
+    return result;
+  }
+
+  /** How many operations a stop would reach right now. */
+  get pending(): number {
+    return this.operations.size;
+  }
+}
