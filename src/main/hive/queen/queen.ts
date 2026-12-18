@@ -77,7 +77,17 @@ export function createQueen(deps: QueenDeps): Queen {
   const screenTools = new Set<string>((screen?.tools ?? []).map((tool) => tool.name));
   const toolbox = new Toolbox(
     [...COMMAND_TOOLS, ...fileTools.tools, ...(screen?.tools ?? []), askUserTool],
-    { visible: (tool) => !screenTools.has(tool.name) || deps.drive?.enabled() === true },
+    {
+      // The tools for the screen are the way out when no other tool can do a step: they are not even shown until
+      // the task has asked for them (use_screen) and the user allowed it.
+      visible: (tool, scope) => {
+        if (screen === null || !screenTools.has(tool.name)) return true;
+        if (deps.drive?.enabled() !== true) return false;
+        // The way in is shown until it has been taken, and the tools it opens only after that.
+        const open = screen.unlocked(scope.taskId);
+        return tool.name === screen.gateway ? !open : open;
+      },
+    },
   );
 
   const runTool = createToolRunner({
@@ -107,6 +117,7 @@ export function createQueen(deps: QueenDeps): Queen {
         now: clock(),
         style: { personality: ai.personality, instructions: ai.instructions },
         context: earlierRequests(deps.turns()),
+        screen: deps.drive?.enabled() === true,
       });
     },
     budget: () => budgetFromSettings(deps.settings().ai),

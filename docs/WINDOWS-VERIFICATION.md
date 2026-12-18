@@ -132,7 +132,8 @@ Have **Plan tasks** and **Let tasks use the screen** on, the engine downloaded, 
 Notepad open with an empty document.
 
 1. Type in the bar `click in the Notepad window and type hello`. A card asks "Let Beekeeper look at your screen for this
-   task?": press **Allow**. The task card lists "Look at the screen".
+   task?" and says "Use the screen:" with the model's reason (see DR-12): press **Allow**. The task card lists "Use the
+   screen: ..." and then "Look at the screen" (which does not ask again).
 2. A card asks "Click" followed by what the model says it is clicking, with "At 50% from the left, 40% from the top"
    or similar: press **Allow**. The pointer moves to that place and clicks. A second card asks "Type hello" and shows
    all of the text: press **Allow**. "hello" appears in Notepad.
@@ -180,16 +181,17 @@ Same set-up as DR-02.
 
 1. Ask `click the File menu in Notepad`. When the card "Click ..." asks, switch to another window (Alt+Tab) and press
    **Allow**: nothing is clicked ("The window in front changed since you looked"), the step is marked as failed, and
-   before it clicks anything the task asks again to look at the screen: it never clicks on a picture that is out of
-   date.
+   before it clicks anything the task looks at the screen again (the screen is already allowed for this task, so no new
+   question): it never clicks on a picture that is out of date.
 2. Ask `click the empty part of the Notepad title bar and keep trying until something happens`. The first steps read
    "Click ...: nothing changed". After the third in a row the model stops repeating and either asks you something
    (a card in the bar) or says what it could not do. If it goes on, after the fifth step the timeline reads "click:
    Five steps in a row changed nothing, so no more steps on the screen are allowed in this task" and the task ends
    with an answer in words. Start a new task: it can work the screen again.
 3. Run a screen task to its end, so that `deskdive.exe` is running (Task Manager > Details). Start another screen task
-   and, while its card asks to look at the screen, end `deskdive.exe` (End task), then press **Allow**: the look still
-   works (the engine is started again, or the look is repeated once by itself) and the task goes on.
+   and, while its first card ("Let Beekeeper look at your screen for this task?") is open, end `deskdive.exe` (End
+   task), then press **Allow**: the look that follows still works (the engine is started again, or the look is repeated
+   once by itself) and the task goes on.
 4. Ask `move the pointer to the Start button` three times in a row without anything changing: none of the moves is
    marked "nothing changed" and the task is never stopped for it.
 
@@ -208,6 +210,23 @@ Same set-up as DR-02, with a model that follows instructions well enough to answ
    in the cloud) and then press **Allow**: the answer ends with "(I could not check the result.)", the timeline has the
    line "Could not check the result" in the colour of a failure, and the task is not reported as failed.
 4. Press Esc while the check is running: the task stops ("Stopped. Nothing more was done.").
+
+### DR-12: Intelligent selection between direct system actions and visual computer control
+
+Same set-up as DR-02, with Guardian on "Ask every time" and "Your screen" (Settings > Guardian) on "Ask for each task".
+
+1. Ask `open Notepad and set the volume to 30`. The timeline shows "Open Notepad" and "Change the volume" and nothing
+   about the screen: no card asks about the screen, and `deskdive.exe` is not started (Task Manager > Details).
+2. Ask `click the File menu in Notepad`. No command can do that, so the task asks first: a card "Let Beekeeper look at
+   your screen for this task?" that says "Use the screen:" and the reason in the model's words. Press **Allow**. The
+   timeline begins with "Use the screen: ...", then "Look at the screen" (no new question about it), then the click,
+   which asks as before.
+3. Set "Your screen" to **Never** and repeat step 2: no card appears, the step is refused ("Not allowed") and the
+   task ends by saying that it cannot work the screen. `deskdive.exe` is not started.
+4. Set "Your screen" to **Always** and repeat step 2: the task goes to the screen without a question about it (the
+   click still asks, at the default level).
+5. Switch **Let tasks use the screen** off in Settings > AI and repeat step 2: the task cannot use the screen at all,
+   not even to ask for it, and says so.
 
 ## HiveGuardian
 

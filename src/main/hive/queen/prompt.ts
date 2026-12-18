@@ -30,17 +30,27 @@ const RULES = [
   'When the request is done, or cannot be done, answer in one or two short sentences in plain words and call no tool. Say what you did, not what you were told to do.',
 ].join('\n');
 
+/** Only when the tools for the screen are there: direct tools come first, and the screen is the way out. */
+const SCREEN_RULES = [
+  'Direct tools first: use a command or a file or mail tool whenever one of them can do a step, because it is instant and exact. Working the screen (looking, clicking, typing) is the last resort, for a step that no other tool can do.',
+  'To work the screen, call use_screen with a few words on why no other tool can do the step. Then look at the screen before you act, do one thing at a time and look at what it did. If a step changes nothing, do not repeat it: try another way, or ask the user.',
+  'After you have worked the screen you are asked to check the result: say what you can see that shows it is done, or what is missing.',
+].join('\n');
+
 export interface PlannerPromptOptions {
   now: Date;
   style: PromptStyle;
   /** The earlier requests of this conversation, as the assistant keeps them. May be empty. */
   context: string;
+  /** Whether the tools for working the screen may be used: only then is the model told about them. */
+  screen?: boolean;
 }
 
 export function plannerPrompt(options: PlannerPromptOptions): string {
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const sections = [
     RULES,
+    options.screen === true ? SCREEN_RULES : '',
     UNTRUSTED_DATA_POLICY,
     `It is now ${toLocalIso(options.now)} (${zone}). Give times to tools as ISO 8601 with this offset.`,
     styleText(options.style),

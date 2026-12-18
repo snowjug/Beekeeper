@@ -177,6 +177,7 @@ describe('permissions to look', () => {
       ['screen.capture', 'screen', 'screenAccess'],
       ['screen.read', 'screen', 'screenAccess'],
       ['window.list', 'screen', 'screenAccess'],
+      ['task.screen', 'screen', 'screenAccess'],
       ['clipboard.read', 'clipboard', 'clipboardAccess'],
     ];
 

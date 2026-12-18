@@ -50,6 +50,10 @@ export interface DriveTools {
   modules: AnyCommandModule[];
   /** The tools whose steps change what is on the screen: a task that used one is checked before it ends. */
   acting: string[];
+  /** The tool that opens the way: the others are for a task that has called it (see `unlocked`). */
+  gateway: string;
+  /** Whether the task asked to work the screen, and the user allowed it, so that its tools may be offered. */
+  unlocked: (taskId: string | undefined) => boolean;
 }
 
 /** The pause before each look that tells whether the screen has stopped changing after a step. */
@@ -67,6 +71,9 @@ const GIVE_UP =
 const STUMBLES: ReadonlySet<DesktopError['code']> = new Set(['timeout', 'crashed']);
 const MAX_SCREEN_TEXT_CHARS = 1200;
 const MAX_SHOWN_CHARS = 40;
+/** What a model may say in its reason for working the screen, and how much of it the user is shown. */
+const MAX_REASON_CHARS = 160;
+const MAX_REASON_SHOWN_CHARS = 80;
 
 const fraction = z.number().min(0).max(1);
 const place = { x: fraction, y: fraction };
@@ -86,6 +93,7 @@ class Looks {
   private look: Look | null = null;
   private lost: string | null = null;
   private missed = 0;
+  private screen = false;
 
   private enter(taskId: string): void {
     if (taskId === this.taskId) return;
@@ -93,6 +101,17 @@ class Looks {
     this.look = null;
     this.lost = null;
     this.missed = 0;
+    this.screen = false;
+  }
+
+  /** The task has asked to work the screen, and the user allowed it: the tools for it are offered from now on. */
+  unlock(taskId: string): void {
+    this.enter(taskId);
+    this.screen = true;
+  }
+
+  unlocked(taskId: string | undefined): boolean {
+    return taskId !== undefined && taskId === this.taskId && this.screen;
   }
 
   /** What the task last saw, unless a step since then has made it unreliable. */
@@ -316,6 +335,19 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
     });
   }
 
+  const useScreen = defineTool({
+    name: 'use_screen',
+    description:
+      'Switch to working the screen: looking at it, clicking, typing, pressing keys, scrolling. Use it only when no other tool can do what is asked, for example to click a button in an app that has no command of its own. Say in a few words why no other tool can. The user is asked first. After it, the tools to look at the screen and to click, type, press keys, scroll and drag are there for this task.',
+    args: z.object({ reason: line(MAX_REASON_CHARS) }).strict(),
+    plan: ({ reason }, ctx) => ({
+      ok: true,
+      command: 'screen-use',
+      slots: { taskId: ctx.taskId ?? '' },
+      gate: request('task.screen', `Use the screen: ${shorten(reason, MAX_REASON_SHOWN_CHARS)}`),
+    }),
+  });
+
   const lookAtScreen = defineTool({
     name: 'look_at_screen',
     description:
@@ -537,7 +569,25 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
     run,
   });
 
+  const opened = [
+    lookAtScreen,
+    click,
+    movePointer,
+    scroll,
+    drag,
+    typeText,
+    pressKeys,
+    wait,
+    pointAt,
+  ].map((tool) => tool.name);
+
   const modules: AnyCommandModule[] = [
+    hidden('screen-use', 114, 'Use the screen', (slots, ctx): Promise<CommandResult> => {
+      const { taskId } = slots as { taskId: string };
+      if (taskId !== '') looks.unlock(taskId);
+      const words = `You can now use ${opened.join(', ')}. Begin with look_at_screen: you may only act on what you have seen.`;
+      return Promise.resolve({ cards: [note(ctx, words)] });
+    }),
     hidden('screen-look', 110, 'Look at the screen', async (slots, ctx): Promise<CommandResult> => {
       const { taskId } = slots as { taskId: string };
       let view: ScreenView;
@@ -667,6 +717,7 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
 
   return {
     tools: [
+      useScreen,
       lookAtScreen,
       click,
       movePointer,
@@ -679,5 +730,7 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
     ] as HiveTool[],
     modules,
     acting: [click, scroll, drag, typeText, pressKeys].map((tool) => tool.name),
+    gateway: useScreen.name,
+    unlocked: (taskId) => looks.unlocked(taskId),
   };
 }

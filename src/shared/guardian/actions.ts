@@ -36,6 +36,12 @@ export const ACTION_CATALOG = {
     scope: 'system',
   },
   'task.wait': { risk: 'observe', label: 'Wait for a moment' },
+  'task.screen': {
+    risk: 'observe',
+    capability: 'screen',
+    label: 'Use the screen for this task',
+    scope: 'system',
+  },
   'system.info': { risk: 'observe', label: 'Read system information', scope: 'system' },
   'info.query': {
     risk: 'observe',

@@ -85,7 +85,10 @@ All notable changes to Beekeeper are documented here. The format follows
   a row that changed nothing the task is told to ask you instead of trying more (after five it may not work the screen
   any more). Before a task that worked the screen says that it is done, the model has to look at the result and say what
   it saw: the task card gets a line "Checked the result" and the answer says "Checked: ...". If it finds that something
-  is missing it goes back to work, and if it is still not done the task ends as failed and says what is missing.
+  is missing it goes back to work, and if it is still not done the task ends as failed and says what is missing. A task
+  uses the commands and the file tools first: the tools for the screen are not even shown to the model until it has
+  said, with a short reason, that no other tool can do a step (`use_screen`), and then you are asked once about the
+  screen for that task ("Your screen" in Settings > Guardian can say never or always instead).
 
 ### Changed
 

@@ -136,7 +136,7 @@ function setup(
   const read = vi.fn((_png: string, _signal: AbortSignal) =>
     Promise.resolve(options.screenText ?? ''),
   );
-  const { tools, modules, acting } = createDriveTools({
+  const { tools, modules, acting, unlocked, gateway } = createDriveTools({
     desktop,
     ...(options.screenText === undefined ? {} : { screenText: { read } }),
     sleep,
@@ -164,11 +164,120 @@ function setup(
   ): Promise<StepOutcome> =>
     runTool({ id: `call-${name}`, name, arguments: JSON.stringify(args) }, task);
   const toolNames = tools.map((tool) => tool.name);
-  return { desktop, approvals, guardian, begin, run, sleep, read, toolNames, acting };
+  return {
+    desktop,
+    approvals,
+    guardian,
+    begin,
+    run,
+    sleep,
+    read,
+    toolNames,
+    acting,
+    unlocked,
+    gateway,
+  };
 }
 
 const pixels = (outcome: StepOutcome): string[] =>
   (outcome.pictures ?? []).map((p: Picture) => p.data);
+
+describe('switching to the screen', () => {
+  const reason = { reason: 'no command can click the Save button' };
+
+  it('asks the user once for the task, with the reason, and then offers the screen tools to that task only', async () => {
+    const { run, begin, approvals, unlocked } = setup();
+    const task = begin('task-1');
+    expect(unlocked('task-1')).toBe(false);
+
+    const outcome = await run(task, 'use_screen', reason);
+
+    expect(outcome.status).toBe('done');
+    expect(outcome.summary).toBe('Use the screen: no command can click the Save button');
+    expect(approvals.asked).toHaveLength(1);
+    expect(approvals.asked[0]?.prompt.title).toBe(
+      'Let Beekeeper look at your screen for this task?',
+    );
+    expect(approvals.asked[0]?.prompt.detail).toContain('no command can click the Save button');
+    expect(unlocked('task-1')).toBe(true);
+    expect(unlocked('task-2')).toBe(false);
+    expect(unlocked(undefined)).toBe(false);
+    // The model is told what it has now, and where to begin.
+    for (const name of ['look_at_screen', 'click', 'type_text', 'press_keys', 'scroll']) {
+      expect(outcome.observation).toContain(name);
+    }
+    expect(outcome.observation).toContain('Begin with look_at_screen');
+    expect(JSON.stringify(outcome.cards)).not.toContain('use_screen');
+  });
+
+  it('does not ask again for the looks that follow: the user allowed the screen for this task', async () => {
+    const { run, begin, approvals } = setup();
+    const task = begin();
+    await run(task, 'use_screen', reason);
+    approvals.asked.length = 0;
+    const looked = await run(task, 'look_at_screen');
+    expect(looked.status).toBe('done');
+    expect(approvals.asked).toHaveLength(0);
+  });
+
+  it('keeps what one task unlocked from the next task', async () => {
+    const { run, begin, unlocked } = setup();
+    await run(begin('task-1'), 'use_screen', reason);
+    expect(unlocked('task-1')).toBe(true);
+    // The next task looks at the screen (it can, with the user's say) without having asked for it the way in.
+    await run(begin('task-2'), 'look_at_screen');
+    expect(unlocked('task-2')).toBe(false);
+    expect(unlocked('task-1')).toBe(false);
+  });
+
+  it('is not done, and unlocks nothing, when the user says no', async () => {
+    const { run, begin, unlocked } = setup({ answers: () => 'declined' });
+    const outcome = await run(begin(), 'use_screen', reason);
+    expect(outcome.status).toBe('declined');
+    expect(unlocked('task-1')).toBe(false);
+  });
+
+  it('is refused, and asks nobody, when the screen is switched off in Guardian', async () => {
+    const { run, begin, unlocked, approvals } = setup({ guardian: { screenAccess: 'deny' } });
+    const outcome = await run(begin(), 'use_screen', reason);
+    expect(outcome.status).toBe('denied');
+    expect(approvals.asked).toHaveLength(0);
+    expect(unlocked('task-1')).toBe(false);
+  });
+
+  it('asks nobody when the user allowed the screen for every task', async () => {
+    const { run, begin, unlocked, approvals } = setup({ guardian: { screenAccess: 'allow' } });
+    const outcome = await run(begin(), 'use_screen', reason);
+    expect(outcome.status).toBe('done');
+    expect(approvals.asked).toHaveLength(0);
+    expect(unlocked('task-1')).toBe(true);
+  });
+
+  it('is allowed in read-only mode, as looking is', async () => {
+    const { run, begin, unlocked } = setup({ guardian: { readOnly: true } });
+    expect((await run(begin(), 'use_screen', reason)).status).toBe('done');
+    expect(unlocked('task-1')).toBe(true);
+  });
+
+  it.each([
+    ['nothing', ''],
+    ['only spaces', '   '],
+    ['more than a line of words', 'x'.repeat(200)],
+    ['two lines', 'because\nit has no command'],
+  ])('refuses a reason that is %s, and unlocks nothing', async (_name, text) => {
+    const { run, begin, unlocked, approvals } = setup();
+    const outcome = await run(begin(), 'use_screen', { reason: text });
+    expect(outcome.status).toBe('refused');
+    expect(approvals.asked).toHaveLength(0);
+    expect(unlocked('task-1')).toBe(false);
+  });
+
+  it('is the one tool that is named as the way in', () => {
+    const { gateway, toolNames } = setup();
+    expect(gateway).toBe('use_screen');
+    expect(toolNames).toContain(gateway);
+  });
+});
 
 describe('looking at the screen', () => {
   it('asks the user first, and then hands over the picture and where the window in front is', async () => {
@@ -895,6 +1004,7 @@ describe('the arguments of a model', () => {
   it('are the only tools there are, and none of them can run a command line', () => {
     const { toolNames } = setup();
     expect(toolNames).toEqual([
+      'use_screen',
       'look_at_screen',
       'click',
       'move_pointer',

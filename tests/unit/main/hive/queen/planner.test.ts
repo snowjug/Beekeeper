@@ -1009,6 +1009,25 @@ describe('the words that tell a model what it is', () => {
     expect(prompt).not.toContain('Style:');
   });
 
+  it('tells a model that can work the screen to use the direct tools first and the screen only as a last resort', () => {
+    const prompt = plannerPrompt({
+      now: NOW,
+      style: { personality: 'balanced', instructions: '' },
+      context: '',
+      screen: true,
+    });
+    expect(prompt).toContain('Direct tools first');
+    expect(prompt).toContain('last resort');
+    expect(prompt).toContain('use_screen');
+    expect(prompt).toContain('If a step changes nothing, do not repeat it');
+  });
+
+  it('says nothing about the screen when the tools for it are not there', () => {
+    const options = { now: NOW, style: { personality: 'balanced' as const, instructions: '' } };
+    expect(plannerPrompt({ ...options, context: '' })).not.toContain('use_screen');
+    expect(plannerPrompt({ ...options, context: '', screen: false })).not.toContain('use_screen');
+  });
+
   it('carries the personality and the standing instructions of the user, and the earlier requests', () => {
     const prompt = plannerPrompt({
       now: NOW,
