@@ -1,0 +1,138 @@
+import { describe, expect, it, vi } from 'vitest';
+import type { AuditRecord } from '@shared/guardian/audit';
+import { GuardianSchema, type GuardianSettings } from '@shared/guardian/policy';
+import {
+  auditGuardianSettings,
+  describeGuardianChange,
+  type GuardianSettingsSource,
+} from '@main/guardian/settingsAudit';
+
+const defaults = GuardianSchema.parse({});
+
+function changed(patch: Partial<GuardianSettings>): GuardianSettings {
+  return GuardianSchema.parse({ ...defaults, ...patch });
+}
+
+describe('describing a change of the Guardian settings', () => {
+  it('says nothing when nothing changed', () => {
+    expect(describeGuardianChange(defaults, defaults)).toBeNull();
+    expect(describeGuardianChange(defaults, changed({}))).toBeNull();
+  });
+
+  it.each([
+    [{ autonomy: 'allow-list' }, 'autonomy ask -> allow-list'],
+    [{ readOnly: true }, 'read-only on'],
+    [{ screenAccess: 'allow' }, 'screen access ask -> allow'],
+    [{ clipboardAccess: 'ask' }, 'clipboard access deny -> ask'],
+    [{ fileAccess: 'deny' }, 'file access ask -> deny'],
+  ] as const)('names a change of %j', (patch, text) => {
+    expect(describeGuardianChange(defaults, changed(patch))).toBe(text);
+  });
+
+  it('lists several changes in one line, in a fixed order', () => {
+    const next = changed({ readOnly: true, autonomy: 'suggest', fileAccess: 'allow' });
+    expect(describeGuardianChange(defaults, next)).toBe(
+      'autonomy ask -> suggest; read-only on; file access ask -> allow',
+    );
+    expect(describeGuardianChange(next, defaults)).toBe(
+      'autonomy suggest -> ask; read-only off; file access allow -> ask',
+    );
+  });
+
+  it('names app rules that were added, removed or changed', () => {
+    const one = changed({ appRules: [{ app: 'Notepad.exe', access: 'allow' }] });
+    expect(describeGuardianChange(defaults, one)).toBe('app rules +notepad allow');
+    expect(describeGuardianChange(one, defaults)).toBe('app rules -notepad');
+    const stricter = changed({ appRules: [{ app: 'notepad', access: 'never' }] });
+    expect(describeGuardianChange(one, stricter)).toBe('app rules notepad allow -> never');
+
+    const two = changed({
+      appRules: [
+        { app: 'notepad', access: 'never' },
+        { app: 'chrome', title: 'Bank', access: 'ask' },
+      ],
+    });
+    expect(describeGuardianChange(stricter, two)).toBe('app rules +chrome (title "Bank") ask');
+  });
+
+  it('sees through the way a program name is written', () => {
+    const a = changed({ appRules: [{ app: 'Notepad.EXE', access: 'allow' }] });
+    const b = changed({ appRules: [{ app: 'notepad', access: 'allow' }] });
+    expect(describeGuardianChange(a, b)).toBeNull();
+  });
+
+  it('writes the program name of a rule as it is, lower-cased and without .exe', () => {
+    const next = changed({ appRules: [{ app: 'My Secret App.exe', access: 'ask' }] });
+    expect(describeGuardianChange(defaults, next)).toBe('app rules +my secret app ask');
+  });
+});
+
+describe('auditing the Guardian settings', () => {
+  type Listener = Parameters<GuardianSettingsSource['onChange']>[0];
+
+  function setup(options: { failing?: boolean } = {}) {
+    let listener: Listener | null = null;
+    const settings: GuardianSettingsSource = {
+      onChange: (next) => {
+        listener = next;
+        return () => {
+          listener = null;
+        };
+      },
+    };
+    const records: AuditRecord[] = [];
+    const logger = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() };
+    const stop = auditGuardianSettings({
+      settings,
+      audit: () => ({
+        append: (record) => {
+          if (options.failing) throw new Error('disk full');
+          records.push(record);
+        },
+      }),
+      logger,
+    });
+    const change = (previous: GuardianSettings, next: GuardianSettings): void => {
+      listener?.({ guardian: next }, { guardian: previous });
+    };
+    return { change, records, logger, stop, listening: () => listener !== null };
+  }
+
+  it('puts a change on record, with who made it', () => {
+    const { change, records } = setup();
+    change(defaults, changed({ readOnly: true, autonomy: 'suggest' }));
+    expect(records).toEqual([
+      { type: 'settings', actor: 'settings', note: 'autonomy ask -> suggest; read-only on' },
+    ]);
+  });
+
+  it('ignores a change of some other section of the settings', () => {
+    const { change, records } = setup();
+    change(defaults, changed({}));
+    expect(records).toEqual([]);
+  });
+
+  it('keeps one line per change, in order', () => {
+    const { change, records } = setup();
+    const loose = changed({ appRules: [{ app: 'notepad', access: 'allow' }] });
+    change(defaults, loose);
+    change(loose, defaults);
+    expect(records.map((record) => record.note)).toEqual([
+      'app rules +notepad allow',
+      'app rules -notepad',
+    ]);
+  });
+
+  it('reports a log that cannot be written and lets the change stand', () => {
+    const { change, logger } = setup({ failing: true });
+    expect(() => change(defaults, changed({ readOnly: true }))).not.toThrow();
+    expect(logger.error).toHaveBeenCalledTimes(1);
+  });
+
+  it('stops listening when told to', () => {
+    const { stop, listening } = setup();
+    expect(listening()).toBe(true);
+    stop();
+    expect(listening()).toBe(false);
+  });
+});

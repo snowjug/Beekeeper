@@ -1,9 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 import { GUARDIAN_INVOKE } from '@shared/ipc/areas/guardian.channels';
 import { canInvoke, INVOKE_CHANNELS } from '@shared/ipc/channels';
+import type { AuditEntry, AuditStatus, AuditVerification } from '@shared/guardian/audit';
 import type { Decision } from '@shared/guardian/policy';
 import { validateInvoke } from '@main/ipc/validate';
-import { registerGuardianHandlers } from '@main/guardian/handlers';
+import { DEFAULT_AUDIT_ENTRIES, registerGuardianHandlers } from '@main/guardian/handlers';
 import type { StopResult } from '@main/guardian/stop';
 
 type Handler = (input: unknown, context: { role: string; sender: { id: number } }) => unknown;
@@ -15,6 +16,27 @@ const ASK: Decision = {
   risk: 'medium',
   warnings: [],
 };
+
+const STATUS: AuditStatus = {
+  entries: 2,
+  files: 1,
+  bytes: 512,
+  lastSeq: 2,
+  lastAt: '2026-12-18T10:00:00.000Z',
+  healthy: true,
+  problem: null,
+};
+
+const ENTRY: AuditEntry = {
+  v: 1,
+  seq: 2,
+  ts: '2026-12-18T10:00:00.000Z',
+  type: 'stop',
+  prev: '0'.repeat(64),
+  hash: '1'.repeat(64),
+};
+
+const VERIFIED: AuditVerification = { ok: true, entries: 2, files: 1, firstSeq: 1, lastSeq: 2 };
 
 function setup(result: Partial<StopResult> = {}) {
   const handlers = new Map<string, Handler>();
@@ -34,13 +56,20 @@ function setup(result: Partial<StopResult> = {}) {
     })),
   };
   const preview = vi.fn((_input: { kind: string }): Decision => ASK);
-  registerGuardianHandlers({ router: router as never, stop, preview });
+  const log = {
+    recent: vi.fn((_limit?: number): AuditEntry[] => [ENTRY]),
+    status: vi.fn(() => STATUS),
+    verify: vi.fn(() => VERIFIED),
+    clear: vi.fn(() => 3),
+  };
+  const audit = vi.fn(() => log);
+  registerGuardianHandlers({ router: router as never, stop, preview, audit });
   const call = (channel: string, role = 'settings', input?: unknown): unknown => {
     const handler = handlers.get(channel);
     if (!handler) throw new Error(`no handler for ${channel}`);
     return handler(input, { role, sender: { id: 1 } });
   };
-  return { handlers, stop, preview, call };
+  return { handlers, stop, preview, audit, log, call };
 }
 
 describe('Guardian IPC handlers', () => {
@@ -126,5 +155,68 @@ describe('Guardian preview', () => {
       kind: 'file.read',
       target: { path: 'C:\\a.txt' },
     });
+  });
+});
+
+describe('Guardian audit channels', () => {
+  const channels = ['guardian:audit', 'guardian:verifyAudit', 'guardian:clearAudit'] as const;
+
+  it('are for the settings window only', () => {
+    for (const channel of channels) {
+      expect(canInvoke('settings', channel), channel).toBe(true);
+      for (const role of ['assistant', 'circle', 'onboarding', 'worker', 'studio', 'pin']) {
+        expect(canInvoke(role as never, channel), `${role} ${channel}`).toBe(false);
+      }
+    }
+  });
+
+  it('take a sensible limit for the viewer, and nothing else', () => {
+    expect(validateInvoke('guardian:audit', {}).ok).toBe(true);
+    expect(validateInvoke('guardian:audit', { limit: 30 }).ok).toBe(true);
+    expect(validateInvoke('guardian:audit', { limit: 200 }).ok).toBe(true);
+    for (const bad of [
+      { limit: 0 },
+      { limit: 201 },
+      { limit: 1.5 },
+      { limit: '5' },
+      { all: true },
+    ]) {
+      expect(validateInvoke('guardian:audit', bad).ok, JSON.stringify(bad)).toBe(false);
+    }
+    expect(validateInvoke('guardian:verifyAudit', undefined).ok).toBe(true);
+    expect(validateInvoke('guardian:verifyAudit', {}).ok).toBe(false);
+    expect(validateInvoke('guardian:clearAudit', undefined).ok).toBe(true);
+    expect(validateInvoke('guardian:clearAudit', { confirm: true }).ok).toBe(false);
+  });
+
+  it('hand the newest entries and the health of the log to the viewer', () => {
+    const { call, log } = setup();
+    expect(call('guardian:audit', 'settings', { limit: 30 })).toEqual({
+      entries: [ENTRY],
+      status: STATUS,
+    });
+    expect(log.recent).toHaveBeenCalledWith(30);
+    call('guardian:audit', 'settings', {});
+    expect(log.recent).toHaveBeenLastCalledWith(DEFAULT_AUDIT_ENTRIES);
+  });
+
+  it('check the chain on request', () => {
+    const { call, log } = setup();
+    expect(call('guardian:verifyAudit')).toBe(VERIFIED);
+    expect(log.verify).toHaveBeenCalledTimes(1);
+  });
+
+  it('clear the log only when asked, and say how many files went', () => {
+    const { call, log } = setup();
+    expect(log.clear).not.toHaveBeenCalled();
+    expect(call('guardian:clearAudit')).toEqual({ removed: 3 });
+    expect(log.clear).toHaveBeenCalledTimes(1);
+  });
+
+  it('open the log only when a window asks for it', () => {
+    const { audit, call } = setup();
+    expect(audit).not.toHaveBeenCalled();
+    call('guardian:verifyAudit');
+    expect(audit).toHaveBeenCalledTimes(1);
   });
 });

@@ -61,3 +61,20 @@ Esc and the `stop` command both end up in one registry of everything that runs f
    ("This kind of step always needs your click.") at every level except Suggest only. With the path
    `%APPDATA%\Beekeeper\settings.json` written out in full it is **Refused** ("belongs to Beekeeper or Windows").
 5. Close and reopen Settings: the level you chose is still selected.
+
+### GU-12: Complete action audit history
+
+1. Open Settings > Guardian and scroll to **Audit log**. After the checks of GU-04 it lists the stops, newest first
+   ("Emergency stop (esc)" and so on).
+2. Switch **Read-only mode** on and off again, then press **Refresh**. The top two entries read "Guardian settings
+   changed" with `read-only off` and `read-only on`.
+3. Press **Check**. A green notice says "The chain is intact: N entries, numbered 1 to N."
+4. Quit Beekeeper from the tray. In Notepad open `%APPDATA%\Beekeeper\audit\audit-000001.jsonl`, change one letter in
+   the middle of a line (for example `esc` to `esx`) and save. Start Beekeeper and open the Audit log again: the pill
+   reads **Failed its check** and the red notice names the file and line ("An entry was changed after it was written.
+   (audit-000001.jsonl, line N)"). **Check** says the same.
+5. Press **Clear log** and then **Yes, clear it**. The list shows one entry, "The audit log was cleared by the
+   user.", and **Check** reports an intact chain of 1 entry.
+6. Switch **Read-only mode** on and off twice (four new entries). Quit Beekeeper, delete one whole line from the middle
+   of the file and start it again: the red notice reads "Entries are missing: the numbering jumps." Press **Clear
+   log** once more to leave a clean log.

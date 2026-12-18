@@ -62,9 +62,10 @@ architecture is built around "renderers cannot do anything the main process has 
   (pending confirmations, streamed answers, speech and, in later versions, agent tasks) through a single registry.
   It never asks a model and never waits for the work to finish: the abort signal of a task fires at once and the
   task's result is dropped. Every stop that reached something is recorded in a hash-chained audit log
-  (`%APPDATA%\Beekeeper\audit`, up to 5 files of 1 MB, secrets redacted). The log is tamper-evident, not
+  (`%APPDATA%\Beekeeper\audit`, up to 5 files of 1 MB, secrets redacted). Changes of the Guardian settings are recorded
+  there too. The log is tamper-evident, not
   tamper-proof: whoever can rewrite every file can forge a consistent chain, but nobody can change, remove or insert
-  one entry without `verify()` pointing at it.
+  one entry without `verify()` pointing at it. Settings > Guardian shows the newest entries and runs that check.
 - **Updates** come from GitHub Releases over HTTPS through `electron-updater` (and are disabled for the
   portable build). Releases are **not code signed**, so Windows SmartScreen shows a warning on first
   run ("More info" > "Run anyway"). Verify downloads against the release page.

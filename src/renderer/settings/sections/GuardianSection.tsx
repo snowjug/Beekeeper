@@ -15,6 +15,7 @@ import { ChoiceRow } from '../ui/ChoiceRow';
 import { InlineNotice } from '../ui/InlineNotice';
 import { SectionPage } from '../ui/SectionPage';
 import { AppRulesGroup } from './guardian/AppRulesGroup';
+import { AuditGroup } from './guardian/AuditGroup';
 import { PreviewGroup } from './guardian/PreviewGroup';
 
 const LOOKS = [
@@ -139,6 +140,8 @@ export function GuardianSection() {
           </Button>
         </SettingRow>
       </SettingsGroup>
+
+      <AuditGroup />
     </SectionPage>
   );
 }

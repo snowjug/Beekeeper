@@ -8,4 +8,10 @@ export const GUARDIAN_INVOKE = {
   'guardian:stop': ['assistant', 'settings'],
   /** What the policy would do with a step right now. Nothing is run or recorded. */
   'guardian:preview': ['settings'],
+  /** The newest entries of the audit log, and how healthy it is. */
+  'guardian:audit': ['settings'],
+  /** Re-reads every file of the audit log and checks the chain. */
+  'guardian:verifyAudit': ['settings'],
+  /** Deletes the audit log and starts a new chain. */
+  'guardian:clearAudit': ['settings'],
 } as const satisfies Record<string, Roles>;

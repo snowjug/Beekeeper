@@ -44,6 +44,7 @@ import { createGuardianCore } from './guardian';
 import { registerGuardianHandlers } from './guardian/handlers';
 import { decide } from './guardian/policy';
 import { protectedPaths } from './guardian/protectedPaths';
+import { auditGuardianSettings } from './guardian/settingsAudit';
 import { STOP_OPERATIONS } from './guardian/stopReport';
 import { registerAiHandlers, registerCircleHandlers } from './ipc/circleHandlers';
 import { registerCoreHandlers } from './ipc/handlers';
@@ -171,6 +172,8 @@ export function bootstrap(mainDir: string): AppContext {
     logger,
   });
   const settingsView = () => buildSettingsView(settings.get(), keys);
+  // Loosening a rule leaves a trace: every change of the Guardian settings is written to the audit log.
+  auditGuardianSettings({ settings, audit: guardianCore.audit, logger });
 
   // ---- protocol, security, windows --------------------------------------------------------------
   const captures = new CaptureStore();
@@ -499,6 +502,7 @@ export function bootstrap(mainDir: string): AppContext {
     stop,
     preview: (input) =>
       decide(input, { settings: settings.get().guardian, protectedPaths: protectedRoots }),
+    audit: guardianCore.audit,
   });
   registerCircleHandlers(router, { service: circleService, controller: circle, windows });
   registerAiHandlers(router, {
