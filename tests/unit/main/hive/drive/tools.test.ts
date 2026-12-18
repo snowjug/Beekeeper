@@ -2348,6 +2348,23 @@ describe('each way of working the screen', () => {
       expect(desktop.acts).toHaveLength(2);
     });
 
+    it('is refused when the middle piece is typed at the cursor, between the two pieces that were typed before', async () => {
+      const { run, task, desktop } = await looked(changing());
+      for (const [tool, args] of [
+        ['type_text', { text: 'sk' }],
+        ['type_text', { text: 'abcdefghijklmnop' }],
+        ['press_keys', { keys: ['home'] }],
+        ['press_keys', { keys: ['right'] }],
+        ['press_keys', { keys: ['right'] }],
+      ] as const) {
+        expect((await run(task, tool, args)).status).toBe('done');
+      }
+      const completed = await run(task, 'type_text', { text: '-' });
+      expect(completed.status).toBe('refused');
+      expect(completed.observation).toContain('looks like a password or a key');
+      expect(desktop.acts).toHaveLength(5);
+    });
+
     it.each([
       ['a click, which may put the cursor in the text', ['click']],
       ['Enter, which may leave the field or take a new line', ['press', 'enter']],
