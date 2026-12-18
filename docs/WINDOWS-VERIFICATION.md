@@ -28,3 +28,36 @@ Esc and the `stop` command both end up in one registry of everything that runs f
    reached something are recorded.
 6. Optional, with Azure OpenAI configured: ask a long question, press Esc while the answer streams. The answer stops
    writing and the log line says `ai-streams 1`.
+7. Open Settings > Guardian from the tray icon. In the "Emergency stop" group press
+   **Stop now** with nothing running. A toast says "Nothing was running" and the audit file does not change.
+8. Repeat step 1 (a confirmation card is waiting), then press **Stop now** in Settings. The toast says "Stopped: 1 thing
+   cancelled in N ms", the card in the bar is gone when you open it again, and the new last line of the audit file
+   contains `"actor":"ui"`.
+
+### GU-05: Application-specific access permissions
+
+1. Open Settings > Guardian. Under **Apps** type `notepad` in "Program", choose "Never touch" and press **Add rule**.
+2. Under **Try it** choose "Click (medium)" and type `notepad` in "Program it touches". The answer must read
+   **Refused**: "This app is on the never-touch list."
+3. Change the rule to "Ask first". The answer must read **Asks you first**: "You asked Beekeeper to check with you
+   before it touches this app."
+4. Change the rule to "Allowed" and pick "Autonomous inside my allow-list" at the top. Click on `notepad` now reads
+   **Runs on its own**. Type `Send` in "Button or control text": it must read **Asks you first**, "This kind of
+   step always needs your click."
+5. Type `KeePass` as the program in "Try it": **Refused**, whatever the rules say. Try to add a rule for `keepass`:
+   "That program is always off limits, so it needs no rule."
+6. Add `chrome` with "Window title contains" `bank` and "Never touch". In "Try it" a click on `chrome` with the
+   window title `My bank` is **Refused**; with the title `Docs` it is not.
+7. Close Settings and open it again. The rules are still there.
+
+### GU-11: Configurable autonomy levels
+
+1. Open Settings > Guardian. "Ask every time" is selected and marked "Default".
+2. Under **Try it** choose "Change the volume (low)". Go through the four levels at the top and read the answer
+   for each: Suggest only: **Refused** ("Suggest-only mode ..."); Ask every time: **Asks you first**; Ask for risky
+   steps: **Runs on its own**; Autonomous inside my allow-list: **Runs on its own**.
+3. Choose "Shut down the PC (critical)": every level asks you first except Suggest only, which refuses.
+4. Choose "Delete a file (high)" and type `C:\Users\you\Documents\a.txt` in "File or folder": **Asks you first**
+   ("This kind of step always needs your click.") at every level except Suggest only. With the path
+   `%APPDATA%\Beekeeper\settings.json` written out in full it is **Refused** ("belongs to Beekeeper or Windows").
+5. Close and reopen Settings: the level you chose is still selected.

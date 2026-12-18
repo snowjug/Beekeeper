@@ -31,6 +31,19 @@ describe('applyPatch', () => {
     });
     expect(next.general.weatherLocation).toEqual({ mode: 'manual', city: 'Oslo' });
   });
+
+  it('applies a Guardian patch, replacing the list of app rules as a whole', () => {
+    const view = makeView((draft) => {
+      draft.guardian.appRules = [{ app: 'notepad', access: 'allow' }];
+    });
+    const next = applyPatch(view, {
+      guardian: { autonomy: 'allow-list', appRules: [{ app: 'chrome', access: 'ask' }] },
+    });
+    expect(next.guardian.autonomy).toBe('allow-list');
+    expect(next.guardian.appRules).toEqual([{ app: 'chrome', access: 'ask' }]);
+    expect(next.guardian.readOnly).toBe(false);
+    expect(view.guardian.appRules).toEqual([{ app: 'notepad', access: 'allow' }]);
+  });
 });
 
 describe('isNoopPatch', () => {

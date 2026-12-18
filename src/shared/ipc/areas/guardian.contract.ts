@@ -1,5 +1,7 @@
 /** IPC schemas and payload types of Guardian. */
 import { z } from 'zod';
+import { ACTION_KINDS } from '../../guardian/actions';
+import { ActionTargetSchema, type Decision } from '../../guardian/policy';
 
 const out = <T>() => z.custom<T>();
 
@@ -13,4 +15,8 @@ export interface GuardianStopResult {
 
 export const guardianInvokeSchemas = {
   'guardian:stop': { input: z.void(), output: out<GuardianStopResult>() },
+  'guardian:preview': {
+    input: z.object({ kind: z.enum(ACTION_KINDS), target: ActionTargetSchema.optional() }).strict(),
+    output: out<Decision>(),
+  },
 };

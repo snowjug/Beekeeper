@@ -72,6 +72,7 @@ export const SETTINGS_PAGES = [
   'dictation',
   'ai',
   'privacy',
+  'guardian',
   'updates',
   'about',
 ] as const;

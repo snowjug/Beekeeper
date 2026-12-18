@@ -83,7 +83,10 @@ export const ACTION_CATALOG = {
 
 export type ActionKind = keyof typeof ACTION_CATALOG;
 
-export const ACTION_KINDS = Object.keys(ACTION_CATALOG) as readonly ActionKind[];
+export const ACTION_KINDS = Object.keys(ACTION_CATALOG) as unknown as readonly [
+  ActionKind,
+  ...ActionKind[],
+];
 
 export function isActionKind(value: unknown): value is ActionKind {
   return typeof value === 'string' && Object.hasOwn(ACTION_CATALOG, value);

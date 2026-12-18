@@ -73,6 +73,13 @@ export const SECTIONS: readonly SectionMeta[] = [
     icon: 'shield',
   },
   {
+    id: 'guardian',
+    label: 'Guardian',
+    title: 'Guardian',
+    description: 'What Beekeeper may do on its own, what it asks first and what it never touches.',
+    icon: 'lock',
+  },
+  {
     id: 'updates',
     label: 'Updates',
     title: 'Updates',

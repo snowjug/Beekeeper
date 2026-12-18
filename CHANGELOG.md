@@ -13,6 +13,13 @@ All notable changes to Beekeeper are documented here. The format follows
   assistant bar and the `stop` command both trigger it, it never asks a model and never waits for anything to
   finish. Every stop that reached something is written to a new tamper-evident audit log
   (`%APPDATA%\Beekeeper\audit`): who pressed what, what was cancelled and how fast.
+- **Settings > Guardian.** Choose how much Beekeeper's future agent features may do on their own (suggest only, ask
+  every time, which is the default, ask for risky steps, or autonomous inside an allow-list of apps), switch on
+  read-only mode, decide whether agents may look at your screen, clipboard or files (never, ask for each task,
+  always) and give single programs a rule (never touch, ask first, allowed; optionally only for windows whose title
+  contains some text). Password managers, Windows security prompts, Task Manager, the registry editor and command
+  lines are never touched or captured. "Try it" shows what Guardian would do with a step and "Stop now" is the
+  emergency stop. The agent features themselves arrive in later versions and start off.
 
 ### Changed
 

@@ -11,6 +11,7 @@ import { CaptureSection } from './sections/CaptureSection';
 import { CircleSection } from './sections/CircleSection';
 import { DictationSection } from './sections/DictationSection';
 import { GeneralSection } from './sections/GeneralSection';
+import { GuardianSection } from './sections/GuardianSection';
 import { HotkeysSection } from './sections/HotkeysSection';
 import { PrivacySection } from './sections/PrivacySection';
 import { UpdatesSection } from './sections/UpdatesSection';
@@ -28,6 +29,7 @@ const SECTION_VIEWS: Record<SettingsPage, ComponentType> = {
   dictation: DictationSection,
   ai: AiSection,
   privacy: PrivacySection,
+  guardian: GuardianSection,
   updates: UpdatesSection,
   about: AboutSection,
 };

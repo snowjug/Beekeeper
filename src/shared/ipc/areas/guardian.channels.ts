@@ -6,4 +6,6 @@ type Roles = readonly WindowRole[];
 export const GUARDIAN_INVOKE = {
   /** The emergency stop: cancels everything that is running on the user's behalf, at once. */
   'guardian:stop': ['assistant', 'settings'],
+  /** What the policy would do with a step right now. Nothing is run or recorded. */
+  'guardian:preview': ['settings'],
 } as const satisfies Record<string, Roles>;

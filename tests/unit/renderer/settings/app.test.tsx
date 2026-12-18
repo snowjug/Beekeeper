@@ -43,7 +43,7 @@ describe('Settings window', () => {
     renderWithController(<App />, controller);
 
     expect(screen.getByRole('status', { name: 'Loading settings' })).toBeInTheDocument();
-    expect(screen.getAllByRole('tab')).toHaveLength(10);
+    expect(screen.getAllByRole('tab')).toHaveLength(11);
     expect(screen.queryByRole('heading', { level: 1 })).toBeNull();
 
     open();
@@ -112,6 +112,7 @@ describe('Settings window', () => {
       ['Dictation', 'Dictation'],
       ['AI', 'AI (optional Azure)'],
       ['Privacy', 'Privacy'],
+      ['Guardian', 'Guardian'],
       ['Updates', 'Updates'],
       ['About', 'About'],
       ['General', 'General'],

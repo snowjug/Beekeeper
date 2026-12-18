@@ -11,6 +11,7 @@ const PATCH_SECTIONS = [
   'dictation',
   'ai',
   'privacy',
+  'guardian',
   'updates',
   'onboarding',
 ] as const satisfies readonly PatchSection[];

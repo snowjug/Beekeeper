@@ -42,6 +42,8 @@ import { HotkeyManager } from './hotkeys';
 import { createFeatures, type Features } from './features';
 import { createGuardianCore } from './guardian';
 import { registerGuardianHandlers } from './guardian/handlers';
+import { decide } from './guardian/policy';
+import { protectedPaths } from './guardian/protectedPaths';
 import { STOP_OPERATIONS } from './guardian/stopReport';
 import { registerAiHandlers, registerCircleHandlers } from './ipc/circleHandlers';
 import { registerCoreHandlers } from './ipc/handlers';
@@ -487,7 +489,17 @@ export function bootstrap(mainDir: string): AppContext {
     logger,
   });
   registerCoreHandlers(router, ctx);
-  registerGuardianHandlers({ router, stop });
+  const protectedRoots = protectedPaths({
+    userData: paths.userData,
+    appRoot: paths.appRoot,
+    env: process.env,
+  });
+  registerGuardianHandlers({
+    router,
+    stop,
+    preview: (input) =>
+      decide(input, { settings: settings.get().guardian, protectedPaths: protectedRoots }),
+  });
   registerCircleHandlers(router, { service: circleService, controller: circle, windows });
   registerAiHandlers(router, {
     ai,
