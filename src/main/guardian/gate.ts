@@ -229,6 +229,11 @@ class Task implements GuardTask {
   private readonly grants = new Set<Capability>();
   private isTainted = false;
   private ended = false;
+  /**
+   * The task began in a private session: what it is about stays out of the audit log for good, also when the session
+   * ends while it still runs (a late result or a later record is part of the same private work).
+   */
+  private readonly startedPrivate: boolean;
 
   constructor(
     private readonly deps: GuardianDeps,
@@ -237,6 +242,7 @@ class Task implements GuardTask {
     private readonly info: TaskInfo,
   ) {
     this.taskId = info.taskId;
+    this.startedPrivate = deps.privateMode();
   }
 
   get signal(): AbortSignal {
@@ -449,7 +455,7 @@ class Task implements GuardTask {
   private record(record: AuditRecord): boolean {
     const full: AuditRecord = { ...record, taskId: this.taskId, actor: this.info.actor };
     try {
-      if (this.deps.privateMode()) {
+      if (this.startedPrivate || this.deps.privateMode()) {
         const { summary: _summary, detail: _detail, note: _note, ...rest } = full;
         this.deps.audit.append(rest);
       } else {

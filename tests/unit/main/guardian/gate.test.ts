@@ -539,6 +539,47 @@ describe('private sessions', () => {
       code: 'autonomous',
     });
   });
+
+  it('go on keeping what a task was about private when the session ends while its step is under way', async () => {
+    const { guardian, state, entries } = setup(allowNotepad);
+    state.private = true;
+    const task = guardian.beginTask({
+      taskId: 'private-work',
+      actor: 'queen',
+      instruction: 'pay the Project Firefly invoice',
+    });
+    let finish: () => void = () => undefined;
+    const ready = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    const pending = task.run({ ...click, detail: 'Project Firefly' }, async () => {
+      await ready;
+      throw new Error('Private customer invoice Project Firefly was not found');
+    });
+    await new Promise((resolve) => setImmediate(resolve));
+    // The session ends while the step is under way.
+    state.private = false;
+    finish();
+    expect(await pending).toMatchObject({ status: 'failed' });
+    task.end();
+    expect(JSON.stringify(entries())).not.toContain('Firefly');
+    expect(JSON.stringify(entries())).not.toContain('Private customer');
+  });
+
+  it('start to keep what a task was about private when the session begins while it runs', async () => {
+    const { guardian, state, entries } = setup(allowNotepad);
+    const task = guardian.beginTask({ taskId: 'one', actor: 'queen' });
+    await task.run({ ...click, summary: 'Click Save for the public report' }, () =>
+      Promise.resolve(1),
+    );
+    state.private = true;
+    await task.run({ ...click, summary: 'Click Save for the secret invoice' }, () =>
+      Promise.resolve(1),
+    );
+    task.end();
+    expect(JSON.stringify(entries())).toContain('public report');
+    expect(JSON.stringify(entries())).not.toContain('secret invoice');
+  });
 });
 
 describe('untrusted content', () => {
