@@ -115,6 +115,7 @@ architecture is built around "renderers cannot do anything the main process has 
   does not say what it holds, but not when another task has begun to work it), a program that
   keeps crashing is left alone, switching the screen engine off in Settings ends the program at once and nothing starts
   it again, not even a look that was under way, removing it waits until the program is gone before its file is deleted,
+  marks over the screen never take a picture of their own to be placed (a box needs a look first),
   every picture that a step takes of its own (before it, while it settles, of its result, and again after a failed one)
   is checked against what you allow at that moment, so taking "Your screen" back in Settings > Guardian, or switching
   the screen engine off, in the middle of a task stops the next picture, drops the one that is being taken or whose

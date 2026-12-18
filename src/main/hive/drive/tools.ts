@@ -864,6 +864,13 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
             return { type: 'label', at: { x: entry.x, y: entry.y }, text: entry.text };
         }
       });
+      // A box is placed on a picture of the screen that the task has seen: it is not taken for the box.
+      if (marks.some((mark) => mark.type === 'box') && looks.of(ctx.taskId) === null) {
+        return {
+          ok: false,
+          message: 'Look at the screen first: a box is placed on what you have seen of it.',
+        };
+      }
       return {
         ok: true,
         command: 'screen-mark',
@@ -1076,6 +1083,17 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
           await desktop.show(marks, ctx.signal);
         } catch (error) {
           met(taskId, error);
+          // The engine does not know where the screen is (it was started afresh): a look tells it.
+          if (
+            error instanceof DesktopError &&
+            error.code === 'rejected' &&
+            marks.some((mark) => mark.type === 'box')
+          ) {
+            return failure(
+              ctx,
+              'The box could not be placed. Look at the screen again, then draw it.',
+            );
+          }
           return failure(ctx, describeDesktopError(error));
         }
         return {

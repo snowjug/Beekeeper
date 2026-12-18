@@ -154,9 +154,8 @@ export class DeskDiveEngine implements DesktopPort {
   }
 
   async show(shapes: readonly Shape[], signal: AbortSignal): Promise<void> {
-    if (this.bounds === null && shapes.some((shape) => shape.type === 'box')) {
-      await this.observe(signal, { small: true });
-    }
+    // A box is placed in the pixels of a screen that was seen. It is never seen for this: a picture of the screen is
+    // taken by a look, which the user allowed and which is checked again at every step. Without one, the box is refused.
     const wire = toWireShapes(shapes, this.bounds);
     await this.call('overlay_annotate', { shapes: [] }, signal, this.timeouts.actMs);
     if (wire.length > 0) {

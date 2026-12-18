@@ -1829,6 +1829,43 @@ describe('each way of working the screen', () => {
     expect(approvals.asked).toEqual([]);
     expect(desktop.acts).toEqual([]);
   });
+
+  const BOX = { type: 'box', fromX: 0.1, fromY: 0.1, toX: 0.4, toY: 0.3 } as const;
+
+  it('does not draw a box before the screen has been looked at: the model is told to look first, and the engine is asked nothing', async () => {
+    const { run, begin, desktop, approvals } = setup();
+    const task = begin();
+    const outcome = await run(task, 'point_at', { shapes: [BOX] });
+    expect(outcome.status).toBe('refused');
+    expect(outcome.observation).toContain('Look at the screen first');
+    expect(desktop.shown).toEqual([]);
+    expect(desktop.observed).toEqual([]);
+    expect(approvals.asked).toEqual([]);
+    // The marks that need no picture to be placed are drawn without one.
+    const circle = await run(task, 'point_at', { shapes: [{ type: 'circle', x: 0.5, y: 0.5 }] });
+    expect(circle.status).toBe('done');
+    expect(desktop.observed).toEqual([]);
+  });
+
+  it('does not draw a box either once what was seen is lost, until the screen is looked at again', async () => {
+    const { run, task, desktop } = await looked();
+    await run(task, 'click', { x: 0.5, y: 0.5, what: 'a button' });
+    desktop.holds = true;
+    await run(task, 'click', { x: 0.5, y: 0.5, what: 'a button' });
+    desktop.shown.length = 0;
+    const outcome = await run(task, 'point_at', { shapes: [BOX] });
+    expect(outcome.status).toBe('refused');
+    expect(desktop.shown).toEqual([]);
+  });
+
+  it('tells the model to look again, in its own words, when the engine cannot place a box', async () => {
+    const { run, task, desktop } = await looked();
+    desktop.showError = new DesktopError('rejected', 'raw words of the engine');
+    const outcome = await run(task, 'point_at', { shapes: [BOX] });
+    expect(outcome.status).toBe('failed');
+    expect(outcome.observation).toContain('Look at the screen again');
+    expect(outcome.observation).not.toContain('raw words');
+  });
 });
 
 describe('the arguments of a model', () => {

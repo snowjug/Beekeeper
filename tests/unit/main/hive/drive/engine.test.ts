@@ -685,12 +685,19 @@ describe('marks on the screen', () => {
     expect(deskdive.called('overlay_annotate').map((call) => call.args)).toEqual([{ shapes: [] }]);
   });
 
-  it('looks at the screen first when a box is wanted and it has not seen it, and not for the rest', async () => {
+  it('does not look at the screen to place a box: a look is for the user to allow, so the box is refused until the screen has been seen', async () => {
     const { engine, deskdive, signal } = setup();
     await engine.show([{ type: 'circle', at: ORIGIN, radiusPx: 10 }], signal);
     expect(deskdive.called('desktop_observe')).toHaveLength(0);
-    await engine.show([{ type: 'box', from: ORIGIN, to: { x: 0.6, y: 0.6 } }], signal);
-    expect(deskdive.called('desktop_observe')[0]?.args).toEqual({ max_size: [320, 180] });
+    expect(
+      await codeOf(engine.show([{ type: 'box', from: ORIGIN, to: { x: 0.6, y: 0.6 } }], signal)),
+    ).toBe('rejected');
+    // Nothing was captured, and nothing was drawn either, not even the clearing of the marks that were there.
+    expect(deskdive.called('desktop_observe')).toHaveLength(0);
+    expect(deskdive.called('overlay_annotate').map((call) => call.args)).toEqual([
+      { shapes: [] },
+      { shapes: [{ circle: { center: { x: 0.25, y: 0.5 }, radius_px: 10 } }] },
+    ]);
   });
 
   it('keeps the labels short and on one line, and draws no more than the most it may', async () => {
@@ -913,8 +920,11 @@ describe('the state, resuming and stopping', () => {
     expect(deskdive.called('desktop_observe')).toHaveLength(1);
 
     engine.release();
+    // The new program has to be shown the screen, by a look, before it can place a box: it never looks by itself.
+    expect(await codeOf(engine.show(box, signal))).toBe('rejected');
+    expect(deskdive.called('desktop_observe')).toHaveLength(1);
+    await engine.observe(signal);
     await engine.show(box, signal);
-    // The new program has to be shown the screen before it can place a box.
     expect(deskdive.called('desktop_observe')).toHaveLength(2);
   });
 });
