@@ -15,6 +15,7 @@ import {
   parseChord,
   type DesktopAction,
   type EngineState,
+  type MonitorInfo,
   type Point,
   type ScreenView,
   type Shape,
@@ -198,7 +199,11 @@ const ObservationSchema = z.object({
   bounds: RectSchema,
   width: z.number().int().positive().max(20_000),
   height: z.number().int().positive().max(20_000),
-  monitors: z.array(z.object({ id: z.string(), primary: z.boolean().optional() })).optional(),
+  monitors: z
+    .array(
+      z.object({ id: z.string(), primary: z.boolean().optional(), bounds: RectSchema.optional() }),
+    )
+    .optional(),
   active_window: z
     .object({ title: z.string(), app: z.string().nullable().optional() })
     .nullable()
@@ -212,7 +217,61 @@ function looksLikePng(base64: string): boolean {
   return PNG_SIGNATURE.every((byte, index) => start[index] === byte);
 }
 
-/** What the program saw: the picture, how big it is, which monitor, the window in front, and the screen's bounds. */
+const sameRect = (a: Rect, b: Rect): boolean =>
+  a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
+
+const fractionOf = (value: number, whole: number): number =>
+  Math.round((value / whole) * 1000) / 1000;
+
+/**
+ * Every monitor the program counts, with its size and where it lies in a picture of the whole screen (the smallest
+ * rectangle that holds them all), and which one the picture shows: none of them when it shows the whole screen.
+ */
+function readMonitors(
+  listed: ReadonlyArray<{ id: string; primary?: boolean | undefined; bounds?: Rect | undefined }>,
+  seen: Rect,
+): { monitors: MonitorInfo[]; shown: string | null } {
+  const edges: Rect[] = [];
+  for (const monitor of listed) if (monitor.bounds !== undefined) edges.push(monitor.bounds);
+  let whole: Rect | null = null;
+  // Where they lie can only be said when the program said where every one of them is.
+  if (edges.length === listed.length && edges.length > 0) {
+    const left = Math.min(...edges.map((edge) => edge.x));
+    const top = Math.min(...edges.map((edge) => edge.y));
+    const right = Math.max(...edges.map((edge) => edge.x + edge.width));
+    const bottom = Math.max(...edges.map((edge) => edge.y + edge.height));
+    if (right > left && bottom > top) {
+      whole = { x: left, y: top, width: right - left, height: bottom - top };
+    }
+  }
+  const monitors: MonitorInfo[] = [];
+  let shown: string | null = null;
+  for (const monitor of listed) {
+    const id = singleLine(monitor.id, MAX_MONITOR_CHARS);
+    if (id === '') continue;
+    const edge = monitor.bounds;
+    monitors.push({
+      id,
+      primary: monitor.primary === true,
+      ...(edge === undefined ? {} : { size: { width: edge.width, height: edge.height } }),
+      ...(edge === undefined || whole === null
+        ? {}
+        : {
+            area: {
+              left: fractionOf(edge.x - whole.x, whole.width),
+              top: fractionOf(edge.y - whole.y, whole.height),
+              right: fractionOf(edge.x + edge.width - whole.x, whole.width),
+              bottom: fractionOf(edge.y + edge.height - whole.y, whole.height),
+            },
+          }),
+    });
+    const showsThis = edge !== undefined && sameRect(edge, seen);
+    if (shown === null && showsThis && (whole === null || !sameRect(whole, seen))) shown = id;
+  }
+  return { monitors, shown: monitors.length > 1 ? shown : null };
+}
+
+/** What the program saw: the picture, how big it is, which monitors, the window in front, and the screen's bounds. */
 export function parseObservation(result: ToolResult): { view: ScreenView; bounds: Rect } {
   const text = result.content.find((part) => part.type === 'text')?.text;
   const image = result.content.find((part) => part.type === 'image')?.data;
@@ -228,8 +287,9 @@ export function parseObservation(result: ToolResult): { view: ScreenView; bounds
   if (!meta.success) throw broken('The description of a look at the screen was not understood.');
   if (!looksLikePng(image)) throw broken('The picture of a look at the screen was not a picture.');
 
-  const monitors = meta.data.monitors ?? [];
-  const monitor = (monitors.find((candidate) => candidate.primary === true) ?? monitors[0])?.id;
+  const listed = meta.data.monitors ?? [];
+  const monitor = (listed.find((candidate) => candidate.primary === true) ?? listed[0])?.id;
+  const { monitors, shown } = readMonitors(listed, meta.data.bounds);
   const window = meta.data.active_window;
   const title =
     window === null || window === undefined ? '' : singleLine(window.title, MAX_TITLE_CHARS);
@@ -243,6 +303,8 @@ export function parseObservation(result: ToolResult): { view: ScreenView; bounds
       width: meta.data.width,
       height: meta.data.height,
       monitor: singleLine(monitor ?? 'screen', MAX_MONITOR_CHARS) || 'screen',
+      monitors,
+      shown,
       activeWindow:
         window === null || window === undefined ? null : { title, app: app === '' ? null : app },
     },

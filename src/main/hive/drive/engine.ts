@@ -110,7 +110,11 @@ export class DeskDiveEngine implements DesktopPort {
         : (this.deps.sizes?.full ?? FULL_SIZE);
     const result = await this.call(
       'desktop_observe',
-      { max_size: [size.width, size.height] },
+      {
+        max_size: [size.width, size.height],
+        // Without it the program captures the whole screen, every monitor in one picture.
+        ...(options.monitor === undefined ? {} : { monitor_id: options.monitor }),
+      },
       signal,
       this.timeouts.observeMs,
     );

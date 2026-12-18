@@ -34,7 +34,33 @@ const NOTEPAD: WindowInfo = { title: 'Untitled - Notepad', app: 'notepad' };
 const MAIL: WindowInfo = { title: 'Inbox - Mail', app: 'mail' };
 
 function screen(png: string, activeWindow: WindowInfo | null = NOTEPAD): ScreenView {
-  return { png, width: 1280, height: 720, monitor: 'screen', activeWindow };
+  return {
+    png,
+    width: 1280,
+    height: 720,
+    monitor: 'screen',
+    monitors: [{ id: 'screen', primary: true }],
+    shown: null,
+    activeWindow,
+  };
+}
+
+const MAIN = {
+  id: 'DISPLAY1',
+  primary: true,
+  size: { width: 1920, height: 1080 },
+  area: { left: 0, top: 0, right: 0.6, bottom: 1 },
+};
+const SIDE = {
+  id: 'DISPLAY2',
+  primary: false,
+  size: { width: 1280, height: 1024 },
+  area: { left: 0.6, top: 0, right: 1, bottom: 0.948 },
+};
+
+/** A screen of two monitors: the picture shows both of them, or only the one that is named. */
+function twoMonitors(png: string, shown: string | null = null): ScreenView {
+  return { ...screen(png), monitor: 'DISPLAY1', monitors: [MAIN, SIDE], shown };
 }
 
 /** An engine in memory: a list of screens it shows one after the other, and a record of what it was asked. */
@@ -445,6 +471,154 @@ describe('the first look of a task', () => {
     desktop.engineState = 'paused';
     await run(begin('task-2'), 'look_at_screen');
     expect(desktop.resumed).toBe(2);
+  });
+});
+
+describe('looking at more than one monitor', () => {
+  const TASK = 'task-1';
+  /** The first look has been taken (the whole screen: that is where the names are learned). */
+  async function lookedOnce(screens: readonly ScreenView[] = [twoMonitors('all')]) {
+    const harness = setup({ screens });
+    const task = harness.begin(TASK);
+    const first = await harness.run(task, 'look_at_screen');
+    return { ...harness, task, first };
+  }
+
+  it('says nothing of monitors when the screen is only one', async () => {
+    const { run, begin } = setup();
+    const outcome = await run(begin(), 'look_at_screen');
+    expect(outcome.observation).not.toMatch(/monitor/i);
+  });
+
+  it('lists the monitors and where each lies in the picture, and says how to look at one of them', async () => {
+    const { first } = await lookedOnce();
+    expect(first.observation).toContain('This picture shows all 2 monitors');
+    expect(first.observation).toContain(
+      'DISPLAY1 (the main one, 1920 by 1080) at x 0 to 0.6, y 0 to 1',
+    );
+    expect(first.observation).toContain('DISPLAY2 (1280 by 1024) at x 0.6 to 1, y 0 to 0.948');
+    expect(first.observation).toContain('look_at_screen with monitor');
+  });
+
+  it('says that a picture shows only one monitor when it does, and how to get them all back', async () => {
+    const { run, task, desktop } = await lookedOnce([
+      twoMonitors('all'),
+      twoMonitors('side', 'DISPLAY2'),
+    ]);
+    desktop.index = 1;
+    const outcome = await run(task, 'look_at_screen', { monitor: 'DISPLAY2' });
+    expect(outcome.observation).toContain('This picture shows only monitor DISPLAY2');
+    expect(outcome.observation).toContain('monitor "all"');
+  });
+
+  it('looks at the monitor it is told to, and every look and step after that keeps to it', async () => {
+    const { run, task, desktop } = await lookedOnce([
+      twoMonitors('all'),
+      twoMonitors('side', 'DISPLAY2'),
+    ]);
+    desktop.index = 1;
+    const outcome = await run(task, 'look_at_screen', { monitor: 'DISPLAY2' });
+    expect(outcome.status).toBe('done');
+    expect(outcome.summary).toBe('Look at monitor DISPLAY2');
+    expect(desktop.observed).toEqual([undefined, { monitor: 'DISPLAY2' }]);
+
+    desktop.observed.length = 0;
+    desktop.afterAct = [twoMonitors('after', 'DISPLAY2')];
+    const clicked = await run(task, 'click', { x: 0.5, y: 0.5, what: 'Open' });
+    expect(clicked.status).toBe('done');
+    // The check before the step, the cheap looks that wait for the screen to settle, and the look that is shown: a
+    // step lands on the monitor of the last look, so none of them may look at another.
+    expect(desktop.observed.length).toBeGreaterThanOrEqual(3);
+    expect(desktop.observed.every((options) => options?.monitor === 'DISPLAY2')).toBe(true);
+    expect(desktop.observed[0]).toEqual({ small: true, monitor: 'DISPLAY2' });
+    expect(desktop.observed.at(-1)).toEqual({ monitor: 'DISPLAY2' });
+  });
+
+  it('keeps the monitor for a look without one, and after the user took over', async () => {
+    const { run, task, desktop, interrupted } = await lookedOnce([twoMonitors('all')]);
+    await run(task, 'look_at_screen', { monitor: 'DISPLAY2' });
+    interrupted(TASK);
+    await run(task, 'look_at_screen');
+    expect(desktop.observed.at(-1)).toEqual({ monitor: 'DISPLAY2' });
+  });
+
+  it('goes back to the whole screen when it is told "all"', async () => {
+    const { run, task, desktop } = await lookedOnce([twoMonitors('all')]);
+    await run(task, 'look_at_screen', { monitor: 'DISPLAY2' });
+    const outcome = await run(task, 'look_at_screen', { monitor: 'all' });
+    expect(outcome.summary).toBe('Look at the screen');
+    expect(desktop.observed.at(-1)).toBeUndefined();
+    desktop.observed.length = 0;
+    await run(task, 'click', { x: 0.5, y: 0.5, what: 'Open' });
+    expect(desktop.observed.some((options) => options?.monitor !== undefined)).toBe(false);
+  });
+
+  it('takes a monitor by its name whatever the case, and gives the engine the name it has', async () => {
+    const { run, task, desktop } = await lookedOnce([twoMonitors('all')]);
+    await run(task, 'look_at_screen', { monitor: 'display2' });
+    expect(desktop.observed.at(-1)).toEqual({ monitor: 'DISPLAY2' });
+  });
+
+  it('refuses a monitor that is not there, names those that are, and asks the engine nothing', async () => {
+    const { run, task, desktop, approvals } = await lookedOnce([twoMonitors('all')]);
+    desktop.observed.length = 0;
+    approvals.asked.length = 0;
+    const outcome = await run(task, 'look_at_screen', { monitor: 'DISPLAY9' });
+    expect(outcome.status).toBe('refused');
+    expect(outcome.observation).toContain('There is no monitor called "DISPLAY9"');
+    expect(outcome.observation).toContain('DISPLAY1 (the main one), DISPLAY2');
+    expect(desktop.observed).toEqual([]);
+    expect(approvals.asked).toEqual([]);
+  });
+
+  it('asks for a look at the whole screen first, when it does not know the monitors yet', async () => {
+    const { run, begin, desktop } = setup({ screens: [twoMonitors('all')] });
+    const outcome = await run(begin(), 'look_at_screen', { monitor: 'DISPLAY2' });
+    expect(outcome.status).toBe('refused');
+    expect(outcome.observation).toContain('Look at the screen first, without a monitor');
+    expect(desktop.observed).toEqual([]);
+  });
+
+  it('looks at the one monitor there is as the whole screen, whatever it is called', async () => {
+    const { run, begin, desktop } = setup();
+    const task = begin();
+    await run(task, 'look_at_screen');
+    const outcome = await run(task, 'look_at_screen', { monitor: 'screen' });
+    expect(outcome.status).toBe('done');
+    expect(outcome.summary).toBe('Look at the screen');
+    expect(desktop.observed).toEqual([undefined, undefined]);
+  });
+
+  it('starts the next task on the whole screen again', async () => {
+    const { run, begin, task, desktop } = await lookedOnce([twoMonitors('all')]);
+    await run(task, 'look_at_screen', { monitor: 'DISPLAY2' });
+    expect(desktop.observed.at(-1)).toEqual({ monitor: 'DISPLAY2' });
+    await run(begin('task-2'), 'look_at_screen');
+    expect(desktop.observed.at(-1)).toBeUndefined();
+  });
+
+  it('does not move to a monitor that it could not look at', async () => {
+    const { run, task, desktop } = await lookedOnce([twoMonitors('all')]);
+    desktop.observeError = new DesktopError('rejected', 'Invalid input: monitor DISPLAY2');
+    const failed = await run(task, 'look_at_screen', { monitor: 'DISPLAY2' });
+    expect(failed.status).toBe('failed');
+    desktop.observeError = null;
+    await run(task, 'look_at_screen');
+    expect(desktop.observed.at(-1)).toBeUndefined();
+  });
+
+  it('tells a task that works one monitor how to find out what is there when the engine refuses a look', async () => {
+    const { run, task, desktop } = await lookedOnce([twoMonitors('all')]);
+    await run(task, 'look_at_screen', { monitor: 'DISPLAY2' });
+    desktop.observeError = new DesktopError('rejected', 'Invalid input: monitor DISPLAY2');
+    const failed = await run(task, 'look_at_screen');
+    expect(failed.observation).toContain('monitor "all"');
+
+    // A task that was looking at the whole screen has no monitor to lose, so it is not told about one.
+    const other = await lookedOnce([screen('one')]);
+    other.desktop.observeError = new DesktopError('rejected', 'refused');
+    const plain = await other.run(other.task, 'look_at_screen');
+    expect(plain.observation).not.toContain('monitor');
   });
 });
 

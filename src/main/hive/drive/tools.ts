@@ -23,6 +23,7 @@ import {
   parseChord,
   sameWindow,
   type DesktopAction,
+  type MonitorInfo,
   type MouseButton,
   type Point,
   type ScreenView,
@@ -84,6 +85,8 @@ const GIVE_UP =
 const STUMBLES: ReadonlySet<DesktopError['code']> = new Set(['timeout', 'crashed']);
 const MAX_SCREEN_TEXT_CHARS = 1200;
 const MAX_SHOWN_CHARS = 40;
+/** The longest name of a monitor a model may give. */
+const MAX_MONITOR_NAME_CHARS = 80;
 /** What a model may say in its reason for working the screen, and how much of it the user is shown. */
 const MAX_REASON_CHARS = 160;
 const MAX_REASON_SHOWN_CHARS = 80;
@@ -99,7 +102,8 @@ interface Look {
 
 /**
  * What the tools remember of a task from one call to the next: what it last saw of the screen, why it may no longer
- * rely on that, and how many steps in a row changed nothing. Only one task runs at a time, so one slot is enough.
+ * rely on that, how many steps in a row changed nothing, and which monitor it works on. Only one task runs at a
+ * time, so one slot is enough.
  */
 class Looks {
   private taskId: string | null = null;
@@ -110,6 +114,10 @@ class Looks {
   private looked = false;
   /** The user took over: the picture a step takes of its own result does not bring the old one back. */
   private interruption = false;
+  /** The monitor the task looks at and works on; none: the whole screen. A step lands on what was looked at last. */
+  private monitor: string | undefined = undefined;
+  /** The monitors the last look listed. Kept when that look is lost: their names are still good. */
+  private known: readonly MonitorInfo[] = [];
 
   private enter(taskId: string): void {
     if (taskId === this.taskId) return;
@@ -120,6 +128,8 @@ class Looks {
     this.screen = false;
     this.looked = false;
     this.interruption = false;
+    this.monitor = undefined;
+    this.known = [];
   }
 
   /** The task has asked to work the screen, and the user allowed it: the tools for it are offered from now on. */
@@ -153,6 +163,21 @@ class Looks {
     this.lost = null;
     this.looked = true;
     this.interruption = false;
+    this.known = look.view.monitors;
+  }
+
+  /** From now on the task looks at this monitor and works on it; none: the whole screen. */
+  choose(taskId: string, monitor: string | undefined): void {
+    this.enter(taskId);
+    this.monitor = monitor;
+  }
+
+  monitorOf(taskId: string | undefined): string | undefined {
+    return taskId !== undefined && taskId === this.taskId ? this.monitor : undefined;
+  }
+
+  monitorsOf(taskId: string | undefined): readonly MonitorInfo[] {
+    return taskId !== undefined && taskId === this.taskId ? this.known : [];
   }
 
   /** The picture a step takes of its own result: it becomes what the task saw, unless the user took over meanwhile. */
@@ -227,6 +252,39 @@ function targetOf(window: WindowInfo | null, label?: string): ActionTarget | und
   return Object.keys(target).length === 0 ? undefined : target;
 }
 
+const monitorName = (monitor: MonitorInfo): string =>
+  `${monitor.id}${monitor.primary ? ' (the main one)' : ''}`;
+
+function monitorLabel(monitor: MonitorInfo): string {
+  const details = [
+    monitor.primary ? 'the main one' : '',
+    monitor.size === undefined ? '' : `${monitor.size.width} by ${monitor.size.height}`,
+  ]
+    .filter((part) => part !== '')
+    .join(', ');
+  const where =
+    monitor.area === undefined
+      ? ''
+      : ` at x ${monitor.area.left} to ${monitor.area.right}, y ${monitor.area.top} to ${monitor.area.bottom}`;
+  return `${monitor.id}${details === '' ? '' : ` (${details})`}${where}`;
+}
+
+/** What a model is told of the monitors when there are more than one: which the picture shows, and how to change it. */
+function describeMonitors(view: ScreenView): string {
+  if (view.monitors.length < 2) return '';
+  if (view.shown !== null) {
+    return (
+      ` This picture shows only monitor ${view.shown}; the screen has ${view.monitors.length}: ` +
+      `${view.monitors.map(monitorName).join(', ')}. Look with monitor "all" to see all of them again.`
+    );
+  }
+  return (
+    ` This picture shows all ${view.monitors.length} monitors: ${view.monitors.map(monitorLabel).join('; ')}` +
+    `${view.monitors.every((monitor) => monitor.area !== undefined) ? ' of the picture' : ''}. ` +
+    'To see one of them larger, and to work on it, call look_at_screen with monitor set to its name.'
+  );
+}
+
 function describeView(view: ScreenView): string {
   const front =
     view.activeWindow === null
@@ -234,7 +292,7 @@ function describeView(view: ScreenView): string {
       : ` In front: "${view.activeWindow.title}"${view.activeWindow.app === null ? '' : ` (${view.activeWindow.app})`}.`;
   return (
     `Screen ${view.width} by ${view.height}.${front} Give places as fractions of the picture: ` +
-    'x from 0 (left) to 1 (right), y from 0 (top) to 1 (bottom).'
+    `x from 0 (left) to 1 (right), y from 0 (top) to 1 (bottom).${describeMonitors(view)}`
   );
 }
 
@@ -317,15 +375,26 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
   const { desktop } = deps;
   const looks = new Looks();
 
-  /** A look, tried once more when the engine stumbled: a look changes nothing, so it is safe to repeat. A step never is. */
-  async function see(signal: AbortSignal, options?: ObserveOptions): Promise<ScreenView> {
+  /**
+   * A look at the screen for a task, tried once more when the engine stumbled: a look changes nothing, so it is safe
+   * to repeat. A step never is. It is taken of the monitor the task works on, so that what is done next lands on the
+   * same one, unless it is told another (null: the whole screen).
+   */
+  async function see(
+    taskId: string,
+    signal: AbortSignal,
+    options?: ObserveOptions,
+    monitor?: string | null,
+  ): Promise<ScreenView> {
+    const where = monitor === undefined ? looks.monitorOf(taskId) : (monitor ?? undefined);
+    const asked = where === undefined ? options : { ...options, monitor: where };
     try {
-      return await desktop.observe(signal, options);
+      return await desktop.observe(signal, asked);
     } catch (error) {
       if (signal.aborted || !(error instanceof DesktopError) || !STUMBLES.has(error.code)) {
         throw error;
       }
-      return desktop.observe(signal, options);
+      return desktop.observe(signal, asked);
     }
   }
 
@@ -371,12 +440,12 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
   };
 
   /** Looks a few times, a pause apart, until two looks in a row are the same: a page that is loading is not done. */
-  async function settle(signal: AbortSignal): Promise<boolean> {
+  async function settle(taskId: string, signal: AbortSignal): Promise<boolean> {
     await deps.sleep(SETTLE_MS, signal);
-    let last = hashOf((await see(signal, { small: true })).png);
+    let last = hashOf((await see(taskId, signal, { small: true })).png);
     for (let look = 1; look < SETTLE_LOOKS; look += 1) {
       await deps.sleep(SETTLE_MS, signal);
-      const next = hashOf((await see(signal, { small: true })).png);
+      const next = hashOf((await see(taskId, signal, { small: true })).png);
       if (next === last) return true;
       last = next;
     }
@@ -456,17 +525,53 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
     }),
   });
 
+  /**
+   * Which monitor a look is to be taken of: the one asked for, by name; "all" or the only one there is: the whole
+   * screen; none asked for: the one the task works on. A name the engine has not listed is not sent to it.
+   */
+  function pickMonitor(
+    taskId: string | undefined,
+    wanted: string | undefined,
+  ): { ok: true; monitor: string | null } | { ok: false; message: string } {
+    if (wanted === undefined) return { ok: true, monitor: looks.monitorOf(taskId) ?? null };
+    const known = looks.monitorsOf(taskId);
+    const lower = wanted.toLowerCase();
+    const named =
+      known.find((monitor) => monitor.id === wanted) ??
+      known.find((monitor) => monitor.id.toLowerCase() === lower);
+    if (named !== undefined) return { ok: true, monitor: known.length < 2 ? null : named.id };
+    if (lower === 'all') return { ok: true, monitor: null };
+    if (known.length === 0) {
+      return {
+        ok: false,
+        message:
+          'Look at the screen first, without a monitor: that tells which monitors there are.',
+      };
+    }
+    return {
+      ok: false,
+      message: `There is no monitor called "${shorten(wanted)}". The monitors are: ${known.map(monitorName).join(', ')}.`,
+    };
+  }
+
   const lookAtScreen = defineTool({
     name: 'look_at_screen',
     description:
-      'Take a picture of the screen. Use it only when no other tool can do the job, for example to click in an app. You must look before you click, type or press keys, and look again to check what a step did. The user is asked first.',
-    args: z.object({}).strict(),
-    plan: (_args, ctx) => ({
-      ok: true,
-      command: 'screen-look',
-      slots: { taskId: ctx.taskId ?? '' },
-      gate: request('screen.capture', 'Look at the screen'),
-    }),
+      'Take a picture of the screen. Use it only when no other tool can do the job, for example to click in an app. You must look before you click, type or press keys, and look again to check what a step did. The user is asked first. When the screen has more than one monitor the picture shows them all together: to see one of them larger, and to work on it, give its name as "monitor" (a look tells the names); "all" brings back all of them.',
+    args: z.object({ monitor: line(MAX_MONITOR_NAME_CHARS).optional() }).strict(),
+    plan: ({ monitor }, ctx) => {
+      const picked = pickMonitor(ctx.taskId, monitor);
+      if (!picked.ok) return { ok: false, message: picked.message };
+      return {
+        ok: true,
+        command: 'screen-look',
+        slots: { taskId: ctx.taskId ?? '', monitor: picked.monitor },
+        gate: request(
+          'screen.capture',
+          picked.monitor === null ? 'Look at the screen' : `Look at monitor ${picked.monitor}`,
+        ),
+      };
+    },
   });
 
   const click = actionTool({
@@ -697,7 +802,7 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
       return Promise.resolve({ cards: [note(ctx, words)] });
     }),
     hidden('screen-look', 110, 'Look at the screen', async (slots, ctx): Promise<CommandResult> => {
-      const { taskId } = slots as { taskId: string };
+      const { taskId, monitor } = slots as { taskId: string; monitor: string | null };
       const first = !looks.began(taskId);
       let view: ScreenView;
       try {
@@ -706,12 +811,21 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
           const state = await desktop.state(ctx.signal);
           if (state === 'stopped' || state === 'paused') await desktop.resume(ctx.signal);
         }
-        view = await see(ctx.signal);
+        view = await see(taskId, ctx.signal, undefined, monitor);
       } catch (error) {
         met(taskId, error);
-        return failure(ctx, describeDesktopError(error));
+        const words = describeDesktopError(error);
+        // A monitor that was asked for may be gone: the way to find out what is there is a look at the whole screen.
+        const gone = error instanceof DesktopError && error.code === 'rejected' && monitor !== null;
+        return failure(
+          ctx,
+          gone
+            ? `${words} The monitor may be gone: look with monitor "all" to see which there are.`
+            : words,
+        );
       }
       looks.remember(taskId, { view, hash: hashOf(view.png) });
+      looks.choose(taskId, monitor ?? undefined);
       if (first && taskId !== '') deps.onWorking?.(taskId);
       let written = '';
       if (deps.screenText !== undefined) {
@@ -740,7 +854,7 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
       let marked = false;
       try {
         // The user was asked about the window that was in front when the screen was looked at.
-        const now = await see(ctx.signal, { small: true });
+        const now = await see(taskId, ctx.signal, { small: true });
         if (!sameWindow(now.activeWindow, window)) {
           looks.lose(taskId, 'The window in front changed since you looked.');
           looks.miss(taskId);
@@ -760,8 +874,8 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
             stepNote: 'waiting for you to confirm it on the screen',
           };
         }
-        const settled = await settle(ctx.signal);
-        const after = await see(ctx.signal);
+        const settled = await settle(taskId, ctx.signal);
+        const after = await see(taskId, ctx.signal);
         const changed = before === null || hashOf(after.png) !== before.hash;
         looks.rememberAfterStep(taskId, { view: after, hash: hashOf(after.png) });
         // A pointer that moves is not meant to change the picture: only the other steps can miss.

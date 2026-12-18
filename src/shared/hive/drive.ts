@@ -121,14 +121,30 @@ export interface WindowInfo {
   app: string | null;
 }
 
+/** One monitor, as the engine counts them. */
+export interface MonitorInfo {
+  /** The name to give to look at that monitor and no other (`look_at_screen`'s monitor). */
+  id: string;
+  /** Whether it is the main one. */
+  primary: boolean;
+  /** Its size in pixels, when the engine says. */
+  size?: { width: number; height: number };
+  /** Where it lies in a picture of the whole screen: fractions from 0 (left, top) to 1 (right, bottom). */
+  area?: { left: number; top: number; right: number; bottom: number };
+}
+
 /** A look at the screen. */
 export interface ScreenView {
   /** The picture, as base64 text of a PNG. */
   png: string;
   width: number;
   height: number;
-  /** Which monitor it is. */
+  /** The main monitor's name. */
   monitor: string;
+  /** Every monitor there is. */
+  monitors: MonitorInfo[];
+  /** The one monitor the picture shows, or null when it shows the whole screen: every monitor together. */
+  shown: string | null;
   activeWindow: WindowInfo | null;
 }
 

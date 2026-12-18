@@ -35,6 +35,11 @@ export class DesktopError extends Error {
 export interface ObserveOptions {
   /** Only which window is in front: the picture may be as small as the engine can make it. */
   small?: boolean;
+  /**
+   * Which monitor to look at, by a name a look listed: the picture shows that monitor alone, and what is done
+   * afterwards lands on it. Absent: the whole screen, every monitor together in one picture.
+   */
+  monitor?: string;
 }
 
 /**

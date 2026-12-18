@@ -97,7 +97,9 @@ All notable changes to Beekeeper are documented here. The format follows
   only" (or with read-only mode) in Guardian a task does not click or type at all: it is not even given the tools for it.
   It looks at your screen and shows you, with a ring or an arrow and a few words, where to click and what to type, one
   step at a time, asks you to tell it when you did it and looks again to see that it worked. Settings > AI > Using the
-  screen says so when that is how Beekeeper is set.
+  screen says so when that is how Beekeeper is set. When the screen has more than one monitor, a task is told which
+  monitors there are and how big each is, and can look at one of them, larger, and work on that one: a click lands on the
+  monitor it last looked at.
 
 ### Changed
 

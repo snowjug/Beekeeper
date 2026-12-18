@@ -274,6 +274,23 @@ Same set-up as DR-02, with Guardian on "Ask every time" and "Your screen" (Setti
 5. Switch **Let tasks use the screen** off in Settings > AI and repeat step 2: the task cannot use the screen at all,
    not even to ask for it, and says so.
 
+### DR-13: Multi-monitor support
+
+Needs two monitors, and is worth most with different sizes or different scaling (for example 100 % and 150 %). Same
+set-up as DR-02. Put Notepad on the second monitor.
+
+1. Ask `look at the screen and tell me what is on each monitor`. The task asks the one question about the screen. The
+   first picture shows both monitors side by side, and the answer names both and says what is on each.
+2. Ask `click the File menu in Notepad`. The task looks at the second monitor by name (the timeline reads "Look at
+   monitor ..."), and then clicks: the ring and the words appear over the File menu on the **second** monitor, and the
+   click opens the menu there, not on the other one.
+3. Move Notepad to the main monitor and ask the same: the click lands there.
+4. With different scaling on the two monitors the ring and the click hit the same control on both. If they are off, write
+   down by how much and on which monitor.
+5. Switch the second monitor off (or unplug it) while a task works on it and ask for one more step. The step fails with
+   a plain message, and the task looks at all of the screen again (`monitor "all"`) and finds only the main monitor.
+6. With one monitor, the steps of a task say nothing about monitors.
+
 ### DR-15: Guide-only mode without taking control of the computer
 
 Same set-up as DR-02, with Notepad open and Guardian on **Suggest only** (Settings > Guardian). How well the task guides

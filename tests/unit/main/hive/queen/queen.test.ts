@@ -14,7 +14,7 @@ import { allCommands } from '@main/commands';
 import { AuditLog } from '@main/guardian/audit';
 import { Guardian } from '@main/guardian/gate';
 import { EmergencyStop } from '@main/guardian/stop';
-import { DesktopError, type DesktopPort } from '@main/hive/drive/ports';
+import { DesktopError, type DesktopPort, type ObserveOptions } from '@main/hive/drive/ports';
 import { createQueen, type QueenDeps } from '@main/hive/queen/queen';
 import { PLAN_OPTIONS } from '@main/hive/queen/planner';
 import type { FoundFile, MailDraft } from '@main/hive/tools/ports';
@@ -163,6 +163,8 @@ describe('the Queen and the screen', () => {
     width: 1280,
     height: 720,
     monitor: 'screen',
+    monitors: [{ id: 'screen', primary: true }],
+    shown: null,
     activeWindow: { title: 'Untitled - Notepad', app: 'notepad' },
   }));
 
@@ -178,18 +180,24 @@ describe('the Queen and the screen', () => {
       actGate?: Promise<void>;
       /** A step is refused with this. */
       actError?: DesktopError;
+      /** What the engine shows, one picture for each look, the last one for the rest. */
+      pictures?: readonly ScreenView[];
       onResume?: () => void;
       stopAll?: () => void;
       pollMs?: number;
     } = {},
   ) {
     const acts: DesktopAction[] = [];
+    const observed: Array<ObserveOptions | undefined> = [];
+    const shown = options.pictures ?? PICTURES;
     let looked = 0;
     let peeked = 0;
     let resumed = 0;
     const desktop: DesktopPort = {
-      observe: () =>
-        Promise.resolve(PICTURES[Math.min(looked++, PICTURES.length - 1)] ?? PICTURES[0]!),
+      observe: (_signal, observeOptions) => {
+        observed.push(observeOptions);
+        return Promise.resolve(shown[Math.min(looked++, shown.length - 1)] ?? PICTURES[0]!);
+      },
       act: async (action) => {
         acts.push(action);
         if (options.actError !== undefined) throw options.actError;
@@ -225,7 +233,7 @@ describe('the Queen and the screen', () => {
         ...(options.pollMs === undefined ? {} : { pollMs: options.pollMs }),
       },
     });
-    return { ...built, acts, peeked: () => peeked, resumed: () => resumed };
+    return { ...built, acts, observed, peeked: () => peeked, resumed: () => resumed };
   }
 
   const names = (request: ChatRequest | undefined): string[] =>
@@ -373,6 +381,48 @@ describe('the Queen and the screen', () => {
       'Click the Save button',
       'Checked the result',
     ]);
+  });
+
+  it('looks at the monitor the model chose, and the check before the step and the looks after it stay on that monitor', async () => {
+    const monitors = [
+      { id: 'DISPLAY1', primary: true },
+      { id: 'DISPLAY2', primary: false },
+    ];
+    const window = { title: 'Untitled - Notepad', app: 'notepad' };
+    const whole: ScreenView = {
+      png: 'all',
+      width: 1280,
+      height: 400,
+      monitor: 'DISPLAY1',
+      monitors,
+      shown: null,
+      activeWindow: window,
+    };
+    const side: ScreenView = { ...whole, png: 'side', height: 720, shown: 'DISPLAY2' };
+    const { queen, observed, acts } = withScreen({
+      pictures: [whole, side, side],
+      turns: [
+        [call('use_screen', WHY, 'u'), done],
+        [call('look_at_screen', {}, 'a'), done],
+        [call('look_at_screen', { monitor: 'DISPLAY2' }, 'b'), done],
+        [call('click', { x: 0.2, y: 0.1, what: 'the Save button' }, 'c'), done],
+        [text('I clicked Save.'), done],
+        [text('CHECKED: the Save dialog is open on the second monitor.'), done],
+      ],
+    });
+    queen.port.start(REQUEST);
+    await queen.manager.idle();
+
+    expect(queen.manager.list()[0]).toMatchObject({ state: 'succeeded' });
+    expect(acts).toHaveLength(1);
+    // The whole screen first, the second monitor when the model asked for it, and nothing else after that.
+    expect(observed[0]).toBeUndefined();
+    expect(observed[1]).toEqual({ monitor: 'DISPLAY2' });
+    expect(observed.slice(2).length).toBeGreaterThan(0);
+    expect(observed.slice(2).every((options) => options?.monitor === 'DISPLAY2')).toBe(true);
+    expect(queen.manager.list()[0]?.steps.map((step) => step.summary)).toContain(
+      'Look at monitor DISPLAY2',
+    );
   });
 
   it('does not say that a task that worked the screen is done when the model finds that it is not', async () => {
