@@ -120,6 +120,11 @@ export class DeskDiveEngine implements DesktopPort {
 
   constructor(private readonly deps: DeskDiveDeps) {}
 
+  /** Whether there is a program for a stop to reach: one that is running, or one that is still shaking hands. */
+  get running(): boolean {
+    return this.beginning !== null || this.client?.closed === false;
+  }
+
   private get timeouts(): DeskDiveTimeouts {
     return { ...DEFAULT_TIMEOUTS, ...this.deps.timeouts };
   }

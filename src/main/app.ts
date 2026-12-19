@@ -65,6 +65,7 @@ import { STOP_OPERATIONS } from './guardian/stopReport';
 import { createDiskFileSystem } from './hive/files/disk';
 import { createFilePort, createMailPort } from './hive/files/port';
 import { DeskDiveEngine } from './hive/drive/engine';
+import { screenEngineStop } from './hive/drive/stopping';
 import { registerHiveHandlers } from './hive/handlers';
 import { presentTasks } from './hive/presenter';
 import { createQueen, type Queen } from './hive/queen/queen';
@@ -650,7 +651,7 @@ export function bootstrap(mainDir: string): AppContext {
     version: DESKDIVE_VERSION,
     appVersion: app.getVersion(),
   });
-  stop.register({ id: 'screen-engine', cancel: () => screenEngine.stop() });
+  stop.register(screenEngineStop(screenEngine, logger));
   registerDriveHandlers({ router, engines, release: () => screenEngine.terminate() });
   engines.onChange(() => windows.send('settings', 'drive:status', engines.status()));
   queen = createQueen({

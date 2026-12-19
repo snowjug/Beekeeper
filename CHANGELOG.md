@@ -169,6 +169,11 @@ All notable changes to Beekeeper are documented here. The format follows
   (it is told to stop at once). Before, the mode was looked at only before each effect, so a helper that had begun
   but not yet done its work could still finish it. The step is then told that it did not work, and not that nothing was
   changed, since what the helper had done by then is not known.
+- A stop that reached only the screen engine is now written in the audit log. For the minute after the last task that
+  worked the screen the program is still up while no task is left to cancel, and a stop then (Esc, "stop", Settings >
+  Guardian > Stop) did stop it but counted as one that reached nothing: no line in the log, and the Settings button said
+  "Nothing was running". The engine now counts as one thing that the stop reached when a program is running (or still
+  starting), and not when there is none; a stop that fails later is told in the log.
 - Changing or removing one of several rules for the same program in Settings > Guardian is now written in the audit
   log. Before, the log compared only the rule that was written last for each program, while the policy applies the
   strictest, so removing a "never" rule that stood next to an "allow" rule for the same program (a loosening) left no
