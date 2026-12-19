@@ -68,7 +68,8 @@ const KINDS: Readonly<Record<string, (slots: Slots) => CommandKind>> = {
   lock: fixed('power.lock'),
   power: (slots) => POWER_KINDS[String(slots['action'])] ?? 'power.shutdown',
   'recycle-bin': fixed('trash.empty'),
-  screenshot: fixed('screen.capture'),
+  // It saves a PNG into Pictures and opens Capture Studio: a change of the disk, so read-only mode refuses it.
+  screenshot: fixed('file.write'),
 
   'copy-that': fixed('clipboard.write'),
   dictate: fixed('input.type'),

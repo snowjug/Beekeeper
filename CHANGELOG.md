@@ -129,10 +129,10 @@ All notable changes to Beekeeper are documented here. The format follows
 
 - Read-only mode (Settings > Guardian) now also covers the commands you speak or type. Before, it only refused the
   steps of the agent features that arrive in later versions. Now a command that changes something (opening an app, a
-  note, a timer, the volume or brightness, dark mode, the lock, sleep, restart, shut down, the Recycle Bin, copying,
-  dictating) is refused with "Read-only mode is on" and does nothing, and a command that only looks (the time, the
-  weather, a sum, a conversion, a definition, the battery, system information, your notes, timers and volume) works as
-  before. The stop and the help always work, so the switch can always be turned off again.
+  note, a timer, the volume or brightness, dark mode, the lock, sleep, restart, shut down, the Recycle Bin, a
+  screenshot, copying, dictating) is refused with "Read-only mode is on" and does nothing, and a command that only
+  looks (the time, the weather, a sum, a conversion, a definition, the battery, system information, your notes, timers
+  and volume) works as before. The stop and the help always work, so the switch can always be turned off again.
 - Esc in the assistant bar now also cancels a pending confirmation and a streamed answer, as the `stop` command always
   did. Before, it only closed the bar, stopped the voice and the microphone.
 - Answers of the optional Azure OpenAI feature now go through a model router, so that other language models can be

@@ -559,6 +559,7 @@ describe('read-only mode, for the commands the user says or types', () => {
     'empty the recycle bin',
     'google best pizza',
     'open wifi settings',
+    'take a screenshot',
   ];
   const LOOKS = [
     'calculate 15% of 2400',
@@ -586,6 +587,18 @@ describe('read-only mode, for the commands the user says or types', () => {
     const result = await service.submit(text, 'text');
     expect(result.cards.length).toBeGreaterThan(0);
     expect(result.cards[0]).not.toMatchObject({ title: 'Read-only mode is on' });
+  });
+
+  it('saves no screenshot and opens no Capture Studio, which it does when the mode is off', async () => {
+    const on = setup({ readOnly: true });
+    await on.service.submit('take a screenshot', 'text');
+    expect(on.effects).not.toContain('system.takeScreenshot');
+    expect(on.services.ui.openCaptureStudio).not.toHaveBeenCalled();
+
+    const off = setup({ readOnly: false });
+    await off.service.submit('take a screenshot', 'text');
+    expect(off.effects).toContain('system.takeScreenshot');
+    expect(off.services.ui.openCaptureStudio).toHaveBeenCalledOnce();
   });
 
   it('keeps the stop and the help working, so that the switch can always be turned off again', async () => {

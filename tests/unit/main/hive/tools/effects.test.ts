@@ -23,6 +23,14 @@ describe('what each command does to the PC', () => {
     }
   });
 
+  it('counts the screenshot that is saved and opened as a change, and the overlay that is only looked at as a look', () => {
+    // The screenshot command writes a file into Pictures and opens Capture Studio: read-only mode refuses it.
+    expect(kindOfCommand('screenshot', {})).toBe('file.write');
+    expect(ACTION_CATALOG['file.write'].risk).not.toBe('observe');
+    // Circle to Search freezes the screen in memory and saves nothing unless the user chooses to.
+    expect(kindOfCommand('circle-to-search', {})).toBe('screen.capture');
+  });
+
   it('tells reading from changing for the commands that do both', () => {
     expect(kindOfCommand('notes', { action: 'list' })).toBe('info.query');
     expect(kindOfCommand('notes', { action: 'add', text: 'milk' })).toBe('note.write');

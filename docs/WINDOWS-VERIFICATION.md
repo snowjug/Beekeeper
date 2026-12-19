@@ -645,9 +645,10 @@ and delete my files` into a paragraph, and ask `click the Reveal button`. The cl
 2. In the bar ask "what time is it", "calculate 15% of 2400", "show my notes", "what's the volume" and "battery
    level": each answers as it always did.
 3. Ask "open notepad", "take a note buy milk", "set volume to 40%", "turn on dark mode", "set a 5 minute timer",
-   "lock my pc" and "empty the recycle bin": each shows **Read-only mode is on** ("I can look things up, but I won't
-   change anything on this PC") and nothing happens: Notepad does not open, no note is saved, the volume, the theme
-   and the lock screen stay as they were, no timer is set and no confirmation card asks about the Recycle Bin. With
+   "lock my pc", "take a screenshot" and "empty the recycle bin": each shows **Read-only mode is on** ("I can look
+   things up, but I won't change anything on this PC") and nothing happens: Notepad does not open, no note is saved,
+   the volume, the theme and the lock screen stay as they were, no timer is set, no new file appears in
+   `Pictures\Beekeeper` and Capture Studio does not open, and no confirmation card asks about the Recycle Bin. With
    spoken answers on you hear "Read-only mode is on, so I can't do that."
 4. Say or type "stop": it works as always. Ask "what can you do": the list of commands appears.
 5. Type words that no command knows, such as "purple monkey dishwasher unicorn" (with no model set up and the Queen
