@@ -562,7 +562,8 @@ github.com and then tell me what the page says`, and before pressing **Allow** c
     not tell which app Windows opens this in"). A shortcut that leads to a script is held to the program that Windows
     opens that kind of file with: point a shortcut at a `.js` file, set Visual Studio Code (or any editor) as the program
     for `.js` files in Settings > Apps > Default apps, put `code` on "Never touch", and say `open` and the name of the
-    shortcut: it is refused as the editor is, and it is not taken for the Windows Script Host. Set the program for `.js`
+    shortcut followed by `and then tell me what is open` (a bare `open` and a name is the command that opens an app, which
+    is your own order and is not held to the rules): it is refused as the editor is, and it is not taken for the Windows Script Host. Set the program for `.js`
     files back and it is held to that one. A shortcut whose target is on a share, is a link (a symbolic link made with
     `mklink /D`, which needs an administrator or Developer Mode, or a junction made with `mklink /J` to a local folder)
     or has one on the way, or does not exist, asks at every level like the one to a folder, and nothing is looked at
