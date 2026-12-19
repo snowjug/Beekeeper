@@ -18,6 +18,7 @@ import type {
   RunContext,
 } from '../../commands/types';
 import type { GateRequest, GateRun, GuardTask } from '../../guardian/gate';
+import { guardServices } from './guarded';
 import { observationOf } from './observation';
 import type { HandlerPort } from './ports';
 import type { Toolbox } from './toolbox';
@@ -238,7 +239,7 @@ export function createToolRunner(deps: ExecutorDeps): ToolRunner {
         now: now(),
         turns: deps.turns(),
         settings: deps.settings(),
-        services,
+        services: guardServices(services, signal),
         logger: deps.logger,
         signal,
         newId: deps.newId,

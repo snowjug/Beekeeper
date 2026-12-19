@@ -103,7 +103,8 @@ the worst. The roadmap asks for this number to be published with the release.
 3. Press **Resume**: the next step starts and asks as before.
 4. Press **Cancel** while a permission card or a question is open: the task is headed **Task - Stopped** ("Stopped.
    Nothing more was done."), the open card goes away and nothing else runs.
-5. Start another task and press Esc: the task stops too, and so does the bar.
+5. Start another task (`open Notepad and then open Calculator`) and press Esc at once: the task stops too, and so does
+   the bar. Wait half a minute: no window opens after the stop, however slow the PC was to find the apps.
 6. Start another task and, while it waits for you (a question or a permission card), hide the bar with the hotkey
    `Ctrl+Shift+Space`, not with Esc: Esc is the emergency stop and ends the task, as step 5 shows. Press the hotkey
    again: the bar comes back **with the task card**, still waiting.

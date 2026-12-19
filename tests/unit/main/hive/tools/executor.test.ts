@@ -694,6 +694,71 @@ describe('an app that a name only comes close to, which is the one that opens', 
   });
 });
 
+describe('a step that is stopped while it waits for something', () => {
+  const notepad = (): AppMatch => {
+    const app = builtinApps().find((candidate) => candidate.name === 'Notepad');
+    if (app === undefined) throw new Error('Notepad is not in the catalogue');
+    return { app, score: 0.99 };
+  };
+  /** Looks for apps like the real list does, but answers only when the test says so. */
+  const answeringLater = () => {
+    const waiting: Array<(matches: AppMatch[]) => void> = [];
+    const findApps: SystemApi['findApps'] = () =>
+      new Promise<AppMatch[]>((resolve) => {
+        waiting.push(resolve);
+      });
+    return { waiting, findApps };
+  };
+
+  it('opens no app when the list of apps comes in after Esc was pressed', async () => {
+    const { waiting, findApps } = answeringLater();
+    const { run, task, call, spies, stop } = setup(
+      { autonomy: 'ask-risky' },
+      { programsOf, findApps },
+    );
+    const running = run(call('open_app', { name: 'notepad' }), task);
+    // The first lookup is the check that Guardian is asked after; the second is the command's own.
+    await vi.waitFor(() => expect(waiting).toHaveLength(1));
+    waiting[0]?.([notepad()]);
+    await vi.waitFor(() => expect(waiting).toHaveLength(2));
+    stop.trigger('esc');
+    waiting[1]?.([notepad()]);
+    const outcome = await running;
+    // Let whatever is left of the command run to its end.
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    expect(outcome.status).toBe('stopped');
+    expect(spies.launchApp).not.toHaveBeenCalled();
+  });
+
+  it('opens no app when the task is cancelled while the list is being read', async () => {
+    const { waiting, findApps } = answeringLater();
+    const { run, task, call, spies } = setup({ autonomy: 'ask-risky' }, { programsOf, findApps });
+    const running = run(call('open_app', { name: 'notepad' }), task);
+    await vi.waitFor(() => expect(waiting).toHaveLength(1));
+    waiting[0]?.([notepad()]);
+    await vi.waitFor(() => expect(waiting).toHaveLength(2));
+    task.cancel();
+    waiting[1]?.([notepad()]);
+    const outcome = await running;
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    expect(outcome.status).toBe('stopped');
+    expect(spies.launchApp).not.toHaveBeenCalled();
+  });
+
+  it('gives the program launcher the signal of the task, to look at it again before it starts the program', async () => {
+    const { run, task, call, spies } = setup(
+      { autonomy: 'ask-risky' },
+      {
+        programsOf,
+        findApps: (query, limit = 5) => Promise.resolve(rankApps(query, builtinApps(), limit)),
+      },
+    );
+    expect((await run(call('open_app', { name: 'notepad' }), task)).status).toBe('done');
+    expect(spies.launchApp.mock.calls[0]?.[1]).toBeInstanceOf(AbortSignal);
+    expect(spies.launchApp.mock.calls[0]?.[1]?.aborted).toBe(false);
+  });
+});
+
 describe('a step that Windows hands to the program that the user chose', () => {
   const HTTPS: HandedOver = { kind: 'address', scheme: 'https' };
   /** A port that says what it is told to, and writes down what it was asked. */

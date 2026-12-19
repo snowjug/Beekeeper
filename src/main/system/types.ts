@@ -84,8 +84,11 @@ export interface SystemApi {
   // --- apps -----------------------------------------------------------------
   /** Fuzzy-matches installed apps (Start Menu shortcuts, UWP apps) plus built-in aliases. Best first. */
   findApps(query: string, limit?: number): Promise<AppMatch[]>;
-  /** Launches an app previously returned by findApps. Arbitrary paths are never launched. */
-  launchApp(app: InstalledApp): Promise<void>;
+  /**
+   * Launches an app previously returned by findApps. Arbitrary paths are never launched. A `signal` that aborts
+   * before the program is started stops the call, which then rejects with the reason and starts nothing.
+   */
+  launchApp(app: InstalledApp, signal?: AbortSignal): Promise<void>;
   /** Gracefully closes windows of apps matching `query`. With `force`, kills what remains. */
   closeApp(query: string, options?: { force?: boolean }): Promise<CloseAppResult>;
 

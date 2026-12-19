@@ -1,0 +1,88 @@
+/**
+ * The services of the commands, for a step that can be stopped. A stop reaches the step only as a signal: it cannot
+ * undo what the step has done, and it cannot end the step while it waits (for a list of apps, for a file to be looked
+ * for) and then goes on. So a call that changes something on this PC, or starts something, looks at the signal first
+ * and does nothing once it has been given: whatever a stopped step finds when its wait is over, it changes nothing.
+ */
+import type { CommandServices } from '../../commands/types';
+
+/**
+ * The calls of each service that change something or start something. The reads (a list, a time, a forecast) go on.
+ * Those that return a promise refuse with one, and the others throw, as the call that they stand for would fail.
+ */
+export const GUARDED_CALLS = {
+  system: {
+    async: [
+      'launchApp',
+      'closeApp',
+      'openSettingsPage',
+      'lockWorkstation',
+      'emptyRecycleBin',
+      'power',
+      'setDarkMode',
+      'takeScreenshot',
+      'setVolume',
+      'adjustVolume',
+      'setMuted',
+      'setBrightness',
+    ],
+    sync: [],
+  },
+  ui: {
+    async: ['openExternal'],
+    sync: [
+      'openSettings',
+      'openCircleToSearch',
+      'startCapture',
+      'openCaptureStudio',
+      'startDictation',
+      'copyToClipboard',
+    ],
+  },
+  notes: { async: [], sync: ['add', 'deleteLast', 'clear'] },
+  timers: { async: [], sync: ['startTimer', 'schedule', 'cancel', 'cancelAll'] },
+} as const;
+
+/** The calls that are told the signal as well, to look at it again at their own last moment before they start something. */
+const GIVEN_THE_SIGNAL: ReadonlySet<string> = new Set(['launchApp']);
+
+/** What a refused call fails with: the reason of the stop, which is an Error as the stop of a task makes it. */
+const stopOf = (signal: AbortSignal): Error =>
+  signal.reason instanceof Error
+    ? signal.reason
+    : new Error('The task was stopped.', { cause: signal.reason });
+
+function guard<T extends object>(
+  target: T,
+  calls: { readonly async: readonly string[]; readonly sync: readonly string[] },
+  signal: AbortSignal,
+): T {
+  const asynchronous: ReadonlySet<string> = new Set(calls.async);
+  const synchronous: ReadonlySet<string> = new Set(calls.sync);
+  return new Proxy(target, {
+    get(object, key) {
+      const value: unknown = Reflect.get(object, key, object);
+      if (typeof key !== 'string' || typeof value !== 'function') return value;
+      const later = asynchronous.has(key);
+      if (!later && !synchronous.has(key)) return value;
+      const call = value as (...args: unknown[]) => unknown;
+      return (...args: unknown[]): unknown => {
+        if (signal.aborted) {
+          if (later) return Promise.reject(stopOf(signal));
+          throw stopOf(signal);
+        }
+        return call.apply(object, GIVEN_THE_SIGNAL.has(key) ? [...args, signal] : args);
+      };
+    },
+  });
+}
+
+export function guardServices(services: CommandServices, signal: AbortSignal): CommandServices {
+  return {
+    ...services,
+    system: guard(services.system, GUARDED_CALLS.system, signal),
+    ui: guard(services.ui, GUARDED_CALLS.ui, signal),
+    notes: guard(services.notes, GUARDED_CALLS.notes, signal),
+    timers: guard(services.timers, GUARDED_CALLS.timers, signal),
+  };
+}

@@ -76,24 +76,33 @@ export function createAppsApi(options: AppsApiOptions): AppsApi {
     ttlMs: options.ttlMs,
   });
 
-  async function startApp(app: InstalledApp): Promise<void> {
+  /** The last look before a program is started: a stop that came while the program was looked for is in time. */
+  const start = (
+    signal: AbortSignal | undefined,
+    ...call: Parameters<SpawnDetachedFn>
+  ): Promise<void> => {
+    signal?.throwIfAborted();
+    return spawnDetached(...call);
+  };
+
+  async function startApp(app: InstalledApp, signal?: AbortSignal): Promise<void> {
     switch (app.kind) {
       case 'shortcut':
         if (!(await fs.exists(app.target))) {
           throw new SystemError('not-found', `The shortcut for ${app.name} no longer exists.`);
         }
-        await spawnDetached(paths.explorer, [app.target]);
+        await start(signal, paths.explorer, [app.target]);
         return;
       case 'uwp':
-        await spawnDetached(paths.explorer, [`shell:AppsFolder\\${app.target}`]);
+        await start(signal, paths.explorer, [`shell:AppsFolder\\${app.target}`]);
         return;
       case 'builtin':
         // Built-in targets are fixed names from builtinApps.ts (membership was checked by the caller).
         if (isUriTarget(app.target)) {
-          await spawnDetached(paths.explorer, [app.target]);
+          await start(signal, paths.explorer, [app.target]);
         } else {
           // `start` gives console programs (cmd, PowerShell) their own window.
-          await spawnDetached(paths.cmd, ['/d', '/c', 'start', '', app.target], { hidden: true });
+          await start(signal, paths.cmd, ['/d', '/c', 'start', '', app.target], { hidden: true });
         }
     }
   }
@@ -154,14 +163,16 @@ export function createAppsApi(options: AppsApiOptions): AppsApi {
       return matches;
     },
 
-    async launchApp(app) {
+    async launchApp(app, signal) {
       await index.snapshot();
       if (!index.contains(app)) {
         throw new SystemError('not-found', `${app.name} is not in the list of installed apps.`);
       }
       try {
-        await startApp(app);
+        await startApp(app, signal);
       } catch (error) {
+        // A stop is no failure of the program: it was not started, and that is what the caller is told.
+        if (signal?.aborted === true && error === signal.reason) throw error;
         throw toSystemError(error, `Starting ${app.name}`);
       }
     },

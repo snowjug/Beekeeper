@@ -204,6 +204,49 @@ describe('launchApp', () => {
       message: 'Starting Notepad is not available on this PC.',
     });
   });
+
+  describe('for a task that is stopped', () => {
+    it('starts nothing when the stop comes while the shortcut is checked, and says it was the stop', async () => {
+      const { api, spawnDetached, fs } = setup();
+      const [spotify] = await api.findApps('spotify');
+      const waiting: { answer?: (exists: boolean) => void } = {};
+      fs.exists = () =>
+        new Promise<boolean>((resolve) => {
+          waiting.answer = resolve;
+        });
+      const stop = new AbortController();
+      const reason = new Error('stopped');
+      const launching = api.launchApp(spotify?.app as InstalledApp, stop.signal);
+      const outcome = expect(launching).rejects.toBe(reason);
+      // The shortcut is being looked for, and the answer is not in yet.
+      await vi.waitFor(() => expect(waiting.answer).toBeDefined());
+      stop.abort(reason);
+      waiting.answer?.(true);
+      await outcome;
+      expect(spawnDetached).not.toHaveBeenCalled();
+    });
+
+    it.each(['spotify', 'photos', 'notepad', 'settings'])(
+      'starts nothing for %s when the stop came before the call',
+      async (name) => {
+        const { api, spawnDetached } = setup();
+        const [found] = await api.findApps(name);
+        const stop = new AbortController();
+        stop.abort(new Error('stopped'));
+        await expect(api.launchApp(found?.app as InstalledApp, stop.signal)).rejects.toThrow(
+          'stopped',
+        );
+        expect(spawnDetached).not.toHaveBeenCalled();
+      },
+    );
+
+    it('starts the program as usual while nothing has stopped it', async () => {
+      const { api, spawnDetached } = setup();
+      const [spotify] = await api.findApps('spotify');
+      await api.launchApp(spotify?.app as InstalledApp, new AbortController().signal);
+      expect(spawnDetached).toHaveBeenCalledWith(PATHS.explorer, [`${MENU}\\Spotify.lnk`]);
+    });
+  });
 });
 
 describe('closeApp', () => {
