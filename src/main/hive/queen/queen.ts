@@ -234,6 +234,9 @@ export function createQueen(deps: QueenDeps): Queen {
     if (!isTaskFinished(view.state)) return;
     watch?.end(view.id);
     idle?.end(view.id);
+    // What the task saw of the screen, and the words read from it, are kept only while the task goes on.
+    screen?.forget(view.id);
+    deps.drive?.screenText.release?.();
     if (worked.delete(view.id)) void dropHeldStep();
     stateAtStart.delete(view.id);
   });

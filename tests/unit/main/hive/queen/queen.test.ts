@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ProviderInfo } from '@shared/ai/providers';
 import type { DesktopAction, EngineState, ScreenView } from '@shared/hive/drive';
 import { SettingsSchema, type Settings } from '@shared/settings';
+import { isTaskFinished } from '@shared/hive/task';
 import type { ChatRequest } from '@main/ai/chat';
 import type { RunEvent } from '@main/ai/fallback';
 import type { RunOptions } from '@main/ai/chatRunner';
@@ -231,6 +232,7 @@ describe('the Queen and the screen', () => {
     let resumed = 0;
     let released = 0;
     let stopped = 0;
+    let screenReleased = 0;
     // The window in front of the picture that was taken last is the only one on the fake screen.
     let latest: ScreenView = shown[0] ?? PICTURES[0]!;
     const desktop: DesktopPort = {
@@ -277,11 +279,16 @@ describe('the Queen and the screen', () => {
         desktop,
         windows: options.windows ?? windowsOf(() => latest),
         enabled: options.enabled ?? (() => true),
-        screenText: fakeScreenText({
-          text: (png) => options.words?.(png) ?? '',
-          onRead: () => options.afterLook?.(),
-          ...(options.reading === undefined ? {} : { reading: options.reading }),
-        }),
+        screenText: {
+          ...fakeScreenText({
+            text: (png) => options.words?.(png) ?? '',
+            onRead: () => options.afterLook?.(),
+            ...(options.reading === undefined ? {} : { reading: options.reading }),
+          }),
+          release: () => {
+            screenReleased += 1;
+          },
+        },
         // The screen needs no real moment to show what a step did, here.
         sleep: () => Promise.resolve(),
         ...(options.stopAll === undefined ? {} : { stopAll: options.stopAll }),
@@ -297,6 +304,7 @@ describe('the Queen and the screen', () => {
       resumed: () => resumed,
       released: () => released,
       stopped: () => stopped,
+      screenReleased: () => screenReleased,
     };
   }
 
@@ -1421,6 +1429,69 @@ describe('the Queen and the screen', () => {
       queen.port.start(REQUEST);
       await queen.manager.idle();
       expect(queen.manager.list()[0]).toMatchObject({ state: 'succeeded' });
+    });
+
+    describe('what the screen text kept of a picture', () => {
+      it('is let go when the task ends well, and not before', async () => {
+        const during: number[] = [];
+        let seen: () => number = () => -1;
+        const built = withScreen({
+          turns: [
+            [call('use_screen', WHY, 'u'), done],
+            [call('look_at_screen', {}, 'a'), done],
+            [text('Notepad is open.'), done],
+          ],
+          // The words of a picture are read in the middle of the task.
+          afterLook: () => {
+            during.push(seen());
+          },
+        });
+        seen = built.screenReleased;
+        built.queen.port.start(REQUEST);
+        await built.queen.manager.idle();
+        expect(built.queen.manager.list()[0]).toMatchObject({ state: 'succeeded' });
+        expect(during.length).toBeGreaterThan(0);
+        expect(during.every((count) => count === 0)).toBe(true);
+        expect(built.screenReleased()).toBeGreaterThanOrEqual(1);
+      });
+
+      it('is let go when the task is cancelled, too', async () => {
+        let open: () => void = () => undefined;
+        const gate = new Promise<void>((resolve) => {
+          open = resolve;
+        });
+        const built = withScreen({
+          observeHold: { gate },
+          turns: [
+            [call('use_screen', WHY, 'u'), done],
+            [call('look_at_screen', {}, 'a'), done],
+            [text('Notepad is open.'), done],
+          ],
+        });
+        const started = built.queen.port.start(REQUEST);
+        await vi.waitFor(() => expect(built.observed.length).toBeGreaterThan(0));
+        expect(built.screenReleased()).toBe(0);
+        if (started.ok) built.queen.manager.control(started.view.id, 'cancel');
+        open();
+        await built.queen.manager.idle();
+        expect(built.queen.manager.list()[0]).toMatchObject({ state: 'cancelled' });
+        expect(built.screenReleased()).toBeGreaterThanOrEqual(1);
+      });
+
+      it('is let go when the task fails, too', async () => {
+        const built = withScreen({
+          observeError: new DesktopError('crashed', 'raw'),
+          turns: [
+            [call('use_screen', WHY, 'u'), done],
+            [call('look_at_screen', {}, 'a'), done],
+            [text('I could not look.'), done],
+          ],
+        });
+        built.queen.port.start(REQUEST);
+        await built.queen.manager.idle();
+        expect(isTaskFinished(built.queen.manager.list()[0]?.state ?? 'running')).toBe(true);
+        expect(built.screenReleased()).toBeGreaterThanOrEqual(1);
+      });
     });
   });
 });

@@ -119,6 +119,11 @@ export interface DriveTools {
   unlocked: (taskId: string | undefined) => boolean;
   /** The user took over the mouse or keyboard: whatever the task saw before may have changed under it. */
   interrupted: (taskId: string) => void;
+  /**
+   * The task is over, however it ended: what it saw of the screen, the words read from it and what it typed are let go,
+   * and nothing of it is kept again.
+   */
+  forget: (taskId: string) => void;
 }
 
 /** The pause before each look that tells whether the screen has stopped changing after a step. */
@@ -133,6 +138,8 @@ export const SETTLE_LOOKS = 4;
 export const MISSES_BEFORE_ASKING = 3;
 /** Steps in a row that changed nothing after which a task may not work the screen any more. */
 export const MISSES_BEFORE_GIVING_UP = 5;
+/** How many of the tasks that are over are remembered as such, so that a step of one that was under way keeps nothing. */
+const MAX_TASKS_REMEMBERED_AS_OVER = 16;
 const NUMBER_WORDS = ['No', 'One', 'Two', 'Three', 'Four', 'Five'];
 const GIVE_UP =
   'Five steps in a row changed nothing, so no more steps on the screen are allowed in this task. Tell the user what you could not do.';
@@ -223,10 +230,19 @@ class Looks {
   private known: readonly MonitorInfo[] = [];
   /** What the task has typed, followed as a field with its cursor: a secret that is typed in pieces is whole in here. */
   private field = new TypedField();
+  /** The last tasks that are over: nothing of them is kept, though a step of one may still have been under way. */
+  private readonly over: string[] = [];
 
-  private enter(taskId: string): void {
-    if (taskId === this.taskId) return;
+  /** Whether the slot is the task's to keep things in: it is not for a task that is over. */
+  private enter(taskId: string): boolean {
+    if (this.over.includes(taskId)) return false;
+    if (taskId === this.taskId) return true;
     this.taskId = taskId;
+    this.reset();
+    return true;
+  }
+
+  private reset(): void {
     this.look = null;
     this.lost = null;
     this.missed = 0;
@@ -240,16 +256,26 @@ class Looks {
     this.field = new TypedField();
   }
 
+  /**
+   * The task is over, however it ended: the picture it last saw, the words read from it and what it typed are let go,
+   * and nothing of it is kept again, not even by a step of it that was still under way.
+   */
+  forget(taskId: string): void {
+    if (!this.over.includes(taskId)) this.over.push(taskId);
+    if (this.over.length > MAX_TASKS_REMEMBERED_AS_OVER) this.over.shift();
+    if (taskId !== this.taskId) return;
+    this.taskId = null;
+    this.reset();
+  }
+
   /** What the task has typed so far. A step is checked against it when it is planned, and taken into it when it is done. */
   fieldOf(taskId: string): TypedField {
-    this.enter(taskId);
-    return this.field;
+    return this.enter(taskId) ? this.field : new TypedField();
   }
 
   /** The task has asked to work the screen, and the user allowed it: the tools for it are offered from now on. */
   unlock(taskId: string): void {
-    this.enter(taskId);
-    this.screen = true;
+    if (this.enter(taskId)) this.screen = true;
   }
 
   unlocked(taskId: string | undefined): boolean {
@@ -268,7 +294,7 @@ class Looks {
 
   /** The task asks something of the engine. True the first time: that is when the task takes the engine for its own. */
   engage(taskId: string): boolean {
-    this.enter(taskId);
+    if (!this.enter(taskId)) return false;
     if (this.engagedFlag) return false;
     this.engagedFlag = true;
     return true;
@@ -280,8 +306,7 @@ class Looks {
   }
 
   check(taskId: string): void {
-    this.enter(taskId);
-    this.stateChecked = true;
+    if (this.enter(taskId)) this.stateChecked = true;
   }
 
   whyLost(taskId: string | undefined): string | null {
@@ -290,7 +315,7 @@ class Looks {
 
   /** A look the task made on purpose: from now on it may act on this. */
   remember(taskId: string, look: Look): void {
-    this.enter(taskId);
+    if (!this.enter(taskId)) return;
     this.look = look;
     this.lost = null;
     this.looked = true;
@@ -300,8 +325,7 @@ class Looks {
 
   /** From now on the task looks at this monitor and works on it; none: the whole screen. */
   choose(taskId: string, monitor: string | undefined): void {
-    this.enter(taskId);
-    this.monitor = monitor;
+    if (this.enter(taskId)) this.monitor = monitor;
   }
 
   /** The words of the look that has this picture were read: what a step is judged by besides what a model says. */
@@ -334,13 +358,14 @@ class Looks {
 
   /** A step ended in doubt: what was seen before it cannot be acted on any more. */
   lose(taskId: string, why: string): void {
-    this.enter(taskId);
+    if (!this.enter(taskId)) return;
     this.look = null;
     this.lost = why;
   }
 
   /** The engine was asked, and the window in front is one that is not looked at: there is nothing to act on. */
   withhold(taskId: string, why: string): void {
+    if (!this.enter(taskId)) return;
     this.lose(taskId, why);
     this.looked = true;
   }
@@ -351,14 +376,13 @@ class Looks {
 
   /** A step that changed nothing, or did not work. Returns how many in a row there have been. */
   miss(taskId: string): number {
-    this.enter(taskId);
+    if (!this.enter(taskId)) return 0;
     this.missed += 1;
     return this.missed;
   }
 
   hit(taskId: string): void {
-    this.enter(taskId);
-    this.missed = 0;
+    if (this.enter(taskId)) this.missed = 0;
   }
 }
 
@@ -1498,6 +1522,9 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
     hands: [click, movePointer, scroll, drag, typeText, pressKeys].map((tool) => tool.name),
     gateway: useScreen.name,
     unlocked: (taskId) => looks.unlocked(taskId),
+    forget: (taskId) => {
+      looks.forget(taskId);
+    },
     interrupted: (taskId) => {
       looks.interrupt(
         taskId,

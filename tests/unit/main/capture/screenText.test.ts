@@ -110,4 +110,38 @@ describe('the words of a picture of the screen', () => {
     expect(found?.words).toHaveLength(MAX_READ_WORDS);
     expect(found?.words[0]?.text).toBe('w0');
   });
+
+  it('are not kept once the task is over: the picture is let go, and the same picture is read afresh', async () => {
+    const recognize = vi.fn(() => Promise.resolve(resultOf(word('Send', 10, 20))));
+    const screenText = createScreenText({ recognize });
+    const png = pngOf(1280, 720);
+    await screenText.read(png, signal);
+    await screenText.find?.(png, signal);
+    expect(recognize).toHaveBeenCalledTimes(1);
+    screenText.release?.();
+    await screenText.read(png, signal);
+    expect(recognize).toHaveBeenCalledTimes(2);
+  });
+
+  it('are not put back by a reading that was still under way when the task ended', async () => {
+    let finish: (result: OcrResult) => void = () => undefined;
+    const recognize = vi
+      .fn<() => Promise<OcrResult>>()
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finish = resolve;
+          }),
+      )
+      .mockImplementation(() => Promise.resolve(resultOf(word('Send', 10, 20))));
+    const screenText = createScreenText({ recognize });
+    const png = pngOf(1280, 720);
+    const under = screenText.read(png, signal);
+    screenText.release?.();
+    finish(resultOf(word('Send', 10, 20)));
+    expect(await under).toBe('Send');
+    // The picture was not kept for the next task: reading it again is a new reading.
+    await screenText.read(png, signal);
+    expect(recognize).toHaveBeenCalledTimes(2);
+  });
 });

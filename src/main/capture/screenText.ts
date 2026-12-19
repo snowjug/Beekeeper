@@ -35,6 +35,10 @@ export function createScreenText(ocr: Pick<OcrService, 'recognize'>): ScreenText
   }
 
   return {
+    release: () => {
+      // A reading that is under way is not put back: it ends for whoever asked for it, and is kept for no one.
+      last = null;
+    },
     read: async (png, signal) => (await passOver(png, signal)).result.text,
     find: async (png, signal): Promise<ScreenReading | null> => {
       const { result, size } = await passOver(png, signal);

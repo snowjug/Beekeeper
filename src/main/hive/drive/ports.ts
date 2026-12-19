@@ -98,4 +98,9 @@ export interface ScreenTextPort {
    * reading of one picture is the one `read` made; null when the words could not be read. Absent: they cannot be told.
    */
   find?(png: string, signal: AbortSignal): Promise<ScreenReading | null>;
+  /**
+   * Lets go of the last picture that was read and of what was read from it: they are kept only to serve the two questions
+   * about one picture with one reading, and not a moment longer than the task they belong to.
+   */
+  release?(): void;
 }

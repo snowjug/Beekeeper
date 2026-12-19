@@ -212,28 +212,29 @@ function setup(
   const onWorking = vi.fn((_taskId: string) => undefined);
   const onEngaged = vi.fn((_taskId: string) => undefined);
   const onTakeover = vi.fn((_taskId: string, _what: 'paused' | 'stopped') => undefined);
-  const { tools, modules, acting, hands, unlocked, gateway, interrupted } = createDriveTools({
-    desktop,
-    screenText: {
-      read,
-      ...(options.reading === 'absent'
+  const { tools, modules, acting, hands, unlocked, gateway, interrupted, forget } =
+    createDriveTools({
+      desktop,
+      screenText: {
+        read,
+        ...(options.reading === 'absent'
+          ? {}
+          : {
+              find: (png: string, signal: AbortSignal) =>
+                found.find?.(png, signal) ?? Promise.resolve(null),
+            }),
+      },
+      ...(windows === null ? {} : { windows }),
+      ...(options.mayLookAt === undefined ? {} : { mayLookAt: options.mayLookAt }),
+      ...(options.mayCapture === undefined ? {} : { mayCapture: options.mayCapture }),
+      ...(options.engineAtStart === undefined
         ? {}
-        : {
-            find: (png: string, signal: AbortSignal) =>
-              found.find?.(png, signal) ?? Promise.resolve(null),
-          }),
-    },
-    ...(windows === null ? {} : { windows }),
-    ...(options.mayLookAt === undefined ? {} : { mayLookAt: options.mayLookAt }),
-    ...(options.mayCapture === undefined ? {} : { mayCapture: options.mayCapture }),
-    ...(options.engineAtStart === undefined
-      ? {}
-      : { engineAtStart: () => Promise.resolve(options.engineAtStart?.() ?? null) }),
-    sleep,
-    onWorking,
-    onEngaged,
-    onTakeover,
-  });
+        : { engineAtStart: () => Promise.resolve(options.engineAtStart?.() ?? null) }),
+      sleep,
+      onWorking,
+      onEngaged,
+      onTakeover,
+    });
   let counter = 0;
   const runTool = createToolRunner({
     toolbox: new Toolbox(tools),
@@ -272,6 +273,7 @@ function setup(
     unlocked,
     gateway,
     interrupted,
+    forget,
     onWorking,
     onEngaged,
     onTakeover,
@@ -331,6 +333,61 @@ describe('switching to the screen', () => {
     await run(begin('task-2'), 'look_at_screen');
     expect(unlocked('task-2')).toBe(false);
     expect(unlocked('task-1')).toBe(false);
+  });
+
+  describe('when the task is over', () => {
+    const NEXT = { x: 0.5, y: 0.5, what: 'the button' };
+
+    it('lets go of what it saw: the picture, and with it every step that was to be done on it', async () => {
+      const { run, begin, unlocked, forget, desktop } = setup();
+      const task = begin('task-1');
+      await run(task, 'use_screen', reason);
+      expect((await run(task, 'look_at_screen')).status).toBe('done');
+      expect(unlocked('task-1')).toBe(true);
+
+      forget('task-1');
+
+      expect(unlocked('task-1')).toBe(false);
+      const blind = await run(task, 'click', NEXT);
+      expect(blind.status).toBe('refused');
+      expect(desktop.acts).toEqual([]);
+    });
+
+    it('keeps nothing of a look that was still under way when it ended', async () => {
+      const { run, begin, forget, desktop } = setup();
+      const task = begin('task-1');
+      await run(task, 'use_screen', reason);
+      forget('task-1');
+      // A step of the task that was under way brings its picture to a model that no longer asks for it, and no more.
+      expect((await run(task, 'look_at_screen')).status).toBe('done');
+      const blind = await run(task, 'click', NEXT);
+      expect(blind.status).toBe('refused');
+      expect(desktop.acts).toEqual([]);
+    });
+
+    it('forgets what it typed: the field of a task that is over is not the field of the next one', async () => {
+      const { run, begin, forget } = setup();
+      const first = begin('task-1');
+      await run(first, 'use_screen', reason);
+      await run(first, 'look_at_screen');
+      await run(first, 'type_text', { text: 'sk-' });
+      forget('task-1');
+      const second = begin('task-2');
+      await run(second, 'use_screen', reason);
+      await run(second, 'look_at_screen');
+      // The first piece of a key is not in the field of the new task: its last piece is no key.
+      expect((await run(second, 'type_text', { text: 'x'.repeat(24) })).status).toBe('done');
+    });
+
+    it('does not take anything from the task that goes on', async () => {
+      const { run, begin, unlocked, forget } = setup();
+      const task = begin('task-2');
+      await run(task, 'use_screen', reason);
+      await run(task, 'look_at_screen');
+      forget('task-1');
+      expect(unlocked('task-2')).toBe(true);
+      expect((await run(task, 'click', NEXT)).status).not.toBe('refused');
+    });
   });
 
   it('still lets go of an engine that the user stopped before this task, at the first look after the way in', async () => {

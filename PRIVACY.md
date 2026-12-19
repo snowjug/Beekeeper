@@ -73,7 +73,7 @@ within 1280 by 800 pixels and sends it to the model that plans the task, togethe
 the words that OCR reads on this PC from the same picture (which Guardian scans for instructions meant for the assistant
 and which are never treated as instructions; the picture that comes back after a step gets the same reading, and a
 picture whose words cannot be read is handed over as unchecked, after which every change asks). The picture is never saved by Beekeeper: it lives in memory until the task
-ends, and the model is shown only the newest two. Before a task that worked the screen may say that it is done, the same
+ends (whichever way it ends: done, failed or cancelled), together with the words that were read from it, and the model is shown only the newest two. Before a task that worked the screen may say that it is done, the same
 model is asked once more, with those two pictures, to check the result. With a model in the cloud the pictures leave this
 PC, and anything visible on the screen at that moment goes with them, so close what is private before you allow a look;
 "Keep questions on this PC" keeps them on this PC. The same reading also says where each word is, and Beekeeper uses it
