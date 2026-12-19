@@ -534,6 +534,52 @@ describe('a refusal, and what goes wrong after it', () => {
     expect(error).toMatchObject({ kind: 'server' });
   });
 
+  it.each([[null], ['unavailable'], [-1], [true], [{}], [[]], [1.5]])(
+    'is still a refusal when what the frame says it used is not a count to go by: %j',
+    async (unusable) => {
+      const frames = [
+        { ...blocked, usage: { prompt_tokens: unusable, completion_tokens: 0 } },
+        {
+          choices: [{ index: 0, delta: {}, finish_reason: 'content_filter' }],
+          usage: { prompt_tokens: unusable, completion_tokens: 0 },
+        },
+      ];
+      for (const frame of frames) {
+        const harness = setup(() => sseResponse([event(frame), DONE]));
+        const { events, error } = await collect(harness);
+        expect(error).toMatchObject({ kind: 'content-filter' });
+        // The count that cannot be used is left out, and the one that can is kept.
+        expect(events).toContainEqual({ type: 'usage', outputTokens: 0 });
+        expect(events.some((item) => item.type === 'usage' && 'inputTokens' in item)).toBe(false);
+      }
+    },
+  );
+
+  it('is still a refusal when what the frame says it used is no object at all', async () => {
+    for (const usage of ['unavailable', 12, [1, 2]]) {
+      const harness = setup(() => sseResponse([event({ ...blocked, usage }), DONE]));
+      const { error } = await collect(harness);
+      expect(error).toMatchObject({ kind: 'content-filter' });
+    }
+  });
+
+  it('is a failure of the server when the error is not told as an object, and not a frame that is passed over', async () => {
+    for (const failure of ['boom', 500, [], { code: null }, { code: { nested: 1 } }]) {
+      const harness = setup(() => sseResponse([event({ error: failure }), delta('ignored'), DONE]));
+      const { events, error } = await collect(harness);
+      expect(error, JSON.stringify(failure)).toMatchObject({ kind: 'server' });
+      expect(events.some((item) => item.type === 'text')).toBe(false);
+    }
+  });
+
+  it('is no failure when the frame says that there is no error', async () => {
+    const frame = { error: null, choices: [{ index: 0, delta: { content: 'hello' } }] };
+    const harness = setup(() => sseResponse([event(frame), finish('stop'), DONE]));
+    const { events, error } = await collect(harness);
+    expect(error).toBeNull();
+    expect(events).toContainEqual({ type: 'text', delta: 'hello' });
+  });
+
   it('stays a refusal when the server sends an error after it', async () => {
     const harness = setup(() =>
       sseResponse([finish('content_filter'), event({ error: { message: 'boom', code: 500 } })]),

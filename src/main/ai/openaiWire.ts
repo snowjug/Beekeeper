@@ -96,6 +96,12 @@ export function toWireBody(request: ChatRequest, options: WireBodyOptions = {}):
   return body;
 }
 
+/**
+ * A count of tokens that can be used: a whole number, never negative. What is not one is left out as if it was not
+ * there: a count that makes no sense must not take the rest of the frame with it, a refusal least of all.
+ */
+const tokenCount = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional().catch(undefined);
+
 const ChunkSchema = z.object({
   choices: z
     .array(
@@ -121,16 +127,20 @@ const ChunkSchema = z.object({
     )
     .optional(),
   usage: z
-    .object({ prompt_tokens: z.number().optional(), completion_tokens: z.number().optional() })
-    .nullish(),
-  error: z
-    .object({
-      message: z.string().optional(),
-      code: z.union([z.string(), z.number()]).optional(),
-      type: z.string().optional(),
-    })
-    .optional(),
+    .object({ prompt_tokens: tokenCount, completion_tokens: tokenCount })
+    .nullish()
+    .catch(undefined),
+  // Anything but nothing in this place is a server that failed: what it says of itself is only looked at for the one
+  // refusal that is told as an error, and a message that cannot be read does not make the failure go unnoticed.
+  error: z.unknown().optional(),
 });
+
+/** The code that a server gives an error, when it gives one that can be read. */
+function errorCodeOf(failure: unknown): string | number | undefined {
+  if (typeof failure !== 'object' || failure === null || Array.isArray(failure)) return undefined;
+  const code = (failure as { code?: unknown }).code;
+  return typeof code === 'string' || typeof code === 'number' ? code : undefined;
+}
 
 interface PendingCall {
   id: string;
@@ -189,11 +199,11 @@ class Assembler {
       }
     }
 
-    if (chunk.error !== undefined) {
+    if (chunk.error !== undefined && chunk.error !== null) {
       // A filter that says so as an error (how Azure refuses a prompt) is the same refusal as a finish reason of
       // "content_filter": the request was answered, so it is raised when the stream ends, once what may still follow
       // it has been read. Any other error ends the answer at once.
-      if (chunk.error.code === 'content_filter') {
+      if (errorCodeOf(chunk.error) === 'content_filter') {
         this.filtered = true;
         return;
       }
