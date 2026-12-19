@@ -392,7 +392,7 @@ export class CircleController {
       const streamId = newStreamId();
       this.store
         .getState()
-        .setAi({ status: 'streaming', text: '', streamId, question, message: '' });
+        .setAi({ status: 'streaming', text: '', streamId, question, message: '', notice: '' });
       await this.bridge.invoke('circle:askAi', {
         sessionId,
         rect,
@@ -411,6 +411,7 @@ export class CircleController {
   private onAiChunk(event: {
     streamId: string;
     delta?: string;
+    notice?: string;
     done?: boolean;
     error?: string;
   }): void {
@@ -418,6 +419,7 @@ export class CircleController {
     if (event.streamId !== ai.streamId) return;
     if (event.error) setAi({ status: 'error', message: event.error });
     else if (event.done) setAi({ status: 'done' });
+    else if (event.notice) setAi({ notice: event.notice });
     else if (event.delta) setAi({ text: ai.text + event.delta });
   }
 

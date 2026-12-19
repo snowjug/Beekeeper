@@ -17,6 +17,8 @@ const SPEECH_TIMEOUT_MS = 10_000;
 /** The most a connection test of a language model may take, a slow local model included. */
 const PROVIDER_TEST_TIMEOUT_MS = 45_000;
 const REGION = /^[a-z0-9-]{1,40}$/i;
+/** What the user is told when an answer ran out of room: what there is of it is shown, and it is not the whole. */
+const CUT_OFF_NOTICE = 'The answer was cut off: the model ran out of room.';
 
 export interface SecretReader {
   get(name: 'speech' | 'openai'): string | null;
@@ -46,6 +48,8 @@ export interface VisionRequest {
 export type VisionEmit = (event: {
   streamId: string;
   delta?: string;
+  /** A word to the user about the answer as it is (it was cut off): shown with it, and not part of it. */
+  notice?: string;
   done?: boolean;
   error?: string;
 }) => void;
@@ -55,6 +59,8 @@ interface AnswerSink {
   delta: (text: string) => void;
   /** Which model answers, and why another one took over. */
   source: (source: { model?: string; notice?: string }) => void;
+  /** The answer ran out of room: what there is of it was shown, and the user is told that it is not the whole. */
+  cutOff: () => void;
   done: () => void;
   error: (message: string) => void;
 }
@@ -107,6 +113,7 @@ export class AiService implements AnswerStreamer {
       {
         delta: (delta) => emit({ cardId, delta }),
         source: (source) => emit({ cardId, ...source }),
+        cutOff: () => emit({ cardId, notice: CUT_OFF_NOTICE }),
         done: () => emit({ cardId, done: true }),
         error: (message) => emit({ cardId, error: message }),
       },
@@ -126,8 +133,9 @@ export class AiService implements AnswerStreamer {
       { needs: ['vision'] },
       {
         delta: (delta) => emit({ streamId, delta }),
-        // The overlay shows one answer: which model gave it does not matter there.
+        // The overlay shows one answer: which model gave it does not matter there. That it was cut off does.
         source: () => undefined,
+        cutOff: () => emit({ streamId, notice: CUT_OFF_NOTICE }),
         done: () => emit({ streamId, done: true }),
         error: (message) => emit({ streamId, error: message }),
       },
@@ -177,9 +185,7 @@ export class AiService implements AnswerStreamer {
         else if (event.type === 'provider') sink.source({ model: event.info.model });
         else if (event.type === 'fallback') sink.source({ notice: describeFallback(event) });
         // An answer that ran out of room is shown as far as it goes, and said to be cut off.
-        else if (event.type === 'done' && event.reason === 'length') {
-          sink.source({ notice: 'The answer was cut off: the model ran out of room.' });
-        }
+        else if (event.type === 'done' && event.reason === 'length') sink.cutOff();
       }
       sink.done();
     } catch (error) {

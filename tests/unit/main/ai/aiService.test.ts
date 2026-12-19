@@ -344,6 +344,45 @@ describe('AiService streaming', () => {
     expect(events).toEqual([{ streamId: 's', done: true }]);
   });
 
+  it('says that the circled answer was cut off when the model ran out of room, and still shows what there is of it', async () => {
+    const { runner } = scripted([
+      { type: 'provider', info: AZURE },
+      text('The first half of'),
+      { type: 'done', reason: 'length' },
+    ]);
+    const { ai } = service({ chat: runner });
+    const events: unknown[] = [];
+    await ai.askAboutImage(
+      { png: Buffer.from('png'), question: undefined, streamId: 's' },
+      new AbortController().signal,
+      (e) => events.push(e),
+    );
+    // What there is of the answer, the warning, and only then that the answer is over: not an answer that looks whole.
+    expect(events).toEqual([
+      { streamId: 's', delta: 'The first half of' },
+      { streamId: 's', notice: expect.stringContaining('cut off') as string },
+      { streamId: 's', done: true },
+    ]);
+  });
+
+  it('tells nothing of which model answered or took over about a circled picture, only that it was cut off', async () => {
+    const { runner } = scripted([
+      { type: 'provider', info: AZURE },
+      { type: 'fallback', from: AZURE, to: OLLAMA, reason: 'server' },
+      text('A cat.'),
+      done,
+    ]);
+    const { ai } = service({ chat: runner });
+    const events: unknown[] = [];
+    await ai.askAboutImage(
+      { png: Buffer.from('png'), question: undefined, streamId: 's' },
+      new AbortController().signal,
+      (e) => events.push(e),
+    );
+    expect(JSON.stringify(events)).not.toContain('notice');
+    expect(JSON.stringify(events)).not.toContain('model');
+  });
+
   it('asks only a model that can see pictures for the circled region, and shows just the text', async () => {
     const { runner, asked } = scripted([
       { type: 'provider', info: AZURE },

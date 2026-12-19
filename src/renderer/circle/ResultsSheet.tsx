@@ -6,7 +6,7 @@ import type { Rect } from '@shared/geometry';
 import { detectSmartActions, type SmartActionType } from '@shared/smartActions';
 import { AnswerMarkdown } from './AnswerMarkdown';
 import { useController } from './context';
-import { useCircleStore } from './store';
+import { useCircleStore, type AiState } from './store';
 
 const SMART_ICONS: Record<SmartActionType, IconName> = {
   url: 'link',
@@ -247,21 +247,28 @@ function AskSection() {
           </Button>
         )}
       </form>
-      {ai.status !== 'idle' ? (
-        <div className="mt-3" aria-live="polite">
-          {ai.question ? (
-            <p className="mb-1 text-[13px] text-fg-muted">&ldquo;{ai.question}&rdquo;</p>
-          ) : null}
-          {ai.text === '' && streaming ? <Skeleton /> : null}
-          {ai.text !== '' ? <AnswerMarkdown text={ai.text} /> : null}
-          {ai.status === 'error' ? (
-            <p className="text-[14px] text-danger" role="alert">
-              {ai.message ?? 'The answer could not be completed.'}
-            </p>
-          ) : null}
-        </div>
-      ) : null}
+      {ai.status !== 'idle' ? <AiAnswer ai={ai} /> : null}
     </section>
+  );
+}
+
+/** The answer to a question about the selection as far as it goes, and a word about it when it is not the whole. */
+export function AiAnswer({ ai }: { ai: AiState }) {
+  const streaming = ai.status === 'streaming';
+  return (
+    <div className="mt-3" aria-live="polite">
+      {ai.question ? (
+        <p className="mb-1 text-[13px] text-fg-muted">&ldquo;{ai.question}&rdquo;</p>
+      ) : null}
+      {ai.text === '' && streaming ? <Skeleton /> : null}
+      {ai.text !== '' ? <AnswerMarkdown text={ai.text} /> : null}
+      {ai.notice ? <p className="mt-1 text-[13px] text-fg-muted">{ai.notice}</p> : null}
+      {ai.status === 'error' ? (
+        <p className="text-[14px] text-danger" role="alert">
+          {ai.message ?? 'The answer could not be completed.'}
+        </p>
+      ) : null}
+    </div>
   );
 }
 

@@ -287,7 +287,13 @@ export const eventSchemas = {
 
   'circle:session': out<CircleSession>(),
   'circle:cancel': out<{ reason: 'hotkey' | 'blur' | 'display-change' | 'api' }>(),
-  'circle:aiChunk': out<{ streamId: string; delta?: string; done?: boolean; error?: string }>(),
+  'circle:aiChunk': out<{
+    streamId: string;
+    delta?: string;
+    notice?: string;
+    done?: boolean;
+    error?: string;
+  }>(),
 } satisfies { [K in EventChannel]: z.ZodType };
 
 export type InvokeInput<C extends InvokeChannel> = z.input<(typeof invokeSchemas)[C]['input']>;

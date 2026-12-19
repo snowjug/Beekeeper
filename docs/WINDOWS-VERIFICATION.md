@@ -934,6 +934,9 @@ Continue with the two models of AI-04 (neither is marked "Can see pictures").
 2. Add an Ollama model named "Eyes" with **Model** `llava`, tick **Can see pictures** and switch it on. Circle something
    again and press **Ask about this**: an answer about the picture streams in. Ask a text question in the bar: it is
    still answered by "Quick" (the card reads "Answer - llama3.2:1b"), not by "Eyes".
+3. An answer that runs out of room says so. Set the model's answer limit very low (a few tokens, where the model has
+   one), circle something and press **Ask about this**: what the model got as far as is shown, and under it a line
+   reads "The answer was cut off: the model ran out of room." Ask again with the limit raised: the line is gone.
 
 Voice (Settings > Voice), vision (**Can see pictures** of each model) and reasoning (**Best for** and **Answers**) are
 three separate settings: changing one never changes another.

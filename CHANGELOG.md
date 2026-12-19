@@ -217,6 +217,10 @@ All notable changes to Beekeeper are documented here. The format follows
   disappear while the answer still gave its path. The picture is looked at again before each try of a deletion that
   Windows refuses while a scanner or a synchronisation client holds the file, so that what was put in its place during
   the wait is not deleted either.
+- "Ask about this" on a circled region no longer shows a cut-off answer as if it were whole. When the model ran out of
+  room the bar said so, but the Circle to Search overlay dropped that word and marked the half answer as done. The
+  overlay now keeps what there is of the answer and says under it that the answer was cut off (which model answered
+  still does not show there); the line is gone for the next question.
 - A screenshot whose writing failed no longer deletes a file that somebody put in its place. The half picture that the
   failed write left was taken away by whatever was at its name once the deletion was tried again (a deletion that Windows
   refused while a scanner held the file), and the cleanup after the failure took whatever was there for the half. Now

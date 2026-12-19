@@ -20,6 +20,8 @@ export interface AiState {
   streamId: string | null;
   question: string;
   message?: string;
+  /** A word about the answer as it is, shown with it: it was cut off. */
+  notice?: string;
 }
 
 export interface CircleState {
