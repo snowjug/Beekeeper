@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -125,6 +125,65 @@ describe('appending', () => {
     expect(second.seq).toBe(2);
     expect(second.prev).toBe(first.hash);
     expect(log.verify()).toMatchObject({ ok: true, entries: 2 });
+  });
+});
+
+describe('a write that does not end', () => {
+  const FILE = 'audit-000001.jsonl';
+
+  it('takes back what a write left in the file when it failed halfway, so that the next entry does not run on after it', () => {
+    const { log, storage } = setup();
+    log.append({ type: 'system', note: 'opened' });
+    storage.tearNextAppend = true;
+    expect(() => log.append({ type: 'decision', verdict: 'allow', summary: 'click' })).toThrow(
+      AuditWriteError,
+    );
+    // Not a byte of the entry that could not be stored is left.
+    expect(storage.read(FILE).endsWith('\n')).toBe(true);
+    expect(storage.lines(FILE)).toHaveLength(1);
+
+    const next = log.append({ type: 'decision', verdict: 'allow', summary: 'click' });
+    expect(next.seq).toBe(2);
+    expect(log.verify()).toMatchObject({ ok: true, entries: 2 });
+    expect(log.recent(1)[0]).toMatchObject({
+      type: 'decision',
+      verdict: 'allow',
+      summary: 'click',
+    });
+  });
+
+  it('writes nothing more while the end of the file cannot be put right, and puts it right as soon as it can', () => {
+    const { log, storage } = setup();
+    log.append({ type: 'system', note: 'opened' });
+    storage.tearNextAppend = true;
+    storage.truncateFails = true;
+    expect(() => log.append({ type: 'decision', verdict: 'allow' })).toThrow(AuditWriteError);
+    const torn = storage.read(FILE);
+    expect(torn.endsWith('\n')).toBe(false);
+
+    // A decision cannot be written after a half line: it would be one line with the half and could not be read.
+    expect(() => log.append({ type: 'decision', verdict: 'allow' })).toThrow(AuditWriteError);
+    expect(storage.read(FILE)).toBe(torn);
+
+    storage.truncateFails = false;
+    expect(log.append({ type: 'decision', verdict: 'allow' }).seq).toBe(2);
+    expect(storage.lines(FILE)).toHaveLength(2);
+    expect(log.verify()).toMatchObject({ ok: true, entries: 2 });
+  });
+
+  it('takes back the half of a first entry in a new file as well', () => {
+    const { log, clock, storage } = setup({ maxFileBytes: 400 });
+    fill(log, clock, 1);
+    storage.tearNextAppend = true;
+    expect(() => log.append({ type: 'decision', verdict: 'allow', summary: 'step 1' })).toThrow(
+      AuditWriteError,
+    );
+    expect(storage.list()).toEqual([FILE, 'audit-000002.jsonl']);
+    expect(storage.read('audit-000002.jsonl')).toBe('');
+
+    expect(log.append({ type: 'decision', verdict: 'allow', summary: 'step 1' }).seq).toBe(2);
+    expect(storage.lines('audit-000002.jsonl')).toHaveLength(1);
+    expect(log.verify()).toMatchObject({ ok: true, entries: 2, files: 2 });
   });
 });
 
@@ -450,6 +509,77 @@ describe('opening an existing log', () => {
   });
 });
 
+describe('opening a log whose last write did not end', () => {
+  const FILE = 'audit-000001.jsonl';
+  const HALF = '{"v":1,"seq":9,"ts":"2026-12-18T09:3';
+
+  it('takes off the half of an entry that was being written, says so in the log, and goes on with a chain that holds', () => {
+    const { log, clock, storage, open } = setup();
+    fill(log, clock, 2);
+    storage.files.set(FILE, `${storage.read(FILE)}${HALF}`);
+
+    const reopened = open();
+    expect(reopened.status()).toMatchObject({ healthy: true, problem: null });
+    expect(storage.read(FILE).endsWith('\n')).toBe(true);
+    expect(storage.read(FILE)).not.toContain(HALF);
+    // The note is the third entry, so that what was taken off is not taken off without a trace.
+    const note = reopened.recent(1)[0];
+    expect(note).toMatchObject({ seq: 3, type: 'system', actor: 'guardian' });
+    expect(note?.note).toContain('half written');
+
+    expect(reopened.append({ type: 'decision', verdict: 'allow' }).seq).toBe(4);
+    expect(reopened.verify()).toMatchObject({ ok: true, entries: 4, firstSeq: 1, lastSeq: 4 });
+  });
+
+  it('takes the whole of a first entry that was cut off in a new file, and begins the chain again', () => {
+    const { storage, open } = setup();
+    storage.files.set(FILE, HALF);
+    const reopened = open();
+    expect(reopened.verify()).toMatchObject({ ok: true, entries: 1, firstSeq: 1 });
+    expect(reopened.recent(1)[0]).toMatchObject({ seq: 1, prev: GENESIS_HASH, type: 'system' });
+  });
+
+  it('puts the line break back after a last entry that is whole, and keeps the entry', () => {
+    const { log, clock, storage, open } = setup();
+    fill(log, clock, 2);
+    storage.files.set(FILE, storage.read(FILE).trimEnd());
+
+    const reopened = open();
+    expect(storage.read(FILE).endsWith('\n')).toBe(true);
+    expect(reopened.recent(5).map((entry) => entry.seq)).toEqual([2, 1]);
+    expect(reopened.append({ type: 'decision', verdict: 'allow' }).seq).toBe(3);
+    expect(reopened.verify()).toMatchObject({ ok: true, entries: 3 });
+  });
+
+  it('writes nothing while the half of an entry cannot be taken off, and carries on once it can', () => {
+    const { log, clock, storage, open } = setup();
+    fill(log, clock, 2);
+    storage.files.set(FILE, `${storage.read(FILE)}${HALF}`);
+    storage.truncateFails = true;
+
+    const reopened = open();
+    expect(reopened.status().healthy).toBe(false);
+    const before = storage.read(FILE);
+    expect(() => reopened.append({ type: 'decision', verdict: 'allow' })).toThrow(AuditWriteError);
+    expect(storage.read(FILE)).toBe(before);
+
+    storage.truncateFails = false;
+    expect(reopened.append({ type: 'decision', verdict: 'allow' }).seq).toBe(3);
+    expect(storage.lines(FILE)).toHaveLength(3);
+    expect(reopened.verify()).toMatchObject({ ok: true, entries: 3 });
+  });
+
+  it('leaves a line that has its end alone, however damaged it is: that is for the check to report', () => {
+    const { log, clock, storage, open } = setup();
+    fill(log, clock, 2);
+    storage.files.set(FILE, `${storage.read(FILE)}${HALF}\n`);
+    const reopened = open();
+    expect(storage.read(FILE)).toContain(HALF);
+    expect(reopened.status().healthy).toBe(false);
+    expect(reopened.verify()).toMatchObject({ ok: false, problem: 'bad-line', line: 3 });
+  });
+});
+
 describe('clearing', () => {
   it('deletes every file and begins a new chain that says why', () => {
     const { log, clock, storage } = setup({ maxFileBytes: 700, maxFiles: 50 });
@@ -509,6 +639,34 @@ describe('the folder on disk', () => {
     expect(() => storage.append('../audit-000001.jsonl', 'x')).toThrow('Not an audit file name');
     expect(() => storage.remove('..\\audit-000001.jsonl')).toThrow('Not an audit file name');
     expect(storage.size('audit-000009.jsonl')).toBe(0);
+  });
+
+  it('takes the end off a file and never makes one longer, and leaves a file that is not there alone', () => {
+    const storage = createFolderAuditStorage(folder());
+    storage.append('audit-000001.jsonl', 'one\ntwo\nhalf');
+    storage.truncate('audit-000001.jsonl', 8);
+    expect(storage.read('audit-000001.jsonl')).toBe('one\ntwo\n');
+    storage.truncate('audit-000001.jsonl', 100);
+    expect(storage.read('audit-000001.jsonl')).toBe('one\ntwo\n');
+    expect(storage.size('audit-000001.jsonl')).toBe(8);
+    storage.truncate('audit-000002.jsonl', 0);
+    expect(storage.list()).toEqual(['audit-000001.jsonl']);
+    expect(() => storage.truncate('..\\audit-000001.jsonl', 0)).toThrow('Not an audit file name');
+  });
+
+  it('takes the half of an entry off that a crash left at the end of a file, when the log is opened', () => {
+    const dir = join(folder(), 'audit');
+    const storage = createFolderAuditStorage(dir);
+    const first = new AuditLog({ storage, now: () => START });
+    first.append({ type: 'system', note: 'one' });
+    first.append({ type: 'system', note: 'two' });
+    appendFileSync(join(dir, 'audit-000001.jsonl'), '{"v":1,"seq":3,"ts":"2026-1');
+
+    const second = new AuditLog({ storage, now: () => START + 1 });
+    expect(second.status().healthy).toBe(true);
+    expect(second.append({ type: 'system', note: 'four' }).seq).toBe(4);
+    expect(second.verify()).toMatchObject({ ok: true, entries: 4, firstSeq: 1, lastSeq: 4 });
+    expect(readFileSync(join(dir, 'audit-000001.jsonl'), 'utf8')).not.toContain('2026-1"');
   });
 
   it('lists nothing when the folder does not exist yet', () => {

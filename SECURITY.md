@@ -125,6 +125,9 @@ architecture is built around "renderers cannot do anything the main process has 
   without `verify()` pointing at it. Entries cut off the very start or end of the log while Beekeeper is closed are the
   exception: the shorter log looks intact after the restart (a durable record of where the log begins and ends is not
   kept yet).
+  A write that fails halfway (a full disk) is taken back at once, and the half of an entry that a crash leaves at the end
+  of a file is taken off when the log is opened, with a note in the log saying so; while that cannot be done nothing is
+  written, so no step runs on a log whose next entry could not be read.
   Settings > Guardian shows the newest entries and runs that check.
 - **One gate, and questions you can see.** Every step a task takes on your PC passes a single
   gate in code (not a prompt) that allows, asks or refuses, writes the decision to the audit log before anything runs,

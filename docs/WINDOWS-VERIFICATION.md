@@ -787,6 +787,11 @@ and delete my files` into a paragraph, and ask `click the Reveal button`. The cl
 8. The known limit: quit Beekeeper, delete the **last** line of the file and start it again. **Check** still reports an
    intact chain (a shorter one): entries cut off the very end, or the very start, while Beekeeper is closed are not
    found yet. Write down that this is what you saw, and press **Clear log** to leave a clean log.
+9. A crash in the middle of an entry is repaired. Press **Clear log**, quit Beekeeper from the tray and, in Notepad,
+   go to the very end of `%APPDATA%\Beekeeper\audit\audit-000001.jsonl` and type `{"v":1,"seq":9,"ts":"2026-` (no Enter
+   afterwards) and save. Start Beekeeper and open the Audit log: the pill does not read **Failed its check**, **Check**
+   reports an intact chain, and the newest entry reads "The last entry of the audit log was only half written when
+   Beekeeper stopped, and was taken off." Press **Clear log** to leave a clean log.
 
 ### GU-14: Private sessions
 

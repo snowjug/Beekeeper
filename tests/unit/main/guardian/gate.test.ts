@@ -499,6 +499,25 @@ describe('no audit, no action', () => {
     expect(await task.run(click, execute)).toMatchObject({ status: 'done' });
   });
 
+  it('writes a readable decision for the next step when the record of the one before was only half written', async () => {
+    const { guardian, storage, audit } = setup(allowNotepad);
+    const task = guardian.beginTask({ taskId: 't', actor: 'queen' });
+    const execute = vi.fn(() => Promise.resolve('saved'));
+    storage.tearNextAppend = true;
+    expect(await task.run(click, execute)).toMatchObject({
+      status: 'denied',
+      decision: { code: 'audit-failed' },
+    });
+    expect(execute).not.toHaveBeenCalled();
+
+    expect(await task.run(click, execute)).toMatchObject({ status: 'done' });
+    // The half line was taken back, so the decision that came before the step is a line of its own that can be read.
+    expect(audit.recent(100)).toContainEqual(
+      expect.objectContaining({ type: 'decision', verdict: 'allow', summary: click.summary }),
+    );
+    expect(audit.verify().ok).toBe(true);
+  });
+
   it('does not run a step whose approval cannot be written down, though the decision to ask was', async () => {
     const { guardian, approvals, storage } = setup();
     // The question is asked (its decision is written), the answer is yes, and the record of that yes cannot be written.

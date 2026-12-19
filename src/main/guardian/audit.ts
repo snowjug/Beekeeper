@@ -27,6 +27,9 @@ export interface AuditStorage {
   list(): string[];
   read(name: string): string;
   append(name: string, text: string): void;
+  /** Takes the end off a file, so that it is `bytes` long: never longer. A file that is not there is left as it is. */
+  truncate(name: string, bytes: number): void;
+  /** How long a file is: 0 when it is not there, and an error when it cannot be looked at. */
   size(name: string): number;
   remove(name: string): void;
 }
@@ -194,6 +197,12 @@ export class AuditLog implements AuditSink {
   private head: { seq: number; hash: string } | null = null;
   private healthy = true;
   private problem: string | null = null;
+  /**
+   * What puts the end of the newest file right, when the last write to it did not end: a write that failed halfway
+   * leaves the half of an entry behind, and the next entry would run on after it, as one line that nothing can read. Until
+   * it has been done, nothing is written (a step that is not on record does not run).
+   */
+  private mend: (() => void) | null = null;
 
   constructor(options: AuditLogOptions) {
     this.storage = options.storage;
@@ -216,7 +225,17 @@ export class AuditLog implements AuditSink {
     const entry: AuditEntry = { ...body, hash: entryHash(body) };
     const line = `${JSON.stringify(entry)}\n`;
     try {
-      this.storage.append(this.fileFor(Buffer.byteLength(line)), line);
+      this.mendTheEnd();
+      const file = this.fileFor(Buffer.byteLength(line));
+      const before = this.storage.size(file);
+      try {
+        this.storage.append(file, line);
+      } catch (error) {
+        // Whatever of the entry reached the file goes again: it is the half of a line, and the next one must not follow it.
+        this.mend = () => this.storage.truncate(file, before);
+        this.tryToMend();
+        throw error;
+      }
     } catch (error) {
       throw new AuditWriteError(error);
     }
@@ -297,7 +316,13 @@ export class AuditLog implements AuditSink {
   status(): AuditStatus {
     const names = this.storage.list();
     let bytes = 0;
-    for (const name of names) bytes += this.storage.size(name);
+    for (const name of names) {
+      try {
+        bytes += this.storage.size(name);
+      } catch {
+        // A file that cannot be looked at is counted as nothing: the size is for the screen, and not a check.
+      }
+    }
     const newest = this.recent(1)[0];
     return {
       entries: this.countEntries(names),
@@ -316,6 +341,8 @@ export class AuditLog implements AuditSink {
     for (const name of names) this.storage.remove(name);
     this.seq = 0;
     this.lastHash = GENESIS_HASH;
+    // The files that a half-written end was waiting to be put right in are gone.
+    this.mend = null;
     // A new chain begins: its first entry is where it begins.
     this.head = null;
     this.healthy = true;
@@ -329,6 +356,7 @@ export class AuditLog implements AuditSink {
   }
 
   private open(): void {
+    const tornOff = this.repairTheEnd();
     const result = this.verify();
     if (!result.ok) {
       this.healthy = false;
@@ -342,6 +370,56 @@ export class AuditLog implements AuditSink {
     }
     // What is there when the log is opened is where it begins: what was cut off while Beekeeper was closed is not known.
     this.head = this.firstEntry();
+    if (tornOff) {
+      this.note(
+        'The last entry of the audit log was only half written when Beekeeper stopped, and was taken off.',
+      );
+    }
+  }
+
+  /** A note in the chain, for what the log itself did. It is on record as best it can be, and never stops the opening. */
+  private note(text: string): void {
+    try {
+      this.append({ type: 'system', actor: 'guardian', note: text });
+    } catch (error) {
+      this.logger.warn('A note could not be written to the Guardian audit log', error);
+    }
+  }
+
+  /**
+   * A last line that has no end: the write of an entry was cut off (the power went, Beekeeper was ended). If what is there
+   * is a whole entry, only its line break is missing and is put back; if it is the half of one, it is taken off, so that the
+   * next entry does not run on after it and the chain goes on from the entry before. Returns whether half of an entry was
+   * taken off. A line that has its end is left to the check, however damaged it is.
+   */
+  private repairTheEnd(): boolean {
+    const newest = this.storage.list().at(-1);
+    if (newest === undefined) return false;
+    const text = this.storage.read(newest);
+    if (text === '' || text.endsWith('\n')) return false;
+    const kept = text.slice(0, text.lastIndexOf('\n') + 1);
+    const whole = typeof parseEntry(text.slice(kept.length)) !== 'string';
+    this.mend = whole
+      ? () => this.storage.append(newest, '\n')
+      : () => this.storage.truncate(newest, Buffer.byteLength(kept));
+    return this.tryToMend() && !whole;
+  }
+
+  /** Does what the end of the file is waiting for. Returns whether it is done: when it is not, nothing is written. */
+  private tryToMend(): boolean {
+    try {
+      this.mendTheEnd();
+      return true;
+    } catch (error) {
+      this.logger.warn('The end of a Guardian audit file could not be put right', error);
+      return false;
+    }
+  }
+
+  private mendTheEnd(): void {
+    if (this.mend === null) return;
+    this.mend();
+    this.mend = null;
   }
 
   /** The entry that the oldest file begins with; null when there is none or it cannot be read. */

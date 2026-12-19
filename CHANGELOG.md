@@ -168,6 +168,11 @@ All notable changes to Beekeeper are documented here. The format follows
   the process that ends a program. Before, the mode was looked at only before each effect, so a helper that had begun
   but not yet done its work could still finish it. The step is then told that it did not work, and not that nothing was
   changed, since what the helper had done by then is not known.
+- The audit log is no longer left unreadable by a write that fails halfway. After a full disk or a crash in the middle of
+  an entry, the half of the entry stayed in the file, the next entry was written onto the end of it, and the check then
+  reported a broken log for good, while steps went on running with no readable record. The half is now taken back at
+  once, or taken off when Beekeeper starts (with a note in the log saying so); while it cannot be removed, nothing is
+  written and no step runs.
 
 ## [1.1.1] - 2026-11-11
 

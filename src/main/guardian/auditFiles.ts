@@ -6,9 +6,13 @@ import {
   readFileSync,
   rmSync,
   statSync,
+  truncateSync,
 } from 'node:fs';
 import { join } from 'node:path';
 import { isAuditFileName, type AuditStorage } from './audit';
+
+const isMissing = (error: unknown): boolean =>
+  error instanceof Error && (error as NodeJS.ErrnoException).code === 'ENOENT';
 
 /** The audit log on disk: one folder of audit-000001.jsonl files. Only names of that shape are touched. */
 export function createFolderAuditStorage(dir: string): AuditStorage {
@@ -23,11 +27,24 @@ export function createFolderAuditStorage(dir: string): AuditStorage {
       mkdirSync(dir, { recursive: true });
       appendFileSync(pathOf(name), text, 'utf8');
     },
-    size: (name) => {
+    truncate: (name, bytes) => {
+      const path = pathOf(name);
       try {
-        return statSync(pathOf(name)).size;
-      } catch {
-        return 0;
+        // Only ever shorter: a file that is not longer than that is as it should be, and is not made longer with zeros.
+        if (statSync(path).size > bytes) truncateSync(path, bytes);
+      } catch (error) {
+        if (!isMissing(error)) throw error;
+      }
+    },
+    size: (name) => {
+      const path = pathOf(name);
+      try {
+        return statSync(path).size;
+      } catch (error) {
+        // A file that cannot be looked at is not "empty": what is done with the size (a file is put back to what it
+        // was) must not be done with a guess.
+        if (isMissing(error)) return 0;
+        throw error;
       }
     },
     remove: (name) => rmSync(pathOf(name), { force: true }),
