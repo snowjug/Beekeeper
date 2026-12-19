@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ProviderInfo } from '@shared/ai/providers';
 import type { DesktopAction, EngineState, ScreenView } from '@shared/hive/drive';
 import { SettingsSchema, type Settings } from '@shared/settings';
-import { isTaskFinished } from '@shared/hive/task';
+import { isTaskFinished, type TaskView } from '@shared/hive/task';
 import type { ChatRequest } from '@main/ai/chat';
 import type { RunEvent } from '@main/ai/fallback';
 import type { RunOptions } from '@main/ai/chatRunner';
@@ -1547,6 +1547,50 @@ describe('the Queen and the screen', () => {
       expect(answer).toContain('untrusted-data');
       expect(acts).toEqual([]);
       expect(queen.manager.list()[0]).toMatchObject({ state: 'succeeded' });
+    });
+
+    it('puts what the Queen says on the view of the task before she waits, and the reference of a mark, or why none could be placed, on its step', async () => {
+      const { queen } = withScreen({
+        windowReader: reader,
+        turns: [
+          [call('use_screen', WHY, 'u'), done],
+          [call('read_window', {}, 'r'), done],
+          [call('look_at_screen', {}, 'l'), done],
+          [call('highlight_control', { control: 'r1.1', label: 'Save' }, 'h'), done],
+          [call('highlight_control', { control: 'r1.9' }, 'x'), done],
+          [
+            text('Click the Save button now. I will wait here until the window changes.'),
+            call('wait_for_change', { seconds: 1 }, 'w'),
+            done,
+          ],
+          [text('It is saved.'), done],
+        ],
+      });
+      const views: TaskView[] = [];
+      queen.manager.onChange((view) => views.push(view));
+      queen.port.start(REQUEST);
+      await queen.manager.idle();
+
+      // While the wait was under way, the card already held the instruction that the user is waited for.
+      const waiting = views.find((view) =>
+        view.steps.some((step) => step.tool === 'wait for change' && step.state === 'running'),
+      );
+      expect(waiting?.said).toEqual([
+        'Click the Save button now. I will wait here until the window changes.',
+      ]);
+
+      const [task] = queen.manager.list();
+      expect(task).toMatchObject({ state: 'succeeded', answer: 'It is saved.' });
+      expect(task?.said).toBeUndefined();
+      const steps = task?.steps ?? [];
+      const marks = steps.filter((step) => step.tool === 'highlight control');
+      expect(marks).toHaveLength(2);
+      expect(marks[0]?.detail).toContain('r1.1');
+      expect(marks[0]?.detail).toContain('Save');
+      expect(marks[1]?.detail).toBe('There is no such control in that read.');
+      expect(steps.find((step) => step.tool === 'wait for change')?.detail).toContain(
+        'Nothing changed',
+      );
     });
   });
 
