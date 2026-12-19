@@ -96,6 +96,7 @@ export function createFilePort(deps: FilePortDeps): FilePort {
   ): Promise<{ shown: string; real: string }[]> => {
     const found: { shown: string; real: string }[] = [];
     for (const shown of roots()) {
+      if (signal.aborted) return [];
       const real = await deps.fs.realpath(shown);
       if (signal.aborted) return [];
       if (real === null) continue;
@@ -110,12 +111,13 @@ export function createFilePort(deps: FilePortDeps): FilePort {
 
     find: async (query, limit, signal) => {
       const words = wordsOf(query);
-      if (words.length === 0) return [];
+      if (words.length === 0 || signal.aborted) return [];
       const places = await protectedPlaces();
       const starts = await searchRoots(places, signal);
       const matches: FoundFile[] = [];
       const queue: { root: string; path: string; real: string; depth: number }[] = [];
       for (const { shown, real } of starts) {
+        if (signal.aborted) break;
         // A folder of documents that Windows keeps out of sight is no more searched than a folder inside one.
         if (await deps.fs.isHidden(shown)) continue;
         queue.push({ root: shown, path: shown, real, depth: 0 });
@@ -133,6 +135,8 @@ export function createFilePort(deps: FilePortDeps): FilePort {
           continue;
         }
         for (const entry of entries) {
+          // A stop that came while Windows was asked something ends the search before it asks anything more.
+          if (signal.aborted) break;
           visited += 1;
           if (visited > MAX_VISITED) break;
           const { name } = entry;
@@ -155,7 +159,10 @@ export function createFilePort(deps: FilePortDeps): FilePort {
           // Only what would be listed is asked about, which keeps a big folder quick. A file may be hidden by Windows
           // whatever its name looks like.
           if (await deps.fs.isHidden(path)) continue;
+          if (signal.aborted) break;
           const info = await deps.fs.stat(path);
+          // What was found after the stop is not handed on.
+          if (signal.aborted) break;
           if (info === null || !info.isFile) continue;
           matches.push({
             path,

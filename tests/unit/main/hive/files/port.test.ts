@@ -31,6 +31,9 @@ class FakeDisk implements FileSystemPort {
   readdirCalls: string[] = [];
   /** Every path that the disk was asked about, by any of its calls: a path that is not a place to look at is not here. */
   readonly touched: string[] = [];
+  /** Called as each call begins, with its name and its path: where a test stops the task in the middle of one. */
+  onCall: ((call: 'readdir' | 'stat' | 'realpath' | 'isHidden', path: string) => void) | null =
+    null;
   private held: {
     call: 'realpath' | 'stat';
     when: (path: string) => boolean;
@@ -94,6 +97,7 @@ class FakeDisk implements FileSystemPort {
   readdir(path: string): Promise<readonly DirEntry[]> {
     this.readdirCalls.push(path);
     this.touched.push(path);
+    this.onCall?.('readdir', path);
     if (this.unreadable.has(this.key(path))) return Promise.reject(new Error('EACCES'));
     const prefix = `${this.key(this.resolve(path) ?? path)}\\`;
     const entries: DirEntry[] = [];
@@ -109,6 +113,7 @@ class FakeDisk implements FileSystemPort {
 
   async stat(path: string) {
     this.touched.push(path);
+    this.onCall?.('stat', path);
     await this.pause('stat', path);
     const real = this.resolve(path);
     const node = real === null ? undefined : this.nodes.get(this.key(real));
@@ -120,6 +125,7 @@ class FakeDisk implements FileSystemPort {
 
   async realpath(path: string): Promise<string | null> {
     this.touched.push(path);
+    this.onCall?.('realpath', path);
     await this.pause('realpath', path);
     return this.resolve(path);
   }
@@ -131,6 +137,7 @@ class FakeDisk implements FileSystemPort {
   isHidden(path: string): Promise<boolean> {
     this.touched.push(path);
     this.hiddenAsked.push(path);
+    this.onCall?.('isHidden', path);
     return Promise.resolve(this.hiddenPaths.has(this.key(path)));
   }
 }
@@ -340,6 +347,85 @@ describe('looking for files', () => {
     fake.readdirCalls = [];
     expect(await port.find('report', 10, stopped.signal)).toEqual([]);
     expect(fake.readdirCalls).toEqual([]);
+  });
+
+  describe('when the task is stopped while it looks', () => {
+    /** Three hundred files that all match: the search would ask Windows about every one of them. */
+    const crowded = (): FakeDisk => {
+      const fake = disk();
+      put(fake, DOCUMENTS, dir);
+      for (let index = 0; index < 300; index += 1) {
+        put(fake, `${DOCUMENTS}\\report-${index}.txt`, doc(index));
+      }
+      return fake;
+    };
+    /** Stops the task as the first call that `when` accepts begins, and lets that call go on. */
+    const stopAt = (
+      fake: FakeDisk,
+      when: (call: 'readdir' | 'stat' | 'realpath' | 'isHidden', path: string) => boolean,
+    ): AbortSignal => {
+      const stopped = new AbortController();
+      fake.onCall = (call, path) => {
+        if (when(call, path)) stopped.abort();
+      };
+      return stopped.signal;
+    };
+
+    it('asks about no file after the one that was being asked about when the stop came, and gives nothing it found after it', async () => {
+      const fake = crowded();
+      const signal = stopAt(fake, (call) => call === 'stat');
+      const { port } = setup(fake, { roots: [DOCUMENTS] });
+      expect(await port.find('report', 5, signal)).toEqual([]);
+      expect(fake.touched.filter((path) => path.endsWith('.txt'))).toHaveLength(2);
+    });
+
+    it('asks nothing more once the stop came while it asked whether a file is hidden', async () => {
+      const fake = crowded();
+      const signal = stopAt(fake, (call, path) => call === 'isHidden' && path.endsWith('.txt'));
+      const { port } = setup(fake, { roots: [DOCUMENTS] });
+      expect(await port.find('report', 5, signal)).toEqual([]);
+      expect(fake.touched.filter((path) => path.endsWith('.txt'))).toHaveLength(1);
+    });
+
+    it('lists no entry of a folder that was being read when the stop came', async () => {
+      const fake = crowded();
+      const signal = stopAt(fake, (call) => call === 'readdir');
+      const { port } = setup(fake, { roots: [DOCUMENTS] });
+      expect(await port.find('report', 5, signal)).toEqual([]);
+      expect(fake.touched.filter((path) => path.endsWith('.txt'))).toEqual([]);
+    });
+
+    it('does not go on to the next folder of documents after the stop that came while it asked about the first', async () => {
+      const fake = crowded();
+      put(fake, DOWNLOADS, dir);
+      put(fake, `${DOWNLOADS}\\report.txt`, doc(1));
+      const signal = stopAt(fake, (call, path) => call === 'isHidden' && path === DOCUMENTS);
+      const { port } = setup(fake);
+      expect(await port.find('report', 5, signal)).toEqual([]);
+      expect(fake.hiddenAsked).toEqual([DOCUMENTS]);
+    });
+
+    it('does not look at the folders of documents when the stop came while the protected places were looked at', async () => {
+      const fake = crowded();
+      const { port } = setup(fake, { roots: [DOCUMENTS] });
+      const stopped = new AbortController();
+      const held = fake.hold('realpath', (path) => path === OWN_DATA);
+      const finding = port.find('report', 5, stopped.signal);
+      await held.reached;
+      stopped.abort();
+      held.release();
+      expect(await finding).toEqual([]);
+      expect(fake.touched).not.toContain(DOCUMENTS);
+    });
+
+    it('asks the disk nothing when the stop came before the search began', async () => {
+      const fake = crowded();
+      const stopped = new AbortController();
+      stopped.abort();
+      const { port } = setup(fake);
+      expect(await port.find('report', 5, stopped.signal)).toEqual([]);
+      expect(fake.touched).toEqual([]);
+    });
   });
 
   it('gives up after looking at a great many entries, and still returns what it found', async () => {
