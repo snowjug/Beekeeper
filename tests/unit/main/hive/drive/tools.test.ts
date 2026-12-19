@@ -1000,7 +1000,9 @@ describe('windows that may not be looked at', () => {
     expect(JSON.stringify(outcome)).not.toContain('vault');
     expect(JSON.stringify(outcome)).not.toContain('hunter2');
     expect(outcome.observation).toContain('never looks at');
-    expect(outcome.observation).toContain('Ask the user to bring another window to the front');
+    expect(outcome.observation).toContain('Ask the user to close that window or minimise it');
+    // A window that is only covered by another is still in the picture, so bringing another one to the front is no advice.
+    expect(outcome.observation).not.toContain('bring another window');
     // The words of the window are not in what the model is told, not even to say which window it was.
     expect(outcome.observation).not.toMatch(/keepass|vault/i);
     expect(read).not.toHaveBeenCalled();
@@ -1080,6 +1082,20 @@ describe('a window that may not be looked at, beside the one in front', () => {
     expect(outcome.observation).toContain('close it or move it out of the way');
     expect(JSON.stringify(outcome)).not.toMatch(/keepass|vault|hunter2/i);
     expect(read).not.toHaveBeenCalled();
+  });
+
+  it('is still on the screen when the window in front covers it completely: putting another window in front of it does not help', async () => {
+    const covering = win('notepad.exe', 'Untitled - Notepad', SCREEN_BOUNDS);
+    const windows = new FakeWindows([covering, win('keepass.exe', 'Vault - KeePass', RIGHT)]);
+    const { run, begin, read } = setup({ windows, mayLookAt });
+    const outcome = await run(begin(), 'look_at_screen');
+    expect(outcome.status).toBe('failed');
+    expect(outcome.pictures).toBeUndefined();
+    expect(outcome.observation).toContain('never looks at');
+    expect(read).not.toHaveBeenCalled();
+    // Once it is gone from the screen (minimised, closed) the same look works.
+    windows.windows = [covering];
+    expect(pixels(await run(begin(), 'look_at_screen'))).toEqual(['one']);
   });
 
   it('has not been looked at, so nothing may be done on the screen, and says why', async () => {

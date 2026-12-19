@@ -569,15 +569,19 @@ time" and "Your screen" on "Ask for each task". This check covers what a task is
 of Circle to Search and Photo assist.
 
 1. Open the password manager and bring it to the front. Ask `look at the screen and tell me what is open`. Allow the
-   look. The task says that it cannot see the window in front and asks you to bring another window to the front. The
+   look. The task says that it cannot see the window in front and asks you to close it or minimise it. The
    message does not name the program, and no picture appears on the task card.
-2. Put Notepad in front and ask again: the look works as usual.
+2. Minimise the password manager (or close it), put Notepad in front and ask again: the look works as usual. Putting
+   Notepad in front of the password manager is not enough: a window that is only behind another is still on the screen
+   and in the picture, so the look is refused, as in step 5, until the password manager is minimised or closed.
 3. In Settings > Guardian > Apps add a rule for Notepad, **Never touch**. Bring Notepad to the front and ask for a look:
    the task cannot see it, as in step 1. Remove the rule: it can see it again. Add the same rule for "Notepad" with the
    title text "secret", and open a document called "secret.txt": a look at it is refused, a look at "notes.txt" is not.
-4. Start a task that clicks a link in a browser which brings the password manager to the front (for example a link that
-   opens its web page or app). After the click the task says that the window in front is now one it never looks at and
-   that it cannot see the result; the timeline reads "the window in front is not looked at".
+4. Bring the password manager back (restore it from the taskbar, or open it again: the checks from here on need it, and
+   step 3 needed it out of the picture). Start a task that clicks a link in a browser which brings the password manager
+   to the front (for example a link that opens its web page or app). After the click the task says that the window in
+   front is now one it never looks at and that it cannot see the result; the timeline reads "the window in front is not
+   looked at".
 5. Put Notepad in front on the left half of the screen and the password manager beside it on the right half, so that
    both are in the picture. Ask for a look: the task cannot see the screen and asks you to close the other window or
    move it out of the way; the message does not name the program, and no picture appears on the task card. Cover the

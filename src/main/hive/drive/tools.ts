@@ -1447,7 +1447,7 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
         if (first && taskId !== '') deps.onWorking?.(taskId);
         return failure(
           ctx,
-          `${OFF_LIMITS.slice(0, -1)}, so there is no picture of it. Ask the user to bring another window to the front, then look again.`,
+          `${OFF_LIMITS.slice(0, -1)}, so there is no picture of it. Ask the user to close that window or minimise it, then look again.`,
         );
       }
       if (seen.hidden) {
