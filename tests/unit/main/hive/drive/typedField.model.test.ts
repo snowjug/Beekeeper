@@ -155,8 +155,12 @@ const KEYS: ReadonlyArray<readonly string[]> = [
   ['ctrl', 'v'],
   ['ctrl', 'shift', 'v'],
   ['escape'],
+  ['f1'],
   ['f2'],
+  ['f4'],
   ['f5'],
+  ['f9'],
+  ['ctrl', 'f5'],
   ['ctrl', 's'],
   ['ctrl', 'f'],
   ['ctrl', 'z'],
@@ -250,9 +254,10 @@ function pressing(keys: readonly string[], random: Random): (program: Program) =
         if (shift) return program.replace('!');
         break;
       case 'escape':
-      case 'f2':
-      case 'f5':
         return;
+      case 'f5':
+        // Notepad puts the time and the date in where the cursor is: a date ends in digits that are hexadecimal.
+        return program.replace('4:36 AM 12/19/2026');
       case 's':
       case 'f':
         if (ctrl && !alt) return;

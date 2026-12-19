@@ -412,12 +412,12 @@ const MOVEMENT: ReadonlySet<string> = new Set([
 ]);
 /** The letters of a chord with Control that leave the text as it is: copy, save, print, find, new, open, the address bar. */
 const KEEPS_TEXT: ReadonlySet<string> = new Set(['c', 's', 'p', 'f', 'n', 'o', 'l']);
-const FUNCTION_KEY = /^f(?:[1-9]|1[0-2])$/;
+const FUNCTION_KEY = /^f(?:[1-9]|1\d|2[0-4])$/;
 
 /**
  * What a chord does to a field: the text it types, a move of the cursor or an erasure that can be followed, a change
- * that cannot (Enter, Tab, the arrows up and down, a selection, any chord with Control or Alt), or nothing when only
- * modifiers are held.
+ * that cannot (Enter, Tab, the arrows up and down, a selection, any chord with Control or Alt, any function key), or
+ * nothing when only modifiers are held.
  */
 export function editOfChord(keys: readonly string[]): FieldEdit | undefined {
   const names = new Set(keys);
@@ -426,6 +426,10 @@ export function editOfChord(keys: readonly string[]): FieldEdit | undefined {
   const shift = names.has('shift');
   const ctrl = names.has('ctrl');
   const alt = names.has('alt');
+  // A function key is a command that the program carries out as it likes, with any modifier: Notepad puts the time and the
+  // date in with F5, Word types again what was typed with F4, a cell is edited with F2, a page and its fields are loaded
+  // again. None of them is known to leave the text as it is.
+  if (FUNCTION_KEY.test(plain)) return UNKNOWN_CHANGE;
   if (MOVEMENT.has(plain)) {
     if (shift) return SELECTS;
     // Ctrl+Home and Ctrl+End go to the start and the end of the whole text: that is the same in every text box.
@@ -440,15 +444,15 @@ export function editOfChord(keys: readonly string[]): FieldEdit | undefined {
   }
   if (ctrl || alt) {
     // A paste takes away what is selected and puts in what is on the clipboard, which is not told; a cut takes away what
-    // is selected; a chord that deletes a word takes away text that cannot be told; Ctrl+A selects. The tab key and
-    // the function keys switch to another window or page and leave the text as it is, and so do the few chords of
-    // Control that are known to (copy, save, print, find, new, open, the address bar). Any other chord is a command
-    // that the program may carry out as it likes: undo, redo, a line deleted, text put in, a menu.
+    // is selected; a chord that deletes a word takes away text that cannot be told; Ctrl+A selects. The tab key switches
+    // to another window or page and leaves the text as it is, and so do the few chords of Control that are known to
+    // (copy, save, print, find, new, open, the address bar). Any other chord is a command that the program may carry out
+    // as it likes: undo, redo, a line deleted, text put in, a menu.
     if (ctrl && plain === 'v') return PASTE;
     if (!alt && plain === 'x') return TAKES_SELECTION;
     if (!alt && (plain === 'backspace' || plain === 'delete')) return TAKES_WORD;
     if (!alt && !shift && plain === 'a') return SELECTS;
-    if (plain === 'tab' || plain === 'escape' || FUNCTION_KEY.test(plain)) return KEEPS;
+    if (plain === 'tab' || plain === 'escape') return KEEPS;
     if (!alt && !shift && KEEPS_TEXT.has(plain)) return KEEPS;
     return UNKNOWN_CHANGE;
   }
@@ -472,7 +476,7 @@ export function editOfChord(keys: readonly string[]): FieldEdit | undefined {
       // A tab, or the move to another field, for the same reasons.
       return TAB;
     default:
-      // Escape and the function keys do not touch the text, or a selection that is there.
+      // Escape does not touch the text, or a selection that is there.
       return KEEPS;
   }
 }

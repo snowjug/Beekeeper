@@ -183,8 +183,10 @@ architecture is built around "renderers cannot do anything the main process has 
   it cannot be held against what the field really holds; so it does where something may be selected (Shift with an
   arrow, Home or End, Ctrl+A, a drag, a double click), since typing then replaces all of what is selected and a deletion
   takes all of it, and for a cut, a paste, a symbol typed with Shift (a character that is not told), a chord that
-  deletes a word, and any other chord with Control or Alt that a program may answer as it likes (undo, redo, a line
-  deleted, a command of a menu). When text that cannot be told was
+  deletes a word, any other chord with Control or Alt that a program may answer as it likes (undo, redo, a line
+  deleted, a command of a menu), and every function key (Notepad puts the time and the date in with F5, Word types
+  again what was typed with F4, a cell is edited with F2: none is known to leave the text as it is, and the text that was
+  put in may end in what makes a key of what is typed next). When text that cannot be told was
   typed over, cut, deleted by a chord for a word or pasted, put in (a symbol, a chord that a program answers as it
   likes), or a character was deleted that was not known (where the
   cursor was lost, or when the engine did not say that it was done), or a second run of pieces began after the cursor

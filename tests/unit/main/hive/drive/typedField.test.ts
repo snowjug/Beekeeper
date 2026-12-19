@@ -420,7 +420,7 @@ describe('a step that can no longer be followed', () => {
       type('Bearer '),
       wordLeft,
       type('sk-'),
-      editOfChord(['f5']) ?? LOST,
+      editOfChord(['ctrl', 's']) ?? LOST,
     ]);
     expect(field.untracked(type('-'))).toBe(true);
     field.apply(type('-'));
@@ -926,16 +926,34 @@ describe('what a chord does to a field', () => {
     expect(editOfChord(keys)).toEqual({ kind: 'lost', selection: 'make' });
   });
 
+  it.each([[['escape']], [['alt', 'home']], [['alt', 'left']], [['ctrl', 's']], [['ctrl', 'c']]])(
+    'leaves a selection as it is, and takes no text away, for %j',
+    (keys) => {
+      expect(editOfChord(keys)).toEqual({ kind: 'lost', selection: 'keep' });
+    },
+  );
+
   it.each([
-    [['escape']],
+    [['f1']],
     [['f2']],
-    [['alt', 'home']],
-    [['alt', 'left']],
-    [['ctrl', 's']],
-    [['ctrl', 'c']],
-  ])('leaves a selection as it is, and takes no text away, for %j', (keys) => {
-    expect(editOfChord(keys)).toEqual({ kind: 'lost', selection: 'keep' });
-  });
+    [['f4']],
+    [['f5']],
+    [['f9']],
+    [['f12']],
+    [['shift', 'f5']],
+    [['ctrl', 'f5']],
+    [['alt', 'f4']],
+  ])(
+    'is a command that a program answers as it likes, with text put in or taken away, for the function key %j',
+    (keys) => {
+      expect(editOfChord(keys)).toEqual({
+        kind: 'lost',
+        selection: 'keep',
+        deletes: 'unknown',
+        inserts: 'unknown',
+      });
+    },
+  );
 
   it.each([[['ctrl', 'x']], [['shift', 'delete']]])(
     'takes away what is selected, whatever else it does, for %j',
@@ -986,6 +1004,36 @@ describe('what a chord does to a field', () => {
       expect(editOfChord(keys)).toBeUndefined();
     },
   );
+});
+
+describe('a function key', () => {
+  // Notepad puts the time and the date in where the cursor is, with F5: "4:36 AM 12/19/2026". A date ends in digits that
+  // are hexadecimal, and twenty-eight more of them make a token of thirty-two.
+  const STAMP = '4:36 AM 12/19/2026';
+  const HEX_28 = '0123456789abcdef0123456789ab';
+
+  it('may put text in that is not followed: what is typed after it asks, though the field was empty when it was pressed', () => {
+    // What the field really holds is what makes a key; it is not what is followed.
+    const real = `${STAMP}${HEX_28}`;
+    expect(redactString(real)).not.toBe(real);
+
+    const field = new TypedField();
+    const f5 = editOfChord(['f5']) ?? LOST;
+    // Nothing was typed that it could take apart: the key itself is let through.
+    expect(run(field, [f5])).toEqual({ stoppedAt: null });
+    // But what is followed is not the field any more, so the typing that would have made the token is asked about.
+    expect(field.untracked(type(HEX_28))).toBe(true);
+    expect(field.untracked(type('a'))).toBe(true);
+    expect(field.untracked(erase('back'))).toBe(true);
+  });
+
+  it('is asked about when there is text that it could take apart, as any command that the program answers as it likes', () => {
+    const field = new TypedField();
+    run(field, [type('abc')]);
+    expect(field.untracked(editOfChord(['f4']) ?? LOST)).toBe(true);
+    const clean = new TypedField();
+    expect(clean.untracked(editOfChord(['f4']) ?? LOST)).toBe(false);
+  });
 });
 
 describe('for any steps that can be followed, the field never holds a key that was let through', () => {
