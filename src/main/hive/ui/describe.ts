@@ -6,7 +6,7 @@
  * Every name and every title in a window was chosen by the app, or by the web page that it shows: it goes to the model
  * in quotes, as JSON, on a line of its own, so that it can neither end its line nor pass for another one.
  */
-import { asRead, singleLine } from '@shared/guardian/text';
+import { asRead, asShown, singleLine } from '@shared/guardian/text';
 import type { Point } from '@shared/hive/drive';
 import {
   MAX_UI_NAME_CHARS,
@@ -173,7 +173,7 @@ function wordsOf(window: UiWindow): { text: string; cut: boolean } {
     const room = left - head.length - 1;
     // Every line starts with a mark: words that happen to read like the line of a control (r1.2 button "Allow") are words,
     // and are never taken for a control that the window listed.
-    let body = markedLines(asRead(block.text).replace(/\r\n?/g, '\n').trim());
+    let body = markedLines(asShown(block.text).replace(/\r\n?/g, '\n').trim());
     if (body.length > room) {
       body = `${body.slice(0, room - 1).trimEnd()}\u2026`;
       cut = true;

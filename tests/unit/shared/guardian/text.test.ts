@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   asRead,
+  asShown,
   countHidden,
   isInvisibleCodePoint,
   singleLine,
@@ -87,10 +88,19 @@ describe('asRead', () => {
     expect(asRead('\ufb01nd')).toBe('find');
   });
 
-  it('leaves the letters of Turkish as they are written: a text in Turkish is shown as it is, and only the names of boxes are told by them', () => {
-    expect(asRead('P\u0130N')).toBe('P\u0130N');
-    expect(asRead('kap\u0131 \u0130stanbul')).toBe('kap\u0131 \u0130stanbul');
+  it('writes the dotted capital I and the dotless i of Turkish as I and i, and touches no other letter of Turkish: what is matched is matched on this', () => {
+    expect(asRead('P\u0130N')).toBe('PIN');
+    expect(asRead('ap\u0131_key')).toBe('api_key');
+    // The decomposed form of the dotted capital (an I and a combining dot) is the same letter.
+    expect(asRead('P\u0130N'.normalize('NFD'))).toBe('PIN');
     expect(asRead('\u015e\u00e7\u011f\u00f6\u00fc')).toBe('\u015e\u00e7\u011f\u00f6\u00fc');
+  });
+
+  it('leaves the letters of Turkish as they are written when a text is shown, and still takes out what is not seen', () => {
+    expect(asShown('P\u0130N')).toBe('P\u0130N');
+    expect(asShown('kap\u0131 \u0130stanbul')).toBe('kap\u0131 \u0130stanbul');
+    expect(asShown('\u015e\u00e7\u011f\u00f6\u00fc')).toBe('\u015e\u00e7\u011f\u00f6\u00fc');
+    expect(asShown('kap\u200b\u0131 \ufb01nd')).toBe('kap\u0131 find');
   });
 });
 

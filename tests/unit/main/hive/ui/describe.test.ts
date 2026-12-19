@@ -233,6 +233,15 @@ describe('what a model is told of a window', () => {
     );
   });
 
+  it('gives the words of a text in Turkish as they are written: they are shown and not matched, so the dotless i and the dotted capital I stay', () => {
+    const window = windowOf([control('Body', 'document')], {
+      texts: [{ control: 'Body', text: 'kap\u0131 \u0130stanbul' }],
+    });
+    expect(describeWindow(window, 1, { text: true }).text).toContain(
+      'Words in "Body":\n> kap\u0131 \u0130stanbul',
+    );
+  });
+
   it('says that there is nothing to list when a window has no control that can be read', () => {
     const said = describeWindow(windowOf([]), 1, { text: false });
     expect(said.listed).toBe(0);

@@ -68,6 +68,21 @@ describe('a step the policy allows', () => {
     expect(audit.verify()).toMatchObject({ ok: true, entries: 3 });
   });
 
+  it.each(['ap\u0131_key', 'AP\u0130_KEY'])(
+    'does not write a credential into the audit log from the instruction of a task, whichever letters of Turkish its name has: %s',
+    (name) => {
+      const { guardian, entries } = setup(allowNotepad);
+      guardian.beginTask({
+        taskId: 't1',
+        actor: 'queen',
+        instruction: `type ${name}=NotARealCredential123456 into the box`,
+      });
+      const [started] = entries();
+      expect(started?.summary).toContain('[redacted]');
+      expect(JSON.stringify(entries())).not.toContain('NotARealCredential123456');
+    },
+  );
+
   it('records which task and agent asked, and how long the step took', async () => {
     let time = 0;
     const clock = () => {

@@ -41,14 +41,26 @@ export function stripHidden(text: string): string {
 }
 
 /**
- * The text as a person reads it: hidden characters gone and look-alike forms (full-width letters, ligatures) written
- * plainly. What is matched against a word list (a button that pastes or sends, a window that asks for a password, a
- * secret) is matched on this, so that a word cannot be made to slip past by a character that is not seen. Look-alike
- * letters of other alphabets are not made plain by it, and neither are the letters of Turkish (a text in Turkish is
- * shown as it is written: see `namesSecret` for the names of a box that holds a secret).
+ * The text as a person reads it, for showing it: hidden characters gone and look-alike forms (full-width letters,
+ * ligatures) written plainly. The letters of Turkish and of other alphabets are kept as they are written, so a text in
+ * Turkish is shown as it is. What is matched against a word list is matched on `asRead`, not on this.
+ */
+export function asShown(text: string): string {
+  return stripHidden(text).normalize('NFKC');
+}
+
+/** The dotted capital I and the dotless i of Turkish, which a person reads as I and i in a word such as "PIN" or "key". */
+const TURKISH_I = /[\u0130\u0131]/g;
+
+/**
+ * The text as it is matched: what `asShown` gives, and the dotted capital I and the dotless i of Turkish written as I and
+ * i. What is matched against a word list (a button that pastes or sends, a window that asks for a password, a secret, the
+ * name of a credential) is matched on this, so that a word cannot be made to slip past by a character that is not seen, or
+ * by one that looks like a letter of it. Look-alike letters of other alphabets (a Cyrillic "a") are not made plain by it.
+ * A text that is shown is not read through this: it would turn a Turkish "kapı" into "kapi".
  */
 export function asRead(text: string): string {
-  return stripHidden(text).normalize('NFKC');
+  return asShown(text).replace(TURKISH_I, (letter) => (letter === '\u0130' ? 'I' : 'i'));
 }
 
 /** One short line: hidden characters gone, whitespace collapsed, cut to `max` with an ellipsis. */

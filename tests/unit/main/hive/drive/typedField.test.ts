@@ -43,6 +43,17 @@ describe('a secret that is typed in pieces', () => {
     expect(run(new TypedField(), [type('sk-')])).toEqual({ stoppedAt: null });
   });
 
+  it('refuses a credential whose name is written with the dotless i or the dotted capital I of Turkish, as it refuses one that is written with an i', () => {
+    expect(
+      run(new TypedField(), [type('ap\u0131_key='), type('NotARealCredential123456')]),
+    ).toEqual({ stoppedAt: 1, why: 'secret' });
+    expect(
+      run(new TypedField(), [type('AP\u0130_KEY='), type('NotARealCredential123456')]),
+    ).toEqual({ stoppedAt: 1, why: 'secret' });
+    // A text in Turkish that holds no secret goes on.
+    expect(run(new TypedField(), [type('kap\u0131 \u0130stanbul')])).toEqual({ stoppedAt: null });
+  });
+
   it('is refused when invisible characters pad it out, however many: the field holds them, a reader does not see them', () => {
     expect(
       run(new TypedField(), [type('sk-'), type(ZERO_WIDTH.repeat(200)), type(FILLER)]),

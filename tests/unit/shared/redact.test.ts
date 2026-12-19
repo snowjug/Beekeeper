@@ -50,6 +50,29 @@ describe('redactString, against a secret that is written to look like something 
     expect(redactString(text)).toBe(text);
   });
 
+  // The name of a credential written with the dotless i or the dotted capital I of Turkish is the same name (c-cor 222328 F3).
+  it.each([
+    ['ap\u0131_key=NotARealCredential123456', 'api_key=[redacted]'],
+    ['AP\u0130_KEY=NotARealCredential123456', 'API_KEY=[redacted]'],
+    ['subscr\u0131pt\u0131on-key: NotARealCredential123456', 'subscription-key=[redacted]'],
+    [
+      'Ocp-Ap\u0131m-Subscr\u0131pt\u0131on-Key: 0123456789abcdef0123456789abcdef',
+      'Ocp-Apim-Subscription-Key=[redacted]',
+    ],
+  ])('redacts a credential whose name has a letter of Turkish: %j', (input, expected) => {
+    expect(redactString(input)).toBe(expected);
+  });
+
+  it('redacts under a sensitive key whose name is written with the dotless i of Turkish', () => {
+    const result = redactValue({ 'subscr\u0131pt\u0131on': 'abc', 'credent\u0131al': 'abc' });
+    expect(Object.values(result as Record<string, unknown>)).toEqual(['[redacted]', '[redacted]']);
+  });
+
+  it('leaves a text in Turkish that holds no secret exactly as it was written', () => {
+    const text = 'kap\u0131 \u0130stanbul, \u015fifre de\u011fil: \u00e7ok iyi';
+    expect(redactString(text)).toBe(text);
+  });
+
   // Built here, so that no key-shaped text is committed.
   const FILLER = 'abcdefghijklmnopqrstuvwxyz1234';
   const SECRETS = [

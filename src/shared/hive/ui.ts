@@ -35,9 +35,6 @@ export const SECRET_NAME =
  */
 export const CAMEL_BREAKS = ['([a-z0-9])([A-Z])', '([A-Z]+)([A-Z][a-z])'] as const;
 
-/** The dotted capital I and the dotless i of Turkish, which no normal form makes the letters that a list of words is made of. */
-const TURKISH_I = /[\u0130\u0131]/g;
-
 /** The words of a name written in camel case, written apart: "txtPin" is "txt Pin" and "PINCode" is "PIN Code". */
 function camelApart(text: string): string {
   return CAMEL_BREAKS.reduce(
@@ -48,12 +45,12 @@ function camelApart(text: string): string {
 
 /**
  * Whether a name (of a box, its id, its help text or its label) says that the box holds a secret, as a person reads it: as
- * it is written, and with the words of camel case written apart (an id is rarely written with spaces). The dotted capital
- * I and the dotless i of Turkish are written as I and i first (no normal form does it): "PİN" is a PIN. This is only for
- * telling a name, and never for what a box says, which stays as it is written.
+ * it is written, and with the words of camel case written apart (an id is rarely written with spaces). `asRead` writes the
+ * dotted capital I and the dotless i of Turkish as I and i first: "PİN" is a PIN. This is only for telling a name, and never
+ * for what a box says, which stays as it is written.
  */
 export function namesSecret(name: string): boolean {
-  const plain = asRead(name).replace(TURKISH_I, (letter) => (letter === '\u0130' ? 'I' : 'i'));
+  const plain = asRead(name);
   return SECRET_NAME.test(plain) || SECRET_NAME.test(camelApart(plain));
 }
 
