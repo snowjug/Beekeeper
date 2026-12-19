@@ -9,6 +9,27 @@ let root = '';
 /** The disk without the attributes of Windows (nothing is hidden): they have a test of their own below. */
 const diskFileSystem = createDiskFileSystem({ isHidden: () => Promise.resolve(false) });
 
+/**
+ * Whether this account may make a symbolic link to a file. Windows asks for a privilege or Developer Mode for that and
+ * answers EPERM otherwise, which an ordinary account does not have. A junction to a folder asks for nothing (and is an
+ * ordinary link where there are no junctions), so the links to folders in these tests are junctions, and the tests of a
+ * link to a file run only where this says they can.
+ */
+function canLinkFiles(): boolean {
+  const probe = mkdtempSync(join(tmpdir(), 'beekeeper-link-'));
+  try {
+    writeFileSync(join(probe, 'target'), '');
+    symlinkSync(join(probe, 'target'), join(probe, 'link'));
+    return true;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'EPERM') return false;
+    throw error;
+  } finally {
+    rmSync(probe, { recursive: true, force: true });
+  }
+}
+const linksToFiles = canLinkFiles();
+
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), 'beekeeper-disk-'));
 });
@@ -18,12 +39,11 @@ afterEach(() => {
 });
 
 describe('the disk as the file port sees it', () => {
-  it('lists files and folders, and shows a link as something else so that it is never followed', async () => {
+  it('lists files and folders, and shows a link to a folder as something else so that it is never followed', async () => {
     mkdirSync(join(root, 'Work'));
     writeFileSync(join(root, 'report.docx'), 'hello');
     mkdirSync(join(root, 'real'));
-    symlinkSync(join(root, 'real'), join(root, 'linked'), 'dir');
-    symlinkSync(join(root, 'report.docx'), join(root, 'report-link.docx'));
+    symlinkSync(join(root, 'real'), join(root, 'linked'), 'junction');
 
     const entries = await diskFileSystem.readdir(root);
     const kinds = Object.fromEntries(entries.map((entry) => [entry.name, entry.kind]));
@@ -32,9 +52,20 @@ describe('the disk as the file port sees it', () => {
       real: 'directory',
       'report.docx': 'file',
       linked: 'other',
-      'report-link.docx': 'other',
     });
   });
+
+  it.skipIf(!linksToFiles)(
+    'shows a symbolic link to a file as something else too, so that it is never followed',
+    async () => {
+      writeFileSync(join(root, 'report.docx'), 'hello');
+      symlinkSync(join(root, 'report.docx'), join(root, 'report-link.docx'));
+
+      const entries = await diskFileSystem.readdir(root);
+      const kinds = Object.fromEntries(entries.map((entry) => [entry.name, entry.kind]));
+      expect(kinds).toEqual({ 'report.docx': 'file', 'report-link.docx': 'other' });
+    },
+  );
 
   it('throws for a folder that is not there, so that the search can skip it', async () => {
     await expect(diskFileSystem.readdir(join(root, 'missing'))).rejects.toThrow();
@@ -103,14 +134,29 @@ describe('the disk as the file port sees it', () => {
   });
 
   it('resolves a link to where it really leads, and says nothing for what is not there', async () => {
-    const file = join(root, 'report.docx');
-    writeFileSync(file, 'x');
-    symlinkSync(file, join(root, 'shortcut.docx'));
-    expect(await diskFileSystem.realpath(join(root, 'shortcut.docx'))).toBe(
-      await diskFileSystem.realpath(file),
+    mkdirSync(join(root, 'real'));
+    writeFileSync(join(root, 'real', 'report.docx'), 'x');
+    symlinkSync(join(root, 'real'), join(root, 'shortcut'), 'junction');
+    expect(await diskFileSystem.realpath(join(root, 'shortcut'))).toBe(
+      await diskFileSystem.realpath(join(root, 'real')),
+    );
+    expect(await diskFileSystem.realpath(join(root, 'shortcut', 'report.docx'))).toBe(
+      await diskFileSystem.realpath(join(root, 'real', 'report.docx')),
     );
     expect(await diskFileSystem.realpath(join(root, 'missing.docx'))).toBeNull();
   });
+
+  it.skipIf(!linksToFiles)(
+    'resolves a symbolic link to a file to where it really leads',
+    async () => {
+      const file = join(root, 'report.docx');
+      writeFileSync(file, 'x');
+      symlinkSync(file, join(root, 'shortcut.docx'));
+      expect(await diskFileSystem.realpath(join(root, 'shortcut.docx'))).toBe(
+        await diskFileSystem.realpath(file),
+      );
+    },
+  );
 
   it('asks the port of the attributes of Windows, with the path as it was given, whether something is kept out of sight', async () => {
     const asked: string[] = [];
