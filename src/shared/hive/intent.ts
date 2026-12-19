@@ -150,6 +150,8 @@ const DESKTOP: ReadonlySet<string> = new Set([
   'click',
   'double-click',
   'right-click',
+  'doubleclick',
+  'rightclick',
   'tap',
   'press',
   'type',
@@ -157,6 +159,17 @@ const DESKTOP: ReadonlySet<string> = new Set([
   'drag',
   'hover',
 ]);
+
+/** What is said before "click" or "tap" as another word, as speech is written: "double click", "right click". */
+const CLICK_KINDS: ReadonlySet<string> = new Set([
+  'double',
+  'triple',
+  'single',
+  'left',
+  'right',
+  'middle',
+]);
+const CLICKS: ReadonlySet<string> = new Set(['click', 'tap']);
 
 /** Where a screen step is done, said first: "in Edge click the address bar", "on the Settings page click Apply". */
 const PLACES: ReadonlySet<string> = new Set(['in', 'inside', 'on', 'within']);
@@ -180,8 +193,11 @@ const NOT_A_STEP: ReadonlyMap<string, ReadonlySet<string>> = new Map([
 
 const isScreenStep = (words: readonly string[], at: number): boolean => {
   const verb = words[at];
-  if (verb === undefined || !DESKTOP.has(verb)) return false;
+  if (verb === undefined) return false;
   const next = words[at + 1];
+  // "double click" and "right click" are two words when they are said, and one when they are written with a hyphen.
+  if (CLICK_KINDS.has(verb) && next !== undefined && CLICKS.has(next)) return true;
+  if (!DESKTOP.has(verb)) return false;
   return next === undefined || !(NOT_A_STEP.get(verb)?.has(next) ?? false);
 };
 

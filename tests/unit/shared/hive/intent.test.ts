@@ -93,6 +93,15 @@ describe('requests to work an app on the screen', () => {
     'on the Settings page click Apply',
     'describe what is on the screen',
     'describe the Notepad window',
+    'double click the Recycle Bin',
+    'Right click the desktop',
+    'left click OK',
+    'middle click the tab',
+    'double tap the icon',
+    'doubleclick the Recycle Bin',
+    'rightclick the icon',
+    'in Explorer double click the report',
+    'first right click the file and then press Enter',
   ])('is for the Queen: %s', (text) => {
     expect(wantsAction(text)).toBe(true);
   });
@@ -109,6 +118,9 @@ describe('requests to work an app on the screen', () => {
     'on Monday I will be at work',
     'describe a sunset',
     'describe how a fridge works',
+    'double the recipe',
+    'right now the time is it',
+    'the left click is broken on my mouse',
   ])('stays a plain answer: %s', (text) => {
     expect(wantsAction(text)).toBe(false);
   });
