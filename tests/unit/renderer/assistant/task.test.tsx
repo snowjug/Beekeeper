@@ -1,12 +1,14 @@
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { MotionConfig } from 'framer-motion';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Card, ConfirmCard, StatusCard, TaskCard } from '@shared/cards';
 import { taskCardOf, type TaskView, type TimelineStep } from '@shared/hive/task';
+import { App } from '@renderer/assistant/App';
 import { TaskCardView, elapsedText, statusLine } from '@renderer/assistant/cards/tasks';
 import { ControllerContext } from '@renderer/assistant/context';
 import { AssistantController } from '@renderer/assistant/controller';
-import { useAssistantStore } from '@renderer/assistant/store';
+import { describeCard, useAssistantStore } from '@renderer/assistant/store';
 import { useToastStore } from '@renderer/components/Toast';
 import { baseHandlers, createBridge, voice, type Handler } from './support';
 
@@ -626,6 +628,123 @@ describe('the card of a task that runs', () => {
       view({ state: 'succeeded', answer: 'Done.', endedAt: START + 5, usingScreen: true }),
     );
     expect(screen.queryByText(/Using your screen/)).not.toBeInTheDocument();
+  });
+});
+
+describe('what the Queen said, on the card of a task', () => {
+  const NAME = `${'AnnualReportFinal2026'.repeat(6)}.docx`;
+
+  it('shows each thing as a paragraph of plain text that can be selected, and that breaks a long name', () => {
+    renderCard(
+      view({
+        steps: [step({ state: 'running', summary: 'Watch the window' })],
+        said: ['Click the <b>Save</b> button.', `Then wait for ${NAME}`],
+      }),
+    );
+    const first = screen.getByText('Click the <b>Save</b> button.');
+    // What a model said is text: what looks like markup is shown as it was written, and is no element.
+    expect(first.tagName).toBe('P');
+    expect(first.querySelector('b')).toBeNull();
+    expect(first).toHaveAttribute('data-selectable', 'true');
+    expect(first).toHaveClass('[overflow-wrap:anywhere]');
+    expect(screen.getByText(`Then wait for ${NAME}`)).toHaveClass('[overflow-wrap:anywhere]');
+  });
+
+  it('puts it under the line that says what goes on, and gives the card no live region of its own', () => {
+    renderCard(
+      view({
+        steps: [step({ state: 'running', summary: 'Watch the window' })],
+        said: ['Click the Save button.'],
+      }),
+    );
+    const status = screen.getByRole('status');
+    const said = screen.getByText('Click the Save button.');
+    expect(status.compareDocumentPosition(said) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getAllByRole('status')).toHaveLength(1);
+    expect(document.querySelector('[aria-live]')).toBeNull();
+  });
+
+  it.each([
+    ['is paused', { state: 'paused' as const }],
+    ['waits for an answer', { question: 'Which Priya?' }],
+  ])('goes on showing it while the task %s', (_when, overrides) => {
+    renderCard(view({ said: ['Open the File menu.'], ...overrides }));
+    expect(screen.getByText('Open the File menu.')).toBeInTheDocument();
+  });
+
+  it('shows nothing of it once the task ended: the answer is the end', () => {
+    renderCard(
+      view({ state: 'succeeded', answer: 'Saved it.', endedAt: START + 5, said: ['Click Save.'] }),
+    );
+    expect(screen.queryByText('Click Save.')).not.toBeInTheDocument();
+    expect(screen.getByText('Saved it.')).toBeInTheDocument();
+  });
+
+  it('is what a screen reader is told of the card while the task goes on: the newest thing, and then the answer', () => {
+    expect(describeCard(taskCardOf(view({ said: ['One.', 'Two.'] })))).toBe('Two.');
+    expect(describeCard(taskCardOf(view()))).toBe('open the report, then e-mail it to Priya');
+    expect(
+      describeCard(taskCardOf(view({ state: 'succeeded', answer: 'Done.', said: ['Two.'] }))),
+    ).toBe('Done.');
+  });
+});
+
+describe('the detail of a step, on the card of a task', () => {
+  it('is shown under the step in the list of steps, and a step without one shows none', async () => {
+    const user = userEvent.setup();
+    renderCard(
+      view({
+        steps: [
+          step({ id: 's1', summary: 'Point at a control', detail: 'Marked button "Save" (r1.1).' }),
+          step({ id: 's2', summary: 'Open Q3 Report', at: START + 9000 }),
+        ],
+      }),
+    );
+    await user.click(screen.getByRole('button', { name: 'Show steps (2)' }));
+    const [marked, plain] = within(screen.getByRole('list', { name: 'Steps' })).getAllByRole(
+      'listitem',
+    );
+    const detail = within(marked as HTMLElement).getByText('Marked button "Save" (r1.1).');
+    expect(detail).toHaveClass('[overflow-wrap:anywhere]');
+    expect(marked).toHaveTextContent(/Point at a control.*Marked button "Save" \(r1\.1\)\./);
+    expect(within(plain as HTMLElement).queryByText(/Marked/)).toBeNull();
+  });
+});
+
+describe('what the bar announces of a task, from its own live region', () => {
+  it('follows the newest thing that the Queen said, without a live region of the card', () => {
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        observe = vi.fn();
+        unobserve = vi.fn();
+        disconnect = vi.fn();
+      },
+    );
+    const controller = new Proxy({}, { get: () => () => Promise.resolve() });
+    act(() => {
+      const store = useAssistantStore.getState();
+      store.noteShown({ listen: false, source: 'hotkey' });
+      store.addCards([taskCardOf(view({ said: ['Open the File menu.'] }))]);
+    });
+    const { container } = render(
+      <MotionConfig reducedMotion="always">
+        <ControllerContext.Provider value={controller as unknown as AssistantController}>
+          <App levelRef={{ current: 0 }} onToggleListening={() => undefined} />
+        </ControllerContext.Provider>
+      </MotionConfig>,
+    );
+    const announced = (): string | null | undefined =>
+      container.querySelector('.sr-only[role="status"][aria-live="polite"]')?.textContent;
+    expect(announced()).toBe('Open the File menu.');
+
+    act(() =>
+      useAssistantStore
+        .getState()
+        .upsertTask(view({ said: ['Open the File menu.', 'Choose Save.'] })),
+    );
+    expect(announced()).toBe('Choose Save.');
+    vi.unstubAllGlobals();
   });
 });
 

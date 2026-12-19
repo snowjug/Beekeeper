@@ -229,7 +229,8 @@ export function describeCard(card: Card): string {
     case 'status':
       return card.detail ? `${card.title}. ${card.detail}` : card.title;
     case 'task':
-      return card.task.answer ?? card.task.instruction;
+      // While the task goes on, the bar announces the newest thing the Queen said; at the end, the answer.
+      return card.task.answer ?? card.task.said?.at(-1) ?? card.task.instruction;
     default:
       return card.kind;
   }

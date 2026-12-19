@@ -107,6 +107,11 @@ function Timeline({ task }: { task: TaskView }) {
               <span className="min-w-0 flex-1 break-words" data-selectable="true">
                 <span className="sr-only">{STEP_WORDS[step.state]}: </span>
                 {step.summary}
+                {step.detail === undefined ? null : (
+                  <span className="mt-0.5 block text-[12px] text-fg-muted [overflow-wrap:anywhere]">
+                    {step.detail}
+                  </span>
+                )}
               </span>
               <span className="shrink-0 text-[12px] text-fg-faint tabular-nums">
                 {elapsedText(task.startedAt, step.at)}
@@ -269,6 +274,20 @@ export function TaskCardView({ card, index }: { card: TaskCard; index: number })
           ) : null}
           {status}
         </p>
+      )}
+      {task.said === undefined || task.said.length === 0 || finished ? null : (
+        // What the Queen said with her calls: text from a model, shown as text. The bar announces the newest of it.
+        <div className="mt-2 space-y-1.5 border-l-2 border-accent/60 pl-3">
+          {task.said.map((words, index) => (
+            <p
+              key={`${index}-${words}`}
+              className="text-[13.5px] leading-snug text-fg [overflow-wrap:anywhere]"
+              data-selectable="true"
+            >
+              {words}
+            </p>
+          ))}
+        </div>
       )}
       {task.warning === undefined ? null : (
         <p
