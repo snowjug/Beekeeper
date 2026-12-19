@@ -90,7 +90,9 @@ architecture is built around "renderers cannot do anything the main process has 
   task's result is dropped. A step that is already running does not finish what it began: every call that changes
   something or starts something (opening an app, the volume, a note, a timer) looks at the signal again first, so a
   lookup that comes back after the stop starts nothing, and the launcher of programs looks once more just before it
-  starts one, and the closing of programs looks again before it asks a window to close and before it ends each program.
+  starts one, and the closing of programs looks again before it asks a window to close and before it ends each program,
+  and the helper that asks the windows to close is itself ended by the stop, also while PowerShell is still starting and
+  has not asked any window yet.
   The lookups that a step is checked against before Guardian is asked (which apps there are, which program Windows
   opens an address with) are not waited for either: a stop ends the step at once and what they find afterwards is dropped.
   Every stop that reached something is recorded in a hash-chained audit log

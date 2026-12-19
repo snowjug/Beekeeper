@@ -23,6 +23,11 @@ export type ScriptArgs = Readonly<Record<string, ScriptArgValue>>;
 export interface PowerShellRunOptions {
   /** Kills PowerShell after this many ms. 0 disables the limit (used by sleep). Default 15 s. */
   timeoutMs?: number;
+  /**
+   * Ends the helper when it aborts, wherever it is (PowerShell takes a while to start and to compile what it uses): it
+   * does nothing more, and the call rejects with the reason of the signal. A signal that aborted already starts nothing.
+   */
+  signal?: AbortSignal;
 }
 
 export interface PowerShellRunner {
@@ -138,6 +143,7 @@ export function createPowerShellRunner(options: PowerShellRunnerOptions): PowerS
   return {
     async run(script, args = {}, runOptions = {}) {
       assertWindows(platform);
+      runOptions.signal?.throwIfAborted();
       const scriptArgs =
         cacheDir !== undefined && cacheDir !== '' && CACHING_SCRIPTS.has(script)
           ? { ...args, CacheDir: cacheDir }
@@ -154,8 +160,11 @@ export function createPowerShellRunner(options: PowerShellRunnerOptions): PowerS
         ({ stdout } = await exec(powershellPath, argv, {
           timeout: runOptions.timeoutMs ?? DEFAULT_TIMEOUT_MS,
           windowsHide: true,
+          ...(runOptions.signal === undefined ? {} : { signal: runOptions.signal }),
         }));
       } catch (error) {
+        // A stop that ended the helper is no failure of it: the caller is told what stopped it.
+        runOptions.signal?.throwIfAborted();
         const failure = toSystemError(error, `The "${script}" helper`);
         logger.warn(`PowerShell script ${script} failed after ${now() - startedAt} ms`, failure);
         throw failure;

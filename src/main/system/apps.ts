@@ -107,12 +107,17 @@ export function createAppsApi(options: AppsApiOptions): AppsApi {
     }
   }
 
-  async function gracefulClose(matches: CloseAppResult['processes']): Promise<CloseAppResult> {
+  async function gracefulClose(
+    matches: CloseAppResult['processes'],
+    signal?: AbortSignal,
+  ): Promise<CloseAppResult> {
     const targets = matches.map((match) => `${match.pid}:${match.name}`).join('|');
+    // The helper is given the signal: a stop that comes while PowerShell starts (before the windows are asked to close)
+    // ends it, and it closes nothing.
     const reply = await runner.run(
       'close-windows',
       { Targets: targets, WaitMs: CLOSE_WAIT_MS },
-      { timeoutMs: CLOSE_TIMEOUT_MS },
+      { timeoutMs: CLOSE_TIMEOUT_MS, ...(signal === undefined ? {} : { signal }) },
     );
     const remaining = parseRemainingPids(reply);
     const stillOpen = matches.filter((match) => remaining.has(match.pid));
@@ -185,7 +190,13 @@ export function createAppsApi(options: AppsApiOptions): AppsApi {
       if (text === '' || text.length > MAX_QUERY_LENGTH) {
         throw new SystemError('invalid-argument', 'Tell me which app to close.');
       }
-      const windows = parseWindowList(await runner.run('windows'));
+      const windows = parseWindowList(
+        await runner.run(
+          'windows',
+          {},
+          closeOptions.signal === undefined ? {} : { signal: closeOptions.signal },
+        ),
+      );
       // The windows were listed while the task could have been stopped: nothing is closed or ended after that.
       closeOptions.signal?.throwIfAborted();
       const { matches, protectedName } = matchProcesses(text, windows, selfPid);
@@ -200,7 +211,7 @@ export function createAppsApi(options: AppsApiOptions): AppsApi {
       }
       return closeOptions.force === true
         ? forceClose(text, matches, closeOptions.signal)
-        : gracefulClose(matches);
+        : gracefulClose(matches, closeOptions.signal);
     },
 
     async refreshApps() {

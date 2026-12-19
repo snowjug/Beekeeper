@@ -31,6 +31,8 @@ interface Options {
   uwp?: unknown;
   windows?: unknown;
   closeReply?: unknown;
+  /** What the helper that closes windows does when it is started: the call is given, and its answer is waited for. */
+  closeWindows?: (call: RunnerCall) => unknown;
   taskkill?: (pid: string) => void;
   /** Replaces the default (successful) answer of taskkill. */
   execHandler?: (call: ExecCall) => Promise<{ stdout: string; stderr: string }>;
@@ -54,7 +56,7 @@ function setup(options: Options = {}) {
       case 'windows':
         return options.windows ?? WINDOWS;
       case 'close-windows':
-        return options.closeReply ?? { remaining: [] };
+        return options.closeWindows?.(call) ?? options.closeReply ?? { remaining: [] };
       default:
         throw new Error(`unexpected script ${call.script}`);
     }
@@ -395,6 +397,41 @@ describe('closeApp', () => {
         reason,
       );
       expect(execCalls.map((call) => call.args[1])).toEqual(['100']);
+    });
+
+    it('ends the helper that closes windows when the stop comes after it started and before it closed anything', async () => {
+      const stop = new AbortController();
+      const reason = new Error('stopped');
+      const closed: number[] = [];
+      const { api, calls } = setup({
+        // The helper takes its time to start (PowerShell, and the compile of what it uses) and closes the windows at the
+        // end of that. A process that was ended closes nothing: the runner is given the signal that ends it.
+        closeWindows: (call) =>
+          new Promise((resolve, reject) => {
+            const timer = setTimeout(() => {
+              closed.push(100);
+              resolve({ remaining: [] });
+            }, 50);
+            call.options.signal?.addEventListener(
+              'abort',
+              () => {
+                clearTimeout(timer);
+                reject(reason);
+              },
+              { once: true },
+            );
+          }),
+      });
+      const closing = api.closeApp('notepad', { signal: stop.signal });
+      const outcome = expect(closing).rejects.toBe(reason);
+      await vi.waitFor(() =>
+        expect(calls.some((call) => call.script === 'close-windows')).toBe(true),
+      );
+      stop.abort(reason);
+      await outcome;
+      // Long enough for a helper that was not ended to have closed the windows.
+      await new Promise<void>((resolve) => setTimeout(resolve, 120));
+      expect(closed).toEqual([]);
     });
 
     it('closes and ends as usual while nothing has stopped it', async () => {

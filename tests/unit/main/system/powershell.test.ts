@@ -163,6 +163,50 @@ describe('createPowerShellRunner', () => {
     expect(calls.map((call) => call.options?.timeout)).toEqual([30_000, 0]);
   });
 
+  it('gives the signal to the process, which a stop ends, and says that it was the stop and not a failure of the helper', async () => {
+    const stop = new AbortController();
+    const reason = new Error('stopped');
+    // A process as the real one is: the signal ends it, and the call rejects the way a call that was aborted does.
+    const { exec, calls } = fakeExec(
+      (call) =>
+        new Promise((_resolve, reject) => {
+          call.options?.signal?.addEventListener(
+            'abort',
+            () => reject(childProcessError({ code: 'ABORT_ERR' }, 'The operation was aborted')),
+            { once: true },
+          );
+        }),
+    );
+    const warn = vi.fn();
+    const runner = createPowerShellRunner({ ...base, exec, logger: { ...silentLogger, warn } });
+    const running = runner.run('close-windows', { Targets: '1:a' }, { signal: stop.signal });
+    const outcome = expect(running).rejects.toBe(reason);
+    await vi.waitFor(() => expect(calls).toHaveLength(1));
+    expect(calls[0]?.options?.signal).toBe(stop.signal);
+    stop.abort(reason);
+    await outcome;
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it('starts nothing for a signal that was aborted already', async () => {
+    const { exec, calls } = fakeExec();
+    const stop = new AbortController();
+    const reason = new Error('stopped');
+    stop.abort(reason);
+    const runner = createPowerShellRunner({ ...base, exec });
+    await expect(runner.run('recycle-bin', {}, { signal: stop.signal })).rejects.toBe(reason);
+    expect(calls).toEqual([]);
+  });
+
+  it('is not changed by a signal that has not aborted: the same call, with the signal handed on', async () => {
+    const { exec, calls } = fakeExec(() => ({ stdout: successReply({ percent: 40 }), stderr: '' }));
+    const signal = new AbortController().signal;
+    await expect(
+      createPowerShellRunner({ ...base, exec }).run('audio', {}, { signal }),
+    ).resolves.toEqual({ percent: 40 });
+    expect(calls[0]?.options).toEqual({ timeout: 15_000, windowsHide: true, signal });
+  });
+
   it('turns a reported failure into a SystemError', async () => {
     const { exec } = fakeExec(() => ({
       stdout: failureReply('unsupported', 'No display.'),

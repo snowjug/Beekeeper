@@ -101,6 +101,17 @@ describe('defaultExecFile', () => {
     expect(toSystemError(failure, 'Thing').code).toBe('timeout');
   });
 
+  it('ends a program when the signal aborts, and rejects as a call that was aborted does', async () => {
+    const stop = new AbortController();
+    const started = Date.now();
+    const running = defaultExecFile(node, ['-e', 'setTimeout(() => {}, 20000)'], {
+      signal: stop.signal,
+    }).catch((error: unknown) => error);
+    setTimeout(() => stop.abort(), 200);
+    expect(await running).toMatchObject({ code: 'ABORT_ERR' });
+    expect(Date.now() - started).toBeLessThan(10_000);
+  });
+
   it('reports a missing program', async () => {
     const failure = await defaultExecFile('C:\\definitely\\missing\\program.exe', []).catch(
       (error: unknown) => error,

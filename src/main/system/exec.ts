@@ -8,6 +8,8 @@ export interface ExecFileOptions {
   timeout?: number;
   /** Default true. */
   windowsHide?: boolean;
+  /** Ends the process when it aborts: the call rejects as a call that was aborted does (`ABORT_ERR`), and the program does nothing more. */
+  signal?: AbortSignal;
 }
 
 export interface ExecFileResult {
@@ -46,6 +48,7 @@ export const defaultExecFile: ExecFileFn = async (file, args, options = {}) => {
     windowsHide: options.windowsHide ?? true,
     timeout: options.timeout ?? 0,
     maxBuffer: MAX_BUFFER_BYTES,
+    ...(options.signal === undefined ? {} : { signal: options.signal }),
   });
   return { stdout, stderr };
 };
