@@ -18,6 +18,22 @@ export class SystemError extends Error {
   }
 }
 
+/**
+ * A screenshot was written for a request that ended (it was stopped, or the write failed half way) and could not be
+ * taken away again: it is on the disk, at `path`, and the user is told so, whatever else a stopped request says.
+ */
+export class ScreenshotLeftBehind extends SystemError {
+  constructor(
+    readonly path: string,
+    cause: unknown,
+  ) {
+    super('failed', `The picture could not be taken away again, so it is still at ${path}.`, {
+      cause,
+    });
+    this.name = 'ScreenshotLeftBehind';
+  }
+}
+
 export interface InstalledApp {
   /** Display name, e.g. "Visual Studio Code". */
   name: string;

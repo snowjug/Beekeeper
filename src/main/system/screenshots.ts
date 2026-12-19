@@ -1,6 +1,6 @@
 import { win32 } from 'node:path';
 import type { SystemFs } from './systemFs';
-import { SystemError, type ScreenshotResult, type SystemApi } from './types';
+import { ScreenshotLeftBehind, SystemError, type ScreenshotResult, type SystemApi } from './types';
 
 export type ScreenshotApi = Pick<SystemApi, 'takeScreenshot'>;
 
@@ -20,6 +20,15 @@ export interface ScreenshotOptions {
 }
 
 const MAX_NAME_ATTEMPTS = 50;
+
+/** Takes away what was written for a request that ended; a file that stays (it is locked) is said, with where it is. */
+async function takeAway(fs: SystemFs, path: string): Promise<void> {
+  try {
+    await fs.remove(path);
+  } catch (error) {
+    throw new ScreenshotLeftBehind(path, error);
+  }
+}
 
 function pad(value: number): string {
   return String(value).padStart(2, '0');
@@ -70,7 +79,7 @@ export function createScreenshotApi(options: ScreenshotOptions): ScreenshotApi {
           if ((error as NodeJS.ErrnoException).code === 'EEXIST') continue;
           // Any other failure may have come after the file was made (the disk filled up, or the closing of a folder that is
           // synchronised failed): what was made for this request is not kept, so no half picture is left in Pictures.
-          await fs.remove(path).catch(() => undefined);
+          await takeAway(fs, path);
           // A stop that came while it was written ends the request as the stop, and not as a failed write.
           signal?.throwIfAborted();
           throw new SystemError('failed', 'Could not save the screenshot.', { cause: error });
@@ -78,7 +87,7 @@ export function createScreenshotApi(options: ScreenshotOptions): ScreenshotApi {
         // The stop came while the file was being written (the folder is often synchronised, so that takes a while): what
         // was written for a request that is no more is not kept, and the request ends as it would have before the write.
         if (signal?.aborted) {
-          await fs.remove(path).catch(() => undefined);
+          await takeAway(fs, path);
           signal.throwIfAborted();
         }
         return { path, width, height };

@@ -3,7 +3,7 @@ import { screenshotCommand } from '@main/commands/system-control/screenshot';
 import { lockCommand } from '@main/commands/system-control/lock';
 import { createScreenshotApi } from '@main/system/screenshots';
 import type { SystemFs } from '@main/system/systemFs';
-import { SystemError } from '@main/system/types';
+import { ScreenshotLeftBehind, SystemError } from '@main/system/types';
 import { createHarness, match, runCommand, scoreOf } from '../apps-web/support';
 
 describe('screenshot matching', () => {
@@ -242,6 +242,34 @@ describe('screenshot run of a request that is replaced', () => {
     expect(saved).toEqual([path]);
     expect(harness.ui.openCaptureStudio).toHaveBeenCalledTimes(1);
     expect(result.cards[0]).toMatchObject({ kind: 'screenshot', path });
+  });
+
+  it('says nothing of a request that was stopped and failed, but says where a picture is that could not be taken away again', async () => {
+    const quiet = createHarness();
+    const stopped = replaceable(quiet);
+    quiet.system.takeScreenshot.mockImplementation(() => {
+      stopped.request.abort(reason);
+      return Promise.reject(new SystemError('failed', 'Could not save the screenshot.'));
+    });
+    expect((await runCommand(screenshotCommand, {}, stopped.run)).cards).toEqual([]);
+
+    const harness = createHarness();
+    const { request, run } = replaceable(harness);
+    harness.system.takeScreenshot.mockImplementation(() => {
+      request.abort(reason);
+      return Promise.reject(new ScreenshotLeftBehind(path, new Error('EBUSY')));
+    });
+    const result = await runCommand(screenshotCommand, {}, run);
+    const [card] = result.cards;
+    expect(result.cards).toHaveLength(1);
+    expect(card).toMatchObject({
+      kind: 'status',
+      tone: 'warning',
+      title: 'A screenshot was left behind',
+      actions: [{ type: 'path', label: 'Show in folder', path, mode: 'reveal' }],
+    });
+    expect(card?.kind === 'status' ? card.detail : undefined).toContain(path);
+    expect(harness.ui.openCaptureStudio).not.toHaveBeenCalled();
   });
 });
 

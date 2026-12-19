@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createScreenshotApi, screenshotFileName } from '@main/system/screenshots';
-import { SystemError } from '@main/system/types';
+import { ScreenshotLeftBehind, SystemError } from '@main/system/types';
 import { createMemoryFs } from './support';
 
 const PICTURES = 'C:\\Users\\me\\Pictures\\Beekeeper';
@@ -182,6 +182,31 @@ describe('takeScreenshot', () => {
     });
     expect(fs.files.size).toBe(0);
   });
+
+  it.each(['a stopped request', 'a failed write'] as const)(
+    'says where the picture still is when it cannot be taken away again after %s: it is not kept quiet',
+    async (what) => {
+      const stop = new AbortController();
+      const { api, fs } = setup();
+      const write = fs.writeNewFile.bind(fs);
+      fs.writeNewFile = async (path, data) => {
+        await write(path, data);
+        if (what === 'a stopped request') {
+          stop.abort(new Error('Stopped (esc).'));
+          return;
+        }
+        throw Object.assign(new Error('the disk is full'), { code: 'ENOSPC' });
+      };
+      // The file is locked (an antivirus scanner, a synchronisation client): it cannot be taken away.
+      fs.remove = () => Promise.reject(Object.assign(new Error('EBUSY'), { code: 'EBUSY' }));
+      const path = `${PICTURES}\\Screenshot 2026-11-10 16-20-53.png`;
+      const error = await api.takeScreenshot(stop.signal).catch((reason: unknown) => reason);
+      expect(error).toBeInstanceOf(ScreenshotLeftBehind);
+      expect(error).toMatchObject({ path });
+      expect((error as Error).message).toContain(path);
+      expect(fs.files.has(path.toLowerCase())).toBe(true);
+    },
+  );
 
   it('leaves a file that was there alone, also when the next name cannot be written either: only what it made itself goes', async () => {
     const taken = `${PICTURES}\\Screenshot 2026-11-10 16-20-53.png`;

@@ -1,9 +1,27 @@
-import type { ScreenshotCard } from '@shared/cards';
-import { failureResult } from '../apps-web/cards';
+import type { CommandResult, ScreenshotCard } from '@shared/cards';
+import { ScreenshotLeftBehind } from '../../system/types';
+import { failureResult, statusCard } from '../apps-web/cards';
 import { matchPhrase } from '../text';
-import { defineCommand } from '../types';
+import { defineCommand, type RunContext } from '../types';
 
 type NoSlots = Record<string, never>;
+
+/** The picture of a request that ended could not be taken away again: where it is, and a way to get to it. */
+function leftBehind(ctx: RunContext, path: string): CommandResult {
+  return {
+    cards: [
+      statusCard(ctx, {
+        tone: 'warning',
+        icon: 'warning',
+        title: 'A screenshot was left behind',
+        detail: `It could not be taken away again, so it is still at ${path}.`,
+        copyText: path,
+        actions: [{ type: 'path', label: 'Show in folder', path, mode: 'reveal' }],
+      }),
+    ],
+    failed: true,
+  };
+}
 
 const WHAT = String.raw`(?:screen\s?shots?|screen\s?captures?|screen\s?grabs?|screen\s?snaps?)`;
 const WHOLE_SCREEN = String.raw`(?:whole\s+|entire\s+|full\s+)?(?:screen|display|monitor|desktop)`;
@@ -54,6 +72,8 @@ export const screenshotCommand = defineCommand<NoSlots>({
       // The picture is taken for this request: one that is replaced meanwhile saves nothing.
       shot = await ctx.services.system.takeScreenshot(ctx.signal);
     } catch (error) {
+      // A request that was stopped says nothing, except that a picture of it is still on the disk: that is never kept quiet.
+      if (error instanceof ScreenshotLeftBehind) return leftBehind(ctx, error.path);
       return failureResult(ctx, 'take a screenshot', error);
     }
     // Saved just as the request was replaced: nothing is opened for a request that is no more.
