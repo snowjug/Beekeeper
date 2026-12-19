@@ -353,6 +353,26 @@ describe('the card of a task that runs', () => {
     expect(screen.queryByRole('list', { name: 'Steps' })).not.toBeInTheDocument();
   });
 
+  it('counts the question to the user among the steps: the walkthrough of "open the report, then e-mail it" with the address asked for has four', async () => {
+    const user = userEvent.setup();
+    renderCard(
+      view({
+        state: 'succeeded',
+        steps: [
+          step({ id: 's1', summary: 'Look for "Q3 report"' }),
+          step({ id: 's2', summary: 'Open Q3 Report.docx', at: START + 9000 }),
+          step({ id: 's3', summary: 'Asked: What is Priya’s e-mail address?', at: START + 20_000 }),
+          step({ id: 's4', summary: 'Write an e-mail to priya@example.com', at: START + 30_000 }),
+        ],
+      }),
+    );
+    const toggle = screen.getByRole('button', { name: 'Show steps (4)' });
+    await user.click(toggle);
+    const items = within(screen.getByRole('list', { name: 'Steps' })).getAllByRole('listitem');
+    expect(items).toHaveLength(4);
+    expect(items[2]).toHaveTextContent('Asked: What is Priya’s e-mail address?');
+  });
+
   it('pauses and cancels with the id of the task', async () => {
     const user = userEvent.setup();
     const controller = renderCard(view());

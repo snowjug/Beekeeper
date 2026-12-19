@@ -11,6 +11,7 @@ import { openWebsiteCommand } from '@main/commands/apps-web/open-website';
 import { KNOWN_SITES } from '@main/commands/apps-web/sites';
 import { webSearchCommand } from '@main/commands/apps-web/web-search';
 import { youtubeCommand } from '@main/commands/apps-web/youtube';
+import { createFilePort, type FileSystemPort } from '@main/hive/files/port';
 import { createHarness, match, runCommand } from './support';
 
 const PRIVACY = readFileSync(
@@ -87,5 +88,56 @@ describe('the sites that a search is handed to, and the table of what can use th
 
   it('keeps the well-known sites that are opened by name free of anything to search for', () => {
     for (const site of KNOWN_SITES) expect(new URL(site.url).search, site.title).toBe('');
+  });
+});
+
+describe('the files of a task, whose folder may be on a file server that Windows keeps them on', () => {
+  const SERVER_ROOT = '\\\\fileserver\\home\\me\\Documents';
+
+  /** A disk that remembers every path that it was asked about, where the document folder is a share. */
+  function searchedOnAShare() {
+    const asked: string[] = [];
+    const fs: FileSystemPort = {
+      readdir: (path) => {
+        asked.push(path);
+        return Promise.resolve([{ name: 'report.docx', kind: 'file' as const }]);
+      },
+      stat: (path) => {
+        asked.push(path);
+        return Promise.resolve({ isFile: true, sizeBytes: 10, modifiedAt: 0 });
+      },
+      realpath: (path) => {
+        asked.push(path);
+        return Promise.resolve(path);
+      },
+      isHidden: () => Promise.resolve(false),
+    };
+    const port = createFilePort({
+      fs,
+      roots: () => [SERVER_ROOT],
+      protectedPaths: () => [],
+      openPath: () => Promise.resolve(true),
+    });
+    return { port, asked };
+  }
+
+  it('asks the server, which is Windows talking to it, when the folder of documents is a share', async () => {
+    const { port, asked } = searchedOnAShare();
+    const found = await port.find('report', 5, new AbortController().signal);
+    expect(found.map((file) => file.name)).toEqual(['report.docx']);
+    expect(asked.length).toBeGreaterThan(0);
+    expect(asked.every((path) => path.startsWith('\\\\fileserver\\'))).toBe(true);
+  });
+
+  it('is disclosed: the server, what it is asked, what triggers it, and that a model on this PC does not keep it away', () => {
+    const said = NETWORK.replace(/\s+/g, ' ');
+    expect(said).toContain('file server');
+    expect(said).toContain('\\\\server\\share');
+    // The traffic is the file system's: the names and the file that was allowed, and what Windows sends for a share.
+    expect(said).toMatch(/names in the folder/);
+    expect(said).toMatch(/sign-in/);
+    // It follows the permission for the files of a task, and is no business of a language model.
+    expect(said).toMatch(/allowed (?:files|your files)/);
+    expect(said).toMatch(/keep questions on this pc" does not keep it away from the server/);
   });
 });

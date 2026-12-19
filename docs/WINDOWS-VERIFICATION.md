@@ -54,8 +54,8 @@ tell a program that did not start, so note it); (2) uninstall Paint (Settings > 
 name, or says `I couldn't find "Paint"`. A card "Starting ... failed: Windows could not start it" is how a start that
 Windows refused is told (the code that `cmd` ended with is in the log). That a stop ends a `cmd` that is still going,
 so that what it was still to start is not started, cannot be hit by hand (`cmd` usually ends in well under a second): the
-unit tests hold a launcher that never ends. If you do catch it, with Esc right after "open paint", the card says
-**Stopped** and Paint does not open: note it.
+unit tests hold a launcher that never ends. If you do catch it, with Esc right after "open paint", the bar closes with
+no card for the request (a stopped request says nothing) and Paint does not open: note it.
 
 A built-in program is started by the whole path of the file that Beekeeper found (the system folder first, then the home
 of Windows, the folder of PowerShell and the folder of the aliases of Store apps), and never by its bare name, which
@@ -87,7 +87,9 @@ the worst. The roadmap asks for this number to be published with the release.
 6. A card asks to write an e-mail to `priya@example.com`: press **Allow**. Your mail app opens a **draft** addressed to
    Priya with a subject and a short text. **Nothing is sent**: look in the Sent items of your mail app to be sure.
 7. The task card reads **Task - Done** and says in a sentence what was done. **Show steps (3)** lists "Look for files",
-   "Open Q3 Report.docx" and the e-mail draft, each "Done". The Pause, Cancel and Change buttons are gone.
+   "Open Q3 Report.docx" and the e-mail draft, each "Done"; when the task asked for the address (step 5) the question
+   is a step of its own, so it reads **Show steps (4)** and the third is "Asked: What is Priya's e-mail address?". The
+   Pause, Cancel and Change buttons are gone.
 8. Repeat from step 2 and press **Cancel** on the card that asks to write the e-mail: no draft opens, the steps list
    shows that step with "You said no", and the task says it could not write the draft.
 9. Ask `what is the capital of France`: it is still a normal streamed answer, and `what time is it` still gives the
@@ -108,15 +110,16 @@ the worst. The roadmap asks for this number to be published with the release.
     `rmdir "%USERPROFILE%\Documents\Shortcut to data"` (that removes the link and nothing else) and delete the folder
     `Secret` again.
 14. Hidden files are not offered, whatever their names look like. In your Documents folder make two files,
-    `hidden report.docx` and `shown report.docx`, and a folder `Old` with `old report.docx` in it. In File Explorer
-    right-click `hidden report.docx` > Properties > tick **Hidden** > OK, and do the same for the folder `Old` (choose
-    "Apply changes to this folder, subfolders and files" if asked). Ask `find files named report`: only
-    `shown report.docx` is listed, and neither the hidden file, nor the hidden folder, nor what is in it. Switch on
+    `hidden zebracheck.docx` and `shown zebracheck.docx`, and a folder `Old` with `old zebracheck.docx` in it (the word
+    is one that no other file of yours has, so that the other documents, such as `Q3 Report.docx`, do not take part). In File
+    Explorer right-click `hidden zebracheck.docx` > Properties > tick **Hidden** > OK, and do the same for the folder
+    `Old` (choose "Apply changes to this folder, subfolders and files" if asked). Ask `find files named zebracheck`: only
+    `shown zebracheck.docx` is listed, and neither the hidden file, nor the hidden folder, nor what is in it. Switch on
     "Hidden items" in the View menu of Explorer: the files are seen there, and the answer to the same question does not
     change (a hidden file is kept out of sight for the task whatever Explorer shows). The same holds for a folder that is
     searched itself: hide **Downloads** in the same way, and its files are not found either. Remove the items again
     (also the Hidden mark of Downloads). If
-    not even `shown report.docx` is listed, the call that asks Windows for the attributes (`GetFileAttributesW`, through
+    not even `shown zebracheck.docx` is listed, the call that asks Windows for the attributes (`GetFileAttributesW`, through
     koffi, which has not been run on Windows) failed, which is a fault to report: a file that Windows cannot say
     anything of is kept out of sight.
 

@@ -1,6 +1,12 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { openAppCommand } from '@main/commands/apps-web/open-app';
+import { runIntent } from '@main/commands/runner';
+import { createAppsApi } from '@main/system/apps';
+import { resolveSystemPaths, type SpawnDetachedFn } from '@main/system/exec';
 import { SystemError, type AppMatch, type InstalledApp } from '@main/system/types';
+import { silentLogger } from '@shared/logger';
+import { createFakeServices, createFakeSystem, runContext } from '../helpers';
+import { createMemoryFs, fakeExec, fakeRunner } from '../../system/support';
 import { createHarness, match, runCommand, scoreOf, slotsOf } from './support';
 
 function hit(name: string, score: number, kind: InstalledApp['kind'] = 'shortcut'): AppMatch {
@@ -306,5 +312,59 @@ describe('open-app run', () => {
     });
     const result = await runCommand(openAppCommand, { query: 'youtube' }, harness);
     expect(result.cards[0]).toMatchObject({ tone: 'error', title: "I couldn't open your browser" });
+  });
+});
+
+describe('open-app, stopped while the launcher of a program of Windows is still waited for', () => {
+  const SYSTEM = { SystemRoot: 'C:\\Windows' };
+
+  it('says nothing at all, ends the launcher, and starts nothing: a stopped request has no card, and the bar closes', async () => {
+    const ended: unknown[] = [];
+    // The launcher stays pending until the stop ends it, as the real one does.
+    const spawnDetached = vi.fn<SpawnDetachedFn>(
+      (_file, _args, options) =>
+        new Promise<void>((_resolve, reject) => {
+          options?.signal?.addEventListener(
+            'abort',
+            () => {
+              ended.push(options.signal?.reason);
+              reject(options.signal?.reason as Error);
+            },
+            { once: true },
+          );
+        }),
+    );
+    const apps = createAppsApi({
+      runner: fakeRunner(() => []).runner,
+      exec: fakeExec().exec,
+      spawnDetached,
+      fs: createMemoryFs(['C:\\Windows\\System32\\notepad.exe']),
+      env: SYSTEM,
+      paths: resolveSystemPaths(SYSTEM),
+      logger: silentLogger,
+      now: () => 0,
+      sleep: () => Promise.resolve(),
+      selfPid: 1,
+    });
+    const services = createFakeServices([], {
+      system: createFakeSystem({ findApps: apps.findApps, launchApp: apps.launchApp }),
+    });
+    const controller = new AbortController();
+    const ctx = runContext({ services, signal: controller.signal });
+    const running = runIntent(
+      {
+        command: openAppCommand,
+        slots: { query: 'notepad' },
+        score: 1,
+        input: { raw: '', text: '', tokens: [] },
+      },
+      ctx,
+    );
+    await vi.waitFor(() => expect(spawnDetached).toHaveBeenCalledTimes(1));
+    const stop = new Error('Stopped (esc).');
+    controller.abort(stop);
+
+    expect(await running).toEqual({ cards: [] });
+    expect(ended).toEqual([stop]);
   });
 });
