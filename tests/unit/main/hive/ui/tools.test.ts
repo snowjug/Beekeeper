@@ -401,6 +401,18 @@ describe('reading the window in front', () => {
     expect(reader.calls[0]?.target.id).toBe(notepad.id);
   });
 
+  it('reads no other window when the window that has the keys is one of the user that the list does not have: it took the keys after the list was made', async () => {
+    const notepad = win('notepad', 'Untitled - Notepad');
+    const dialog = win('dialog', 'Save As');
+    const windows = new FakeWindows([notepad]);
+    windows.front = dialog;
+    const { run, task, reader } = await started({ windows });
+    const outcome = await run(task, 'read_window');
+    expect(outcome.status).toBe('failed');
+    expect(outcome.observation).toContain('changed while it was read');
+    expect(reader.calls).toHaveLength(0);
+  });
+
   it('reads a window that is always on top when it is the one that has the keys, and not the one behind it', async () => {
     const bar = win('beekeeper', 'Beekeeper', SCREEN_BOUNDS, { own: true, topmost: true });
     const taskbar = win('explorer', 'Taskbar', SCREEN_BOUNDS, { topmost: true });

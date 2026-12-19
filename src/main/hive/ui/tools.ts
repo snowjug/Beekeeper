@@ -180,6 +180,11 @@ export function createUiTools(host: UiToolsHost): UiTools {
       }
       return { ok: true, window: keys };
     }
+    // A window of the user's has the keys and the list does not have it: it took them after the list was made, and no
+    // other window is read for it.
+    if (keys !== null && !keys.own && keys.clickThrough !== true) {
+      return { ok: false, message: CHANGED_WHILE_READ };
+    }
     const front = usable.find((window) => window.topmost !== true);
     return front === undefined
       ? { ok: false, message: NOTHING_IN_FRONT }
