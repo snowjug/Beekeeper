@@ -46,7 +46,13 @@ export interface AuditEntry extends AuditRecord {
 }
 
 export type AuditProblem =
-  'bad-line' | 'bad-entry' | 'broken-chain' | 'hash-mismatch' | 'sequence-gap' | 'truncated';
+  | 'bad-line'
+  | 'bad-entry'
+  | 'broken-chain'
+  | 'hash-mismatch'
+  | 'sequence-gap'
+  | 'truncated'
+  | 'head-missing';
 
 export type AuditVerification =
   | { ok: true; entries: number; files: number; firstSeq: number | null; lastSeq: number | null }
@@ -71,4 +77,6 @@ export const AUDIT_PROBLEM_MESSAGES: Readonly<Record<AuditProblem, string>> = {
   'hash-mismatch': 'An entry was changed after it was written.',
   'sequence-gap': 'Entries are missing: the numbering jumps.',
   truncated: 'The newest entries are missing from the end of the log.',
+  'head-missing':
+    'The log does not begin where it did: its oldest entries were removed or replaced.',
 };

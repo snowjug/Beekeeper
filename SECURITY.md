@@ -115,9 +115,11 @@ architecture is built around "renderers cannot do anything the main process has 
   variation selectors, fillers, tags, format and control characters). Changes of the Guardian settings are recorded
   there too. The log is tamper-evident, not
   tamper-proof: whoever can rewrite every file can forge a consistent chain, and nobody can change, insert or remove an
-  entry from the middle without `verify()` pointing at it. Entries cut off the very start or end of the log while
-  Beekeeper is closed are the exception: the shorter log looks intact after the restart (a durable record of where the
-  log begins and ends is not kept yet).
+  entry from the middle, or cut entries off the start or the end of the log while Beekeeper runs (it remembers where
+  the log begins and ends, and the start moves only when the limit on the number of files lets the oldest go),
+  without `verify()` pointing at it. Entries cut off the very start or end of the log while Beekeeper is closed are the
+  exception: the shorter log looks intact after the restart (a durable record of where the log begins and ends is not
+  kept yet).
   Settings > Guardian shows the newest entries and runs that check.
 - **One gate, and questions you can see.** Every step a task takes on your PC passes a single
   gate in code (not a prompt) that allows, asks or refuses, writes the decision to the audit log before anything runs,

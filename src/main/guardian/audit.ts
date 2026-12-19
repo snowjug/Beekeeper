@@ -149,6 +149,12 @@ export class AuditLog implements AuditSink {
   private readonly logger: Logger;
   private seq = 0;
   private lastHash = GENESIS_HASH;
+  /**
+   * Where the retained log begins, as this log learned it: when it was opened, when the oldest files were let go by
+   * the limit on their number, when it was cleared. Together with the end it is what `verify()` holds the files to,
+   * so that entries cut off the start of a log that runs are found as those cut off its end are.
+   */
+  private head: { seq: number; hash: string } | null = null;
   private healthy = true;
   private problem: string | null = null;
 
@@ -179,6 +185,7 @@ export class AuditLog implements AuditSink {
     }
     this.seq = entry.seq;
     this.lastHash = entry.hash;
+    this.head ??= { seq: entry.seq, hash: entry.hash };
     this.prune();
     return entry;
   }
@@ -220,6 +227,13 @@ export class AuditLog implements AuditSink {
         if (typeof parsed === 'string') return fail(parsed);
         if (previous === null) {
           if (parsed.seq === 1 && parsed.prev !== GENESIS_HASH) return fail('broken-chain');
+          // The log began with another entry than the one it knew: the start was cut off, or an entry was replaced.
+          if (
+            this.head !== null &&
+            (parsed.seq !== this.head.seq || parsed.hash !== this.head.hash)
+          ) {
+            return fail('head-missing');
+          }
         } else {
           if (parsed.seq !== previous.seq + 1) return fail('sequence-gap');
           if (parsed.prev !== previous.hash) return fail('broken-chain');
@@ -265,6 +279,8 @@ export class AuditLog implements AuditSink {
     for (const name of names) this.storage.remove(name);
     this.seq = 0;
     this.lastHash = GENESIS_HASH;
+    // A new chain begins: its first entry is where it begins.
+    this.head = null;
     this.healthy = true;
     this.problem = null;
     this.append({
@@ -287,6 +303,21 @@ export class AuditLog implements AuditSink {
       this.seq = last.seq;
       this.lastHash = last.hash;
     }
+    // What is there when the log is opened is where it begins: what was cut off while Beekeeper was closed is not known.
+    this.head = this.firstEntry();
+  }
+
+  /** The entry that the oldest file begins with; null when there is none or it cannot be read. */
+  private firstEntry(): { seq: number; hash: string } | null {
+    const oldest = this.storage.list()[0];
+    if (oldest === undefined) return null;
+    const line = this.storage
+      .read(oldest)
+      .split('\n')
+      .find((candidate) => candidate !== '');
+    if (line === undefined) return null;
+    const entry = parseEntry(line);
+    return typeof entry === 'string' ? null : { seq: entry.seq, hash: entry.hash };
   }
 
   private lastGoodEntry(): AuditEntry | null {
@@ -326,9 +357,10 @@ export class AuditLog implements AuditSink {
 
   private prune(): void {
     const names = this.storage.list();
-    for (const name of names.slice(0, Math.max(0, names.length - this.maxFiles))) {
-      this.storage.remove(name);
-    }
+    const gone = names.slice(0, Math.max(0, names.length - this.maxFiles));
+    for (const name of gone) this.storage.remove(name);
+    // The limit on the number of files let the oldest go: the log begins with what is oldest now.
+    if (gone.length > 0) this.head = this.firstEntry();
   }
 }
 

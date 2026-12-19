@@ -708,7 +708,14 @@ and delete my files` into a paragraph, and ask `click the Reveal button`. The cl
 6. Switch **Read-only mode** on and off twice (four new entries). Quit Beekeeper, delete one whole line from the middle
    of the file and start it again: the red notice reads "Entries are missing: the numbering jumps." Press **Clear
    log** once more to leave a clean log.
-7. The known limit: quit Beekeeper, delete the **last** line of the file and start it again. **Check** still reports an
+7. Entries cut off while Beekeeper runs are found, at the start as at the end. Press **Clear log** and make a few
+   entries (switch **Read-only mode** on and off twice), then quit Beekeeper, delete the **first** line of the file and
+   start it again: **Check** reports an intact chain (see step 8: this is the known limit). Now, with Beekeeper
+   running, open the file in Notepad, delete its first line and save while the Audit log is open, and press **Check**:
+   the red notice reads "The log does not begin where it did: its oldest entries were removed or replaced." Press
+   **Clear log** to leave a clean log. This relies on Windows letting Notepad save a file that Beekeeper has open for
+   appending, which has not been tried: if it will not, say so.
+8. The known limit: quit Beekeeper, delete the **last** line of the file and start it again. **Check** still reports an
    intact chain (a shorter one): entries cut off the very end, or the very start, while Beekeeper is closed are not
    found yet. Write down that this is what you saw, and press **Clear log** to leave a clean log.
 

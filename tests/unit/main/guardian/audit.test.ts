@@ -191,6 +191,63 @@ describe('verify', () => {
     expect(log.verify()).toMatchObject({ ok: false, problem: 'truncated' });
   });
 
+  it('finds entries cut off the start while Beekeeper is running, though what is left is a chain that holds together', () => {
+    const { log, clock, storage } = setup();
+    fill(log, clock, 4);
+    expect(log.verify().ok).toBe(true);
+    storage.setLines('audit-000001.jsonl', storage.lines('audit-000001.jsonl').slice(1));
+    expect(log.verify()).toMatchObject({
+      ok: false,
+      problem: 'head-missing',
+      file: 'audit-000001.jsonl',
+      line: 1,
+    });
+    // The newest entries are all there: it is the start that is gone.
+    expect(log.recent(10)).toHaveLength(3);
+  });
+
+  it('finds a first file that was taken away while Beekeeper is running, and says nothing of one that rotation took away', () => {
+    const { log, clock, storage } = setup({ maxFileBytes: 700, maxFiles: 3 });
+    fill(log, clock, 20);
+    expect(storage.list()[0]).not.toBe('audit-000001.jsonl');
+    // Rotation itself took the oldest files away, and the log still checks out from where it begins now.
+    expect(log.verify().ok).toBe(true);
+    storage.remove(storage.list()[0] ?? '');
+    expect(log.verify()).toMatchObject({ ok: false, problem: 'head-missing' });
+  });
+
+  it('finds the first entry replaced by another that is consistent in itself', () => {
+    const { log, clock, storage } = setup();
+    fill(log, clock, 3);
+    const lines = storage.lines('audit-000001.jsonl');
+    const first = JSON.parse(lines[0] ?? '') as AuditEntry;
+    const { hash: _hash, ...body } = { ...first, summary: 'rewritten' };
+    lines[0] = JSON.stringify({ ...body, hash: entryHash(body) });
+    storage.setLines('audit-000001.jsonl', lines);
+    expect(log.verify()).toMatchObject({ ok: false, problem: 'head-missing', line: 1 });
+  });
+
+  it('knows where the log begins once it is opened again, and after it was cleared', () => {
+    const { log, clock, storage, open } = setup({ maxFileBytes: 700, maxFiles: 3 });
+    fill(log, clock, 20);
+    const reopened = open();
+    expect(reopened.verify().ok).toBe(true);
+    const name = storage.list()[0] ?? '';
+    storage.setLines(name, storage.lines(name).slice(1));
+    expect(reopened.verify()).toMatchObject({ ok: false, problem: 'head-missing' });
+
+    const cleared = setup();
+    fill(cleared.log, cleared.clock, 3);
+    cleared.log.clear();
+    fill(cleared.log, cleared.clock, 3);
+    expect(cleared.log.verify().ok).toBe(true);
+    cleared.storage.setLines(
+      'audit-000001.jsonl',
+      cleared.storage.lines('audit-000001.jsonl').slice(1),
+    );
+    expect(cleared.log.verify()).toMatchObject({ ok: false, problem: 'head-missing' });
+  });
+
   it('finds a first entry that does not start the chain', () => {
     const { log, clock, storage } = setup();
     fill(log, clock, 2);
