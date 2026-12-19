@@ -114,3 +114,27 @@ export function property(
     }
   });
 }
+
+/** The same for a body that has to wait for something: each run is finished before the next one begins. */
+export function propertyAsync(
+  name: string,
+  body: (random: Random, run: number) => Promise<void>,
+  options: { runs?: number } = {},
+): void {
+  it(name, async () => {
+    const runs = numberFromEnvironment('BEEKEEPER_RUNS') ?? options.runs ?? DEFAULT_RUNS;
+    const first = numberFromEnvironment('BEEKEEPER_SEED') ?? Math.floor(Math.random() * 2 ** 31);
+    for (let run = 0; run < runs; run += 1) {
+      const seed = (first + run) >>> 0;
+      try {
+        await body(new Random(seed), run);
+      } catch (error) {
+        const reason = error instanceof Error ? error.message : String(error);
+        throw new Error(
+          `The property "${name}" failed on run ${run} with seed ${seed}. Replay it with BEEKEEPER_SEED=${seed} BEEKEEPER_RUNS=1. ${reason}`,
+          { cause: error },
+        );
+      }
+    }
+  });
+}

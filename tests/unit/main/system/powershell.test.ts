@@ -139,13 +139,13 @@ describe('createPowerShellRunner', () => {
   it('only passes the cache directory to scripts that compile helpers', async () => {
     const { exec, calls } = fakeExec(() => ({ stdout: successReply(null), stderr: '' }));
     const runner = createPowerShellRunner({ ...base, exec });
-    for (const script of ['audio', 'theme', 'windows', 'close-windows'] as const)
+    for (const script of ['audio', 'theme', 'windows', 'close-windows', 'ui-tree'] as const)
       await runner.run(script);
     for (const script of ['battery', 'brightness', 'uwp-apps', 'recycle-bin', 'sleep'] as const) {
       await runner.run(script);
     }
     const withCache = calls.map((call) => call.args.includes('-CacheDir'));
-    expect(withCache).toEqual([true, true, true, true, false, false, false, false, false]);
+    expect(withCache).toEqual([true, true, true, true, true, false, false, false, false, false]);
   });
 
   it('compiles in memory when no cache directory is configured', async () => {

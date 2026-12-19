@@ -14,6 +14,7 @@ export type PowerShellScript =
   | 'recycle-bin'
   | 'sleep'
   | 'theme'
+  | 'ui-tree'
   | 'uwp-apps'
   | 'windows';
 
@@ -59,6 +60,7 @@ const CACHING_SCRIPTS: ReadonlySet<PowerShellScript> = new Set<PowerShellScript>
   'audio',
   'close-windows',
   'theme',
+  'ui-tree',
   'windows',
 ]);
 const ARGUMENT_NAME = /^[A-Za-z][A-Za-z0-9]*$/;

@@ -1,0 +1,332 @@
+/**
+ * A window, read through Windows UI Automation. A helper script does the asking (it is run by `app.ts` through the same
+ * PowerShell runner as every other helper); this module names the window to be read, checks that what comes back is about
+ * that window and is where that window is, cleans it and cuts it to size. Every word in the reply was chosen by an app or a
+ * web page: it is data for a model, never an instruction, and a reply that does not have the shape it should is not
+ * trusted at all.
+ */
+import { z } from 'zod';
+import { countHidden, singleLine, stripHidden } from '@shared/guardian/text';
+import type { Logger } from '@shared/logger';
+import {
+  INTERACTIVE_KINDS,
+  kindOfControlType,
+  MAX_UI_CONTROLS,
+  MAX_UI_ID_CHARS,
+  MAX_UI_NAME_CHARS,
+  MAX_UI_TEXT_CHARS,
+  MAX_UI_TEXTS,
+  MAX_UI_TITLE_CHARS,
+  MAX_UI_VISITS,
+  UI_STATES,
+  type UiControl,
+  type UiRect,
+  type UiState,
+  type UiText,
+  type UiWindow,
+} from '@shared/hive/ui';
+
+export type UiReadFailure =
+  'unavailable' | 'timeout' | 'nothing' | 'stopped' | 'failed' | 'changed';
+
+const WORDS: Readonly<Record<UiReadFailure, string>> = {
+  unavailable: 'Reading what is in a window is not available on this PC.',
+  timeout: 'Reading the window took too long.',
+  nothing: 'That window is gone, so there is nothing to read.',
+  stopped: 'Reading the window was stopped.',
+  failed: 'The window could not be read.',
+  changed: 'The window changed while it was read, so what was read is not used.',
+};
+
+export class UiReadError extends Error {
+  constructor(readonly code: UiReadFailure) {
+    super(WORDS[code]);
+    this.name = 'UiReadError';
+  }
+}
+
+/** The window that is to be read, as the window probe told it. */
+export interface ReadTarget {
+  /** The handle of the window, as text. */
+  id: string;
+  /** The process that the window belongs to. */
+  pid: number;
+  /** Where the probe saw the window, in the pixels of the screen. */
+  bounds: UiRect;
+}
+
+/** What the helper is asked to keep to. */
+export interface UiReadArgs {
+  WindowHandle: number;
+  ProcessId: number;
+  MaxControls: number;
+  MaxTexts: number;
+  MaxTextChars: number;
+  MaxVisits: number;
+}
+
+export interface WindowReaderDeps {
+  /**
+   * Runs the helper and resolves with what it reported. A failure may carry a `code`: "unsupported" (not Windows),
+   * "timeout" or "not-found" (the window is gone). The signal ends the helper.
+   */
+  run: (args: UiReadArgs, signal: AbortSignal) => Promise<unknown>;
+  logger: Logger;
+}
+
+export interface WindowReader {
+  /** The window that was named. Throws a `UiReadError`. */
+  read: (target: ReadTarget, signal: AbortSignal) => Promise<UiWindow>;
+}
+
+const LIMITS = {
+  MaxControls: MAX_UI_CONTROLS,
+  MaxTexts: MAX_UI_TEXTS,
+  MaxTextChars: MAX_UI_TEXT_CHARS,
+  MaxVisits: MAX_UI_VISITS,
+} as const;
+
+const MAX_APP_CHARS = 260;
+const MAX_KIND_CHARS = 30;
+/** No screen is bigger than this: a control of another size is not a control that can be pointed at. */
+const MAX_EXTENT_PX = 20_000;
+/** Controls whose middles are this close in height are on one row of the window. */
+const ROW_PX = 12;
+/** A reply with more entries than this is not from the helper that was asked for far fewer. */
+const MAX_ENTRIES = 5000;
+/**
+ * How far the window that UI Automation reports may be from the one that the probe saw: the frame that is drawn and the
+ * rectangle of the window differ by the borders that are not seen (about 8 pixels). A window that was read in other pixels
+ * (scaled by Windows because the helper was not made aware of the scaling) is off by a fifth or more, and is not used.
+ */
+const PLACE_SLACK_PX = 24;
+const PLACE_SLACK_FRACTION = 0.03;
+/** A handle, as the window probe writes it: whole, positive and no more digits than fit in a safe integer. */
+const HANDLE = /^[1-9][0-9]{0,14}$/;
+const ID = /^[0-9.-]*$/;
+
+const number = z.number().finite();
+const place = { x: number, y: number, width: number, height: number };
+
+const ReplySchema = z.object({
+  window: z.object({
+    handle: z.string(),
+    pid: z.number().int(),
+    title: z.string(),
+    app: z.string().nullable().optional(),
+    ...place,
+  }),
+  controls: z
+    .array(
+      z.object({
+        id: z.string().default(''),
+        name: z.string().default(''),
+        kind: z.string(),
+        ...place,
+        enabled: z.boolean().default(true),
+        focused: z.boolean().default(false),
+        state: z.string().default(''),
+      }),
+    )
+    .max(MAX_ENTRIES),
+  texts: z
+    .array(z.object({ control: z.string().default(''), text: z.string() }))
+    .max(MAX_ENTRIES)
+    .default([]),
+  truncated: z.boolean().default(false),
+  textCut: z.boolean().default(false),
+  unreadable: z.boolean().default(false),
+});
+
+type Reply = z.infer<typeof ReplySchema>;
+
+function rectOf(where: UiRect): UiRect {
+  return {
+    x: Math.round(where.x),
+    y: Math.round(where.y),
+    width: Math.round(where.width),
+    height: Math.round(where.height),
+  };
+}
+
+const usable = (rect: UiRect): boolean =>
+  rect.width > 0 &&
+  rect.height > 0 &&
+  rect.width <= MAX_EXTENT_PX &&
+  rect.height <= MAX_EXTENT_PX &&
+  Math.abs(rect.x) <= MAX_EXTENT_PX * 5 &&
+  Math.abs(rect.y) <= MAX_EXTENT_PX * 5;
+
+/** Whether the window that was read is where the probe saw it, give or take the borders that are not drawn. */
+function samePlace(read: UiRect, probed: UiRect): boolean {
+  if (read.width <= 0 || read.height <= 0) return false;
+  const slack = Math.max(
+    PLACE_SLACK_PX,
+    Math.round(Math.max(probed.width, probed.height) * PLACE_SLACK_FRACTION),
+  );
+  return (
+    Math.abs(read.x - probed.x) <= slack &&
+    Math.abs(read.y - probed.y) <= slack &&
+    Math.abs(read.x + read.width - (probed.x + probed.width)) <= slack &&
+    Math.abs(read.y + read.height - (probed.y + probed.height)) <= slack
+  );
+}
+
+const rowOf = (control: UiControl): number =>
+  Math.floor((control.rect.y + control.rect.height / 2) / ROW_PX);
+
+function cut(text: string, max: number): string {
+  const characters = Array.from(text);
+  return characters.length > max ? characters.slice(0, max).join('') : text;
+}
+
+/**
+ * What a text was before its invisible characters were taken out, collected for the check that looks for an instruction
+ * hidden in it (characters that cannot be seen are where an instruction is hidden). Only what had some is kept, and a good
+ * deal more of it than is shown, so that what was hidden between the characters that are shown is in it.
+ */
+const RAW_ROOM = 4;
+const MAX_CONCEALED_CHARS = 60_000;
+
+class Concealed {
+  private readonly lines: string[] = [];
+  private size = 0;
+
+  note(said: string, shown: number): void {
+    if (countHidden(said) === 0) return;
+    const raw = cut(said.trim(), shown * RAW_ROOM);
+    if (countHidden(raw) === 0 || this.size + raw.length >= MAX_CONCEALED_CHARS) return;
+    this.lines.push(raw);
+    this.size += raw.length + 1;
+  }
+
+  text(): string {
+    return this.lines.join('\n');
+  }
+}
+
+/** One line of text from outside, with nothing hidden in it, cut to a length. */
+function oneLine(said: string, max: number, hidden: Concealed): string {
+  hidden.note(said, max);
+  return singleLine(said, max);
+}
+
+function stateOf(said: string): UiState {
+  return (UI_STATES as readonly string[]).includes(said) ? (said as UiState) : '';
+}
+
+function controlsOf(
+  reply: Reply,
+  hidden: Concealed,
+): { controls: UiControl[]; truncated: boolean } {
+  const controls: UiControl[] = [];
+  for (const entry of reply.controls) {
+    const rect = rectOf(entry);
+    if (!usable(rect)) continue;
+    const name = oneLine(entry.name, MAX_UI_NAME_CHARS, hidden);
+    const kind = singleLine(kindOfControlType(entry.kind), MAX_KIND_CHARS) || 'control';
+    // A button without a name is still a button; a pane or a picture without one says nothing.
+    if (name === '' && !INTERACTIVE_KINDS.includes(kind)) continue;
+    controls.push({
+      id: entry.id.length <= MAX_UI_ID_CHARS && ID.test(entry.id) ? entry.id : '',
+      name,
+      kind,
+      rect,
+      enabled: entry.enabled,
+      focused: entry.focused,
+      state: stateOf(entry.state),
+    });
+  }
+  controls.sort((a, b) => rowOf(a) - rowOf(b) || a.rect.x - b.rect.x);
+  const truncated = reply.truncated || controls.length > MAX_UI_CONTROLS;
+  return { controls: controls.slice(0, MAX_UI_CONTROLS), truncated };
+}
+
+function textsOf(reply: Reply, hidden: Concealed): { texts: UiText[]; cut: boolean } {
+  const texts: UiText[] = [];
+  let left = reply.textCut;
+  for (const entry of reply.texts) {
+    const text = cut(stripHidden(entry.text).trim(), MAX_UI_TEXT_CHARS);
+    if (text === '') continue;
+    if (texts.length === MAX_UI_TEXTS) {
+      left = true;
+      break;
+    }
+    if (Array.from(entry.text).length > MAX_UI_TEXT_CHARS) left = true;
+    hidden.note(entry.text, MAX_UI_TEXT_CHARS);
+    texts.push({ control: oneLine(entry.control, MAX_UI_NAME_CHARS, hidden), text });
+  }
+  return { texts, cut: left };
+}
+
+function failureOf(error: unknown): UiReadFailure {
+  const code =
+    typeof error === 'object' && error !== null && 'code' in error ? error.code : undefined;
+  switch (code) {
+    case 'unsupported':
+      return 'unavailable';
+    case 'timeout':
+      return 'timeout';
+    case 'not-found':
+      return 'nothing';
+    default:
+      return 'failed';
+  }
+}
+
+export function createWindowReader(deps: WindowReaderDeps): WindowReader {
+  return {
+    read: async (target, signal) => {
+      if (!HANDLE.test(target.id) || !Number.isSafeInteger(target.pid) || target.pid <= 0) {
+        throw new UiReadError('failed');
+      }
+      if (signal.aborted) throw new UiReadError('stopped');
+      let data: unknown;
+      try {
+        data = await deps.run(
+          { WindowHandle: Number(target.id), ProcessId: target.pid, ...LIMITS },
+          signal,
+        );
+      } catch (error) {
+        if (error instanceof UiReadError) throw error;
+        deps.logger.warn('A window could not be read', error);
+        throw new UiReadError(signal.aborted ? 'stopped' : failureOf(error));
+      }
+      // A stop that came while the helper ran is not answered with what it found.
+      if (signal.aborted) throw new UiReadError('stopped');
+      const parsed = ReplySchema.safeParse(data);
+      if (!parsed.success) {
+        deps.logger.warn('The helper that reads a window sent something that was not understood');
+        throw new UiReadError('failed');
+      }
+      const { window } = parsed.data;
+      if (window.handle !== target.id || window.pid !== target.pid) {
+        deps.logger.warn('The helper that reads a window sent what is of another window');
+        throw new UiReadError('changed');
+      }
+      const rect = rectOf(window);
+      if (!parsed.data.unreadable && !samePlace(rect, target.bounds)) {
+        deps.logger.warn('The window that was read is not where the window that was asked for is');
+        throw new UiReadError('changed');
+      }
+      const hidden = new Concealed();
+      const title = oneLine(window.title, MAX_UI_TITLE_CHARS, hidden);
+      const { controls, truncated } = controlsOf(parsed.data, hidden);
+      const { texts, cut: textCut } = textsOf(parsed.data, hidden);
+      const app = window.app == null ? '' : singleLine(window.app, MAX_APP_CHARS);
+      return {
+        handle: window.handle,
+        pid: window.pid,
+        title,
+        app: app === '' ? null : app,
+        rect,
+        controls,
+        texts,
+        concealed: hidden.text(),
+        truncated,
+        textCut,
+        unreadable: parsed.data.unreadable,
+      };
+    },
+  };
+}

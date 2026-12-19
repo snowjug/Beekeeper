@@ -1,0 +1,265 @@
+param(
+  [Int64]$WindowHandle = 0,
+  [int]$ProcessId = 0,
+  [int]$MaxControls = 250,
+  [int]$MaxTexts = 3,
+  [int]$MaxTextChars = 4000,
+  [int]$MaxVisits = 3000,
+  [string]$CacheDir = ''
+)
+
+. ([System.IO.Path]::Combine($PSScriptRoot, '_common.ps1'))
+
+# Reads ONE window through Windows UI Automation: the window whose handle and process the caller names, and no other
+# (the caller got both from the window probe, and refuses a reply that is not about them). The title, the controls
+# (name, kind, rectangle, state, the id that the program gives it for as long as it is there) and the words that its
+# documents and edit boxes SHOW (only what is visible: the text that was scrolled out of sight is not read). A password
+# box, and a box whose name says it holds a secret, is listed but its words are never read. The numbers bound what comes
+# back: `truncated` says that the window held more controls than were read (or more than were visited, or that the time
+# ran out) and `textCut` says that words were left out. `unreadable` says that Windows did not let this program read the
+# window at all (a program that runs with more rights is not read by one that does not). Every word is something an app or a
+# page chose: the caller treats it all as data.
+#
+#   data: {"window":{"handle","pid","title","app","x","y","width","height"},
+#          "controls":[{"id","name","kind","x","y","width","height","enabled","focused","state"}],
+#          "texts":[{"control","text"}], "truncated":true|false, "textCut":true|false, "unreadable":true|false}
+#
+# Rectangles are in the pixels of the screen (this program is made aware of the screen's scaling first, or Windows would
+# hand back scaled ones), the same pixels as the window probe's. No cmdlet that changes anything is used; nothing is
+# clicked, typed or set.
+
+if ($WindowHandle -le 0 -or $ProcessId -le 0) {
+  Exit-Failure 'invalid-argument' 'A window and its process are needed.'
+}
+
+$dpiSource = @'
+using System;
+using System.Runtime.InteropServices;
+
+namespace Beekeeper
+{
+    public static class UiDpi
+    {
+        [DllImport("user32.dll")] private static extern bool SetProcessDpiAwarenessContext(IntPtr value);
+        [DllImport("user32.dll")] private static extern bool SetProcessDPIAware();
+
+        // Rectangles of other programs are asked for in physical pixels: this process must not be scaled by Windows.
+        public static void Aware()
+        {
+            try
+            {
+                if (SetProcessDpiAwarenessContext(new IntPtr(-4))) { return; }
+            }
+            catch (EntryPointNotFoundException) { }
+            try { SetProcessDPIAware(); } catch (EntryPointNotFoundException) { }
+        }
+    }
+}
+'@
+try {
+  Import-CachedType -Name 'UiDpi' -Source $dpiSource -CacheDir $CacheDir
+  [Beekeeper.UiDpi]::Aware()
+} catch {
+  Exit-Failure 'unsupported' 'The screen scaling could not be read.'
+}
+
+try {
+  Add-Type -AssemblyName UIAutomationClient
+  Add-Type -AssemblyName UIAutomationTypes
+} catch {
+  Exit-Failure 'unsupported' 'Windows UI Automation is not available.'
+}
+
+$limit = [Math]::Max(1, [Math]::Min($MaxControls, 500))
+$textLimit = [Math]::Max(0, [Math]::Min($MaxTexts, 5))
+$charLimit = [Math]::Max(100, [Math]::Min($MaxTextChars, 20000))
+$visitLimit = [Math]::Max(100, [Math]::Min($MaxVisits, 10000))
+$maxDepth = 12
+$maxNameChars = 300
+$deadline = [DateTime]::UtcNow.AddSeconds(7)
+$walker = [System.Windows.Automation.TreeWalker]::ControlViewWalker
+$secretName = [System.Text.RegularExpressions.Regex]::new(
+  'pass(word|code|phrase)|secret|\bpin\b|\bcvv\b|\bcvc\b|security code|card number|api key|token',
+  [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)
+# The kinds of control that can be on, selected or open: the others are not asked about their state.
+$stateKinds = @(
+  'ControlType.Button', 'ControlType.CheckBox', 'ControlType.RadioButton', 'ControlType.MenuItem',
+  'ControlType.TabItem', 'ControlType.ListItem', 'ControlType.TreeItem', 'ControlType.ComboBox',
+  'ControlType.SplitButton', 'ControlType.DataItem')
+
+function Get-RectJson {
+  param($Rect)
+  return '"x":' + [int][Math]::Round($Rect.X) + ',"y":' + [int][Math]::Round($Rect.Y) +
+    ',"width":' + [int][Math]::Round($Rect.Width) + ',"height":' + [int][Math]::Round($Rect.Height)
+}
+
+function Test-UsableRect {
+  param($Rect)
+  if ($Rect.IsEmpty) { return $false }
+  if ([double]::IsInfinity($Rect.Width) -or [double]::IsInfinity($Rect.Height)) { return $false }
+  if ([double]::IsInfinity($Rect.X) -or [double]::IsInfinity($Rect.Y)) { return $false }
+  return ($Rect.Width -gt 0) -and ($Rect.Height -gt 0)
+}
+
+function Cut-Text {
+  param([string]$Text, [int]$Max)
+  if ($null -eq $Text) { return '' }
+  if ($Text.Length -gt $Max) { return $Text.Substring(0, $Max) }
+  return $Text
+}
+
+# The id that the program gives a control for as long as it shows it, as text; empty when it gives none.
+function Get-RuntimeId {
+  param($Element)
+  try {
+    $parts = $Element.GetRuntimeId()
+    if ($null -eq $parts -or $parts.Length -eq 0) { return '' }
+    return [string]::Join('.', $parts)
+  } catch { return '' }
+}
+
+# "on", "off" or "mixed" for something that can be switched, "selected" for a chosen item, "expanded" or "collapsed" for
+# something that opens; empty when the control has none of these or the program does not say.
+function Get-State {
+  param($Element)
+  try {
+    $toggle = $null
+    if ($Element.TryGetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern, [ref]$toggle)) {
+      $value = [string]$toggle.Current.ToggleState
+      if ($value -eq 'On') { return 'on' }
+      if ($value -eq 'Off') { return 'off' }
+      return 'mixed'
+    }
+    $item = $null
+    if ($Element.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern, [ref]$item)) {
+      if ($item.Current.IsSelected) { return 'selected' }
+    }
+    $folding = $null
+    if ($Element.TryGetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern, [ref]$folding)) {
+      $value = [string]$folding.Current.ExpandCollapseState
+      if ($value -eq 'Expanded') { return 'expanded' }
+      if ($value -eq 'Collapsed') { return 'collapsed' }
+    }
+  } catch { }
+  return ''
+}
+
+# The words that a document or an edit box SHOWS, or $null when it has none to give. The ranges that are in view are read,
+# not the whole document: what was scrolled away is not on the screen, and is not what the user is looking at.
+function Read-Words {
+  param($Element)
+  try {
+    $pattern = $null
+    if ($Element.TryGetCurrentPattern([System.Windows.Automation.TextPattern]::Pattern, [ref]$pattern)) {
+      $builder = New-Object System.Text.StringBuilder
+      foreach ($range in $pattern.GetVisibleRanges()) {
+        $room = $charLimit - $builder.Length
+        if ($room -le 0) { break }
+        [void]$builder.Append($range.GetText($room))
+        [void]$builder.Append("`n")
+      }
+      return $builder.ToString()
+    }
+    $pattern = $null
+    if ($Element.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$pattern)) {
+      return [string]$pattern.Current.Value
+    }
+  } catch { }
+  return $null
+}
+
+$window = $null
+try { $window = [System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]$WindowHandle) } catch { }
+if ($null -eq $window) { Exit-Failure 'not-found' 'That window is gone.' }
+
+$unreadable = $false
+$title = ''
+$windowRect = [System.Windows.Rect]::new(0, 0, 0, 0)
+try {
+  $windowInfo = $window.Current
+  $title = $windowInfo.Name
+  $windowRect = $windowInfo.BoundingRectangle
+  if (-not (Test-UsableRect $windowRect)) { $windowRect = [System.Windows.Rect]::new(0, 0, 0, 0) }
+  if ($windowInfo.ProcessId -ne $ProcessId) {
+    # A program of the store is shown in a frame that belongs to Windows: its own process is the one of the window inside.
+    $inside = $null
+    try {
+      $belongs = [System.Windows.Automation.PropertyCondition]::new(
+        [System.Windows.Automation.AutomationElement]::ProcessIdProperty, $ProcessId)
+      $inside = $window.FindFirst([System.Windows.Automation.TreeScope]::Children, $belongs)
+    } catch { }
+    if ($null -eq $inside) { Exit-Failure 'not-found' 'That window belongs to another program now.' }
+  }
+} catch {
+  # Windows would not tell what the window is: it is there, and it cannot be read.
+  $unreadable = $true
+}
+
+$app = $null
+try { $app = [System.Diagnostics.Process]::GetProcessById($ProcessId).ProcessName } catch { }
+
+$controls = New-Object 'System.Collections.Generic.List[string]'
+$texts = New-Object 'System.Collections.Generic.List[string]'
+$queue = New-Object 'System.Collections.Generic.Queue[object]'
+$truncated = $false
+$textCut = $false
+$failedReads = 0
+$visits = 0
+if (-not $unreadable) { $queue.Enqueue(@($window, 0)) }
+
+while ($queue.Count -gt 0 -and -not $truncated) {
+  $item = $queue.Dequeue()
+  $depth = [int]$item[1]
+  $child = $null
+  try { $child = $walker.GetFirstChild($item[0]) } catch { $failedReads++ }
+  while ($null -ne $child) {
+    if ($controls.Count -ge $limit -or $visits -ge $visitLimit -or [DateTime]::UtcNow -gt $deadline) {
+      $truncated = $true
+      break
+    }
+    $visits++
+    try {
+      $info = $child.Current
+      if (-not $info.IsOffscreen) {
+        $rect = $info.BoundingRectangle
+        $kind = $info.ControlType.ProgrammaticName
+        if (Test-UsableRect $rect) {
+          $name = Cut-Text $info.Name $maxNameChars
+          $state = ''
+          if ($stateKinds -contains $kind) { $state = Get-State $child }
+          $controls.Add('{"id":' + (ConvertTo-JsonString (Get-RuntimeId $child)) + ',"name":' + (ConvertTo-JsonString $name) +
+            ',"kind":' + (ConvertTo-JsonString $kind) + ',' + (Get-RectJson $rect) +
+            ',"enabled":' + (ConvertTo-JsonBool $info.IsEnabled) + ',"focused":' + (ConvertTo-JsonBool $info.HasKeyboardFocus) +
+            ',"state":' + (ConvertTo-JsonString $state) + '}')
+          $holdsWords = ($kind -eq 'ControlType.Edit') -or ($kind -eq 'ControlType.Document')
+          $secret = $info.IsPassword -or $secretName.IsMatch($name)
+          if ($holdsWords -and -not $secret) {
+            if ($texts.Count -lt $textLimit) {
+              $words = Read-Words $child
+              if ($null -ne $words -and $words.Length -gt 0) {
+                if ($words.Length -ge $charLimit) { $textCut = $true }
+                $texts.Add('{"control":' + (ConvertTo-JsonString $name) + ',"text":' +
+                  (ConvertTo-JsonString (Cut-Text $words $charLimit)) + '}')
+              }
+            } else {
+              $textCut = $true
+            }
+          }
+        }
+        if ($depth -lt $maxDepth) { $queue.Enqueue(@($child, ($depth + 1))) } else { $truncated = $true }
+      }
+    } catch { $failedReads++ }
+    try { $child = $walker.GetNextSibling($child) } catch { $child = $null }
+  }
+}
+
+# Nothing could be read of a window that has controls: Windows does not let this program in.
+if ($controls.Count -eq 0 -and $failedReads -gt 0) { $unreadable = $true }
+
+if ($null -eq $title) { $title = '' }
+$appJson = 'null'
+if ($null -ne $app) { $appJson = ConvertTo-JsonString $app }
+Write-Result ('{"window":{"handle":"' + $WindowHandle + '","pid":' + $ProcessId + ',"title":' + (ConvertTo-JsonString $title) +
+  ',"app":' + $appJson + ',' + (Get-RectJson $windowRect) + '},"controls":[' + ($controls -join ',') + '],"texts":[' +
+  ($texts -join ',') + '],"truncated":' + (ConvertTo-JsonBool $truncated) + ',"textCut":' + (ConvertTo-JsonBool $textCut) +
+  ',"unreadable":' + (ConvertTo-JsonBool $unreadable) + '}')

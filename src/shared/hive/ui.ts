@@ -1,0 +1,103 @@
+/**
+ * What a window shows, as Windows UI Automation tells it: its controls with their names, places and states, and the
+ * text in its documents and edit boxes. Plain data, made by the main process from what a helper script reports.
+ * Everything in it is text that an app or a web page chose, so it is data for a model and never an instruction.
+ */
+
+/** The most controls of a window that are read, and the longest name of one. */
+export const MAX_UI_CONTROLS = 250;
+export const MAX_UI_NAME_CHARS = 120;
+/** The longest id that a program gives a control. */
+export const MAX_UI_ID_CHARS = 80;
+/** The most blocks of text that are read from a window, and the longest block. */
+export const MAX_UI_TEXTS = 3;
+export const MAX_UI_TEXT_CHARS = 4000;
+/** The longest title of a window. */
+export const MAX_UI_TITLE_CHARS = 300;
+/** The most nodes of a window's tree that are looked at while its controls are collected. */
+export const MAX_UI_VISITS = 3000;
+
+/** A rectangle of the screen, in pixels of the whole desktop. */
+export interface UiRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/** What a control can say of itself besides its name. Empty: it has no such state, or the program does not say. */
+export const UI_STATES = ['on', 'off', 'mixed', 'selected', 'expanded', 'collapsed'] as const;
+export type UiState = (typeof UI_STATES)[number] | '';
+
+export interface UiControl {
+  /** What the program calls the control for as long as it shows it, as text ("42.1311.4"); empty when it gives none. */
+  id: string;
+  /** What the app called it, on one line with nothing hidden in it. Empty for a control that has no name. */
+  name: string;
+  /** What kind of control it is, in plain words: "button", "edit box", "menu item". */
+  kind: string;
+  rect: UiRect;
+  enabled: boolean;
+  focused: boolean;
+  state: UiState;
+}
+
+/** The words in a document or an edit box of the window, as far as they are in view. */
+export interface UiText {
+  /** The name of the control that holds them. */
+  control: string;
+  text: string;
+}
+
+export interface UiWindow {
+  /** The window that was read, as the window probe names it, and the process that it belongs to. */
+  handle: string;
+  pid: number;
+  title: string;
+  /** The program the window belongs to, when it could be told. */
+  app: string | null;
+  rect: UiRect;
+  /** In reading order: from the top of the window to the bottom, left to right. */
+  controls: UiControl[];
+  texts: UiText[];
+  /**
+   * What the title, the names and the words were before the characters that cannot be seen were taken out, for those that
+   * had any, one to a line; empty when none had. It is only checked for an instruction that was hidden in it, and is shown
+   * to nobody.
+   */
+  concealed: string;
+  /** There were more controls in the window than were read. */
+  truncated: boolean;
+  /** There were more words in the window than were read. */
+  textCut: boolean;
+  /** Windows did not let Beekeeper read what is in the window (a program that runs with more rights, for one). */
+  unreadable: boolean;
+}
+
+/** The kinds of control that a person presses, types in or picks from: these are kept even when they have no name. */
+export const INTERACTIVE_KINDS: readonly string[] = [
+  'button',
+  'check box',
+  'combo box',
+  'edit box',
+  'hyperlink',
+  'list item',
+  'menu item',
+  'radio button',
+  'slider',
+  'spinner',
+  'split button',
+  'tab item',
+  'tree item',
+];
+
+/** UI Automation's "ControlType.MenuItem" in plain words: "menu item". */
+export function kindOfControlType(programmaticName: string): string {
+  const words = programmaticName
+    .replace(/^ControlType\./, '')
+    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+    .toLowerCase()
+    .trim();
+  if (words === 'edit') return 'edit box';
+  return words === '' ? 'control' : words;
+}
