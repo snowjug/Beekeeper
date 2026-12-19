@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CaptureStore } from '@main/capture/store';
 import { PinManager } from '@main/studio/pins';
 import {
@@ -249,6 +249,30 @@ describe('copy and save', () => {
     await expect(harness.manager.act(window.webContentsId, { type: 'save' })).rejects.toThrow(
       'disk full',
     );
+  });
+});
+
+describe('how long a pin is held', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('holds the image for as long as the pin is open, however long, and releases it when the pin closes', async () => {
+    vi.useFakeTimers();
+    const harness = setup();
+    const { window, png } = createPin(harness);
+    // PRIVACY.md: kept while the pin is open, with no clock that frees it earlier (the address of the picture is
+    // served for thirty days, the picture itself is held until the pin closes).
+    await vi.advanceTimersByTimeAsync(31 * 24 * 60 * 60 * 1000);
+    expect(harness.manager.count).toBe(1);
+    await harness.manager.act(window.webContentsId, { type: 'copy' });
+    expect(harness.platform.writeClipboardImage).toHaveBeenCalledWith(png);
+
+    await harness.manager.act(window.webContentsId, { type: 'close' });
+    expect(harness.manager.count).toBe(0);
+    expect(harness.captures.size).toBe(0);
+    await harness.manager.act(window.webContentsId, { type: 'copy' });
+    expect(harness.platform.writeClipboardImage).toHaveBeenCalledTimes(1);
   });
 });
 

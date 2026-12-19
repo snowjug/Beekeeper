@@ -16,7 +16,7 @@ import {
 import { buildPinMenu } from './pinMenu';
 import type { DisplayInfo, PinWindow, PinWindows, StudioPlatform } from './platform';
 
-/** Pinned screenshots stay in memory for as long as their window is open. */
+/** How long the address of a pinned screenshot is served; the picture itself is held until its pin closes. */
 const PIN_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const MIN_OPACITY = 0.1;
 

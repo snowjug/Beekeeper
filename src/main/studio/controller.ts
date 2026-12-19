@@ -55,7 +55,7 @@ const CLOSE_FALLBACK_MS = 500;
 const SCREEN_SETTLE_MS = 70;
 /** A hidden window still holds a renderer: let go of it when it was not used. */
 const IDLE_DESTROY_MS = 60_000;
-/** The capture stays available to the page for as long as the preview is open. */
+/** How long the address of the capture is served to the page; the capture itself is held until the preview closes. */
 const SESSION_TTL_MS = 8 * 60 * 60 * 1000;
 
 function sleep(ms: number): Promise<void> {

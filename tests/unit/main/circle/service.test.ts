@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { silentLogger } from '@shared/logger';
 import { DEFAULT_SETTINGS } from '@shared/settings';
 import type { OcrResult, OcrService } from '@main/capture/ocr';
@@ -125,6 +125,28 @@ describe('CircleService session', () => {
     await expect(
       service.recognize('other', { x: 0, y: 0, width: 50, height: 20 }),
     ).rejects.toThrow();
+  });
+
+  describe('how long the capture is held', () => {
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('holds it for as long as the overlay stays open, however long, and drops it when the overlay closes', async () => {
+      vi.useFakeTimers();
+      const { service, store } = setup();
+      service.register(capture());
+      // PRIVACY.md: kept while the overlay is open, with no clock that frees it earlier.
+      await vi.advanceTimersByTimeAsync(60 * 60 * 1000);
+      expect(service.current()?.id).toBe('session-12345678');
+      await expect(
+        service.copyImage('session-12345678', { x: 0, y: 0, width: 50, height: 20 }),
+      ).resolves.toBe(true);
+
+      service.end();
+      expect(service.current()).toBeNull();
+      expect(store.size).toBe(0);
+    });
   });
 });
 

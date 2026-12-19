@@ -522,6 +522,21 @@ describe('the window that asked for the capture', () => {
 });
 
 describe('window lifetime', () => {
+  it('holds the screenshot for as long as the preview stays open, however long, and frees it when the preview closes', async () => {
+    const { controller, captures } = setup(studioSettings({ dismissAfterSeconds: 0 }));
+    await controller.capture('hotkey');
+    // PRIVACY.md: kept while the window is open, with no clock that frees it earlier (the address of the
+    // picture is served for eight hours, the picture itself is held until the window closes).
+    await vi.advanceTimersByTimeAsync(9 * 60 * 60 * 1000);
+    expect(controller.require('session-1').png).toBe(SHOT);
+
+    controller.requestClose('escape');
+    controller.acknowledgeClosed('session-1');
+    expect(controller.current()).toBeNull();
+    expect(captures.size).toBe(0);
+    expect(() => controller.require('session-1')).toThrow(/no longer open/);
+  });
+
   it('destroys the hidden window after the idle time', async () => {
     const { controller, windows } = setup();
     await controller.capture('hotkey');
