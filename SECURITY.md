@@ -51,8 +51,9 @@ architecture is built around "renderers cannot do anything the main process has 
   `https://` (a language model's address may be `http://` when it points at this PC: `localhost`, `127.x.x.x`, `::1`); it may not carry a user name (the host of such an address is
   the part after the "@", which is not the one that was typed first), a query or a fragment. The Azure key is attached
   only to an endpoint that passes the same check, also when the endpoint comes from the environment or a `.env` file. The
-  settings editor and the main process apply the same rule, and a settings file that holds a bad address resets only
-  the AI section. A request that carries a key or your question goes to the address that was set up and to nowhere
+  settings editor and the main process apply the same rule. A settings file that holds a bad address of a model resets
+  only the AI section, and one that holds an Azure endpoint that an older version took but that is not taken now (with a
+  query or a user name) loses that endpoint alone. A request that carries a key or your question goes to the address that was set up and to nowhere
   else: an answer that redirects (to another host, or from this PC to the internet) is an error, and nothing is sent
   on. A key is kept with the address it is first used for (in `secrets.json`, so that this holds across restarts) and is
   given for that address and no other: when the address of a model (or the Azure endpoint, which is the one typed in

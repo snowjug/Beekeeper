@@ -108,4 +108,64 @@ describe('parseStoredSettings', () => {
     expect(restored.privacy).toEqual(DEFAULT_SETTINGS.privacy);
     expect(restored.updates.autoUpdate).toBe(true);
   });
+
+  describe('an Azure endpoint that an earlier version took and that is not taken now', () => {
+    // Any https address was taken: one with a query, a fragment or a user name loaded, and the rest of the AI section
+    // with it. The address is all that is wrong, so it is all that is lost.
+    const saved = (openAiEndpoint: string) => ({
+      general: { theme: 'dark' },
+      ai: {
+        useAzureOpenAi: true,
+        openAiEndpoint,
+        openAiDeployment: 'gpt-4o',
+        monthlyLimitUsd: 5,
+        localOnly: true,
+        agentEnabled: true,
+        llmProviders: [
+          {
+            id: 'ollama',
+            label: 'Ollama',
+            baseUrl: 'http://localhost:11434/v1',
+            model: 'llama3.2',
+          },
+        ],
+      },
+    });
+
+    it.each([
+      ['a query', 'https://my.openai.azure.com/?api-version=2024-10-21'],
+      ['a fragment', 'https://my.openai.azure.com/#portal'],
+      ['a user name', 'https://user:secret@my.openai.azure.com'],
+      ['a host behind an "@"', 'https://my.openai.azure.com@attacker.example'],
+    ])('with %s loses that address and nothing else of the AI section', (_what, endpoint) => {
+      const restored = parseStoredSettings(saved(endpoint));
+      expect(restored.ai.openAiEndpoint).toBe('');
+      expect(restored.ai).toMatchObject({
+        useAzureOpenAi: true,
+        openAiDeployment: 'gpt-4o',
+        monthlyLimitUsd: 5,
+        localOnly: true,
+        agentEnabled: true,
+      });
+      expect(restored.ai.llmProviders.map((provider) => provider.id)).toEqual(['ollama']);
+      expect(restored.general.theme).toBe('dark');
+    });
+
+    it('keeps an address that is taken, as it was written', () => {
+      expect(parseStoredSettings(saved('https://my.openai.azure.com/')).ai.openAiEndpoint).toBe(
+        'https://my.openai.azure.com/',
+      );
+    });
+
+    it('does not hide another fault of the section: that still resets the whole section', () => {
+      const restored = parseStoredSettings({
+        ai: {
+          openAiEndpoint: 'https://my.openai.azure.com/?api-version=2024-10-21',
+          openAiDeployment: 'has spaces',
+          monthlyLimitUsd: 5,
+        },
+      });
+      expect(restored.ai).toEqual(DEFAULT_SETTINGS.ai);
+    });
+  });
 });

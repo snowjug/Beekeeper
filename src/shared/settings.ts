@@ -247,7 +247,7 @@ export function applySettingsPatch(settings: Settings, patch: SettingsPatch): Se
  */
 export function parseStoredSettings(raw: unknown): Settings {
   if (typeof raw !== 'object' || raw === null) return structuredClone(DEFAULT_SETTINGS);
-  const record = raw as Record<string, unknown>;
+  const record = withoutUnusableEndpoint(raw as Record<string, unknown>);
   const whole = SettingsSchema.safeParse(record);
   if (whole.success) return whole.data;
 
@@ -258,4 +258,17 @@ export function parseStoredSettings(raw: unknown): Settings {
     merged[section] = result.success ? result.data : DEFAULT_SETTINGS[section];
   }
   return SettingsSchema.parse(merged);
+}
+
+/**
+ * An Azure endpoint that an earlier version took (any https address, a query, a fragment or a user name included) and
+ * that is not taken now is emptied. It is the one thing that is wrong, and the whole AI section would otherwise be reset
+ * for it: the providers, the spending limit and the settings of the Queen with it.
+ */
+function withoutUnusableEndpoint(record: Record<string, unknown>): Record<string, unknown> {
+  const ai = record['ai'];
+  if (typeof ai !== 'object' || ai === null || Array.isArray(ai)) return record;
+  const endpoint = (ai as Record<string, unknown>)['openAiEndpoint'];
+  if (typeof endpoint !== 'string' || httpsUrlOrEmpty.safeParse(endpoint).success) return record;
+  return { ...record, ai: { ...ai, openAiEndpoint: '' } };
 }
