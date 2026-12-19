@@ -177,10 +177,11 @@ async function gateOf(
   if (gate === null) return { gate, slots: planned.slots };
   const launch = launches === undefined ? undefined : await launchOf(launches, system);
   const slots =
-    launch === undefined || launch.kind === 'unknown'
+    launch === undefined
       ? planned.slots
       : {
           ...(planned.slots as object),
+          // An app that could not be looked for is no app that was checked: none is opened for the name unless it was.
           expect: launch.kind === 'app' ? launch.key : null,
           // A shortcut is opened only while it leads to the program that was checked.
           ...(launch.kind === 'app' && launch.program !== undefined
@@ -201,10 +202,11 @@ async function gateOf(
       slots,
     };
   }
-  if (launch?.kind === 'unknown') {
-    return { gate: { ...gate, target: { ...gate.target, appUnknown: true } }, slots };
-  }
-  if (opens === undefined) return { gate, slots };
+  // A list of apps that cannot be had is an answer that is not known; the step asks about it, and the site of the same
+  // name is still held to the rules for the browser that opens it.
+  const asked =
+    launch?.kind === 'unknown' ? { ...gate, target: { ...gate.target, appUnknown: true } } : gate;
+  if (opens === undefined) return { gate: asked, slots };
   let program: string | null = null;
   try {
     program = (await handlers?.programFor(opens)) ?? null;
@@ -214,10 +216,10 @@ async function gateOf(
   // A step that names an app as well (one that may open that app, or the site of that name) is held to the rules for both.
   const named = gate.target?.app !== undefined;
   const target = {
-    ...gate.target,
+    ...asked.target,
     ...(program === null ? { appUnknown: true } : named ? { handler: program } : { app: program }),
   };
-  return { gate: { ...gate, target }, slots };
+  return { gate: { ...asked, target }, slots };
 }
 
 export function createToolRunner(deps: ExecutorDeps): ToolRunner {

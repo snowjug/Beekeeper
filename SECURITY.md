@@ -137,7 +137,8 @@ architecture is built around "renderers cannot do anything the main process has 
   program that opens as well: "command" comes closest to the Command Prompt, so it is looked for as the command looks for
   it, before Guardian is asked, and that app and no other is opened, whatever has changed since (not another app, and
   not the web page of the same name either, which is the browser's and was not asked about; a list of apps that cannot
-  be had makes the step ask). A page of the Windows Settings app is held to the rules for that app (the program
+  be had makes the step ask, and then no app is opened for the name, whatever the answer was, since none was checked: the
+  page of that name is still held to the rules for the browser). A page of the Windows Settings app is held to the rules for that app (the program
   SystemSettings) by its name, since the program that hands its address on is not the one that shows it. A shortcut of
   the Start menu is called what it likes, so it is held to the program that it leads to (as Windows tells it, read from
   the shortcut: the Developer Command Prompt is the Command Prompt whatever it is named, and a script is run by its

@@ -787,10 +787,40 @@ describe('an app a model names in other words than Windows does', () => {
   });
 });
 
+/** A list of apps that cannot be read the first time it is asked (at the check), and answers as `then` does after that. */
+function unreadableOnce(
+  then: (query: string, limit: number) => Promise<AppMatch[]>,
+): SystemApi['findApps'] {
+  let calls = 0;
+  return (query, limit = 5) => {
+    calls += 1;
+    return calls === 1 ? Promise.reject(new Error('the list is not there')) : then(query, limit);
+  };
+}
+
 describe('an app that a name only comes close to, which is the one that opens', () => {
   /** The apps as the command finds them: the real ranking over the real catalogue of the programs of Windows. */
   const catalogue: SystemApi['findApps'] = (query, limit = 5) =>
     Promise.resolve(rankApps(query, builtinApps(), limit));
+
+  it('is not opened when the apps could not be listed at the check and the program that is found when it opens is never touched', async () => {
+    const notepad = builtinApps().find((candidate) => candidate.name === 'Notepad');
+    if (notepad === undefined) throw new Error('Notepad is not in the catalogue');
+    const { run, task, call, approvals, spies } = setup(
+      { autonomy: 'ask-risky', appRules: [{ app: 'notepad', access: 'never' }] },
+      {
+        programsOf,
+        findApps: unreadableOnce(() => Promise.resolve([{ app: notepad, score: 0.99 }])),
+      },
+    );
+    // What the user said yes to is that the apps could not be checked: that is no word about Notepad. The name that was
+    // said is no name of it either, so only the list of apps can tell that it is the one that would open.
+    approvals.autoAnswer = 'approved';
+    const outcome = await run(call('open_app', { name: 'scratchpad' }), task);
+    expect(approvals.asked).toHaveLength(1);
+    expect(outcome.status).toBe('failed');
+    expect(spies.launchApp).not.toHaveBeenCalled();
+  });
 
   it.each([
     ['command', 'Command Prompt'],
@@ -1127,6 +1157,46 @@ describe('an app that was checked, and the page that has the same name', () => {
     expect(outcome.status).toBe('denied');
     expect(services.ui.openExternal).not.toHaveBeenCalled();
     expect(spies.launchApp).not.toHaveBeenCalled();
+  });
+
+  it('is not opened as a page when the apps could not be listed at the check and the browser is never touched', async () => {
+    const { run, task, call, approvals, spies, services } = setup(browserNever, {
+      programsOf,
+      findApps: unreadableOnce(() => Promise.resolve([])),
+      handlers: chrome,
+    });
+    approvals.autoAnswer = 'approved';
+    const outcome = await run(call('open_app', { name: 'netflix' }), task);
+    expect(outcome.status).toBe('denied');
+    expect(approvals.asked).toHaveLength(0);
+    expect(services.ui.openExternal).not.toHaveBeenCalled();
+    expect(spies.launchApp).not.toHaveBeenCalled();
+  });
+
+  it('is opened as a page after the question when the apps could not be listed at the check, none is there when it opens, and the browser may be used', async () => {
+    const { run, task, call, approvals, spies, services } = setup(
+      { autonomy: 'ask-risky' },
+      { programsOf, findApps: unreadableOnce(() => Promise.resolve([])), handlers: chrome },
+    );
+    approvals.autoAnswer = 'approved';
+    const outcome = await run(call('open_app', { name: 'netflix' }), task);
+    expect(approvals.asked).toHaveLength(1);
+    expect(outcome.status).toBe('done');
+    expect(services.ui.openExternal).toHaveBeenCalledTimes(1);
+    expect(spies.launchApp).not.toHaveBeenCalled();
+  });
+
+  it('is not opened as the app that is found when it opens, after a question about apps that could not be checked', async () => {
+    const { run, task, call, approvals, spies, services } = setup(
+      { autonomy: 'ask-risky' },
+      { programsOf, findApps: unreadableOnce(() => Promise.resolve([found('Netflix')])) },
+    );
+    approvals.autoAnswer = 'approved';
+    const outcome = await run(call('open_app', { name: 'netflix' }), task);
+    expect(approvals.asked).toHaveLength(1);
+    expect(outcome.status).toBe('failed');
+    expect(spies.launchApp).not.toHaveBeenCalled();
+    expect(services.ui.openExternal).not.toHaveBeenCalled();
   });
 });
 
