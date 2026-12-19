@@ -871,11 +871,11 @@ describe('looking at more than one monitor', () => {
     desktop.afterAct = [twoMonitors('after', 'DISPLAY2')];
     const clicked = await run(task, 'click', { x: 0.5, y: 0.5, what: 'Open' });
     expect(clicked.status).toBe('done');
-    // The check before the step, the cheap looks that wait for the screen to settle, and the look that is shown: a
-    // step lands on the monitor of the last look, so none of them may look at another.
+    // The picture that the words at the place are read from, the cheap looks that wait for the screen to settle, and
+    // the look that is shown: a step lands on the monitor of the last look, so none of them may look at another.
     expect(desktop.observed.length).toBeGreaterThanOrEqual(3);
     expect(desktop.observed.every((options) => options?.monitor === 'DISPLAY2')).toBe(true);
-    expect(desktop.observed[0]).toEqual({ small: true, monitor: 'DISPLAY2' });
+    expect(desktop.observed[0]).toEqual({ monitor: 'DISPLAY2' });
     expect(desktop.observed.at(-1)).toEqual({ monitor: 'DISPLAY2' });
   });
 
@@ -1771,6 +1771,104 @@ describe('what is at the place of a click, as against what the model calls it', 
   });
 });
 
+describe('a control that changed between the look and the click', () => {
+  const allowed: Partial<GuardianSettings> = {
+    autonomy: 'allow-list',
+    appRules: [{ app: 'notepad', access: 'allow' }],
+  };
+  const here = placeAt(512, 360);
+  /** What the pictures say at the place: the look ('one') says the first, every picture taken after it the second. */
+  const saying = (first: string | null, later: string | null) => (png: string) => {
+    const word = png === 'one' ? first : later;
+    return word === null ? readingOf() : readingOf(wordAt(word, 500, 352));
+  };
+
+  async function ready(reading: FakeScreenTextOptions['reading']) {
+    const made = setup({ guardian: allowed, reading });
+    const task = made.begin();
+    await made.run(task, 'look_at_screen');
+    made.approvals.asked.length = 0;
+    // The page changes on its own after the look: the screen now shows the next picture.
+    made.desktop.index = 1;
+    return { ...made, task };
+  }
+
+  it('is not clicked when it now says Send and the look said Save: the click was let through for the old words', async () => {
+    const { run, task, approvals, desktop } = await ready(saying('Save', 'Send'));
+    approvals.onAsk = (asked) => asked.answer('declined');
+    const outcome = await run(task, 'click', { ...here, what: 'Continue' });
+    expect(outcome.status).toBe('failed');
+    expect(outcome.observation).toContain('changed');
+    expect(desktop.acts).toEqual([]);
+    // The look is gone: the task looks again, and the click is then judged by what is there now, and asks.
+    const stale = await run(task, 'click', { ...here, what: 'Continue' });
+    expect(stale.status).toBe('refused');
+    expect((await run(task, 'look_at_screen')).status).toBe('done');
+    await run(task, 'click', { ...here, what: 'Continue' });
+    expect(approvals.asked).toHaveLength(1);
+    expect(approvals.asked[0]?.prompt.danger).toBe(true);
+    expect(desktop.acts).toEqual([]);
+  });
+
+  it.each([
+    ['says Paste where the look said Save', 'Save', 'Paste'],
+    ['says Delete where the look said Send, which the user was asked about', 'Send', 'Delete'],
+    ['reads nothing any more where the look read Save', 'Save', null],
+  ])('is not clicked when it %s', async (_why, first, later) => {
+    const { run, task, approvals, desktop } = await ready(saying(first, later));
+    approvals.autoAnswer = 'approved';
+    const outcome = await run(task, 'click', { ...here, what: 'Continue' });
+    expect(outcome.status).toBe('failed');
+    expect(desktop.acts).toEqual([]);
+  });
+
+  it.each([
+    ['says Save still', 'Save', 'Save'],
+    ['says Send still, and the user was asked about Send', 'Send', 'Send'],
+    ['says something else that is harmless where the look said Send', 'Send', 'Cancel'],
+    ['reads nothing where the look read nothing, and the user was asked about that', null, null],
+  ])('is clicked as before when it %s', async (_why, first, later) => {
+    const { run, task, approvals, desktop } = await ready(saying(first, later));
+    approvals.autoAnswer = 'approved';
+    const outcome = await run(task, 'click', { ...here, what: 'Continue' });
+    expect(outcome.status).toBe('done');
+    expect(desktop.acts).toHaveLength(1);
+  });
+
+  it('is not read again when the screen is the very picture that was looked at', async () => {
+    const asked: string[] = [];
+    const made = setup({
+      guardian: allowed,
+      reading: (png) => {
+        asked.push(png);
+        return readingOf(wordAt('Save', 500, 352));
+      },
+    });
+    made.desktop.advances = false;
+    const task = made.begin();
+    await made.run(task, 'look_at_screen');
+    const reads = asked.length;
+    expect((await made.run(task, 'click', { ...here, what: 'Continue' })).status).toBe('done');
+    expect(asked).toHaveLength(reads);
+  });
+
+  it('is not clicked when a window that is never looked at has come to the screen since the look', async () => {
+    const notepad = win('notepad', 'Untitled - Notepad', SCREEN_BOUNDS);
+    const windows = new FakeWindows([notepad]);
+    const made = setup({
+      guardian: allowed,
+      windows,
+      mayLookAt: (window) => window.app !== 'keepass',
+    });
+    const task = made.begin();
+    await made.run(task, 'look_at_screen');
+    windows.windows = [notepad, win('keepass', 'Vault - KeePass', SCREEN_BOUNDS)];
+    const outcome = await made.run(task, 'click', { ...here, what: 'Continue' });
+    expect(outcome.status).toBe('failed');
+    expect(made.desktop.acts).toEqual([]);
+  });
+});
+
 describe('what the screen does after a step', () => {
   async function clickedAfter(
     afterAct: readonly ScreenView[],
@@ -1797,10 +1895,11 @@ describe('what the screen does after a step', () => {
     expect(pixels(outcome)).toEqual(['final']);
     expect(outcome.observation).toContain('Clicked. The screen changed.');
     expect(outcome.observation).not.toContain('still changing');
-    // A look before the step, then four cheap looks after it (the last two the same), then the one that is shown.
+    // A look before the step that is a whole picture, since the words at the place are read from it, then four cheap
+    // looks after it (the last two the same), then the one that is shown.
     expect(settlePauses(sleep)).toBe(SETTLE_LOOKS);
     expect(desktop.observed).toEqual([
-      { small: true },
+      undefined,
       { small: true },
       { small: true },
       { small: true },

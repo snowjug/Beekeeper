@@ -262,6 +262,14 @@ written in the document into the box, then the rest`: the first part is typed, t
     Backspace and before the `e`, with "What was typed in this field can no longer be followed". A step that DeskDive
     holds for your confirmation, or that does not answer in time, is not taken to have been done: after a held Home,
     the next piece is not typed on the idea that the cursor is still where it was.
+19. A control that changes between the look and the click is not clicked on the old words. Save a web page with a
+    button that reads `Save` and, ten seconds after the page has loaded, reads `Send` (a few lines of script do it),
+    open it in the browser you allowed under "Autonomous inside my allow-list", ask `look at the screen, wait ten
+seconds and then click the button on the page`, and let the task look before the ten seconds are over. The click
+    is not made: the step says that what is at the place changed since the look, and the task looks again; the click it
+    then asks for is one that asks you first ("Send" is read at the place). A button that does not change is clicked
+    as before, without a question. This relies on the words of a fresh picture being read before every click, which
+    has never been run on Windows: note how much longer a click takes than before.
 
 ### DR-04: Understand live screen changes during execution
 

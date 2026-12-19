@@ -156,6 +156,11 @@ architecture is built around "renderers cannot do anything the main process has 
   program and that window, and again right before the step: it is done only if the very same window (the same handle,
   program and title) is still there. Where Windows cannot say, or says a program it cannot name, nothing is done, and
   a step in a window of Beekeeper's own (the bar, a question, the settings) is never allowed, by the pointer or by the keys.
+  A click or a drag is also held to what is written at its place right before it is done: the words are read again from
+  a picture of the screen as it is (not the one that was looked at, which may be seconds old), and a place that now says
+  something that sends, deletes, pays, installs or pastes, other than what the user was asked about, or where nothing
+  can be read any more, is not pressed: the task is told that the place changed and looks again, and the click it then
+  plans is judged, and asked about, by what is there now.
   What is typed, pressed or pasted in File Explorer (its address bar starts programs, as does Enter on a file) or in the
   Start menu and search, and every click or drag in the Start menu and search, always asks, whatever the rules and the
   level say; File Explorer clicks are not asked about for this reason, so allowing it lets a task open the files there.

@@ -12,7 +12,7 @@ import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import type { CommandResult, Picture, TextCard } from '@shared/cards';
 import type { ActionKind } from '@shared/guardian/actions';
-import type { ActionTarget } from '@shared/guardian/policy';
+import { RISKY_LABEL, type ActionTarget } from '@shared/guardian/policy';
 import { asRead } from '@shared/guardian/text';
 import {
   chordKind,
@@ -536,6 +536,30 @@ const FRONT_CHANGED =
   'The window in front changed since you looked, so nothing was done. Look at the screen again.';
 const SCREEN_CHANGED_SHAPE =
   'The screen changed shape since you looked, so nothing was done. Look at the screen again.';
+const CONTROL_CHANGED =
+  'What is at that place changed since you looked, so nothing was done. Look at the screen again.';
+const OFF_LIMITS_BESIDE_NOW =
+  'A window that Beekeeper never looks at is on the screen now, so nothing was done. Ask the user to close it or move it out of the way, then look again.';
+
+/**
+ * What a place says that a step asks about, whatever the control is called: a word that sends, deletes, pays or
+ * installs, or a paste. Null for a place that says nothing of the kind.
+ */
+function riskOfPlace(read: PlaceReading): string | null {
+  const words = asRead(read.seen);
+  if (PASTE_LABEL.test(words)) return 'paste';
+  return RISKY_LABEL.exec(words)?.[0].toLowerCase() ?? null;
+}
+
+/**
+ * Whether what is at a place now is worse than what a step was let through for: a place where nothing can be read any
+ * more, or one that now says something risky that is not what the user was asked about.
+ */
+function worseThanAuthorised(was: PlaceReading, now: PlaceReading): boolean {
+  if (now.unread && !was.unread) return true;
+  const risk = riskOfPlace(now);
+  return risk !== null && risk !== riskOfPlace(was);
+}
 
 /** What a model is told when the engine could not do a step. Never the words of an error that came from outside. */
 export function describeDesktopError(error: unknown): string {
@@ -561,6 +585,11 @@ interface ActSlots {
   bounds: PixelRect | null;
   /** What the step does to the field the task types into: taken into it right before the step, and never before. */
   edit?: FieldEdit;
+  /**
+   * What was read at the places of a press when the step was planned: the words that Guardian judged it by. They are
+   * read again right before the step, and it is done only if what is there is not worse (see `worseThanAuthorised`).
+   */
+  read?: PlaceReading;
   /** The sentence for what was done. */
   done: string;
   /** What the user is shown beside the place where the step lands, in a few words. */
@@ -626,6 +655,40 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
       found = there;
     }
     return found === null ? { ok: false, message: CANNOT_TELL } : { ok: true, window: found };
+  }
+
+  /**
+   * Right before a press: what is written at its places is read again, from a picture of the screen as it is. What
+   * Guardian let the step through for, and what the user was asked about, was read when the task last looked, and a
+   * page can change after that ("Save" can become "Send" while the window, its title and its program stay what they
+   * were). Null: nothing at the places is worse than it was, and the step may go on.
+   */
+  async function changedAtPlace(
+    slots: ActSlots,
+    was: PlaceReading,
+    now: ScreenView,
+    windowsBefore: readonly ProbedWindow[] | null,
+    signal: AbortSignal,
+  ): Promise<string | null> {
+    const windowsAfter = (await survey(signal)).windows;
+    if (windowsBefore === null || windowsAfter === null) return MOVED_UNDER;
+    // The picture is read like any other, on this PC: with a window that is never looked at in it, it is not.
+    if (hiddenBeside(now, windowsBefore, windowsAfter)) return OFF_LIMITS_BESIDE_NOW;
+    const look = looks.of(slots.taskId);
+    let reading: ScreenReading | null = null;
+    if (look !== null && hashOf(now.png) === look.hash) {
+      // The very picture that was looked at: what was read of it stands.
+      reading = look.reading;
+    } else {
+      try {
+        reading = (await deps.screenText.find?.(now.png, signal)) ?? null;
+      } catch {
+        reading = null;
+      }
+      // Reading takes a while: the user may have taken the screen back meanwhile.
+      if (deps.mayCapture?.() === false) throw new ScreenOff();
+    }
+    return worseThanAuthorised(was, readPlaces(reading, slots.points)) ? CONTROL_CHANGED : null;
   }
 
   /**
@@ -930,6 +993,7 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
           points: step.points ?? [],
           bounds: look.view.bounds ?? null,
           ...(step.edit === undefined ? {} : { edit: step.edit }),
+          ...(read === undefined ? {} : { read }),
           done: step.done,
           mark: step.summary,
         };
@@ -1329,8 +1393,12 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
       // The engine is doing the step: if the call ends in doubt, the step may or may not have been done.
       let acting = false;
       try {
-        // The user was asked about the window that was in front when the screen was looked at.
-        const now = await see(taskId, ctx.signal, { small: true });
+        // The user was asked about the window that was in front when the screen was looked at. A press is judged by the
+        // words at its place, which are read again from a picture of the screen as it is now: the other steps only need
+        // to know which window is in front, and the smallest picture that the engine can make tells that.
+        const pressing = planned.read !== undefined;
+        const windowsBefore = pressing ? (await survey(ctx.signal)).windows : null;
+        const now = await see(taskId, ctx.signal, pressing ? undefined : { small: true });
         if (!sameWindow(now.activeWindow, window)) {
           looks.lose(taskId, 'The window in front changed since you looked.');
           looks.miss(taskId);
@@ -1338,6 +1406,21 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
             ctx,
             'The window in front changed since you looked, so nothing was done. Look at the screen again.',
           );
+        }
+        // Before the mark is shown: it is drawn with the words of a model, and the picture is of the screen as it is.
+        if (planned.read !== undefined) {
+          const changed = await changedAtPlace(
+            planned,
+            planned.read,
+            now,
+            windowsBefore,
+            ctx.signal,
+          );
+          if (changed !== null) {
+            looks.lose(taskId, changed);
+            looks.miss(taskId);
+            return failure(ctx, changed);
+          }
         }
         marked = await preview(action, mark, ctx.signal);
         // The mark was on the screen for a moment: the user may have taken the screen back in that time.
