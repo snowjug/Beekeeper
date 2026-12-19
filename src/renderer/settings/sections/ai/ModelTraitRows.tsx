@@ -38,14 +38,14 @@ export function ModelTraitRows({ name, values, onChange }: ModelTraitRowsProps) 
       {values.tools === undefined ? null : (
         <ToggleRow
           label="Can use tools"
-          description="Needed when Beekeeper lets the model call its commands (a later version)."
+          description="Needed for tasks with several steps: only a model that can call Beekeeper's commands can plan them."
           checked={values.tools}
           onChange={(tools) => onChange({ tools })}
         />
       )}
       <ToggleRow
         label="Can see pictures"
-        description="Needed to answer questions about what you circle with Circle to Search."
+        description="Needed to answer questions about what you circle with Circle to Search, and for tasks that use the screen, which send it pictures."
         checked={values.vision}
         onChange={(vision) => onChange({ vision })}
       />

@@ -216,6 +216,21 @@ describe('Language models: what a card says', () => {
     );
     h.stop();
   });
+
+  it('says what the tool and picture switches are needed for now: tasks, and the screen, and not a later version', async () => {
+    const { h } = await mount(withProviders(OPENAI));
+    const card = group('OpenAI');
+    expect(
+      within(card).getByText(/Needed for tasks with several steps: only a model that can call/),
+    ).toBeInTheDocument();
+    expect(within(card).queryByText(/later version/i)).toBeNull();
+    expect(
+      within(card).getByText(
+        /Needed to answer questions about what you circle with Circle to Search, and for tasks that use the screen/,
+      ),
+    ).toBeInTheDocument();
+    h.stop();
+  });
 });
 
 describe('Language models: editing a model', () => {

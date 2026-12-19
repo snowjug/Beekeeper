@@ -63,6 +63,14 @@ describe('Using the screen: when the card is there', () => {
     expect(group.getByText(/Pictures of your screen go to the language model/)).toBeInTheDocument();
     h.stop();
   });
+
+  it('names the group where "Keep questions on this PC" is, which is Choosing a model', async () => {
+    const { h } = await mount();
+    const footer = within(card()).getByText(/Pictures of your screen go to the language model/);
+    expect(footer).toHaveTextContent(/“Keep questions on this PC” under Choosing a model/);
+    expect(footer).not.toHaveTextContent(/under Language models/);
+    h.stop();
+  });
 });
 
 describe('Let tasks use the screen', () => {
