@@ -17,6 +17,7 @@ import { createScreenshotApi } from '@main/system/screenshots';
 import type { AppMatch, SystemApi } from '@main/system/types';
 import {
   createFakeLogger,
+  loggedText,
   createFakeServices,
   createFakeSystem,
   NOW,
@@ -553,6 +554,19 @@ describe('AI fallback streaming', () => {
       error: 'The answer could not be completed.',
     });
     expect(logger.error).toHaveBeenCalled();
+  });
+
+  it('logs nothing of what was asked when the stream of an answer fails with an error that repeats it', async () => {
+    const asked = 'tell me about zq7 quietly private tango';
+    const { service, logger } = setup({
+      streamer: streamer(() => Promise.reject(new Error(`The model refused: ${asked}`))),
+      ai: true,
+    });
+    await service.submit(asked, 'text');
+    await new Promise((done) => setTimeout(done, 0));
+    expect(logger.error).toHaveBeenCalled();
+    const everything = loggedText(logger);
+    expect(everything).not.toContain('quietly private');
   });
 
   it('"stop" cancels the running stream without aborting its own run (the bar still closes)', async () => {

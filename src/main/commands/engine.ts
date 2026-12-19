@@ -1,3 +1,4 @@
+import { failureForLog } from '@shared/failure';
 import { silentLogger } from '@shared/logger';
 import type { Logger } from '@shared/logger';
 import { normalizeInput } from './text';
@@ -51,7 +52,7 @@ export function createCommandEngine(options: CommandEngineOptions): CommandEngin
           const candidate = { module, score: Math.min(1, match.score), slots: match.slots };
           if (best === null || beats(candidate, best)) best = candidate;
         } catch (error) {
-          logger.warn(`Command "${module.id}" failed to match`, error);
+          logger.warn(`Command "${module.id}" failed to match:`, failureForLog(error));
         }
       }
       return best === null

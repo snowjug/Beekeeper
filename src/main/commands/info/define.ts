@@ -1,4 +1,5 @@
 import type { CommandResult, DefinitionCard, StatusCard } from '@shared/cards';
+import { failureForLog } from '@shared/failure';
 import { correctTokens } from '../lib/fuzzy';
 import { statusCard } from '../lib/status';
 import { defineCommand } from '../types';
@@ -106,7 +107,7 @@ export const dictionaryCommand = defineCommand<DefineSlots>({
     try {
       found = await ctx.services.dictionary.define(slots.word);
     } catch (error) {
-      ctx.logger.warn('Dictionary lookup failed:', error);
+      ctx.logger.warn('Dictionary lookup failed:', failureForLog(error));
       const title = "I couldn't reach the dictionary";
       const detail = 'Check your connection and try again.';
       return {

@@ -1,4 +1,5 @@
 import type { AnswerCard, Card, CommandResult, ConversationTurn } from '@shared/cards';
+import { failureForLog } from '@shared/failure';
 import { ACTION_CATALOG } from '@shared/guardian/actions';
 import { inSeveralSteps } from '@shared/hive/intent';
 import { taskCardOf } from '@shared/hive/task';
@@ -390,7 +391,7 @@ export class AssistantService {
       void streamer
         .stream({ cardId, prompt: text, turns: this.turns }, context.signal, this.deps.emitStream)
         .catch((error: unknown) => {
-          this.deps.logger.error('AI answer failed', error);
+          this.deps.logger.error('AI answer failed:', failureForLog(error));
           this.deps.emitStream({ cardId, error: 'The answer could not be completed.' });
         })
         .finally(() => {

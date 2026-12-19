@@ -1,4 +1,5 @@
 import type { CommandResult, SearchCard, StatusCard } from '@shared/cards';
+import { failureForLog } from '@shared/failure';
 import type { RunContext } from './types';
 
 const SEARCH_URL = 'https://www.bing.com/search?q=';
@@ -39,7 +40,7 @@ export async function webSearchFallback(query: string, ctx: RunContext): Promise
   try {
     opened = await ctx.services.ui.openExternal(url);
   } catch (error) {
-    ctx.logger.warn('Could not open the web search', error);
+    ctx.logger.warn('Could not open a web search:', failureForLog(error));
   }
   if (!opened) {
     return statusResult(

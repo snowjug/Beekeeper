@@ -1,4 +1,5 @@
 import { clipboard, shell } from 'electron';
+import { failureForLog } from '@shared/failure';
 import type { Logger } from '@shared/logger';
 import { parseSafeExternalUrl } from '@shared/url';
 import type { UiBridge } from '../commands/types';
@@ -49,7 +50,9 @@ export function createUiBridge(deps: UiBridgeDeps): UiBridge {
     copyToClipboard(text) {
       void clipboard
         .writeText(text)
-        .catch((error: unknown) => deps.logger.warn('Clipboard write failed', error));
+        .catch((error: unknown) =>
+          deps.logger.warn('Clipboard write failed:', failureForLog(error)),
+        );
     },
     getLastAnswerText() {
       return deps.getAssistant().getLastAnswerText();
@@ -64,7 +67,8 @@ export function createUiBridge(deps: UiBridgeDeps): UiBridge {
         await shell.openExternal(safe.href);
         return true;
       } catch (error) {
-        deps.logger.warn('shell.openExternal failed', error);
+        // The address may be a search, which carries what was asked for: the error that Electron gives repeats it.
+        deps.logger.warn('shell.openExternal failed:', failureForLog(error));
         return false;
       }
     },

@@ -1,3 +1,4 @@
+import { failureForLog } from '@shared/failure';
 import { matchLeadingVerb } from '../text';
 import { defineCommand } from '../types';
 import { browserFailure, statusCard } from './cards';
@@ -58,7 +59,7 @@ export const openWebsiteCommand = defineCommand<OpenWebsiteSlots>({
     try {
       opened = await ctx.services.ui.openExternal(url);
     } catch (error) {
-      ctx.logger.warn(`Could not open ${url}`, error);
+      ctx.logger.warn('Could not open a web address:', failureForLog(error));
     }
     if (!opened) return browserFailure(ctx);
     const card = statusCard(ctx, {

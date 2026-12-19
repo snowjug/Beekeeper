@@ -38,6 +38,24 @@ export function createFakeLogger(): FakeLogger {
   return { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() };
 }
 
+/**
+ * Everything that was given to a logger, as a log would write it: an error with its message, its stack and its cause
+ * (JSON.stringify of an Error is "{}", which would let a message that is written to the disk go unseen).
+ */
+export function loggedText(logger: FakeLogger): string {
+  const text = (part: unknown): string => {
+    if (part instanceof Error) {
+      const cause = part.cause === undefined ? '' : `\n${text(part.cause)}`;
+      return `${part.name}: ${part.message}\n${part.stack ?? ''}${cause}`;
+    }
+    return typeof part === 'string' ? part : JSON.stringify(part);
+  };
+  return [logger.debug, logger.info, logger.warn, logger.error]
+    .flatMap((spy) => spy.mock.calls.flat())
+    .map(text)
+    .join('\n');
+}
+
 type ForecastData = Awaited<ReturnType<WeatherService['forecast']>>;
 
 /** A 7-day forecast for Paris (metric): partly cloudy today, rain tomorrow. */

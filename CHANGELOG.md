@@ -127,6 +127,9 @@ All notable changes to Beekeeper are documented here. The format follows
 
 ### Changed
 
+- The log no longer repeats what a request was about. A command that failed used to write the name, the address, the
+  city or the word that you had asked for (and the message of the error, which often repeated it) to `main.log`, also in a
+  private session; it now writes only what kind of failure it was. What you are told on the card is unchanged.
 - Read-only mode (Settings > Guardian) now also covers the commands you speak or type. Before, it only refused the
   steps of the agent features that arrive in later versions. Now a command that changes something (opening an app, a
   note, a timer, the volume or brightness, dark mode, the lock, sleep, restart, shut down, the Recycle Bin, a

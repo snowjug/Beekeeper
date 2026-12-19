@@ -191,7 +191,11 @@ describe('a provider that fails before it says anything', () => {
     const { events, error } = await run([A, B], options);
     expect(error).toBeNull();
     expect(events.find((event) => event.type === 'fallback')).toMatchObject({ reason: 'server' });
-    expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('"a"'), expect.any(TypeError));
+    expect(logger.warn).toHaveBeenCalledWith(
+      expect.stringContaining('"a"'),
+      expect.stringMatching(/^TypeError/),
+    );
+    expect(JSON.stringify(logger.warn.mock.calls)).not.toContain('x is undefined');
   });
 });
 

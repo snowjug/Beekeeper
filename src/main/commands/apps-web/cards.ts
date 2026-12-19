@@ -1,4 +1,5 @@
 import type { CardAction, CardIcon, CardTone, CommandResult, StatusCard } from '@shared/cards';
+import { failureForLog } from '@shared/failure';
 import { SystemError } from '../../system/types';
 import type { RunContext } from '../types';
 
@@ -27,7 +28,8 @@ const EXPECTED_FAILURES: ReadonlySet<SystemError['code']> = new Set([
 export function failureResult(ctx: RunContext, action: string, error: unknown): CommandResult {
   // A run that was stopped (Esc, a Stop button) ended the helper itself: that is no failure to apologise for.
   if (ctx.signal.aborted) return { cards: [], failed: true };
-  ctx.logger.warn(`Could not ${action}`, error);
+  // What the log says is what kind of failure it was: `action` and the error carry what was asked for.
+  ctx.logger.warn('A command could not do what was asked:', failureForLog(error));
   const expected = error instanceof SystemError && EXPECTED_FAILURES.has(error.code);
   const detail =
     error instanceof SystemError

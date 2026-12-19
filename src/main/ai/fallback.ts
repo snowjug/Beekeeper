@@ -5,6 +5,7 @@
  * dodge, or after a cancel. The caller hears which provider answered and when it switched.
  */
 import type { ProviderInfo } from '@shared/ai/providers';
+import { failureForLog } from '@shared/failure';
 import { silentLogger, type Logger } from '@shared/logger';
 import type { ChatEvent, ChatProvider, ChatRequest } from './chat';
 import { AiError, failureMessage, shouldFailOver, type AiErrorKind } from './errors';
@@ -68,7 +69,7 @@ function normalize(raw: unknown, info: ProviderInfo, signal: AbortSignal, logger
   if (raw instanceof AiError) return raw;
   if (signal.aborted) return new AiError('aborted', failureMessage('aborted', info.label));
   // A provider that throws anything but an AiError has a bug: say so in the log, never to the user.
-  logger.warn(`Provider "${info.id}" threw something that is not an AiError`, raw);
+  logger.warn(`Provider "${info.id}" threw something that is not an AiError:`, failureForLog(raw));
   return new AiError('server', failureMessage('server', info.label));
 }
 

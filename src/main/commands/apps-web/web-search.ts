@@ -1,4 +1,5 @@
 import type { SearchCard } from '@shared/cards';
+import { failureForLog } from '@shared/failure';
 import { matchLeadingVerb } from '../text';
 import { defineCommand } from '../types';
 import { browserFailure, spoken, tidyQuery } from './cards';
@@ -124,7 +125,7 @@ export const webSearchCommand = defineCommand<WebSearchSlots>({
     try {
       opened = await ctx.services.ui.openExternal(url);
     } catch (error) {
-      ctx.logger.warn(`Could not open the ${label} search`, error);
+      ctx.logger.warn('Could not open a web search:', failureForLog(error));
     }
 
     const card: SearchCard = {

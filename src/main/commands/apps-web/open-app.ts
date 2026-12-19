@@ -1,6 +1,7 @@
 import { matchAliases, queryVariants } from '../../system/appAliases';
 import type { AppMatch } from '../../system/types';
 import type { CommandResult } from '@shared/cards';
+import { failureForLog } from '@shared/failure';
 import { matchLeadingVerb, stripArticles } from '../text';
 import { defineCommand } from '../types';
 import type { RunContext } from '../types';
@@ -227,7 +228,7 @@ async function openSite(ctx: RunContext, site: KnownSite): Promise<CommandResult
   try {
     opened = await ctx.services.ui.openExternal(site.url);
   } catch (error) {
-    ctx.logger.warn(`Could not open ${site.url}`, error);
+    ctx.logger.warn('Could not open a site by its name:', failureForLog(error));
   }
   if (!opened) return browserFailure(ctx);
   return {

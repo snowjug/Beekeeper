@@ -1,4 +1,5 @@
 import type { CommandResult, StatusCard } from '@shared/cards';
+import { failureForLog } from '@shared/failure';
 import type { ParsedIntent, RunContext } from './types';
 
 const emptyResult = (): CommandResult => ({ cards: [] });
@@ -41,7 +42,7 @@ export async function runIntent(intent: ParsedIntent, ctx: RunContext): Promise<
   } catch (error) {
     if (ctx.signal.aborted) return emptyResult();
     try {
-      ctx.logger.error(`Command "${intent.command.id}" failed`, error);
+      ctx.logger.error(`Command "${intent.command.id}" failed:`, failureForLog(error));
     } catch {
       // A broken logger must not turn a handled failure into a crash.
     }

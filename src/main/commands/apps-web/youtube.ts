@@ -1,4 +1,5 @@
 import type { SearchCard } from '@shared/cards';
+import { failureForLog } from '@shared/failure';
 import { defineCommand } from '../types';
 import { browserFailure, spoken, tidyQuery } from './cards';
 
@@ -52,7 +53,7 @@ export const youtubeCommand = defineCommand<YouTubeSlots>({
     try {
       opened = await ctx.services.ui.openExternal(url);
     } catch (error) {
-      ctx.logger.warn('Could not open the YouTube search', error);
+      ctx.logger.warn('Could not open a web search:', failureForLog(error));
     }
 
     const card: SearchCard = {

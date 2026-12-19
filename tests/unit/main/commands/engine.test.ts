@@ -175,7 +175,12 @@ describe('createCommandEngine: choosing a command', () => {
     });
     const engine = createCommandEngine({ modules: [broken, fake('fine', 2)], logger });
     expect(engine.parse('x', parseContext())?.command.id).toBe('fine');
-    expect(logger.warn).toHaveBeenCalledWith('Command "broken" failed to match', expect.any(Error));
+    expect(logger.warn).toHaveBeenCalledWith(
+      'Command "broken" failed to match:',
+      expect.any(String),
+    );
+    // What the matcher threw said something: the log does not repeat it.
+    expect(JSON.stringify(logger.warn.mock.calls)).not.toContain('kaboom');
   });
 
   it('does not need a logger', () => {
@@ -329,7 +334,9 @@ describe('runIntent', () => {
     });
     expect(result.speech).toBe('Sorry, something went wrong. Please try again.');
     expect(JSON.stringify(result)).not.toMatch(/secret|stack|Error/);
-    expect(logger.error).toHaveBeenCalledWith('Command "weather" failed', expect.any(Error));
+    // The log says which command failed and what kind of failure it was, and not what the failure said.
+    expect(logger.error).toHaveBeenCalledWith('Command "weather" failed:', expect.any(String));
+    expect(JSON.stringify(logger.error.mock.calls)).not.toContain('secret stack detail');
   });
 
   it('returns an empty result when the run was already aborted', async () => {

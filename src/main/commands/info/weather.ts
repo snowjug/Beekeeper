@@ -132,7 +132,8 @@ function copyTextFor(card: Pick<WeatherCard, 'place' | 'units' | 'current' | 'da
 }
 
 function errorResult(error: WeatherError, slots: WeatherSlots, ctx: RunContext): CommandResult {
-  ctx.logger.warn('Weather lookup failed:', error.code, error.message);
+  // Only the code: the message of the failure may say which place was asked for.
+  ctx.logger.warn('Weather lookup failed:', error.code);
   let title: string;
   let detail: string | undefined;
   let speech: string;
