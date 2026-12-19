@@ -377,6 +377,19 @@ describe('the windows that can be seen', () => {
     },
   );
 
+  it.each([
+    ['always on top', 0x8, true],
+    ['always on top, with other styles', 0x8 | 0x100 | 0x80000, true],
+    ['not always on top', 0x80, false],
+    ['layered and transparent, and not always on top', 0x80020, false],
+  ])('mark a window that is always on top, and no other: %s', async (_what, exStyle, topmost) => {
+    const bar: FakeWindow = { handle: 62, pid: 100, title: 'Bar', exStyle };
+    const { probe } = probeOf({ stack: [bar, NOTEPAD], images: IMAGES });
+    const windows = await probe.visible(signal);
+    expect(windows?.[0]?.topmost === true).toBe(topmost);
+    expect(windows?.[1]?.topmost).toBeUndefined();
+  });
+
   it('ask about the process of a program once, however many windows it has', async () => {
     const second: FakeWindow = { ...NOTEPAD, handle: 11 };
     const { probe, opened } = probeOf({ stack: [NOTEPAD, second, MAIL], images: IMAGES });

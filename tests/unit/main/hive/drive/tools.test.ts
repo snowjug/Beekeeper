@@ -3810,24 +3810,105 @@ describe('when answering a question took the keys to a window of Beekeeper itsel
     expect(windows.activations).toEqual([notepad, notepad, notepad]);
   });
 
-  it('does not guess which window the keys belong to before the task has worked in one: the window of Beekeeper is what it sees', async () => {
-    const bar = win('beekeeper', 'Beekeeper', BAR, { own: true });
-    const notepad = win('notepad', 'Untitled - Notepad');
-    const windows = new FakeWindows([bar, notepad]);
-    windows.front = bar;
-    const world = setup({ windows, screens: [screen('bar', BEEKEEPER)] });
-    const task = world.begin();
-    await world.run(task, 'use_screen', reason);
-    await world.run(task, 'look_at_screen');
-    expect(windows.activations).toEqual([]);
-    const typed = await world.run(task, 'type_text', { text: 'hello' });
-    expect(typed.status).toBe('denied');
-    expect(world.desktop.acts).toEqual([]);
-    // A click goes to the window under the place, and is checked as it was asked about: nothing is given back to the
-    // window of Beekeeper itself, which has the keys.
-    const clicked = await world.run(task, 'click', text);
-    expect(clicked.status).toBe('done');
-    expect(windows.activations).toEqual([]);
+  describe('before the task has worked in a window, when the bar has the keys at its first look', () => {
+    const taskbar = () =>
+      win('explorer', 'Taskbar', { x: 0, y: 680, width: 1280, height: 40 }, { topmost: true });
+
+    /** Beekeeper's bar is in front, always on top, over the windows named (Notepad, the one that had the keys, and Mail). */
+    function underTheBar(
+      options: Parameters<typeof setup>[0] = {},
+      others: readonly ('notepad' | 'mail')[] = ['notepad', 'mail'],
+    ) {
+      const bar = win('beekeeper', 'Beekeeper', BAR, { own: true, topmost: true });
+      const notepad = win('notepad', 'Untitled - Notepad');
+      const mail = win('mail', 'Inbox - Mail');
+      const under = others.map((name) => (name === 'notepad' ? notepad : mail));
+      const windows = new FakeWindows([bar, taskbar(), ...under]);
+      windows.front = bar;
+      const world = setup({
+        windows,
+        screens: [screen('bar', BEEKEEPER), screen('notepad', NOTEPAD), screen('mail', MAIL)],
+        ...options,
+      });
+      world.desktop.advances = false;
+      windows.whenActivated = (window) => {
+        world.desktop.index = window.id === notepad.id ? 1 : window.id === mail.id ? 2 : 0;
+      };
+      return { ...world, windows, notepad, mail, bar };
+    }
+
+    it('gives the keys to the window under the bar, which is the one that had them, and not to one that is always on top', async () => {
+      const { begin, run, windows, notepad, desktop } = underTheBar();
+      const task = begin();
+      await run(task, 'use_screen', reason);
+      const looked = await run(task, 'look_at_screen');
+      expect(windows.activations).toEqual([notepad]);
+      expect(looked.observation).toContain('"Untitled - Notepad"');
+      // The task sees Notepad in front now, so it may type in it.
+      const typed = await run(task, 'type_text', { text: 'hello' });
+      expect(typed.status).toBe('done');
+      expect(desktop.acts).toEqual([{ type: 'type', text: 'hello' }]);
+    });
+
+    it('does not bring forward a window that may not be looked at', async () => {
+      const { begin, run, windows, mail } = underTheBar({
+        mayLookAt: (window) => window.app !== 'notepad',
+      });
+      const task = begin();
+      await run(task, 'use_screen', reason);
+      await run(task, 'look_at_screen');
+      expect(windows.activations).toEqual([mail]);
+    });
+
+    it('does not bring forward a window that lets every click through, one that is Beekeeper\u2019s own, or one whose program Windows cannot name', async () => {
+      const bar = win('beekeeper', 'Beekeeper', BAR, { own: true, topmost: true });
+      const settings = win('beekeeper', 'Beekeeper Settings', SCREEN_BOUNDS, { own: true });
+      const overlay = win('overlay', 'Overlay', SCREEN_BOUNDS, { clickThrough: true });
+      const unnamed = win(null, 'Something');
+      const notepad = win('notepad', 'Untitled - Notepad');
+      const windows = new FakeWindows([bar, settings, overlay, unnamed, notepad]);
+      windows.front = bar;
+      const world = setup({
+        windows,
+        screens: [screen('bar', BEEKEEPER), screen('notepad', NOTEPAD)],
+      });
+      world.desktop.advances = false;
+      windows.whenActivated = () => {
+        world.desktop.index = 1;
+      };
+      const task = world.begin();
+      await world.run(task, 'use_screen', reason);
+      await world.run(task, 'look_at_screen');
+      expect(windows.activations).toEqual([notepad]);
+    });
+
+    it('guesses nothing when no window lies under the bar: it is the bar that the task sees, and typing in it is not done', async () => {
+      const { begin, run, windows, desktop } = underTheBar({}, []);
+      const task = begin();
+      await run(task, 'use_screen', reason);
+      await run(task, 'look_at_screen');
+      expect(windows.activations).toEqual([]);
+      const typed = await run(task, 'type_text', { text: 'hello' });
+      expect(typed.status).toBe('denied');
+      expect(desktop.acts).toEqual([]);
+    });
+
+    it('does nothing to a click, which goes to the window under the place and is checked as it was asked about', async () => {
+      // The only window under the place is one that is always on top: it is not taken for the one that had the keys.
+      const bar = win('beekeeper', 'Beekeeper', BAR, { own: true, topmost: true });
+      const notepad = win('notepad', 'Untitled - Notepad', SCREEN_BOUNDS, { topmost: true });
+      const windows = new FakeWindows([bar, notepad]);
+      windows.front = bar;
+      const world = setup({ windows, screens: [screen('bar', BEEKEEPER)] });
+      const { begin, run, desktop } = world;
+      const task = begin();
+      await run(task, 'use_screen', reason);
+      await run(task, 'look_at_screen');
+      const clicked = await run(task, 'click', text);
+      expect(clicked.status).toBe('done');
+      expect(desktop.acts).toHaveLength(1);
+      expect(windows.activations).toEqual([]);
+    });
   });
 
   it('does not touch the windows when the screen was taken back from the task meanwhile', async () => {

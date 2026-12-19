@@ -178,8 +178,9 @@ Notepad open with an empty document.
 
 1. Type in the bar `click in the Notepad window and type hello`. A card asks "Let Beekeeper look at your screen for this
    task?" and says "Use the screen:" with the model's reason (see DR-12): press **Allow**. The task card lists "Use the
-   screen: ..." and then "Look at the screen" (which does not ask again). The first look finds Beekeeper's bar in
-   front, since the question took the keys: nothing is typed before a click has put the task into Notepad.
+   screen: ..." and then "Look at the screen" (which does not ask again). The question took the keys to Beekeeper's bar,
+   so before the first look Beekeeper gives them to the window that lies under it, Notepad, which is the one that had
+   them: the task sees Notepad in front, and `type hello` alone would be typed in it.
 2. A card asks "Click" followed by what the model says it is clicking, with "At 50% from the left, 40% from the top"
    or similar: press **Allow**. The pointer moves to that place and clicks. A second card asks "Type hello" and shows
    all of the text: press **Allow**. The click on **Allow** gave the keys to Beekeeper's bar, and Beekeeper gives them

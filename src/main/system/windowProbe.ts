@@ -102,6 +102,8 @@ const GWL_EXSTYLE = -20;
 /** A window that lets every click through to what is behind it (an overlay, a mark): layered, and transparent. */
 const WS_EX_TRANSPARENT = 0x20;
 const WS_EX_LAYERED = 0x80000;
+/** A window that is always on top: it lies over the windows that are not, whichever of them was in front last. */
+const WS_EX_TOPMOST = 0x8;
 const DWMWA_EXTENDED_FRAME_BOUNDS = 9;
 const DWMWA_CLOAKED = 14;
 const PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
@@ -225,6 +227,7 @@ export function createWindowProbe(win32: Win32Probe, options: WindowProbeOptions
       bounds,
       own,
       ...(clickThrough ? { clickThrough: true } : {}),
+      ...((style & WS_EX_TOPMOST) !== 0 ? { topmost: true } : {}),
     };
   };
 

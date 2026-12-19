@@ -658,20 +658,42 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
    * A question is answered in a window of Beekeeper's own, and a click in it gives that window the keys: the window the
    * user was asked about is no longer in front, which is what a step is checked for right before it is done. Where that
    * window is still there as it was, it is given the keys again. A window that the user went to is left alone (then the
-   * check says that the window changed), and so is the screen once the user took it back.
+   * check says that the window changed), and so is the screen once the user took it back. Before a look that has no
+   * window to go back to (the task has not worked in one yet) `below` gives the keys to the window that lies under the
+   * bar: it is the one that had them before the bar did, unless it is always on top or Windows cannot say whose it is.
    */
-  async function giveBackKeys(was: ProbedWindow | null, signal: AbortSignal): Promise<void> {
+  async function giveBackKeys(
+    was: ProbedWindow | null,
+    signal: AbortSignal,
+    below = false,
+  ): Promise<void> {
     const probe = deps.windows;
-    if (probe === undefined || was === null || was.own) return;
+    if (probe === undefined || was?.own === true || (was === null && !below)) return;
     if (deps.mayCapture?.() === false) return;
     try {
       const front = await probe.foreground(signal);
       if (front === null || !front.own) return;
-      const there = (await probe.visible(signal))?.find((window) => sameProbed(window, was));
+      const windows = await probe.visible(signal);
+      let there = was === null ? undefined : windows?.find((window) => sameProbed(window, was));
+      if (there === undefined && below) there = windows?.find(mayHaveHadTheKeys);
       if (there !== undefined) await probe.activate(there, signal);
     } catch {
       // The keys were not given back: the step goes to its own check, which does not let it through.
     }
+  }
+
+  /** A window that may have had the keys before the bar took them: one that is not to be passed over for what it is. */
+  function mayHaveHadTheKeys(window: ProbedWindow): boolean {
+    if (window.own || window.topmost === true || window.clickThrough === true) return false;
+    if (window.app === null) return false;
+    // A window that is never looked at is not brought to the front for a look either.
+    return (
+      deps.mayLookAt?.({
+        title: window.title,
+        app: window.app,
+        ...(window.titleCut === true ? { titleCut: true } : {}),
+      }) !== false
+    );
   }
 
   /**
@@ -1402,7 +1424,7 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
         await engage(taskId, ctx.signal);
         // The question about this look was answered in a window of Beekeeper's own, which has the keys now: the window
         // the task works in has them back before the picture is taken, so that what it sees in front is that window.
-        await giveBackKeys(looks.workOf(taskId), ctx.signal);
+        await giveBackKeys(looks.workOf(taskId), ctx.signal, true);
         seen = await seeWindows(taskId, ctx.signal, undefined, monitor);
       } catch (error) {
         met(taskId, error);

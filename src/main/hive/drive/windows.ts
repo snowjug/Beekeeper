@@ -32,6 +32,11 @@ export interface ProbedWindow {
    * drawn all the same, so a picture of the screen shows it. Absent for a window that takes the clicks that reach it.
    */
   clickThrough?: boolean;
+  /**
+   * The window is always on top (the taskbar, a bar like Beekeeper's own): it lies over every window that is not, however
+   * recently that one was in front. Absent for a window that is not.
+   */
+  topmost?: boolean;
 }
 
 export interface WindowProbe {
