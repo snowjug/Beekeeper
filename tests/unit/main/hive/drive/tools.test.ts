@@ -2736,6 +2736,72 @@ describe('each way of working the screen', () => {
         expect(approvals.asked.map((asked) => asked.prompt.title)).toHaveLength(1);
       });
 
+      it('asks before typing over a selection that may be the colon that keeps a key from being one', async () => {
+        const world = await looked({ ...changing(), guardian: allowed });
+        for (const [tool, args] of [
+          ['type_text', { text: `sk-:${FILLER}` }],
+          ['press_keys', { keys: ['home'] }],
+          ['press_keys', { keys: ['right'] }],
+          ['press_keys', { keys: ['right'] }],
+          ['press_keys', { keys: ['right'] }],
+          ['press_keys', { keys: ['shift', 'right'] }],
+        ] as const) {
+          expect((await world.run(world.task, tool, args)).status).toBe('done');
+        }
+        // The cursor was followed, and then a selection was made: nothing was asked so far.
+        expect(world.approvals.asked).toHaveLength(0);
+        world.approvals.onAsk = (asked) => asked.answer('declined');
+        const typed = await world.run(world.task, 'type_text', { text: 'a' });
+        expect(typed.status).toBe('declined');
+        expect(world.approvals.asked).toHaveLength(1);
+        expect(world.approvals.asked[0]?.prompt.title).toBe('Type "a"');
+        expect(world.desktop.acts).toHaveLength(6);
+      });
+
+      it('asks before a Backspace that may take several colons away at once', async () => {
+        const world = await looked({ ...changing(), guardian: allowed });
+        const steps = [
+          ['type_text', { text: `sk-::::${FILLER}` }],
+          ['press_keys', { keys: ['home'] }],
+          ['press_keys', { keys: ['right'] }],
+          ['press_keys', { keys: ['right'] }],
+          ['press_keys', { keys: ['right'] }],
+          ...Array.from({ length: 4 }, () => ['press_keys', { keys: ['shift', 'right'] }] as const),
+        ] as const;
+        for (const [tool, args] of steps) {
+          expect((await world.run(world.task, tool, args)).status).toBe('done');
+        }
+        expect(world.approvals.asked).toHaveLength(0);
+        world.approvals.onAsk = (asked) => asked.answer('declined');
+        const erased = await world.run(world.task, 'press_keys', { keys: ['backspace'] });
+        expect(erased.status).toBe('declined');
+        expect(world.approvals.asked.map((asked) => asked.prompt.title)).toEqual([
+          'Press backspace',
+        ]);
+      });
+
+      it.each([
+        ['a drag', 'drag', { fromX: 0.1, fromY: 0.5, toX: 0.4, toY: 0.5, what: 'the text' }],
+        ['a double click', 'click', { x: 0.1, y: 0.5, what: 'the word', double: true }],
+      ] as const)(
+        'asks before typing after %s, which may select what was typed, and not after a click that does not',
+        async (_how, tool, args) => {
+          const world = await looked({ ...changing(), guardian: allowed });
+          expect((await world.run(world.task, 'type_text', { text: 'abc' })).status).toBe('done');
+          expect((await world.run(world.task, tool, args)).status).toBe('done');
+          world.approvals.asked.length = 0;
+          expect((await world.run(world.task, 'type_text', { text: 'd' })).status).toBe('done');
+          expect(world.approvals.asked.map((asked) => asked.prompt.title)).toEqual(['Type "d"']);
+          // The same after a click that only puts the cursor somewhere: the typing goes on from one place.
+          const plain = await looked({ ...changing(), guardian: allowed });
+          await plain.run(plain.task, 'type_text', { text: 'abc' });
+          await plain.run(plain.task, 'click', { x: 0.1, y: 0.5, what: 'the field' });
+          plain.approvals.asked.length = 0;
+          await plain.run(plain.task, 'type_text', { text: 'd' });
+          expect(plain.approvals.asked).toEqual([]);
+        },
+      );
+
       it('does not ask while the cursor is followed, however much is typed and deleted', async () => {
         const { run, task, approvals } = await looked({ ...changing(), guardian: allowed });
         for (const [tool, args] of [

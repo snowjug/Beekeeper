@@ -22,8 +22,13 @@ export type FieldEdit =
   | { kind: 'type'; text: string }
   | { kind: 'move'; to: 'left' | 'right' | 'home' | 'end' | 'top' | 'bottom' }
   | { kind: 'erase'; direction: 'back' | 'forward' }
-  /** Something that may change what is in the field, or where the cursor is, in a way that cannot be followed. */
-  | { kind: 'lost' };
+  /**
+   * Something that may change what is in the field, or where the cursor is, in a way that cannot be followed. It may
+   * make a selection ('make': Shift and the arrows, a drag, a double click) or leave one as it is ('keep': a chord that
+   * does not touch the text), and any other collapses one. It may take away what is selected, or text that cannot be told
+   * (`deletes`: 'selection' only takes something away when there is a selection).
+   */
+  | { kind: 'lost'; selection?: 'make' | 'keep'; deletes?: 'selection' | 'unknown' };
 
 /** Why a step is not allowed: it would make something that looks like a secret, or there is more text than is followed. */
 export type FieldProblem = 'secret' | 'too-much';
@@ -84,6 +89,13 @@ export class TypedField {
    * typed since, or when something has moved the cursor or deleted since the last typing.
    */
   private runStart: number | null = null;
+  /**
+   * Whether text may be selected in the field: something selected it, or left a selection as it was (Shift and the
+   * arrows, a drag, a double click, a chord with Control), and nothing has collapsed or replaced it since. What is typed
+   * then replaces all that is selected, and a deletion takes all of it away: that is not one character at the cursor,
+   * and it cannot be checked against what the field would hold, so a person is asked.
+   */
+  private selecting = false;
 
   /** Whether the step may be done; null if so. Changes nothing. */
   check(edit: FieldEdit): FieldProblem | null {
@@ -100,10 +112,18 @@ export class TypedField {
 
   /**
    * Whether the step is one whose place in the field is no longer known: typing or deleting after the cursor was lost
-   * and something was typed or deleted since, so that where one went in relation to the other cannot be told. Such a
-   * step cannot be checked against what the field really holds, so a person is asked about it. Changes nothing.
+   * and something was typed or deleted since, so that where one went in relation to the other cannot be told; typing
+   * or deleting where something may be selected, which it replaces or takes away; or taking text away that cannot be
+   * told. Such a step cannot be checked against what the field really holds, so a person is asked about it. Changes
+   * nothing.
    */
   untracked(edit: FieldEdit): boolean {
+    if (this.text.length > 0) {
+      const takesAway = edit.kind === 'lost' && edit.deletes !== undefined;
+      if (this.selecting && (edit.kind === 'type' || edit.kind === 'erase' || takesAway))
+        return true;
+      if (edit.kind === 'lost' && edit.deletes === 'unknown') return true;
+    }
     if (this.caret !== null || this.lostEdits === 0) return false;
     if (edit.kind === 'erase') return true;
     return edit.kind === 'type' && this.runStart === null;
@@ -113,6 +133,7 @@ export class TypedField {
   apply(edit: FieldEdit): void {
     switch (edit.kind) {
       case 'type':
+        this.selecting = false;
         if (this.caret === null) {
           this.runStart ??= this.text.length;
           this.text += edit.text;
@@ -123,13 +144,17 @@ export class TypedField {
         this.caret += edit.text.length;
         return;
       case 'move':
+        this.selecting = false;
         this.move(edit.to);
         return;
       case 'erase':
+        this.selecting = false;
         this.erase(edit.direction);
         return;
       case 'lost':
         this.moveWithoutKnowing();
+        if (edit.selection === 'make') this.selecting = true;
+        else if (edit.selection === undefined) this.selecting = false;
         return;
     }
   }
@@ -152,8 +177,12 @@ export class TypedField {
         this.runStart = null;
         return;
       case 'move':
+        this.moveWithoutKnowing();
+        return;
       case 'lost':
         this.moveWithoutKnowing();
+        // Whether a selection was made or collapsed is not known either: one that may be there stays.
+        if (edit.selection === 'make') this.selecting = true;
         return;
     }
   }
@@ -245,6 +274,9 @@ export class TypedField {
   }
 }
 
+/** A step that moves the cursor without knowing where to: it collapses what is selected and changes no text. */
+const LOST_PLAIN: FieldEdit = { kind: 'lost' };
+
 /**
  * What a chord does to a field: the text it types, a move of the cursor or an erasure that can be followed, a change
  * that cannot (Enter, Tab, the arrows up and down, a selection, any chord with Control or Alt), or nothing when only
@@ -259,12 +291,35 @@ export function editOfChord(keys: readonly string[]): FieldEdit | undefined {
     if (plain === 'home') return { kind: 'move', to: 'top' };
     if (plain === 'end') return { kind: 'move', to: 'bottom' };
   }
-  if (names.has('ctrl') || names.has('alt')) return { kind: 'lost' };
+  if (names.has('ctrl') || names.has('alt')) {
+    // Cut and paste take away what is selected, a chord that deletes a word takes away text that cannot be told, a chord
+    // that moves by words only collapses a selection, and Ctrl+A or one with Shift makes one. Any other leaves what is
+    // selected as it is.
+    if (!names.has('alt') && (plain === 'x' || plain === 'v')) {
+      return { kind: 'lost', deletes: 'selection' };
+    }
+    if (!names.has('alt') && (plain === 'backspace' || plain === 'delete')) {
+      return { kind: 'lost', deletes: 'unknown' };
+    }
+    if (names.has('shift') || (plain === 'a' && !names.has('alt'))) {
+      return { kind: 'lost', selection: 'make' };
+    }
+    if (!names.has('alt') && ['left', 'right', 'up', 'down'].includes(plain)) return LOST_PLAIN;
+    return { kind: 'lost', selection: 'keep' };
+  }
   const shift = names.has('shift');
   if (LETTER.test(plain)) return { kind: 'type', text: shift ? plain.toUpperCase() : plain };
-  if (DIGIT.test(plain)) return shift ? { kind: 'lost' } : { kind: 'type', text: plain };
+  // A symbol that is typed with Shift is not known, and replaces what is selected as any typing does.
+  if (DIGIT.test(plain)) {
+    return shift ? { kind: 'lost', deletes: 'selection' } : { kind: 'type', text: plain };
+  }
   if (plain === 'space') return { kind: 'type', text: ' ' };
-  if (shift) return { kind: 'lost' };
+  if (shift) {
+    // Shift+Delete is a cut, Shift+Backspace is not told, and Shift with an arrow, Home or End selects.
+    if (plain === 'delete') return { kind: 'lost', deletes: 'selection' };
+    if (plain === 'backspace') return { kind: 'lost', deletes: 'unknown' };
+    return { kind: 'lost', selection: 'make' };
+  }
   switch (plain) {
     case 'left':
     case 'right':
@@ -275,8 +330,17 @@ export function editOfChord(keys: readonly string[]): FieldEdit | undefined {
       return { kind: 'erase', direction: 'back' };
     case 'delete':
       return { kind: 'erase', direction: 'forward' };
+    case 'enter':
+    case 'tab':
+      // Enter makes a new line in place of what is selected, and Tab a tab, or moves to another field.
+      return { kind: 'lost', deletes: 'selection' };
+    case 'up':
+    case 'down':
+    case 'pageup':
+    case 'pagedown':
+      return LOST_PLAIN;
     default:
-      // Enter, Tab, Escape, the arrows up and down, the page keys and the function keys.
-      return { kind: 'lost' };
+      // Escape and the function keys do not touch the text, or a selection that is there.
+      return { kind: 'lost', selection: 'keep' };
   }
 }

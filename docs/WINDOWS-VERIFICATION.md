@@ -262,7 +262,11 @@ written in the document into the box, then the rest`: the first part is typed, t
     as separate steps: the last is refused; with a click in the place of Ctrl+Home the `s` and the `k-` typed one after
     the other are one piece, and refused as well. When what was typed can no longer be followed (type `abc`, click, type
     `d`, press Backspace, then type `e`), Autonomous inside my allow-list, with Notepad allowed, asks before the
-    Backspace and before the `e`, with "What was typed in this field can no longer be followed". A step that DeskDive
+    Backspace and before the `e`, with "What was typed in this field can no longer be followed". It asks too where
+    something may be selected: type `sk-:` followed by 24 letters, press Home, Right three times and Shift+Right (the
+    colon is selected), then type `a`: Windows replaces the colon and the text is a key, so the typing asks before it is
+    done (say no); the same after a double click or a drag over the text, and for a Backspace when several colons are
+    selected. A step that DeskDive
     holds for your confirmation, or that does not answer in time, is not taken to have been done: after a held Home,
     the next piece is not typed on the idea that the cursor is still where it was.
 19. A control that changes between the look and the click is not clicked on the old words. Save a web page with a

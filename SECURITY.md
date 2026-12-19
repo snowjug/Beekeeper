@@ -147,7 +147,9 @@ architecture is built around "renderers cannot do anything the main process has 
   a deletion is tried for each character of what was typed (a colon, or a letter in front of a key, is all that can keep
   it from being one). Where the text can no longer be followed (typing or deleting again after something was typed or
   deleted since the cursor was lost, or after a key moved it), the step asks, whatever the level and the rules say, as
-  it cannot be held against what the field really holds; a task does not type more than 3,000 characters by itself. The
+  it cannot be held against what the field really holds; so it does where something may be selected (Shift with an
+  arrow, Home or End, Ctrl+A, a drag, a double click), since typing then replaces all of what is selected and a deletion
+  takes all of it, and for a cut, a paste, Enter, Tab or a chord that deletes a word; a task does not type more than 3,000 characters by itself. The
   limit: a secret put together after the cursor was lost by edits that you then allow one by one is as safe as your
   answers are, so this is a guard against a model that splits a key to get it past, and not a promise that no key can
   ever be put together on the screen), and treat everything the program

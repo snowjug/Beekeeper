@@ -377,6 +377,130 @@ describe('a step that can no longer be followed', () => {
   });
 });
 
+describe('a selection in a field', () => {
+  const SELECT = (keys: string[]): FieldEdit => editOfChord(keys) ?? LOST;
+  const SHIFT_RIGHT = SELECT(['shift', 'right']);
+  /** "sk-:" and a filler, the cursor taken after "sk-": what is after it is the colon that keeps the text from being a key. */
+  const colonText = (...steps: FieldEdit[]): TypedField => {
+    const field = new TypedField();
+    const start = [
+      type(`sk-:${FILLER}`),
+      move('home'),
+      move('right'),
+      move('right'),
+      move('right'),
+      ...steps,
+    ];
+    expect(run(field, start)).toEqual({ stoppedAt: null });
+    return field;
+  };
+
+  it('is asked about when typing replaces it: what is selected may be the colon that keeps the text from being a key', () => {
+    const field = colonText(SHIFT_RIGHT);
+    // Followed as an insertion the colon stays, and nothing is a key: that is what the check can tell, and no more.
+    expect(field.check(type('a'))).toBeNull();
+    expect(field.untracked(type('a'))).toBe(true);
+    // Without the selection the same step is followed, and is not asked about.
+    expect(colonText().untracked(type('a'))).toBe(false);
+  });
+
+  it('is asked about when a deletion takes all of it away, not one character: several colons selected, then Backspace', () => {
+    const field = new TypedField();
+    const colons = Array.from({ length: 4 }, () => SHIFT_RIGHT);
+    const start = [
+      type(`sk-::::${FILLER}`),
+      move('home'),
+      move('right'),
+      move('right'),
+      move('right'),
+    ];
+    expect(run(field, [...start, ...colons])).toEqual({ stoppedAt: null });
+    expect(field.untracked(erase('back'))).toBe(true);
+    expect(field.untracked(erase('forward'))).toBe(true);
+    // The deletion of one character, tried at every place, makes no key: only the question stands in the way.
+    expect(field.check(erase('back'))).toBeNull();
+  });
+
+  it.each([
+    ['a drag', { kind: 'lost', selection: 'make' }],
+    ['a double click', { kind: 'lost', selection: 'make' }],
+    ['a right click', { kind: 'lost', selection: 'keep' }],
+  ] as Array<[string, FieldEdit]>)(
+    'may be made by %s, and not told: typing after it is asked about',
+    (_how, edit) => {
+      const typed = new TypedField();
+      run(typed, [type('abc')]);
+      // A selection that a right click only leaves as it is, is one that is there already.
+      if (edit.kind === 'lost' && edit.selection === 'keep') typed.apply(SHIFT_RIGHT);
+      typed.apply(edit);
+      expect(typed.untracked(type('d'))).toBe(true);
+      expect(typed.untracked(erase('back'))).toBe(true);
+    },
+  );
+
+  it('is not made by a click, and one that was there is collapsed by it', () => {
+    const field = new TypedField();
+    run(field, [type('abc'), SHIFT_RIGHT, LOST]);
+    expect(field.untracked(type('d'))).toBe(false);
+    expect(field.untracked(erase('back'))).toBe(false);
+  });
+
+  it('is collapsed by a move of the cursor, or by a key that goes up or down, and then typing is followed as before', () => {
+    for (const collapse of [move('left'), move('right'), move('home'), move('end'), LOST]) {
+      const field = colonText(SHIFT_RIGHT, collapse);
+      expect(field.untracked(type('a')), JSON.stringify(collapse)).toBe(false);
+    }
+  });
+
+  it('is replaced by what was typed, which is then the next piece of the run: it is not asked about again', () => {
+    const field = colonText(SHIFT_RIGHT, type('a'));
+    expect(field.untracked(type('b'))).toBe(false);
+    expect(field.untracked(move('left'))).toBe(false);
+  });
+
+  it('is not asked about when nothing was typed that it could be made of', () => {
+    const field = new TypedField();
+    field.apply(SHIFT_RIGHT);
+    expect(field.untracked(type('a'))).toBe(false);
+    expect(field.untracked(erase('back'))).toBe(false);
+  });
+
+  it('is left as it is by a chord that does not touch the text, and is not made by it', () => {
+    const save = SELECT(['ctrl', 's']);
+    expect(colonText(SHIFT_RIGHT, save).untracked(type('a'))).toBe(true);
+    expect(colonText(save).untracked(type('a'))).toBe(false);
+  });
+
+  it('is what a cut, a paste, Enter and Tab take away, and is asked about for them as for typing', () => {
+    for (const keys of [['ctrl', 'x'], ['ctrl', 'v'], ['enter'], ['tab'], ['shift', 'delete']]) {
+      const edit = SELECT(keys);
+      expect(colonText(SHIFT_RIGHT).untracked(edit), keys.join('+')).toBe(true);
+      expect(colonText().untracked(edit), keys.join('+')).toBe(false);
+    }
+  });
+
+  it('is not the only text that cannot be told: a chord that deletes a word is asked about while there is text', () => {
+    for (const keys of [
+      ['ctrl', 'backspace'],
+      ['ctrl', 'delete'],
+      ['shift', 'backspace'],
+    ]) {
+      expect(colonText().untracked(SELECT(keys)), keys.join('+')).toBe(true);
+      expect(new TypedField().untracked(SELECT(keys)), keys.join('+')).toBe(false);
+    }
+  });
+
+  it('may be there when a step that made one is not known to have been done: it is still asked about', () => {
+    const field = colonText();
+    field.applyUncertain(SHIFT_RIGHT);
+    expect(field.untracked(type('a'))).toBe(true);
+    // And a typing that is not known to have been done leaves it where it was.
+    const again = colonText(SHIFT_RIGHT);
+    again.applyUncertain(type('b'));
+    expect(again.untracked(type('c'))).toBe(true);
+  });
+});
+
 describe('a step whose outcome is not known', () => {
   it('leaves the cursor lost, so that the next piece is tried at every place, whatever the step was', () => {
     // "sk-abc", then a Home that may or may not have been done: the next piece may be at the start or at the end.
@@ -433,29 +557,58 @@ describe('what a chord does to a field', () => {
   });
 
   it.each([
-    [['enter']],
-    [['tab']],
     [['up']],
     [['down']],
     [['pageup']],
     [['pagedown']],
-    [['escape']],
-    [['f2']],
-    [['ctrl', 'a']],
-    [['ctrl', 'v']],
-    [['ctrl', 'backspace']],
-    [['ctrl', 'shift', 'home']],
-    [['ctrl', 'shift', 'end']],
-    [['alt', 'home']],
-    [['alt', 'left']],
-    [['shift', 'left']],
-    [['shift', 'end']],
-    [['shift', 'delete']],
-    [['shift', 'backspace']],
-    [['shift', '1']],
-  ])('is a change of the field that cannot be followed for %j', (keys) => {
+    [['ctrl', 'left']],
+    [['ctrl', 'right']],
+  ])('is a change of the field that cannot be followed, and takes no text away, for %j', (keys) => {
     expect(editOfChord(keys)).toEqual(LOST);
   });
+
+  it.each([
+    [['shift', 'left']],
+    [['shift', 'right']],
+    [['shift', 'end']],
+    [['shift', 'home']],
+    [['shift', 'up']],
+    [['ctrl', 'a']],
+    [['ctrl', 'shift', 'home']],
+    [['ctrl', 'shift', 'end']],
+    [['ctrl', 'shift', 'left']],
+  ])('makes a selection, as far as can be told, for %j', (keys) => {
+    expect(editOfChord(keys)).toEqual({ kind: 'lost', selection: 'make' });
+  });
+
+  it.each([
+    [['escape']],
+    [['f2']],
+    [['alt', 'home']],
+    [['alt', 'left']],
+    [['ctrl', 's']],
+    [['ctrl', 'c']],
+  ])('leaves a selection as it is, and takes no text away, for %j', (keys) => {
+    expect(editOfChord(keys)).toEqual({ kind: 'lost', selection: 'keep' });
+  });
+
+  it.each([
+    [['enter']],
+    [['tab']],
+    [['ctrl', 'x']],
+    [['ctrl', 'v']],
+    [['shift', 'delete']],
+    [['shift', '1']],
+  ])('takes away what is selected, whatever else it does, for %j', (keys) => {
+    expect(editOfChord(keys)).toEqual({ kind: 'lost', deletes: 'selection' });
+  });
+
+  it.each([[['ctrl', 'backspace']], [['ctrl', 'delete']], [['shift', 'backspace']]])(
+    'takes away text that cannot be told for %j',
+    (keys) => {
+      expect(editOfChord(keys)).toEqual({ kind: 'lost', deletes: 'unknown' });
+    },
+  );
 
   it.each([[['shift']], [['ctrl']], [['alt']], [['ctrl', 'shift']]])(
     'is nothing for %j, which presses no key',

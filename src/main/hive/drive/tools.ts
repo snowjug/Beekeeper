@@ -1101,8 +1101,16 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
         detail: `At ${wherePoint({ x, y })}.`,
         label,
         points: [{ x, y }],
-        // A click may put the cursor anywhere: in another field, or into the text that was typed.
-        edit: { kind: 'lost' },
+        // A click may put the cursor anywhere: in another field, or into the text that was typed. A double click selects
+        // a word, and a click with the right button leaves a selection as it was.
+        edit: {
+          kind: 'lost',
+          ...(double === true
+            ? { selection: 'make' as const }
+            : side === 'right'
+              ? { selection: 'keep' as const }
+              : {}),
+        },
         done: 'Clicked.',
       };
     },
@@ -1166,7 +1174,7 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
         { x: toX, y: toY },
       ],
       // A drag may select text, or put the cursor anywhere.
-      edit: { kind: 'lost' },
+      edit: { kind: 'lost', selection: 'make' },
       done: 'Dragged.',
     }),
   });
