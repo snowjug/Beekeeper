@@ -3,8 +3,10 @@
  * in one go (the tools refuse text that looks like one), so it may be typed in pieces: the start now and the end later,
  * the end first and the start put in front of it by moving the cursor, the middle in last, or with something between
  * the pieces that is deleted afterwards. What matters is what the field holds, so the text is followed with its cursor
- * through every step that can be followed (typing, Left, Right, Home, End, Backspace, Delete) and each step is
- * checked against the field it would make, never against the piece alone.
+ * through every step that can be followed (typing, Left, Right, Ctrl+Home, Ctrl+End, Backspace, Delete) and each step is
+ * checked against the field it would make, never against the piece alone. Home and End go to the start and the end of
+ * the line that is shown, which in a box that wraps is not a line of the text: they lose the cursor, as the arrows up
+ * and down do.
  *
  * A click, or a key that changes the field or the cursor in a way that cannot be followed (Enter, Tab, Up, Control and
  * Alt chords, a selection), loses the cursor: the next piece may then go anywhere in what was typed, so it is tried at
@@ -282,9 +284,10 @@ export class TypedField {
       return;
     }
     if (to === 'home' || to === 'end') {
-      // In more than one line they go to the start or the end of a line, which is not known to be that of the text.
-      if (this.text.includes('\n')) this.loseCaret();
-      else this.caret = to === 'home' ? 0 : this.text.length;
+      // They go to the start or the end of the line that is shown, which in a box that wraps long text is not a line of
+      // the text, and in one with more than one line is not the start of the text either: where the cursor is, is not
+      // known. (Ctrl+Home and Ctrl+End are the start and the end of it all, in every box.)
+      this.loseCaret();
       return;
     }
     const over = to === 'left' ? this.caret - 1 : this.caret;

@@ -157,11 +157,11 @@ architecture is built around "renderers cannot do anything the main process has 
   WhatsApp, Mattermost, ChatGPT, Copilot and the like), Alt+S and F9 in a mail program or page, and a line break typed in a chat; a paste, Ctrl+V or a control that says Paste, needs the clipboard permission as reading the
   clipboard does, and is refused while it is off, which is how Beekeeper starts), refuse to type text that looks like a
   password or a key (also when it is typed in pieces over several steps, by text or by keys: what a task typed is
-  followed as the text of a field with its cursor, through typing, Left, Right, Home, End, Ctrl+Home, Ctrl+End,
+  followed as the text of a field with its cursor, through typing, Left, Right, Ctrl+Home, Ctrl+End,
   Backspace and Delete, and each step is held against the field it would make, with invisible characters left out as a
   reader leaves them out. What a step typed or moved is taken into the field only when the engine says it did it: a
   step that is declined, denied or refused is not counted, and one that the engine only holds for you, or that ended in
-  doubt (no answer, a crash), may or may not have been done, so the cursor is not followed after it. A click, Enter, Tab,
+  doubt (no answer, a crash), may or may not have been done, so the cursor is not followed after it. A click, Home, End, Enter, Tab,
   a shortcut or any key that cannot be followed loses the cursor, after which the pieces that are typed one step after
   another are tried as one piece at every place of what was typed, also with what stands between the pieces deleted, and
   a deletion is tried for each character of what was typed (a colon, or a letter in front of a key, is all that can keep

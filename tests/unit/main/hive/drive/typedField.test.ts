@@ -195,22 +195,55 @@ describe('the cursor in a field', () => {
   it('stays where it is at the start, and cannot go before it or beyond the end', () => {
     const field = new TypedField();
     expect(
-      run(field, [move('left'), move('home'), erase('back'), erase('forward'), type('ab')]),
+      run(field, [move('left'), move('top'), erase('back'), erase('forward'), type('ab')]),
     ).toEqual({ stoppedAt: null });
     expect(run(field, [move('right'), move('right'), move('right'), type('c')])).toEqual({
       stoppedAt: null,
     });
     // abc: nothing was lost on the way, so a key started at the front and finished at the end is whole.
-    expect(run(field, [move('home'), type('sk-'), move('end'), type(FILLER)])).toMatchObject({
+    expect(run(field, [move('top'), type('sk-'), move('bottom'), type(FILLER)])).toMatchObject({
       stoppedAt: 3,
     });
   });
 
   it('is followed to where it is: a piece typed in front of the text is not one typed after it', () => {
     // Typed at the start of a text that is there, FILLER is in front of "sk-": not a key.
-    expect(run(new TypedField(), [type('sk-'), move('home'), type(FILLER)])).toEqual({
+    expect(run(new TypedField(), [type('sk-'), move('top'), type(FILLER)])).toEqual({
       stoppedAt: null,
     });
+  });
+
+  it('is not followed to the start of a line that is shown, which in a box that wraps is not the start of the text', () => {
+    // The same piece after Home may be in front of "sk-" or after it, and the box that holds it is not known to wrap
+    // or not: it is tried at every place, and is refused.
+    expect(run(new TypedField(), [type('sk-'), move('home'), type(FILLER)])).toEqual({
+      stoppedAt: 2,
+      why: 'secret',
+    });
+    // End is not the end of the text either: what is typed after it may be in front of what was typed before.
+    expect(run(new TypedField(), [type(FILLER), move('end'), type('sk-')])).toEqual({
+      stoppedAt: 2,
+      why: 'secret',
+    });
+    expect(run(new TypedField(), [type(FILLER), move('bottom'), type('sk-')])).toEqual({
+      stoppedAt: null,
+    });
+  });
+
+  it('is not followed to the start of a line in a box that wraps: a secret put together at a line that is only shown is refused', () => {
+    // 40 characters of a line, then the start of a key. A box 40 characters wide shows the key on a line of its own, and
+    // Home goes to the start of that line, right before "k-": a piece typed there makes "sk-" and the rest.
+    const field = new TypedField();
+    const text = `${'a'.repeat(38)}: k-${'x'.repeat(24)}`;
+    run(field, [type(text)]);
+    const home = editOfChord(['home']);
+    if (home === undefined) throw new Error('Home is a step of the cursor');
+    field.apply(home);
+    expect(field.check(type('s'))).toBe('secret');
+    // End goes to the end of the line that is shown as it does to the start: the text before it may be a piece of a key.
+    const other = new TypedField();
+    run(other, [type(`${'a'.repeat(40)}sk`), move('home'), move('end')]);
+    expect(other.check(type(`-${'x'.repeat(24)}`))).toBe('secret');
   });
 
   it('is not followed over what is not plain: an emoji, a mark that combines, a line break or a tab may be more than one step', () => {
@@ -783,8 +816,7 @@ describe('for any steps that can be followed, the field never holds a key that w
   function step(random: Random): FieldEdit {
     const kind = random.int(0, 10);
     if (kind <= 5) return type(random.pick(PIECES));
-    if (kind <= 8)
-      return move(random.pick(['left', 'right', 'home', 'end', 'top', 'bottom'] as const));
+    if (kind <= 8) return move(random.pick(['left', 'right', 'top', 'bottom'] as const));
     return erase(random.pick(['back', 'forward'] as const));
   }
 
