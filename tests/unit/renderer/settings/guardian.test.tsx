@@ -100,6 +100,18 @@ describe('Guardian page: read-only and what agents may look at', () => {
     h.stop();
   });
 
+  it('says that the commands that are spoken or typed are held to it too: those that look work, those that change are refused', async () => {
+    const h = await startController({ section: 'guardian' });
+    renderWithController(<GuardianSection />, h.controller);
+
+    const description = screen.getByText(/every step that would change something is refused/);
+    expect(description).toHaveTextContent(/The commands you speak or type follow the same rule/);
+    expect(description).toHaveTextContent(/only look or answer .* still work/);
+    expect(description).toHaveTextContent(/change something .* are refused/);
+    expect(description).not.toHaveTextContent(/not affected/);
+    h.stop();
+  });
+
   it('starts with the clipboard off and the screen and files on request, and changes one at a time', async () => {
     const user = userEvent.setup();
     const h = await startController({ section: 'guardian' });
