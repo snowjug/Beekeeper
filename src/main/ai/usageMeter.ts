@@ -101,7 +101,8 @@ export class UsageMeter {
 
   /** Adds one request to this month's counts for a provider. */
   record(info: ProviderInfo, tokens: { inputTokens: number; outputTokens: number }): void {
-    const month = monthKeyOf(this.now());
+    const now = this.now();
+    const month = monthKeyOf(now);
     const inputTokens = wholeTokens(tokens.inputTokens);
     const outputTokens = wholeTokens(tokens.outputTokens);
     const cost = estimateCost(info, inputTokens, outputTokens);
@@ -120,8 +121,21 @@ export class UsageMeter {
       const before = Object.hasOwn(providers, info.id) ? providers[info.id] : undefined;
       providers[info.id] = addUsage(before ?? emptyUsage(), delta);
       months[month] = providers;
-      return { version: 1, months: pruneMonths(months) };
+      return { version: 1, months: pruneMonths(months, now) };
     });
+  }
+
+  /**
+   * Deletes the months that are older than thirteen calendar months, whether or not anything is recorded: called at
+   * start-up and once a day, so that old usage does not stay in the file for as long as nothing new is counted. The file
+   * is not written when there is nothing to delete. Returns how many months went.
+   */
+  prune(): number {
+    const before = Object.keys(this.deps.store.get().months).length;
+    const kept = pruneMonths(this.deps.store.get().months, this.now());
+    const dropped = before - Object.keys(kept).length;
+    if (dropped > 0) this.deps.store.update(() => ({ version: 1, months: kept }));
+    return dropped;
   }
 
   /**

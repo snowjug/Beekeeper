@@ -84,21 +84,47 @@ describe('the month a moment belongs to', () => {
   });
 });
 
-describe('keeping the newest months', () => {
-  const months = Object.fromEntries(
-    ['2026-03', '2025-11', '2026-01', '2025-12', '2026-02'].map((key) => [key, { a: counts() }]),
-  );
+describe('keeping the last thirteen calendar months', () => {
+  // December 2026.
+  const NOW = new Date(2026, 11, 18, 12).getTime();
+  const stored = (...keys: string[]) =>
+    Object.fromEntries(keys.map((key) => [key, { a: counts() }]));
 
-  it('keeps the newest ones whatever order they were stored in', () => {
-    expect(Object.keys(pruneMonths(months, 3)).sort()).toEqual(['2026-01', '2026-02', '2026-03']);
+  it('drops every month that is more than twelve months before this one, however few were recorded', () => {
+    const kept = pruneMonths(
+      stored('2019-06', '2023-05', '2025-11', '2025-12', '2026-01', '2026-12'),
+      NOW,
+    );
+    expect(Object.keys(kept).sort()).toEqual(['2025-12', '2026-01', '2026-12']);
   });
 
-  it('keeps everything when there is room, and a year and a month by default', () => {
-    expect(Object.keys(pruneMonths(months))).toHaveLength(5);
-    const many = Object.fromEntries(
-      Array.from({ length: 20 }, (_, i) => [`2025-${String((i % 12) + 1).padStart(2, '0')}`, {}]),
-    );
-    expect(Object.keys(pruneMonths(many)).length).toBeLessThanOrEqual(13);
+  it('keeps the thirteenth month, which is this one and the twelve before it, and drops the one before', () => {
+    expect(Object.keys(pruneMonths(stored('2025-11', '2025-12'), NOW))).toEqual(['2025-12']);
+    // Across a year the way the calendar goes: January 2027 reaches back to January 2026.
+    const january = new Date(2027, 0, 9, 12).getTime();
+    expect(
+      Object.keys(pruneMonths(stored('2025-12', '2026-01', '2027-01'), january)).sort(),
+    ).toEqual(['2026-01', '2027-01']);
+  });
+
+  it('keeps a month that is ahead of now: the clock may have been set back', () => {
+    expect(Object.keys(pruneMonths(stored('2027-03', '2020-01'), NOW))).toEqual(['2027-03']);
+  });
+
+  it('takes how many months to keep from the caller, and always keeps this one', () => {
+    const months = stored('2026-09', '2026-10', '2026-11', '2026-12');
+    expect(Object.keys(pruneMonths(months, NOW, 3)).sort()).toEqual([
+      '2026-10',
+      '2026-11',
+      '2026-12',
+    ]);
+    expect(Object.keys(pruneMonths(months, NOW, 0))).toEqual(['2026-12']);
+  });
+
+  it('leaves what is recent as it is, and keeps the counts of what stays', () => {
+    const months = stored('2026-11', '2026-12');
+    expect(pruneMonths(months, NOW)).toEqual(months);
+    expect(pruneMonths({}, NOW)).toEqual({});
   });
 });
 

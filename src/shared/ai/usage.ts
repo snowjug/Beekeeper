@@ -29,7 +29,7 @@ export const UsageFileSchema = z.object({
 
 export type UsageFile = z.infer<typeof UsageFileSchema>;
 
-/** How many months are kept: a year, and the one before it for comparison. */
+/** How many months are kept: this one and the twelve before it, a year and the month before it, for comparison. */
 export const MONTHS_KEPT = 13;
 
 export function emptyUsage(): UsageCounts {
@@ -70,13 +70,22 @@ export function monthKeyOf(time: number): string {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
 }
 
-/** Keeps the newest `keep` months. */
+/**
+ * Keeps the calendar months from `keep - 1` months before the month of `now` on (this one is the first of them): a month
+ * is old by the calendar, however few months were recorded in between. A month that is ahead is kept (the clock may have
+ * been set back).
+ */
 export function pruneMonths(
   months: UsageFile['months'],
+  now: number,
   keep: number = MONTHS_KEPT,
 ): UsageFile['months'] {
-  const newest = Object.keys(months).sort().slice(-keep);
-  return Object.fromEntries(newest.map((key) => [key, months[key] ?? {}]));
+  const date = new Date(now);
+  // The keys are "YYYY-MM", so they sort as the months do.
+  const oldest = monthKeyOf(
+    new Date(date.getFullYear(), date.getMonth() - (Math.max(1, keep) - 1), 1).getTime(),
+  );
+  return Object.fromEntries(Object.entries(months).filter(([key]) => key >= oldest));
 }
 
 /** Dollars left before the limit (never below 0), or null when there is no limit. */

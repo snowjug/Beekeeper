@@ -791,7 +791,9 @@ Continue with the questions asked in AI-04 and AI-07.
    **Refresh**: its line ends with "about $0.00" followed by some digits (amounts below one cent show four decimals).
 4. Open `%APPDATA%\Beekeeper\usage.json` in Notepad: it holds only month names, model ids and numbers, never a
    question, an answer or a key. The models on this PC are in it too, with their counts (the file is the same for
-   models on this PC and in the cloud; months older than thirteen are dropped).
+   models on this PC and in the cloud; months older than thirteen calendar months, this one and the twelve before it,
+   are deleted at start-up, once a day and when usage is counted: to see it, quit Beekeeper, add a month such as
+   `"2019-06": {}` to `months` next to the current one, start it and open the file again: `2019-06` is gone).
 5. Press **Clear usage** and then **Yes, clear it**: the lines are gone, the group reads "Nothing has been used yet."
    and a toast says "Usage cleared". Ask a question, quit Beekeeper from the tray, start it and press **Refresh**: the
    request is still counted.

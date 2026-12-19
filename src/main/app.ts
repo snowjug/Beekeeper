@@ -317,6 +317,10 @@ export function bootstrap(mainDir: string): AppContext {
     limitUsd: () => settings.get().ai.monthlyLimitUsd,
     logger,
   });
+  // Usage older than thirteen calendar months is deleted at start-up and once a day, whether or not anything is counted.
+  usageMeter.prune();
+  const usagePrune = setInterval(() => usageMeter.prune(), 24 * 60 * 60_000);
+  usagePrune.unref();
   const chat = createChatRunner({
     registry: createRegistry({
       settings: () => settings.get(),

@@ -149,6 +149,34 @@ describe('counting a request', () => {
     expect(meter.summary().total.costUsd).toBe(2);
   });
 
+  describe('what is kept of the months before this one', () => {
+    const old = {
+      cloud: { requests: 3, inputTokens: 9, outputTokens: 9, costUsd: 1, unpricedRequests: 0 },
+    };
+
+    it('is the last thirteen calendar months: an old month is dropped when usage is recorded, though few were recorded', () => {
+      const { meter, store } = setup(null, DEC_18);
+      store.file = { version: 1, months: { '2019-06': old, '2025-11': old, '2025-12': old } };
+      meter.record(CLOUD, { inputTokens: 10, outputTokens: 10 });
+      expect(Object.keys(store.file.months).sort()).toEqual(['2025-12', '2026-12']);
+    });
+
+    it('is dropped at start-up and every day too, with nothing recorded, and says how many months went', () => {
+      const { meter, store } = setup(null, DEC_18);
+      store.file = { version: 1, months: { '2019-06': old, '2023-02': old, '2026-11': old } };
+      expect(meter.prune()).toBe(2);
+      expect(Object.keys(store.file.months)).toEqual(['2026-11']);
+    });
+
+    it('is not written again when there is nothing to drop', () => {
+      const { meter, store } = setup(null, DEC_18);
+      store.file = { version: 1, months: { '2026-11': old } };
+      store.updates = 0;
+      expect(meter.prune()).toBe(0);
+      expect(store.updates).toBe(0);
+    });
+  });
+
   it('does not trust a provider that reports nonsense', () => {
     const { meter } = setup();
     meter.record(CLOUD, { inputTokens: -50, outputTokens: Number.NaN });
