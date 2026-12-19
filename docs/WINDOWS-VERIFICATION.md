@@ -1058,10 +1058,12 @@ sees pictures (`ollama pull llava`) is only needed for AI-06.
 6. Switch **Use Azure OpenAI** on without an endpoint: the favourites list "Azure OpenAI" too, but it is never asked
    until it is set up (the next question is still answered by "Quick"). Switch it off again.
 7. Switch **Keep questions on this PC** on and ask a question or two, so that something is counted. Remove both models
-   (**Remove model**, then **Yes, remove the model**). **Choosing a model** is still there, with the switch on and the amber
-   note that no model on this PC is switched on, and **Spending and usage** is still there, listing the models that are
-   gone (each line ends with "(removed)") with **Clear usage** at hand. Switch **Keep questions on this PC** off and press
-   **Clear usage**, **Yes, clear it**: both groups go, as they are not there on a fresh install.
+   (**Remove model**, then **Yes, remove the model**). **Language models** reads "No models added yet" and that questions
+   no command answers are not answered until you add a model on this PC, and not searched on the web either (with the
+   switch off it says that they are searched on the web). **Choosing a model** is still there, with the switch on and the
+   amber note that no model on this PC is switched on, and **Spending and usage** is still there, listing the models that
+   are gone (each line ends with "(removed)") with **Clear usage** at hand. Switch **Keep questions on this PC** off and
+   press **Clear usage**, **Yes, clear it**: both groups go, as they are not there on a fresh install.
 
 (AI-05: the **Answers** switch in step 3 is the quick or careful choice. It applies to every question, but not to a
 task of the Queen, which always asks for careful thinking, so the row stays "Foundation".)

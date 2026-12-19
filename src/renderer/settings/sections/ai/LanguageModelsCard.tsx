@@ -86,7 +86,11 @@ export function LanguageModelsCard() {
         {providers.length === 0 ? (
           <SettingRow
             label="No models added yet"
-            description="Without one, questions that no command answers are searched on the web instead, unless the Azure deployment above is set up."
+            description={
+              ai.localOnly
+                ? 'Keep questions on this PC is on, so questions that no command answers are not answered until you add a model on this PC, and they are not searched on the web either.'
+                : 'Without one, questions that no command answers are searched on the web instead, unless the Azure deployment above is set up.'
+            }
           />
         ) : null}
       </SettingsGroup>

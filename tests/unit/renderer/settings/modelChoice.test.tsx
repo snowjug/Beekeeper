@@ -270,6 +270,35 @@ describe('what stays on the page when the last model is gone', () => {
     expect(within(spending).getByRole('button', { name: 'Clear usage' })).toBeEnabled();
     h.stop();
   });
+
+  it('says what becomes of the questions that nothing answers: not searched on the web while "Keep questions on this PC" is on, as before when it is off', async () => {
+    const user = userEvent.setup();
+    const { h } = await mount(withAi({ llmProviders: [OLLAMA], localOnly: true }));
+    const card = group('Ollama');
+    await user.click(within(card).getByRole('button', { name: 'Remove model' }));
+    await user.click(within(card).getByRole('button', { name: 'Yes, remove the model' }));
+
+    const models = group('Language models');
+    await within(models).findByText('No models added yet');
+    // With the switch on the assistant opens no search and sends no word anywhere: the list must not say it does.
+    expect(
+      within(models).getByText(
+        'Keep questions on this PC is on, so questions that no command answers are not answered until you add a model on this PC, and they are not searched on the web either.',
+      ),
+    ).toBeInTheDocument();
+    expect(within(models).queryByText(/are searched on the web instead/)).toBeNull();
+
+    await user.click(
+      within(group('Choosing a model')).getByRole('switch', { name: 'Keep questions on this PC' }),
+    );
+    expect(
+      await within(models).findByText(
+        'Without one, questions that no command answers are searched on the web instead, unless the Azure deployment above is set up.',
+      ),
+    ).toBeInTheDocument();
+    expect(within(models).queryByText(/Keep questions on this PC is on/)).toBeNull();
+    h.stop();
+  });
 });
 
 describe('Choosing a model', () => {
