@@ -176,9 +176,12 @@ export class AssistantController {
   /** The renderer asks main to hide the bar (Esc, backdrop click, "close" commands). */
   async close(reason: 'escape' | 'backdrop' | 'auto' | 'command'): Promise<void> {
     this.clearAutoClose();
+    // Main is asked first. Ending the speech here tells main that the bar stopped speaking, and the stop that Esc asks
+    // for has to find the bar speaking to count it; the messages arrive in the order that they were sent.
+    const closing = this.bridge.invoke('assistant:close', { reason });
     this.voice.stopSpeaking();
     this.voice.stopListening(false);
-    await this.bridge.invoke('assistant:close', { reason });
+    await closing;
   }
 
   /** Called when the exit animation is finished so main can really hide the window. */

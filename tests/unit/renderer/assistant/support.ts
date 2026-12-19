@@ -3,6 +3,7 @@ import { vi } from 'vitest';
 import type { Bridge } from '@shared/ipc/bridge';
 import { DEFAULT_SETTINGS, type SettingsView } from '@shared/settings';
 import type { VoiceHooks } from '@renderer/assistant/controller';
+import { useAssistantStore } from '@renderer/assistant/store';
 
 export type Handler = (input?: unknown) => unknown;
 
@@ -38,7 +39,9 @@ export function createBridge(handlers: Record<string, Handler>) {
   };
   const inputsOf = (channel: string): unknown[] =>
     calls.filter((call) => call.channel === channel).map((call) => call.input);
-  return { bridge, emit, inputsOf };
+  /** The channels that were asked, in the order that they were asked, with the input of each. */
+  const sent = (): Array<{ channel: string; input: unknown }> => calls.map((call) => ({ ...call }));
+  return { bridge, emit, inputsOf, sent };
 }
 
 export function voice(): VoiceHooks {
@@ -49,6 +52,16 @@ export function voice(): VoiceHooks {
     stopListening: vi.fn(),
     playEarcon: vi.fn(),
   };
+}
+
+/** A voice that ends the speech it cancels at once, as the real speaker does (its end callback runs inside `cancel`). */
+export function endingVoice() {
+  const stopSpeaking = vi.fn(() => {
+    act(() => useAssistantStore.getState().setSpeaking(false));
+  });
+  const stopListening = vi.fn();
+  const hooks: VoiceHooks = { ...voice(), stopSpeaking, stopListening };
+  return { hooks, stopSpeaking, stopListening };
 }
 
 export const VIEW: SettingsView = {
