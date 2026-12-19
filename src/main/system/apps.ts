@@ -6,6 +6,7 @@ import { programOfShortcutTarget } from './appPrograms';
 import { isUriTarget } from './builtinApps';
 import { toSystemError, type ExecFileFn, type SpawnDetachedFn, type SystemPaths } from './exec';
 import { isRecord } from './guards';
+import { isPlainFile } from './localPlace';
 import type { PowerShellRunner } from './powershell';
 import { NO_FORCE_PROCESSES, matchProcesses, parseWindowList } from './processes';
 import type { SystemFs } from './systemFs';
@@ -61,11 +62,6 @@ const KILL_TIMEOUT_MS = 10_000;
 const MAX_QUERY_LENGTH = 100;
 /** taskkill exit code for "the process was not found". */
 const TASKKILL_NOT_FOUND = 128;
-/**
- * A path on a drive ("C:\tools\run.js"). A path on a share ("\\server\share\run.js", "\\?\UNC\...") is not looked at:
- * reaching it makes Windows contact that server, and send what it knows of the user, before anyone was asked.
- */
-const LOCAL_PATH = /^[a-z]:[\\/]/i;
 
 function parseRemainingPids(reply: unknown): Set<number> {
   if (!isRecord(reply) || !Array.isArray(reply.remaining)) {
@@ -100,26 +96,17 @@ export function createAppsApi(options: AppsApiOptions): AppsApi {
     ttlMs: options.ttlMs,
   });
 
-  /** True for a folder, which Explorer opens whatever its name ends in ("three.js"): no program is set for it. */
-  async function isFolder(path: string): Promise<boolean> {
-    try {
-      await fs.readdir(path);
-      return true;
-    } catch {
-      return false;
-    }
-  }
-
   /**
    * The program that Windows opens a file in, asked of Windows for the kind of file and never taken to be the one that is
-   * usual for it: the user may have chosen an editor for the files of JavaScript. Null when that cannot be told.
+   * usual for it: the user may have chosen an editor for the files of JavaScript. Null when that cannot be told, and
+   * when the target is not a plain file on a drive: Explorer opens a folder whatever its name ends in ("three.js"), and
+   * a share, a link (which may lead to a share) or a path that leads nowhere is nothing that anyone was asked about, so
+   * nothing is looked at through it.
    */
   async function programOfFile(target: string): Promise<string | null> {
-    // A file is told by a path on a drive: an address, a place of the shell or a share is not one, and neither Windows nor
-    // the disk is asked about it.
-    if (programForFile === undefined || !LOCAL_PATH.test(target)) return null;
+    if (programForFile === undefined) return null;
     try {
-      return (await isFolder(target)) ? null : await programForFile(target);
+      return (await isPlainFile(fs, target)) ? await programForFile(target) : null;
     } catch {
       return null;
     }

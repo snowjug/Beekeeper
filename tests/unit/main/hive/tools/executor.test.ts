@@ -1716,15 +1716,21 @@ describe('a file that is reached through a link', () => {
   const REPORT = `${DOCUMENTS}\\report.pdf`;
   const NOTES = `${DOCUMENTS}\\notes.txt`;
   const MOVING = `${DOCUMENTS}\\moving.txt`;
+  /** A folder that is a junction to a share: the disk follows it, and Windows contacts that server. */
+  const JUNCTION = `${DOCUMENTS}\\junction`;
+  const ON_THE_SHARE = '\\\\server\\share\\secret.txt';
 
   /** A disk where alias.txt leads to report.pdf, moving.txt to wherever `moving` says, and nothing else is a link. */
   let moving = NOTES;
+  const touched: string[] = [];
   const disk: FileSystemPort = {
     readdir: () => Promise.resolve([]),
     stat: () => Promise.resolve({ isFile: true, sizeBytes: 10, modifiedAt: 0 }),
     realpath: (path) => {
+      touched.push(path);
       const lower = path.toLowerCase();
       if (lower === LINK.toLowerCase()) return Promise.resolve(REPORT);
+      if (lower.startsWith(`${JUNCTION.toLowerCase()}\\`)) return Promise.resolve(ON_THE_SHARE);
       return Promise.resolve(lower === MOVING.toLowerCase() ? moving : path);
     },
   };
@@ -1740,6 +1746,7 @@ describe('a file that is reached through a link', () => {
   };
 
   const world = (guardianSettings: Partial<GuardianSettings>) => {
+    touched.length = 0;
     const opened: string[] = [];
     const fileTools = createFileTools({
       files: createFilePort({
@@ -1756,27 +1763,45 @@ describe('a file that is reached through a link', () => {
     const built = setup(guardianSettings, {
       toolbox: new Toolbox([...COMMAND_TOOLS, ...fileTools.tools]),
       modules: [...allCommands, ...fileTools.modules],
-      handlers: createHandlerPort(native, disk),
+      handlers: createHandlerPort(native),
     });
     return { ...built, opened };
   };
 
   it.each(['ask', 'ask-risky', 'allow-list'] as const)(
-    'is held to the rules for the program of the place where it leads, not of the name of the link, at %s',
+    'is held to the rules for the program of the kind that its name says, and is not opened when it leads to another kind: the viewer is never touched, at %s',
     async (autonomy) => {
-      const { run, task, call, approvals, opened, decisions } = world({
+      const { run, task, call, approvals, opened } = world({
         autonomy,
-        appRules: [{ app: 'acrord32', access: 'never' }],
+        appRules: [
+          { app: 'acrord32', access: 'never' },
+          { app: 'notepad', access: 'allow' },
+        ],
       });
-      for (const path of [LINK, REPORT]) {
-        const outcome = await run(call('open_file', { path }), task);
-        expect(outcome.status, path).toBe('denied');
-      }
+      approvals.autoAnswer = 'approved';
+      // alias.txt is a text file as far as the question goes, and the file port will not open it: it leads to a PDF.
+      expect((await run(call('open_file', { path: LINK }), task)).status).toBe('failed');
       expect(opened).toEqual([]);
-      expect(approvals.asked).toHaveLength(0);
-      expect(decisions()).toEqual(['app.open deny app-blocked', 'app.open deny app-blocked']);
+      // The PDF itself is the viewer's, and the viewer is never touched.
+      expect((await run(call('open_file', { path: REPORT }), task)).status).toBe('denied');
+      expect(opened).toEqual([]);
     },
   );
+
+  it('looks at nothing on the disk before the user is asked: a folder that is a junction to a share is not followed', async () => {
+    const { run, task, call, approvals, opened, decisions } = world({ autonomy: 'ask' });
+    let touchedWhenAsked: string[] | null = null;
+    approvals.onAsk = (asked) => {
+      touchedWhenAsked = [...touched];
+      asked.answer('approved');
+    };
+    await run(call('open_file', { path: `${JUNCTION}\\secret.txt` }), task);
+    // Following the junction is what makes Windows contact the server, and send what it knows of the user.
+    expect(touchedWhenAsked).toEqual([]);
+    expect(decisions()).toEqual(['app.open ask ask-every-time']);
+    // After the answer the file port looks where the path leads, and opens nothing that leads out of the folders.
+    expect(opened).toEqual([]);
+  });
 
   it('still opens a file that is no link in the program for its own kind', async () => {
     const { run, task, call, opened, decisions } = world({

@@ -45,6 +45,8 @@ interface Options {
   readShortcut?: (path: string) => string | null;
   /** The program that Windows opens a file in, as it says for that kind of file; null when that cannot be told. */
   programForFile?: (path: string) => Promise<string | null>;
+  /** Paths on the disk that are links (a symbolic link or a junction), which can lead anywhere. */
+  links?: readonly string[];
 }
 
 function setup(options: Options = {}) {
@@ -72,7 +74,7 @@ function setup(options: Options = {}) {
     return options.execHandler?.(call) ?? { stdout: '', stderr: '' };
   });
   const spawnDetached = options.spawnDetached ?? vi.fn<SpawnDetachedFn>(() => Promise.resolve());
-  const fs = createMemoryFs(files);
+  const fs = createMemoryFs(files, options.links === undefined ? {} : { links: options.links });
   const api = createAppsApi({
     runner,
     exec,
@@ -205,7 +207,11 @@ describe('the program that a shortcut leads to', () => {
       ['C:\\tools\\run.js', 'code'],
       ['C:\\tools\\run.vbs', 'wscript'],
     ] as const) {
-      const { api } = setup({ files: [NEUTRAL], readShortcut: () => target, programForFile });
+      const { api } = setup({
+        files: [NEUTRAL, target],
+        readShortcut: () => target,
+        programForFile,
+      });
       expect((await api.findApps('neutral tools'))[0]?.app, target).toMatchObject({ program });
     }
     expect(asked).toEqual(['C:\\tools\\run.js', 'C:\\tools\\run.vbs']);
@@ -219,7 +225,11 @@ describe('the program that a shortcut leads to', () => {
       { programForFile: () => Promise.reject(new Error('the call failed')) },
     ],
   ])('is not told for a script when %s: it is not known', async (_what, asking) => {
-    const { api } = setup({ files: [NEUTRAL], readShortcut: () => 'C:\\tools\\run.js', ...asking });
+    const { api } = setup({
+      files: [NEUTRAL, 'C:\\tools\\run.js'],
+      readShortcut: () => 'C:\\tools\\run.js',
+      ...asking,
+    });
     expect((await api.findApps('neutral tools'))[0]?.app).toMatchObject({ program: null });
   });
 
@@ -264,10 +274,56 @@ describe('the program that a shortcut leads to', () => {
     },
   );
 
+  it.each([
+    ['is a link itself', 'C:\\link', 'C:\\link'],
+    ['is under a link', 'C:\\link\\run.js', 'C:\\link'],
+    ['is under a link further down', 'C:\\tools\\link\\deeper\\run.js', 'C:\\tools\\link'],
+  ])(
+    'does not look through a link before anyone was asked: a target that %s is not known',
+    async (_what, target, link) => {
+      const programForFile = vi.fn(() => Promise.resolve('code'));
+      const { api, fs } = setup({
+        files: [NEUTRAL, 'C:\\tools\\run.js'],
+        links: [link],
+        readShortcut: () => target,
+        programForFile,
+      });
+      expect((await api.findApps('neutral tools'))[0]?.app).toMatchObject({ program: null });
+      // A link, a junction included, can lead to a share, and looking through it makes Windows contact that server
+      // before Guardian is asked: the link itself is looked at, and nothing beyond it.
+      expect(fs.through).toEqual([]);
+      expect(programForFile).not.toHaveBeenCalled();
+    },
+  );
+
+  it('does look at every part of a path that is a plain file, from the drive down, and asks Windows about it', async () => {
+    const programForFile = vi.fn(() => Promise.resolve('code'));
+    const target = 'C:\\tools\\scripts\\run.js';
+    const { api, fs } = setup({
+      files: [NEUTRAL, target],
+      readShortcut: () => target,
+      programForFile,
+    });
+    expect((await api.findApps('neutral tools'))[0]?.app).toMatchObject({ program: 'code' });
+    expect(fs.looked).toEqual(['C:\\tools', 'C:\\tools\\scripts', target]);
+    expect(programForFile).toHaveBeenCalledWith(target);
+  });
+
+  it('is not told for a target that is not there, which nothing is known of', async () => {
+    const programForFile = vi.fn(() => Promise.resolve('code'));
+    const { api } = setup({
+      files: [NEUTRAL, 'C:\\tools\\other.js'],
+      readShortcut: () => 'C:\\tools\\gone.js',
+      programForFile,
+    });
+    expect((await api.findApps('neutral tools'))[0]?.app).toMatchObject({ program: null });
+    expect(programForFile).not.toHaveBeenCalled();
+  });
+
   it('is asked of Windows again when the shortcut is opened: a script that opens in another program by then is not opened', async () => {
     const chosen = { program: 'wscript' };
     const { api, spawnDetached } = setup({
-      files: [NEUTRAL],
+      files: [NEUTRAL, 'C:\\tools\\run.js'],
       readShortcut: () => 'C:\\tools\\run.js',
       programForFile: () => Promise.resolve(chosen.program),
     });

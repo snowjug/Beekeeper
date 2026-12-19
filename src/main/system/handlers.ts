@@ -64,13 +64,13 @@ function programName(path: string): string | null {
   return PROGRAM_NAME.test(name) && !HOSTS.has(name) ? name : null;
 }
 
-/** What the port needs of the disk: where a path really leads. */
-export interface HandlerFiles {
-  /** The path with every link resolved, or null when there is nothing there. */
-  realpath(path: string): Promise<string | null>;
-}
-
-export function createHandlerPort(win32: Win32Assoc, files: HandlerFiles): HandlerPort {
+/**
+ * The port over the native call. The kind of file is the one that the end of the name says and nothing else: the disk is
+ * never asked where a path leads, since a link (a junction included) may lead to a share, and following it makes Windows
+ * contact that server, and send what it knows of the user, before anyone was asked. What is asked about, and what the rules
+ * for programs are held to, is a file of that kind; the file port opens nothing that leads to a file of another kind.
+ */
+export function createHandlerPort(win32: Win32Assoc): HandlerPort {
   const ask = (what: HandedOver): string | null => {
     const extension = what.kind === 'file' ? winPath.extname(what.path).toLowerCase() : null;
     if (extension !== null && !EXTENSION.test(extension)) return null;
@@ -95,24 +95,18 @@ export function createHandlerPort(win32: Win32Assoc, files: HandlerFiles): Handl
     return end < 0 ? null : programName(text.slice(0, end));
   };
   return {
-    programFor: async (what) => {
+    programFor: (what) => {
       try {
-        if (what.kind === 'address') return ask(what);
-        // The kind of file is the one of the place where the path really leads, as that is what the file port hands to
-        // Windows: a link called "notes.txt" that leads to a PDF opens in the program for PDFs.
-        const real = await files.realpath(what.path);
-        return real === null ? null : ask({ kind: 'file', path: real });
+        return Promise.resolve(ask(what));
       } catch {
         // A call that fails is an answer that is not known.
-        return null;
+        return Promise.resolve(null);
       }
     },
   };
 }
 
 export interface LazyHandlerPortOptions {
-  /** The disk, to tell where a file really is: the kind of file is the one of that place. */
-  files: HandlerFiles;
   /** Default: this machine's. */
   platform?: string;
   /** Default: the real koffi. */
@@ -123,13 +117,13 @@ export interface LazyHandlerPortOptions {
  * The port of this PC. The native module is loaded at the first question, and a module that is missing (or a platform
  * that is not Windows) never keeps the app from starting: such a port tells nothing, and the steps that need it ask.
  */
-export function createLazyHandlerPort(options: LazyHandlerPortOptions): HandlerPort {
+export function createLazyHandlerPort(options: LazyHandlerPortOptions = {}): HandlerPort {
   const none: HandlerPort = { programFor: () => Promise.resolve(null) };
   if ((options.platform ?? process.platform) !== 'win32') return none;
   let loading: Promise<HandlerPort> | null = null;
   const port = (): Promise<HandlerPort> => {
     loading ??= (options.load ?? loadKoffi)()
-      .then((koffi) => createHandlerPort(bindWin32Assoc(koffi), options.files))
+      .then((koffi) => createHandlerPort(bindWin32Assoc(koffi)))
       .catch(() => none);
     return loading;
   };

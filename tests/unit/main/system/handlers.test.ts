@@ -3,7 +3,6 @@ import {
   bindWin32Assoc,
   createHandlerPort,
   createLazyHandlerPort,
-  type HandlerFiles,
   type Win32Assoc,
 } from '@main/system/handlers';
 import type { KoffiLike } from '@main/system/win32';
@@ -27,10 +26,7 @@ interface Asked {
 const text = (buffer: Buffer): string => buffer.toString('utf16le').replace(/\0.*$/s, '');
 
 /** Windows as a table: what it writes for the kind it is asked about (a string), or the failure it gives (a number). */
-function windows(
-  answer: string | number | Error,
-  realpath: HandlerFiles['realpath'] = (path) => Promise.resolve(path),
-) {
+function windows(answer: string | number | Error) {
   const asked: Asked[] = [];
   const native: Win32Assoc = {
     assocQueryStringW(flags, what, assoc, extra, out, size) {
@@ -44,7 +40,7 @@ function windows(
       return 0;
     },
   };
-  return { port: createHandlerPort(native, { realpath }), asked };
+  return { port: createHandlerPort(native), asked };
 }
 
 describe('the program that Windows starts for an address', () => {
@@ -102,33 +98,30 @@ describe('the program that Windows starts for a file', () => {
     expect(asked).toEqual([]);
   });
 
-  it('is asked of Windows for the place where the path really leads: a link called .txt that leads to a .pdf is a PDF', async () => {
-    const looked: string[] = [];
-    const { port, asked } = windows('C:\\Apps\\acrord32.exe', (path) => {
-      looked.push(path);
-      return Promise.resolve(path.replace(/alias\.txt$/i, 'report.pdf'));
-    });
-    const link = 'C:\\Users\\me\\Documents\\alias.txt';
-    expect(await port.programFor({ kind: 'file', path: link })).toBe('acrord32');
-    expect(looked).toEqual([link]);
-    expect(asked.map((one) => one.assoc)).toEqual(['.pdf']);
+  it("is asked of Windows by the kind of file that the name says, and never of the disk: whatever a link leads to is the file port's to refuse, when it opens", async () => {
+    // A link called alias.txt is a text file as far as the question goes. Looking at where it leads would make the disk
+    // follow it, to a share if that is where it goes, before anyone was asked; the file port opens nothing that leads to
+    // a file of another kind than the name says.
+    const { port, asked } = windows('C:\\Apps\\notepad.exe');
+    expect(
+      await port.programFor({ kind: 'file', path: 'C:\\Users\\me\\Documents\\alias.txt' }),
+    ).toBe('notepad');
+    expect(asked.map((one) => one.assoc)).toEqual(['.txt']);
   });
 
-  it('is nothing when the path leads nowhere, or where it leads cannot be told: Windows is not asked', async () => {
-    const nowhere = windows('C:\\Apps\\viewer.exe', () => Promise.resolve(null));
-    expect(await nowhere.port.programFor({ kind: 'file', path: 'C:\\gone.pdf' })).toBeNull();
-    expect(nowhere.asked).toEqual([]);
-    const failing = windows('C:\\Apps\\viewer.exe', () => Promise.reject(new Error('the disk')));
-    expect(await failing.port.programFor({ kind: 'file', path: 'C:\\a.pdf' })).toBeNull();
-    expect(failing.asked).toEqual([]);
-  });
-
-  it('does not ask the disk anything for an address', async () => {
-    const realpath = vi.fn((path: string) => Promise.resolve(path));
-    const { port } = windows('C:\\Apps\\chrome.exe', realpath);
-    expect(await port.programFor({ kind: 'address', scheme: 'https' })).toBe('chrome');
-    expect(realpath).not.toHaveBeenCalled();
-  });
+  it.each([
+    '\\\\server\\share\\report.pdf',
+    '//server/share/report.pdf',
+    '\\\\?\\UNC\\server\\share\\report.pdf',
+    '\\\\.\\pipe\\report.pdf',
+  ])(
+    'is asked about %s from the end of its name alone, as nothing of it is looked at',
+    async (path) => {
+      const { port, asked } = windows('C:\\Apps\\acrord32.exe');
+      expect(await port.programFor({ kind: 'file', path })).toBe('acrord32');
+      expect(asked.map((one) => one.assoc)).toEqual(['.pdf']);
+    },
+  );
 });
 
 describe('what is not an answer', () => {
@@ -175,18 +168,16 @@ describe('what is not an answer', () => {
 });
 
 describe('the port of this PC', () => {
-  const files: HandlerFiles = { realpath: (path) => Promise.resolve(path) };
-
   it('tells nothing off Windows, and loads nothing', async () => {
     const load = vi.fn();
-    const port = createLazyHandlerPort({ platform: 'linux', load, files });
+    const port = createLazyHandlerPort({ platform: 'linux', load });
     expect(await port.programFor({ kind: 'address', scheme: 'https' })).toBeNull();
     expect(load).not.toHaveBeenCalled();
   });
 
   it('tells nothing when the native module cannot be loaded, and does not try again for each question', async () => {
     const load = vi.fn(() => Promise.reject(new Error('no binary')));
-    const port = createLazyHandlerPort({ platform: 'win32', load, files });
+    const port = createLazyHandlerPort({ platform: 'win32', load });
     expect(await port.programFor({ kind: 'address', scheme: 'https' })).toBeNull();
     expect(await port.programFor({ kind: 'address', scheme: 'mailto' })).toBeNull();
     expect(load).toHaveBeenCalledTimes(1);
@@ -204,7 +195,7 @@ describe('the port of this PC', () => {
       }),
     };
     const load = vi.fn(() => Promise.resolve(koffi));
-    const port = createLazyHandlerPort({ platform: 'win32', load, files });
+    const port = createLazyHandlerPort({ platform: 'win32', load });
     expect(await port.programFor({ kind: 'address', scheme: 'https' })).toBe('firefox');
     expect(await port.programFor({ kind: 'file', path: 'C:\\a\\b.pdf' })).toBe('firefox');
     expect(calls).toEqual(['https', '.pdf']);

@@ -135,8 +135,10 @@ architecture is built around "renderers cannot do anything the main process has 
   not handed to Windows once the task was cancelled or stopped, whatever the check was still doing. An e-mail
   is only ever a draft in your mail app. A web address, a search, a file or a draft is opened by the program that
   Windows has chosen for it (your default browser, the program for that kind of file, your mail program), so Windows is
-  asked which program that is before Guardian is (for a file, by the place where the path really leads, since that is
-  what is handed over: a link called .txt that leads to a PDF is held to the rules for the viewer of PDFs), and your rules for apps ("Never touch", "Ask first") are held to that
+  asked which program that is before Guardian is (for a file, by the kind that the end of its name says and nothing
+  else: the disk is not looked at before you are asked, since a link or a junction may lead to a share, and following it
+  would make Windows contact that server and send what it knows of you; a link called .txt that leads to a PDF is held
+  to the rules for the program for .txt, and is then not opened, since it leads to a file of another kind), and your rules for apps ("Never touch", "Ask first") are held to that
   program as they are to an app that is named: a browser or a viewer that you never want touched is not used to open
   anything, and the name of a well-known site given as an app ("youtube") is held to the rules for the browser as well
   as for that name, since with no app of that name the site opens. An app that is named only roughly is held to the
@@ -161,8 +163,10 @@ architecture is built around "renderers cannot do anything the main process has 
   that you never want touched. A shortcut that cannot be read, or leads to a folder or to a file that Windows cannot
   name a program for, asks at every level, and is opened only while it still leads to the program that was checked,
   which is asked again just before it is opened. Nothing is looked at on a share (a target that begins with two
-  backslashes): reaching it would make Windows contact that server, and send what it knows of you, before you were asked,
-  so such a shortcut is one whose program is not known. A drive that is mapped to a share is a place that you set up and
+  backslashes), and nothing through a link (a symbolic link or a junction can lead to a share, so looking through one is
+  the same as looking at the share): reaching a share would make Windows contact that server, and send what it knows of
+  you, before you were asked, so a shortcut whose target is on a share, is a link or has a link on the way, or is not
+  there, is one whose program is not known. A drive that is mapped to a share is a place that you set up and
   is looked at like any other. Where Windows cannot say (a program that only hands the thing on to another one, such as a Store app, or a
   question that fails), the step asks whatever the level and the rules say. These rules and the level are for the steps
   of a task: what you say or type yourself and a command understands ("open Notepad", "open github.com") is your own

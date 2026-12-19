@@ -77,6 +77,10 @@ export function childProcessError(
 export interface MemoryFs extends SystemFs {
   files: Map<string, Uint8Array>;
   dirs: Set<string>;
+  /** Every path that `kind` was asked about, in order. */
+  looked: string[];
+  /** The paths that were looked at from inside a link: nothing is to be looked at through one. */
+  through: string[];
 }
 
 function key(path: string): string {
@@ -86,15 +90,21 @@ function key(path: string): string {
     .toLowerCase();
 }
 
-/** Builds a filesystem from absolute file paths; their parent folders exist implicitly. */
+/**
+ * Builds a filesystem from absolute file paths; their parent folders exist implicitly. A path in `links` is a link (a
+ * symbolic link or a junction): `kind` says so, and a path inside it is recorded in `through` and is nowhere.
+ */
 export function createMemoryFs(
   filePaths: readonly string[] = [],
-  options: { unreadable?: readonly string[] } = {},
+  options: { unreadable?: readonly string[]; links?: readonly string[] } = {},
 ): MemoryFs {
   const names = new Map<string, string>();
   const files = new Map<string, Uint8Array>();
   const dirs = new Set<string>();
   const unreadable = new Set((options.unreadable ?? []).map(key));
+  const links = new Set((options.links ?? []).map(key));
+  const looked: string[] = [];
+  const through: string[] = [];
 
   const addDirectory = (path: string): void => {
     let current = win32.normalize(path).replace(/[\\/]+$/, '');
@@ -111,12 +121,30 @@ export function createMemoryFs(
     names.set(key(path), path);
     addDirectory(win32.dirname(path));
   }
+  for (const link of options.links ?? []) addDirectory(win32.dirname(link));
+  const insideLink = (here: string): boolean =>
+    [...links].some((link) => here.startsWith(`${link}\\`));
 
   return {
     files,
     dirs,
+    looked,
+    through,
+    kind(path) {
+      looked.push(path);
+      const here = key(path);
+      if (insideLink(here)) {
+        through.push(path);
+        return Promise.resolve(null);
+      }
+      if (links.has(here)) return Promise.resolve('link');
+      if (files.has(here)) return Promise.resolve('file');
+      return Promise.resolve(dirs.has(here) ? 'folder' : null);
+    },
     readdir(path) {
       const directory = key(path);
+      // Reading a folder follows a link, as it follows nothing else: that is looking through it.
+      if (insideLink(directory) || links.has(directory)) through.push(path);
       if (unreadable.has(directory) || !dirs.has(directory)) {
         return Promise.reject(Object.assign(new Error('ENOENT'), { code: 'ENOENT' }));
       }

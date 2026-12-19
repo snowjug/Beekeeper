@@ -535,7 +535,7 @@ is open`: the task says that the step is not allowed ("This app is on the never-
    your browser it is refused as
    well, and a rule on `youtube` itself refuses it whatever the browser is. Repeat with a `.pdf` or `.docx` that `find_files` returned and the
    program that is set for that kind of file (with a rule "Never touch" for the viewer of PDFs, make a link in your
-   Documents folder with `mklink alias.txt report.pdf`, which needs Developer Mode or an administrator, and say `open alias.txt and then tell me what it says`: it is refused as the PDF is, since the file is judged by where the link leads; remove the rule and it is not opened either, since a link to another kind of file is not opened), and with `write an e-mail to Priya about the report` and your mail program. Where the
+   Documents folder with `mklink alias.txt report.pdf`, which needs Developer Mode or an administrator, and say `open alias.txt and then tell me what it says`: the question is about the program for `.txt` files, since what is asked about is the kind that the name says, and the PDF viewer is never touched: the link is not opened whatever you answer, since it leads to a file of another kind, and the task says so), and with `write an e-mail to Priya about the report` and your mail program. A folder in Documents that is a junction to a share (`mklink /J share-link \\server\share`) must not be followed before the card is answered: with Guardian on "Ask every time", and a network monitor or the log of the file server at hand, say `open share-link\notes.txt and then tell me what it says` and check that no connection to the server is made while the card is open; the server may be contacted once you press **Allow**, and nothing opens, since the file is outside the folders that Beekeeper looks in. Where the
    program that Windows uses is a Store app or one that Windows cannot name (the check cannot be done with a rule), the
    task asks before it opens the thing, at every level: "Beekeeper could not tell which app Windows opens this in".
    This relies on AssocQueryStringW naming the program of a web address by the choice you made in Settings > Apps >
@@ -551,7 +551,9 @@ is open`: the task says that the step is not allowed ("This app is on the never-
     opens that kind of file with: point a shortcut at a `.js` file, set Visual Studio Code (or any editor) as the program
     for `.js` files in Settings > Apps > Default apps, put `code` on "Never touch", and say `open` and the name of the
     shortcut: it is refused as the editor is, and it is not taken for the Windows Script Host. Set the program for `.js`
-    files back and it is held to that one. This relies on Windows telling where a shortcut leads (`readShortcutLink` of
+    files back and it is held to that one. A shortcut whose target is on a share, is a link (`mklink /J`, or a symbolic
+    link) or has one on the way, or does not exist, asks at every level like the one to a folder, and nothing is looked at
+    through the link before the question. This relies on Windows telling where a shortcut leads (`readShortcutLink` of
     Electron) and AssocQueryStringW naming the program of a kind of file, neither of which has been run on Windows: if a
     shortcut to a program is asked about when it should not be, or the editor is not named, note which.
 11. Closing an app is held to the programs that the name comes to. With KeePass (or Bitwarden) running and Guardian on

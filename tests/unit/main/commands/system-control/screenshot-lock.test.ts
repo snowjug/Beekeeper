@@ -173,6 +173,7 @@ describe('screenshot run of a request that is replaced', () => {
     const gates = { capture: Promise.resolve(), folder: Promise.resolve() };
     const entered = { capture: false, folder: false };
     const fs: SystemFs = {
+      kind: () => Promise.resolve(null),
       readdir: () => Promise.resolve([]),
       exists: () => Promise.resolve(false),
       mkdir: () => {

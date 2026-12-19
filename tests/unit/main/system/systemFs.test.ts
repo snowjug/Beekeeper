@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, rmSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { nodeFs } from '@main/system/systemFs';
@@ -50,5 +50,17 @@ describe('nodeFs', () => {
     await expect(
       nodeFs.writeNewFile(join(SCRATCH, 'no', 'such', 'folder', 'x.png'), new Uint8Array()),
     ).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
+  it('tells what a path is without following it: a link is a link, whatever it leads to', async () => {
+    const root = join(SCRATCH, 'kinds');
+    mkdirSync(join(root, 'folder'), { recursive: true });
+    writeFileSync(join(root, 'file.txt'), 'x');
+    // A junction on Windows, a symbolic link elsewhere: both are what a path that leads somewhere else is.
+    symlinkSync(join(root, 'folder'), join(root, 'link'), 'junction');
+    expect(await nodeFs.kind(join(root, 'file.txt'))).toBe('file');
+    expect(await nodeFs.kind(join(root, 'folder'))).toBe('folder');
+    expect(await nodeFs.kind(join(root, 'link'))).toBe('link');
+    expect(await nodeFs.kind(join(root, 'missing'))).toBeNull();
   });
 });

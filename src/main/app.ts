@@ -284,7 +284,7 @@ export function bootstrap(mainDir: string): AppContext {
   };
   // Which program Windows opens a file or an address in, as the user chose it. A web address, a file or a mail draft that
   // a task opens is held to the rules for apps by that program, and so is what a shortcut of the Start menu leads to.
-  const handlers = createLazyHandlerPort({ files: diskFileSystem });
+  const handlers = createLazyHandlerPort();
   const system = createSystemApi({
     resourcesDir: paths.resourcesDir,
     picturesDir: paths.picturesDir,
