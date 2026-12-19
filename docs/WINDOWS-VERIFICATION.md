@@ -141,6 +141,11 @@ the worst. The roadmap asks for this number to be published with the release.
    Priya.
 4. Press **Change the request** and look at **Add**: it is disabled while the field is empty. When the task has ended
    the button is gone.
+5. A change is not lost whenever it comes, and what the model planned before it is not run. With a task of two steps that
+   does not ask anything (for example `set the volume to 10 percent and then to 100 percent`), press **Change the
+   request** during the first step and type `leave it at ten`: **Show steps** lists the change, and the second step is not
+   done (the volume stays at 10 percent). The moment is short (a step takes a fraction of a second), so this is hard to
+   hit by hand: it is held by the unit tests, which hold the planner at that moment; note whether you could.
 
 ### DR-08: Pause, resume and cancel ongoing tasks
 

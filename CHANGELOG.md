@@ -194,6 +194,12 @@ All notable changes to Beekeeper are documented here. The format follows
   program, and the helper took a program for closed when no message had been taken. A program that was checked is now
   waited for whether or not Windows took the message, and one that still shows windows is told as still open (and the
   force close is offered, which Windows may refuse for an elevated program, and is told as that).
+- A change that you make to a task while it works (**Change the request**) is no longer lost or ignored for what the
+  model had already planned. It was read only before the model was asked for its next move: the steps that the model had
+  planned in one answer went on as planned after it, and an answer that was given while you were typing ended the task,
+  with the change never read. The change is now read before each further step (the steps that are not started yet are not
+  run, and the model plans them again with the change in front of it) and before an answer, or the result of a check, is
+  taken as the end.
 
 ## [1.1.1] - 2026-11-11
 

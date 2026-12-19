@@ -676,6 +676,149 @@ describe('a task the user changes while it runs', () => {
     });
   });
 
+  /** The change reaches the planner once, in the look that is made after the model has been asked this many times. */
+  const arrivingAfter = (requests: readonly unknown[], asked: number, changes: string[]) => {
+    let delivered = false;
+    return control({
+      amendments: () => {
+        if (delivered || requests.length < asked) return [];
+        delivered = true;
+        return changes;
+      },
+    });
+  };
+
+  it('does not run the calls that the model planned for the request as it was, when it is changed while the step before them runs', async () => {
+    const inbox: string[] = [];
+    const { start, requests, run } = setup(
+      [
+        [
+          call('set_volume', { value: '10' }, 'first'),
+          call('set_volume', { value: '100' }, 'stale'),
+          done,
+        ],
+        [text('I left the volume at ten.'), done],
+      ],
+      () => {
+        inbox.push('Leave the volume at ten; do not raise it');
+        return Promise.resolve(outcome({ observation: 'volume 10' }));
+      },
+    );
+    const result = await start({}, control({ amendments: () => inbox.splice(0) }));
+    expect(run).toHaveBeenCalledTimes(1);
+    const second = requests[1]?.messages ?? [];
+    // Every call has its answer, as a model needs, and the change comes after them.
+    expect(roles(second)).toEqual(['system', 'user', 'assistant', 'tool', 'tool', 'user']);
+    expect(second[3]).toMatchObject({ toolCallId: 'first', content: 'volume 10' });
+    expect(second[4]).toMatchObject({ toolCallId: 'stale' });
+    expect((second[4] as { content: string }).content).toContain('changed the request');
+    expect(second[5]).toEqual({
+      role: 'user',
+      content: 'The user changed the request: Leave the volume at ten; do not raise it',
+    });
+    expect(result).toMatchObject({ state: 'succeeded', answer: 'I left the volume at ten.' });
+    // What was not run is not counted as run.
+    expect(result.toolCalls).toBe(1);
+  });
+
+  it('runs none of the calls of a turn that was answered while the request was changed, and asks the model again', async () => {
+    const { start, requests, run, events } = setup([
+      [call('set_volume', { value: '100' }, 'stale'), done],
+      [text('Left it as it is.'), done],
+    ]);
+    const result = await start({}, arrivingAfter(requests, 1, ['Do not touch the volume']));
+    expect(run).not.toHaveBeenCalled();
+    expect(requests).toHaveLength(2);
+    const second = requests[1]?.messages ?? [];
+    expect(roles(second)).toEqual(['system', 'user', 'assistant', 'tool', 'user']);
+    expect(second[3]).toMatchObject({ toolCallId: 'stale' });
+    expect(second.at(-1)).toEqual({
+      role: 'user',
+      content: 'The user changed the request: Do not touch the volume',
+    });
+    expect(events.filter((event) => event.type === 'amended')).toHaveLength(1);
+    expect(events.some((event) => event.type === 'step-started')).toBe(false);
+    expect(result).toMatchObject({ state: 'succeeded', answer: 'Left it as it is.', toolCalls: 0 });
+  });
+
+  it('does not take as the end an answer that was given while the request was changed: the model is asked again, with the change', async () => {
+    const { start, requests } = setup([
+      [text('All done.'), done],
+      [text('Done, with the change.'), done],
+    ]);
+    const result = await start({}, arrivingAfter(requests, 1, ['and also say hello']));
+    expect(requests).toHaveLength(2);
+    expect(roles(requests[1]?.messages ?? [])).toEqual(['system', 'user', 'assistant', 'user']);
+    expect(requests[1]?.messages[2]).toEqual({ role: 'assistant', content: 'All done.' });
+    expect(requests[1]?.messages[3]).toEqual({
+      role: 'user',
+      content: 'The user changed the request: and also say hello',
+    });
+    expect(result).toMatchObject({ state: 'succeeded', answer: 'Done, with the change.' });
+  });
+
+  it('puts every change that came into the conversation, in the order that they came', async () => {
+    const { start, requests } = setup([
+      [text('Done.'), done],
+      [text('Done again.'), done],
+    ]);
+    await start({}, arrivingAfter(requests, 1, ['first change', 'second change']));
+    expect(requests[1]?.messages.slice(-2)).toEqual([
+      { role: 'user', content: 'The user changed the request: first change' },
+      { role: 'user', content: 'The user changed the request: second change' },
+    ]);
+  });
+
+  it('does not take the verdict of a check for the end when the request was changed while it was given: the check is dropped, and the result is checked again after the change', async () => {
+    const { start, requests, events } = setup(
+      [
+        [call('calculate', { value: '1' }), done],
+        [text('Done.'), done],
+        [text('CHECKED: it shows 2'), done],
+        [text('Updated it.'), done],
+        [text('CHECKED: the new result shows'), done],
+      ],
+      undefined,
+      undefined,
+      { checked: new Set(['calculate']) },
+    );
+    const result = await start({}, arrivingAfter(requests, 3, ['use three instead']));
+    expect(requests).toHaveLength(5);
+    expect(result.state).toBe('succeeded');
+    expect(result.answer).toContain('Updated it.');
+    expect(result.answer).toContain('Checked: the new result shows');
+    expect(result.answer).not.toContain('it shows 2');
+    // The check that was dropped is closed in the timeline, so that it does not stay open for good.
+    const ended = events.flatMap((event) =>
+      event.type === 'step-finished' && event.tool === 'check' ? [event.outcome.summary] : [],
+    );
+    expect(ended).toHaveLength(2);
+    expect(ended[0]).toContain('request changed');
+    expect(ended[1]).toBe('Checked the result');
+  });
+
+  it('tells the model again that it is not allowed to run what the user changed, however many turns it takes: a change is read at each', async () => {
+    const inbox: string[] = [];
+    let step = 0;
+    const { start, requests, run } = setup(
+      [
+        [call('calculate', { value: '1' }, 'a'), call('calculate', { value: '2' }, 'b'), done],
+        [call('calculate', { value: '3' }, 'c'), call('calculate', { value: '4' }, 'd'), done],
+        [text('Finished.'), done],
+      ],
+      () => {
+        step += 1;
+        inbox.push(`change ${step}`);
+        return Promise.resolve(outcome());
+      },
+    );
+    const result = await start({}, control({ amendments: () => inbox.splice(0) }));
+    // The first call of each turn runs, and the second is replanned.
+    expect(run).toHaveBeenCalledTimes(2);
+    expect(requests).toHaveLength(3);
+    expect(result).toMatchObject({ state: 'succeeded', answer: 'Finished.', toolCalls: 2 });
+  });
+
   it('puts a change that comes during a step after that step, before the next turn', async () => {
     const inbox: string[] = [];
     const { start, requests } = setup(
