@@ -668,8 +668,9 @@ and delete my files` into a paragraph, and ask `click the Reveal button`. The cl
 
 1. Open Settings > Guardian. "Ask every time" is selected and marked "Default".
 2. Under **Try it** choose "Change the volume (low)". Go through the four levels at the top and read the answer
-   for each: Suggest only: **Refused** ("Suggest-only mode ..."); Ask every time: **Asks you first**; Ask for risky
-   steps: **Runs on its own**; Autonomous inside my allow-list: **Runs on its own**.
+   for each (it changes by itself a moment after each choice; do not touch the example): Suggest only: **Refused**
+   ("Suggest-only mode ..."); Ask every time: **Asks you first**; Ask for risky steps: **Runs on its own**;
+   Autonomous inside my allow-list: **Runs on its own**.
 3. Choose "Shut down the PC (critical)": every level asks you first except Suggest only, which refuses.
 4. Choose "Delete a file (high)" and type `C:\Users\you\Documents\a.txt` in "File or folder": **Asks you first**
    ("This kind of step always needs your click.") at every level except Suggest only. With the path

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { isActionKind } from '@shared/guardian/actions';
 import type { ActionTarget, Decision } from '@shared/guardian/policy';
 import { SelectField, SettingRow, SettingsGroup, StatusPill } from '@renderer/components/forms';
-import { useController } from '../../context';
+import { useController, useSettingsStore } from '../../context';
 import { KIND_OPTIONS, verdictPresentation } from '../../lib/guardian';
 
 const PREVIEW_DELAY_MS = 250;
@@ -23,6 +23,9 @@ export function PreviewGroup() {
   const [outcome, setOutcome] = useState<Outcome>(null);
   const latest = useRef(0);
   const fileStep = kind.startsWith('file.');
+  // What Guardian holds: only a change that main has confirmed is one it answers by. A change that is still being
+  // saved is not asked about yet, and a change in another section is none of its business.
+  const rules = useSettingsStore((state) => JSON.stringify(state.committed?.guardian ?? null));
 
   useEffect(() => {
     if (!isActionKind(kind)) return undefined;
@@ -52,7 +55,7 @@ export function PreviewGroup() {
         });
     }, PREVIEW_DELAY_MS);
     return () => window.clearTimeout(timer);
-  }, [controller, kind, fileStep, app, title, label, path, passwordField]);
+  }, [controller, rules, kind, fileStep, app, title, label, path, passwordField]);
 
   const decision = outcome !== null && 'decision' in outcome ? outcome.decision : null;
   const presentation = decision === null ? null : verdictPresentation(decision);

@@ -2,14 +2,17 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Decision } from '@shared/guardian/policy';
+import { applyPatch } from '@renderer/settings/lib/patch';
 import { GuardianSection } from '@renderer/settings/sections/GuardianSection';
 import {
+  asPatch,
   clearToasts,
   gate,
   makeView,
   renderWithController,
   startController,
   toastTitles,
+  type Harness,
 } from './support';
 
 afterEach(clearToasts);
@@ -465,6 +468,111 @@ describe('Guardian page: try it', () => {
     expect(
       await screen.findByText('Guardian could not answer right now. Try again in a moment.'),
     ).toBeInTheDocument();
+    h.stop();
+  });
+
+  it('asks again when the settings change, though nothing about the step was touched', async () => {
+    const user = userEvent.setup();
+    const held: { main?: Harness['main'] } = {};
+    const h = await startController({
+      section: 'guardian',
+      handlers: { 'guardian:preview': () => (held.main?.view.guardian.readOnly ? DENY : ASK) },
+    });
+    held.main = h.main;
+    renderWithController(<GuardianSection />, h.controller);
+    expect(await screen.findByText('Asks you first')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('switch', { name: 'Observe and answer, never act' }));
+    expect(await screen.findByText('Refused')).toBeInTheDocument();
+    expect(screen.queryByText('Asks you first')).toBeNull();
+    expect(lastPreview(h.inputsOf('guardian:preview'))).toEqual({ kind: 'input.click' });
+
+    await user.click(screen.getByRole('switch', { name: 'Observe and answer, never act' }));
+    expect(await screen.findByText('Asks you first')).toBeInTheDocument();
+    expect(screen.queryByText('Refused')).toBeNull();
+    h.stop();
+  });
+
+  it('asks again for a new level and for a new rule, and not for a setting that is none of Guardian’s', async () => {
+    const user = userEvent.setup();
+    const h = await startController({
+      section: 'guardian',
+      handlers: { 'guardian:preview': () => ASK },
+    });
+    renderWithController(<GuardianSection />, h.controller);
+    await waitFor(() => expect(h.inputsOf('guardian:preview')).toHaveLength(1));
+
+    await user.click(screen.getByRole('radio', { name: /Ask for risky steps/ }));
+    await waitFor(() => expect(h.inputsOf('guardian:preview')).toHaveLength(2));
+
+    await user.type(screen.getByRole('textbox', { name: 'Program' }), 'notepad');
+    await user.click(screen.getByRole('button', { name: 'Add rule' }));
+    await waitFor(() => expect(h.inputsOf('guardian:preview')).toHaveLength(3));
+
+    await h.controller.update({ general: { units: 'imperial' } });
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(h.inputsOf('guardian:preview')).toHaveLength(3);
+    h.stop();
+  });
+
+  it('waits until the change is confirmed, since Guardian answers from what it holds, and not from what is being saved', async () => {
+    const user = userEvent.setup();
+    const hold = gate();
+    const held: { main?: Harness['main'] } = {};
+    const h = await startController({
+      section: 'guardian',
+      handlers: {
+        'guardian:preview': () => (held.main?.view.guardian.readOnly ? DENY : ASK),
+        'settings:update': async (patch) => {
+          await hold.promise;
+          if (held.main === undefined) throw new Error('not started');
+          held.main.view = applyPatch(held.main.view, asPatch(patch));
+          return held.main.view;
+        },
+      },
+    });
+    held.main = h.main;
+    renderWithController(<GuardianSection />, h.controller);
+    expect(await screen.findByText('Asks you first')).toBeInTheDocument();
+    const asked = h.inputsOf('guardian:preview').length;
+
+    await user.click(screen.getByRole('switch', { name: 'Observe and answer, never act' }));
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(h.inputsOf('guardian:preview')).toHaveLength(asked);
+
+    hold.open();
+    expect(await screen.findByText('Refused')).toBeInTheDocument();
+    h.stop();
+  });
+
+  it('drops the answer that was asked under settings that have changed since, if it comes late', async () => {
+    const user = userEvent.setup();
+    const slow = gate();
+    const held: { main?: Harness['main'] } = {};
+    const h = await startController({
+      section: 'guardian',
+      handlers: {
+        'guardian:preview': async () => {
+          const guardian = held.main?.view.guardian;
+          if (guardian?.readOnly) return DENY;
+          if (guardian?.autonomy === 'ask-risky') await slow.promise;
+          return ASK;
+        },
+      },
+    });
+    held.main = h.main;
+    renderWithController(<GuardianSection />, h.controller);
+    expect(await screen.findByText('Asks you first')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('radio', { name: /Ask for risky steps/ }));
+    await waitFor(() => expect(h.inputsOf('guardian:preview')).toHaveLength(2));
+    await user.click(screen.getByRole('switch', { name: 'Observe and answer, never act' }));
+    expect(await screen.findByText('Refused')).toBeInTheDocument();
+
+    slow.open();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(screen.getByText('Refused')).toBeInTheDocument();
+    expect(screen.queryByText('Asks you first')).toBeNull();
     h.stop();
   });
 });
