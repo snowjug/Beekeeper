@@ -55,6 +55,11 @@ class EngineInstallError extends Error {
   }
 }
 
+/** A cancel ends the install where it stands: what a step went on to do after it would be an install that nobody asked for. */
+function throwIfCancelled(signal: AbortSignal): void {
+  if (signal.aborted) throw new DownloadError('The download was cancelled.', 'cancelled', false);
+}
+
 function sha256OfFile(path: string): Promise<string> {
   return new Promise((resolve, reject) => {
     const hash = createHash('sha256');
@@ -298,14 +303,16 @@ export class EngineManager {
     try {
       await (this.options.extract ?? extractZipWithWindowsTar)(archivePath, unpacked, signal);
     } catch (error) {
-      if (signal.aborted)
-        throw new DownloadError('The download was cancelled.', 'cancelled', false);
+      throwIfCancelled(signal);
       this.options.logger.warn('The engine archive could not be unpacked', error);
       throw new EngineInstallError('The download could not be unpacked. Please try again.');
     }
 
+    // The extraction may have ended in the very moment of a cancel: nothing is read, checked or put in place after it.
+    throwIfCancelled(signal);
     // Exactly the one program that is pinned: no other file, no folder, no other name.
     const entries = await readdir(unpacked, { withFileTypes: true });
+    throwIfCancelled(signal);
     const [only] = entries;
     if (
       entries.length !== 1 ||
@@ -318,32 +325,46 @@ export class EngineManager {
       );
     }
     const file = join(unpacked, artifact.file);
-    if (
-      (await stat(file)).size !== artifact.fileBytes ||
-      (await sha256OfFile(file)) !== artifact.fileSha256
-    ) {
+    const size = (await stat(file)).size;
+    throwIfCancelled(signal);
+    const sum = size === artifact.fileBytes ? await sha256OfFile(file) : '';
+    throwIfCancelled(signal);
+    if (size !== artifact.fileBytes || sum !== artifact.fileSha256) {
       throw new EngineInstallError(
         'The program in the download did not match its checksum, so it was discarded.',
       );
     }
 
+    // From here the program is put in its place. A cancel that came before this is heeded and leaves what was there as it
+    // was; one that comes while it is put in place takes away what was put there, so that no half of an install is kept;
+    // and one that comes after the note is written finds an install that is done, which is what it says.
     const target = this.dir();
     await rm(target, { recursive: true, force: true });
-    await mkdir(target, { recursive: true });
-    await rename(file, join(target, artifact.file));
-    await writeFile(
-      join(target, MARKER),
-      JSON.stringify(
-        {
-          version: spec.version,
-          file: artifact.file,
-          fileBytes: artifact.fileBytes,
-          fileSha256: artifact.fileSha256,
-        },
-        null,
-        2,
-      ),
-    );
+    try {
+      throwIfCancelled(signal);
+      await mkdir(target, { recursive: true });
+      throwIfCancelled(signal);
+      await rename(file, join(target, artifact.file));
+      throwIfCancelled(signal);
+      await writeFile(
+        join(target, MARKER),
+        JSON.stringify(
+          {
+            version: spec.version,
+            file: artifact.file,
+            fileBytes: artifact.fileBytes,
+            fileSha256: artifact.fileSha256,
+          },
+          null,
+          2,
+        ),
+      );
+    } catch (error) {
+      if (error instanceof DownloadError && error.kind === 'cancelled') {
+        await rm(target, { recursive: true, force: true });
+      }
+      throw error;
+    }
     await rm(work, { recursive: true, force: true });
     if (!this.verifiedOnDisk())
       throw new EngineInstallError('The engine is incomplete after installing.');
