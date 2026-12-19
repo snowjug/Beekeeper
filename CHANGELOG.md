@@ -164,6 +164,14 @@ All notable changes to Beekeeper are documented here. The format follows
 
 ### Fixed
 
+- Reading a window: a box that holds a secret is now told by its name as a person reads it. A character that cannot be seen
+  (a variation selector, a grapheme joiner, a filler, a tag, a soft hyphen: every one that Unicode says is to be ignored when
+  text is drawn) hidden inside "PIN", "password" or "API key" no longer hides the word, in the name, the id, the help text or
+  the label of the box; the reader checks the name once more and drops the words of such a box even if the helper let them
+  through. A box that only gives its whole value (and does not say which part of it is in view, so a box that was scrolled
+  could give a start that is out of sight) is no longer read at all: the answer says that some words were not read.
+  Waiting for a change no longer tells what it saw if, while a read was cut off by the end of the wait, you switched the
+  screen off or the window turned into one that is never looked at.
 - Guardian's list of programs that are never touched, and the "never touch" and "ask first" rules of Settings >
   Guardian, now also hold when a task names a program in other words than Windows does. Before, a task that asked to
   open "Task Manager", "Command Prompt", "Registry Editor", "Git Bash" or "Windows Terminal" was not recognised as

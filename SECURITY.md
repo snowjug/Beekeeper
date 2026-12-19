@@ -394,9 +394,14 @@ architecture is built around "renderers cannot do anything the main process has 
   of a program that is never touched, and not even its name is told (nor of a window of a program that Windows will not
   name); that is held before the window is read, after it with the window as it is by then and with the title that the read
   came back with, and at every poll of a wait, so a tab that is switched to one of those, or a screen that the user takes back,
-  while it is read means that nothing of what was read is used. Password boxes, boxes that are named, labelled or described as
-  one that holds a secret (the whole name, made plain, with the characters that cannot be seen taken out; a box that cannot be
-  asked about is left alone) and everything beyond what fits in a box that only gives its whole value are not read. A control
+  while it is read means that nothing of what was read is used; a wait whose time ended while a read was under way is held to
+  these rules again, as they are then, before it tells what it saw, with the signal of the task. Password boxes and boxes
+  that are named, labelled or described as one that holds a secret are not read: the whole name is matched as a person reads
+  it (every character that Unicode says is to be ignored when text is drawn, and the format and control characters, taken
+  out, look-alike forms made plain; a box that cannot be asked about is left alone), and the reader matches the name of every
+  box that came back once more with the same words, so that a name that hid a word from the helper does not hide it from the
+  reader. A box that only gives its whole value is not read at all, since it does not say which part of the value is in view
+  (a box that was scrolled shows the end of it): the answer says that some words were not read. A control
   is named by the read that it was in and its place in it ("r3.12"; the last three reads of a task are kept in memory until
   the task ends and are never saved), never by where it is. Before a mark is drawn, the control is looked for again in a fresh
   read, by its id when it is still called what it was, or else as the only control of that kind with that name; the window
@@ -405,9 +410,12 @@ architecture is built around "renderers cannot do anything the main process has 
   the task, so a stop ends it, it presses, types, fills in and moves nothing, a wait is a wake-up and no proof (a change is
   told only when two reads in a row show the same change, in full), and a task may make at most 60 reads and 30 waits.
   Limits: UI Automation does not see into every program (one that runs with more rights, a game, a program that draws its
-  own controls, a page that a browser has not opened to it): the reply says so, and a picture is the way then; a title that
-  changes and changes back within the time of one read is not noticed; the Windows side was not run (there is no PowerShell
-  where this was built: the helper is checked as text and the reader against fakes, see docs/WINDOWS-VERIFICATION.md); and
+  own controls, a page that a browser has not opened to it): the reply says so, and a picture is the way then; the list of
+  secret words is English, and look-alike letters of other alphabets (a Cyrillic "a" in "password") are not made plain by it; a
+  title that changes and changes back within the time of one read is not noticed; the Windows side was not run (there is no
+  PowerShell 5.1 or Windows where this was built: the helper is checked as text, its functions that decide what is read are
+  run by PowerShell 7 against stand-ins for the controls where that is installed, and the reader is checked against fakes, see
+  docs/WINDOWS-VERIFICATION.md); and
   the tools are there only while the screen engine is switched on, though reading a window takes no picture.
 - **Your instructions are only words.** The personality and the standing instructions of Settings > AI are added to
   the system message of a question as plain text, labelled as yours, after the rules Beekeeper sets itself; the

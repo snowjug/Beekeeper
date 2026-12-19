@@ -109,7 +109,8 @@ never to be touched, is refused.
 A task that you allowed to use the screen can also read the window in front by name and not by picture: Windows tells which
 controls it has (their names, kinds, places, and whether they are on, off, disabled or have the keyboard focus) and, when
 the task asks for it, the words that are in view in its documents and edit boxes (not the whole of a document: what is
-scrolled out of view is not read, and a box that only gives its whole value gives no more of it than fits in the box). That
+scrolled out of view is not read, and a box that only gives its whole value, and does not say which part of it is in view, is
+not read at all: the answer says that some words were not read). That
 text goes to the model that plans the task, so with a model in the cloud it leaves this PC like a picture does, and
 "Keep questions on this PC" keeps it here. Password boxes, and boxes that are named, labelled or described as one that holds a
 secret (a password, a passcode, a PIN, a card number, a security code, an API key, a token), are not read at all. The

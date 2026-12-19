@@ -602,6 +602,27 @@ what these checks find out is whether it works, and for which programs. Write do
    says that the window in front is one that is never looked at, and does not say which one it is. Remove the rule.
 6. Open Notepad, ask `summarise this window` and, while the question about using the screen is open, switch to a window
    of a password manager (or a program with a "Never touch" rule): the task must not read it and must not name it.
+7. Name a box with a character that cannot be seen (the name is read as a person reads it, so the word is still there). Run the
+   script under this list in Windows PowerShell (it opens a form with a box that is called "PIN" with a variation selector
+   inside, and holds 4821) and ask `summarise this window` with the form in front: the answer never contains `4821`. Do it
+   again with `[char]0x034F` in place of `[char]0xFE0F`, and with the name `'Pass' + [char]0x200B + 'word'`.
+8. Open a one-line box that holds more than it shows (a long address in the address bar of Edge or Chrome, or a one-line box
+   of any program with a long line typed in), press End so that the start of the line is scrolled out of view, and ask
+   `summarise this window` with the words wanted. The answer never contains the start of the line that is out of view: a box
+   that says which part of it is in view gives that part, and one that does not gives none of it (the answer then says that
+   some words were not read). Write down which programs give which.
+
+The script of step 7:
+
+```powershell
+Add-Type -AssemblyName System.Windows.Forms
+$form = New-Object System.Windows.Forms.Form
+$box = New-Object System.Windows.Forms.TextBox
+$box.AccessibleName = 'P' + [char]0xFE0F + 'IN'
+$box.Text = '4821'
+$form.Controls.Add($box)
+[void]$form.ShowDialog()
+```
 
 #### VI-11: Draw live arrows, annotations and highlights on the desktop
 
