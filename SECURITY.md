@@ -166,7 +166,9 @@ architecture is built around "renderers cannot do anything the main process has 
   that shows where the step will land has gone), and a place that now says
   something that sends, deletes, pays, installs or pastes, other than what the user was asked about, or where nothing
   can be read any more, is not pressed: the task is told that the place changed and looks again, and the click it then
-  plans is judged, and asked about, by what is there now. What can still change is what changes while the picture is
+  plans is judged, and asked about, by what is there now. Every such word counts and not only the first, and each end of
+  a drag is held to what it said by itself, so a place that read Delete cannot hide that it now reads Delete Send, and
+  the words of one end cannot cover a change at the other. What can still change is what changes while the picture is
   read, which is a matter of a second or two.
   What is typed, pressed or pasted in File Explorer (its address bar starts programs, as does Enter on a file) or in the
   Start menu and search, and every click or drag in the Start menu and search, always asks, whatever the rules and the

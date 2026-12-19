@@ -542,24 +542,29 @@ const CONTROL_CHANGED =
 const OFF_LIMITS_BESIDE_NOW =
   'A window that Beekeeper never looks at is on the screen now, so nothing was done. Ask the user to close it or move it out of the way, then look again.';
 
+/** Every word that sends, deletes, pays or installs, wherever it stands in what is said. */
+const RISKY_WORDS = new RegExp(RISKY_LABEL.source, `${RISKY_LABEL.flags.replace('g', '')}g`);
+
 /**
- * What a place says that a step asks about, whatever the control is called: a word that sends, deletes, pays or
- * installs, or a paste. Null for a place that says nothing of the kind.
+ * What a place says that a step asks about, whatever the control is called: every word that sends, deletes, pays,
+ * installs or pastes, and not only the first, since a second may be what a place came to say.
  */
-function riskOfPlace(read: PlaceReading): string | null {
+function risksOfPlace(read: PlaceReading): ReadonlySet<string> {
   const words = asRead(read.seen);
-  if (PASTE_LABEL.test(words)) return 'paste';
-  return RISKY_LABEL.exec(words)?.[0].toLowerCase() ?? null;
+  const risks = new Set<string>();
+  for (const match of words.matchAll(RISKY_WORDS)) risks.add(match[0].toLowerCase());
+  if (PASTE_LABEL.test(words)) risks.add('paste');
+  return risks;
 }
 
 /**
  * Whether what is at a place now is worse than what a step was let through for: a place where nothing can be read any
- * more, or one that now says something risky that is not what the user was asked about.
+ * more, or one that now says something risky that it did not say when the user was asked.
  */
 function worseThanAuthorised(was: PlaceReading, now: PlaceReading): boolean {
   if (now.unread && !was.unread) return true;
-  const risk = riskOfPlace(now);
-  return risk !== null && risk !== riskOfPlace(was);
+  const known = risksOfPlace(was);
+  return [...risksOfPlace(now)].some((risk) => !known.has(risk));
 }
 
 /** What a model is told when the engine could not do a step. Never the words of an error that came from outside. */
@@ -587,10 +592,11 @@ interface ActSlots {
   /** What the step does to the field the task types into: taken into it right before the step, and never before. */
   edit?: FieldEdit;
   /**
-   * What was read at the places of a press when the step was planned: the words that Guardian judged it by. They are
-   * read again right before the step, and it is done only if what is there is not worse (see `worseThanAuthorised`).
+   * What was read at each place of a press (both ends of a drag) when the step was planned: the words that Guardian
+   * judged it by. They are read again right before the step, and it is done only if what is at no place is worse (see
+   * `worseThanAuthorised`).
    */
-  read?: PlaceReading;
+  places?: readonly PlaceReading[];
   /** The sentence for what was done. */
   done: string;
   /** What the user is shown beside the place where the step lands, in a few words. */
@@ -666,7 +672,7 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
    */
   async function changedAtPlace(
     slots: ActSlots,
-    was: PlaceReading,
+    was: readonly PlaceReading[],
     now: ScreenView,
     windowsBefore: readonly ProbedWindow[] | null,
     signal: AbortSignal,
@@ -689,7 +695,12 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
       // Reading takes a while: the user may have taken the screen back meanwhile.
       if (deps.mayCapture?.() === false) throw new ScreenOff();
     }
-    return worseThanAuthorised(was, readPlaces(reading, slots.points)) ? CONTROL_CHANGED : null;
+    // Each place is held to what it said, one by one: the words of the two ends of a drag together hide a change at one.
+    const worse = slots.points.some((point, index) => {
+      const before = was[index];
+      return before === undefined || worseThanAuthorised(before, readPlaces(reading, [point]));
+    });
+    return worse ? CONTROL_CHANGED : null;
   }
 
   /**
@@ -973,6 +984,12 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
         const pressing = step.action.type === 'click' || step.action.type === 'drag';
         const read =
           pressing && step.points !== undefined ? readPlaces(look.reading, step.points) : undefined;
+        // Each end of a drag is held to what it said by itself, since one risky word at one end must not hide a change at
+        // the other.
+        const places =
+          pressing && step.points !== undefined
+            ? step.points.map((point) => readPlaces(look.reading, [point]))
+            : undefined;
         // What a key or a line break does depends on the window that has the keyboard: Enter sends in a chat, Ctrl+Enter
         // and Alt+S send mail. Such a step is the one that sends a message, which always asks.
         const sends =
@@ -1001,7 +1018,7 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
           points: step.points ?? [],
           bounds: look.view.bounds ?? null,
           ...(step.edit === undefined ? {} : { edit: step.edit }),
-          ...(read === undefined ? {} : { read }),
+          ...(places === undefined ? {} : { places }),
           done: step.done,
           mark: step.summary,
         };
@@ -1412,7 +1429,7 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
         // The user was asked about the window that was in front when the screen was looked at. Right before the step
         // that is looked at once more with the smallest picture that the engine can make, so that a step that is going
         // to be refused shows nothing.
-        const pressing = planned.read !== undefined;
+        const pressing = planned.places !== undefined;
         const windowChanged = (): CommandResult => {
           looks.lose(taskId, 'The window in front changed since you looked.');
           looks.miss(taskId);
@@ -1423,7 +1440,7 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
         };
         let now = await see(taskId, ctx.signal, { small: true });
         if (!sameWindow(now.activeWindow, window)) return windowChanged();
-        if (planned.read !== undefined) {
+        if (planned.places !== undefined) {
           // A press is judged by the words at its place, which are read again from a picture of the screen as it is
           // when the step is done. The user is shown where it will land first, and the mark is taken away before that
           // picture: showing it takes a moment, and what is read afterwards must be what is there at the step, not
@@ -1438,7 +1455,7 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
           if (!sameWindow(now.activeWindow, window)) return windowChanged();
           const changed = await changedAtPlace(
             planned,
-            planned.read,
+            planned.places,
             now,
             windowsBefore,
             ctx.signal,

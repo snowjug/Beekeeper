@@ -1860,6 +1860,80 @@ describe('a control that changed between the look and the click', () => {
     expect(marksWhenLooked).toEqual([[], ['show:2', 'show:0']]);
   });
 
+  describe('when it is a drag', () => {
+    const FROM = placeAt(100, 100);
+    const TO = placeAt(600, 400);
+    const drag = { fromX: FROM.x, fromY: FROM.y, toX: TO.x, toY: TO.y, what: 'the file' };
+    /** A word at each end of the drag: the look ('one') says the first pair, every picture taken after it the second. */
+    const ends = (first: [string, string], later: [string, string]) => (png: string) => {
+      const [source, destination] = png === 'one' ? first : later;
+      return readingOf(wordAt(source, 90, 92), wordAt(destination, 590, 392));
+    };
+
+    it.each([
+      [
+        'a destination that was Save and is now Send, though the source still says Delete',
+        ['Delete', 'Save'],
+        ['Delete', 'Send'],
+      ],
+      [
+        'a destination that was harmless and is now Delete, with a harmless source',
+        ['Move', 'Folder'],
+        ['Move', 'Delete'],
+      ],
+      [
+        'a source that was harmless and is now Send, with the same destination',
+        ['Move', 'Folder'],
+        ['Send', 'Folder'],
+      ],
+      [
+        'the two risky words changing places, so that each end says what the other said',
+        ['Delete', 'Send'],
+        ['Send', 'Delete'],
+      ],
+    ] as const)(
+      'is not done for %s: each end is held to what it said, and not the two together to the first risky word of them',
+      async (_why, first, later) => {
+        const { run, task, approvals, desktop } = await ready(ends([...first], [...later]));
+        approvals.autoAnswer = 'approved';
+        const outcome = await run(task, 'drag', drag);
+        expect(outcome.status).toBe('failed');
+        expect(desktop.acts).toEqual([]);
+      },
+    );
+
+    it.each([
+      ['both ends the same', ['Delete', 'Save'], ['Delete', 'Save']],
+      ['an end that becomes harmless', ['Delete', 'Save'], ['Cancel', 'Save']],
+      ['both ends harmless', ['Move', 'Folder'], ['Move', 'Folder']],
+    ] as const)('is done as before for %s', async (_why, first, later) => {
+      const { run, task, approvals, desktop } = await ready(ends([...first], [...later]));
+      approvals.autoAnswer = 'approved';
+      const outcome = await run(task, 'drag', drag);
+      expect(outcome.status).toBe('done');
+      expect(desktop.acts).toHaveLength(1);
+    });
+  });
+
+  it('is not clicked when a second word that makes it risky appears beside the first: Delete Save and Delete Send are not the same', async () => {
+    const made = setup({
+      guardian: allowed,
+      reading: (png) =>
+        png === 'one'
+          ? readingOf(wordAt('Delete', 460, 352), wordAt('Save', 524, 352))
+          : readingOf(wordAt('Delete', 460, 352), wordAt('Send', 524, 352)),
+    });
+    const task = made.begin();
+    await made.run(task, 'look_at_screen');
+    made.desktop.index = 1;
+    made.approvals.asked.length = 0;
+    made.approvals.autoAnswer = 'approved';
+    // Between the two words, which are about as near: both are what the place says.
+    const outcome = await made.run(task, 'click', { ...placeAt(522, 360), what: 'Continue' });
+    expect(outcome.status).toBe('failed');
+    expect(made.desktop.acts).toEqual([]);
+  });
+
   it('is not read again when the screen is the very picture that was looked at', async () => {
     const asked: string[] = [];
     const made = setup({
