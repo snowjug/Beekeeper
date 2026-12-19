@@ -2532,6 +2532,29 @@ describe('each way of working the screen', () => {
         expect((await run(task, 'type_text', { text: 'sk-' })).status).toBe('done');
       });
 
+      it('keeps what was typed when the engine refused a Backspace: the key that it would have broken is still whole', async () => {
+        const { run, task, desktop } = await looked(changing());
+        expect((await run(task, 'type_text', { text: 'sk-' })).status).toBe('done');
+        desktop.actError = new DesktopError('rejected', 'raw');
+        await run(task, 'press_keys', { keys: ['backspace'] });
+        desktop.actError = null;
+        await run(task, 'look_at_screen');
+        // The field still holds "sk-": the 24 characters that follow make a key, and are not typed.
+        const rest = await run(task, 'type_text', { text: FILLER });
+        expect(rest.status).toBe('refused');
+        expect(rest.observation).toContain('looks like a password or a key');
+      });
+
+      it('does not take a Backspace that ended in doubt to have been done, or not done: the key is judged both ways', async () => {
+        const { run, task, desktop } = await looked(changing());
+        expect((await run(task, 'type_text', { text: 'sk-' })).status).toBe('done');
+        desktop.actError = new DesktopError('timeout', 'raw');
+        await run(task, 'press_keys', { keys: ['backspace'] });
+        desktop.actError = null;
+        await run(task, 'look_at_screen');
+        expect((await run(task, 'type_text', { text: FILLER })).status).toBe('refused');
+      });
+
       it('does not count a step that did not get as far as the engine', async () => {
         const { run, task, desktop } = await looked({
           ...changing(),
