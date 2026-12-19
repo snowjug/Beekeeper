@@ -161,7 +161,10 @@ architecture is built around "renderers cannot do anything the main process has 
   level say; File Explorer clicks are not asked about for this reason, so allowing it lets a task open the files there.
   A label or a window title is read as a person reads it (hidden characters are dropped, full-width letters become
   ordinary ones) before it is matched against the words that make a step ask, such as Send, Delete or Sign in; letters
-  of another alphabet that only look like Latin ones are not recognised.
+  of another alphabet that only look like Latin ones are not recognised. A title is kept to 300 characters: a window
+  whose caption is longer is marked as one whose title is not known whole, and a rule that names a word of a title is
+  held to it as if the word were in the part that was left off (never and ask apply, an allow does not), so it is not
+  looked at when the rule is never, and a click or a key in it always asks.
   What a model calls a control ("Continue") is only its word for it, and it can make a step more careful but never
   less: the words at the place of every click and drag are read on this PC as well (from the same picture the model was
   shown, with where each word is, also for a click that the model calls Paste), and a button that reads Send or Delete

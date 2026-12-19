@@ -70,7 +70,7 @@ All notable changes to Beekeeper are documented here. The format follows
   draft is yours to read and send. When it needs something only you know it asks, in the bar. Every step goes through
   Guardian: it asks you first at the default level, read-only mode and the apps you never want touched apply (also to
   the program that Windows opens a web address, a file or a draft in: if your browser is "Never touch", a task does not
-  open a page in it, also when it says the name of a well-known site as if it were an app, and where Windows cannot say which program it is the step asks), text it
+  open a page in it, also when it says the name of a well-known site as if it were an app, and where Windows cannot say which program it is the step asks; a window whose caption is too long to be read whole is held to your rules for titles as if their words were in the part that was left off), text it
   reads that looks like instructions to it raises every later step to a click and shows a warning on the task, and Esc
   stops everything. A task stops by itself after 24 steps or 10 minutes of work (both can be changed), and only one
   runs at a time. Questions and chat keep being answered in words, as before, and the whole feature is off until you

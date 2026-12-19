@@ -180,6 +180,12 @@ function escalate(
   ) {
     risk = maxRisk(risk, 'high');
     warnings.push('This window looks like a sign-in, payment or banking page.');
+  } else if (target?.titleCut === true && WINDOW_INPUT_KINDS.has(kind)) {
+    // A title that was cut cannot be read for a sign-in or a payment either: what is left off may be what says so.
+    risk = maxRisk(risk, 'high');
+    warnings.push(
+      'The title of this window is too long to be read whole, so it cannot be told what it is.',
+    );
   }
   return { risk, warnings };
 }
@@ -205,6 +211,7 @@ interface StepProgram {
   app: string;
   also: readonly string[];
   title?: string;
+  titleCut?: boolean;
 }
 
 /**
@@ -218,6 +225,7 @@ function programsOfStep(target: ActionTarget | undefined, ctx: PolicyContext): S
       app: target.app,
       also: ctx.programsOf?.(target.app) ?? [],
       ...(target.title === undefined ? {} : { title: target.title }),
+      ...(target.titleCut === true ? { titleCut: true } : {}),
     });
   }
   if (target?.handler !== undefined) {

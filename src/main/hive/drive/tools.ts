@@ -412,7 +412,7 @@ function request(
 
 /** The window an action lands in, as Guardian's rules for programs and titles want it. */
 function targetOf(
-  window: { title: string; app: string | null } | null,
+  window: { title: string; app: string | null; titleCut?: boolean } | null,
   label?: string,
   own = false,
   read?: PlaceReading,
@@ -421,6 +421,7 @@ function targetOf(
   const target: ActionTarget = {
     ...(window?.app ? { app: window.app.slice(0, 260) } : {}),
     ...(window ? { title: window.title.slice(0, 300) } : {}),
+    ...(window?.titleCut === true ? { titleCut: true } : {}),
     ...(label === undefined ? {} : { label: label.slice(0, 200) }),
     ...(read === undefined || read.seen === '' ? {} : { seen: read.seen }),
     ...(read?.unread === true ? { unread: true } : {}),
@@ -679,7 +680,15 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
       for (const window of list) {
         if (!overlaps(window.bounds, frame)) continue;
         if (window.app === null && !window.own) return true;
-        if (deps.mayLookAt?.({ title: window.title, app: window.app }) === false) return true;
+        if (
+          deps.mayLookAt?.({
+            title: window.title,
+            app: window.app,
+            ...(window.titleCut === true ? { titleCut: true } : {}),
+          }) === false
+        ) {
+          return true;
+        }
       }
     }
     return false;

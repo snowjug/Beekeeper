@@ -11,6 +11,7 @@ import {
   GateRequestSchema,
   GuardianSchema,
   isBuiltinBlockedApp,
+  isOffLimits,
   matchAppAccess,
   normalizeAppName,
   type AppRule,
@@ -173,6 +174,51 @@ describe('app rules', () => {
       { app: 'vs code', access: 'ask' },
     ];
     expect(matchAppAccess(both, { app: 'VS Code', also: ['code'] })).toBe('ask');
+  });
+
+  describe('when the title of the window was cut', () => {
+    const SEEN = `${'a'.repeat(299)}\u2026`;
+    const never: AppRule[] = [{ app: 'chrome', title: 'PRIVATE', access: 'never' }];
+
+    it('hold a window to a rule that names a word of a title, as one with no title: the word may be in what was left off', () => {
+      expect(matchAppAccess(never, { app: 'chrome', title: SEEN, titleCut: true })).toBe('never');
+      expect(matchAppAccess(never, { app: 'chrome', title: SEEN })).toBeNull();
+      expect(matchAppAccess(never, { app: 'chrome', titleCut: true })).toBe('never');
+      const asks: AppRule[] = [{ app: 'chrome', title: 'PRIVATE', access: 'ask' }];
+      expect(matchAppAccess(asks, { app: 'chrome', title: SEEN, titleCut: true })).toBe('ask');
+    });
+
+    it('do not let a rule that allows apply: it cannot be told that the window fits it', () => {
+      const allowed: AppRule[] = [{ app: 'chrome', title: 'Inbox', access: 'allow' }];
+      expect(matchAppAccess(allowed, { app: 'chrome', title: SEEN, titleCut: true })).toBeNull();
+      // What can be read counts as it does for any title: the word is there, and the rule applies.
+      expect(
+        matchAppAccess(allowed, { app: 'chrome', title: 'Inbox \u2026', titleCut: true }),
+      ).toBe('allow');
+    });
+
+    it('go by what can be read when it holds the word, whatever the rule says', () => {
+      expect(
+        matchAppAccess(never, { app: 'chrome', title: `PRIVATE ${SEEN}`, titleCut: true }),
+      ).toBe('never');
+    });
+
+    it('leave a rule that names no title as it is, and a window of another program alone', () => {
+      const wholeProgram: AppRule[] = [{ app: 'chrome', access: 'ask' }];
+      expect(matchAppAccess(wholeProgram, { app: 'chrome', title: SEEN, titleCut: true })).toBe(
+        'ask',
+      );
+      expect(matchAppAccess(never, { app: 'notepad', title: SEEN, titleCut: true })).toBeNull();
+    });
+
+    it('is off limits for a rule of never, and not for one that only asks', () => {
+      const window = { app: 'chrome', title: SEEN, titleCut: true };
+      expect(isOffLimits({ appRules: never }, window)).toBe(true);
+      expect(isOffLimits({ appRules: never }, { app: 'chrome', title: SEEN })).toBe(false);
+      expect(
+        isOffLimits({ appRules: [{ app: 'chrome', title: 'PRIVATE', access: 'ask' }] }, window),
+      ).toBe(false);
+    });
   });
 });
 

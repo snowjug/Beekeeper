@@ -145,7 +145,8 @@ const ACCESS_STRICTNESS: Readonly<Record<AppAccess, number>> = { allow: 0, ask: 
 
 /**
  * The most restrictive rule that matches the window, or null when none does. A rule with a title
- * cannot be checked without one, so it still applies when it can only make things stricter. A rule that
+ * cannot be checked without one, so it still applies when it can only make things stricter: the same holds for a title
+ * that was cut (`titleCut`), where what was left off may hold the words of the rule. A rule that
  * names any of the program's other names (`also`) matches as well as one that names `app`.
  */
 export function matchAppAccess(
@@ -153,6 +154,7 @@ export function matchAppAccess(
   target: {
     app?: string | undefined;
     title?: string | undefined;
+    titleCut?: boolean | undefined;
     also?: readonly string[] | undefined;
   },
 ): AppAccess | null {
@@ -166,10 +168,11 @@ export function matchAppAccess(
     if (!names.has(normalizeAppName(rule.app))) continue;
     if (rule.title) {
       const needle = asRead(rule.title).toLowerCase();
-      // Words that are nothing once read are no words to go by: such a rule can only make things stricter.
-      const applies =
-        title === undefined || needle === '' ? rule.access !== 'allow' : title.includes(needle);
-      if (!applies) continue;
+      // Words that are nothing once read are no words to go by: such a rule can only make things stricter. So is a
+      // rule when its words are not in what can be read of a title that was cut: they may be in the rest.
+      const found = title !== undefined && needle !== '' && title.includes(needle);
+      const unknown = title === undefined || needle === '' || target.titleCut === true;
+      if (!found && !(unknown && rule.access !== 'allow')) continue;
     }
     if (strictest === null || ACCESS_STRICTNESS[rule.access] > ACCESS_STRICTNESS[strictest]) {
       strictest = rule.access;
@@ -188,6 +191,7 @@ export function isOffLimits(
   window: {
     app?: string | undefined;
     title?: string | undefined;
+    titleCut?: boolean | undefined;
     also?: readonly string[] | undefined;
   },
 ): boolean {
@@ -204,6 +208,11 @@ export const ActionTargetSchema = z
     app: z.string().max(260).optional(),
     /** Title of that window. */
     title: z.string().max(300).optional(),
+    /**
+     * The title is only the start of the caption of the window, which was longer: a rule that names a word of a title
+     * cannot be held to it, since the word may be in the part that was left off.
+     */
+    titleCut: z.boolean().optional(),
     /**
      * The program that Windows hands this step's address or file to, when the step also names an app: the step may open
      * that app, or hand an address to this program, and the rules for apps hold for both.

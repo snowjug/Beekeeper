@@ -206,6 +206,38 @@ describe('looking at the screen', () => {
     expect(Array.from(activeWindow?.app ?? '').length).toBeLessThanOrEqual(260);
   });
 
+  it.each([
+    [299, false],
+    [300, false],
+    [301, true],
+    [1000, true],
+  ])(
+    'says that the title of a window was cut when the caption of %i characters did not fit: %s',
+    async (length, cut) => {
+      const { engine, deskdive, signal } = setup();
+      deskdive.activeWindow = {
+        id: '0x2',
+        title: `${'a'.repeat(length - 7)}PRIVATE`,
+        app: 'chrome',
+      };
+      const { activeWindow } = await engine.observe(signal);
+      expect(activeWindow?.titleCut === true).toBe(cut);
+      expect(Array.from(activeWindow?.title ?? '').length).toBe(Math.min(length, 300));
+      expect(activeWindow?.title.endsWith('PRIVATE')).toBe(!cut);
+    },
+  );
+
+  it('does not count what is cleaned away of a caption as cut: hidden characters and blanks are not words', async () => {
+    const { engine, deskdive, signal } = setup();
+    deskdive.activeWindow = {
+      id: '0x2',
+      title: `Report${'\u200b'.repeat(500)}${' '.repeat(500)}- Notepad`,
+      app: 'notepad',
+    };
+    const { activeWindow } = await engine.observe(signal);
+    expect(activeWindow).toEqual({ title: 'Report - Notepad', app: 'notepad' });
+  });
+
   it('has no window in front, or no program for it, when the engine cannot tell', async () => {
     const { engine, deskdive, signal } = setup();
     deskdive.activeWindow = null;

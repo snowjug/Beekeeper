@@ -5,7 +5,7 @@
  * schema, cut to a sensible size and cleaned of what hides or reorders text before anything else sees it.
  */
 import { z } from 'zod';
-import { singleLine } from '@shared/guardian/text';
+import { singleLine, singleLineCut } from '@shared/guardian/text';
 import {
   MAX_LABEL_CHARS,
   MAX_SCROLL,
@@ -294,8 +294,10 @@ export function parseObservation(result: ToolResult): { view: ScreenView; bounds
   const monitor = (listed.find((candidate) => candidate.primary === true) ?? listed[0])?.id;
   const { monitors, shown } = readMonitors(listed, meta.data.bounds);
   const window = meta.data.active_window;
-  const title =
-    window === null || window === undefined ? '' : singleLine(window.title, MAX_TITLE_CHARS);
+  const caption =
+    window === null || window === undefined
+      ? { text: '', cut: false }
+      : singleLineCut(window.title, MAX_TITLE_CHARS);
   const app =
     window === null || window === undefined || window.app == null
       ? ''
@@ -309,7 +311,13 @@ export function parseObservation(result: ToolResult): { view: ScreenView; bounds
       monitors,
       shown,
       activeWindow:
-        window === null || window === undefined ? null : { title, app: app === '' ? null : app },
+        window === null || window === undefined
+          ? null
+          : {
+              title: caption.text,
+              app: app === '' ? null : app,
+              ...(caption.cut ? { titleCut: true } : {}),
+            },
       bounds: meta.data.bounds,
     },
     bounds: meta.data.bounds,

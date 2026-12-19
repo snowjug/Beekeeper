@@ -171,10 +171,18 @@ export function createWindowProbe(win32: Win32Probe, options: WindowProbeOptions
     return width > 0 && height > 0 ? { x: left, y: top, width, height } : null;
   };
 
-  const titleOf = (handle: number): string => {
-    const text = Buffer.alloc((MAX_TITLE_CHARS + 1) * 2);
-    const length = win32.getWindowTextW(handle, text, MAX_TITLE_CHARS + 1);
-    return length > 0 ? text.toString('utf16le', 0, Math.min(length, MAX_TITLE_CHARS) * 2) : '';
+  /**
+   * The caption as far as it is kept, and whether there was more of it. A caption that is cut cannot be held to a rule that
+   * names a word of a title, since the word may be in what was left off.
+   */
+  const titleOf = (handle: number): { title: string; cut: boolean } => {
+    const text = Buffer.alloc((MAX_TITLE_CHARS + 2) * 2);
+    // Windows copies one character less than the room it is given: a caption that comes back longer than the cap is longer.
+    const length = win32.getWindowTextW(handle, text, MAX_TITLE_CHARS + 2);
+    return {
+      title: length > 0 ? text.toString('utf16le', 0, Math.min(length, MAX_TITLE_CHARS) * 2) : '',
+      cut: length > MAX_TITLE_CHARS,
+    };
   };
 
   /** What is known of one top-level window; null when it cannot be told who owns it. */
@@ -202,11 +210,13 @@ export function createWindowProbe(win32: Win32Probe, options: WindowProbeOptions
     const style = win32.getWindowLongPtrW(handle, GWL_EXSTYLE);
     const clickThrough =
       (style & (WS_EX_LAYERED | WS_EX_TRANSPARENT)) === (WS_EX_LAYERED | WS_EX_TRANSPARENT);
+    const { title, cut } = titleOf(handle);
     return {
       id: String(handle),
       pid,
       app: image === null ? null : winPath.basename(image).toLowerCase(),
-      title: titleOf(handle),
+      title,
+      ...(cut ? { titleCut: true } : {}),
       bounds,
       own,
       ...(clickThrough ? { clickThrough: true } : {}),

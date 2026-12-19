@@ -520,6 +520,13 @@ of Circle to Search and Photo assist.
    task says that a window it never looks at is now on the screen and that it cannot see the result; the timeline reads
    "a window that is not looked at is on the screen". Closing the password manager and asking for a new look brings
    the pictures back.
+7. A caption longer than 300 characters is not known whole. Add a rule for your browser, **Never touch**, with the title
+   text `secret`. Open a page whose title is 320 letters followed by `secret` (a file with `<title>` that long does it)
+   and put it in front: a look is refused, as in step 3, though the word is past the 300 characters that Beekeeper keeps
+   of a caption. Replace the rule by one that **Allows** the browser, with Guardian on "Allow list": a click in that
+   window still asks, while one in a page with a short title does not. This relies on `GetWindowTextW` giving the
+   whole caption, which has never been run on Windows: if a long caption is not refused, note its length and the
+   program.
 
 ### GU-09: Protection against malicious instructions found on websites and documents
 

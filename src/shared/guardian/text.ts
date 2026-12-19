@@ -52,11 +52,19 @@ export function asRead(text: string): string {
 
 /** One short line: hidden characters gone, whitespace collapsed, cut to `max` with an ellipsis. */
 export function singleLine(text: string, max: number): string {
+  return singleLineCut(text, max).text;
+}
+
+/** The same as `singleLine`, and whether anything of the text was left off: what was cut cannot be read any more. */
+export function singleLineCut(text: string, max: number): { text: string; cut: boolean } {
   const flat = stripHidden(text).replace(/\s+/g, ' ').trim();
   const characters = Array.from(flat);
-  if (characters.length <= max) return flat;
-  return `${characters
-    .slice(0, Math.max(0, max - 1))
-    .join('')
-    .trimEnd()}\u2026`;
+  if (characters.length <= max) return { text: flat, cut: false };
+  return {
+    text: `${characters
+      .slice(0, Math.max(0, max - 1))
+      .join('')
+      .trimEnd()}\u2026`,
+    cut: true,
+  };
 }

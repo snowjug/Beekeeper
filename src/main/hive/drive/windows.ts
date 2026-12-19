@@ -18,6 +18,11 @@ export interface ProbedWindow {
    */
   app: string | null;
   title: string;
+  /**
+   * The caption was longer than the title that is kept: what is left off may hold a word that a rule for a title names,
+   * so the title is not one to hold such a rule to. Absent when the whole caption is in the title.
+   */
+  titleCut?: boolean;
   /** Where the window is, in the pixels of the screen. */
   bounds: PixelRect;
   /** The window is one of Beekeeper's own (the bar, the settings, a question), which a task never works. */
@@ -83,6 +88,11 @@ export function topAt(
  */
 export function sameProbed(a: ProbedWindow, b: ProbedWindow): boolean {
   return (
-    a.id === b.id && a.pid === b.pid && a.app === b.app && a.title === b.title && a.own === b.own
+    a.id === b.id &&
+    a.pid === b.pid &&
+    a.app === b.app &&
+    a.title === b.title &&
+    a.titleCut === b.titleCut &&
+    a.own === b.own
   );
 }

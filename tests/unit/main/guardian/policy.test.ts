@@ -468,6 +468,54 @@ describe('risk that depends on what is clicked', () => {
   });
 });
 
+describe('a window whose title was cut', () => {
+  const SEEN = `${'a'.repeat(299)}\u2026`;
+  const settings: Partial<GuardianSettings> = {
+    autonomy: 'allow-list',
+    appRules: [
+      { app: 'chrome', access: 'allow' },
+      { app: 'chrome', title: 'PRIVATE', access: 'never' },
+    ],
+  };
+  const KINDS = ['input.click', 'input.type', 'input.key', 'input.drag'] as const;
+
+  it('is refused where a rule never names a word of a title, which may be in what was left off', () => {
+    for (const kind of [...KINDS, 'input.scroll'] as const) {
+      expect(
+        run({ kind, target: { app: 'chrome', title: SEEN, titleCut: true } }, settings),
+        kind,
+      ).toMatchObject({ verdict: 'deny', code: 'app-blocked' });
+      // The same title, whole, holds no such word: the window is the allowed one.
+      expect(run({ kind, target: { app: 'chrome', title: SEEN } }, settings).code, kind).not.toBe(
+        'app-blocked',
+      );
+    }
+  });
+
+  it('asks before any click or key in it, as it does in a window that looks like a sign-in or a payment', () => {
+    const allowed: Partial<GuardianSettings> = {
+      autonomy: 'allow-list',
+      appRules: [{ app: 'chrome', access: 'allow' }],
+    };
+    for (const kind of KINDS) {
+      const cut = run({ kind, target: { app: 'chrome', title: SEEN, titleCut: true } }, allowed);
+      expect(cut, kind).toMatchObject({ verdict: 'ask', code: 'always-ask', risk: 'high' });
+      expect(cut.warnings, kind).toHaveLength(1);
+      expect(run({ kind, target: { app: 'chrome', title: SEEN } }, allowed), kind).toMatchObject({
+        verdict: 'allow',
+        code: 'autonomous',
+      });
+    }
+    // Looking and scrolling change nothing that cannot be undone.
+    expect(
+      run(
+        { kind: 'input.scroll', target: { app: 'chrome', title: SEEN, titleCut: true } },
+        allowed,
+      ),
+    ).toMatchObject({ verdict: 'allow', risk: 'low' });
+  });
+});
+
 describe("Beekeeper's own windows", () => {
   it.each([
     'input.click',

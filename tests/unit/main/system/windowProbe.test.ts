@@ -94,9 +94,10 @@ function fake(screen: FakeScreen) {
       pid.writeUInt32LE(byHandle(handle)?.pid ?? 0, 0);
       return 7;
     },
-    getWindowTextW: (handle, text) => {
+    getWindowTextW: (handle, text, max) => {
       const title = byHandle(handle)?.title ?? '';
-      return text.write(title, 0, 'utf16le') / 2;
+      // As Windows copies a caption: at most max - 1 characters, and the number copied is what comes back.
+      return text.write(title.slice(0, Math.max(0, max - 1)), 0, 'utf16le') / 2;
     },
     getWindowLongPtrW: (handle) => {
       const window = byHandle(handle);
@@ -165,6 +166,28 @@ describe('the window that gets a click', () => {
     });
     expect(asked).toEqual([packPoint(150, 80)]);
   });
+
+  it.each([
+    [299, false],
+    [300, false],
+    [301, true],
+    [4000, true],
+  ])(
+    'keeps 300 characters of a caption of %i and says that it was cut when it was: %s',
+    async (length, cut) => {
+      const window: FakeWindow = { ...NOTEPAD, title: `${'a'.repeat(length - 7)}PRIVATE` };
+      const { probe } = probeOf({ stack: [window], images: IMAGES, front: 10 });
+      const under = await probe.at({ x: 150, y: 80 }, signal);
+      const listed = await probe.visible(signal);
+      const front = await probe.foreground(signal);
+      for (const found of [under, listed?.[0], front]) {
+        expect(found?.title).toHaveLength(Math.min(length, 300));
+        expect(found?.titleCut === true).toBe(cut);
+      }
+      // A caption that fits is kept whole, with the word that a rule may be written for at its end.
+      expect(under?.title.endsWith('PRIVATE')).toBe(!cut);
+    },
+  );
 
   it('is the top-level window when the pixel is on a control inside it', async () => {
     const control: FakeWindow = { handle: 11, pid: 100, parent: 10 };

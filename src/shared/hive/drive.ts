@@ -133,6 +133,8 @@ export function chordKind(
 export interface WindowInfo {
   title: string;
   app: string | null;
+  /** The caption was longer than the title that is kept: a rule that names a word of a title cannot be held to it. */
+  titleCut?: boolean;
 }
 
 /** One monitor, as the engine counts them. */
@@ -169,7 +171,7 @@ export interface ScreenView {
 
 export function sameWindow(a: WindowInfo | null, b: WindowInfo | null): boolean {
   if (a === null || b === null) return a === b;
-  return a.app === b.app && a.title === b.title;
+  return a.app === b.app && a.title === b.title && a.titleCut === b.titleCut;
 }
 
 /** The state of the engine's session, as far as Beekeeper needs to tell. */

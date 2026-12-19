@@ -1076,6 +1076,22 @@ describe('a window that may not be looked at, beside the one in front', () => {
     expect(desktop.acts).toEqual([]);
   });
 
+  it('is told that its title was cut when it was: a rule for a title may be about the part that was left off', async () => {
+    const seen: WindowInfo[] = [];
+    const guard = (window: WindowInfo): boolean => {
+      seen.push(window);
+      return !(window.app === 'chrome' && window.titleCut === true);
+    };
+    const long = `${'a'.repeat(299)}\u2026`;
+    const windows = new FakeWindows([notepad(), win('chrome', long, RIGHT, { titleCut: true })]);
+    const { run, begin } = setup({ windows, mayLookAt: guard });
+    const outcome = await run(begin(), 'look_at_screen');
+    expect(outcome.status).toBe('failed');
+    expect(outcome.pictures).toBeUndefined();
+    expect(outcome.observation).toContain('never looks at');
+    expect(seen.some((window) => window.app === 'chrome' && window.titleCut === true)).toBe(true);
+  });
+
   it('is not a reason to refuse a look when it is on a monitor the picture does not show', async () => {
     const elsewhere = win('keepass.exe', 'Vault - KeePass', {
       x: 1280,
@@ -2980,6 +2996,55 @@ describe('the window a step lands in', () => {
     const outcome = await world.run(world.task, 'click', save);
     expect(outcome.status).toBe('done');
     expect(world.desktop.acts).toHaveLength(1);
+  });
+
+  describe('when the title of that window was cut', () => {
+    const LONG = `${'a'.repeat(299)}\u2026`;
+    const target = { x: 0.5, y: 0.5, what: 'the button' };
+    /** Chrome alone on the screen, in front, with a caption that was longer than what is kept (or the same, whole). */
+    const chromeWorld = (cut: boolean, guardian: Partial<GuardianSettings>) => {
+      const info: WindowInfo = { title: LONG, app: 'chrome', ...(cut ? { titleCut: true } : {}) };
+      return lookedAt({
+        screens: [screen('one', info), screen('two', info), screen('three', info)],
+        windows: new FakeWindows([
+          win('chrome', LONG, SCREEN_BOUNDS, cut ? { titleCut: true } : {}),
+        ]),
+        guardian,
+      });
+    };
+    const allowChrome: Partial<GuardianSettings> = {
+      autonomy: 'allow-list',
+      appRules: [{ app: 'chrome', access: 'allow' }],
+    };
+
+    it('is refused where a rule never names a word of a title, as the part that was left off may hold it', async () => {
+      const guardian: Partial<GuardianSettings> = {
+        ...allowChrome,
+        appRules: [
+          { app: 'chrome', access: 'allow' },
+          { app: 'chrome', title: 'PRIVATE', access: 'never' },
+        ],
+      };
+      const cut = await chromeWorld(true, guardian);
+      const refused = await cut.run(cut.task, 'click', target);
+      expect(refused.status).toBe('denied');
+      expect(refused.observation).toContain('never-touch list');
+      expect(cut.desktop.acts).toEqual([]);
+
+      // The same caption that was whole holds no such word, and the program is allowed.
+      const whole = await chromeWorld(false, guardian);
+      expect((await whole.run(whole.task, 'click', target)).status).toBe('done');
+    });
+
+    it('asks before a click or a key, as in a window that looks like a sign-in, though the program is allowed', async () => {
+      const cut = await chromeWorld(true, allowChrome);
+      expect((await cut.run(cut.task, 'click', target)).status).toBe('done');
+      expect(cut.approvals.asked).toHaveLength(1);
+
+      const whole = await chromeWorld(false, allowChrome);
+      expect((await whole.run(whole.task, 'click', target)).status).toBe('done');
+      expect(whole.approvals.asked).toHaveLength(0);
+    });
   });
 
   it('applies the rule of the program under the place to a window that is not in front, and asks about that one', async () => {

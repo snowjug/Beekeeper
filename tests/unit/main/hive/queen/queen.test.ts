@@ -628,6 +628,32 @@ describe('the Queen and the screen', () => {
       await other.queen.manager.idle();
       expect(hasPicture(other.requests[2])).toBe(true);
     });
+
+    it('does the same for a window whose title was cut, when a rule for a title could be about the part that was left off', async () => {
+      const title = `${'a'.repeat(299)}\u2026`;
+      const guardian = {
+        appRules: [{ app: 'chrome', title: 'PRIVATE', access: 'never' as const }],
+      };
+      const cut = withScreen({
+        guardian,
+        pictures: [{ ...PICTURES[0]!, activeWindow: { title, app: 'chrome', titleCut: true } }],
+        turns: LOOK,
+      });
+      cut.queen.port.start(REQUEST);
+      await cut.queen.manager.idle();
+      expect(hasPicture(cut.requests[2])).toBe(false);
+      expect(asks(cut.requests)).toContain('never looks at');
+
+      // The same title that was not cut holds no such word: nothing is hidden.
+      const whole = withScreen({
+        guardian,
+        pictures: [{ ...PICTURES[0]!, activeWindow: { title, app: 'chrome' } }],
+        turns: LOOK,
+      });
+      whole.queen.port.start(REQUEST);
+      await whole.queen.manager.idle();
+      expect(hasPicture(whole.requests[2])).toBe(true);
+    });
   });
 
   it('says on the task that it is using the screen from its first look until it is over, and not of a task that never looked', async () => {

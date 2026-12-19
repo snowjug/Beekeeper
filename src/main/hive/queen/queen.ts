@@ -145,6 +145,7 @@ export function createQueen(deps: QueenDeps): Queen {
             !isOffLimits(deps.settings().guardian, {
               app: window.app ?? undefined,
               title: window.title,
+              titleCut: window.titleCut,
             }),
           sleep: deps.drive.sleep ?? sleep,
           // The screen may be taken only while the user allows it: Settings' switch and "Your screen" in Guardian. It
