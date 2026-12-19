@@ -36,6 +36,13 @@ export interface SystemFs {
 
 const drives = createLazyDrivePort();
 
+/**
+ * A file that another program holds open without letting it be deleted (an antivirus scanner, a synchronisation client)
+ * is usually free a moment later: Windows then refuses the deletion with EBUSY or EPERM, which are tried again, each
+ * time a little later, for about a second.
+ */
+const REMOVE_RETRIES = { maxRetries: 4, retryDelay: 100 } as const;
+
 export const nodeFs: SystemFs = {
   async kind(path) {
     try {
@@ -77,11 +84,11 @@ export const nodeFs: SystemFs = {
     } catch (error) {
       // What was made for this call goes with it, whether the write or the closing failed: no half file is left.
       await handle.close().catch(() => undefined);
-      await rm(path, { force: true }).catch(() => undefined);
+      await rm(path, { force: true, ...REMOVE_RETRIES }).catch(() => undefined);
       throw error;
     }
   },
   async remove(path) {
-    await rm(path, { force: true });
+    await rm(path, { force: true, ...REMOVE_RETRIES });
   },
 };

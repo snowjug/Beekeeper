@@ -208,6 +208,46 @@ describe('takeScreenshot', () => {
     },
   );
 
+  it('keeps hold of a picture that could not be taken away, and takes it away at the next screenshot, when the file is free', async () => {
+    const stop = new AbortController();
+    const fs = createMemoryFs();
+    let clock = TAKEN_AT;
+    const api = createScreenshotApi({
+      capture: () => Promise.resolve({ png: PNG, width: 1920, height: 1080 }),
+      picturesDir: PICTURES,
+      fs,
+      now: () => clock,
+    });
+    const write = fs.writeNewFile.bind(fs);
+    fs.writeNewFile = async (path, data) => {
+      await write(path, data);
+      stop.abort(new Error('Stopped (esc).'));
+    };
+    const remove = fs.remove.bind(fs);
+    // The file is held by a scanner when the stop comes, and is free later.
+    let held = true;
+    fs.remove = (path) =>
+      held ? Promise.reject(Object.assign(new Error('EBUSY'), { code: 'EBUSY' })) : remove(path);
+    const left = `${PICTURES}\\Screenshot 2026-11-10 16-20-53.png`;
+    await expect(api.takeScreenshot(stop.signal)).rejects.toBeInstanceOf(ScreenshotLeftBehind);
+    expect([...fs.files.keys()]).toEqual([left.toLowerCase()]);
+
+    // The next screenshot tries again, and it is still held: nothing is lost, and nothing is said again.
+    fs.writeNewFile = write;
+    clock += 1000;
+    const second = await api.takeScreenshot();
+    expect(fs.files.has(left.toLowerCase())).toBe(true);
+
+    // Free now: it goes, and the picture that was asked for stays.
+    held = false;
+    clock += 1000;
+    const third = await api.takeScreenshot();
+    expect(fs.files.has(left.toLowerCase())).toBe(false);
+    expect([...fs.files.keys()].sort()).toEqual(
+      [second.path, third.path].map((path) => path.toLowerCase()).sort(),
+    );
+  });
+
   it('leaves a file that was there alone, also when the next name cannot be written either: only what it made itself goes', async () => {
     const taken = `${PICTURES}\\Screenshot 2026-11-10 16-20-53.png`;
     const { api, fs } = setup({ files: [taken] });

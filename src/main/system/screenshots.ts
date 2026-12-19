@@ -22,10 +22,12 @@ export interface ScreenshotOptions {
 const MAX_NAME_ATTEMPTS = 50;
 
 /** Takes away what was written for a request that ended; a file that stays (it is locked) is said, with where it is. */
-async function takeAway(fs: SystemFs, path: string): Promise<void> {
+async function takeAway(fs: SystemFs, path: string, stuck: Set<string>): Promise<void> {
   try {
     await fs.remove(path);
   } catch (error) {
+    // Kept in mind: it is tried again at the next screenshot, when whatever holds the file may have let go of it.
+    stuck.add(path);
     throw new ScreenshotLeftBehind(path, error);
   }
 }
@@ -43,9 +45,19 @@ export function screenshotFileName(date: Date, attempt = 1): string {
 
 export function createScreenshotApi(options: ScreenshotOptions): ScreenshotApi {
   const { capture, picturesDir, fs, now } = options;
+  /** Pictures of requests that ended, that could not be taken away: a screen may be on them, so they are not forgotten. */
+  const stuck = new Set<string>();
   return {
     async takeScreenshot(signal): Promise<ScreenshotResult> {
       signal?.throwIfAborted();
+      for (const path of [...stuck]) {
+        try {
+          await fs.remove(path);
+          stuck.delete(path);
+        } catch {
+          // Still held: it stays in mind, and what was asked for now goes on.
+        }
+      }
       let captured: Awaited<ReturnType<typeof capture>>;
       try {
         captured = await capture();
@@ -79,7 +91,7 @@ export function createScreenshotApi(options: ScreenshotOptions): ScreenshotApi {
           if ((error as NodeJS.ErrnoException).code === 'EEXIST') continue;
           // Any other failure may have come after the file was made (the disk filled up, or the closing of a folder that is
           // synchronised failed): what was made for this request is not kept, so no half picture is left in Pictures.
-          await takeAway(fs, path);
+          await takeAway(fs, path, stuck);
           // A stop that came while it was written ends the request as the stop, and not as a failed write.
           signal?.throwIfAborted();
           throw new SystemError('failed', 'Could not save the screenshot.', { cause: error });
@@ -87,7 +99,7 @@ export function createScreenshotApi(options: ScreenshotOptions): ScreenshotApi {
         // The stop came while the file was being written (the folder is often synchronised, so that takes a while): what
         // was written for a request that is no more is not kept, and the request ends as it would have before the write.
         if (signal?.aborted) {
-          await takeAway(fs, path);
+          await takeAway(fs, path, stuck);
           signal.throwIfAborted();
         }
         return { path, width, height };

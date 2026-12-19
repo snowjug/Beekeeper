@@ -506,6 +506,13 @@ Esc and the `stop` command both end up in one registry of everything that runs f
     with a long answer ("what's the weather this week") and press `Esc` while it is read out: it stops at once and the
     last audit line says `speech 1` (the actor is `esc`). Ask again and press **Stop now** in Settings while it speaks:
     the toast says "Stopped: 1 thing cancelled in N ms". With nothing being said, both still do nothing and add no line.
+12. A screenshot that is stopped does not stay on the disk. Say `take a screenshot` and press `Esc` at once (a few tries
+    may be needed, since the capture is quick): the card says nothing, and `Pictures\Beekeeper` has no new file. To see
+    what happens to a file that something else holds, repeat while a program keeps `Pictures\Beekeeper\*.png` open
+    without sharing it for deletion (a scanner, or `powershell -c "[IO.File]::Open('<path>','Open','Read','None')"` on a
+    file that has just been saved): a card reads "A screenshot was left behind" with the path and **Show in folder**,
+    and the file is gone after the next screenshot once the program has let go of it. This relies on Windows refusing
+    the deletion with EBUSY or EPERM and on the second of those being tried again, which has not been run on Windows.
 
 ### GU-05: Application-specific access permissions
 
