@@ -108,10 +108,11 @@ export class TypedField {
   private selecting = false;
   /**
    * Whether the text that is followed may no longer be the text that the field holds, in a way that cannot be told: a
-   * selection was typed over or taken away, a word was deleted, or something was pasted. A key may then be in the field
-   * though no piece that was typed makes one (what kept it from being one is gone, or a start of it came with the
-   * clipboard), so what is followed proves no piece harmless: all typing and deletion after it asks, for the rest of the
-   * task. Nothing makes the text followed again, not even what is typed.
+   * selection was typed over or taken away, a word was deleted, something was pasted, or a character was deleted that
+   * was not known (the cursor was lost, the character was not plain, the engine did not say that it was done). A key may
+   * then be in the field though no piece that was typed makes one (what kept it from being one is gone, or a start of it
+   * came with the clipboard), so what is followed proves no piece harmless: all typing and deletion after it asks, for the
+   * rest of the task. Nothing makes the text followed again, not even what is typed.
    */
   private blind = false;
 
@@ -196,6 +197,8 @@ export class TypedField {
         return;
       case 'erase':
         this.takeSelection();
+        // It may or may not have been done: the text that is followed may have one character more than the field.
+        if (this.text.length > 0) this.blind = true;
         if (this.caret !== null) this.loseCaret();
         this.lostEdits += 1;
         this.runStart = null;
@@ -298,8 +301,10 @@ export class TypedField {
 
   private erase(direction: 'back' | 'forward'): void {
     if (this.caret === null) {
-      // Something was deleted, and what it was cannot be told: the text keeps what it had, and what comes next is not known
-      // to be where the last piece was.
+      // Something was deleted, and what it was cannot be told: the text keeps what it had (the character that went may be
+      // the very one that kept a key from being one), so what is followed is no longer the field's, and what comes next
+      // is not known to be where the last piece was.
+      if (this.text.length > 0) this.blind = true;
       this.lostEdits += 1;
       this.runStart = null;
       return;
@@ -307,6 +312,8 @@ export class TypedField {
     const from = direction === 'back' ? this.caret - 1 : this.caret;
     if (from < 0 || from >= this.text.length) return;
     if (!PLAIN.test(this.text.charAt(from))) {
+      // It may have been more than one unit, and the text that is followed keeps all of it.
+      this.blind = true;
       this.loseCaret();
       this.lostEdits = 1;
       return;

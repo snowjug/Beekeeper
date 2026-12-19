@@ -170,7 +170,8 @@ architecture is built around "renderers cannot do anything the main process has 
   it cannot be held against what the field really holds; so it does where something may be selected (Shift with an
   arrow, Home or End, Ctrl+A, a drag, a double click), since typing then replaces all of what is selected and a deletion
   takes all of it, and for a cut, a paste, Enter, Tab or a chord that deletes a word. When text that cannot be told was
-  typed over, cut, deleted by a chord for a word or pasted, what the field holds is no longer what is followed (the colon
+  typed over, cut, deleted by a chord for a word or pasted, or a character was deleted that was not known (where the
+  cursor was lost, or when the engine did not say that it was done), what the field holds is no longer what is followed (the colon
   that kept a key from being one may be gone, or the start of one came with the clipboard), so every typing and deletion
   after it asks as well, for the rest of that task, however the first question was answered; a task does not type more than 3,000 characters by itself. The
   limit: a secret put together after the cursor was lost by edits that you then allow one by one is as safe as your

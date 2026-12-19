@@ -410,6 +410,64 @@ describe('a step that can no longer be followed', () => {
   });
 });
 
+describe('a deletion that cannot be followed exactly', () => {
+  const COLON_TEXT = `${'a'.repeat(12)}:${'b'.repeat(12)}`;
+  /** Every typing and deletion after it asks, for the rest of the task. */
+  const asksAboutEverything = (field: TypedField): void => {
+    for (const edit of [type('d'), type('d'.repeat(7)), erase('back'), erase('forward')]) {
+      expect(field.untracked(edit), JSON.stringify(edit)).toBe(true);
+    }
+    // A step that only moves the cursor changes no text.
+    expect(field.untracked(move('left'))).toBe(false);
+  };
+
+  it('is a deletion where the cursor is not known: the character that went may be the colon, which the text that is followed keeps', () => {
+    // The reported sequence: a colon is in the way of a key, a click, Backspace, End, "c" (asked about), and then "d".
+    const field = new TypedField();
+    expect(run(field, [type(COLON_TEXT), LOST, erase('back'), move('end'), type('c')])).toEqual({
+      stoppedAt: null,
+    });
+    asksAboutEverything(field);
+  });
+
+  it.each([
+    ['a Delete', erase('forward')],
+    ['a Backspace', erase('back')],
+  ])(
+    'is %s where the cursor is not known, whether anything was typed after it or not',
+    (_which, deletion) => {
+      const field = new TypedField();
+      run(field, [type(COLON_TEXT), LOST, deletion]);
+      asksAboutEverything(field);
+    },
+  );
+
+  it('is a character that is not plain: it may be more than one unit, and what is followed keeps all of it', () => {
+    const field = new TypedField();
+    run(field, [type('abc\u{1F600}'), erase('back'), type('x')]);
+    asksAboutEverything(field);
+  });
+
+  it('is a deletion that the engine did not say was done: the text that is followed may have one character more than the field', () => {
+    const field = new TypedField();
+    run(field, [type(COLON_TEXT)]);
+    field.applyUncertain(erase('back'));
+    run(field, [type('c')]);
+    asksAboutEverything(field);
+  });
+
+  it('is none where nothing is deleted that is followed: a plain character at a cursor that is known, or no text at all', () => {
+    const exact = new TypedField();
+    run(exact, [type(COLON_TEXT), erase('back'), type('c')]);
+    for (const edit of [type('d'), erase('back'), erase('forward')]) {
+      expect(exact.untracked(edit), JSON.stringify(edit)).toBe(false);
+    }
+    const empty = new TypedField();
+    run(empty, [LOST, erase('back'), type('a')]);
+    expect(empty.untracked(type('b'))).toBe(false);
+  });
+});
+
 describe('a selection in a field', () => {
   const SELECT = (keys: string[]): FieldEdit => editOfChord(keys) ?? LOST;
   const SHIFT_RIGHT = SELECT(['shift', 'right']);

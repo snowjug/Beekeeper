@@ -2800,6 +2800,31 @@ describe('each way of working the screen', () => {
       expect(desktop.acts).toHaveLength(3);
     });
 
+    it('is asked about at every piece after a deletion that could not be followed, as it was promised, and not only at the first', async () => {
+      const { run, task, desktop, approvals } = await looked({
+        ...changing(),
+        guardian: { autonomy: 'allow-list', appRules: [{ app: 'notepad', access: 'allow' }] },
+      });
+      // Not a key as typed: the colon is in the way of it. A click leaves the cursor where nobody knows, and the
+      // Backspace takes away a character that may be the colon.
+      const colonText = `${'a'.repeat(12)}:${'b'.repeat(12)}`;
+      expect((await run(task, 'type_text', { text: colonText })).status).toBe('done');
+      expect((await run(task, 'click', { x: 0.1, y: 0.5, what: 'the field' })).status).toBe('done');
+      expect((await run(task, 'press_keys', { keys: ['backspace'] })).status).toBe('done');
+      expect((await run(task, 'press_keys', { keys: ['end'] })).status).toBe('done');
+      approvals.asked.length = 0;
+      for (const text of ['c', 'd'.repeat(7), 'd']) {
+        expect((await run(task, 'type_text', { text })).status).toBe('done');
+      }
+      // Each of the three was put to the person, since what the field holds is not known any more.
+      expect(approvals.asked.map((asked) => asked.prompt.title)).toEqual([
+        'Type "c"',
+        'Type "ddddddd"',
+        'Type "d"',
+      ]);
+      expect(desktop.acts.filter((act) => act.type === 'type')).toHaveLength(4);
+    });
+
     it('is refused at its last piece when the pieces typed after a click stand together in front of the rest', async () => {
       const { run, task, desktop } = await looked(changing());
       expect((await run(task, 'type_text', { text: FILLER })).status).toBe('done');
