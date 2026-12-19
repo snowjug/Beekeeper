@@ -189,7 +189,9 @@ architecture is built around "renderers cannot do anything the main process has 
   order and runs as it always did, held only by read-only mode and by the confirmations that the commands themselves
   ask (power, the Recycle Bin, force close), and what was agreed to with such a confirmation is not done once read-only
   mode is on, however long ago it was asked: turning the mode on cancels the confirmations that wait or count down, and
-  the click of one that is still on screen, or the end of a countdown, looks at the mode again just before it acts; a
+  the click of one that is still on screen, or the end of a countdown, looks at the mode again just before it acts, and
+  so does every call of a command that changes something or opens something (a command that is still looking for an app
+  when the mode is switched on opens nothing, and says that the mode is on); a
   request in several steps that a command only guesses at ("open Notepad
   then Word", "open Notepad and launch Word") is the Queen's, and so is held to them. The emergency stop, the stop of one task and read-only mode cannot be called,
   changed or argued with by a model. A task ends by itself after a number of steps and minutes you can lower (24 steps

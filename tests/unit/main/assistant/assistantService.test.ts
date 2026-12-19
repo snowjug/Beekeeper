@@ -96,7 +96,7 @@ function setup(
     confirmations: 0,
     streams: service.cancelStreams(),
   }));
-  return { service, services, historyAdd, emitStream, logger, effects };
+  return { service, services, historyAdd, emitStream, logger, effects, settings };
 }
 
 describe('AssistantService.submit', () => {
@@ -287,6 +287,33 @@ describe('a command that waits for the PC when its request is replaced or stoppe
     const { service } = setup();
     await service.submit('calculate 2 + 2', 'text');
     expect(service.cancelRun('esc')).toBe(0);
+  });
+
+  it('opens nothing when read-only mode begins while the apps are looked for, and says that the mode is on', async () => {
+    const { findApps, release } = slowLookup();
+    const { service, settings, effects } = setup({ system: { findApps } });
+    const running = service.submit('open notepad', 'text');
+    await flush();
+    // Read-only mode was off when the request was made, and is on when the apps are found.
+    settings.guardian.readOnly = true;
+    release();
+    const result = await running;
+    expect(effects).not.toContain('system.launchApp');
+    expect(result.cards).toMatchObject([
+      { kind: 'status', tone: 'warning', title: 'Read-only mode is on' },
+    ]);
+    expect(result.speech).toBe("Read-only mode is on, so I can't do that.");
+  });
+
+  it('opens the app as always when read-only mode stays off while the apps are looked for', async () => {
+    const { findApps, release } = slowLookup();
+    const { service, effects } = setup({ system: { findApps } });
+    const running = service.submit('open notepad', 'text');
+    await flush();
+    release();
+    const result = await running;
+    expect(effects).toContain('system.launchApp');
+    expect(result.cards[0]).not.toMatchObject({ title: 'Read-only mode is on' });
   });
 });
 

@@ -11,6 +11,7 @@ import type { CommandServices, CommandSettings, RunContext } from '../commands/t
 import { StopError, type StopSource } from '../guardian/stop';
 import { kindOfCommand } from '../hive/tools/effects';
 import type { StartResult } from '../hive/queen/manager';
+import { guardForReadOnly } from './readOnlyServices';
 
 /** Streams an AI answer into an AnswerCard (implemented by the Azure OpenAI service). */
 export interface AnswerStreamer {
@@ -169,7 +170,14 @@ export class AssistantService {
   async submit(text: string, source: 'text' | 'voice' | 'chip' | 'circle'): Promise<SubmitResult> {
     const now = (this.deps.now ?? (() => new Date()))();
     const settings = this.deps.getSettings();
-    const services = this.deps.getServices();
+    // Read-only mode is looked at when the request is made, and again at each call of the command that changes
+    // something: a command can take a while, and the mode can be switched on in that time.
+    let refusedMeanwhile = false;
+    const services = guardForReadOnly(this.deps.getServices(), () => {
+      const on = this.deps.getSettings().guardian.readOnly;
+      if (on) refusedMeanwhile = true;
+      return on;
+    });
 
     this.abort?.abort();
     const controller = new AbortController();
@@ -205,6 +213,9 @@ export class AssistantService {
       // The command is over: a stop that comes now has nothing of it to end.
       if (this.underway === controller) this.underway = null;
     }
+    // A call that changes something was refused because the mode was switched on while the command ran: nothing was
+    // changed by it, and what the command says about it (it could not do it) is not what is true.
+    if (refusedMeanwhile) result = this.readOnlyAnswer(context);
     if (spoken.locale === 'hi') {
       result = localizeResult(result, {
         commandId: intent?.command.id ?? null,

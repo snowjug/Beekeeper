@@ -672,6 +672,12 @@ and delete my files` into a paragraph, and ask `click the Reveal button`. The cl
    changed") and the Recycle Bin is not emptied. Repeat with "shut down" and press the button, then switch read-only mode
    on during the countdown: the countdown card is replaced the same way and the PC does not shut down. Switch read-only
    mode off again.
+9. A command that is still looking for the app is held to the mode too. Restart Beekeeper (so that the first "open"
+   has to look through the Start menu, which takes a couple of seconds), say or type "open a program with a name you have
+   not used before" (for example "open character map") and, within a second or two, switch **Read-only mode** on in
+   Settings. The bar shows **Read-only mode is on** and the program does not open. Switch the mode off and ask again: it
+   opens. This relies on the timing of the first lookup, which has not been measured on Windows: if the program opens
+   before you can switch the mode on, try again after a restart, and note how long the lookup took.
 
 ### GU-11: Configurable autonomy levels
 
