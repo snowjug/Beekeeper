@@ -215,6 +215,7 @@ describe('screenshot run of a request that is replaced', () => {
         return this.remove(gone).then(() => 'removed' as const);
       },
       fingerprint: () => Promise.resolve(null),
+      fingerprintPartOf: () => Promise.resolve(null),
     };
     const api = createScreenshotApi({
       capture: async () => {

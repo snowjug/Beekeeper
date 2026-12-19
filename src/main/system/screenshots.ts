@@ -36,25 +36,39 @@ const sameFile = (one: string, other: string): boolean =>
 
 /**
  * Takes away what was written for a request that ended. A file that stays (it is locked) is said, with where it is, and is
- * kept in mind with what it held (`held`; not known: it is said, and not kept in mind), so that it is taken away later
- * only for as long as it still holds that. What is known to be held is taken away only while it still holds it, also at the
- * second try that follows a wait: a file that was changed or put in its place meanwhile is left, and nothing of this
- * request is then left behind.
+ * kept in mind with what it held (`held`), so that it is taken away later only for as long as it still holds that. What is
+ * known to be held is taken away only while it still holds it, also at the second try that follows a wait: a file that was
+ * changed or put in its place meanwhile is left, and nothing of this request is then left behind.
  */
-async function takeAway(
-  fs: SystemFs,
-  path: string,
-  held: string | null,
-  kept: Kept,
-): Promise<void> {
+async function takeAway(fs: SystemFs, path: string, held: string, kept: Kept): Promise<void> {
   try {
-    if (held === null) await fs.remove(path);
-    else await fs.removeWhileHolding(path, held);
+    await fs.removeWhileHolding(path, held);
   } catch (error) {
     // Tried again at the next screenshot, when whatever holds the file may have let go of it.
-    if (held !== null) kept.set(path, held);
+    kept.set(path, held);
     throw new ScreenshotLeftBehind(path, error);
   }
+}
+
+/**
+ * Takes away what a write that failed may have left at `path`: the half of the picture, and only that. What is there is
+ * the beginning of what was written, or it is not, and then somebody else put it there (the file that the write made was
+ * taken away, and this name is free again to them): such a file is theirs and is left as it is. A file that cannot be
+ * looked at is left too, and said, with where it is: whether it is the half is not known.
+ */
+async function takeAwayHalf(
+  fs: SystemFs,
+  path: string,
+  whole: Uint8Array,
+  kept: Kept,
+): Promise<void> {
+  let half: string | null;
+  try {
+    half = await fs.fingerprintPartOf(path, whole);
+  } catch (error) {
+    throw new ScreenshotLeftBehind(path, error);
+  }
+  if (half !== null) await takeAway(fs, path, half, kept);
 }
 
 function pad(value: number): string {
@@ -166,9 +180,10 @@ export function createScreenshotApi(options: ScreenshotOptions): ScreenshotApi {
           // A file that is there is not ours: it is left as it is, and the next name is tried.
           if ((error as NodeJS.ErrnoException).code === 'EEXIST') continue;
           // Any other failure may have come after the file was made (the disk filled up, or the closing of a folder that is
-          // synchronised failed): what was made for this request is not kept, so no half picture is left in Pictures.
-          // What is there is looked at first: if it cannot be taken away, it is only taken away later while it is still that.
-          await takeAway(fs, path, await fs.fingerprint(path).catch(() => null), kept);
+          // synchronised failed): what was made for this request is not kept, so no half picture is left in Pictures. The
+          // write took away what it made as far as it could; what is there now is the half of the picture when a hold did
+          // not let it go, or something that somebody put there since: only the half is taken away, and only while it is that.
+          await takeAwayHalf(fs, path, png, kept);
           // A stop that came while it was written ends the request as the stop, and not as a failed write.
           signal?.throwIfAborted();
           throw new SystemError('failed', 'Could not save the screenshot.', { cause: error });

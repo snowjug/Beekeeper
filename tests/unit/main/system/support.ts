@@ -211,6 +211,14 @@ export function createMemoryFs(
       await this.remove(path);
       return 'removed';
     },
+    fingerprintPartOf(path, whole) {
+      const here = key(path);
+      if (insideLink(here) || links.has(here)) return Promise.resolve(null);
+      const data = files.get(here);
+      if (data === undefined) return Promise.resolve(null);
+      const begins = data.length <= whole.length && data.every((byte, at) => byte === whole[at]);
+      return Promise.resolve(begins ? fingerprintOf(data) : null);
+    },
   };
 }
 

@@ -217,6 +217,12 @@ All notable changes to Beekeeper are documented here. The format follows
   disappear while the answer still gave its path. The picture is looked at again before each try of a deletion that
   Windows refuses while a scanner or a synchronisation client holds the file, so that what was put in its place during
   the wait is not deleted either.
+- A screenshot whose writing failed no longer deletes a file that somebody put in its place. The half picture that the
+  failed write left was taken away by whatever was at its name once the deletion was tried again (a deletion that Windows
+  refused while a scanner held the file), and the cleanup after the failure took whatever was there for the half. Now
+  only what is still the beginning of the picture that was being written is taken away, at each try and after the
+  wait; a file of somebody else is left, a file that cannot be looked at is left too and said, with where it is, and the
+  request still ends as a write that failed.
 - "Open Notepad" (and the other programs of Windows that are started through `cmd /c start`) no longer fails, or starts
   something else, for a user whose profile folder has an `&` in its name and no space (`C:\Users\A&B`): `cmd` read the
   `&` in the path of the program as the end of the command. The path is now written into the command in quotes; one

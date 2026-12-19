@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { Stats } from 'node:fs';
-import { access, lstat, mkdir, open, readdir, rm } from 'node:fs/promises';
+import { access, lstat, mkdir, open, readdir, rm, type FileHandle } from 'node:fs/promises';
 import { createLazyDrivePort, type DriveKind } from './drives';
 
 export interface DirEntry {
@@ -37,8 +37,11 @@ export interface SystemFs {
   exists(path: string): Promise<boolean>;
   mkdir(path: string): Promise<void>;
   /**
-   * Fails with EEXIST when the file already exists, and then touches nothing. A write that fails in any other way leaves
-   * nothing of it behind in the real thing; a caller that cannot be sure of that takes the file away itself (`remove`).
+   * Fails with EEXIST when the file already exists, and then touches nothing. A write that fails in any other way takes
+   * away what it made, but only while what is there is still the beginning of what it was writing (the half that it
+   * left): a file that somebody put in its place meanwhile is not taken. When it cannot take the half away (it is held),
+   * the half stays, and a caller that wants it gone looks at it with `fingerprintPartOf` and takes it away with
+   * `removeWhileHolding`.
    */
   writeNewFile(path: string, data: Uint8Array): Promise<void>;
   /** Takes a file away again; a file that is not there is no failure. */
@@ -57,6 +60,13 @@ export interface SystemFs {
    * be opened is a failure.
    */
   fingerprint(path: string): Promise<string | null>;
+  /**
+   * What the file holds (see `fingerprintOf`), but only when that is the beginning of `whole`: all of it, a part of it or
+   * nothing yet, which is what a write of `whole` that failed leaves. Null when nothing is there, and when what is there
+   * is not that (another file, longer than `whole`, a link, a folder): it is not what was written, and nobody may take it
+   * away for that. A file that cannot be opened is a failure.
+   */
+  fingerprintPartOf(path: string, whole: Uint8Array): Promise<string | null>;
 }
 
 const drives = createLazyDrivePort();
@@ -76,9 +86,16 @@ export interface NodeFsDeps {
   sleep?: (ms: number) => Promise<void>;
   /** A file longer than this is not read for its fingerprint. Default 64 MiB: a picture is a few. */
   fingerprintLimit?: number;
+  /** Makes the file for `writeNewFile`: the real one is `open(path, 'wx')`. */
+  open?: (path: string, flags: 'wx') => Promise<FileHandle>;
 }
 
 const FINGERPRINT_LIMIT_BYTES = 64 * 1024 * 1024;
+
+/** Whether `held` is the beginning of `whole`: all of it, a part of it, or nothing (a longer file is never equal to the part). */
+function beginsWith(whole: Uint8Array, held: Uint8Array): boolean {
+  return Buffer.compare(held, whole.subarray(0, held.length)) === 0;
+}
 
 /**
  * Tries again, each time a little later (100, 200, 300 and 400 ms), when Windows refuses with EBUSY or EPERM what the task
@@ -136,6 +153,21 @@ export function createNodeFs(deps: NodeFsDeps = {}): SystemFs {
   const removeFileAt = (path: string): Promise<void> =>
     retrying(() => rmFile(path, { force: true }), sleep);
   const fingerprintLimit = deps.fingerprintLimit ?? FINGERPRINT_LIMIT_BYTES;
+  const openNew = deps.open ?? ((path: string, flags: 'wx') => open(path, flags));
+  /**
+   * Takes away what a write that failed left, and only while it is the beginning of what the write was writing. Looked at
+   * again at each try, after each wait: the half may be gone, or something else put in its place while Windows held the
+   * deletion back, and that is not to be taken for what this write made. What is as long as what was to be written is read
+   * whatever the limit for a fingerprint is: it is the half of that.
+   */
+  const removeHalf = (path: string, whole: Uint8Array): Promise<'removed' | 'gone' | 'changed'> =>
+    retrying(async () => {
+      const sight = await look(path, Math.max(fingerprintLimit, whole.length));
+      if (sight.kind === 'gone') return 'gone';
+      if (sight.kind !== 'bytes' || !beginsWith(whole, sight.bytes)) return 'changed';
+      await rmFile(path, { force: true });
+      return 'removed';
+    }, sleep);
   return {
     async kind(path) {
       try {
@@ -170,14 +202,15 @@ export function createNodeFs(deps: NodeFsDeps = {}): SystemFs {
     },
     async writeNewFile(path, data) {
       // 'wx' makes the file here, so that it is ours; one that is there is never opened (EEXIST), let alone touched.
-      const handle = await open(path, 'wx');
+      const handle = await openNew(path, 'wx');
       try {
         await handle.writeFile(data);
         await handle.close();
       } catch (error) {
-        // What was made for this call goes with it, whether the write or the closing failed: no half file is left.
+        // What was made for this call goes with it, whether the write or the closing failed: no half file is left. Only
+        // while it is the half of this write: a file that somebody put in its place while the deletion waited is theirs.
         await handle.close().catch(() => undefined);
-        await removeFileAt(path).catch(() => undefined);
+        await removeHalf(path, data).catch(() => undefined);
         throw error;
       }
     },
@@ -205,6 +238,12 @@ export function createNodeFs(deps: NodeFsDeps = {}): SystemFs {
         case 'bytes':
           return fingerprintOf(sight.bytes);
       }
+    },
+    async fingerprintPartOf(path, whole) {
+      const sight = await look(path, Math.max(fingerprintLimit, whole.length));
+      return sight.kind === 'bytes' && beginsWith(whole, sight.bytes)
+        ? fingerprintOf(sight.bytes)
+        : null;
     },
   };
 }

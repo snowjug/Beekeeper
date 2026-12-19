@@ -104,7 +104,7 @@ architecture is built around "renderers cannot do anything the main process has 
   that was being looked for is not opened after that, the windows that were being asked to close stay open, and a
   screenshot that is being taken saves nothing and opens nothing (one whose file was being written when the stop came
   is taken away again, and so is one whose writing then failed, and a file that fails to be written, stopped or not,
-  leaves nothing of itself behind, and one that cannot be taken away (it is locked) is said, with where it is, after the
+  leaves nothing of itself behind (only the half of its own picture is taken away, never a file that somebody put at that name), and one that cannot be taken away (it is locked) is said, with where it is, after the
   deletion was tried again for about a second, and tried once more after the next screenshot that was saved, in the bar and in a notice of Windows when Esc has closed the bar (a request that is refused, stopped or fails never touches one that was kept, and read-only mode, asked again before each, only leaves it where it is; one that was kept is taken away only while the file still holds what was written, looked at again before each try of a deletion that Windows refuses while the file is held, so a file that somebody put at its name since, or the new picture that has that name, is never touched); a file that was already there is never touched; a task cannot take one: it sees the
   screen only through
   the screen tools). "stop", which is itself a command and runs inside its own run, does not end that run, and taking

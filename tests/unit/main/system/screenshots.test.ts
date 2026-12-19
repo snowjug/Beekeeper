@@ -195,6 +195,40 @@ describe('takeScreenshot', () => {
     },
   );
 
+  it('leaves a file that is in the place of the half when the failure is cleaned up: it is not what this request wrote, and the request still ends as a write that failed', async () => {
+    const { api, fs } = setup();
+    const path = `${PICTURES}\\Screenshot 2026-11-10 16-20-53.png`;
+    const theirs = Buffer.from('somebody else wrote this');
+    fs.writeNewFile = () => {
+      // The write fails, what it made was taken away, and then somebody put a file of theirs in its place.
+      fs.files.set(path.toLowerCase(), theirs);
+      return Promise.reject(Object.assign(new Error('the disk is full'), { code: 'ENOSPC' }));
+    };
+    await expect(api.takeScreenshot()).rejects.toMatchObject({
+      code: 'failed',
+      message: 'Could not save the screenshot.',
+    });
+    expect(fs.files.get(path.toLowerCase())).toBe(theirs);
+  });
+
+  it('leaves what it cannot look at when the write failed, and says where it is: it cannot tell that it is the half of its own picture', async () => {
+    const { api, fs } = setup();
+    const path = `${PICTURES}\\Screenshot 2026-11-10 16-20-53.png`;
+    const write = fs.writeNewFile.bind(fs);
+    fs.writeNewFile = async (at, data) => {
+      await write(at, data.subarray(0, 2));
+      throw Object.assign(new Error('the disk is full'), { code: 'ENOSPC' });
+    };
+    fs.fingerprintPartOf = () =>
+      Promise.reject(Object.assign(new Error('EBUSY'), { code: 'EBUSY' }));
+    const remove = vi.spyOn(fs, 'remove');
+    const error = await api.takeScreenshot().catch((reason: unknown) => reason);
+    expect(error).toBeInstanceOf(ScreenshotLeftBehind);
+    expect(error).toMatchObject({ path });
+    expect(remove).not.toHaveBeenCalled();
+    expect(fs.files.has(path.toLowerCase())).toBe(true);
+  });
+
   it('keeps nothing either when the write fails and nothing stopped it: a picture that is not whole is no screenshot', async () => {
     const { api, fs } = setup();
     const write = fs.writeNewFile.bind(fs);
