@@ -97,6 +97,18 @@ export interface Queen {
   };
 }
 
+/**
+ * The stop or takeover of the engine's session that is to be gone on from: the one that it is in as far as it was told,
+ * for a resume that undoes that one and no other. Undefined for an engine that cannot say (a resume is then not bound to a
+ * pause), and a failure for one that can and does not: what cannot be told is not undone.
+ */
+function pauseOf(desktop: DesktopPort): string | undefined {
+  if (desktop.interruptions === undefined) return undefined;
+  const mark = desktop.interruptions();
+  if (mark === null) throw new Error('The screen engine could not say which pause it is in.');
+  return mark;
+}
+
 export function createQueen(deps: QueenDeps): Queen {
   const clock = (): Date => deps.now?.() ?? new Date();
   const fileTools = createFileTools({ files: deps.files, mail: deps.mail });
@@ -243,9 +255,20 @@ export function createQueen(deps: QueenDeps): Queen {
     isPrivate: deps.isPrivate,
     resumeScreen: async (taskId, signal) => {
       // The user let the task go on after they took over: the engine that paused itself goes on first, and the task after
-      // it. A takeover that follows is news again.
+      // it. It goes on only from the pause that the user saw: a stop or a double Escape that came since (and that the
+      // program has not told yet) is theirs, and is not undone; and when it cannot be told which pause that is, nothing is
+      // resumed.
       if (desktop === undefined) return;
-      await desktop.resume(signal);
+      let from: string | undefined;
+      try {
+        from = pauseOf(desktop);
+      } catch {
+        // Nothing is known of the session any more (the program ended while the task was held): asking it starts it afresh,
+        // and a program that was just started is not in the pause that the user saw. If it still cannot be told, it fails.
+        await desktop.state(signal);
+        from = pauseOf(desktop);
+      }
+      await desktop.resume(signal, from);
       watch?.resumed(taskId);
     },
   });
@@ -254,8 +277,15 @@ export function createQueen(deps: QueenDeps): Queen {
   function goOnForGuide(taskId: string): void {
     const signal = manager.signalOf(taskId);
     if (signal === null || desktop === undefined) return;
+    let from: string | undefined;
+    try {
+      from = pauseOf(desktop);
+    } catch (error) {
+      deps.logger.warn('The screen engine could not be let go on', error);
+      return;
+    }
     void desktop
-      .resume(signal, desktop.interruptions?.() ?? undefined)
+      .resume(signal, from)
       .then(() => watch?.resumed(taskId))
       .catch((error: unknown) => {
         deps.logger.warn('The screen engine could not be let go on', error);

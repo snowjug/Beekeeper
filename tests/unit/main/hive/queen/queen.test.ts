@@ -1113,6 +1113,7 @@ describe('the Queen and the screen', () => {
     async function takingTheMouse(options: {
       guardian?: Partial<Settings['guardian']>;
       failures?: number;
+      interruptions?: () => string | null;
     }) {
       const engine = { state: 'ready' as EngineState, failures: options.failures ?? 0 };
       let open: () => void = () => undefined;
@@ -1123,6 +1124,7 @@ describe('the Queen and the screen', () => {
       };
       const built = withScreen({
         ...(options.guardian === undefined ? {} : { guardian: options.guardian }),
+        ...(options.interruptions === undefined ? {} : { interruptions: options.interruptions }),
         engineState: () => engine.state,
         peek: () => engine.state,
         observeHold: hold,
@@ -1166,6 +1168,19 @@ describe('the Queen and the screen', () => {
       expect(built.states.has('paused')).toBe(false);
     });
 
+    it('does not let the engine go on at once for a user who is guided when it cannot say which pause it is in: it is left paused, and nothing is held', async () => {
+      const built = await takingTheMouse({
+        guardian: { autonomy: 'suggest' },
+        interruptions: () => null,
+      });
+      await vi.waitFor(() => expect(built.peeked()).toBeGreaterThan(3));
+      expect(built.resumed()).toBe(0);
+      expect(built.engine.state).toBe('paused');
+      expect(built.states.has('paused')).toBe(false);
+      built.open();
+      await built.queen.manager.idle();
+    });
+
     it('goes on only when the engine has, and keeps the task held when it cannot, until a press that works', async () => {
       const built = await takingTheMouse({ failures: 1 });
       await vi.waitFor(() => expect(built.queen.manager.current()?.state).toBe('paused'));
@@ -1181,10 +1196,27 @@ describe('the Queen and the screen', () => {
       expect(built.queen.manager.control(id, 'resume')).toBe(true);
       await vi.waitFor(() => expect(built.queen.manager.current()?.state).toBe('running'));
       expect(built.resumed()).toBe(2);
+      // Each press lets the engine go on from the pause that it is in, and from no other (c-cor 222328 F1).
+      expect(built.resumedWith()).toEqual(['one', 'one']);
       expect(built.engine.state).toBe('ready');
       built.open();
       await built.queen.manager.idle();
       expect(built.queen.manager.list()[0]).toMatchObject({ state: 'succeeded' });
+    });
+
+    it('does not let the engine go on when it cannot say which pause it is in: what cannot be told is not undone, and the task stays held', async () => {
+      const built = await takingTheMouse({ interruptions: () => null });
+      await vi.waitFor(() => expect(built.queen.manager.current()?.state).toBe('paused'));
+      const id = built.queen.manager.current()?.id ?? '';
+      expect(built.queen.manager.control(id, 'resume')).toBe(true);
+      await vi.waitFor(() =>
+        expect(built.queen.manager.current()?.notice).toContain('could not be let go on'),
+      );
+      expect(built.resumed()).toBe(0);
+      expect(built.queen.manager.current()?.state).toBe('paused');
+      built.queen.manager.control(id, 'cancel');
+      built.open();
+      await built.queen.manager.idle();
     });
   });
 
@@ -1197,8 +1229,9 @@ describe('the Queen and the screen', () => {
 
     function withEngine() {
       const deskdive = new FakeDeskDive();
+      const launcher = new FakeLauncher(deskdive);
       const engine = new DeskDiveEngine({
-        launcher: new FakeLauncher(deskdive),
+        launcher,
         binary: () => '/fake/deskdive',
         logger: createFakeLogger(),
         version: '0.3.0',
@@ -1225,7 +1258,7 @@ describe('the Queen and the screen', () => {
           pollMs: 10_000,
         },
       });
-      return { ...built, deskdive, engine };
+      return { ...built, deskdive, engine, launcher };
     }
 
     it('lets it go on when the stop was before the task began, and looks', async () => {
@@ -1265,6 +1298,63 @@ describe('the Queen and the screen', () => {
           task: queen.manager.list()[0]?.state,
         }).toEqual({ resumes: 0, looks: 0, task: 'cancelled' });
         expect(deskdive.state).toBe('terminated');
+      } finally {
+        engine.shutdown();
+      }
+    });
+
+    it('does not undo a stop of the user that came while the resume of a held task was on its way to the program: the program is put back, and the task stays held (c-cor 222328 F1)', async () => {
+      const { queen, deskdive, engine, approvals } = withEngine();
+      // The question about using the screen stays open, so the task is under way while the user takes the mouse.
+      approvals.autoAnswer = null;
+      try {
+        const signal = new AbortController().signal;
+        await engine.state(signal);
+        const started = queen.port.start(REQUEST);
+        if (!started.ok) throw new Error('the task did not start');
+        await vi.waitFor(() => expect(approvals.asked).toHaveLength(1));
+        // The user touched the mouse: the program paused itself, the engine heard it, and the task is held.
+        deskdive.userTakesOver();
+        await engine.peek(signal);
+        expect(queen.manager.pauseForTakeover(started.view.id)).toBe(true);
+        deskdive.defer.add('session_resume');
+        expect(queen.manager.control(started.view.id, 'resume')).toBe(true);
+        await vi.waitFor(() => expect(deskdive.called('session_resume')).toHaveLength(1));
+        // The user presses Escape twice before the program gets to the resume that it was sent.
+        deskdive.userStops();
+        deskdive.releaseDeferred();
+        await vi.waitFor(() =>
+          expect(queen.manager.current()?.notice).toContain('could not be let go on'),
+        );
+        expect(deskdive.state).toBe('terminated');
+        expect(queen.manager.current()?.state).toBe('paused');
+        queen.manager.control(started.view.id, 'cancel');
+        await queen.manager.idle();
+      } finally {
+        engine.shutdown();
+      }
+    });
+
+    it('lets a held task go on when the program ended meanwhile: asking it starts it afresh, and a program that was just started is not in the pause that the user saw', async () => {
+      const { queen, deskdive, engine, approvals, launcher } = withEngine();
+      approvals.autoAnswer = null;
+      try {
+        const signal = new AbortController().signal;
+        await engine.state(signal);
+        const started = queen.port.start(REQUEST);
+        if (!started.ok) throw new Error('the task did not start');
+        await vi.waitFor(() => expect(approvals.asked).toHaveLength(1));
+        deskdive.userTakesOver();
+        await engine.peek(signal);
+        expect(queen.manager.pauseForTakeover(started.view.id)).toBe(true);
+        // The program ends while the task is held: nothing is known of its session any more.
+        launcher.last.exit('crashed');
+        await vi.waitFor(() => expect(engine.interruptions()).toBeNull());
+        expect(queen.manager.control(started.view.id, 'resume')).toBe(true);
+        await vi.waitFor(() => expect(queen.manager.current()?.state).toBe('running'));
+        expect(launcher.started).toHaveLength(2);
+        queen.manager.control(started.view.id, 'cancel');
+        await queen.manager.idle();
       } finally {
         engine.shutdown();
       }
