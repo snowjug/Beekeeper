@@ -49,6 +49,11 @@ export type ToolPlan =
        * them as the command will, adds them to the step, and lets the command close those processes and no others.
        */
       closes?: string;
+      /**
+       * How much of what the command read the model is shown, in characters, when the usual short stretch is not enough
+       * (a window with its controls, a page of words): never more than a bound that the executor keeps, whatever is asked.
+       */
+      observationChars?: number;
     }
   | { ok: false; message: string };
 

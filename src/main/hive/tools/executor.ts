@@ -66,6 +66,8 @@ export interface ExecutorDeps {
 export type ToolRunner = (call: ToolCall, task: GuardTask) => Promise<StepOutcome>;
 
 const MAX_OBSERVATION_CHARS = 1500;
+/** The most a tool may be shown of what it read, however much its plan asks for. */
+const MAX_LARGE_OBSERVATION_CHARS = 12_000;
 const MAX_NAME_SHOWN = 40;
 const NO_INPUT = { raw: '', text: '', tokens: [] as string[] };
 
@@ -523,8 +525,15 @@ export function createToolRunner(deps: ExecutorDeps): ToolRunner {
             // What a picture came with is text from the screen: the scan treats it as such.
             source: pictures.length > 0 ? 'screen' : 'tool',
             label: name,
-            maxChars: MAX_OBSERVATION_CHARS,
+            maxChars: Math.min(
+              planned.observationChars ?? MAX_OBSERVATION_CHARS,
+              MAX_LARGE_OBSERVATION_CHARS,
+            ),
           }).text;
+    // Words that were read from outside and are not shown (what was hidden in a name) are only checked: a finding taints.
+    if (result.scanText !== undefined && result.scanText !== '') {
+      task.observe(result.scanText, { source: 'screen', label: name, maxChars: 0 });
+    }
     const observation = [...lines, data].filter((part) => part !== '').join('\n');
     const finished = outcome(
       name,

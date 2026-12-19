@@ -346,6 +346,12 @@ export interface CommandResult {
    */
   unscanned?: boolean;
   /**
+   * For a planner and nobody else: words that were read from outside and are not shown to the model, only checked for an
+   * instruction that was hidden in them (what was hidden in the name of a control, in characters that cannot be seen). They
+   * are scanned like the rest of the result, and a finding taints the task.
+   */
+  scanText?: string;
+  /**
    * This result is kept when the request was stopped, though a stopped request says nothing: it tells of something that
    * the stop could not undo (a picture that is still on the disk), which the user must not be left without.
    */
