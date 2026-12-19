@@ -42,11 +42,29 @@ export const OPENABLE_EXTENSIONS: ReadonlySet<string> = new Set([
 ]);
 
 const DRIVE_PATH = /^[A-Za-z]:[\\/]/;
+/**
+ * An ordinary share, "\\server\share\": the two slashes are followed by a server name (not "?", which makes the long form
+ * of a path, and not ".", which makes a device) and a share name. Windows can redirect Documents or Desktop to one.
+ */
+const SHARE_PATH = /^[\\/]{2}[^\\/?.][^\\/]*[\\/]([^\\/]+)[\\/]/;
 
-/** An absolute path on a drive, to a file of a kind that is safe to open, without a way to climb out of a folder. */
+/** What follows the drive ("C:\") or the share ("\\server\share\") of a path, or null when it begins with neither. */
+function belowItsRoot(path: string): string | null {
+  if (DRIVE_PATH.test(path)) return path.slice(3);
+  const share = SHARE_PATH.exec(path);
+  if (share === null || share[1] === '.' || share[1] === '..') return null;
+  return path.slice(share[0].length);
+}
+
+/**
+ * An absolute path on a drive or on a share, to a file of a kind that is safe to open, without a way to climb out of a
+ * folder. Where it may be is not this check's: the port opens only what is inside the folders that are searched.
+ */
 export function isOpenablePath(path: string): boolean {
-  if (!DRIVE_PATH.test(path) || path.length > 500) return false;
-  const parts = path.slice(3).split(/[\\/]/);
+  if (path.length > 500) return false;
+  const below = belowItsRoot(path);
+  if (below === null) return false;
+  const parts = below.split(/[\\/]/);
   if (parts.some((part) => part === '..' || part === '.' || part === '')) return false;
   const name = parts.at(-1) ?? '';
   const dot = name.lastIndexOf('.');

@@ -139,7 +139,10 @@ architecture is built around "renderers cannot do anything the main process has 
   places are compared by where they really lead, so a junction cannot give one a second name), never a program, a
   script or a shortcut, and never through a link that leads to a file of another kind than its name says (a name that ends
   in .txt for a PDF, or one that was pointed there while a question was open), since it would open in another program than
-  the one that the rules were held to. A file is
+  the one that the rules were held to. A folder of documents that Windows redirected to a share (Documents or Desktop
+  on a file server) is used like any other: its files are found and opened, only after you were asked, and a path that
+  is not inside one of the folders, as they are named, is not looked at at all (a share of another server would be
+  contacted by looking). A file is
   not handed to Windows once the task was cancelled or stopped, whatever the check was still doing, and a mail draft is
   not either, also when the stop comes while the last check before it is handed over is under way. An e-mail
   is only ever a draft in your mail app. A web address, a search, a file or a draft is opened by the program that

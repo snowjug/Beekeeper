@@ -25,6 +25,8 @@ class FakeDisk implements FileSystemPort {
   private readonly names = new Map<string, string>();
   readonly unreadable = new Set<string>();
   readdirCalls: string[] = [];
+  /** Every path that the disk was asked about, by any of its calls: a path that is not a place to look at is not here. */
+  readonly touched: string[] = [];
   private held: {
     call: 'realpath' | 'stat';
     when: (path: string) => boolean;
@@ -87,6 +89,7 @@ class FakeDisk implements FileSystemPort {
 
   readdir(path: string): Promise<readonly DirEntry[]> {
     this.readdirCalls.push(path);
+    this.touched.push(path);
     if (this.unreadable.has(this.key(path))) return Promise.reject(new Error('EACCES'));
     const prefix = `${this.key(this.resolve(path) ?? path)}\\`;
     const entries: DirEntry[] = [];
@@ -101,6 +104,7 @@ class FakeDisk implements FileSystemPort {
   }
 
   async stat(path: string) {
+    this.touched.push(path);
     await this.pause('stat', path);
     const real = this.resolve(path);
     const node = real === null ? undefined : this.nodes.get(this.key(real));
@@ -111,6 +115,7 @@ class FakeDisk implements FileSystemPort {
   }
 
   async realpath(path: string): Promise<string | null> {
+    this.touched.push(path);
     await this.pause('realpath', path);
     return this.resolve(path);
   }
@@ -517,6 +522,72 @@ describe('a place Guardian protects, reached by another name', () => {
     const found = await port.find('report', 10, never);
     expect(found.map((file) => file.path)).toEqual([`${DOCUMENTS}\\report.docx`]);
     expect(await port.open(`${DOCUMENTS}\\Secret\\report.docx`, never)).toBe(false);
+    expect(openPath).not.toHaveBeenCalled();
+  });
+});
+
+describe('a folder of documents that Windows redirected to a share', () => {
+  const SHARE_DOCUMENTS = '\\\\fileserver\\home$\\me\\Documents';
+  const REPORT = `${SHARE_DOCUMENTS}\\Q3\\report.docx`;
+
+  function redirected() {
+    const fake = disk();
+    put(fake, SHARE_DOCUMENTS, dir);
+    put(fake, `${SHARE_DOCUMENTS}\\Q3`, dir);
+    put(fake, REPORT, doc(5));
+    put(fake, `${SHARE_DOCUMENTS}\\Q3\\tool.exe`, doc(6));
+    return { fake, ...setup(fake, { roots: [SHARE_DOCUMENTS] }) };
+  }
+
+  it('finds a document there and opens what it found, which the check of the path used to refuse', async () => {
+    const { port, openPath } = redirected();
+    const found = await port.find('report', 10, never);
+    expect(found.map((file) => file.path)).toEqual([REPORT]);
+    expect(await port.open(REPORT, never)).toBe(true);
+    expect(openPath).toHaveBeenCalledWith(REPORT);
+  });
+
+  it('opens a document of a folder that is named with a drive letter and leads to the share', async () => {
+    const fake = disk();
+    put(fake, SHARE_DOCUMENTS, dir);
+    put(fake, `${SHARE_DOCUMENTS}\\Q3`, dir);
+    put(fake, REPORT, doc(5));
+    put(fake, DOCUMENTS, { kind: 'link', target: SHARE_DOCUMENTS });
+    const { port, openPath } = setup(fake, { roots: [DOCUMENTS] });
+    const [found] = await port.find('report', 10, never);
+    expect(found?.path).toBe(`${DOCUMENTS}\\Q3\\report.docx`);
+    expect(await port.open(`${DOCUMENTS}\\Q3\\report.docx`, never)).toBe(true);
+    expect(openPath).toHaveBeenCalledWith(REPORT);
+  });
+
+  it('still never opens a program, a file of a protected place or one outside the folders, on the share as anywhere', async () => {
+    const { fake, port, openPath } = redirected();
+    expect(await port.open(`${SHARE_DOCUMENTS}\\Q3\\tool.exe`, never)).toBe(false);
+    put(fake, '\\\\fileserver\\home$\\me\\Other\\secret.docx', doc(7));
+    expect(await port.open('\\\\fileserver\\home$\\me\\Other\\secret.docx', never)).toBe(false);
+    expect(openPath).not.toHaveBeenCalled();
+
+    const guarded = setup(fake, {
+      roots: [SHARE_DOCUMENTS],
+      protectedPaths: [`${SHARE_DOCUMENTS}\\Q3`],
+    });
+    expect(await guarded.port.open(REPORT, never)).toBe(false);
+    expect(guarded.openPath).not.toHaveBeenCalled();
+  });
+
+  it('does not ask the disk about a share that is none of the folders: looking at it would make Windows contact that server', async () => {
+    const { fake, port, openPath } = redirected();
+    for (const path of [
+      '\\\\evil\\share\\payroll.docx',
+      // The same server and a share of another name, and the same share outside the folder.
+      '\\\\fileserver\\other$\\me\\Documents\\payroll.docx',
+      '\\\\fileserver\\home$\\me\\Other\\payroll.docx',
+      // Another folder of the PC.
+      'C:\\Users\\me\\Pictures\\holiday.jpg',
+    ]) {
+      expect(await port.open(path, never), path).toBe(false);
+    }
+    expect(fake.touched).toEqual([]);
     expect(openPath).not.toHaveBeenCalled();
   });
 });

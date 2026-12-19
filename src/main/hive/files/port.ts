@@ -155,6 +155,10 @@ export function createFilePort(deps: FilePortDeps): FilePort {
 
     open: async (path, signal, beforeHandoff) => {
       if (!win32.isAbsolute(path)) return false;
+      // Before the disk is asked anything: a path that is not inside one of the folders, as they are named, is no place to
+      // look at, and looking at a share that is not the user's own would make Windows contact that server.
+      const named = win32.normalize(path);
+      if (!roots().some((root) => inside(root, named))) return false;
       // What counts is where the path really leads, whatever links it goes through.
       const real = await deps.fs.realpath(path);
       if (signal.aborted) return false;

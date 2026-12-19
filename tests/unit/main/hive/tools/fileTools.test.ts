@@ -61,6 +61,10 @@ describe('the paths a task may open', () => {
     'D:/Work/budget.XLSX',
     'C:\\Users\\me\\Pictures\\holiday photo.JPG',
     'C:\\a\\b.pdf',
+    // Windows can redirect Documents or Desktop to a share: the port still holds the file to the folders that are searched.
+    '\\\\fileserver\\home$\\me\\Documents\\Report.docx',
+    '\\\\fileserver\\Users\\me\\Pictures\\holiday photo.JPG',
+    '//fileserver/home/me/Documents/budget.XLSX',
   ])('opens %s', (path) => {
     expect(isOpenablePath(path)).toBe(true);
   });
@@ -73,12 +77,21 @@ describe('the paths a task may open', () => {
     ['an installer', 'C:\\Users\\me\\Downloads\\setup.msi'],
     ['a screen saver', 'C:\\Users\\me\\x.scr'],
     ['a script host file', 'C:\\Users\\me\\x.vbs'],
+    ['a program on a share', '\\\\server\\share\\tools\\run.exe'],
     ['a file with no extension', 'C:\\Users\\me\\Documents\\notes'],
     ['a file that is only an extension', 'C:\\Users\\me\\Documents\\.docx'],
     ['a document made to look like one', 'C:\\Users\\me\\Documents\\invoice.pdf.exe'],
     ['a relative path', 'Documents\\Report.docx'],
     ['a path without a drive', '\\Users\\me\\Report.docx'],
-    ['a network share', '\\\\server\\share\\Report.docx'],
+    ['a server with no share', '\\\\server\\Report.docx'],
+    ['a share with no file in it', '\\\\server\\share\\'],
+    ['a share that is called with an empty name', '\\\\server\\\\Report.docx'],
+    ['a share with a dot name', '\\\\server\\..\\Report.docx'],
+    ['three slashes', '\\\\\\server\\share\\Report.docx'],
+    ['a device path', '\\\\.\\pipe\\Report.docx'],
+    ['the long form of a path', '\\\\?\\C:\\Users\\me\\Report.docx'],
+    ['the long form of a share', '\\\\?\\UNC\\server\\share\\Report.docx'],
+    ['a path that climbs out of a share', '\\\\server\\share\\Docs\\..\\..\\x\\Report.docx'],
     ['a path that climbs out', 'C:\\Users\\me\\Documents\\..\\..\\Windows\\win.ini.txt'],
     ['a path with a dot step', 'C:\\Users\\me\\.\\Report.docx'],
     ['a path with an empty step', 'C:\\Users\\\\Report.docx'],
