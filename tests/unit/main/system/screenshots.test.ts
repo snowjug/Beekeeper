@@ -148,4 +148,51 @@ describe('takeScreenshot', () => {
     stop.abort(new Error('stopped'));
     expect(fs.files.has(result.path.toLowerCase())).toBe(true);
   });
+
+  it.each([
+    ['a partial write', 'ENOSPC', 4],
+    ['the closing of a file that was written whole', 'EIO', PNG.length],
+  ] as const)(
+    'keeps nothing when the stop comes while the file is being written and it then fails (%s): the request ends as the stop',
+    async (_what, code, written) => {
+      const stop = new AbortController();
+      const reason = new Error('Stopped (esc).');
+      const { api, fs } = setup();
+      const write = fs.writeNewFile.bind(fs);
+      fs.writeNewFile = async (path, data) => {
+        await write(path, data.subarray(0, written));
+        stop.abort(reason);
+        throw Object.assign(new Error(`Failed with ${code}`), { code });
+      };
+      await expect(api.takeScreenshot(stop.signal)).rejects.toBe(reason);
+      expect(fs.files.size).toBe(0);
+    },
+  );
+
+  it('keeps nothing either when the write fails and nothing stopped it: a picture that is not whole is no screenshot', async () => {
+    const { api, fs } = setup();
+    const write = fs.writeNewFile.bind(fs);
+    fs.writeNewFile = async (path, data) => {
+      await write(path, data.subarray(0, 2));
+      throw Object.assign(new Error('the disk is full'), { code: 'ENOSPC' });
+    };
+    await expect(api.takeScreenshot()).rejects.toMatchObject({
+      code: 'failed',
+      message: 'Could not save the screenshot.',
+    });
+    expect(fs.files.size).toBe(0);
+  });
+
+  it('leaves a file that was there alone, also when the next name cannot be written either: only what it made itself goes', async () => {
+    const taken = `${PICTURES}\\Screenshot 2026-11-10 16-20-53.png`;
+    const { api, fs } = setup({ files: [taken] });
+    const write = fs.writeNewFile.bind(fs);
+    // The first name is taken, and the write says so; the second is made, and then the write fails.
+    fs.writeNewFile = async (path, data) => {
+      await write(path, data);
+      throw Object.assign(new Error('EIO'), { code: 'EIO' });
+    };
+    await expect(api.takeScreenshot()).rejects.toMatchObject({ code: 'failed' });
+    expect([...fs.files.keys()]).toEqual([taken.toLowerCase()]);
+  });
 });

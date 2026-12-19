@@ -66,7 +66,13 @@ export function createScreenshotApi(options: ScreenshotOptions): ScreenshotApi {
         try {
           await fs.writeNewFile(path, png);
         } catch (error) {
+          // A file that is there is not ours: it is left as it is, and the next name is tried.
           if ((error as NodeJS.ErrnoException).code === 'EEXIST') continue;
+          // Any other failure may have come after the file was made (the disk filled up, or the closing of a folder that is
+          // synchronised failed): what was made for this request is not kept, so no half picture is left in Pictures.
+          await fs.remove(path).catch(() => undefined);
+          // A stop that came while it was written ends the request as the stop, and not as a failed write.
+          signal?.throwIfAborted();
           throw new SystemError('failed', 'Could not save the screenshot.', { cause: error });
         }
         // The stop came while the file was being written (the folder is often synchronised, so that takes a while): what

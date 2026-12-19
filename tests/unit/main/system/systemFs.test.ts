@@ -52,6 +52,28 @@ describe('nodeFs', () => {
     ).rejects.toMatchObject({ code: 'ENOENT' });
   });
 
+  it('leaves nothing behind when a write fails after the file was made, and leaves a file that was there alone', async () => {
+    const folder = join(SCRATCH, 'half');
+    await nodeFs.mkdir(folder);
+    const file = join(folder, 'shot.png');
+    // The data fail after the first chunk, as a disk does that fills up in the middle of a write.
+    async function* failing(): AsyncGenerator<Buffer> {
+      yield Buffer.from([1, 2, 3]);
+      await Promise.resolve();
+      throw new Error('the disk is full');
+    }
+    // The signature takes bytes; a source that fails half way is the way to make the write fail after the file exists.
+    const broken = (): Uint8Array => failing() as unknown as Uint8Array;
+
+    await expect(nodeFs.writeNewFile(file, broken())).rejects.toThrow('the disk is full');
+    expect(await nodeFs.exists(file)).toBe(false);
+
+    // A file that was there is no part of this call: it is neither written nor taken away when this one fails.
+    writeFileSync(file, 'mine');
+    await expect(nodeFs.writeNewFile(file, broken())).rejects.toMatchObject({ code: 'EEXIST' });
+    expect(readFileSync(file, 'utf8')).toBe('mine');
+  });
+
   it('takes a file away again, and a file that is not there is no failure', async () => {
     mkdirSync(SCRATCH, { recursive: true });
     const file = join(SCRATCH, 'to-remove.txt');

@@ -1,4 +1,4 @@
-import { access, lstat, mkdir, readdir, rm, writeFile } from 'node:fs/promises';
+import { access, lstat, mkdir, open, readdir, rm } from 'node:fs/promises';
 import { createLazyDrivePort, type DriveKind } from './drives';
 
 export interface DirEntry {
@@ -25,7 +25,10 @@ export interface SystemFs {
   readdir(path: string): Promise<DirEntry[]>;
   exists(path: string): Promise<boolean>;
   mkdir(path: string): Promise<void>;
-  /** Fails with EEXIST when the file already exists. */
+  /**
+   * Fails with EEXIST when the file already exists, and then touches nothing. A write that fails in any other way leaves
+   * nothing of it behind in the real thing; a caller that cannot be sure of that takes the file away itself (`remove`).
+   */
   writeNewFile(path: string, data: Uint8Array): Promise<void>;
   /** Takes a file away again; a file that is not there is no failure. */
   remove(path: string): Promise<void>;
@@ -66,7 +69,17 @@ export const nodeFs: SystemFs = {
     await mkdir(path, { recursive: true });
   },
   async writeNewFile(path, data) {
-    await writeFile(path, data, { flag: 'wx' });
+    // 'wx' makes the file here, so that it is ours; one that is there is never opened (EEXIST), let alone touched.
+    const handle = await open(path, 'wx');
+    try {
+      await handle.writeFile(data);
+      await handle.close();
+    } catch (error) {
+      // What was made for this call goes with it, whether the write or the closing failed: no half file is left.
+      await handle.close().catch(() => undefined);
+      await rm(path, { force: true }).catch(() => undefined);
+      throw error;
+    }
   },
   async remove(path) {
     await rm(path, { force: true });
