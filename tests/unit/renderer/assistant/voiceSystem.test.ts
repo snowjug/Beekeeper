@@ -1,0 +1,865 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type {
+  SpeechTokenResult,
+  SpeechState,
+  SynthesizeResult,
+  VoiceModelState,
+} from '@shared/ipc/types';
+import type { SettingsView } from '@shared/settings';
+import type { SpeechPackId } from '@shared/speech/packs';
+import { useAssistantStore } from '@renderer/assistant/store';
+import type { AzureSpeakOptions } from '@renderer/assistant/voice/azure';
+import { createVoiceSystem, type VoiceSystem } from '@renderer/assistant/voice/system';
+import { MIC_ERROR_HELP, MicError, type MicSession } from '@renderer/lib/voice/mic';
+import { createBridge, VIEW, type Handler } from './support';
+import {
+  DAVID,
+  ZIRA,
+  deferred,
+  fakeMic,
+  installFrames,
+  installSpeechSynthesis,
+  modelStatus,
+  settingsWith,
+  settle,
+  speechState,
+  type Deferred,
+  type FakeMic,
+} from './voiceSupport';
+
+const hoisted = vi.hoisted(() => {
+  /** Stands in for the Whisper recognition: the test says when the decode ends. */
+  class FakeRecognition {
+    static readonly made: FakeRecognition[] = [];
+    static failWith: Error | null = null;
+    text = '';
+    readonly feed = vi.fn<(samples: Float32Array, sampleRate: number) => void>();
+    readonly close = vi.fn<() => void>();
+    private decodeEnds: (text: string) => void = () => undefined;
+    readonly finish = vi.fn<() => Promise<string>>(
+      () =>
+        new Promise<string>((resolve) => {
+          this.decodeEnds = resolve;
+        }),
+    );
+
+    constructor() {
+      if (FakeRecognition.failWith) throw FakeRecognition.failWith;
+      FakeRecognition.made.push(this);
+    }
+
+    decoded(text: string): void {
+      this.decodeEnds(text);
+    }
+  }
+
+  return {
+    FakeRecognition,
+    openMic: vi.fn<(deviceId: string) => Promise<MicSession>>(),
+    earcon: vi.fn<(kind: string) => void>(),
+    earconsDispose: vi.fn<() => void>(),
+    enqueue: vi.fn<() => Promise<void>>(),
+    playerStop: vi.fn<() => void>(),
+    playerDispose: vi.fn<() => Promise<void>>(),
+    azureSpeak:
+      vi.fn<
+        (sdk: unknown, token: SpeechTokenResult, text: string, options: AzureSpeakOptions) => void
+      >(),
+    azureCancel: vi.fn<() => void>(),
+    loadSpeechSdk: vi.fn<() => Promise<unknown>>(),
+  };
+});
+
+vi.mock('@renderer/lib/voice/mic', async (importOriginal) => {
+  const actual = await importOriginal<Record<string, unknown>>();
+  return { ...actual, openMic: hoisted.openMic };
+});
+vi.mock('@renderer/assistant/voice/earcons', () => ({
+  Earcons: class {
+    play = hoisted.earcon;
+    dispose = hoisted.earconsDispose;
+  },
+}));
+vi.mock('@renderer/lib/voice/player', () => ({
+  SpeechPlayer: class {
+    enqueue = hoisted.enqueue;
+    stop = hoisted.playerStop;
+    dispose = hoisted.playerDispose;
+  },
+}));
+vi.mock('@renderer/lib/voice/whisperSession', () => ({
+  WhisperRecognitionSession: hoisted.FakeRecognition,
+}));
+vi.mock('@renderer/assistant/voice/azure', () => ({
+  AzureRecognitionSession: class {},
+  AzureSpeaker: class {
+    speak = hoisted.azureSpeak;
+    cancel = hoisted.azureCancel;
+  },
+  loadSpeechSdk: hoisted.loadSpeechSdk,
+}));
+
+const systems: VoiceSystem[] = [];
+
+const TOKEN: SpeechTokenResult = { token: 'tok', region: 'westeurope', expiresAt: 1 };
+const AZURE_VOICE = settingsWith((view) => {
+  view.voice.ttsEngine = 'azure';
+  view.ai.useAzureSpeech = true;
+  view.secrets.speechKey = 'ab****';
+});
+const SYSTEM_VOICE = settingsWith((view) => {
+  view.voice.ttsEngine = 'system';
+  view.voice.ttsVoiceUri = 'zira';
+  view.voice.ttsRate = 1.5;
+});
+
+const store = () => useAssistantStore.getState();
+const ui = () => {
+  const { listening, orb, speaking } = store();
+  return { listening, orb, speaking };
+};
+const earcons = (): string[] => hoisted.earcon.mock.calls.map(([kind]) => kind);
+
+function recognition(index = 0): InstanceType<typeof hoisted.FakeRecognition> {
+  const made = hoisted.FakeRecognition.made[index];
+  if (!made) throw new Error(`recognition session ${index + 1} was never made`);
+  return made;
+}
+
+interface BootOptions {
+  settings?: SettingsView;
+  /** Speech packs that are downloaded: Whisper and the natural voice unless said otherwise. */
+  packs?: readonly SpeechPackId[];
+  /** Windows voices that are installed when the page starts. */
+  voices?: SpeechSynthesisVoice[];
+  handlers?: Record<string, Handler>;
+}
+
+/** The voice system on a fake bridge, a fake microphone that opens when the test says so, and frames that run when it says so. */
+async function boot(options: BootOptions = {}) {
+  const frames = installFrames();
+  const synth = installSpeechSynthesis(options.voices ?? [ZIRA]);
+  const opens: Array<Deferred<MicSession>> = [];
+  hoisted.openMic.mockImplementation(() => {
+    const gate = deferred<MicSession>();
+    opens.push(gate);
+    return gate.promise;
+  });
+  const fake = createBridge({
+    'speech:status': () => speechState(options.packs ?? ['whisper-small', 'supertonic-3']),
+    'voice:modelStatus': () => modelStatus('missing'),
+    'ai:speechToken': () => null,
+    'glow:set': () => undefined,
+    'voice:micActive': () => undefined,
+    'speech:preload': () => undefined,
+    'speech:ensurePack': () => speechState([]),
+    'speech:synthesize': () => Promise.reject(new Error('the voice engine is not there')),
+    'window:openSettings': () => undefined,
+    'os:openMicSettings': () => true,
+    ...options.handlers,
+  });
+  store().setSettings(options.settings ?? VIEW);
+  const submit = vi.fn<(text: string) => Promise<void>>(() => Promise.resolve());
+  const system = createVoiceSystem({ bridge: fake.bridge, submit });
+  systems.push(system);
+  await settle();
+
+  /** Lets the microphone that the `index`th `openMic` asked for open. */
+  const open = (index = 0): FakeMic => {
+    const gate = opens[index];
+    if (!gate) throw new Error(`openMic was not asked ${index + 1} times`);
+    const mic = fakeMic();
+    gate.resolve(mic.session);
+    return mic;
+  };
+  /** Asks to listen and lets the microphone open. */
+  const listen = async (): Promise<FakeMic> => {
+    const started = system.hooks.startListening('hotkey');
+    await settle();
+    const mic = open(opens.length - 1);
+    await started;
+    return mic;
+  };
+  /** 300 ms of speech and then silence, until the detector ends the utterance. */
+  const utter = (mic: FakeMic): void => {
+    mic.hear();
+    mic.level = 0.1;
+    frames.run(3);
+    mic.level = 0;
+    frames.run(12);
+  };
+  return { system, hooks: system.hooks, fake, submit, frames, synth, opens, open, listen, utter };
+}
+
+beforeEach(() => {
+  hoisted.openMic.mockReset();
+  hoisted.earcon.mockReset();
+  hoisted.earconsDispose.mockReset();
+  hoisted.enqueue.mockReset().mockImplementation(() => Promise.resolve());
+  hoisted.playerStop.mockReset();
+  hoisted.playerDispose.mockReset().mockResolvedValue(undefined);
+  hoisted.azureSpeak.mockReset();
+  hoisted.azureCancel.mockReset();
+  hoisted.loadSpeechSdk.mockReset().mockResolvedValue({});
+  hoisted.FakeRecognition.made.length = 0;
+  hoisted.FakeRecognition.failWith = null;
+  store().reset();
+});
+
+afterEach(() => {
+  for (const system of systems.splice(0)) system.dispose();
+  vi.unstubAllGlobals();
+});
+
+describe('the voice system: an ordinary turn', () => {
+  it('listens, hears one utterance, lets the microphone go and sends the recognised text once', async () => {
+    const bed = await boot();
+    const mic = await bed.listen();
+    expect(hoisted.openMic).toHaveBeenCalledWith('default');
+    expect(ui()).toMatchObject({ listening: true, orb: 'listening' });
+    expect(bed.fake.inputsOf('glow:set')).toEqual([{ active: true }]);
+    expect(bed.fake.inputsOf('voice:micActive')).toEqual([{ active: true }]);
+    expect(earcons()).toEqual(['start']);
+
+    mic.hear();
+    mic.level = 0.1;
+    bed.frames.run(3);
+    mic.level = 0;
+    bed.frames.run(11);
+    expect(mic.stop).not.toHaveBeenCalled();
+    bed.frames.run(1);
+
+    expect(mic.stop).toHaveBeenCalledTimes(1);
+    expect(ui()).toMatchObject({ listening: false, orb: 'thinking' });
+    expect(bed.fake.inputsOf('glow:set')).toEqual([{ active: true }, { active: false }]);
+    expect(bed.fake.inputsOf('voice:micActive')).toEqual([{ active: true }, { active: false }]);
+    expect(earcons()).toEqual(['start', 'stop']);
+    expect(bed.submit).not.toHaveBeenCalled();
+
+    recognition().decoded('open notepad');
+    await settle();
+    expect(bed.submit).toHaveBeenCalledTimes(1);
+    expect(bed.submit).toHaveBeenCalledWith('open notepad');
+    expect(store().transcript.final).toBe('open notepad');
+    expect(recognition().close).toHaveBeenCalledTimes(1);
+  });
+
+  it('ends an utterance that never begins after eight seconds: no request, and a notice that says so', async () => {
+    const bed = await boot();
+    const mic = await bed.listen();
+
+    bed.frames.run(79);
+    expect(mic.stop).not.toHaveBeenCalled();
+    bed.frames.run(1);
+    await settle();
+
+    expect(mic.stop).toHaveBeenCalledTimes(1);
+    expect(recognition().finish).not.toHaveBeenCalled();
+    expect(bed.submit).not.toHaveBeenCalled();
+    expect(store().notice?.text).toBe("I didn't hear anything. Try again, or type your request.");
+    expect(ui()).toMatchObject({ listening: false, orb: 'idle' });
+  });
+
+  it('waits for 2.6 seconds of silence when push-to-talk is on', async () => {
+    const bed = await boot({
+      settings: settingsWith((view) => {
+        view.voice.pushToTalk = true;
+      }),
+    });
+    const mic = await bed.listen();
+    mic.hear();
+    mic.level = 0.1;
+    bed.frames.run(3);
+    mic.level = 0;
+
+    bed.frames.run(25);
+    expect(mic.stop).not.toHaveBeenCalled();
+    bed.frames.run(1);
+    expect(mic.stop).toHaveBeenCalledTimes(1);
+  });
+
+  it('says so when the microphone cannot be opened, offers the settings, and a new start still works', async () => {
+    const bed = await boot();
+    const failed = bed.hooks.startListening('hotkey');
+    await settle();
+    bed.opens[0]?.reject(new MicError('denied', 'blocked'));
+    await failed;
+
+    expect(store().notice).toMatchObject({
+      text: MIC_ERROR_HELP.denied,
+      tone: 'error',
+      actionLabel: 'Open settings',
+    });
+    expect(earcons()).toEqual(['error']);
+    expect(ui().listening).toBe(false);
+    store().notice?.onAction?.();
+    expect(bed.fake.inputsOf('os:openMicSettings')).toHaveLength(1);
+
+    await bed.listen();
+    expect(hoisted.openMic).toHaveBeenCalledTimes(2);
+    expect(ui().listening).toBe(true);
+  });
+
+  it('opens one microphone for two quick starts and for a toggle while it opens', async () => {
+    const bed = await boot();
+    const first = bed.hooks.startListening('hotkey');
+    const second = bed.hooks.startListening('hotkey');
+    bed.system.toggleListening();
+    await settle();
+    expect(hoisted.openMic).toHaveBeenCalledTimes(1);
+
+    const mic = bed.open();
+    await Promise.all([first, second]);
+    expect(ui().listening).toBe(true);
+    expect(mic.stop).not.toHaveBeenCalled();
+
+    bed.system.toggleListening();
+    expect(mic.stop).toHaveBeenCalledTimes(1);
+  });
+
+  it('sends the text once when the end is asked for again while it is being decoded', async () => {
+    const bed = await boot();
+    const mic = await bed.listen();
+    bed.utter(mic);
+
+    bed.hooks.stopListening(true);
+    bed.system.toggleListening();
+    recognition().decoded('open notepad');
+    await settle();
+
+    expect(bed.submit).toHaveBeenCalledTimes(1);
+  });
+
+  it('a stop while listening lets the microphone go and sends nothing', async () => {
+    const bed = await boot();
+    const mic = await bed.listen();
+    mic.hear();
+    mic.level = 0.1;
+    bed.frames.run(3);
+
+    bed.hooks.stopListening(false);
+    await settle();
+
+    expect(mic.stop).toHaveBeenCalledTimes(1);
+    expect(ui()).toMatchObject({ listening: false, orb: 'idle' });
+    expect(bed.fake.inputsOf('glow:set')).toEqual([{ active: true }, { active: false }]);
+    expect(bed.frames.waiting).toBe(0);
+    expect(recognition().finish).not.toHaveBeenCalled();
+    expect(bed.submit).not.toHaveBeenCalled();
+    expect(store().notice).toBeNull();
+  });
+});
+
+describe('the voice system: a stop while the start is under way', () => {
+  it.each([false, true])(
+    'lets the microphone go that opens after a stop (submit: %s), and turns nothing on',
+    async (submit) => {
+      const bed = await boot();
+      const started = bed.hooks.startListening('hotkey');
+      await settle();
+      bed.hooks.stopListening(submit);
+
+      const mic = bed.open();
+      await started;
+      await settle();
+
+      expect(mic.stop).toHaveBeenCalledTimes(1);
+      expect(ui()).toMatchObject({ listening: false, orb: 'idle' });
+      expect(bed.fake.inputsOf('glow:set')).toEqual([]);
+      expect(bed.fake.inputsOf('voice:micActive')).toEqual([]);
+      expect(earcons()).toEqual([]);
+      expect(bed.frames.waiting).toBe(0);
+      expect(bed.submit).not.toHaveBeenCalled();
+    },
+  );
+
+  it('shows no microphone error that comes after a stop', async () => {
+    const bed = await boot();
+    const started = bed.hooks.startListening('hotkey');
+    await settle();
+    bed.hooks.stopListening(false);
+
+    bed.opens[0]?.reject(new MicError('denied', 'blocked'));
+    await started;
+
+    expect(store().notice).toBeNull();
+    expect(earcons()).toEqual([]);
+  });
+
+  it('asks nothing more when the stop comes while the state of the speech engine is read', async () => {
+    const status = deferred<SpeechState>();
+    const bed = await boot({ handlers: { 'speech:status': () => status.promise } });
+    void bed.hooks.startListening('hotkey');
+    await settle();
+    bed.hooks.stopListening(false);
+
+    status.resolve(speechState(['whisper-small']));
+    await settle();
+
+    expect(bed.fake.inputsOf('voice:modelStatus')).toEqual([]);
+    expect(hoisted.openMic).not.toHaveBeenCalled();
+  });
+
+  it('asks nothing more when the stop comes while the Azure token is awaited', async () => {
+    const token = deferred<SpeechTokenResult | null>();
+    const bed = await boot({
+      settings: settingsWith((view) => {
+        view.voice.sttEngine = 'azure';
+        view.ai.useAzureSpeech = true;
+      }),
+      handlers: { 'ai:speechToken': () => token.promise },
+    });
+    void bed.hooks.startListening('hotkey');
+    await settle();
+    bed.hooks.stopListening(false);
+
+    token.resolve(null);
+    await settle();
+
+    expect(bed.fake.inputsOf('voice:modelStatus')).toEqual([]);
+    expect(hoisted.openMic).not.toHaveBeenCalled();
+  });
+
+  it('starts nothing when the stop comes while the state of the voice model is read: no preload, no microphone', async () => {
+    const status = deferred<VoiceModelState>();
+    const bed = await boot({ handlers: { 'voice:modelStatus': () => status.promise } });
+    void bed.hooks.startListening('hotkey');
+    await settle();
+    bed.hooks.stopListening(false);
+
+    status.resolve(modelStatus('missing'));
+    await settle();
+
+    expect(hoisted.openMic).not.toHaveBeenCalled();
+    expect(bed.fake.inputsOf('speech:preload')).toEqual([]);
+  });
+
+  it('shows no download notice for a start that was stopped', async () => {
+    const status = deferred<VoiceModelState>();
+    const bed = await boot({ packs: [], handlers: { 'voice:modelStatus': () => status.promise } });
+    void bed.hooks.startListening('hotkey');
+    await settle();
+    bed.hooks.stopListening(false);
+
+    status.resolve(modelStatus('missing'));
+    await settle();
+
+    expect(store().notice).toBeNull();
+  });
+
+  const orders: Array<[string, boolean]> = [
+    ['the old microphone opens first', true],
+    ['the new microphone opens first', false],
+  ];
+  it.each(orders)(
+    'does not let a stop eat the start that follows it: the old microphone is let go, the new one is used, and there is only one (%s)',
+    async (_order, oldFirst) => {
+      const bed = await boot();
+      const first = bed.hooks.startListening('hotkey');
+      await settle();
+      bed.hooks.stopListening(false);
+      const second = bed.hooks.startListening('hotkey');
+      await settle();
+      expect(hoisted.openMic).toHaveBeenCalledTimes(2);
+
+      let late: FakeMic;
+      let current: FakeMic;
+      if (oldFirst) {
+        late = bed.open(0);
+        await first;
+        // The new start still waits for its microphone: asking again does not open another one.
+        void bed.hooks.startListening('hotkey');
+        await settle();
+        expect(hoisted.openMic).toHaveBeenCalledTimes(2);
+        current = bed.open(1);
+        await second;
+      } else {
+        current = bed.open(1);
+        await second;
+        late = bed.open(0);
+        await first;
+      }
+      await settle();
+
+      expect(late.stop).toHaveBeenCalledTimes(1);
+      expect(current.stop).not.toHaveBeenCalled();
+      expect(ui()).toMatchObject({ listening: true, orb: 'listening' });
+    },
+  );
+
+  it('lets the microphone go when the recognizer cannot be created', async () => {
+    const bed = await boot();
+    hoisted.FakeRecognition.failWith = new Error('the recognition model is missing');
+    const started = bed.hooks.startListening('hotkey');
+    await settle();
+    const mic = bed.open();
+
+    await expect(started).rejects.toThrow('the recognition model is missing');
+    expect(mic.stop).toHaveBeenCalledTimes(1);
+    expect(ui().listening).toBe(false);
+  });
+});
+
+type Bed = Awaited<ReturnType<typeof boot>>;
+
+/** The two downloads that the notice offers: the speech packs, and the small offline model. */
+const DOWNLOADS: Array<[string, () => Promise<{ bed: Bed; finish: () => void }>]> = [
+  [
+    'the speech packs',
+    async () => {
+      const bed = await boot({ packs: [] });
+      return { bed, finish: () => bed.fake.emit('speech:state', speechState(['whisper-small'])) };
+    },
+  ],
+  [
+    'the small offline model',
+    async () => {
+      let status = modelStatus('missing');
+      const bed = await boot({
+        packs: [],
+        settings: settingsWith((view) => {
+          view.voice.sttEngine = 'offline';
+        }),
+        handlers: {
+          'voice:modelStatus': () => status,
+          'voice:modelEnsure': () => modelStatus('downloading'),
+        },
+      });
+      return {
+        bed,
+        finish: () => {
+          status = modelStatus('ready');
+          bed.fake.emit('voice:modelProgress', status);
+        },
+      };
+    },
+  ],
+];
+
+describe('the voice system: the download of the speech model', () => {
+  it.each(DOWNLOADS)(
+    'opens the microphone by itself when the download of %s that was asked for finishes',
+    async (_name, make) => {
+      const { bed, finish } = await make();
+      await bed.hooks.startListening('hotkey');
+      expect(store().notice?.actionLabel).toBe('Download');
+      store().notice?.onAction?.();
+      await settle();
+      expect(hoisted.openMic).not.toHaveBeenCalled();
+
+      finish();
+      await settle();
+
+      expect(hoisted.openMic).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it.each(DOWNLOADS)(
+    'does not open the microphone when the download of %s finishes after a stop',
+    async (_name, make) => {
+      const { bed, finish } = await make();
+      await bed.hooks.startListening('hotkey');
+      store().notice?.onAction?.();
+      await settle();
+      bed.hooks.stopListening(false);
+
+      finish();
+      await settle();
+
+      expect(hoisted.openMic).not.toHaveBeenCalled();
+      expect(store().notice).toBeNull();
+    },
+  );
+});
+
+describe('the voice system: a stop while the utterance is being decoded', () => {
+  it('takes the request back: nothing is sent, no notice appears, and the recognizer is closed at once', async () => {
+    const bed = await boot();
+    const mic = await bed.listen();
+    bed.utter(mic);
+    store().setTranscript({ partial: 'open note' });
+    expect(ui().orb).toBe('thinking');
+    expect(recognition().finish).toHaveBeenCalledTimes(1);
+
+    bed.hooks.stopListening(false);
+    expect(ui().orb).toBe('idle');
+    expect(store().transcript).toEqual({ partial: '', final: '' });
+    expect(recognition().close).toHaveBeenCalled();
+
+    recognition().decoded('open notepad');
+    await settle();
+    expect(bed.submit).not.toHaveBeenCalled();
+    expect(store()).toMatchObject({
+      orb: 'idle',
+      notice: null,
+      transcript: { partial: '', final: '' },
+    });
+  });
+
+  it('frees the next start at once, and the decode that ends later neither sends its text nor disturbs the new session', async () => {
+    const bed = await boot();
+    const first = await bed.listen();
+    bed.utter(first);
+    bed.hooks.stopListening(false);
+
+    const second = await bed.listen();
+    expect(ui()).toMatchObject({ listening: true, orb: 'listening' });
+
+    recognition(0).decoded('open notepad');
+    await settle();
+    expect(bed.submit).not.toHaveBeenCalled();
+    expect(ui()).toMatchObject({ listening: true, orb: 'listening' });
+    expect(second.stop).not.toHaveBeenCalled();
+
+    bed.utter(second);
+    recognition(1).decoded('what time is it');
+    await settle();
+    expect(bed.submit).toHaveBeenCalledTimes(1);
+    expect(bed.submit).toHaveBeenCalledWith('what time is it');
+  });
+});
+
+describe('the voice system: dispose', () => {
+  it('lets the microphone go that opens after it', async () => {
+    const bed = await boot();
+    const started = bed.hooks.startListening('hotkey');
+    await settle();
+    bed.system.dispose();
+
+    const mic = bed.open();
+    await started;
+    await settle();
+
+    expect(mic.stop).toHaveBeenCalledTimes(1);
+    expect(ui().listening).toBe(false);
+  });
+
+  it('sends nothing of what was being decoded', async () => {
+    const bed = await boot();
+    const mic = await bed.listen();
+    bed.utter(mic);
+
+    bed.system.dispose();
+    recognition().decoded('open notepad');
+    await settle();
+
+    expect(bed.submit).not.toHaveBeenCalled();
+  });
+
+  it('speaks nothing of what waited for its Azure token', async () => {
+    const token = deferred<SpeechTokenResult | null>();
+    const bed = await boot({
+      settings: AZURE_VOICE,
+      handlers: { 'ai:speechToken': () => token.promise },
+    });
+    bed.hooks.speak('The weather is fine.');
+    await settle();
+    bed.system.dispose();
+
+    token.resolve(TOKEN);
+    await settle();
+
+    expect(hoisted.azureSpeak).not.toHaveBeenCalled();
+    expect(bed.synth.speak).not.toHaveBeenCalled();
+  });
+});
+
+describe('the voice system: the system voice', () => {
+  it('speaks with the voice and the speed of the settings and tells the orb what goes on', async () => {
+    const bed = await boot({ settings: SYSTEM_VOICE, voices: [DAVID, ZIRA] });
+    bed.hooks.speak('The weather   is fine.');
+    await settle();
+
+    expect(bed.synth.speak).toHaveBeenCalledTimes(1);
+    const utterance = bed.synth.speak.mock.calls[0]?.[0];
+    expect(utterance).toMatchObject({ text: 'The weather is fine.', rate: 1.5 });
+    expect(utterance?.voice?.voiceURI).toBe('zira');
+
+    utterance?.onstart?.();
+    expect(ui()).toMatchObject({ speaking: true, orb: 'speaking' });
+    utterance?.onboundary?.();
+    expect(store().pulse).toBe(1);
+    utterance?.onend?.();
+    expect(ui()).toMatchObject({ speaking: false, orb: 'idle' });
+  });
+
+  it('is cut at once by a stop, which reports the end once', async () => {
+    const bed = await boot({ settings: SYSTEM_VOICE });
+    bed.hooks.speak('The weather is fine.');
+    await settle();
+    const utterance = bed.synth.speak.mock.calls[0]?.[0];
+    utterance?.onstart?.();
+    expect(ui().speaking).toBe(true);
+
+    bed.hooks.stopSpeaking();
+    expect(bed.synth.cancel).toHaveBeenCalledTimes(1);
+    expect(ui()).toMatchObject({ speaking: false, orb: 'idle' });
+    expect(utterance?.onend).toBeNull();
+  });
+
+  it('does not end a reply a second time when a stop comes after it ended', async () => {
+    const bed = await boot({ settings: SYSTEM_VOICE });
+    bed.hooks.speak('The weather is fine.');
+    await settle();
+    const utterance = bed.synth.speak.mock.calls[0]?.[0];
+    utterance?.onstart?.();
+    utterance?.onend?.();
+    store().setOrb('thinking');
+
+    bed.hooks.stopSpeaking();
+
+    expect(ui().orb).toBe('thinking');
+  });
+
+  it('does not speak a reply that was stopped while the voices were being listed, and lets the orb go', async () => {
+    const bed = await boot({ settings: SYSTEM_VOICE, voices: [] });
+    store().setOrb('thinking');
+    bed.hooks.speak('The weather is fine.');
+    await settle();
+    bed.hooks.stopSpeaking();
+
+    bed.synth.arrive([ZIRA]);
+    await settle();
+
+    expect(bed.synth.speak).not.toHaveBeenCalled();
+    expect(ui()).toMatchObject({ speaking: false, orb: 'idle' });
+  });
+
+  it('speaks only the newer of two replies when the first still waits for the voices', async () => {
+    const bed = await boot({ settings: SYSTEM_VOICE, voices: [] });
+    bed.hooks.speak('The first reply.');
+    await settle();
+    bed.hooks.speak('The second reply.');
+    await settle();
+
+    bed.synth.arrive([ZIRA]);
+    await settle();
+
+    expect(bed.synth.speak).toHaveBeenCalledTimes(1);
+    expect(bed.synth.speak.mock.calls[0]?.[0]).toMatchObject({ text: 'The second reply.' });
+  });
+});
+
+describe('the voice system: the Azure voice', () => {
+  it('speaks once its token is there, with the voice and the speed of the settings', async () => {
+    const bed = await boot({ settings: AZURE_VOICE, handlers: { 'ai:speechToken': () => TOKEN } });
+    bed.hooks.speak('The weather is fine.');
+    await settle();
+
+    expect(hoisted.azureSpeak).toHaveBeenCalledTimes(1);
+    expect(hoisted.azureSpeak).toHaveBeenCalledWith(
+      expect.anything(),
+      TOKEN,
+      'The weather is fine.',
+      expect.objectContaining({ voice: 'en-US-AriaNeural', rate: 1 }),
+    );
+    expect(bed.synth.speak).not.toHaveBeenCalled();
+  });
+
+  it('gives way to the system voice when there is no token', async () => {
+    const bed = await boot({ settings: AZURE_VOICE });
+    bed.hooks.speak('The weather is fine.');
+    await settle();
+
+    expect(hoisted.azureSpeak).not.toHaveBeenCalled();
+    expect(bed.synth.speak).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not end a reply a second time when a stop comes after it ended', async () => {
+    const bed = await boot({ settings: AZURE_VOICE, handlers: { 'ai:speechToken': () => TOKEN } });
+    bed.hooks.speak('The weather is fine.');
+    await settle();
+    const options = hoisted.azureSpeak.mock.calls[0]?.[3];
+    options?.onStart();
+    options?.onEnd();
+    store().setOrb('thinking');
+
+    bed.hooks.stopSpeaking();
+
+    expect(ui().orb).toBe('thinking');
+  });
+
+  const answers: Array<[string, SpeechTokenResult | null]> = [
+    ['there is a token', TOKEN],
+    ['there is none', null],
+  ];
+  it.each(answers)(
+    'says nothing when a stop came while the token was awaited, and %s',
+    async (_case, answer) => {
+      const token = deferred<SpeechTokenResult | null>();
+      const bed = await boot({
+        settings: AZURE_VOICE,
+        handlers: { 'ai:speechToken': () => token.promise },
+      });
+      store().setOrb('thinking');
+      bed.hooks.speak('The weather is fine.');
+      await settle();
+      bed.hooks.stopSpeaking();
+
+      token.resolve(answer);
+      await settle();
+
+      expect(hoisted.azureSpeak).not.toHaveBeenCalled();
+      expect(bed.synth.speak).not.toHaveBeenCalled();
+      expect(ui()).toMatchObject({ speaking: false, orb: 'idle' });
+    },
+  );
+
+  it('speaks only the newer of two replies when the first still waits for its token', async () => {
+    const token = deferred<SpeechTokenResult | null>();
+    const bed = await boot({
+      settings: AZURE_VOICE,
+      handlers: { 'ai:speechToken': () => token.promise },
+    });
+    bed.hooks.speak('The first reply.');
+    bed.hooks.speak('The second reply.');
+    await settle();
+
+    token.resolve(TOKEN);
+    await settle();
+
+    expect(hoisted.azureSpeak).toHaveBeenCalledTimes(1);
+    expect(hoisted.azureSpeak.mock.calls[0]?.[2]).toBe('The second reply.');
+  });
+
+  it('is not spoken over the microphone when listening starts while the token is awaited', async () => {
+    const token = deferred<SpeechTokenResult | null>();
+    const bed = await boot({
+      settings: AZURE_VOICE,
+      handlers: { 'ai:speechToken': () => token.promise },
+    });
+    bed.hooks.speak('The weather is fine.');
+    await settle();
+    void bed.hooks.startListening('hotkey');
+    await settle();
+
+    token.resolve(TOKEN);
+    await settle();
+
+    expect(hoisted.azureSpeak).not.toHaveBeenCalled();
+  });
+});
+
+describe('the voice system: the natural voice', () => {
+  it('gives way to the system voice when its first sentence cannot be made', async () => {
+    const bed = await boot();
+    bed.hooks.speak('The weather is fine.');
+    await settle();
+
+    expect(bed.synth.speak).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not bring the system voice in when the failure comes after a stop', async () => {
+    const synthesis = deferred<SynthesizeResult>();
+    const bed = await boot({ handlers: { 'speech:synthesize': () => synthesis.promise } });
+    bed.hooks.speak('The weather is fine.');
+    await settle();
+    expect(bed.fake.inputsOf('speech:synthesize')).toHaveLength(1);
+    bed.hooks.stopSpeaking();
+
+    synthesis.reject(new Error('the voice engine is busy'));
+    await settle();
+
+    expect(bed.synth.speak).not.toHaveBeenCalled();
+  });
+});

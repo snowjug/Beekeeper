@@ -28,6 +28,10 @@ export function pickVoice(
 export class Speaker {
   private active: SpeechSynthesisUtterance | null = null;
   private endHandler: (() => void) | null = null;
+  /** Counts the cancels: a reply that waited for the voices does not speak after one. */
+  private generation = 0;
+  /** The end callback of a reply that waits for the voices: a cancel calls it. */
+  private waitingEnd: (() => void) | null = null;
 
   get speaking(): boolean {
     return this.active !== null;
@@ -53,8 +57,13 @@ export class Speaker {
     const clean = text.replace(/\s+/g, ' ').trim();
     if (clean.length === 0) return;
 
+    const generation = this.generation;
+    this.waitingEnd = options.onEnd;
     const utterance = new SpeechSynthesisUtterance(clean);
     const voice = pickVoice(await this.voices(), options.voiceUri);
+    // Cancelled, or replaced, while the voices were listed: the cancel already reported its end.
+    if (generation !== this.generation) return;
+    this.waitingEnd = null;
     if (voice) {
       utterance.voice = voice;
       utterance.lang = voice.lang;
@@ -76,16 +85,24 @@ export class Speaker {
     synth.speak(utterance);
   }
 
-  /** Stops speaking at once; the end callback of the interrupted utterance still fires once. */
+  /**
+   * Stops speaking at once, also a reply that still waits for the voices. The end callback of the
+   * interrupted reply still fires once.
+   */
   cancel(): void {
-    if (!this.active) return;
+    this.generation += 1;
     const utterance = this.active;
     const handler = this.endHandler;
+    const waiting = this.waitingEnd;
     this.active = null;
     this.endHandler = null;
-    utterance.onend = null;
-    utterance.onerror = null;
-    window.speechSynthesis.cancel();
+    this.waitingEnd = null;
+    if (utterance) {
+      utterance.onend = null;
+      utterance.onerror = null;
+      window.speechSynthesis.cancel();
+    }
     handler?.();
+    waiting?.();
   }
 }

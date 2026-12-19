@@ -60,6 +60,8 @@ interface ListeningSession {
   lastFrame: number;
   source: AssistantShowEvent['source'];
   ending: boolean;
+  /** A stop came while the utterance was being decoded: what the decode returns is not sent. */
+  cancelled: boolean;
 }
 
 function endpointOptionsFor(pushToTalk: boolean): EndpointOptions {
@@ -82,7 +84,14 @@ export function createVoiceSystem({ bridge, submit }: VoiceSystemDeps): VoiceSys
   const naturalSpeaker = new NaturalSpeaker(bridge);
   const models = new ModelHost();
   let active: ListeningSession | null = null;
-  let starting = false;
+  /** Counts the stops: a start that began before one gives up when its microphone comes back. */
+  let listenEpoch = 0;
+  /** The `listenEpoch` of the start that waits for its microphone; null while none does. */
+  let startingEpoch: number | null = null;
+  /** Counts what ends or replaces speech: a reply still being prepared is then not spoken. */
+  let speechEpoch = 0;
+  /** The end callback of a reply that waits for its Azure token: a stop calls it. */
+  let pendingSpeechEnd: (() => void) | null = null;
   let progressOff: (() => void) | null = null;
 
   // What the on-device speech engine has installed (downloaded packs); kept fresh by main.
@@ -167,6 +176,17 @@ export function createVoiceSystem({ bridge, submit }: VoiceSystemDeps): VoiceSys
     if (kind === 'chime' || earconsEnabled()) earcons.play(kind);
   };
 
+  /** Ends the speech of every voice, also a reply that is still being prepared. */
+  const cancelSpeech = (): void => {
+    speechEpoch += 1;
+    const waiting = pendingSpeechEnd;
+    pendingSpeechEnd = null;
+    speaker.cancel();
+    azureSpeaker.cancel();
+    naturalSpeaker.cancel();
+    waiting?.();
+  };
+
   const setNoticeForMicError = (error: MicError): void => {
     store.getState().setNotice({
       text: MIC_ERROR_HELP[error.kind],
@@ -202,13 +222,15 @@ export function createVoiceSystem({ bridge, submit }: VoiceSystemDeps): VoiceSys
 
   const startModelDownload = async (): Promise<void> => {
     progressOff?.();
+    const epoch = listenEpoch;
     progressOff = bridge.on('voice:modelProgress', (state) => {
       showDownloadNotice(state);
       if (state.state === 'ready') {
         progressOff?.();
         progressOff = null;
         store.getState().setNotice(null);
-        void startListening('api');
+        // A stop since the download was asked for (Esc, the bar closed) leaves the microphone shut.
+        if (epoch === listenEpoch) void startListening('api');
       }
     });
     const state = await bridge.invoke('voice:modelEnsure');
@@ -245,13 +267,14 @@ export function createVoiceSystem({ bridge, submit }: VoiceSystemDeps): VoiceSys
   const startSpeechDownload = async (): Promise<void> => {
     progressOff?.();
     const pack = whisperPack();
+    const epoch = listenEpoch;
     progressOff = bridge.on('speech:state', (state) => {
       showSpeechDownloadNotice(state);
       if (state.packs[pack].state === 'ready') {
         progressOff?.();
         progressOff = null;
         store.getState().setNotice(null);
-        void startListening('api');
+        if (epoch === listenEpoch) void startListening('api');
       }
     });
     try {
@@ -264,9 +287,24 @@ export function createVoiceSystem({ bridge, submit }: VoiceSystemDeps): VoiceSys
     }
   };
 
+  /** A stop that comes while the utterance is decoded takes the request back: it is not sent. */
+  const abandon = (session: ListeningSession): void => {
+    session.cancelled = true;
+    // The recognizer hears nothing more; the next start does not wait for the decode that goes on.
+    session.recognition?.close();
+    active = null;
+    const state = store.getState();
+    state.setOrb('idle');
+    state.setTranscript({ partial: '', final: '' });
+  };
+
   const finish = async (submitText: boolean): Promise<void> => {
     const session = active;
-    if (!session || session.ending) return;
+    if (!session) return;
+    if (session.ending) {
+      if (!submitText) abandon(session);
+      return;
+    }
     session.ending = true;
     cancelAnimationFrame(session.frame);
     session.mic.stop();
@@ -291,8 +329,10 @@ export function createVoiceSystem({ bridge, submit }: VoiceSystemDeps): VoiceSys
       }
       session.recognition.close();
     }
-    active = null;
+    // A session that was abandoned during the decode is no longer the active one: the next may be.
+    if (active === session) active = null;
     models.scheduleRelease();
+    if (session.cancelled) return;
 
     const after = store.getState();
     if (submitText && text.trim().length > 0) {
@@ -308,13 +348,12 @@ export function createVoiceSystem({ bridge, submit }: VoiceSystemDeps): VoiceSys
   };
 
   const startListening = async (source: AssistantShowEvent['source']): Promise<void> => {
-    if (active || starting) return;
-    starting = true;
+    if (active || startingEpoch === listenEpoch) return;
+    const epoch = listenEpoch;
+    startingEpoch = epoch;
     try {
       const state = store.getState();
-      speaker.cancel();
-      azureSpeaker.cancel();
-      naturalSpeaker.cancel();
+      cancelSpeech();
       state.setNotice(null);
 
       // Azure Speech when the user chose it and it can issue a token; otherwise Whisper or the
@@ -328,7 +367,11 @@ export function createVoiceSystem({ bridge, submit }: VoiceSystemDeps): VoiceSys
       }
 
       await speechStateReady;
+      // A stop that came while the start waited (Esc, the bar closing, dictation taking the
+      // microphone) ends it.
+      if (epoch !== listenEpoch) return;
       const status = await bridge.invoke('voice:modelStatus');
+      if (epoch !== listenEpoch) return;
       const engines = settings
         ? resolveEngines(settings.voice, availability(status.state === 'ready', azure !== null))
         : null;
@@ -353,10 +396,16 @@ export function createVoiceSystem({ bridge, submit }: VoiceSystemDeps): VoiceSys
       try {
         mic = await openMic(store.getState().settings?.voice.micDeviceId ?? 'default');
       } catch (error) {
+        if (epoch !== listenEpoch) return;
         playEarcon('error');
         setNoticeForMicError(
           error instanceof MicError ? error : new MicError('unknown', String(error)),
         );
+        return;
+      }
+      // Stopped while the microphone was opening: it is let go of at once and nothing is turned on.
+      if (epoch !== listenEpoch) {
+        mic.stop();
         return;
       }
 
@@ -371,16 +420,22 @@ export function createVoiceSystem({ bridge, submit }: VoiceSystemDeps): VoiceSys
         },
       };
       let recognition: Recognition;
-      if (engine === 'azure' && azure) {
-        recognition = new AzureRecognitionSession(azure.sdk, azure.token, handlers);
-      } else if (engine === 'whisper') {
-        recognition = new WhisperRecognitionSession(
-          (samples) => bridge.invoke('speech:transcribe', { samples }),
-          handlers,
-          () => detector.speechDurationMs / 1000,
-        );
-      } else {
-        recognition = new RecognitionSession(models, status.modelUrl ?? '', handlers);
+      try {
+        if (engine === 'azure' && azure) {
+          recognition = new AzureRecognitionSession(azure.sdk, azure.token, handlers);
+        } else if (engine === 'whisper') {
+          recognition = new WhisperRecognitionSession(
+            (samples) => bridge.invoke('speech:transcribe', { samples }),
+            handlers,
+            () => detector.speechDurationMs / 1000,
+          );
+        } else {
+          recognition = new RecognitionSession(models, status.modelUrl ?? '', handlers);
+        }
+      } catch (error) {
+        // No session will own the microphone: it must not stay open.
+        mic.stop();
+        throw error;
       }
       mic.onSamples((samples, rate) => recognition.feed(samples, rate));
 
@@ -393,6 +448,7 @@ export function createVoiceSystem({ bridge, submit }: VoiceSystemDeps): VoiceSys
         lastFrame: performance.now(),
         source,
         ending: false,
+        cancelled: false,
       };
       active = session;
 
@@ -431,7 +487,8 @@ export function createVoiceSystem({ bridge, submit }: VoiceSystemDeps): VoiceSys
       };
       session.frame = requestAnimationFrame(tick);
     } finally {
-      starting = false;
+      // A start that a stop made stale may end after the one that followed it began.
+      if (startingEpoch === epoch) startingEpoch = null;
     }
   };
 
@@ -440,6 +497,9 @@ export function createVoiceSystem({ bridge, submit }: VoiceSystemDeps): VoiceSys
       const settings = store.getState().settings;
       const voice = settings?.voice;
       if (!voice?.ttsEnabled) return;
+      // A reply replaces the one before it, also when that one is not playing yet.
+      cancelSpeech();
+      const epoch = speechEpoch;
       const { setSpeaking, setOrb, pulseOrb } = store.getState();
       const callbacks = {
         onStart: () => {
@@ -473,7 +533,11 @@ export function createVoiceSystem({ bridge, submit }: VoiceSystemDeps): VoiceSys
         return;
       }
       // Azure neural voice; any problem falls back to the installed Windows voice.
+      pendingSpeechEnd = callbacks.onEnd;
       void prepareAzure().then((azure) => {
+        // Stopped, or replaced by a newer reply, while the token was fetched.
+        if (epoch !== speechEpoch) return;
+        pendingSpeechEnd = null;
         if (!azure) {
           speakWithSystemVoice();
           return;
@@ -490,12 +554,11 @@ export function createVoiceSystem({ bridge, submit }: VoiceSystemDeps): VoiceSys
       });
     },
     stopSpeaking() {
-      speaker.cancel();
-      azureSpeaker.cancel();
-      naturalSpeaker.cancel();
+      cancelSpeech();
     },
     startListening,
     stopListening(submitText) {
+      listenEpoch += 1;
       void finish(submitText);
     },
     playEarcon,
@@ -512,9 +575,9 @@ export function createVoiceSystem({ bridge, submit }: VoiceSystemDeps): VoiceSys
       progressOff?.();
       offSpeechState();
       offShow();
+      listenEpoch += 1;
       void finish(false);
-      speaker.cancel();
-      azureSpeaker.cancel();
+      cancelSpeech();
       void naturalSpeaker.dispose();
       models.release();
       earcons.dispose();
