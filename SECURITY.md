@@ -381,6 +381,34 @@ architecture is built around "renderers cannot do anything the main process has 
   your own rights (it is not sandboxed), and it cannot tell which control is a password field, so what keeps a password
   out of a task is the refusal to type anything that looks like one and the rule that password managers are never
   touched.
+- **Reading a window.** A task that was allowed to use the screen can read the window in front through Windows UI
+  Automation (`read_window`), point at one of its controls (`highlight_control`) and wait for something in it to change
+  (`wait_for_change`). What is read is the controls of the window (their names, kinds, places and whether they are on, off,
+  disabled or have the keyboard focus) and, when the task asks, the words in view in its documents and edit boxes. It is
+  handed to the model as data: every name and title in quotes, one control to a line, scanned for instructions like any
+  other text from the screen (what a name or a text was before the characters that cannot be seen were taken out is scanned
+  too, and shown to nobody). The window is the first of the user's that is not one of Beekeeper's own, a bar that lies over
+  it or a mark (never "the next one", and not the one that has the keys, which the question about using the screen takes): the
+  helper is told it by its handle and its process, both are checked in the reply, together with where the window is, and a
+  reply whose title is another when the reading was over is not used. Nothing is read of a window of a password manager or
+  of a program that is never touched, and not even its name is told (nor of a window of a program that Windows will not
+  name); that is held before the window is read, after it with the window as it is by then and with the title that the read
+  came back with, and at every poll of a wait, so a tab that is switched to one of those, or a screen that the user takes back,
+  while it is read means that nothing of what was read is used. Password boxes, boxes that are named, labelled or described as
+  one that holds a secret (the whole name, made plain, with the characters that cannot be seen taken out; a box that cannot be
+  asked about is left alone) and everything beyond what fits in a box that only gives its whole value are not read. A control
+  is named by the read that it was in and its place in it ("r3.12"; the last three reads of a task are kept in memory until
+  the task ends and are never saved), never by where it is. Before a mark is drawn, the control is looked for again in a fresh
+  read, by its id when it is still called what it was, or else as the only control of that kind with that name; the window
+  that is on top where the control is must be the window that was read (a pop-up over it stops the mark), and the task must
+  have looked at the screen, as for any box. The reading goes through PowerShell with a limit of 12 seconds and the signal of
+  the task, so a stop ends it, it presses, types, fills in and moves nothing, a wait is a wake-up and no proof (a change is
+  told only when two reads in a row show the same change, in full), and a task may make at most 60 reads and 30 waits.
+  Limits: UI Automation does not see into every program (one that runs with more rights, a game, a program that draws its
+  own controls, a page that a browser has not opened to it): the reply says so, and a picture is the way then; a title that
+  changes and changes back within the time of one read is not noticed; the Windows side was not run (there is no PowerShell
+  where this was built: the helper is checked as text and the reader against fakes, see docs/WINDOWS-VERIFICATION.md); and
+  the tools are there only while the screen engine is switched on, though reading a window takes no picture.
 - **Your instructions are only words.** The personality and the standing instructions of Settings > AI are added to
   the system message of a question as plain text, labelled as yours, after the rules Beekeeper sets itself; the
   question stays a separate message. They can change how an answer sounds. They cannot grant a permission, because what

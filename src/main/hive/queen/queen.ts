@@ -16,6 +16,7 @@ import { allCommands } from '../../commands';
 import type { CommandServices, CommandSettings } from '../../commands/types';
 import type { DesktopPort, EngineStart, ScreenTextPort } from '../drive/ports';
 import type { WindowProbe } from '../drive/windows';
+import type { WindowReader } from '../ui/reader';
 import { sleep } from '../drive/sleep';
 import { IdleRelease } from '../drive/idle';
 import { TakeoverWatch } from '../drive/takeover';
@@ -59,6 +60,12 @@ export interface QueenDeps {
      * first, so that Guardian can scan them. A picture whose words cannot be read goes as unchecked.
      */
     screenText: ScreenTextPort;
+    /**
+     * Reads what is in a window (its controls and the words in view) through the operating system, for the tools that read
+     * a window, point at one of its controls and wait for it to change. They are shown with the other screen tools, once the
+     * task asked to use the screen. Without it, or without `windows`, a task has none of them.
+     */
+    windowReader?: WindowReader;
     /** Asked whenever the tools are looked up, so that a switch in Settings takes effect at once. */
     enabled: () => boolean;
     /** The user stopped the engine (a double Escape): everything that is being done for them stops. */
@@ -143,6 +150,9 @@ export function createQueen(deps: QueenDeps): Queen {
           desktop: deps.drive.desktop,
           ...(deps.drive.windows === undefined ? {} : { windows: deps.drive.windows }),
           screenText: deps.drive.screenText,
+          ...(deps.drive.windowReader === undefined
+            ? {}
+            : { ui: { reader: deps.drive.windowReader } }),
           // The programs that are never touched are not looked at either: a picture of one is never shown.
           mayLookAt: (window) =>
             !isOffLimits(deps.settings().guardian, {

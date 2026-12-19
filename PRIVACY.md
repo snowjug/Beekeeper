@@ -106,6 +106,19 @@ typed in a field can no longer be followed (after a click and several edits, or 
 (see SECURITY.md), and a step in a window of a password manager, or of an app you listed as
 never to be touched, is refused.
 
+A task that you allowed to use the screen can also read the window in front by name and not by picture: Windows tells which
+controls it has (their names, kinds, places, and whether they are on, off, disabled or have the keyboard focus) and, when
+the task asks for it, the words that are in view in its documents and edit boxes (not the whole of a document: what is
+scrolled out of view is not read, and a box that only gives its whole value gives no more of it than fits in the box). That
+text goes to the model that plans the task, so with a model in the cloud it leaves this PC like a picture does, and
+"Keep questions on this PC" keeps it here. Password boxes, and boxes that are named, labelled or described as one that holds a
+secret (a password, a passcode, a PIN, a card number, a security code, an API key, a token), are not read at all. The
+same rules as for a picture hold: nothing is read of a window of a password manager or of an app you listed as never to be
+touched, and nothing says which window it was; if a window turns into one of those while it is being read, or you take the
+screen back, nothing of what was read is used. The last three reads of a window are kept in memory until the task ends, and
+never saved; the text is scanned for instructions meant for the assistant like any other text from the screen, and is
+never treated as one.
+
 ## Your control
 
 - Settings > Privacy: turn history off, clear history, clear notes, open the logs folder.

@@ -41,6 +41,7 @@ import {
 } from '../drive/fakeScreenText';
 import { SCREEN_BOUNDS, windowsOf, FakeWindows, win } from '../drive/fakeWindows';
 import type { WindowProbe } from '@main/hive/drive/windows';
+import type { WindowReader } from '@main/hive/ui/reader';
 
 const MODEL: ProviderInfo = {
   id: 'ollama',
@@ -237,6 +238,8 @@ describe('the Queen and the screen', () => {
       pictures?: readonly ScreenView[];
       /** The windows on the screen, as the operating system tells them. Default: the one in front of the picture. */
       windows?: WindowProbe;
+      /** What reads a window, for the tools that read one. Default: none. */
+      windowReader?: WindowReader;
       /** How long the engine is kept after the last task that worked the screen. */
       idleMs?: number;
       onResume?: () => void;
@@ -305,6 +308,7 @@ describe('the Queen and the screen', () => {
       drive: {
         desktop,
         windows: options.windows ?? windowsOf(() => latest),
+        ...(options.windowReader === undefined ? {} : { windowReader: options.windowReader }),
         enabled: options.enabled ?? (() => true),
         screenText: {
           ...fakeScreenText({
@@ -1331,6 +1335,98 @@ describe('the Queen and the screen', () => {
         expect(queen.manager.list()[0]).toMatchObject({ state: 'succeeded' });
         expect(stopAll).not.toHaveBeenCalled();
       });
+    });
+  });
+
+  describe('the tools that read a window', () => {
+    const READING = ['read_window', 'highlight_control', 'wait_for_change'];
+    const reader: WindowReader = {
+      read: (target) =>
+        Promise.resolve({
+          handle: target.id,
+          pid: target.pid,
+          title: 'Untitled - Notepad',
+          app: 'notepad',
+          rect: target.bounds,
+          controls: [
+            {
+              id: '1.1',
+              name: 'Save',
+              kind: 'button',
+              rect: { x: 100, y: 100, width: 80, height: 24 },
+              enabled: true,
+              focused: false,
+              state: '',
+            },
+          ],
+          texts: [],
+          concealed: '',
+          truncated: false,
+          textCut: false,
+          unreadable: false,
+        }),
+    };
+    const OPENS: readonly (readonly RunEvent[])[] = [
+      [call('use_screen', WHY, 'u'), done],
+      [text('Done.'), done],
+    ];
+
+    it('are shown to a task once it asked to use the screen, and not before', async () => {
+      const { queen, requests } = withScreen({ windowReader: reader, turns: OPENS });
+      queen.port.start(REQUEST);
+      await queen.manager.idle();
+      for (const tool of READING) {
+        expect(names(requests[0])).not.toContain(tool);
+        expect(names(requests[1])).toContain(tool);
+      }
+    });
+
+    it('are not there when the Queen was not given a reader, or the screen is not allowed', async () => {
+      const without = withScreen({ turns: OPENS });
+      without.queen.port.start(REQUEST);
+      await without.queen.manager.idle();
+      for (const tool of READING) expect(names(without.requests[1])).not.toContain(tool);
+
+      const off = withScreen({
+        windowReader: reader,
+        enabled: () => false,
+        turns: [[text('Done.'), done]],
+      });
+      off.queen.port.start(REQUEST);
+      await off.queen.manager.idle();
+      for (const tool of READING) expect(names(off.requests[0])).not.toContain(tool);
+    });
+
+    it('are kept for a user who chose to be guided, who gets no hands: they only read and point', async () => {
+      const { queen, requests } = withScreen({
+        windowReader: reader,
+        guardian: { autonomy: 'suggest' },
+        turns: OPENS,
+      });
+      queen.port.start(REQUEST);
+      await queen.manager.idle();
+      for (const tool of READING) expect(names(requests[1])).toContain(tool);
+      for (const tool of ['click', 'type_text', 'press_keys']) {
+        expect(names(requests[1])).not.toContain(tool);
+      }
+    });
+
+    it('read the window in front for the task, and what is in it comes back to the model as data', async () => {
+      const { queen, requests, acts } = withScreen({
+        windowReader: reader,
+        turns: [
+          [call('use_screen', WHY, 'u'), done],
+          [call('read_window', {}, 'r'), done],
+          [text('There is a Save button.'), done],
+        ],
+      });
+      queen.port.start(REQUEST);
+      await queen.manager.idle();
+      const answer = JSON.stringify(requests[2]?.messages.at(-1));
+      expect(answer).toContain('r1.1 button');
+      expect(answer).toContain('untrusted-data');
+      expect(acts).toEqual([]);
+      expect(queen.manager.list()[0]).toMatchObject({ state: 'succeeded' });
     });
   });
 

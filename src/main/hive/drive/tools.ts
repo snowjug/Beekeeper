@@ -49,6 +49,8 @@ import {
 import { readPlaces, type PlaceReading } from './placeText';
 import { editOfChord, MAX_FIELD_CHARS, PASTE, TypedField, type FieldEdit } from './typedField';
 import { sendsByKeys, sendsByTyping } from './sending';
+import type { WindowReader } from '../ui/reader';
+import { createUiTools, type UiTools } from '../ui/tools';
 import {
   overlaps,
   pixelAt,
@@ -108,6 +110,18 @@ export interface DriveToolsDeps {
   engineAtStart?: (taskId: string) => Promise<EngineStart | null>;
   /** A look, a step or a mark was refused because the user took over the mouse or keyboard, or stopped the engine. */
   onTakeover?: (taskId: string, what: 'paused' | 'stopped') => void;
+  /**
+   * Reads what is in a window (its controls and the words in view) through the operating system, for the tools that read a
+   * window, point at one of its controls and wait for it to change. Without it, or without `windows` (which says which
+   * window is in front), a task has none of those tools.
+   */
+  ui?: {
+    reader: WindowReader;
+    /** A signal that aborts after a time: the end of a wait. Default: a timer. */
+    deadline?: (milliseconds: number) => AbortSignal;
+    /** The clock, in milliseconds: how long a wait lasted. Default: the real one. */
+    now?: () => number;
+  };
 }
 
 export interface DriveTools {
@@ -1423,6 +1437,31 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
     run,
   });
 
+  /** The tools that read a window: only where there is a reader and a probe to tell which window it is to read. */
+  const ui: UiTools | null =
+    deps.ui === undefined || deps.windows === undefined
+      ? null
+      : createUiTools({
+          reader: deps.ui.reader,
+          windows: deps.windows,
+          desktop,
+          mayLookAt: (window) => deps.mayLookAt?.(window) !== false,
+          mayCapture: () => deps.mayCapture?.() !== false,
+          sleep: deps.sleep,
+          deadline: deps.ui.deadline ?? ((milliseconds) => AbortSignal.timeout(milliseconds)),
+          now: deps.ui.now ?? Date.now,
+          engage,
+          working: (taskId) => deps.onWorking?.(taskId),
+          frameOf: (taskId) => looks.of(taskId)?.view.bounds ?? null,
+          met,
+          describeError: describeDesktopError,
+          failure,
+          note,
+          request,
+          hidden,
+          words: { screenOff: SCREEN_OFF, offLimits: OFF_LIMITS },
+        });
+
   const opened = [
     lookAtScreen,
     click,
@@ -1433,6 +1472,7 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
     pressKeys,
     wait,
     pointAt,
+    ...(ui?.tools ?? []),
   ].map((tool) => tool.name);
 
   const modules: AnyCommandModule[] = [
@@ -1783,14 +1823,16 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
       pressKeys,
       wait,
       pointAt,
+      ...(ui?.tools ?? []),
     ] as HiveTool[],
-    modules,
+    modules: [...modules, ...(ui?.modules ?? [])],
     acting: [click, scroll, drag, typeText, pressKeys].map((tool) => tool.name),
     hands: [click, movePointer, scroll, drag, typeText, pressKeys].map((tool) => tool.name),
     gateway: useScreen.name,
     unlocked: (taskId) => looks.unlocked(taskId),
     forget: (taskId) => {
       looks.forget(taskId);
+      ui?.forget(taskId);
     },
     interrupted: (taskId) => {
       looks.interrupt(

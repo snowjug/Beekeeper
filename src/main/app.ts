@@ -69,6 +69,7 @@ import { screenEngineStop } from './hive/drive/stopping';
 import { registerHiveHandlers } from './hive/handlers';
 import { presentTasks } from './hive/presenter';
 import { createQueen, type Queen } from './hive/queen/queen';
+import { createWindowReader } from './hive/ui/reader';
 import { registerAiHandlers, registerCircleHandlers } from './ipc/circleHandlers';
 import { registerCoreHandlers } from './ipc/handlers';
 import { IpcRouter } from './ipc/router';
@@ -680,6 +681,12 @@ export function bootstrap(mainDir: string): AppContext {
       // The words on a picture of the screen, read on this PC: their text for the model, and where each of them is, by
       // which a step is judged besides what the model says it does.
       screenText: createScreenText(ocr),
+      // What is in a window (its controls and the words in view), asked of Windows UI Automation by a helper script that is
+      // run with the signal of the task, for the tools that read a window and point at one of its controls.
+      windowReader: createWindowReader({
+        run: (args, signal) => system.readWindowTree({ ...args }, signal),
+        logger,
+      }),
       enabled: () => settings.get().ai.driveEnabled && engines.status().state === 'ready',
       // The engine stops itself when the user presses Escape twice: that is the emergency stop, for everything.
       stopAll: () => {
