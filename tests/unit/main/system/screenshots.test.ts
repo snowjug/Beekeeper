@@ -248,7 +248,7 @@ describe('takeScreenshot', () => {
     );
   });
 
-  it('does not capture the screen when the stop comes while a picture that was kept is taken away: nothing is started after the stop', async () => {
+  it('takes its own picture away too when the stop comes while a picture that was kept is taken away after it: a stopped request leaves nothing', async () => {
     const first = new AbortController();
     const fs = createMemoryFs();
     const capture = vi.fn(() => Promise.resolve({ png: PNG, width: 1920, height: 1080 }));
@@ -263,14 +263,15 @@ describe('takeScreenshot', () => {
     await expect(api.takeScreenshot(first.signal)).rejects.toBeInstanceOf(ScreenshotLeftBehind);
     expect(capture).toHaveBeenCalledTimes(1);
 
-    // The next request is stopped while the kept picture is taken away (which succeeds, as the scanner let go).
+    // The next request is stopped while the kept picture is taken away, which comes after its own picture was written
+    // (and succeeds, as the scanner let go): its own picture goes too, and it ends as the stop.
+    fs.writeNewFile = write;
     const second = new AbortController();
     fs.remove = async (path) => {
       await remove(path);
       second.abort(new Error('second stop'));
     };
     await expect(api.takeScreenshot(second.signal)).rejects.toThrow('second stop');
-    expect(capture).toHaveBeenCalledTimes(1);
     expect(fs.files.size).toBe(0);
   });
 
@@ -340,5 +341,81 @@ describe('takeScreenshot, held to a last look before it writes', () => {
     const look = vi.fn();
     await expect(api.takeScreenshot(stop.signal, look)).rejects.toThrow('Stopped (esc).');
     expect(look).not.toHaveBeenCalled();
+  });
+});
+
+describe('takeScreenshot, with a picture that was kept because it could not be taken away', () => {
+  const LEFT = `${PICTURES}\\Screenshot 2026-11-10 16-20-53.png`;
+  const no = (): never => {
+    throw new Error('Read-only mode is on.');
+  };
+
+  /** A first request that was stopped as its file was written and could not be taken away, so that LEFT stays. */
+  async function withKeptPicture() {
+    const stop = new AbortController();
+    const fs = createMemoryFs();
+    let clock = TAKEN_AT;
+    const capture = vi.fn(() => Promise.resolve({ png: PNG, width: 1920, height: 1080 }));
+    const api = createScreenshotApi({ capture, picturesDir: PICTURES, fs, now: () => clock });
+    const write = fs.writeNewFile.bind(fs);
+    fs.writeNewFile = async (path, data) => {
+      await write(path, data);
+      stop.abort(new Error('Stopped (esc).'));
+    };
+    const remove = fs.remove.bind(fs);
+    fs.remove = () => Promise.reject(Object.assign(new Error('EBUSY'), { code: 'EBUSY' }));
+    await expect(api.takeScreenshot(stop.signal)).rejects.toBeInstanceOf(ScreenshotLeftBehind);
+    fs.writeNewFile = write;
+    fs.remove = remove;
+    clock += 1000;
+    return { api, fs, capture };
+  }
+
+  it('takes nothing away for a request whose last look says no: a refused request changes nothing, the kept picture included', async () => {
+    const { api, fs } = await withKeptPicture();
+    await expect(api.takeScreenshot(undefined, no)).rejects.toThrow('Read-only mode is on.');
+    expect([...fs.files.keys()]).toEqual([LEFT.toLowerCase()]);
+  });
+
+  it('takes it away only after its own picture is written, and asks its last look first as a request that has changed something already', async () => {
+    const { api, fs } = await withKeptPicture();
+    const told: boolean[] = [];
+    const looked: string[] = [];
+    const remove = fs.remove.bind(fs);
+    fs.remove = (path) => {
+      looked.push(`remove ${told.length}`);
+      return remove(path);
+    };
+    const shot = await api.takeScreenshot(undefined, (changedAlready) => {
+      told.push(changedAlready);
+    });
+    expect(told).toEqual([false, false, true]);
+    // The look before taking the picture away came after the two before the write, and before the removal itself.
+    expect(looked).toEqual(['remove 3']);
+    expect([...fs.files.keys()]).toEqual([shot.path.toLowerCase()]);
+  });
+
+  it('keeps it, and ends well with the picture that was written, when the last look says no to taking it away: that is only housekeeping', async () => {
+    const { api, fs } = await withKeptPicture();
+    let looks = 0;
+    const shot = await api.takeScreenshot(undefined, () => {
+      looks += 1;
+      if (looks === 3) no();
+    });
+    expect(looks).toBe(3);
+    expect([...fs.files.keys()].sort()).toEqual(
+      [LEFT.toLowerCase(), shot.path.toLowerCase()].sort(),
+    );
+  });
+
+  it('does not take it away for a request that failed to write its own picture', async () => {
+    const { api, fs } = await withKeptPicture();
+    const write = fs.writeNewFile.bind(fs);
+    fs.writeNewFile = async (path, data) => {
+      await write(path, data);
+      throw Object.assign(new Error('EIO'), { code: 'EIO' });
+    };
+    await expect(api.takeScreenshot()).rejects.toMatchObject({ code: 'failed' });
+    expect([...fs.files.keys()]).toEqual([LEFT.toLowerCase()]);
   });
 });

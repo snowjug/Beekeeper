@@ -176,7 +176,9 @@ export interface SystemApi {
    * A stop that comes while the screen is being captured saves nothing. `lastLook` is the caller's last look, asked after
    * the capture and as the last thing before the folder is made and before each write: it throws to say no, and then
    * nothing is written and the call fails as it threw (a request held to read-only mode, which can be switched on while
-   * the screen is captured).
+   * the screen is captured). A picture of an earlier request that could not be taken away then is taken away only after
+   * this request has written its own, and the look is asked before each (told that something was changed already): a no
+   * there only leaves it kept, and the picture that was written stands.
    */
   takeScreenshot(signal?: AbortSignal, lastLook?: LastLook): Promise<ScreenshotResult>;
 

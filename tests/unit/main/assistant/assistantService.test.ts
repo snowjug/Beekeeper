@@ -369,6 +369,51 @@ describe('a command that waits for the PC when its request is replaced or stoppe
     expect(result.speech).toBe("Read-only mode is on, so I can't do that.");
   });
 
+  it('takes no picture that was left behind away, and says that the mode is on, when the mode begins while the screen is being captured: a refused request changes nothing', async () => {
+    const PICTURES = 'C:\\Users\\me\\Pictures\\Beekeeper';
+    const holder: { settings?: { guardian: { readOnly: boolean } }; service?: AssistantService } =
+      {};
+    const fs = createMemoryFs();
+    const flip = { onCapture: false };
+    const screenshots = createScreenshotApi({
+      fs,
+      picturesDir: PICTURES,
+      now: () => NOW.getTime(),
+      capture: () => {
+        if (flip.onCapture && holder.settings !== undefined)
+          holder.settings.guardian.readOnly = true;
+        return Promise.resolve({ png: Buffer.from([1, 2, 3]), width: 800, height: 600 });
+      },
+    });
+    // The first request is stopped as its file is written, and the file is locked: the picture is left behind.
+    const write = fs.writeNewFile.bind(fs);
+    fs.writeNewFile = async (path, data) => {
+      await write(path, data);
+      holder.service?.cancelRun('esc');
+    };
+    const remove = fs.remove.bind(fs);
+    fs.remove = () => Promise.reject(Object.assign(new Error('EBUSY'), { code: 'EBUSY' }));
+    const { service, services, settings } = setup({
+      system: { takeScreenshot: (signal, look) => screenshots.takeScreenshot(signal, look) },
+    });
+    holder.service = service;
+    holder.settings = settings;
+    await service.submit('take a screenshot', 'text');
+    expect(fs.files.size).toBe(1);
+
+    // The lock is gone, and the mode is switched on while the next screen is captured: nothing is touched.
+    fs.writeNewFile = write;
+    fs.remove = remove;
+    flip.onCapture = true;
+    const result = await service.submit('take a screenshot', 'text');
+    expect(fs.files.size).toBe(1);
+    expect(services.ui.openCaptureStudio).not.toHaveBeenCalled();
+    expect(result.cards).toMatchObject([
+      { kind: 'status', tone: 'warning', icon: 'lock', title: 'Read-only mode is on' },
+    ]);
+    expect(result.speech).toBe("Read-only mode is on, so I can't do that.");
+  });
+
   describe('a stop that comes as a screenshot is written', () => {
     const PICTURES = 'C:\\Users\\me\\Pictures\\Beekeeper';
 

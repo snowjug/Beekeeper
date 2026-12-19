@@ -1,6 +1,12 @@
 import { win32 } from 'node:path';
 import type { SystemFs } from './systemFs';
-import { ScreenshotLeftBehind, SystemError, type ScreenshotResult, type SystemApi } from './types';
+import {
+  ScreenshotLeftBehind,
+  SystemError,
+  type LastLook,
+  type ScreenshotResult,
+  type SystemApi,
+} from './types';
 
 export type ScreenshotApi = Pick<SystemApi, 'takeScreenshot'>;
 
@@ -47,18 +53,30 @@ export function createScreenshotApi(options: ScreenshotOptions): ScreenshotApi {
   const { capture, picturesDir, fs, now } = options;
   /** Pictures of requests that ended, that could not be taken away: a screen may be on them, so they are not forgotten. */
   const stuck = new Set<string>();
+  /**
+   * Takes away the pictures that were kept, now that this request has its own picture: they are never touched for a
+   * request that has none (one that was refused, stopped or failed changes nothing of them). It is housekeeping, and no
+   * part of the request: the caller's last look is asked before each, as for a request that has changed something
+   * already, and a no (or a stop) only leaves them kept; one that is still held stays kept, and is tried at the next.
+   */
+  async function takeAwayKept(signal: AbortSignal | undefined, lastLook?: LastLook): Promise<void> {
+    for (const path of [...stuck]) {
+      try {
+        signal?.throwIfAborted();
+        lastLook?.(true);
+      } catch {
+        return;
+      }
+      try {
+        await fs.remove(path);
+        stuck.delete(path);
+      } catch {
+        // Still held: it stays in mind, and what was asked for now goes on.
+      }
+    }
+  }
   return {
     async takeScreenshot(signal, lastLook): Promise<ScreenshotResult> {
-      signal?.throwIfAborted();
-      for (const path of [...stuck]) {
-        try {
-          await fs.remove(path);
-          stuck.delete(path);
-        } catch {
-          // Still held: it stays in mind, and what was asked for now goes on.
-        }
-      }
-      // The kept pictures were taken away while the request could have been stopped: nothing is started after that.
       signal?.throwIfAborted();
       /** The last look before the disk is touched: a stop comes first, and the caller's no ends the request as it said. */
       const mayWrite = (): void => {
@@ -105,8 +123,11 @@ export function createScreenshotApi(options: ScreenshotOptions): ScreenshotApi {
           signal?.throwIfAborted();
           throw new SystemError('failed', 'Could not save the screenshot.', { cause: error });
         }
-        // The stop came while the file was being written (the folder is often synchronised, so that takes a while): what
-        // was written for a request that is no more is not kept, and the request ends as it would have before the write.
+        // The pictures that were kept are taken away now that this request has one of its own, and not before.
+        await takeAwayKept(signal, lastLook);
+        // The stop came while the file was being written (the folder is often synchronised, so that takes a while) or
+        // the kept pictures were taken away: what was written for a request that is no more is not kept, and the request
+        // ends as it would have before the write.
         if (signal?.aborted) {
           await takeAway(fs, path, stuck);
           signal.throwIfAborted();

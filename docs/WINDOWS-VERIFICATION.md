@@ -538,7 +538,8 @@ Esc and the `stop` command both end up in one registry of everything that runs f
     file that has just been saved): a Windows notice reads "A screenshot was left behind" with the path (Esc has closed
     the bar, so the notice is where it is said; when the bar is still open, as after the Stop button, the card with
     **Show in folder** says it too),
-    and the file is gone after the next screenshot once the program has let go of it. This relies on Windows refusing
+    and the file is gone after the next screenshot that is saved, once the program has let go of it (a screenshot that is
+    refused, stopped or fails leaves it where it is). This relies on Windows refusing
     the deletion with EBUSY or EPERM, which Beekeeper tries again after 100, 200, 300 and 400 ms (a loop of its own, since
     Node's retry option of `rm` is ignored for a file), and has not been run on Windows.
 
