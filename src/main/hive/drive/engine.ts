@@ -228,6 +228,9 @@ export class DeskDiveEngine implements DesktopPort {
    * for this stop wants the session to stay stopped until somebody resumes it.
    */
   async stop(): Promise<void> {
+    // Whatever was asked for before this moment and is not sent yet is not sent now: a stop is not to be undone by
+    // a resume or a step that was only waiting for its turn, however long it waited.
+    this.stops += 1;
     this.stoppedOnPurpose = true;
     await this.halt(false);
   }
@@ -240,9 +243,6 @@ export class DeskDiveEngine implements DesktopPort {
   private async halt(
     probe: boolean,
   ): Promise<{ client: RpcClient; before: EngineState | null } | null> {
-    // Whatever was asked for before this moment and is not sent yet is not sent now: a stop is not to be undone by
-    // a resume or a step that was only waiting for its turn.
-    this.stops += 1;
     // A program that is still shaking hands is not let to become the program of anybody: the stop is for it as well.
     if (this.beginning !== null) {
       this.letGoOfAll();
@@ -289,6 +289,8 @@ export class DeskDiveEngine implements DesktopPort {
    * asked for a stop meanwhile: the stop of a user is never undone by this one.
    */
   private stopOwn(): void {
+    // It does not count as a stop for what is asked meanwhile: that waits for it (see `call`) and goes on after it, and is
+    // superseded only by a stop that somebody asked for.
     const run = async (): Promise<void> => {
       const stopped = await this.halt(true);
       if (stopped === null) return;
@@ -411,10 +413,14 @@ export class DeskDiveEngine implements DesktopPort {
     timeoutMs: number,
     options: { stopIfGivenUp?: boolean } = {},
   ): Promise<ToolResult> {
-    // A stop of the engine's own is under way: what is asked now comes after it, when the session has gone on, and is not
-    // refused by a session that is stopped for a moment.
-    if (this.ownStopping !== null) await waitUnless(this.ownStopping, signal);
+    // What was asked for before a stop is not sent after it: a resume that waited for the engine's own stop to be over
+    // and was asked before the user's stop came in the meantime is not sent either, so the counter is taken first.
     const asked = this.stops;
+    // A stop of the engine's own is under way: what is asked now comes after it, when the session has gone on, and is not
+    // refused by a session that is stopped for a moment. Another one may follow the first: it waits until none is left.
+    while (this.ownStopping !== null && !signal.aborted) {
+      await waitUnless(this.ownStopping, signal);
+    }
     const client = await this.ensure(signal);
     // A stop came while this call waited for its turn (or for the program to start): it is not sent after the stop.
     if (asked !== this.stops) throw failure('stopped');

@@ -741,6 +741,49 @@ describe('a stop that the engine asks for itself', () => {
     expect(deskdive.state).toBe('terminated');
   });
 
+  it('does not send what was asked for before a stop of the user, though it waited for a stop of the engine itself and the user stopped meanwhile', async () => {
+    const { engine, deskdive, cancel, failed, signal } = await givenUp();
+    deskdive.hold.add('session_stop');
+    cancel.abort();
+    await failed;
+    await vi.waitFor(() => expect(deskdive.called('session_stop')).toHaveLength(1));
+    // Asked while the engine's own stop is under way, so it waits for it.
+    const resuming = codeOf(engine.resume(signal));
+    await settle();
+    // The user's stop is acknowledged before the wait is over.
+    const user = engine.stop();
+    await vi.waitFor(() => expect(deskdive.called('session_stop')).toHaveLength(2));
+    deskdive.releaseHeld();
+    await user;
+    expect(await resuming).toBe('stopped');
+    await settle();
+    expect(deskdive.called('session_resume')).toHaveLength(0);
+    expect(deskdive.state).toBe('terminated');
+  });
+
+  it('does not refuse what is asked meanwhile because a second step was given up too: it waits until no stop of the engine itself is left', async () => {
+    const { engine, deskdive, cancel, failed, signal } = await givenUp();
+    const second = new AbortController();
+    const secondFailed = codeOf(engine.act(CLICK, second.signal));
+    await settle();
+    deskdive.hold.add('session_stop');
+    cancel.abort();
+    await failed;
+    await vi.waitFor(() => expect(deskdive.called('session_stop')).toHaveLength(1));
+    const looking = engine.state(signal);
+    second.abort();
+    await secondFailed;
+    deskdive.releaseHeld();
+    await vi.waitFor(() => expect(deskdive.called('session_stop')).toHaveLength(2));
+    // The second stop is under way: the program is stopped for a moment, and what was asked has not been sent into it
+    // (the looks so far are the one at the start and the two that the stops asked for themselves).
+    expect(deskdive.called('session_status')).toHaveLength(3);
+    deskdive.releaseHeld();
+    await expect(looking).resolves.toBe('ready');
+    expect(deskdive.called('session_status')).toHaveLength(4);
+    expect(deskdive.called('session_resume')).toHaveLength(2);
+  });
+
   it('does not undo a stop that comes while its own is under way', async () => {
     const { engine, deskdive, cancel, failed } = await givenUp();
     deskdive.hold.add('session_stop');
