@@ -25,7 +25,11 @@ export interface Verdict {
 
 // Quote marks, bullets and emphasis that a model puts before and between the words of its answer.
 const LEAD = /^[\s>*_`"'#\u2022\u2013\u2014-]+/;
-const VERDICT = /^(not\s+done|checked|done)\b[\s:.*_`"'\u2013\u2014-]*(.*)$/i;
+// The verdict word, then a colon or a dash and what the model saw, or nothing at all but marks: a word that goes on into
+// a sentence ("Checked the screen and the file is not saved") is no verdict.
+const DETAILED =
+  /^(not\s+done|checked|done)\b[*_`"']*\s*[:\u2013\u2014-][\s:.*_`"'\u2013\u2014-]*(.*)$/i;
+const BARE = /^(not\s+done|checked|done)\b[\s.!*_`"']*$/i;
 const TRAIL = /[\s*_`]+$/;
 
 /** Reads the first line of what a model said after it was asked to check. Null when it is not in the form asked. */
@@ -35,7 +39,8 @@ export function readVerdict(text: string): Verdict | null {
     .map((line) => line.trim())
     .find((line) => line !== '');
   if (first === undefined) return null;
-  const match = VERDICT.exec(first.replace(LEAD, ''));
+  const plain = first.replace(LEAD, '');
+  const match = DETAILED.exec(plain) ?? BARE.exec(plain);
   const word = match?.[1];
   if (match === null || word === undefined) return null;
   const flat = (match[2] ?? '').replace(/\s+/g, ' ').replace(TRAIL, '').trim();

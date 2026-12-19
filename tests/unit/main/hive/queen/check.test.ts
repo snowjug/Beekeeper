@@ -32,9 +32,26 @@ describe('reading what a model says after it checked its work', () => {
     'CHECKEDX: yes',
     '',
     '   ',
+    // A sentence that only starts with the word is not a verdict: what follows the word must be set off from it.
+    'Checked the screen and the file is not saved',
+    'Done but the dialog is still open',
+    'Not done yet, but nearly',
+    'Checked it',
   ])('finds no verdict in %j', (text) => {
     expect(readVerdict(text)).toBeNull();
   });
+
+  it.each([
+    ['Checked.', { kind: 'done', detail: '' }],
+    ['**Not done**', { kind: 'not-done', detail: '' }],
+    ['NOT DONE!', { kind: 'not-done', detail: '' }],
+    ['Checked \u2013 the list is sorted', { kind: 'done', detail: 'the list is sorted' }],
+  ])(
+    'reads a verdict that is set off from what follows, or has nothing after it: %j',
+    (text, expected) => {
+      expect(readVerdict(text)).toEqual(expected);
+    },
+  );
 
   it('keeps what a model saw to one line of at most 300 characters', () => {
     const long = `CHECKED: ${'the window shows it '.repeat(40)}\nnext line`;
