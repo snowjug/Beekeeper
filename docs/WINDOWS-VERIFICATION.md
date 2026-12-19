@@ -653,6 +653,13 @@ what is open` with Notepad running: it is refused as Notepad is. Take `notepad` 
     with the specified criteria" (exit code 128) and Notepad stays, and with `IMAGENAME eq notepad.exe` it ends Notepad
     only, not a program that Notepad started. This relies on the helper that lists the windows (`windows.ps1`), which has never been
     run on Windows: if a name closes a program that the question did not name, note which.
+12. A program that Windows does not let the message to close be posted to is told as one that is still open. Start Notepad
+    as an administrator (right click > Run as administrator), type something, and with Beekeeper running as usual (not
+    elevated) say `close Notepad`: the card does not say that Notepad was closed, and asks whether to close it by force
+    (the polite way did not close it); answer yes: Windows refuses to end a program that is elevated from one that is
+    not, and the card says that it could not be closed, and Notepad stays open. This relies on the refusal of
+    `PostMessage` to an elevated window and on `close-windows.ps1` waiting for every program that it checked, which have
+    never been run on Windows: if the card says "Closed" while Notepad is still open, note that.
 
 ### GU-06: Exclude sensitive applications from screen capture
 

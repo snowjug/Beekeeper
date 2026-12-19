@@ -26,7 +26,10 @@ try {
     $sameProcess = $process.ProcessName -eq $parts[1]
     $process.Dispose()
     if (-not $sameProcess) { continue }
-    if ([Beekeeper.Windows]::Close($processId) -gt 0) { $verified.Add($processId) }
+    # Every program that was checked is waited for, whether or not Windows took the message: one that refuses it (a program
+    # that is elevated cannot be posted to by one that is not) keeps its windows, and is told as a program that is still open.
+    [void][Beekeeper.Windows]::Close($processId)
+    $verified.Add($processId)
   }
 
   $deadline = [DateTime]::UtcNow.AddMilliseconds($WaitMs)
