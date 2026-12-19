@@ -113,6 +113,12 @@ const TEXT_LIMITS = {
 
 type Unhashed = Omit<AuditEntry, 'hash'>;
 
+/** A place in the chain: the number of an entry, and its hash. */
+interface Mark {
+  seq: number;
+  hash: string;
+}
+
 /** The hash that chains an entry: SHA-256 of its fields in a fixed order, `prev` included. */
 export function entryHash(entry: Omit<AuditEntry, 'hash'>): string {
   const ordered: Record<string, unknown> = {};
@@ -194,7 +200,13 @@ export class AuditLog implements AuditSink {
    * the limit on their number, when it was cleared. Together with the end it is what `verify()` holds the files to,
    * so that entries cut off the start of a log that runs are found as those cut off its end are.
    */
-  private head: { seq: number; hash: string } | null = null;
+  private head: Mark | null = null;
+  /**
+   * The entry that each file that is kept was known to begin with: the entry that made it, or the one it began with when
+   * the log was opened and checked out. What `head` becomes when the files before it go, so that it is never read from
+   * a file that may have been changed since.
+   */
+  private readonly starts = new Map<string, Mark>();
   private healthy = true;
   private problem: string | null = null;
   /**
@@ -224,15 +236,18 @@ export class AuditLog implements AuditSink {
     };
     const entry: AuditEntry = { ...body, hash: entryHash(body) };
     const line = `${JSON.stringify(entry)}\n`;
+    let file = '';
+    let before = 0;
     try {
       this.mendTheEnd();
-      const file = this.fileFor(Buffer.byteLength(line));
-      const before = this.storage.size(file);
+      file = this.fileFor(Buffer.byteLength(line));
+      before = this.storage.size(file);
       try {
         this.storage.append(file, line);
       } catch (error) {
         // Whatever of the entry reached the file goes again: it is the half of a line, and the next one must not follow it.
-        this.mend = () => this.storage.truncate(file, before);
+        const kept = before;
+        this.mend = () => this.storage.truncate(file, kept);
         this.tryToMend();
         throw error;
       }
@@ -241,7 +256,10 @@ export class AuditLog implements AuditSink {
     }
     this.seq = entry.seq;
     this.lastHash = entry.hash;
-    this.head ??= { seq: entry.seq, hash: entry.hash };
+    const mark = { seq: entry.seq, hash: entry.hash };
+    // An entry that is the first in its file is what the file begins with.
+    if (before === 0) this.starts.set(file, mark);
+    this.head ??= mark;
     this.prune();
     return entry;
   }
@@ -343,6 +361,7 @@ export class AuditLog implements AuditSink {
     this.lastHash = GENESIS_HASH;
     // The files that a half-written end was waiting to be put right in are gone.
     this.mend = null;
+    this.starts.clear();
     // A new chain begins: its first entry is where it begins.
     this.head = null;
     this.healthy = true;
@@ -370,6 +389,14 @@ export class AuditLog implements AuditSink {
     }
     // What is there when the log is opened is where it begins: what was cut off while Beekeeper was closed is not known.
     this.head = this.firstEntry();
+    // What each file begins with is only taken from a log that checked out: a file that was changed is not to be what the
+    // log is taken to begin with once the files before it have gone.
+    if (result.ok) {
+      for (const name of this.storage.list()) {
+        const first = this.firstEntryOf(name);
+        if (first !== null) this.starts.set(name, first);
+      }
+    }
     if (tornOff) {
       this.note(
         'The last entry of the audit log was only half written when Beekeeper stopped, and was taken off.',
@@ -423,11 +450,15 @@ export class AuditLog implements AuditSink {
   }
 
   /** The entry that the oldest file begins with; null when there is none or it cannot be read. */
-  private firstEntry(): { seq: number; hash: string } | null {
+  private firstEntry(): Mark | null {
     const oldest = this.storage.list()[0];
-    if (oldest === undefined) return null;
+    return oldest === undefined ? null : this.firstEntryOf(oldest);
+  }
+
+  /** The entry that a file begins with, as it is now; null when it has none or it cannot be read. */
+  private firstEntryOf(name: string): Mark | null {
     const line = this.storage
-      .read(oldest)
+      .read(name)
       .split('\n')
       .find((candidate) => candidate !== '');
     if (line === undefined) return null;
@@ -473,9 +504,18 @@ export class AuditLog implements AuditSink {
   private prune(): void {
     const names = this.storage.list();
     const gone = names.slice(0, Math.max(0, names.length - this.maxFiles));
-    for (const name of gone) this.storage.remove(name);
-    // The limit on the number of files let the oldest go: the log begins with what is oldest now.
-    if (gone.length > 0) this.head = this.firstEntry();
+    for (const name of gone) {
+      this.storage.remove(name);
+      this.starts.delete(name);
+    }
+    if (gone.length === 0) return;
+    // The limit on the number of files let the oldest go: the log begins with the entry that the oldest file that is left
+    // was known to begin with. It is not read from the file now: an entry that was taken off its start would then be what
+    // the log is taken to have begun with, and the check would pass again as the file before it went. A file that is not
+    // known (the log did not check out when it was opened) leaves the start as it was, and the check says so.
+    const oldest = this.storage.list()[0];
+    const known = oldest === undefined ? undefined : this.starts.get(oldest);
+    if (known !== undefined) this.head = known;
   }
 }
 

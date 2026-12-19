@@ -434,6 +434,58 @@ describe('rotation', () => {
     storage.remove('audit-000002.jsonl');
     expect(log.verify()).toMatchObject({ ok: false, problem: 'sequence-gap' });
   });
+
+  describe('when it lets the oldest file go', () => {
+    /** Two entries to a file, and two files kept: four entries are two full files. */
+    const small = () => setup({ maxFileBytes: 600, maxFiles: 2 });
+    const add = (log: AuditLog): AuditEntry => log.append({ type: 'system', note: 'x' });
+
+    it('does not take what the next file now begins with for where it began: an entry that was removed from it is still missing', () => {
+      const { log, storage } = small();
+      for (let index = 0; index < 4; index += 1) add(log);
+      const [first, second] = storage.list() as [string, string];
+      expect(storage.lines(second)).toHaveLength(2);
+      // The first entry of the second file is removed: the check says so while the file before it is there to show the gap.
+      storage.setLines(second, storage.lines(second).slice(1));
+      expect(log.verify().ok).toBe(false);
+
+      add(log);
+      add(log);
+      expect(storage.list()).not.toContain(first);
+      expect(log.verify()).toMatchObject({ ok: false, problem: 'head-missing' });
+    });
+
+    it('does not either when the entry was removed while Beekeeper was closed', () => {
+      const { log, storage, open } = small();
+      for (let index = 0; index < 4; index += 1) add(log);
+      const [first, second] = storage.list() as [string, string];
+      storage.setLines(second, storage.lines(second).slice(1));
+
+      const reopened = open();
+      expect(reopened.status().healthy).toBe(false);
+      add(reopened);
+      add(reopened);
+      expect(storage.list()).not.toContain(first);
+      expect(reopened.verify().ok).toBe(false);
+    });
+
+    it('goes on from the entry that the next file was made with, and from the one it was found with when the log was opened', () => {
+      const { log, storage, open } = small();
+      for (let index = 0; index < 4; index += 1) add(log);
+      const reopened = open();
+      // The file that goes is the first of two that this log was opened with: what the second begins with was found then.
+      add(reopened);
+      expect(storage.list()).toHaveLength(2);
+      expect(reopened.verify()).toMatchObject({ ok: true, firstSeq: 3, lastSeq: 5 });
+      for (let index = 0; index < 5; index += 1) add(reopened);
+      expect(storage.list()).toHaveLength(2);
+      expect(reopened.verify()).toMatchObject({ ok: true, lastSeq: 10 });
+      // The files that are left were made by it, and what they begin with is what they were made with.
+      const [oldest] = storage.list() as [string];
+      storage.setLines(oldest, storage.lines(oldest).slice(1));
+      expect(reopened.verify()).toMatchObject({ ok: false, problem: 'head-missing' });
+    });
+  });
 });
 
 describe('reading back', () => {

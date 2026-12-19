@@ -173,6 +173,10 @@ All notable changes to Beekeeper are documented here. The format follows
   reported a broken log for good, while steps went on running with no readable record. The half is now taken back at
   once, or taken off when Beekeeper starts (with a note in the log saying so); while it cannot be removed, nothing is
   written and no step runs.
+- Removing an entry from the log while Beekeeper runs can no longer be undone by the log rotating. When the limit on the
+  number of files let the oldest file go, the log took what the next file began with, as it was then, for where the log
+  began, so an entry that had been removed from the start of that file was forgotten and the check passed again. The
+  start is now the entry that each file was made with, or was found with when the log was opened and checked out.
 - A screenshot that could not be taken away when a request was stopped (its file was locked) is no longer taken away later
   as a file that it may no longer be. The kept picture is now taken away at the next screenshot only while the file still
   holds the very picture that was written: when somebody has put another file at that name since, or the new screenshot
