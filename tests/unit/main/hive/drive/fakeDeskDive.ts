@@ -32,6 +32,8 @@ export class FakeDeskDive {
   generation = 1;
   /** The program does not say which generation it is in (another version of it, or a reply that is not as it should be). */
   omitGeneration = false;
+  /** How session_resume is answered: with the status of the session, as the program does, or with something that is not one. */
+  resumeAnswer: 'status' | 'garbled' = 'status';
   /**
    * As the real program does: a status that is asked while a step runs is answered only when that step is over, which a stop
    * (or a takeover) brings about, and then with the state that the session is in by then.
@@ -197,7 +199,10 @@ export class FakeDeskDive {
         return;
       case 'session_resume':
         if (this.state !== 'running') this.state = 'ready';
-        proc.reply(id, this.result(this.status()));
+        proc.reply(
+          id,
+          this.result(this.resumeAnswer === 'garbled' ? { resumed: true } : this.status()),
+        );
         return;
       case 'desktop_observe': {
         if (this.blocked(proc, id)) return;

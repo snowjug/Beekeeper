@@ -323,11 +323,14 @@ export class DeskDiveEngine implements DesktopPort {
     }
     // The stop is to be undone: the engine's own may let the session go on again from now.
     this.stoppedOnPurpose = false;
+    // What the program said of its session before this is not what it will have said when it has gone on: a program whose reply
+    // does not say which generation it went on in (or is not understood) is not taken for one that stayed in the same.
+    if (only !== undefined) this.heard = null;
     await this.call('session_resume', {}, signal, this.timeouts.observeMs);
     // Going on changes no generation. Another one means that the user stopped or took over the session while the program
-    // was asked, and it has gone on over that: it is put back, as it would be by a stop that was asked for.
-    const now = this.interruptions();
-    if (only !== undefined && now !== null && now !== only) {
+    // was asked, and it has gone on over that: it is put back, as it would be by a stop that was asked for. A program that does
+    // not say which generation it went on in cannot be told from that, and is put back as well.
+    if (only !== undefined && this.interruptions() !== only) {
       await this.stop();
       throw failure('stopped');
     }

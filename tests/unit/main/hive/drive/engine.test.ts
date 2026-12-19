@@ -1408,6 +1408,30 @@ describe('which stop or takeover the session is in', () => {
       await expect(codeOf(engine.observe(signal))).resolves.toBe('stopped');
     });
 
+    it('puts the stop back when the program does not say which generation it went on in: that cannot be told from a stop of the user', async () => {
+      const { engine, deskdive, mark, signal } = await stoppedByTheUser();
+      deskdive.defer.add('session_resume');
+      const resuming = codeOf(engine.resume(signal, mark));
+      await settle();
+      expect(deskdive.called('session_resume')).toHaveLength(1);
+      deskdive.userStops();
+      deskdive.omitGeneration = true;
+      deskdive.releaseDeferred();
+      expect(await resuming).toBe('stopped');
+      expect(deskdive.called('session_stop')).toHaveLength(1);
+      expect(deskdive.state).toBe('terminated');
+      deskdive.omitGeneration = false;
+      await expect(codeOf(engine.observe(signal))).resolves.toBe('stopped');
+    });
+
+    it('puts the stop back when what the program said of going on is not understood: nothing says that none came in between', async () => {
+      const { engine, deskdive, mark, signal } = await stoppedByTheUser();
+      deskdive.resumeAnswer = 'garbled';
+      expect(await codeOf(engine.resume(signal, mark))).toBe('stopped');
+      expect(deskdive.called('session_stop')).toHaveLength(1);
+      expect(deskdive.state).toBe('terminated');
+    });
+
     it('keeps it stopped for good once it was put back: nothing of the engine lets it go on again by itself', async () => {
       const { engine, deskdive, mark, signal } = await stoppedByTheUser();
       deskdive.defer.add('session_resume');
