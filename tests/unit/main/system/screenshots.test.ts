@@ -126,4 +126,26 @@ describe('takeScreenshot', () => {
     await kept.api.takeScreenshot(new AbortController().signal);
     expect(kept.fs.files.size).toBe(1);
   });
+
+  it('keeps nothing when the stop comes while the file is being written: what was written for the request is taken away again', async () => {
+    const stop = new AbortController();
+    const reason = new Error('stopped');
+    const { api, fs } = setup();
+    const write = fs.writeNewFile.bind(fs);
+    // The write itself takes time (Pictures is often synchronised to the cloud), and the stop comes inside it.
+    fs.writeNewFile = async (path, data) => {
+      await write(path, data);
+      stop.abort(reason);
+    };
+    await expect(api.takeScreenshot(stop.signal)).rejects.toBe(reason);
+    expect(fs.files.size).toBe(0);
+  });
+
+  it('keeps the file when the stop comes after it was written and handed back: the request has what it asked for', async () => {
+    const stop = new AbortController();
+    const { api, fs } = setup();
+    const result = await api.takeScreenshot(stop.signal);
+    stop.abort(new Error('stopped'));
+    expect(fs.files.has(result.path.toLowerCase())).toBe(true);
+  });
 });

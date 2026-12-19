@@ -52,6 +52,15 @@ describe('nodeFs', () => {
     ).rejects.toMatchObject({ code: 'ENOENT' });
   });
 
+  it('takes a file away again, and a file that is not there is no failure', async () => {
+    mkdirSync(SCRATCH, { recursive: true });
+    const file = join(SCRATCH, 'to-remove.txt');
+    writeFileSync(file, 'x');
+    await nodeFs.remove(file);
+    expect(await nodeFs.exists(file)).toBe(false);
+    await expect(nodeFs.remove(file)).resolves.toBeUndefined();
+  });
+
   it('tells what a path is without following it: a link is a link, whatever it leads to', async () => {
     const root = join(SCRATCH, 'kinds');
     mkdirSync(join(root, 'folder'), { recursive: true });

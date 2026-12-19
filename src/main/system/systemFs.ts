@@ -1,4 +1,4 @@
-import { access, lstat, mkdir, readdir, writeFile } from 'node:fs/promises';
+import { access, lstat, mkdir, readdir, rm, writeFile } from 'node:fs/promises';
 
 export interface DirEntry {
   name: string;
@@ -21,6 +21,8 @@ export interface SystemFs {
   mkdir(path: string): Promise<void>;
   /** Fails with EEXIST when the file already exists. */
   writeNewFile(path: string, data: Uint8Array): Promise<void>;
+  /** Takes a file away again; a file that is not there is no failure. */
+  remove(path: string): Promise<void>;
 }
 
 export const nodeFs: SystemFs = {
@@ -56,5 +58,8 @@ export const nodeFs: SystemFs = {
   },
   async writeNewFile(path, data) {
     await writeFile(path, data, { flag: 'wx' });
+  },
+  async remove(path) {
+    await rm(path, { force: true });
   },
 };

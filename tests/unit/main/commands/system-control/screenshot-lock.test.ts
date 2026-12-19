@@ -169,9 +169,14 @@ describe('screenshot run of a request that is replaced', () => {
 
   /** The way a picture is really taken and saved, with the steps that take time under the control of the test. */
   function taken() {
+    // What is on the disk: a file that was written and not taken away again.
     const saved: string[] = [];
-    const gates = { capture: Promise.resolve(), folder: Promise.resolve() };
-    const entered = { capture: false, folder: false };
+    const gates = {
+      capture: Promise.resolve(),
+      folder: Promise.resolve(),
+      write: Promise.resolve(),
+    };
+    const entered = { capture: false, folder: false, write: false };
     const fs: SystemFs = {
       kind: () => Promise.resolve(null),
       readdir: () => Promise.resolve([]),
@@ -180,8 +185,14 @@ describe('screenshot run of a request that is replaced', () => {
         entered.folder = true;
         return gates.folder;
       },
-      writeNewFile(written) {
+      async writeNewFile(written) {
+        entered.write = true;
+        await gates.write;
         saved.push(written);
+      },
+      remove(gone) {
+        const at = saved.indexOf(gone);
+        if (at >= 0) saved.splice(at, 1);
         return Promise.resolve();
       },
     };
@@ -198,7 +209,7 @@ describe('screenshot run of a request that is replaced', () => {
     return { saved, gates, entered, takeScreenshot: api.takeScreenshot };
   }
 
-  it.each(['capture', 'folder'] as const)(
+  it.each(['capture', 'folder', 'write'] as const)(
     'saves nothing and opens nothing when the request is replaced while the %s is awaited',
     async (step) => {
       const { saved, gates, entered, takeScreenshot } = taken();

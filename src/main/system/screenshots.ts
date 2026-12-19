@@ -65,11 +65,17 @@ export function createScreenshotApi(options: ScreenshotOptions): ScreenshotApi {
         const path = win32.join(picturesDir, screenshotFileName(takenAt, attempt));
         try {
           await fs.writeNewFile(path, png);
-          return { path, width, height };
         } catch (error) {
           if ((error as NodeJS.ErrnoException).code === 'EEXIST') continue;
           throw new SystemError('failed', 'Could not save the screenshot.', { cause: error });
         }
+        // The stop came while the file was being written (the folder is often synchronised, so that takes a while): what
+        // was written for a request that is no more is not kept, and the request ends as it would have before the write.
+        if (signal?.aborted) {
+          await fs.remove(path).catch(() => undefined);
+          signal.throwIfAborted();
+        }
+        return { path, width, height };
       }
       throw new SystemError('failed', 'Could not find a free file name for the screenshot.');
     },

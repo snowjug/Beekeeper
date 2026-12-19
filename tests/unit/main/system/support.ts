@@ -173,6 +173,11 @@ export function createMemoryFs(
       names.set(key(path), path);
       return Promise.resolve();
     },
+    remove(path) {
+      files.delete(key(path));
+      names.delete(key(path));
+      return Promise.resolve();
+    },
   };
 }
 
