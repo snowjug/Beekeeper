@@ -257,6 +257,8 @@ describe('the Queen and the screen', () => {
     let looked = 0;
     let peeked = 0;
     let resumed = 0;
+    /** What each resume was asked from: the stop or takeover that it is for, when it says one. */
+    const resumedWith: Array<string | undefined> = [];
     let released = 0;
     let stopped = 0;
     let screenReleased = 0;
@@ -283,8 +285,9 @@ describe('the Queen and the screen', () => {
       release: () => {
         released += 1;
       },
-      resume: () => {
+      resume: (_signal, only) => {
         resumed += 1;
+        resumedWith.push(only);
         options.onResume?.();
         return Promise.resolve();
       },
@@ -333,6 +336,7 @@ describe('the Queen and the screen', () => {
       observed,
       peeked: () => peeked,
       resumed: () => resumed,
+      resumedWith: () => resumedWith,
       released: () => released,
       stopped: () => stopped,
       screenReleased: () => screenReleased,
@@ -1095,6 +1099,92 @@ describe('the Queen and the screen', () => {
       expect(built.observed).toEqual([]);
       built.queen.manager.control(built.queen.manager.current()?.id ?? '', 'cancel');
       await built.queen.manager.idle();
+    });
+  });
+
+  describe('a user who touches the mouse while the task looks', () => {
+    const TURNS: readonly (readonly RunEvent[])[] = [
+      [call('use_screen', WHY, 'u'), done],
+      [call('look_at_screen', {}, 'a'), done],
+      [text('Notepad is open.'), done],
+    ];
+
+    /** The look waits at a gate; the user takes the mouse while it does, and the engine pauses itself. */
+    async function takingTheMouse(options: {
+      guardian?: Partial<Settings['guardian']>;
+      failures?: number;
+    }) {
+      const engine = { state: 'ready' as EngineState, failures: options.failures ?? 0 };
+      let open: () => void = () => undefined;
+      const hold = {
+        gate: new Promise<void>((resolve) => {
+          open = resolve;
+        }) as Promise<void> | null,
+      };
+      const built = withScreen({
+        ...(options.guardian === undefined ? {} : { guardian: options.guardian }),
+        engineState: () => engine.state,
+        peek: () => engine.state,
+        observeHold: hold,
+        pollMs: 5,
+        onResume: () => {
+          if (engine.failures > 0) {
+            engine.failures -= 1;
+            throw new Error('the engine is gone');
+          }
+          engine.state = 'ready';
+        },
+        turns: TURNS,
+      });
+      const states = new Set<string>();
+      built.queen.manager.onChange((view) => states.add(view.state));
+      built.queen.port.start(REQUEST);
+      await vi.waitFor(() => expect(built.observed).toHaveLength(1));
+      engine.state = 'paused';
+      return { ...built, states, open, engine };
+    }
+
+    it('holds a task that works the screen for them, and does not let the engine go on by itself', async () => {
+      const built = await takingTheMouse({});
+      await vi.waitFor(() => expect(built.queen.manager.current()?.state).toBe('paused'));
+      expect(built.resumed()).toBe(0);
+      built.queen.manager.control(built.queen.manager.current()?.id ?? '', 'cancel');
+      built.open();
+      await built.queen.manager.idle();
+    });
+
+    it('does not hold a task of a user who is guided and does the steps themselves: the engine goes on at once, and the task with it', async () => {
+      const built = await takingTheMouse({ guardian: { autonomy: 'suggest' } });
+      await vi.waitFor(() => expect(built.resumed()).toBe(1));
+      expect(built.engine.state).toBe('ready');
+      // From the very pause that the user's touch made, and not from any: a stop that came after it is not undone.
+      expect(built.resumedWith()).toEqual(['one']);
+      expect(built.states.has('paused')).toBe(false);
+      built.open();
+      await built.queen.manager.idle();
+      expect(built.queen.manager.list()[0]).toMatchObject({ state: 'succeeded' });
+      expect(built.states.has('paused')).toBe(false);
+    });
+
+    it('goes on only when the engine has, and keeps the task held when it cannot, until a press that works', async () => {
+      const built = await takingTheMouse({ failures: 1 });
+      await vi.waitFor(() => expect(built.queen.manager.current()?.state).toBe('paused'));
+      const id = built.queen.manager.current()?.id ?? '';
+      expect(built.queen.manager.control(id, 'resume')).toBe(true);
+      await vi.waitFor(() => expect(built.resumed()).toBe(1));
+      await vi.waitFor(() =>
+        expect(built.queen.manager.current()?.notice).toContain('could not be let go on'),
+      );
+      expect(built.queen.manager.current()?.state).toBe('paused');
+      expect(built.engine.state).toBe('paused');
+
+      expect(built.queen.manager.control(id, 'resume')).toBe(true);
+      await vi.waitFor(() => expect(built.queen.manager.current()?.state).toBe('running'));
+      expect(built.resumed()).toBe(2);
+      expect(built.engine.state).toBe('ready');
+      built.open();
+      await built.queen.manager.idle();
+      expect(built.queen.manager.list()[0]).toMatchObject({ state: 'succeeded' });
     });
   });
 

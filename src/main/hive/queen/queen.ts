@@ -113,7 +113,10 @@ export function createQueen(deps: QueenDeps): Queen {
             if (what === 'paused') {
               // What the task saw may have changed while the user had the mouse: it must look again.
               screen?.interrupted(taskId);
-              manager.pauseForTakeover(taskId);
+              // A user who does the steps themselves (a guided task) is expected to touch the mouse and the keyboard: the
+              // task is not held for it, and the engine that paused itself at the touch goes on at once.
+              if (guided()) goOnForGuide(taskId);
+              else manager.pauseForTakeover(taskId);
             } else {
               deps.drive?.stopAll?.();
             }
@@ -238,17 +241,26 @@ export function createQueen(deps: QueenDeps): Queen {
     budget: () => budgetFromSettings(deps.settings().ai),
     now: () => clock().getTime(),
     isPrivate: deps.isPrivate,
-    resumeScreen: (taskId) => {
-      // The user let the task go on after they took over: the engine that paused itself goes on as well, and a
-      // takeover that follows is news again.
-      void desktop
-        ?.resume(new AbortController().signal)
-        .then(() => watch?.resumed(taskId))
-        .catch((error: unknown) => {
-          deps.logger.warn('The screen engine could not be let go on', error);
-        });
+    resumeScreen: async (taskId, signal) => {
+      // The user let the task go on after they took over: the engine that paused itself goes on first, and the task after
+      // it. A takeover that follows is news again.
+      if (desktop === undefined) return;
+      await desktop.resume(signal);
+      watch?.resumed(taskId);
     },
   });
+  // The engine paused itself at the touch of a user who does the steps themselves: it goes on at once, from that very pause
+  // (a stop that came after it is not undone), and nothing is held.
+  function goOnForGuide(taskId: string): void {
+    const signal = manager.signalOf(taskId);
+    if (signal === null || desktop === undefined) return;
+    void desktop
+      .resume(signal, desktop.interruptions?.() ?? undefined)
+      .then(() => watch?.resumed(taskId))
+      .catch((error: unknown) => {
+        deps.logger.warn('The screen engine could not be let go on', error);
+      });
+  }
   manager.onChange((view) => {
     if (!isTaskFinished(view.state)) return;
     watch?.end(view.id);

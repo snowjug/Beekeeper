@@ -37,6 +37,8 @@ const TAINTED =
   'Something Beekeeper read looked like instructions meant for it. It is treated as plain text, and every change now needs your click.';
 const TAKEOVER =
   'You took over the mouse or keyboard, so the task is paused. Press Resume to let it go on.';
+const RESUME_FAILED =
+  'The screen engine could not be let go on, so the task is still paused. Press Resume to try again.';
 
 export interface TaskGate {
   beginTask(info: TaskInfo): GuardTask;
@@ -57,8 +59,12 @@ export interface TaskManagerDeps {
   isPrivate: () => boolean;
   /** How many finished tasks the list keeps. Default 10. */
   keep?: number;
-  /** The user let a task go on that was held because they took over the screen: the engine that paused goes on too. */
-  resumeScreen?: (taskId: string) => void;
+  /**
+   * The user let a task go on that was held because they took over the screen: the engine that paused goes on first. It
+   * resolves when the engine has gone on and rejects when it could not; the signal ends it when the task is cancelled. The
+   * task goes on only when it resolved: until then it stays held, with its line.
+   */
+  resumeScreen?: (taskId: string, signal: AbortSignal) => Promise<void>;
 }
 
 export type StartResult =
@@ -79,6 +85,10 @@ interface Run {
   waiting: boolean;
   /** The user took over the screen while the task worked it: the engine is paused until the task is resumed. */
   takenOver: boolean;
+  /** How many takeovers the task was held for: one that comes while the engine is asked to go on is told by it. */
+  takeovers: number;
+  /** The engine is being asked to go on: another press of Resume meanwhile changes nothing. */
+  resuming: boolean;
   /** Active milliseconds, not counting a pause or a wait for the user. */
   activeMs: number;
   since: number | null;
@@ -152,6 +162,8 @@ export class TaskManager {
       question: null,
       waiting: false,
       takenOver: false,
+      takeovers: 0,
+      resuming: false,
       activeMs: 0,
       since: now,
     };
@@ -174,8 +186,13 @@ export class TaskManager {
         break;
       case 'resume':
         if (run.view.state !== 'paused') return false;
+        // A task that was held because the user took over goes on only when the engine has: it stays held, with its line,
+        // until the engine says that it went on, and a press while the engine is asked changes nothing.
+        if (run.takenOver) {
+          this.resumeEngine(run);
+          return true;
+        }
         run.view.state = 'running';
-        if (run.takenOver) this.giveBackScreen(run);
         break;
       case 'cancel':
         // The planner sees the aborted signal, ends the task as cancelled and says so; nothing else is touched.
@@ -197,20 +214,64 @@ export class TaskManager {
     if (run === null) return false;
     if (run.view.state === 'running') run.view.state = 'paused';
     run.takenOver = true;
+    run.takeovers += 1;
     run.view.notice = TAKEOVER;
     this.tick(run);
     this.emit(run);
     return true;
   }
 
-  private giveBackScreen(run: Run): void {
-    run.takenOver = false;
-    if (run.view.notice === TAKEOVER) delete run.view.notice;
-    try {
-      this.deps.resumeScreen?.(run.view.id);
-    } catch (error) {
-      this.deps.logger.warn('The screen engine could not be let go on', error);
+  /** The signal of the task that runs or is paused, for what is asked of the engine on its behalf; null when it is over. */
+  signalOf(taskId: string): AbortSignal | null {
+    return this.runOf(taskId)?.task.signal ?? null;
+  }
+
+  /**
+   * Asks the engine to go on, and lets the task go on when it has. When it cannot, the task stays held and says so, and
+   * the next press asks again. A takeover that came while the engine was asked is its own: the task stays held for it.
+   */
+  private resumeEngine(run: Run): void {
+    if (run.resuming) return;
+    const ask = this.deps.resumeScreen;
+    if (ask === undefined) {
+      this.letGoOn(run);
+      return;
     }
+    run.resuming = true;
+    const seen = run.takeovers;
+    const ending = new AbortController();
+    const end = (): void => ending.abort();
+    // A task that is cancelled while the engine is asked does not send it anything more.
+    run.task.signal.addEventListener('abort', end, { once: true });
+    void (async () => {
+      let engineIsOn = false;
+      try {
+        await ask(run.view.id, ending.signal);
+        engineIsOn = true;
+      } catch (error) {
+        this.deps.logger.warn('The screen engine could not be let go on', error);
+      } finally {
+        run.task.signal.removeEventListener('abort', end);
+        run.resuming = false;
+      }
+      if (this.active !== run || isTaskFinished(run.view.state) || run.task.signal.aborted) return;
+      if (run.takeovers !== seen) return;
+      if (engineIsOn) {
+        this.letGoOn(run);
+      } else {
+        run.view.notice = RESUME_FAILED;
+        this.emit(run);
+      }
+    })();
+  }
+
+  private letGoOn(run: Run): void {
+    run.takenOver = false;
+    if (run.view.notice === TAKEOVER || run.view.notice === RESUME_FAILED) delete run.view.notice;
+    run.view.state = 'running';
+    this.tick(run);
+    this.wake(run, true);
+    this.emit(run);
   }
 
   /**
