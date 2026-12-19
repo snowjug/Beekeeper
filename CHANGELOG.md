@@ -339,6 +339,14 @@ All notable changes to Beekeeper are documented here. The format follows
 - Cancelling the download of the screen engine in the moment that it is unpacked, checked or put in place now ends the
   install and leaves nothing of it (before, the engine was installed and the card said it was ready); a cancel that comes
   after the install is done finds it done.
+- A credential whose name is written with the dotted capital I or the dotless i of Turkish (`apı_key=...`) is redacted again
+  from the audit log, the logs and the guard that refuses to type a secret in pieces (an earlier change of this release had
+  stopped it from matching them), while a text in Turkish is still shown as it is written.
+- A task that you took over goes on again only from the pause that you saw: a double Escape that comes while Resume is on its
+  way to the screen engine is not undone (the engine is put back to stopped and the task stays paused), and when the engine
+  cannot say which pause it is in, nothing is resumed. A Resume that was sent to the engine and then given up (the task was
+  stopped, or the engine did not answer in time) ends the engine, so that a late answer cannot make it ready again over a
+  stop. Cancel followed by Resume or Pause on a task that is still on its way out no longer sends the engine anything.
 
 ## [1.1.1] - 2026-11-11
 
