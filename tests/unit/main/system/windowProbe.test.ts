@@ -162,6 +162,18 @@ function probeOf(screen: FakeScreen, ownImages: readonly (string | null)[] = [SE
   return { ...world, probe };
 }
 
+/** A native module that answers every function by name with the fake screen's. */
+function koffiOf(win32: Win32Probe): KoffiLike {
+  return {
+    load: () => ({
+      func: (definition: string) => {
+        const name = /(\w+)\(/.exec(definition)?.[1] ?? '';
+        return win32[`${name.charAt(0).toLowerCase()}${name.slice(1)}` as keyof Win32Probe];
+      },
+    }),
+  };
+}
+
 const NOTEPAD: FakeWindow = {
   handle: 10,
   pid: 100,
@@ -482,6 +494,17 @@ describe('giving the keys to a window', () => {
     const { probe } = probeOf({ ...stack(), throws: true });
     expect(await probe.activate(SOME_WINDOW, signal)).toBe(false);
   });
+
+  it('does not ask Windows for the keys once the task was stopped, and gives them when it was not', async () => {
+    const { probe, focused } = probeOf(stack());
+    const notepad = (await probe.visible(signal))?.find((window) => window.id === '10');
+    const stopped = new AbortController();
+    stopped.abort();
+    expect(await probe.activate(notepad as ProbedWindow, stopped.signal)).toBe(false);
+    expect(focused).toEqual([]);
+    expect(await probe.activate(notepad as ProbedWindow, signal)).toBe(true);
+    expect(focused).toEqual([10]);
+  });
 });
 
 describe('the probe of this PC', () => {
@@ -512,6 +535,32 @@ describe('the probe of this PC', () => {
     expect(await probe.foreground(signal)).toBeNull();
     expect(await probe.activate(SOME_WINDOW, signal)).toBe(false);
     expect(load).toHaveBeenCalledTimes(1);
+  });
+
+  it('gives no window the keys when the task was stopped while the native module was still loading', async () => {
+    const { win32, focused } = fake({ stack: [MAIL, NOTEPAD], images: IMAGES, front: 20 });
+    let ready: (koffi: KoffiLike) => void = () => undefined;
+    const load = vi.fn(
+      () =>
+        new Promise<KoffiLike>((resolve) => {
+          ready = resolve;
+        }),
+    );
+    const probe = createLazyWindowProbe({
+      platform: 'win32',
+      load,
+      selfPid: SELF_PID,
+      ownImages: () => [SELF_IMAGE],
+    });
+    const stopped = new AbortController();
+    const pending = probe.activate(SOME_WINDOW, stopped.signal);
+    stopped.abort();
+    ready(koffiOf(win32));
+    expect(await pending).toBe(false);
+    expect(focused).toEqual([]);
+    // The same window is given the keys when the task goes on: the stop is the only thing that kept it from them.
+    expect(await probe.activate(SOME_WINDOW, signal)).toBe(true);
+    expect(focused).toEqual([10]);
   });
 
   it('binds every function it uses, by name, from the libraries of Windows', () => {

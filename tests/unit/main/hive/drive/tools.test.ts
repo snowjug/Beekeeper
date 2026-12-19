@@ -295,6 +295,9 @@ function setup(
 const pixels = (outcome: StepOutcome): string[] =>
   (outcome.pictures ?? []).map((p: Picture) => p.data);
 
+/** Lets what a step that was given up (the task was stopped) still has in hand run to its end. */
+const afterTheStop = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
+
 /** How many times the tools waited for the screen to settle (not for a mark to be seen). */
 const settlePauses = (sleep: { mock: { calls: ReadonlyArray<readonly unknown[]> } }): number =>
   sleep.mock.calls.filter(([milliseconds]) => milliseconds === SETTLE_MS).length;
@@ -3902,6 +3905,23 @@ describe('when answering a question took the keys to a window of Beekeeper itsel
     expect(windows.activations).toEqual([notepad]);
   });
 
+  it('gives the keys back to no window when the task is stopped while the windows are listed, and does nothing', async () => {
+    const { run, task, desktop, windows, approvals, take, bar } = await asked();
+    approvals.onAsk = (question) => {
+      take(bar, 1);
+      windows.whenAsked = (what) => {
+        if (what === 'visible') task.cancel();
+      };
+      question.answer('approved');
+    };
+    const outcome = await run(task, 'type_text', { text: 'hello' });
+    await afterTheStop();
+    expect(outcome.status).toBe('stopped');
+    expect(windows.asked).toContain('visible');
+    expect(windows.activations).toEqual([]);
+    expect(desktop.acts).toEqual([]);
+  });
+
   it('leaves alone a window that the user went to while the question was open, and does nothing', async () => {
     const { run, task, desktop, windows, approvals, take, mail } = await asked();
     approvals.onAsk = (question) => {
@@ -3999,6 +4019,20 @@ describe('when answering a question took the keys to a window of Beekeeper itsel
       await run(task, 'use_screen', reason);
       await run(task, 'look_at_screen');
       expect(windows.activations).toEqual([mail]);
+    });
+
+    it('brings forward no window when the task is stopped while the windows are listed', async () => {
+      const { begin, run, windows } = underTheBar();
+      const task = begin();
+      await run(task, 'use_screen', reason);
+      windows.whenAsked = (what) => {
+        if (what === 'visible') task.cancel();
+      };
+      const looked = await run(task, 'look_at_screen');
+      await afterTheStop();
+      expect(looked.status).toBe('stopped');
+      expect(windows.asked).toContain('visible');
+      expect(windows.activations).toEqual([]);
     });
 
     it('does not bring forward a window that lets every click through, one that is Beekeeper\u2019s own, or one whose program Windows cannot name', async () => {

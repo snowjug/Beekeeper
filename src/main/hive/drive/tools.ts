@@ -674,6 +674,8 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
       const front = await probe.foreground(signal);
       if (front === null || !front.own) return;
       const windows = await probe.visible(signal);
+      // A stop that came while the windows were listed gives the keys to no window: the step was given up already.
+      if (signal.aborted) return;
       let there = was === null ? undefined : windows?.find((window) => sameProbed(window, was));
       if (there === undefined && below) there = windows?.find(mayHaveHadTheKeys);
       if (there !== undefined) await probe.activate(there, signal);

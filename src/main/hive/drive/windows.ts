@@ -53,7 +53,8 @@ export interface WindowProbe {
   /**
    * Gives the keys to a window that was listed, as the user does by clicking it, and says whether it is the window in
    * front afterwards. A handle that does not belong to the window that was listed any more (another process or another
-   * program has it now) is left alone. Never throws.
+   * program has it now) is left alone, and so is every window once the signal is aborted: nothing is asked of Windows
+   * after a stop. Never throws.
    */
   activate(window: ProbedWindow, signal: AbortSignal): Promise<boolean>;
 }

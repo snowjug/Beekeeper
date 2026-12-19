@@ -286,8 +286,10 @@ export function createWindowProbe(win32: Win32Probe, options: WindowProbeOptions
       }
     },
 
-    activate(window) {
+    activate(window, signal) {
       try {
+        // A task that was stopped gives the keys to no window, however late the question reaches Windows.
+        if (signal.aborted) return Promise.resolve(false);
         const handle = Number(window.id);
         if (!Number.isSafeInteger(handle) || handle <= 0) return Promise.resolve(false);
         // A handle may be given to another window when the one that had it is closed: the keys go only to a window of the
