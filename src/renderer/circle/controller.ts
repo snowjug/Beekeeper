@@ -387,12 +387,21 @@ export class CircleController {
     });
   }
 
-  async askAi(question: string): Promise<void> {
+  /**
+   * `shown` is what the answer card shows as the question when that is not the text sent: a
+   * one-tap preset sends a long, tuned question and shows its short label.
+   */
+  async askAi(question: string, shown?: string): Promise<void> {
     await this.withSelection('Could not ask Azure OpenAI', async (sessionId, rect) => {
       const streamId = newStreamId();
-      this.store
-        .getState()
-        .setAi({ status: 'streaming', text: '', streamId, question, message: '', notice: '' });
+      this.store.getState().setAi({
+        status: 'streaming',
+        text: '',
+        streamId,
+        question: shown ?? question,
+        message: '',
+        notice: '',
+      });
       await this.bridge.invoke('circle:askAi', {
         sessionId,
         rect,

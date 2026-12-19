@@ -24,6 +24,14 @@ All notable changes to Beekeeper are documented here. The format follows
 - **Audit log viewer.** Settings > Guardian > Audit log lists the newest entries of the audit log in plain words,
   checks the hash chain ("The chain is intact", or the file and line where it breaks) and can clear the log. Every
   change of the Guardian settings is now recorded there too, so loosening a rule leaves a trace.
+- **One-tap questions about a circled region.** The results of Circle to Search have three buttons above the question
+  field: **What is this?** (names an object, product, plant, animal, landmark, logo or app and says how sure it is, with
+  the brand, the model and what to search for when it is a product), **Explain this** (an error message, log line,
+  warning or piece of code: what it says, the likely cause, the first thing to try) and **Explain this chart or
+  document**. They send a carefully worded question about the same crop to the AI service that you already set up, by
+  the same opt-in path as "Ask about this": nothing new is sent anywhere. The answer card shows the label of the button
+  and not the long question, a question you typed is left as it is, the buttons wait while an answer streams, and they
+  are not there when no AI service is set up. The answers are the model's guess; none was run against a live service.
 - **Private session.** The lock button in the assistant bar (and Settings > Guardian > Private session) starts a
   private session: until you end it or quit Beekeeper nothing you ask is added to the history, and when it ends the
   conversation so far is forgotten. It is off at every start. The audit log notes only that a session started and

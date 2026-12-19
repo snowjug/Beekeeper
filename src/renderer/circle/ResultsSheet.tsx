@@ -6,6 +6,7 @@ import type { Rect } from '@shared/geometry';
 import { detectSmartActions, type SmartActionType } from '@shared/smartActions';
 import { AnswerMarkdown } from './AnswerMarkdown';
 import { useController } from './context';
+import { ASK_PRESETS, type AskPresetId } from './presets';
 import { useCircleStore, type AiState } from './store';
 
 const SMART_ICONS: Record<SmartActionType, IconName> = {
@@ -14,6 +15,12 @@ const SMART_ICONS: Record<SmartActionType, IconName> = {
   phone: 'phone',
   date: 'calendar',
   math: 'calculator',
+};
+
+const PRESET_ICONS: Record<AskPresetId, IconName> = {
+  identify: 'help',
+  'explain-error': 'warning',
+  'explain-chart': 'note',
 };
 
 const THUMB_WIDTH = 104;
@@ -222,6 +229,20 @@ function AskSection() {
   return (
     <section className="bk-glass-card rounded-card p-4" aria-label="Ask about this">
       <SectionTitle icon="sparkle">Ask about this</SectionTitle>
+      <div role="group" aria-label="Quick questions" className="mb-3 flex flex-wrap gap-2">
+        {ASK_PRESETS.map((preset) => (
+          <Button
+            key={preset.id}
+            size="sm"
+            icon={PRESET_ICONS[preset.id]}
+            title={preset.description}
+            disabled={streaming}
+            onClick={() => void controller.askAi(preset.question, preset.label)}
+          >
+            {preset.label}
+          </Button>
+        ))}
+      </div>
       <form
         className="flex gap-2"
         onSubmit={(event) => {
@@ -233,7 +254,7 @@ function AskSection() {
           value={question}
           onChange={(event) => setQuestion(event.target.value)}
           aria-label="Question about the selected area"
-          placeholder="What is this? (or ask your own question)"
+          placeholder="Or ask your own question"
           maxLength={500}
           className="h-9 min-w-0 flex-1 rounded-control border border-line bg-sunken px-3 text-[14px] text-fg placeholder:text-fg-faint"
         />
