@@ -152,6 +152,11 @@ All notable changes to Beekeeper are documented here. The format follows
   "Read-only mode is on" instead. Before, a mistyped or misheard command opened a browser even then.
 - A long answer of the optional Azure OpenAI feature is no longer cut off after 30 seconds. The old client limited the
   whole answer to 30 seconds; the time limit now applies to the start of the answer and to silences in it.
+- "Open Paint" (or Notepad, or Snipping Tool) no longer says "Opening Paint" when Windows has taken that program away
+  or could not start it. These three are offered only where Windows has the program (the Start menu's own entry with
+  that name is used instead when the PC has it in another form), and the programs that Beekeeper starts through
+  `cmd /c start` are watched: when `cmd` ends with an error the answer is "Starting Paint failed: Windows could not
+  start it", and it is not recorded as an opening.
 
 ## [1.1.1] - 2026-11-11
 

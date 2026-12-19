@@ -1,7 +1,7 @@
 import { win32 } from 'node:path';
 import type { Logger } from '@shared/logger';
 import { normalizeAppName } from './appAliases';
-import { builtinApps } from './builtinApps';
+import { presentBuiltinApps } from './builtinApps';
 import { getEnv } from './exec';
 import { isRecord } from './guards';
 import type { PowerShellRunner } from './powershell';
@@ -219,7 +219,7 @@ export class AppIndex {
 
   private async scanFast(): Promise<InstalledApp[]> {
     const { env, fs, logger } = this.options;
-    const builtins = builtinApps();
+    const builtins = await presentBuiltinApps(fs, env);
     try {
       const shortcuts = await scanStartMenu(startMenuRoots(env), fs, logger);
       return [...builtins, ...shortcuts.map(shortcutApp)];

@@ -213,3 +213,10 @@ export const silent = {
   warn: () => undefined,
   error: () => undefined,
 };
+
+/** The programs that Windows can have taken away, where they are on a PC that has them (the home of Windows is C:\Windows). */
+export const REMOVABLE_PROGRAMS: readonly string[] = [
+  'C:\\Windows\\System32\\notepad.exe',
+  'C:\\Windows\\System32\\mspaint.exe',
+  'C:\\Windows\\System32\\SnippingTool.exe',
+];

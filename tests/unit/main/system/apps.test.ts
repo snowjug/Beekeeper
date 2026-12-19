@@ -1,7 +1,7 @@
 import { describe, expect, it, vi, type Mock } from 'vitest';
 import { createAppsApi } from '@main/system/apps';
 import type { DriveKind } from '@main/system/drives';
-import { resolveSystemPaths, type SpawnDetachedFn } from '@main/system/exec';
+import { resolveSystemPaths, LauncherFailed, type SpawnDetachedFn } from '@main/system/exec';
 import type { InstalledApp } from '@main/system/types';
 import { silentLogger, type Logger } from '@shared/logger';
 import {
@@ -9,6 +9,7 @@ import {
   createMemoryFs,
   fakeExec,
   fakeRunner,
+  REMOVABLE_PROGRAMS,
   type ExecCall,
   type RunnerCall,
 } from './support';
@@ -33,6 +34,8 @@ const pidOf = (call: { args: readonly string[] }): string =>
 
 interface Options {
   files?: readonly string[];
+  /** The programs of Windows that are on the disk (the three that can be removed, by default). */
+  programs?: readonly string[];
   uwp?: unknown;
   windows?: unknown;
   /** The windows as they are at the moment each helper call is made, when they change meanwhile. */
@@ -81,7 +84,7 @@ function setup(options: Options = {}) {
     return options.execHandler?.(call) ?? { stdout: '', stderr: '' };
   });
   const spawnDetached = options.spawnDetached ?? vi.fn<SpawnDetachedFn>(() => Promise.resolve());
-  const fs = createMemoryFs(files, {
+  const fs = createMemoryFs([...files, ...(options.programs ?? REMOVABLE_PROGRAMS)], {
     ...(options.links === undefined ? {} : { links: options.links }),
     ...(options.drives === undefined ? {} : { drives: options.drives }),
   });
@@ -488,21 +491,61 @@ describe('launchApp', () => {
     ]);
   });
 
-  it('starts built-in programs with `cmd /c start` in a hidden shell, and URIs through Explorer', async () => {
+  it('starts built-in programs with `cmd /c start` in a hidden shell that is watched, and URIs through Explorer', async () => {
     const { api, spawnDetached } = setup();
     const [notepad] = await api.findApps('notepad');
     await api.launchApp(notepad?.app as InstalledApp);
-    expect(spawnDetached).toHaveBeenLastCalledWith(
-      PATHS.cmd,
-      ['/d', '/c', 'start', '', 'notepad.exe'],
-      {
-        hidden: true,
-      },
-    );
+    const [file, args, options] = spawnDetached.mock.lastCall ?? [];
+    expect(file).toBe(PATHS.cmd);
+    expect(args).toEqual(['/d', '/c', 'start', '', 'notepad.exe']);
+    // cmd only hands the program to Windows: how it ends says whether the program started.
+    expect(options?.hidden).toBe(true);
+    expect(options?.launcherWaitMs).toBeGreaterThan(0);
 
+    // Explorer ends with 1 even when it worked, so what it ends with says nothing and it is not watched.
     const [settings] = await api.findApps('settings');
     await api.launchApp(settings?.app as InstalledApp);
     expect(spawnDetached).toHaveBeenLastCalledWith(PATHS.explorer, ['ms-settings:']);
+  });
+
+  it('says that a program did not start when cmd was started but what it was to start was not', async () => {
+    const spawnDetached = vi.fn<SpawnDetachedFn>(() => Promise.reject(new LauncherFailed(9059)));
+    const { api } = setup({ spawnDetached });
+    const [paint] = await api.findApps('paint');
+    expect(paint?.app).toMatchObject({ name: 'Paint', kind: 'builtin' });
+    await expect(api.launchApp(paint?.app as InstalledApp)).rejects.toMatchObject({
+      code: 'failed',
+      message:
+        'Starting Paint failed: Windows could not start it. It may not be on this PC, or it was not allowed to start.',
+    });
+  });
+
+  describe('a built-in program that Windows can have taken away', () => {
+    it.each([
+      ['Notepad', 'notepad'],
+      ['Paint', 'paint'],
+      ['Snipping Tool', 'snipping tool'],
+    ])('does not offer %s when it is not on the PC', async (name, said) => {
+      const { api } = setup({ programs: [] });
+      expect((await api.findApps(said)).map((match) => match.app.name)).not.toContain(name);
+    });
+
+    it('offers the one of the Start menu in its place, which is the one that Windows has', async () => {
+      const { api } = setup({
+        programs: [],
+        files: [`${MENU}\\Paint.lnk`],
+      });
+      expect((await api.findApps('paint'))[0]?.app).toMatchObject({
+        name: 'Paint',
+        kind: 'shortcut',
+      });
+    });
+
+    it('still offers the programs that every Windows has, whatever the disk shows', async () => {
+      const { api } = setup({ programs: [] });
+      const names = (await api.findApps('calculator')).map((match) => match.app.name);
+      expect(names).toContain('Calculator');
+    });
   });
 
   it('refuses anything that did not come from the index', async () => {

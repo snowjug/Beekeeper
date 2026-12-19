@@ -4,6 +4,7 @@ import {
   defaultExecFile,
   defaultSpawnDetached,
   getEnv,
+  LauncherFailed,
   resolveSystemPaths,
   toSystemError,
 } from '@main/system/exec';
@@ -133,5 +134,61 @@ describe('defaultSpawnDetached', () => {
     ).rejects.toMatchObject({
       code: 'ENOENT',
     });
+  });
+
+  it('does not look at how a program ends unless it is a launcher (Explorer ends with 1 when it worked)', async () => {
+    await expect(
+      defaultSpawnDetached(process.execPath, ['-e', 'process.exit(1)']),
+    ).resolves.toBeUndefined();
+  });
+
+  describe('for a launcher, whose start is not the start of what it was to start', () => {
+    const node = process.execPath;
+
+    it('rejects when the launcher ends with an error: what it was to start did not start', async () => {
+      await expect(
+        defaultSpawnDetached(node, ['-e', 'process.exit(3)'], { launcherWaitMs: 10_000 }),
+      ).rejects.toBeInstanceOf(LauncherFailed);
+      await expect(
+        defaultSpawnDetached(node, ['-e', 'process.exit(7)'], { launcherWaitMs: 10_000 }),
+      ).rejects.toMatchObject({ exitCode: 7 });
+    });
+
+    it('resolves as soon as the launcher has ended without an error, and does not wait out the time', async () => {
+      const began = Date.now();
+      await expect(
+        defaultSpawnDetached(node, ['-e', ''], { launcherWaitMs: 10_000 }),
+      ).resolves.toBeUndefined();
+      expect(Date.now() - began).toBeLessThan(5000);
+    });
+
+    it('takes a launcher that is still going after the time to have started what it was to start', async () => {
+      const began = Date.now();
+      await expect(
+        defaultSpawnDetached(node, ['-e', 'setTimeout(() => {}, 3000)'], { launcherWaitMs: 300 }),
+      ).resolves.toBeUndefined();
+      expect(Date.now() - began).toBeLessThan(2500);
+    });
+
+    it('still rejects when the launcher itself cannot be started', async () => {
+      await expect(
+        defaultSpawnDetached('C:\\definitely\\missing\\program.exe', [], {
+          launcherWaitMs: 10_000,
+        }),
+      ).rejects.toMatchObject({ code: 'ENOENT' });
+    });
+  });
+});
+
+describe('toSystemError for a launcher that failed', () => {
+  it('says that Windows could not start it, and why that may be, with the code kept for the log', () => {
+    const failure = new LauncherFailed(9059);
+    const mapped = toSystemError(failure, 'Starting Paint');
+    expect(mapped.code).toBe('failed');
+    expect(mapped.message).toBe(
+      'Starting Paint failed: Windows could not start it. It may not be on this PC, or it was not allowed to start.',
+    );
+    expect(mapped.cause).toBe(failure);
+    expect(failure.exitCode).toBe(9059);
   });
 });

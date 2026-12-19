@@ -44,6 +44,16 @@ For each, write down whether it finished without help, how long it took, how man
 said at the end ("Checked: ..."). Tasks 1 to 9 use the screen only where no command can do a step; task 10 must not use
 the screen at all (no question about it, no `deskdive.exe` started for it).
 
+Notepad, Paint and Snipping Tool are the built-in programs that Windows lets a person take away, so Beekeeper offers them
+only where Windows has the program (in the system folder, in the home of Windows or as an alias of a Store app), and it
+waits for `cmd.exe` (which starts the others) so that a program that did not start is not reported as opened. Two
+checks of that, which no test could run: (1) in a Command Prompt run `start "" nosuchprogram.exe` and then
+`echo %errorlevel%`: it must print a number other than 0 and leave no dialog on the screen (if it prints 0, Beekeeper cannot
+tell a program that did not start, so note it); (2) uninstall Paint (Settings > Apps > Installed apps) and say
+`open Paint`: the card must not say "Opening Paint" while nothing opens, it opens the entry of the Start menu with that
+name, or says `I couldn't find "Paint"`. A card "Starting ... failed: Windows could not start it" is how a start that
+Windows refused is told (the code that `cmd` ended with is in the log).
+
 The stop time: start a long task (number 5) and press Esc twice. With a screen recording at 60 frames per second, count
 the frames from the second press to the last movement of the pointer or the last typed letter. Do it five times and note
 the worst. The roadmap asks for this number to be published with the release.

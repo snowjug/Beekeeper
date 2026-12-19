@@ -30,6 +30,14 @@ export type ExecFileFn = (
 export interface SpawnDetachedOptions {
   /** Hides the window of the started program (used for console helpers such as cmd.exe). */
   hidden?: boolean;
+  /**
+   * The program only hands the one that was asked for to Windows and ends (cmd.exe running `start`), so its start says
+   * nothing of whether the other started. Such a launcher is waited for, for at most this many milliseconds: one that ends
+   * with a code other than 0 rejects with `LauncherFailed`, and one that is still going after that is taken to have
+   * started the program (it is slow, or Windows is waiting for an answer). Left out, how the program ends is not looked
+   * at: Explorer ends with 1 when it worked.
+   */
+  launcherWaitMs?: number;
 }
 
 /** Starts a program that outlives Beekeeper's interest in it; resolves once it has started. */
@@ -38,6 +46,14 @@ export type SpawnDetachedFn = (
   args: readonly string[],
   options?: SpawnDetachedOptions,
 ) => Promise<void>;
+
+/** A launcher that ended with an error: the program that it was to start did not start. */
+export class LauncherFailed extends Error {
+  constructor(readonly exitCode: number | null) {
+    super('Windows could not start it. It may not be on this PC, or it was not allowed to start.');
+    this.name = 'LauncherFailed';
+  }
+}
 
 const MAX_BUFFER_BYTES = 8 * 1024 * 1024;
 const execFileAsync = promisify(execFile);
@@ -60,10 +76,24 @@ export const defaultSpawnDetached: SpawnDetachedFn = (file, args, options = {}) 
       stdio: 'ignore',
       windowsHide: options.hidden === true,
     });
-    child.on('error', reject);
-    child.once('spawn', () => {
+    const started = (): void => {
       child.unref();
       resolve();
+    };
+    child.on('error', reject);
+    const { launcherWaitMs } = options;
+    if (launcherWaitMs === undefined) {
+      child.once('spawn', started);
+      return;
+    }
+    let giveUp: NodeJS.Timeout | undefined;
+    child.once('spawn', () => {
+      giveUp = setTimeout(started, launcherWaitMs);
+    });
+    child.once('exit', (code) => {
+      clearTimeout(giveUp);
+      if (code === 0) started();
+      else reject(new LauncherFailed(code));
     });
   });
 
@@ -82,6 +112,11 @@ export function getEnv(env: NodeJS.ProcessEnv, name: string): string | undefined
   return undefined;
 }
 
+/** Where Windows is (C:\Windows as a rule), as the environment says it. */
+export function windowsHome(env: NodeJS.ProcessEnv): string {
+  return getEnv(env, 'SystemRoot') ?? getEnv(env, 'windir') ?? 'C:\\Windows';
+}
+
 export interface SystemPaths {
   powershell: string;
   explorer: string;
@@ -96,7 +131,7 @@ export interface SystemPaths {
  * the application and working directories first, which lets a stray executable shadow a system tool.
  */
 export function resolveSystemPaths(env: NodeJS.ProcessEnv): SystemPaths {
-  const root = getEnv(env, 'SystemRoot') ?? getEnv(env, 'windir') ?? 'C:\\Windows';
+  const root = windowsHome(env);
   const system32 = win32.join(root, 'System32');
   return {
     powershell: win32.join(system32, 'WindowsPowerShell', 'v1.0', 'powershell.exe'),

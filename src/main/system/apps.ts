@@ -59,6 +59,11 @@ const DEFAULT_UWP_WAIT_MS = 6000;
 const CLOSE_WAIT_MS = 3000;
 const CLOSE_TIMEOUT_MS = 20_000;
 const KILL_TIMEOUT_MS = 10_000;
+/**
+ * How long a launcher (cmd.exe running `start`) is waited for. It ends as soon as Windows has started the program, which
+ * takes a moment; after this long it is taken to have started it (Windows may be waiting for an answer to a question).
+ */
+const LAUNCHER_WAIT_MS = 5000;
 const MAX_QUERY_LENGTH = 100;
 /** taskkill exit code for "the process was not found". */
 const TASKKILL_NOT_FOUND = 128;
@@ -176,8 +181,12 @@ export function createAppsApi(options: AppsApiOptions): AppsApi {
         if (isUriTarget(app.target)) {
           await start(signal, paths.explorer, [app.target]);
         } else {
-          // `start` gives console programs (cmd, PowerShell) their own window.
-          await start(signal, paths.cmd, ['/d', '/c', 'start', '', app.target], { hidden: true });
+          // `start` gives console programs (cmd, PowerShell) their own window. That cmd started says nothing of whether the
+          // program did, so cmd is waited for and a program that did not start is told as one.
+          await start(signal, paths.cmd, ['/d', '/c', 'start', '', app.target], {
+            hidden: true,
+            launcherWaitMs: LAUNCHER_WAIT_MS,
+          });
         }
     }
   }

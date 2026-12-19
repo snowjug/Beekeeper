@@ -12,7 +12,7 @@ import { builtinApps, isUriTarget } from '@main/system/builtinApps';
 import type { SystemFs } from '@main/system/systemFs';
 import { SystemError } from '@main/system/types';
 import { silentLogger } from '@shared/logger';
-import { app, createMemoryFs, fakeRunner } from './support';
+import { app, createMemoryFs, fakeRunner, REMOVABLE_PROGRAMS } from './support';
 
 const APPDATA = 'C:\\Users\\me\\AppData\\Roaming';
 const PROGRAM_DATA = 'C:\\ProgramData';
@@ -241,7 +241,7 @@ function createIndex(
   const warn = vi.fn();
   const index = new AppIndex({
     runner,
-    fs: options.fs ?? createMemoryFs(SHORTCUTS),
+    fs: options.fs ?? createMemoryFs([...SHORTCUTS, ...REMOVABLE_PROGRAMS]),
     env: ENV,
     logger: { ...silentLogger, warn },
     now: options.now ?? (() => 0),
@@ -347,7 +347,7 @@ describe('AppIndex', () => {
 
   it('keeps the built-in apps when the Start menu scan itself fails', async () => {
     const broken = {
-      ...createMemoryFs(SHORTCUTS),
+      ...createMemoryFs([...SHORTCUTS, ...REMOVABLE_PROGRAMS]),
       readdir: () => Promise.resolve(undefined as never),
     };
     const { index, warn } = createIndex({ fs: broken });
@@ -368,5 +368,44 @@ describe('AppIndex', () => {
     expect(
       index.contains({ name: 'Notepad', key: 'notepad', kind: 'shortcut', target: 'notepad.exe' }),
     ).toBe(false);
+  });
+
+  describe('a built-in app that Windows can have taken away (Notepad, Paint, Snipping Tool)', () => {
+    const LOCAL_ALIASES = 'C:\\Users\\me\\AppData\\Local\\Microsoft\\WindowsApps';
+    const REMOVABLE = ['Notepad', 'Paint', 'Snipping Tool'];
+    const builtinNames = async (files: readonly string[]): Promise<string[]> => {
+      const { index } = createIndex({ fs: createMemoryFs(files) });
+      return (await index.snapshot())
+        .filter((candidate) => candidate.kind === 'builtin')
+        .map((candidate) => candidate.name);
+    };
+
+    it.each([
+      ['in the system folder', 'C:\\Windows\\System32\\mspaint.exe', 'Paint'],
+      ['in the home of Windows', 'C:\\Windows\\notepad.exe', 'Notepad'],
+      [
+        'as the alias of an app of the Store',
+        `${LOCAL_ALIASES}\\SnippingTool.exe`,
+        'Snipping Tool',
+      ],
+    ])('is listed when its program is %s, and only that one', async (_where, file, name) => {
+      expect((await builtinNames([file])).filter((each) => REMOVABLE.includes(each))).toEqual([
+        name,
+      ]);
+    });
+
+    it('is not listed when Windows has none of them, while the programs that every Windows has are', async () => {
+      const listed = await builtinNames([]);
+      expect(listed.filter((each) => REMOVABLE.includes(each))).toEqual([]);
+      expect(listed).toEqual(expect.arrayContaining(['Calculator', 'Command Prompt', 'Settings']));
+    });
+
+    it('gives way to the entry of the Start menu with its name, which is the one that Windows has', async () => {
+      const { index } = createIndex({
+        fs: createMemoryFs([`${COMMON_MENU}\\Accessories\\Notepad.lnk`]),
+      });
+      const notepad = (await index.snapshot()).filter((candidate) => candidate.name === 'Notepad');
+      expect(notepad.map((candidate) => candidate.kind)).toEqual(['shortcut']);
+    });
   });
 });
