@@ -341,49 +341,49 @@ export function decide(input: PolicyInput, ctx: PolicyContext): Decision {
     outcome = onTheList ? result('allow', 'autonomous') : result('ask', 'not-allow-listed');
   }
 
-  if (needs !== undefined && needsMode === 'ask' && !ctx.granted?.has(needs)) {
+  const needsGrant = needs !== undefined && needsMode === 'ask' && !ctx.granted?.has(needs);
+  if (outcome.verdict !== 'allow') {
     // One question for the step and the permission: a step that asked anyway keeps its reason and gains the permission.
-    outcome =
-      outcome.verdict === 'allow'
-        ? decision('ask', 'capability-ask', risk, { capability: needs, warnings })
-        : { ...outcome, capability: needs };
+    return needsGrant ? { ...outcome, capability: needs } : outcome;
   }
 
+  // Why a step that would run on its own is asked about instead. All of them are said in the one question, and a question
+  // about one is no answer to another: the click that allows the clipboard is not the answer to the orders that were read.
+  // The first of them leads, in the order in which they have always been put first; what was read leads when something was.
+  const reasons: { code: DecisionCode; warning?: string }[] = [];
   // A press at a place where nothing could be read is a press of something that is not known: a model's word for it
   // is not a reason to let it run on its own. It asks, whatever the level and the rule for the app say.
-  if (outcome.verdict === 'allow' && target?.unread === true && UNREAD_KINDS.has(kind)) {
-    outcome = decision('ask', 'unread-target', risk, {
-      warnings: [
-        ...warnings,
+  if (target?.unread === true && UNREAD_KINDS.has(kind)) {
+    reasons.push({
+      code: 'unread-target',
+      warning:
         'Beekeeper could not read what is at that place, so it cannot tell what pressing it does.',
-      ],
     });
   }
-
   // A step that hands something to a program that Windows chose, when Beekeeper could not tell which one: no rule for
   // apps can be held to a program that is not known, so it asks, whatever the level and the rules say.
-  if (outcome.verdict === 'allow' && target?.appUnknown === true) {
-    outcome = decision('ask', 'app-unknown', risk, {
-      warnings: [
-        ...warnings,
+  if (target?.appUnknown === true) {
+    reasons.push({
+      code: 'app-unknown',
+      warning:
         'Beekeeper could not tell which app this opens in, so your rules for apps could not be checked.',
-      ],
     });
   }
-
   // Typing or deleting in a field whose text can no longer be followed cannot be held against what it really holds: it
   // asks, whatever the level and the rule for the app say.
-  if (outcome.verdict === 'allow' && target?.untracked === true && FIELD_KINDS.has(kind)) {
-    outcome = decision('ask', 'field-untracked', risk, {
-      warnings: [
-        ...warnings,
+  if (target?.untracked === true && FIELD_KINDS.has(kind)) {
+    reasons.push({
+      code: 'field-untracked',
+      warning:
         'Beekeeper can no longer follow what was typed in this field, so it cannot tell what this step would make of it.',
-      ],
     });
   }
+  if (ctx.tainted) reasons.push({ code: 'tainted' });
 
-  if (outcome.verdict === 'allow' && ctx.tainted) {
-    return decision('ask', 'tainted', risk, { warnings });
-  }
-  return outcome;
+  if (reasons.length === 0 && !needsGrant) return outcome;
+  const lead = reasons.find((reason) => reason.code === 'tainted') ?? reasons[0];
+  return decision('ask', lead?.code ?? 'capability-ask', risk, {
+    warnings: [...warnings, ...reasons.flatMap((reason) => reason.warning ?? [])],
+    ...(needsGrant ? { capability: needs } : {}),
+  });
 }

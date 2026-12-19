@@ -296,6 +296,60 @@ describe('pasting from the clipboard', () => {
       code: 'tainted',
     });
   });
+
+  it('asks about the orders that were read first, in the one question that also asks for the clipboard', () => {
+    const settings = { ...rules, clipboardAccess: 'ask' } as const;
+    // The permission is part of the question about the orders: a click on the permission alone must not let the step go.
+    expect(run(paste, settings, { tainted: true })).toMatchObject({
+      verdict: 'ask',
+      code: 'tainted',
+      capability: 'clipboard',
+    });
+    const granted = run(paste, settings, {
+      tainted: true,
+      granted: new Set<Capability>(['clipboard']),
+    });
+    expect(granted).toMatchObject({ verdict: 'ask', code: 'tainted' });
+    expect(granted.capability).toBeUndefined();
+  });
+});
+
+describe('a step that is asked about for several reasons', () => {
+  const settings = {
+    autonomy: 'allow-list',
+    appRules: [{ app: 'notepad', access: 'allow' }],
+  } as const satisfies Partial<GuardianSettings>;
+  const click = (target: ActionTarget): PolicyInput => ({ kind: 'input.click', target });
+
+  it('says all of them in the one question, and a question about one is no answer to another', () => {
+    const target = { app: 'notepad', label: 'OK', unread: true, appUnknown: true };
+    const asked = run(click(target), settings);
+    // What was always first stays first.
+    expect(asked).toMatchObject({ verdict: 'ask', code: 'unread-target' });
+    const said = asked.warnings.join(' ');
+    expect(said).toContain('could not read what is at that place');
+    expect(said).toContain('could not tell which app');
+    expect(asked.warnings).toHaveLength(2);
+
+    const tainted = run(click(target), settings, { tainted: true });
+    expect(tainted).toMatchObject({ verdict: 'ask', code: 'tainted' });
+    expect(tainted.message).toBe(DECISION_MESSAGES.tainted);
+    expect(tainted.warnings).toEqual(asked.warnings);
+  });
+
+  it('is asked about as before for one reason alone', () => {
+    const unread = run(click({ app: 'notepad', unread: true }), settings);
+    expect(unread).toMatchObject({ verdict: 'ask', code: 'unread-target' });
+    expect(unread.warnings).toHaveLength(1);
+    const unknown = run(click({ app: 'notepad', appUnknown: true }), settings);
+    expect(unknown).toMatchObject({ verdict: 'ask', code: 'app-unknown' });
+    expect(unknown.warnings).toHaveLength(1);
+    expect(run(click({ app: 'notepad' }), settings, { tainted: true })).toMatchObject({
+      verdict: 'ask',
+      code: 'tainted',
+      warnings: [],
+    });
+  });
 });
 
 describe('apps that are never touched', () => {

@@ -436,7 +436,36 @@ class Task implements GuardTask {
       : { status: 'denied', decision };
   }
 
-  private async askUser(action: ActionRequest, decision: Decision): Promise<GateOutcome> {
+  /**
+   * The questions about one step. A yes to a question is an answer to the reasons that it was asked for: when the settings
+   * changed while it was open, and a reason that is new asks (a rule that says ask), that is asked about too, and the step
+   * runs only when every question was answered yes.
+   */
+  private async askUser(action: ActionRequest, first: Decision): Promise<GateOutcome> {
+    let decision = first;
+    for (;;) {
+      const answered = await this.askOnce(action, decision);
+      if (answered.status !== 'allowed') return answered;
+      // The settings may have changed while the question was open: a hard no still wins.
+      const again = this.decide(action);
+      if (again.verdict === 'deny') return this.refused(again);
+      if (again.verdict === 'allow' || again.code === decision.code) return answered;
+      // The step is decided again, and what it is asked for is written down as the first decision was.
+      const audited = this.record({
+        type: 'decision',
+        kind: action.kind,
+        verdict: again.verdict,
+        code: again.code,
+        risk: again.risk,
+        summary: action.summary,
+        ...(again.warnings.length > 0 ? { note: again.warnings.join(' ') } : {}),
+      });
+      if (!audited) return { status: 'denied', decision: synthetic('audit-failed', again.risk) };
+      decision = again;
+    }
+  }
+
+  private async askOnce(action: ActionRequest, decision: Decision): Promise<GateOutcome> {
     const handle = this.deps.approvals.ask(promptFor(action, decision));
     const aborted = whenAborted(this.signal);
     this.notifyWaiting(true);
@@ -469,9 +498,6 @@ class Task implements GuardTask {
     if (answer !== 'approved') return { status: 'declined', decision, answer };
 
     if (decision.capability !== undefined) this.grants.add(decision.capability);
-    // The settings may have changed while the question was open: a hard no still wins.
-    const again = this.decide(action);
-    if (again.verdict === 'deny') return this.refused(again);
     return { status: 'allowed', decision, approvedBy: 'user' };
   }
 
