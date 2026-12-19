@@ -1,0 +1,232 @@
+import { act } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { HistoryEntry, StatusCard } from '@shared/cards';
+import type { TaskView } from '@shared/hive/task';
+import type { SubmitResult } from '@shared/ipc/types';
+import { AssistantController, type VoiceHooks } from '@renderer/assistant/controller';
+import { useAssistantStore } from '@renderer/assistant/store';
+import { baseHandlers, createBridge, voice, type Handler } from './support';
+import { deferred, settle } from './voiceSupport';
+
+const ANSWER: StatusCard = {
+  kind: 'status',
+  id: 'card-1',
+  createdAt: 1,
+  tone: 'neutral',
+  icon: 'info',
+  title: 'It is 10:00',
+};
+
+function answerWith(extra: Partial<SubmitResult> = {}): SubmitResult {
+  return { turnId: 'turn-1', cards: [ANSWER], speech: 'It is ten o clock.', ...extra };
+}
+
+/** The controller of the bar on a fake bridge, with voice hooks that tell what they were asked. */
+async function startBar(extra: Record<string, Handler> = {}) {
+  const speak = vi.fn<VoiceHooks['speak']>();
+  const startListening = vi.fn<VoiceHooks['startListening']>(() => Promise.resolve());
+  const playEarcon = vi.fn<VoiceHooks['playEarcon']>();
+  const hooks: VoiceHooks = { ...voice(), speak, startListening, playEarcon };
+  const fake = createBridge(baseHandlers({ 'assistant:close': () => undefined, ...extra }));
+  const controller = new AssistantController(fake.bridge, hooks);
+  const stop = await controller.start();
+  return { ...fake, controller, speak, startListening, playEarcon, stop };
+}
+
+type Bar = Awaited<ReturnType<typeof startBar>>;
+
+const cards = () => useAssistantStore.getState().cards;
+
+beforeEach(() => {
+  act(() => useAssistantStore.getState().reset());
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe('the answer to a request that was under way when the bar was closed', () => {
+  it('is spoken and shown when nothing stopped it', async () => {
+    const bar = await startBar({ 'assistant:submit': () => answerWith() });
+
+    await bar.controller.submit('what time is it', 'text');
+
+    expect(bar.speak).toHaveBeenCalledTimes(1);
+    expect(bar.speak).toHaveBeenCalledWith('It is ten o clock.');
+    expect(cards()).toEqual([ANSWER]);
+    bar.stop();
+  });
+
+  type Stop = (bar: Bar) => Promise<void> | void;
+  const stops: Array<[string, Stop]> = [
+    ['Escape', (bar) => bar.controller.close('escape')],
+    ['a click on the backdrop', (bar) => bar.controller.close('backdrop')],
+    ['the main process hiding the bar', (bar) => bar.emit('assistant:hide', { reason: 'blur' })],
+  ];
+  it.each(stops)(
+    'is not spoken, not shown and does not close the bar again when %s came while it was under way',
+    async (_name, stopIt) => {
+      const answer = deferred<SubmitResult>();
+      const bar = await startBar({ 'assistant:submit': () => answer.promise });
+      const asked = bar.controller.submit('what time is it', 'text');
+      await stopIt(bar);
+      const closes = bar.inputsOf('assistant:close').length;
+
+      answer.resolve(answerWith({ closeNow: true }));
+      await asked;
+
+      expect(bar.speak).not.toHaveBeenCalled();
+      expect(cards()).toEqual([]);
+      expect(bar.inputsOf('assistant:close')).toHaveLength(closes);
+      bar.stop();
+    },
+  );
+
+  it('does not schedule the closing of a bar that was closed', async () => {
+    vi.useFakeTimers();
+    const answer = deferred<SubmitResult>();
+    const bar = await startBar({ 'assistant:submit': () => answer.promise });
+    const asked = bar.controller.submit('what time is it', 'text');
+    await bar.controller.close('escape');
+
+    answer.resolve(answerWith({ autoCloseMs: 1000 }));
+    await asked;
+    await vi.advanceTimersByTimeAsync(5000);
+
+    expect(bar.inputsOf('assistant:close')).toEqual([{ reason: 'escape' }]);
+    bar.stop();
+  });
+
+  it('does not come into the next showing of the bar', async () => {
+    const answer = deferred<SubmitResult>();
+    const bar = await startBar({
+      'assistant:submit': () => answer.promise,
+      'hive:tasks': () => [],
+    });
+    const asked = bar.controller.submit('what time is it', 'text');
+    await bar.controller.close('escape');
+    bar.emit('assistant:hide', { reason: 'escape' });
+    bar.emit('assistant:show', { listen: false, source: 'hotkey' });
+    await settle();
+
+    answer.resolve(answerWith());
+    await asked;
+
+    expect(cards()).toEqual([]);
+    expect(bar.speak).not.toHaveBeenCalled();
+    bar.stop();
+  });
+
+  it('is not spoken when the bar was closed while the pin that came with it was being set', async () => {
+    const pinned = deferred();
+    const bar = await startBar({
+      'assistant:submit': () => answerWith({ pin: true }),
+      'assistant:setPinned': () => pinned.promise,
+    });
+    const asked = bar.controller.submit('remind me in ten minutes', 'text');
+    await settle();
+    await bar.controller.close('escape');
+
+    pinned.resolve();
+    await asked;
+
+    expect(bar.speak).not.toHaveBeenCalled();
+    bar.stop();
+  });
+
+  it('shows no error and plays no sound when the request failed after the bar was closed', async () => {
+    const answer = deferred<SubmitResult>();
+    const bar = await startBar({ 'assistant:submit': () => answer.promise });
+    const asked = bar.controller.submit('what time is it', 'text');
+    await bar.controller.close('escape');
+
+    answer.reject(new Error('the model cannot be reached'));
+    await asked;
+
+    expect(cards()).toEqual([]);
+    expect(bar.playEarcon).not.toHaveBeenCalled();
+    bar.stop();
+  });
+
+  it('shows the error of a request that failed while the bar stayed', async () => {
+    const answer = deferred<SubmitResult>();
+    const bar = await startBar({ 'assistant:submit': () => answer.promise });
+    const asked = bar.controller.submit('what time is it', 'text');
+
+    answer.reject(new Error('the model cannot be reached'));
+    await asked;
+
+    expect(cards()).toHaveLength(1);
+    expect(cards()[0]).toMatchObject({ kind: 'status', title: 'Something went wrong' });
+    expect(bar.playEarcon).toHaveBeenCalledWith('error');
+    bar.stop();
+  });
+});
+
+describe('a showing of the bar that was closed before it was ready', () => {
+  it('opens the microphone when nothing closed the bar', async () => {
+    const tasks = deferred<TaskView[]>();
+    const bar = await startBar({ 'hive:tasks': () => tasks.promise });
+    bar.emit('assistant:show', { listen: true, source: 'hotkey' });
+
+    tasks.resolve([]);
+    await settle();
+
+    expect(bar.startListening).toHaveBeenCalledTimes(1);
+    expect(bar.startListening).toHaveBeenCalledWith('hotkey');
+    bar.stop();
+  });
+
+  it('does not open the microphone when the bar was closed while it looked for a task that goes on', async () => {
+    const tasks = deferred<TaskView[]>();
+    const bar = await startBar({ 'hive:tasks': () => tasks.promise });
+    bar.emit('assistant:show', { listen: true, source: 'hotkey' });
+    await bar.controller.close('escape');
+
+    tasks.resolve([]);
+    await settle();
+
+    expect(bar.startListening).not.toHaveBeenCalled();
+    bar.stop();
+  });
+
+  it('does not open the microphone when the bar was closed while the history was loaded', async () => {
+    const history = deferred<{ entries: HistoryEntry[]; total: number }>();
+    const bar = await startBar({ 'assistant:history': () => history.promise });
+    bar.emit('assistant:show', { listen: true, source: 'hotkey', view: 'history' });
+    await settle();
+    await bar.controller.close('escape');
+
+    history.resolve({ entries: [], total: 0 });
+    await settle();
+
+    expect(bar.startListening).not.toHaveBeenCalled();
+    bar.stop();
+  });
+
+  it('asks for the notes of a showing that nothing closed', async () => {
+    const bar = await startBar({ 'assistant:submit': () => answerWith() });
+
+    bar.emit('assistant:show', { listen: false, source: 'tray', view: 'notes' });
+    await settle();
+
+    expect(bar.inputsOf('assistant:submit')).toEqual([{ text: 'show my notes', source: 'chip' }]);
+    bar.stop();
+  });
+
+  it('does not ask for the notes of a showing that was closed before it was ready', async () => {
+    const tasks = deferred<TaskView[]>();
+    const bar = await startBar({
+      'hive:tasks': () => tasks.promise,
+      'assistant:submit': () => answerWith(),
+    });
+    bar.emit('assistant:show', { listen: false, source: 'tray', view: 'notes' });
+    await bar.controller.close('escape');
+
+    tasks.resolve([]);
+    await settle();
+
+    expect(bar.inputsOf('assistant:submit')).toEqual([]);
+    bar.stop();
+  });
+});

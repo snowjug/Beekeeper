@@ -58,6 +58,8 @@ export class AssistantController {
   private recallDraft = '';
   /** When the bar last went away: a task that ended after that is one the user has not seen. */
   private hiddenAt = Date.now();
+  /** Counts the times the bar was closed or hidden: what was asked for before one is not for this bar any more. */
+  private stopEpoch = 0;
   private voice: VoiceHooks;
 
   constructor(
@@ -150,9 +152,12 @@ export class AssistantController {
     state.reset();
     state.noteShown(event);
     this.recallOffset = -1;
+    const epoch = this.stopEpoch;
 
     // The bar was away while a task went on: it comes back to the task, not to an empty bar.
     await this.restoreTask();
+    // Closed again before it was ready (Esc, the key pressed twice): what this showing was to do is not wanted any more.
+    if (epoch !== this.stopEpoch) return;
     if (event.view === 'history') {
       await this.openHistory();
     } else if (event.view === 'notes') {
@@ -162,10 +167,11 @@ export class AssistantController {
     } else if (event.view === 'gallery') {
       await this.submit('what can you do', 'chip');
     }
-    if (event.listen) await this.voice.startListening(event.source);
+    if (event.listen && epoch === this.stopEpoch) await this.voice.startListening(event.source);
   }
 
   private onHide(): void {
+    this.stopEpoch += 1;
     this.hiddenAt = Date.now();
     this.clearAutoClose();
     this.voice.stopListening(false);
@@ -175,6 +181,7 @@ export class AssistantController {
 
   /** The renderer asks main to hide the bar (Esc, backdrop click, "close" commands). */
   async close(reason: 'escape' | 'backdrop' | 'auto' | 'command'): Promise<void> {
+    this.stopEpoch += 1;
     this.clearAutoClose();
     // Main is asked first. Ending the speech here tells main that the bar stopped speaking, and the stop that Esc asks
     // for has to find the bar speaking to count it; the messages arrive in the order that they were sent.
@@ -210,14 +217,20 @@ export class AssistantController {
     state.setPending(true);
     state.setOrb('thinking');
     this.voice.stopSpeaking();
+    const epoch = this.stopEpoch;
 
     try {
       const result = await this.bridge.invoke('assistant:submit', { text: trimmed, source });
+      // The bar was closed or hidden while the request was under way (Esc, a click away): the answer is not for this bar
+      // any more. It is not spoken, shown or acted on: the next showing starts empty, and the request is in the history.
+      if (epoch !== this.stopEpoch) return;
       const next = this.store.getState();
       next.setPending(false);
       next.setTranscript({ partial: '' });
       next.addCards(result.cards);
       if (result.pin) await this.setPinned(true);
+      // The pin takes a round trip to the main process, in which the bar can be closed too.
+      if (epoch !== this.stopEpoch) return;
 
       const wantsSpeech = next.settings?.voice.ttsEnabled ?? true;
       if (result.speech && wantsSpeech) {
@@ -231,6 +244,7 @@ export class AssistantController {
         this.scheduleAutoClose(result.autoCloseMs);
       }
     } catch (error) {
+      if (epoch !== this.stopEpoch) return;
       const failed = this.store.getState();
       failed.setPending(false);
       failed.setOrb('error');
