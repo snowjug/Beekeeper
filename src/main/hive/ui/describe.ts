@@ -1,0 +1,506 @@
+/**
+ * What the tools that read a window say to a model, and what they work out from two reads of it: how a control is named,
+ * what is listed of a window (and how much of it), which controls a few words are about, what changed between two
+ * reads and where a mark goes. All of it is plain functions of the data that the reader made.
+ *
+ * Every name and every title in a window was chosen by the app, or by the web page that it shows: it goes to the model
+ * in quotes, as JSON, on a line of its own, so that it can neither end its line nor pass for another one.
+ */
+import { asRead, singleLine } from '@shared/guardian/text';
+import type { Point } from '@shared/hive/drive';
+import {
+  MAX_UI_NAME_CHARS,
+  MAX_UI_TITLE_CHARS,
+  type UiControl,
+  type UiRect,
+  type UiWindow,
+} from '@shared/hive/ui';
+
+/** The most characters that a read lists its controls in, and the most that it gives of the words in the window. */
+export const LIST_BUDGET = 5000;
+export const TEXT_BUDGET = 5000;
+/** The most controls that a search by name lists. */
+export const MAX_FOUND = 40;
+/** How many controls are listed as a sample when a search by name finds none. */
+const SAMPLE = 15;
+/** The most lines that a change is told in. */
+const MAX_CHANGE_LINES = 8;
+/** A control that is not further than this from where it was, in pixels, has not moved: nothing is still to the pixel. */
+const MOVED_PIXELS = 8;
+/** The mark goes this far beyond the control on every side, so that it does not cover it. */
+const PADDING_PIXELS = 3;
+/** How much of a control has to be on the picture for a mark to be put on it. */
+const VISIBLE_SHARE = 0.5;
+const MAX_KIND_CHARS = 40;
+const MAX_APP_CHARS = 60;
+const MAX_FIND_SHOWN = 80;
+
+const quote = (text: string, max = MAX_UI_NAME_CHARS): string =>
+  JSON.stringify(singleLine(text, max));
+
+/** What a person reads of a control in a line: what kind it is and what it is called. */
+export function labelOf(control: Pick<UiControl, 'kind' | 'name'>): string {
+  const kind = singleLine(control.kind, MAX_KIND_CHARS);
+  return control.name === '' ? `${kind} (no name)` : `${kind} ${quote(control.name)}`;
+}
+
+const appOf = (window: Pick<UiWindow, 'app'>): string =>
+  window.app === null || window.app === '' ? '' : ` (${singleLine(window.app, MAX_APP_CHARS)})`;
+
+const nameOfWords = (control: string): string =>
+  control === '' ? 'an unnamed control' : quote(control);
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The name of a control
+// ---------------------------------------------------------------------------------------------------------------------
+
+/** "r3.12": the 12th control of the 3rd read of a window. The number of a read counts up; it never comes back. */
+export function controlRef(read: number, index: number): string {
+  return `r${read}.${index}`;
+}
+
+const REF = /^r([1-9]\d{0,3})\.([1-9]\d{0,3})$/;
+
+export function parseRef(text: string): { read: number; index: number } | null {
+  const match = REF.exec(text);
+  return match === null ? null : { read: Number(match[1]), index: Number(match[2]) };
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Looking for a control by what it is called
+// ---------------------------------------------------------------------------------------------------------------------
+
+export interface Found {
+  control: UiControl;
+  /** Its place in the read, counted from 1: what its name ("r3.12") ends with. */
+  index: number;
+}
+
+/** Text as it is compared: what a reader sees of it, in lower case, with the spaces made one. */
+const plain = (text: string): string => asRead(text).toLowerCase().replace(/\s+/g, ' ').trim();
+
+/**
+ * The controls that every one of the words is in the name or the kind of: the one called exactly so first, then those
+ * whose name begins with it, then the rest, each group in the order of the window.
+ */
+function rank(controls: readonly UiControl[], find: string): Found[] {
+  const wanted = plain(find);
+  if (wanted === '') return [];
+  const words = wanted.split(' ');
+  const scored: Array<Found & { score: number }> = [];
+  controls.forEach((control, at) => {
+    const name = plain(control.name);
+    const both = `${name} ${plain(control.kind)}`.trim();
+    if (!words.every((word) => both.includes(word))) return;
+    const score =
+      name === wanted || both === wanted
+        ? 0
+        : name.startsWith(wanted) || both.startsWith(wanted)
+          ? 1
+          : 2;
+    scored.push({ control, index: at + 1, score });
+  });
+  scored.sort((left, right) => left.score - right.score || left.index - right.index);
+  return scored.map(({ control, index }) => ({ control, index }));
+}
+
+export function matchControls(controls: readonly UiControl[], find: string): Found[] {
+  return rank(controls, find).slice(0, MAX_FOUND);
+}
+
+/**
+ * Where a control that was read earlier is in a later read of the window: the control that the program still gives the
+ * same id, or else the only control of that kind with that name. Never by where it was: windows move, and another
+ * control may be there now.
+ */
+export function relocate(old: UiControl, controls: readonly UiControl[]): UiControl | null {
+  if (old.id !== '') {
+    const same = controls.filter((control) => control.id === old.id);
+    if (same.length === 1 && same[0]?.kind === old.kind) return same[0];
+  }
+  if (old.name === '') return null;
+  const wanted = plain(old.name);
+  const alike = controls.filter(
+    (control) => control.kind === old.kind && plain(control.name) === wanted,
+  );
+  return alike.length === 1 ? (alike[0] ?? null) : null;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// What a model is told of a window
+// ---------------------------------------------------------------------------------------------------------------------
+
+export interface DescribeOptions {
+  /** Give the words that are in view, too. */
+  text: boolean;
+  /** List only the controls that these words are about. */
+  find?: string;
+}
+
+export interface WindowDescription {
+  text: string;
+  /** How many controls are listed in it. */
+  listed: number;
+}
+
+function flagsOf(control: UiControl): string {
+  const flags = [
+    ...(control.state === '' ? [] : [control.state]),
+    ...(control.enabled ? [] : ['disabled']),
+    ...(control.focused ? ['focused'] : []),
+  ];
+  return flags.length === 0 ? '' : ` [${flags.join(', ')}]`;
+}
+
+const lineOf = (read: number, found: Found): string =>
+  `${controlRef(read, found.index)} ${labelOf(found.control)}${flagsOf(found.control)}`;
+
+function wordsOf(window: UiWindow): { text: string; cut: boolean } {
+  let left = TEXT_BUDGET;
+  let cut = false;
+  const blocks: string[] = [];
+  for (const block of window.texts) {
+    const head = `Words in ${nameOfWords(block.control)}:\n`;
+    if (left < head.length + 40) {
+      cut = true;
+      break;
+    }
+    const room = left - head.length - 1;
+    let body = asRead(block.text).replace(/\r\n?/g, '\n').trim();
+    if (body.length > room) {
+      body = `${body.slice(0, room - 1).trimEnd()}\u2026`;
+      cut = true;
+    }
+    blocks.push(head + body);
+    left -= head.length + body.length + 1;
+  }
+  return { text: blocks.join('\n'), cut };
+}
+
+/** A window as a model is told of it: its controls, one to a line with the name that points at each. */
+export function describeWindow(
+  window: UiWindow,
+  read: number,
+  options: DescribeOptions,
+): WindowDescription {
+  const { width, height, x, y } = window.rect;
+  const lines = [
+    `Read r${read} of the window in front: ${quote(window.title, MAX_UI_TITLE_CHARS)}${appOf(window)}, ${width}x${height} at ${x},${y}`,
+  ];
+  const total = window.controls.length;
+  let listed = 0;
+
+  if (total === 0) {
+    if (!window.unreadable) lines.push('No control of this window could be read.');
+  } else {
+    const everything: Found[] = window.controls.map((control, at) => ({ control, index: at + 1 }));
+    let pool = everything;
+    let matched = 0;
+    const find = options.find;
+    if (find !== undefined && plain(find) !== '') {
+      const matches = rank(window.controls, find);
+      matched = matches.length;
+      if (matched === 0) {
+        lines.push('No control is called like that. Some of the controls of this window:');
+        pool = everything.slice(0, SAMPLE);
+      } else {
+        pool = matches.slice(0, MAX_FOUND);
+        lines.push(`${matched} of ${total} controls match ${quote(find, MAX_FIND_SHOWN)}:`);
+      }
+    }
+    let used = 0;
+    for (const found of pool) {
+      const line = lineOf(read, found);
+      if (used + line.length + 1 > LIST_BUDGET) break;
+      lines.push(line);
+      used += line.length + 1;
+      listed += 1;
+    }
+    const more = (matched > 0 ? matched : total) - listed;
+    if (more > 0) {
+      lines.push(
+        `${more} more ${more === 1 ? 'control is' : 'controls are'} not listed. ` +
+          (matched > 0
+            ? 'Use more words in find to narrow it down.'
+            : 'Call read_window again with find: "part of a name" to list the controls that match.'),
+      );
+    }
+  }
+
+  if (options.text) {
+    const words = wordsOf(window);
+    lines.push(words.text === '' ? 'No words are in view in this window.' : words.text);
+    if (words.cut) lines.push('Some of the words were left off to keep this short.');
+    if (window.textCut) lines.push('Some words in the window were not read.');
+  } else if (window.texts.length > 0) {
+    lines.push('The window has words in view too: call read_window with text: true to read them.');
+  }
+  if (window.truncated)
+    lines.push(
+      'More controls were in the window than were read: those near the end of it are missing.',
+    );
+  if (window.unreadable) {
+    lines.push(
+      'Windows did not let Beekeeper read what is in this window (a program that runs with more rights does not, ' +
+        'and neither does one that draws its own controls). Use look_at_screen to see it instead.',
+    );
+  }
+  return { text: lines.join('\n'), listed };
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// What changed between two reads of a window
+// ---------------------------------------------------------------------------------------------------------------------
+
+export interface Changes {
+  /** What a person would call a change: another window, a title, a control that came, went or switched, words. */
+  strong: string[];
+  /** What may be nothing: a window that moved, controls that were scrolled. Only worth a mention when nothing else is. */
+  weak: string[];
+}
+
+const signature = (control: UiControl): string =>
+  `${control.state}|${control.enabled ? '' : 'disabled'}`;
+
+const sameWords = (left: string, right: string): boolean =>
+  left.replace(/\s+/g, ' ').trim() === right.replace(/\s+/g, ' ').trim();
+
+type Pair = readonly [before: number, after: number];
+
+/** Which control of the later read is the one of the earlier read, by its id when it has one, else by what it is called. */
+function pairUp(
+  before: readonly UiControl[],
+  after: readonly UiControl[],
+): { pairs: Pair[]; gone: number[]; added: number[] } {
+  const pairs: Pair[] = [];
+  const takenBefore = new Set<number>();
+  const takenAfter = new Set<number>();
+
+  const byId = (controls: readonly UiControl[]): Map<string, number[]> => {
+    const ids = new Map<string, number[]>();
+    controls.forEach((control, at) => {
+      if (control.id !== '') ids.set(control.id, [...(ids.get(control.id) ?? []), at]);
+    });
+    return ids;
+  };
+  const idsBefore = byId(before);
+  const idsAfter = byId(after);
+  for (const [id, wasAt] of idsBefore) {
+    const nowAt = idsAfter.get(id);
+    const was = wasAt[0];
+    const now = nowAt?.[0];
+    if (wasAt.length !== 1 || nowAt?.length !== 1 || was === undefined || now === undefined)
+      continue;
+    if (before[was]?.kind !== after[now]?.kind) continue;
+    pairs.push([was, now]);
+    takenBefore.add(was);
+    takenAfter.add(now);
+  }
+
+  const keyOf = (control: UiControl): string => `${control.kind}\u0000${plain(control.name)}`;
+  const groupsBefore = new Map<string, number[]>();
+  const groupsAfter = new Map<string, number[]>();
+  before.forEach((control, at) => {
+    if (!takenBefore.has(at))
+      groupsBefore.set(keyOf(control), [...(groupsBefore.get(keyOf(control)) ?? []), at]);
+  });
+  after.forEach((control, at) => {
+    if (!takenAfter.has(at))
+      groupsAfter.set(keyOf(control), [...(groupsAfter.get(keyOf(control)) ?? []), at]);
+  });
+  const gone: number[] = [];
+  const added: number[] = [];
+  for (const [key, wasAll] of groupsBefore) {
+    const nowAll = [...(groupsAfter.get(key) ?? [])];
+    const left: number[] = [];
+    // Controls that are just as they were cancel each other, so that the ones that differ are paired with each other.
+    for (const was of wasAll) {
+      const same = nowAll.findIndex(
+        (now) => signature(after[now] as UiControl) === signature(before[was] as UiControl),
+      );
+      if (same < 0) left.push(was);
+      else pairs.push([was, nowAll.splice(same, 1)[0] as number]);
+    }
+    left.forEach((was, order) => {
+      const now = nowAll[order];
+      if (now === undefined) gone.push(was);
+      else pairs.push([was, now]);
+    });
+    groupsAfter.set(key, nowAll.slice(left.length));
+  }
+  for (const rest of groupsAfter.values()) added.push(...rest);
+  gone.sort((a, b) => a - b);
+  added.sort((a, b) => a - b);
+  return { pairs, gone, added };
+}
+
+const moved = (earlier: UiRect, later: UiRect): boolean =>
+  Math.abs(earlier.x - later.x) > MOVED_PIXELS ||
+  Math.abs(earlier.y - later.y) > MOVED_PIXELS ||
+  Math.abs(earlier.width - later.width) > MOVED_PIXELS ||
+  Math.abs(earlier.height - later.height) > MOVED_PIXELS;
+
+const sameSize = (left: UiRect, right: UiRect): boolean =>
+  Math.abs(left.width - right.width) <= MOVED_PIXELS &&
+  Math.abs(left.height - right.height) <= MOVED_PIXELS;
+
+const inside = (rect: UiRect, frame: UiRect): UiRect => ({
+  x: rect.x - frame.x,
+  y: rect.y - frame.y,
+  width: rect.width,
+  height: rect.height,
+});
+
+/** What is different in a window that was read twice. A control is told by what it is called, never by an id alone. */
+export function changesBetween(before: UiWindow, after: UiWindow): Changes {
+  if (before.handle !== after.handle || before.pid !== after.pid) {
+    return {
+      strong: [
+        `Another window is in front now: ${quote(after.title, MAX_UI_TITLE_CHARS)}${appOf(after)}.`,
+      ],
+      weak: [],
+    };
+  }
+  const strong: string[] = [];
+  const weak: string[] = [];
+  if (
+    !sameWords(
+      singleLine(before.title, MAX_UI_TITLE_CHARS),
+      singleLine(after.title, MAX_UI_TITLE_CHARS),
+    )
+  ) {
+    strong.push(`The title changed to ${quote(after.title, MAX_UI_TITLE_CHARS)}.`);
+  }
+
+  const { pairs, gone, added } = pairUp(before.controls, after.controls);
+  pairs.sort((left, right) => left[0] - right[0]);
+  const partner = new Map<number, number>(pairs);
+  let movedCount = 0;
+  const frameBefore = before.rect;
+  const frameAfter = after.rect;
+  for (const [was, now] of pairs) {
+    const earlier = before.controls[was] as UiControl;
+    const later = after.controls[now] as UiControl;
+    if (plain(earlier.name) !== plain(later.name)) {
+      strong.push(
+        `${labelOf(earlier)} is called ${later.name === '' ? '(no name)' : quote(later.name)} now.`,
+      );
+    }
+    if (earlier.state !== later.state) {
+      strong.push(
+        later.state === ''
+          ? `${labelOf(later)} is not ${earlier.state} any more.`
+          : `${labelOf(later)} is now ${later.state}.`,
+      );
+    }
+    if (earlier.enabled !== later.enabled) {
+      strong.push(`${labelOf(later)} is ${later.enabled ? 'enabled' : 'disabled'} now.`);
+    }
+    if (moved(inside(earlier.rect, frameBefore), inside(later.rect, frameAfter))) movedCount += 1;
+  }
+
+  const wasFocused = before.controls.findIndex((control) => control.focused);
+  const isFocused = after.controls.findIndex((control) => control.focused);
+  if (isFocused >= 0) {
+    if (wasFocused < 0 || partner.get(wasFocused) !== isFocused) {
+      strong.push(`The focus moved to ${labelOf(after.controls[isFocused] as UiControl)}.`);
+    }
+  } else if (wasFocused >= 0) {
+    strong.push(`The focus left ${labelOf(before.controls[wasFocused] as UiControl)}.`);
+  }
+
+  const names = [
+    ...new Set([
+      ...before.texts.map((one) => one.control),
+      ...after.texts.map((one) => one.control),
+    ]),
+  ];
+  for (const name of names) {
+    const was = before.texts.filter((one) => one.control === name);
+    const now = after.texts.filter((one) => one.control === name);
+    for (let at = 0; at < Math.max(was.length, now.length); at += 1) {
+      const earlier = was[at];
+      const later = now[at];
+      if (earlier !== undefined && later !== undefined) {
+        if (!sameWords(asRead(earlier.text), asRead(later.text)))
+          strong.push(`The words in ${nameOfWords(name)} changed.`);
+      } else if (earlier !== undefined) {
+        strong.push(`The words in ${nameOfWords(name)} are gone.`);
+      } else if (later !== undefined) {
+        strong.push(`There are words in ${nameOfWords(name)} now.`);
+      }
+    }
+  }
+
+  for (const at of gone) strong.push(`Gone: ${labelOf(before.controls[at] as UiControl)}.`);
+  for (const at of added) strong.push(`New: ${labelOf(after.controls[at] as UiControl)}.`);
+
+  if (!sameSize(frameBefore, frameAfter)) {
+    weak.push('The window was resized.');
+  } else if (moved(frameBefore, frameAfter)) {
+    weak.push('The window was moved.');
+  }
+  if (movedCount > 0) {
+    weak.push(
+      `${movedCount} ${movedCount === 1 ? 'control' : 'controls'} moved: the window was scrolled or changed shape.`,
+    );
+  }
+  return { strong: capLines(strong), weak };
+}
+
+function capLines(lines: string[]): string[] {
+  if (lines.length <= MAX_CHANGE_LINES) return lines;
+  const kept = lines.slice(0, MAX_CHANGE_LINES - 1);
+  return [...kept, `and ${lines.length - kept.length} more changes.`];
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Where a mark goes
+// ---------------------------------------------------------------------------------------------------------------------
+
+/**
+ * A box for a control, as the places of a picture of the screen (fractions of it). `frame` is where that picture is on the
+ * screen, in pixels, and the control is in the same pixels: nothing here depends on how large the screen or its scaling
+ * is. The box is a little larger than the control and cut to the picture; none is made when most of the control is
+ * outside of it (it is on another monitor, or was scrolled out of view).
+ */
+export function boxFor(rect: UiRect, frame: UiRect): { from: Point; to: Point } | null {
+  const numbers = [
+    rect.x,
+    rect.y,
+    rect.width,
+    rect.height,
+    frame.x,
+    frame.y,
+    frame.width,
+    frame.height,
+  ];
+  if (!numbers.every((value) => Number.isFinite(value))) return null;
+  if (frame.width < 2 || frame.height < 2 || rect.width <= 0 || rect.height <= 0) return null;
+  const left = Math.max(rect.x, frame.x);
+  const top = Math.max(rect.y, frame.y);
+  const right = Math.min(rect.x + rect.width, frame.x + frame.width);
+  const bottom = Math.min(rect.y + rect.height, frame.y + frame.height);
+  if (right <= left || bottom <= top) return null;
+  if (((right - left) * (bottom - top)) / (rect.width * rect.height) < VISIBLE_SHARE) return null;
+  const fraction = (pixel: number, start: number, length: number): number =>
+    (pixel - start) / (length - 1);
+  return {
+    from: {
+      x: fraction(Math.max(frame.x, rect.x - PADDING_PIXELS), frame.x, frame.width),
+      y: fraction(Math.max(frame.y, rect.y - PADDING_PIXELS), frame.y, frame.height),
+    },
+    to: {
+      x: fraction(
+        Math.min(frame.x + frame.width - 1, rect.x + rect.width + PADDING_PIXELS),
+        frame.x,
+        frame.width,
+      ),
+      y: fraction(
+        Math.min(frame.y + frame.height - 1, rect.y + rect.height + PADDING_PIXELS),
+        frame.y,
+        frame.height,
+      ),
+    },
+  };
+}

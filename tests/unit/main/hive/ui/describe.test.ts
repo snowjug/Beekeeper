@@ -1,0 +1,645 @@
+/**
+ * What the tools that read a window say to a model, and what they work out from two reads of it: how a control is named,
+ * what is listed of a window (and how much of it), what changed between two reads, and where a mark goes. All of it is
+ * plain functions of the data that the reader made, so it is tried here with windows that are lists.
+ */
+import { describe, expect, it } from 'vitest';
+import type { UiControl, UiWindow } from '@shared/hive/ui';
+import {
+  boxFor,
+  changesBetween,
+  controlRef,
+  describeWindow,
+  matchControls,
+  MAX_FOUND,
+  parseRef,
+  relocate,
+  TEXT_BUDGET,
+  LIST_BUDGET,
+} from '@main/hive/ui/describe';
+import { pixelAt } from '@main/hive/drive/windows';
+import { property, type Random } from '../../../support/property';
+
+const rect = (x: number, y: number, width = 80, height = 24) => ({ x, y, width, height });
+
+function control(
+  name: string,
+  kind = 'button',
+  where: { x?: number; y?: number } = {},
+  extra: Partial<UiControl> = {},
+): UiControl {
+  return {
+    id: '',
+    name,
+    kind,
+    rect: rect(where.x ?? 10, where.y ?? 10),
+    enabled: true,
+    focused: false,
+    state: '',
+    ...extra,
+  };
+}
+
+function windowOf(controls: UiControl[], extra: Partial<UiWindow> = {}): UiWindow {
+  return {
+    handle: '197432',
+    pid: 4242,
+    title: 'Untitled - Notepad',
+    app: 'notepad',
+    rect: rect(100, 80, 900, 600),
+    controls,
+    texts: [],
+    concealed: '',
+    truncated: false,
+    textCut: false,
+    unreadable: false,
+    ...extra,
+  };
+}
+
+describe('the name of a control', () => {
+  it('is the read that it was in and its place in it, and is read back as such', () => {
+    expect(controlRef(3, 12)).toBe('r3.12');
+    expect(parseRef('r3.12')).toEqual({ read: 3, index: 12 });
+    expect(parseRef('r9999.9999')).toEqual({ read: 9999, index: 9999 });
+  });
+
+  it.each([
+    'r0.1',
+    'r1.0',
+    'r1',
+    '3.12',
+    'r1.2.3',
+    ' r1.2',
+    'r1.2 ',
+    'R1.2',
+    'r01.2',
+    'r1.-1',
+    'r1.1e3',
+    'r10000.1',
+    'r1.10000',
+    '',
+    'the save button',
+    'r1.2; drop',
+  ])('is not a name that is read back: "%s"', (said) => {
+    expect(parseRef(said)).toBeNull();
+  });
+
+  property('is read back as it was written, for any read and place', (random) => {
+    const read = random.int(1, 9999);
+    const index = random.int(1, 9999);
+    expect(parseRef(controlRef(read, index))).toEqual({ read, index });
+  });
+});
+
+describe('what a model is told of a window', () => {
+  it('says which window it is, and lists its controls one to a line with their names, kinds and states', () => {
+    const window = windowOf(
+      [
+        control('File', 'menu item', { x: 10, y: 10 }, { focused: true }),
+        control('Save', 'button', { x: 10, y: 50 }, { enabled: false }),
+        control('Dark mode', 'check box', { x: 10, y: 90 }, { state: 'on' }),
+        control('', 'button', { x: 10, y: 130 }),
+      ],
+      { texts: [] },
+    );
+    const said = describeWindow(window, 3, { text: false });
+    expect(said.text).toContain(
+      'Read r3 of the window in front: "Untitled - Notepad" (notepad), 900x600 at 100,80',
+    );
+    expect(said.text).toContain('r3.1 menu item "File" [focused]');
+    expect(said.text).toContain('r3.2 button "Save" [disabled]');
+    expect(said.text).toContain('r3.3 check box "Dark mode" [on]');
+    expect(said.text).toContain('r3.4 button (no name)');
+    expect(said.listed).toBe(4);
+  });
+
+  it('puts a name in quotes, as JSON, so that it cannot end its line or pass for another line', () => {
+    const window = windowOf([control('He said "hi"\\ r9.9 button "Delete"', 'button')]);
+    const lines = describeWindow(window, 1, { text: false }).text.split('\n');
+    const mine = lines.filter((one) => one.startsWith('r1.'));
+    expect(mine).toEqual(['r1.1 button "He said \\"hi\\"\\\\ r9.9 button \\"Delete\\""']);
+  });
+
+  it('lists no more than a budget of it, and says how many controls were left out and how to find them', () => {
+    const many = Array.from({ length: 250 }, (_unused, index) =>
+      control(`A control with a rather long name number ${index}`, 'button', {
+        y: 10 + index * 30,
+      }),
+    );
+    const said = describeWindow(windowOf(many), 2, { text: false });
+    expect(said.text.length).toBeLessThanOrEqual(LIST_BUDGET + 600);
+    expect(said.listed).toBeLessThan(250);
+    expect(said.listed).toBeGreaterThan(50);
+    expect(said.text).toContain(`${250 - said.listed} more controls are not listed`);
+    expect(said.text).toContain('find');
+    // What is listed is the first of them, in reading order.
+    expect(said.text).toContain('r2.1 button "A control with a rather long name number 0"');
+    expect(said.text).not.toContain(`r2.${said.listed + 1} `);
+  });
+
+  it('says that a window has words and how to have them, when they were not asked for', () => {
+    const window = windowOf([control('Search', 'edit box')], {
+      texts: [{ control: 'Search', text: 'bee facts' }],
+    });
+    const said = describeWindow(window, 1, { text: false });
+    expect(said.text).toContain('text: true');
+    expect(said.text).not.toContain('bee facts');
+  });
+
+  it('gives the words that are in view when they were asked for, each block under the name of its control', () => {
+    const window = windowOf([control('Body', 'document')], {
+      texts: [
+        { control: 'Body', text: 'First line\nSecond line' },
+        { control: 'Note', text: 'A note' },
+      ],
+    });
+    const said = describeWindow(window, 1, { text: true });
+    expect(said.text).toContain('Words in "Body":\nFirst line\nSecond line');
+    expect(said.text).toContain('Words in "Note":\nA note');
+  });
+
+  it('keeps the words to a budget, and says so when it left some off', () => {
+    const window = windowOf([control('Body', 'document')], {
+      texts: [
+        { control: 'One', text: 'a'.repeat(4000) },
+        { control: 'Two', text: 'b'.repeat(4000) },
+        { control: 'Three', text: 'c'.repeat(4000) },
+      ],
+    });
+    const said = describeWindow(window, 1, { text: true });
+    expect(said.text).toContain('a'.repeat(4000));
+    expect(said.text).not.toContain('Words in "Three"');
+    expect(said.text.length).toBeLessThanOrEqual(TEXT_BUDGET + 400);
+    expect(said.text).toContain('Some of the words were left off');
+  });
+
+  it.each([
+    ['truncated', { truncated: true }, false, 'More controls were in the window than were read'],
+    ['textCut', { textCut: true }, true, 'Some words in the window were not read'],
+    ['unreadable', { unreadable: true }, false, 'Windows did not let Beekeeper read'],
+  ] as const)(
+    'says so when the reader says that the window was %s',
+    (_what, extra, text, words) => {
+      expect(describeWindow(windowOf([control('x')], extra), 1, { text }).text).toContain(words);
+    },
+  );
+
+  it('does not say that words were not read when none were asked for', () => {
+    expect(
+      describeWindow(windowOf([control('x')], { textCut: true }), 1, { text: false }).text,
+    ).not.toContain('Some words in the window were not read');
+  });
+
+  it('says only that it could not read a window that Windows did not let it read, and not that it has no controls', () => {
+    const said = describeWindow(windowOf([], { unreadable: true }), 1, { text: false }).text;
+    expect(said).toContain('Windows did not let Beekeeper read');
+    expect(said).not.toContain('No control of this window could be read');
+  });
+
+  it('joins what a control is in square brackets, its state first and where the focus is last', () => {
+    const said = describeWindow(
+      windowOf([control('Mute', 'check box', {}, { state: 'on', enabled: false, focused: true })]),
+      1,
+      { text: false },
+    );
+    expect(said.text).toContain('r1.1 check box "Mute" [on, disabled, focused]');
+  });
+
+  it('gives the words with plain line breaks and without what cannot be seen in them', () => {
+    const window = windowOf([control('Body', 'document')], {
+      texts: [{ control: 'Body', text: 'a\r\nb\u200b\rc' }],
+    });
+    expect(describeWindow(window, 1, { text: true }).text).toContain('Words in "Body":\na\nb\nc');
+  });
+
+  it('says that there is nothing to list when a window has no control that can be read', () => {
+    const said = describeWindow(windowOf([]), 1, { text: false });
+    expect(said.listed).toBe(0);
+    expect(said.text).toContain('No control of this window could be read');
+  });
+});
+
+describe('looking for a control by what it is called', () => {
+  const window = windowOf([
+    control('Save', 'button'),
+    control('Save As...', 'menu item'),
+    control('Autosave', 'check box'),
+    control('Close', 'button'),
+    control('Save all', 'button'),
+  ]);
+
+  it('finds the controls whose name has every word, the one called exactly that first, then those that begin with it', () => {
+    expect(matchControls(window.controls, 'save').map((found) => found.control.name)).toEqual([
+      'Save',
+      'Save As...',
+      'Save all',
+      'Autosave',
+    ]);
+  });
+
+  it('takes the kind of the control as part of what it is called', () => {
+    expect(
+      matchControls(window.controls, 'save button').map((found) => found.control.name),
+    ).toEqual(['Save', 'Save all']);
+    expect(matchControls(window.controls, 'check box').map((found) => found.control.name)).toEqual([
+      'Autosave',
+    ]);
+  });
+
+  it('keeps the place of the control in the window, so that it can be pointed at', () => {
+    expect(matchControls(window.controls, 'close')).toEqual([
+      { control: window.controls[3], index: 4 },
+    ]);
+  });
+
+  it('puts the control that is called exactly so before those that only begin with it, wherever it is in the window', () => {
+    const later = [
+      control('Save as PDF', 'menu item'),
+      control('Autosave', 'check box'),
+      control('Save', 'button'),
+    ];
+    expect(matchControls(later, 'save').map((found) => found.control.name)).toEqual([
+      'Save',
+      'Save as PDF',
+      'Autosave',
+    ]);
+  });
+
+  it('is not put off by capitals, extra spaces or characters that cannot be seen', () => {
+    expect(matchControls(window.controls, '  SAVE\u200b  ').length).toBe(4);
+  });
+
+  it('finds nothing for words that no control has, and at most a few for words that most have', () => {
+    expect(matchControls(window.controls, 'print')).toEqual([]);
+    const many = Array.from({ length: 100 }, (_unused, index) => control(`Item ${index}`));
+    expect(matchControls(many, 'item')).toHaveLength(MAX_FOUND);
+  });
+
+  it('says how many matches it did not list when there were more than it lists, and how to narrow them down', () => {
+    const many = windowOf(
+      Array.from({ length: 100 }, (_unused, index) =>
+        control(`Item ${index}`, 'list item', { y: index * 30 }),
+      ),
+    );
+    const said = describeWindow(many, 6, { text: false, find: 'item' });
+    expect(said.listed).toBe(MAX_FOUND);
+    expect(said.text).toContain('100 of 100 controls match "item":');
+    expect(said.text).toContain(
+      `${100 - MAX_FOUND} more controls are not listed. Use more words in find`,
+    );
+    expect(said.text).toContain('r6.1 list item "Item 0"');
+    expect(said.text).not.toContain(`r6.${MAX_FOUND + 1} `);
+  });
+
+  it('says it in the singular when one control is not listed', () => {
+    const one = windowOf(
+      Array.from({ length: MAX_FOUND + 1 }, (_unused, index) =>
+        control(`Item ${index}`, 'list item', { y: index * 30 }),
+      ),
+    );
+    expect(describeWindow(one, 1, { text: false, find: 'item' }).text).toContain(
+      '1 more control is not listed.',
+    );
+  });
+
+  it('lists what it found with their names and says how many there were, or what the window has when none matched', () => {
+    const found = describeWindow(window, 4, { text: false, find: 'save' });
+    expect(found.text).toContain('4 of 5 controls');
+    expect(found.text).toContain('r4.1 button "Save"');
+    expect(found.text).not.toContain('"Close"');
+
+    const none = describeWindow(window, 4, { text: false, find: 'print' });
+    expect(none.text).toContain('No control is called like that');
+    expect(none.text).toContain('"Save"');
+  });
+});
+
+describe('finding a control again in a later read of the window', () => {
+  const save = control('Save', 'button', { y: 50 }, { id: '7.4' });
+
+  it('is the control that the program still gives the same id, wherever it is and whatever it is called now', () => {
+    const later = [
+      control('Open', 'button', { y: 10 }, { id: '7.1' }),
+      control('Saved', 'button', { y: 400 }, { id: '7.4' }),
+    ];
+    expect(relocate(save, later)).toBe(later[1]);
+  });
+
+  it('is the only control of that kind with that name when the id is not there any more', () => {
+    const later = [
+      control('Open', 'button', { y: 10 }, { id: '9.1' }),
+      control('save', 'button', { y: 400 }, { id: '9.2' }),
+      control('Save', 'menu item', { y: 450 }, { id: '9.3' }),
+    ];
+    expect(relocate(save, later)).toBe(later[1]);
+  });
+
+  it('is not made out when the name is shared with another control of that kind: it is never told by where it was', () => {
+    const later = [
+      control('Save', 'button', { y: 50 }, { id: '9.2' }),
+      control('Save', 'button', { y: 90 }, { id: '9.3' }),
+    ];
+    expect(relocate(save, later)).toBeNull();
+    // Even where it was.
+    expect(relocate(control('Save', 'button', { y: 50 }), later)).toBeNull();
+  });
+
+  it('is not made out for a control that has no name and no id, nor for an id that is now another kind of control', () => {
+    const later = [
+      control('', 'button', { y: 50 }, { id: '9.2' }),
+      control('Mail', 'edit box', { y: 90 }, { id: '7.4' }),
+    ];
+    expect(relocate(control('', 'button', { y: 50 }), later)).toBeNull();
+    expect(relocate(save, later)).toBeNull();
+  });
+
+  it('goes by the name when two controls give the same id, and by nothing when that does not tell them apart', () => {
+    const twins = [
+      control('Save', 'button', { y: 10 }, { id: '7.4' }),
+      control('Close', 'button', { y: 50 }, { id: '7.4' }),
+    ];
+    expect(relocate(save, twins)).toBe(twins[0]);
+    expect(relocate(control('Print', 'button', {}, { id: '7.4' }), twins)).toBeNull();
+  });
+});
+
+describe('what changed between two reads of a window', () => {
+  const before = windowOf([
+    control('File', 'menu item', { y: 10 }, { id: '1.1' }),
+    control('Dark mode', 'check box', { y: 50 }, { id: '1.2', state: 'off' }),
+    control('Save', 'button', { y: 90 }, { id: '1.3' }),
+    control('Search', 'edit box', { y: 130 }, { id: '1.4', focused: true }),
+  ]);
+  const copy = (): UiWindow => structuredClone(before);
+
+  it('is nothing when nothing is different', () => {
+    expect(changesBetween(before, copy())).toEqual({ strong: [], weak: [] });
+  });
+
+  it('says that another window is in front, and nothing else, when it is another window', () => {
+    const other = { ...copy(), handle: '5555', title: 'Mail', controls: [] };
+    expect(changesBetween(before, other).strong).toEqual([
+      'Another window is in front now: "Mail" (notepad).',
+    ]);
+    expect(changesBetween(before, { ...copy(), pid: 1 }).strong[0]).toMatch(/^Another window/);
+  });
+
+  it('says that the title changed', () => {
+    expect(changesBetween(before, { ...copy(), title: 'Saved - Notepad' }).strong).toEqual([
+      'The title changed to "Saved - Notepad".',
+    ]);
+  });
+
+  it('says what switched on or off, by its name', () => {
+    const after = copy();
+    after.controls[1] = { ...before.controls[1]!, state: 'on' };
+    expect(changesBetween(before, after).strong).toEqual(['check box "Dark mode" is now on.']);
+  });
+
+  it('says what appeared and what went away', () => {
+    const after = copy();
+    after.controls.splice(2, 1);
+    after.controls.push(control('Options', 'menu item', { y: 170 }, { id: '1.9' }));
+    expect(changesBetween(before, after).strong).toEqual([
+      'Gone: button "Save".',
+      'New: menu item "Options".',
+    ]);
+  });
+
+  it('says that a control was enabled or disabled, and where the focus went', () => {
+    const after = copy();
+    after.controls[2] = { ...before.controls[2]!, enabled: false };
+    after.controls[3] = { ...before.controls[3]!, focused: false };
+    after.controls[0] = { ...before.controls[0]!, focused: true };
+    expect(changesBetween(before, after).strong).toEqual([
+      'button "Save" is disabled now.',
+      'The focus moved to menu item "File".',
+    ]);
+  });
+
+  it('says that the words of a control changed, without giving them', () => {
+    const was = { ...copy(), texts: [{ control: 'Body', text: 'one' }] };
+    const now = { ...copy(), texts: [{ control: 'Body', text: 'two' }] };
+    expect(changesBetween(was, now).strong).toEqual(['The words in "Body" changed.']);
+    expect(changesBetween(was, { ...now, texts: [] }).strong).toEqual([
+      'The words in "Body" are gone.',
+    ]);
+    expect(changesBetween({ ...was, texts: [] }, now).strong).toEqual([
+      'There are words in "Body" now.',
+    ]);
+  });
+
+  it('does not take words that were wrapped differently for other words', () => {
+    const was = { ...copy(), texts: [{ control: 'Body', text: 'one two\nthree' }] };
+    const now = { ...copy(), texts: [{ control: 'Body', text: 'one  two three ' }] };
+    expect(changesBetween(was, now)).toEqual({ strong: [], weak: [] });
+  });
+
+  it('says that a control has another name, as long as the program says that it is the same control', () => {
+    const after = copy();
+    after.controls[2] = { ...before.controls[2]!, name: 'Saved' };
+    expect(changesBetween(before, after).strong).toEqual(['button "Save" is called "Saved" now.']);
+  });
+
+  it('says that the focus left a control for one that is not read, and that a window was resized', () => {
+    const after = copy();
+    after.controls[3] = { ...before.controls[3]!, focused: false };
+    expect(changesBetween(before, after).strong).toEqual(['The focus left edit box "Search".']);
+
+    const grown = { ...copy(), rect: { ...before.rect, width: before.rect.width + 200 } };
+    expect(changesBetween(before, grown)).toEqual({
+      strong: [],
+      weak: ['The window was resized.'],
+    });
+  });
+
+  it('keeps the controls of a window that moved to where they were in it: only the window moved', () => {
+    const shifted = copy();
+    shifted.rect = { ...before.rect, x: before.rect.x + 300, y: before.rect.y + 50 };
+    shifted.controls = shifted.controls.map((one) => ({
+      ...one,
+      rect: { ...one.rect, x: one.rect.x + 300, y: one.rect.y + 50 },
+    }));
+    expect(changesBetween(before, shifted)).toEqual({
+      strong: [],
+      weak: ['The window was moved.'],
+    });
+  });
+
+  it('knows a control again that the program gave a new id, by its kind and its name', () => {
+    const after = copy();
+    after.controls = after.controls.map((one, at) => ({ ...one, id: `2.${at}` }));
+    expect(changesBetween(before, after)).toEqual({ strong: [], weak: [] });
+  });
+
+  it('does not take an id for the same control when it is a control of another kind now', () => {
+    const after = copy();
+    after.controls[2] = { ...before.controls[2]!, kind: 'link', name: 'Elsewhere' };
+    expect(changesBetween(before, after).strong).toEqual([
+      'Gone: button "Save".',
+      'New: link "Elsewhere".',
+    ]);
+  });
+
+  it('does not take controls that swapped places for a change, when they are called the same', () => {
+    const twins = windowOf([
+      control('Item', 'check box', { y: 10 }, { state: 'on' }),
+      control('Item', 'check box', { y: 50 }, { state: 'off' }),
+    ]);
+    const swapped = windowOf([
+      control('Item', 'check box', { y: 10 }, { state: 'off' }),
+      control('Item', 'check box', { y: 50 }, { state: 'on' }),
+    ]);
+    expect(changesBetween(twins, swapped).strong).toEqual([]);
+    const flipped = windowOf([
+      control('Item', 'check box', { y: 10 }, { state: 'on' }),
+      control('Item', 'check box', { y: 50 }, { state: 'on' }),
+    ]);
+    expect(changesBetween(twins, flipped).strong).toEqual(['check box "Item" is now on.']);
+    expect(changesBetween(twins, windowOf(twins.controls.slice(0, 1))).strong).toEqual([
+      'Gone: check box "Item".',
+    ]);
+  });
+
+  it('does not take a few pixels of movement for a change, and takes a window that was scrolled for a weak one', () => {
+    const jitter = copy();
+    jitter.controls = jitter.controls.map((one) => ({
+      ...one,
+      rect: { ...one.rect, y: one.rect.y + 3 },
+    }));
+    expect(changesBetween(before, jitter)).toEqual({ strong: [], weak: [] });
+
+    const scrolled = copy();
+    scrolled.controls = scrolled.controls.map((one) => ({
+      ...one,
+      rect: { ...one.rect, y: one.rect.y + 120 },
+    }));
+    const result = changesBetween(before, scrolled);
+    expect(result.strong).toEqual([]);
+    expect(result.weak).toEqual(['4 controls moved: the window was scrolled or changed shape.']);
+  });
+
+  it('puts a name in quotes, as JSON, so that it cannot pass for something else', () => {
+    const after = copy();
+    after.controls.push(control('x"\\ New: button "Delete"', 'button', { y: 170 }));
+    expect(changesBetween(before, after).strong).toEqual([
+      'New: button "x\\"\\\\ New: button \\"Delete\\"".',
+    ]);
+  });
+
+  it('keeps to a few names and says how many more there were', () => {
+    const after = copy();
+    for (let index = 0; index < 12; index += 1) {
+      after.controls.push(control(`New ${index}`, 'button', { y: 200 + index * 30 }));
+    }
+    const lines = changesBetween(before, after).strong;
+    expect(lines.length).toBeLessThanOrEqual(8);
+    expect(lines.join('\n')).toMatch(/and \d+ more/);
+  });
+
+  function wild(random: Random): UiWindow {
+    const controls = random.list(0, 25, (index) =>
+      control(
+        `item ${random.int(0, 12)}`,
+        random.pick(['button', 'check box', 'edit box', 'menu item']),
+        { x: random.int(0, 900), y: index * 30 },
+        {
+          id: random.chance(0.6) ? `${random.int(1, 5)}.${index}` : '',
+          enabled: random.chance(0.9),
+          focused: random.chance(0.1),
+          state: random.pick(['', '', 'on', 'off', 'selected']),
+        },
+      ),
+    );
+    return windowOf(controls, {
+      title: random.pick(['A', 'B']),
+      texts: random.chance(0.5) ? [{ control: 'Body', text: random.text(0, 10) }] : [],
+    });
+  }
+
+  property('is nothing for a read and the same read, and never fails for any two', (random) => {
+    const one = wild(random);
+    expect(changesBetween(one, structuredClone(one))).toEqual({ strong: [], weak: [] });
+    const two = wild(random);
+    const result = changesBetween(one, two);
+    for (const line of [...result.strong, ...result.weak]) {
+      expect(line.length).toBeGreaterThan(0);
+      expect(line).not.toMatch(/[\n\r]/);
+    }
+  });
+
+  property('finds a control that was switched, however many there are', (random) => {
+    const one = wild(random);
+    const switchable = one.controls.findIndex(
+      (entry) => entry.state === 'on' || entry.state === 'off',
+    );
+    if (switchable < 0) return;
+    const two = structuredClone(one);
+    const target = two.controls[switchable]!;
+    two.controls[switchable] = { ...target, state: target.state === 'on' ? 'off' : 'on' };
+    expect(changesBetween(one, two).strong.length).toBeGreaterThan(0);
+  });
+});
+
+describe('where a mark goes for a control', () => {
+  const frame = { x: 0, y: 0, width: 1920, height: 1080 };
+
+  it('is a box a few pixels wider than the control on every side, in fractions of the picture', () => {
+    const box = boxFor(rect(100, 200, 80, 24), frame);
+    expect(box).not.toBeNull();
+    const at = (point: { x: number; y: number }) => pixelAt(point, frame);
+    expect(at(box!.from)).toEqual({ x: 97, y: 197 });
+    expect(at(box!.to)).toEqual({ x: 183, y: 227 });
+  });
+
+  it('is placed in the pixels of a screen that does not begin at the corner, as one of a second monitor on the left does', () => {
+    const wide = { x: -1920, y: 0, width: 3840, height: 1080 };
+    const box = boxFor(rect(-1800, 100, 200, 40), wide);
+    expect(box).not.toBeNull();
+    expect(pixelAt(box!.from, wide)).toEqual({ x: -1803, y: 97 });
+    expect(pixelAt(box!.to, wide)).toEqual({ x: -1597, y: 143 });
+  });
+
+  it('is cut to the picture when the control reaches over its edge, and not made when most of it is outside', () => {
+    const cut = boxFor(rect(1890, 1000, 40, 40), frame);
+    expect(cut).not.toBeNull();
+    expect(cut!.to.x).toBe(1);
+    expect(pixelAt(cut!.to, frame).y).toBe(1043);
+    expect(boxFor(rect(1910, 1000, 200, 40), frame)).toBeNull();
+    expect(boxFor(rect(-500, -500, 100, 100), frame)).toBeNull();
+    expect(boxFor(rect(5000, 5000, 10, 10), frame)).toBeNull();
+  });
+
+  it.each([
+    ['a frame of no width', { x: 0, y: 0, width: 1, height: 1080 }],
+    ['a frame of no height', { x: 0, y: 0, width: 1920, height: 0 }],
+  ])('is not made for %s', (_what, bad) => {
+    expect(boxFor(rect(10, 10), bad)).toBeNull();
+  });
+
+  property('lands on the control, to a pixel, for any control inside any picture', (random) => {
+    const picture = {
+      x: random.int(-4000, 2000),
+      y: random.int(-2000, 1000),
+      width: random.int(400, 4000),
+      height: random.int(300, 2200),
+    };
+    const width = random.int(10, Math.min(300, picture.width - 12));
+    const height = random.int(10, Math.min(200, picture.height - 12));
+    const control = rect(
+      picture.x + random.int(4, picture.width - width - 4),
+      picture.y + random.int(4, picture.height - height - 4),
+      width,
+      height,
+    );
+    const box = boxFor(control, picture);
+    expect(box).not.toBeNull();
+    const from = pixelAt(box!.from, picture);
+    const to = pixelAt(box!.to, picture);
+    expect(Math.abs(from.x - (control.x - 3))).toBeLessThanOrEqual(1);
+    expect(Math.abs(from.y - (control.y - 3))).toBeLessThanOrEqual(1);
+    expect(Math.abs(to.x - (control.x + control.width + 3))).toBeLessThanOrEqual(1);
+    expect(Math.abs(to.y - (control.y + control.height + 3))).toBeLessThanOrEqual(1);
+  });
+});
