@@ -129,6 +129,31 @@ describe('answering a question of an agent', () => {
     bar.stop();
   });
 
+  it('says that it was stopped, with the stop icon and the stop message, when Esc ended the action: not that it did not work', async () => {
+    const bar = await startBar({
+      'assistant:confirm': () => ({
+        status: 'stopped',
+        message: 'It was stopped before it was done.',
+      }),
+    });
+    bar.emit('guardian:approval', { card: SHUTDOWN });
+
+    await bar.controller.confirm('confirm-2');
+
+    const cards = useAssistantStore.getState().cards;
+    expect(cards).toMatchObject([
+      {
+        kind: 'status',
+        tone: 'neutral',
+        icon: 'stop',
+        title: 'Stopped',
+        detail: 'It was stopped before it was done.',
+      },
+    ]);
+    expect(titles(cards)).not.toContain('That did not work');
+    bar.stop();
+  });
+
   it('says nothing was done when the question had already gone, and tells the others to ask again', async () => {
     const bar = await startBar({ 'assistant:confirm': () => ({ status: 'unknown' }) });
     bar.emit('guardian:approval', { card: ASK });

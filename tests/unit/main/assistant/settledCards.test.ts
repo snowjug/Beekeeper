@@ -92,4 +92,22 @@ describe('the card that replaces a settled confirmation', () => {
       detail: 'Read-only mode was turned on, so nothing was changed.',
     });
   });
+
+  it('says that an action was stopped with the stop icon and the stop message: not that it failed, and not with the lock of read-only mode', () => {
+    for (const action of ['force-close', 'empty-recycle-bin', 'shutdown'] as const) {
+      const card = settle({
+        action,
+        status: 'stopped',
+        message: 'It was stopped before it was done.',
+      });
+      expect(card, action).toMatchObject({
+        tone: 'neutral',
+        icon: 'stop',
+        title: 'Stopped',
+        detail: 'It was stopped before it was done.',
+      });
+      expect(card?.icon).not.toBe('lock');
+      expect(card?.title).not.toBe('That did not work');
+    }
+  });
 });

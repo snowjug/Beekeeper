@@ -33,6 +33,9 @@ export function replacementForSettled(
       );
     case 'failed':
       return status('error', 'error', 'That did not work', event.message);
+    case 'stopped':
+      // The stop (Esc, the Stop buttons) ended it while it ran: it did not fail, and read-only mode is not why.
+      return status('neutral', 'stop', 'Stopped', event.message);
     case 'cancelled':
       if (agent) return status('neutral', 'stop', 'Cancelled');
       // A change that was cancelled for a reason (read-only mode began) says why: its Confirm button must not stay.

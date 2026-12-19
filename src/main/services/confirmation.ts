@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { ConfirmAction, ConfirmCard, CountdownCard } from '@shared/cards';
+import type { ConfirmResult } from '@shared/ipc/types';
 import { silentLogger, type Logger } from '@shared/logger';
 import type { ConfirmRequest, ConfirmationService } from '../commands/types';
 import { defaultClearTimer, defaultSetTimer, type ClearTimer, type SetTimer } from './timers';
@@ -10,16 +11,12 @@ export const CONFIRM_TTL_MS = 2 * 60 * 1000;
 const SETTLED_RETENTION_MS = 30_000;
 const MAX_REASON_LENGTH = 160;
 
-export type ConfirmOutcome =
-  | { status: 'countdown'; card: CountdownCard }
-  | { status: 'executed' }
-  | { status: 'failed'; message: string }
-  | { status: 'unknown' };
+export type ConfirmOutcome = ConfirmResult;
 
 export interface ConfirmationSettledEvent {
   confirmId: string;
   action: ConfirmAction;
-  status: 'executed' | 'failed' | 'cancelled' | 'expired';
+  status: 'executed' | 'failed' | 'cancelled' | 'expired' | 'stopped';
   message?: string;
 }
 
@@ -297,7 +294,6 @@ export class ConfirmationServiceImpl implements ConfirmationService {
     }
     entry.phase = 'running';
     let outcome: ConfirmOutcome;
-    let stopped = false;
     // Looked at right before the action runs, so that what was agreed to before the mode was turned on is not done after.
     const held = this.heldBy(entry);
     if (held !== null) {
@@ -314,8 +310,7 @@ export class ConfirmationServiceImpl implements ConfirmationService {
       } catch (error) {
         if (stopper.signal.aborted) {
           // The stop ended it: that is what the card says, and no failure of the action to apologise for.
-          stopped = true;
-          outcome = { status: 'failed', message: STOPPED_WHILE_RUNNING };
+          outcome = { status: 'stopped', message: STOPPED_WHILE_RUNNING };
         } else {
           this.logger.error('Confirmed action failed', entry.request.action, error);
           outcome = { status: 'failed', message: failureMessage(entry.request.action, error) };
@@ -329,8 +324,15 @@ export class ConfirmationServiceImpl implements ConfirmationService {
     this.notify({
       confirmId: entry.confirmId,
       action: entry.request.action,
-      status: stopped ? 'cancelled' : outcome.status === 'failed' ? 'failed' : 'executed',
-      ...(outcome.status === 'failed' ? { message: outcome.message } : {}),
+      status:
+        outcome.status === 'executed'
+          ? 'executed'
+          : outcome.status === 'stopped'
+            ? 'stopped'
+            : 'failed',
+      ...(outcome.status === 'failed' || outcome.status === 'stopped'
+        ? { message: outcome.message }
+        : {}),
     });
     return outcome;
   }

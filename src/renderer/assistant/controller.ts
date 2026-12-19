@@ -276,6 +276,10 @@ export class AssistantController {
             statusCard('error', 'error', 'That did not work', outcome.message),
           );
           break;
+        case 'stopped':
+          // The stop ended it while it ran: it did not fail.
+          state.replaceCard(matches, statusCard('neutral', 'stop', 'Stopped', outcome.message));
+          break;
         case 'unknown':
           state.replaceCard(
             matches,

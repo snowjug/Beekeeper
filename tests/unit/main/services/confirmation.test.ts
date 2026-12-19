@@ -323,19 +323,19 @@ describe('confirm with a countdown', () => {
       expect(service.endRunning()).toBe(1);
       expect(seen[0]?.aborted).toBe(true);
       await expect(confirming).resolves.toEqual({
-        status: 'failed',
+        status: 'stopped',
         message: 'It was stopped before it was done.',
       });
       expect(settled).toEqual([
         {
           confirmId: card.confirmId,
           action: 'empty-recycle-bin',
-          status: 'cancelled',
+          status: 'stopped',
           message: 'It was stopped before it was done.',
         },
       ]);
       // What was stopped is not done again by a second click, and a second stop finds nothing to end.
-      await expect(service.confirm(card.confirmId)).resolves.toMatchObject({ status: 'failed' });
+      await expect(service.confirm(card.confirmId)).resolves.toMatchObject({ status: 'stopped' });
       expect(run).toHaveBeenCalledTimes(1);
       expect(service.endRunning()).toBe(0);
     });

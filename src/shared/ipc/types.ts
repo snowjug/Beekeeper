@@ -117,6 +117,8 @@ export type ConfirmResult =
   | { status: 'countdown'; card: CountdownCard }
   | { status: 'executed' }
   | { status: 'failed'; message: string }
+  /** The stop (Esc, the Stop buttons) ended the action while it ran: how far it got is not known. */
+  | { status: 'stopped'; message: string }
   | { status: 'unknown' };
 
 /** Streaming answer updates (a language model's reply, or a vision answer). */
