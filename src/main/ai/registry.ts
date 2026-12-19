@@ -115,7 +115,8 @@ export function createRegistry(deps: RegistryDeps): Registry {
               : null;
           },
           tier: settings.ai.azureTier,
-          capabilities: info.capabilities,
+          // What it can do is read from the settings of now, like its price: the entry that was listed may be out of date.
+          capabilities: capabilitiesOf({ tools: true, vision: settings.ai.azureVision }),
           price: settings.ai.azurePrice,
         });
       }

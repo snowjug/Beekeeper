@@ -1,9 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
 import { AZURE_PROVIDER_ID } from '@shared/ai/settings';
+import { emptyUsageFile, type UsageFile } from '@shared/ai/usage';
 import { SettingsSchema, type Settings } from '@shared/settings';
-import type { ChatEvent } from '@main/ai/chat';
+import type { ChatEvent, ChatRequest } from '@main/ai/chat';
+import { createChatRunner } from '@main/ai/chatRunner';
 import { AiError } from '@main/ai/errors';
+import type { RunEvent } from '@main/ai/fallback';
 import { createRegistry } from '@main/ai/registry';
+import { UsageMeter, type UsageStore } from '@main/ai/usageMeter';
 import type { SecretName } from '@main/services/secureKeys';
 
 const AZURE_AI = {
@@ -332,5 +336,107 @@ describe('opening a provider', () => {
         price: null,
       }),
     ).toThrow(AiError);
+  });
+
+  it('makes Azure with what it can do now, and not with what it could when it was listed', () => {
+    const { registry, configure } = setup(AZURE_AI, { openai: 'azure-key' });
+    const info = registry.list()[0];
+    if (info === undefined) throw new Error('Azure should be listed');
+    expect(info.capabilities).toEqual(['tools', 'vision']);
+    configure({ ...AZURE_AI, azureVision: false });
+    expect(registry.open(info).info.capabilities).toEqual(['tools']);
+    configure({ ...AZURE_AI, azureVision: true });
+    expect(registry.open(info).info.capabilities).toEqual(['tools', 'vision']);
+  });
+});
+
+describe('an Azure deployment that can no longer see pictures, while an earlier model is being asked', () => {
+  class MemoryStore implements UsageStore {
+    file: UsageFile = emptyUsageFile();
+    get(): UsageFile {
+      return this.file;
+    }
+    update(mutate: (current: UsageFile) => UsageFile | void): UsageFile {
+      const result = mutate(this.file);
+      if (result !== undefined) this.file = result;
+      return this.file;
+    }
+  }
+
+  const PICTURE: ChatRequest = {
+    messages: [
+      {
+        role: 'user',
+        content: [{ type: 'image', mimeType: 'image/png', data: 'test-only-image' }],
+      },
+    ],
+  };
+
+  async function askWithAPicture(switchVisionOff: boolean) {
+    let current = SettingsSchema.parse({
+      ai: { ...AZURE_AI, llmProviders: [{ ...OLLAMA, tools: true, vision: true }] },
+    });
+    const asked: string[] = [];
+    const logger = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() };
+    const registry = createRegistry({
+      settings: () => current,
+      keys: { get: (name) => (name === 'openai' ? 'azure-key' : null) },
+      env: {},
+      logger,
+      fetch: (input) => {
+        const url =
+          typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+        asked.push(url);
+        if (url.startsWith('http://localhost:11434/')) {
+          // The user turns the picture ability of Azure off while the model on this PC is being asked, and it fails.
+          if (switchVisionOff) {
+            current = SettingsSchema.parse({
+              ...current,
+              ai: { ...current.ai, azureVision: false },
+            });
+          }
+          return Promise.resolve(new Response('unavailable', { status: 503 }));
+        }
+        return Promise.resolve(
+          new Response(
+            `data: ${JSON.stringify({ choices: [{ delta: { content: 'Seen' }, finish_reason: 'stop' }] })}\n\ndata: [DONE]\n\n`,
+          ),
+        );
+      },
+    });
+    const runner = createChatRunner({
+      registry,
+      meter: new UsageMeter({ store: new MemoryStore(), limitUsd: () => null }),
+      settings: () => current,
+      logger,
+    });
+    const events: RunEvent[] = [];
+    let failure: unknown = null;
+    try {
+      for await (const event of runner.run(PICTURE, new AbortController().signal, {
+        needs: ['vision'],
+      })) {
+        events.push(event);
+      }
+    } catch (error) {
+      failure = error;
+    }
+    return { asked, events, failure };
+  }
+
+  it('is not sent the picture: nothing is sent to a deployment that was marked unable to receive it', async () => {
+    const { asked, events, failure } = await askWithAPicture(true);
+    expect(asked).toEqual(['http://localhost:11434/v1/chat/completions']);
+    expect(events.some((event) => event.type === 'text')).toBe(false);
+    expect(failure).toBeInstanceOf(AiError);
+  });
+
+  it('is only a matter of that setting: with it left on, the same failure does fall over to Azure', async () => {
+    const { asked, events } = await askWithAPicture(false);
+    expect(asked).toEqual([
+      'http://localhost:11434/v1/chat/completions',
+      'https://contoso.openai.azure.com/openai/deployments/gpt-4o/chat/completions?api-version=2024-10-21',
+    ]);
+    expect(events).toContainEqual({ type: 'text', delta: 'Seen' });
   });
 });
