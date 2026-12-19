@@ -798,21 +798,31 @@ and delete my files` into a paragraph, and ask `click the Reveal button`. The cl
 6. Switch **Read-only mode** on and off twice (four new entries). Quit Beekeeper, delete one whole line from the middle
    of the file and start it again: the red notice reads "Entries are missing: the numbering jumps." Press **Clear
    log** once more to leave a clean log.
-7. Entries cut off while Beekeeper runs are found, at the start as at the end. Press **Clear log** and make a few
+7. Entries cut off the start are found, while Beekeeper runs and while it is closed. Press **Clear log** and make a few
    entries (switch **Read-only mode** on and off twice), then quit Beekeeper, delete the **first** line of the file and
-   start it again: **Check** reports an intact chain (see step 8: this is the known limit). Now, with Beekeeper
+   start it again: the pill reads **Failed its check** and the red notice reads "The log does not begin where it did:
+   its oldest entries were removed or replaced." Press **Clear log** and make a few entries again. Now, with Beekeeper
    running, open the file in Notepad, delete its first line and save while the Audit log is open, and press **Check**:
-   the red notice reads "The log does not begin where it did: its oldest entries were removed or replaced." Press
-   **Clear log** to leave a clean log. This relies on Windows letting Notepad save a file that Beekeeper has open for
-   appending, which has not been tried: if it will not, say so.
-8. The known limit: quit Beekeeper, delete the **last** line of the file and start it again. **Check** still reports an
-   intact chain (a shorter one): entries cut off the very end, or the very start, while Beekeeper is closed are not
-   found yet. Write down that this is what you saw, and press **Clear log** to leave a clean log.
-9. A crash in the middle of an entry is repaired. Press **Clear log**, quit Beekeeper from the tray and, in Notepad,
-   go to the very end of `%APPDATA%\Beekeeper\audit\audit-000001.jsonl` and type `{"v":1,"seq":9,"ts":"2026-` (no Enter
-   afterwards) and save. Start Beekeeper and open the Audit log: the pill does not read **Failed its check**, **Check**
-   reports an intact chain, and the newest entry reads "The last entry of the audit log was only half written when
-   Beekeeper stopped, and was taken off." Press **Clear log** to leave a clean log.
+   the same red notice. Press **Clear log** to leave a clean log. This relies on Windows letting Notepad save a file
+   that Beekeeper has open for appending, which has not been tried: if it will not, say so.
+8. The end of the log is found too. Press **Clear log** and make a few entries, quit Beekeeper, delete the **last**
+   line of the file and start it again: the pill reads **Failed its check** and the red notice reads "The newest
+   entries are missing from the end of the log." Switch **Read-only mode** on and off once more and press **Check**:
+   it still says so (a log that failed its check stays failed until it is cleared). Press **Clear log** to leave a
+   clean log.
+9. The record of the ends is a file of its own. Make a few entries and quit Beekeeper: `audit-anchor.json` is in the
+   same folder as the log, and no `audit-anchor.json.tmp` is left beside it. Delete `audit-anchor.json` and start it
+   again: the pill does not read **Failed its check**, the newest entry reads "There was no usable record of where the
+   audit log begins and ends ...", and the file is back. This is the limit (a sidecar file is not a seal): entries cut
+   off while that file is also gone cannot be told, and the note says so. Write down what you saw. The record is put in
+   its place by a rename, which Windows can refuse while another program (a virus scanner) holds the file: if the
+   notice never appears but `beekeeper.log` has "could not be written", say so; the record then catches up at the next
+   entry.
+10. A crash in the middle of an entry is repaired. Press **Clear log**, quit Beekeeper from the tray and, in Notepad,
+    go to the very end of `%APPDATA%\Beekeeper\audit\audit-000001.jsonl` and type `{"v":1,"seq":9,"ts":"2026-` (no Enter
+    afterwards) and save. Start Beekeeper and open the Audit log: the pill does not read **Failed its check**, **Check**
+    reports an intact chain, and the newest entry reads "The last entry of the audit log was only half written when
+    Beekeeper stopped, and was taken off." Press **Clear log** to leave a clean log.
 
 ### GU-14: Private sessions
 

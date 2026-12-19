@@ -1,15 +1,24 @@
-import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  appendFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AuditLog, AuditWriteError, entryHash, GENESIS_HASH } from '@main/guardian/audit';
 import { createFolderAuditStorage } from '@main/guardian/auditFiles';
 import type { AuditEntry } from '@shared/guardian/audit';
+import type { Logger } from '@shared/logger';
 import { MemoryAuditStorage } from './support';
 
 const START = Date.UTC(2026, 11, 18, 9, 30, 0);
 
-function setup(options: { maxFileBytes?: number; maxFiles?: number } = {}) {
+function setup(options: { maxFileBytes?: number; maxFiles?: number; logger?: Logger } = {}) {
   const storage = new MemoryAuditStorage();
   let time = START;
   const clock = {
@@ -485,6 +494,35 @@ describe('rotation', () => {
       storage.setLines(oldest, storage.lines(oldest).slice(1));
       expect(reopened.verify()).toMatchObject({ ok: false, problem: 'head-missing' });
     });
+
+    it('does not take the first entry that is written into a file that was emptied for the one it began with', () => {
+      const { log, storage } = small();
+      for (let index = 0; index < 4; index += 1) add(log);
+      const [first, second] = storage.list() as [string, string];
+      // The second file (entries 3 and 4) is emptied while Beekeeper runs, and the next entry is written into it.
+      storage.files.set(second, '');
+      add(log);
+      expect(log.verify()).toMatchObject({ ok: false, problem: 'sequence-gap' });
+
+      add(log);
+      add(log);
+      expect(storage.list()).not.toContain(first);
+      // The file that is left begins with entry 5, and the log is held to what that file was made with: entry 3.
+      expect(log.verify()).toMatchObject({ ok: false, problem: 'head-missing' });
+    });
+
+    it('does not either when the log was opened again before the file was emptied', () => {
+      const { log, storage, open } = small();
+      for (let index = 0; index < 4; index += 1) add(log);
+      const reopened = open();
+      const [first, second] = storage.list() as [string, string];
+      storage.files.set(second, '');
+      add(reopened);
+      add(reopened);
+      add(reopened);
+      expect(storage.list()).not.toContain(first);
+      expect(reopened.verify()).toMatchObject({ ok: false, problem: 'head-missing' });
+    });
   });
 });
 
@@ -632,6 +670,366 @@ describe('opening a log whose last write did not end', () => {
   });
 });
 
+describe('the record of where the log begins and ends', () => {
+  const FILE = 'audit-000001.jsonl';
+  const small = (logger?: Logger) =>
+    setup({ maxFileBytes: 600, maxFiles: 2, ...(logger === undefined ? {} : { logger }) });
+  const loggerOf = () => ({ debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() });
+  const add = (log: AuditLog): AuditEntry => log.append({ type: 'system', note: 'x' });
+  const mark = (entry: AuditEntry) => ({ seq: entry.seq, hash: entry.hash });
+  const written = (storage: MemoryAuditStorage): unknown => JSON.parse(storage.anchor ?? 'null');
+  const cutOffTheEnd = (storage: MemoryAuditStorage, count = 1): void =>
+    storage.setLines(FILE, storage.lines(FILE).slice(0, -count));
+
+  it('is written with the first entry and follows the newest one', () => {
+    const { log, storage } = setup();
+    expect(storage.anchor).toBeNull();
+    const first = add(log);
+    expect(written(storage)).toEqual({ v: 1, head: mark(first), tail: mark(first) });
+    add(log);
+    add(log);
+    const newest = add(log);
+    expect(written(storage)).toEqual({ v: 1, head: mark(first), tail: mark(newest) });
+  });
+
+  describe('finds what was cut off the ends of the log while Beekeeper was closed', () => {
+    it('the newest entries', () => {
+      const { log, storage, open, clock } = setup();
+      fill(log, clock, 4);
+      cutOffTheEnd(storage);
+      const reopened = open();
+      expect(reopened.status().healthy).toBe(false);
+      expect(reopened.status().problem).toContain('newest entries are missing');
+      expect(reopened.verify()).toMatchObject({ ok: false, problem: 'truncated' });
+    });
+
+    it('the oldest entry', () => {
+      const { log, storage, open, clock } = setup();
+      fill(log, clock, 4);
+      storage.setLines(FILE, storage.lines(FILE).slice(1));
+      const reopened = open();
+      expect(reopened.status().healthy).toBe(false);
+      expect(reopened.verify()).toMatchObject({ ok: false, problem: 'head-missing' });
+    });
+
+    it('all of it: every file taken away leaves a log that is shorter than it was', () => {
+      const { log, storage, open, clock } = setup({ maxFileBytes: 700, maxFiles: 50 });
+      fill(log, clock, 10);
+      storage.files.clear();
+      const reopened = open();
+      expect(reopened.status().healthy).toBe(false);
+      expect(reopened.verify()).toMatchObject({ ok: false, problem: 'truncated' });
+      // A log that is begun again in its place is not the one that was there.
+      clock.tick();
+      add(reopened);
+      expect(reopened.verify().ok).toBe(false);
+    });
+
+    it('the newest entry, replaced by another that is consistent in itself', () => {
+      const { log, storage, open, clock } = setup();
+      fill(log, clock, 4);
+      const lines = storage.lines(FILE);
+      const { hash: _hash, ...body } = {
+        ...(JSON.parse(lines[3] ?? '') as AuditEntry),
+        note: 'new',
+      };
+      lines[3] = JSON.stringify({ ...body, hash: entryHash(body) });
+      storage.setLines(FILE, lines);
+      expect(log.verify()).toMatchObject({ ok: false, problem: 'hash-mismatch', line: 4 });
+      expect(open().verify()).toMatchObject({ ok: false, problem: 'hash-mismatch', line: 4 });
+    });
+
+    it('and what was cut off while it was running, from the end of a log that has gone through its files', () => {
+      const { log, storage, clock } = setup({ maxFileBytes: 700, maxFiles: 3 });
+      fill(log, clock, 20);
+      const newest = storage.list().at(-1) ?? '';
+      storage.setLines(newest, storage.lines(newest).slice(0, -1));
+      expect(log.verify()).toMatchObject({ ok: false, problem: 'truncated' });
+    });
+  });
+
+  it('keeps what was found until the log is cleared: more entries, or another start, do not make it right', () => {
+    const { log, storage, open, clock } = setup();
+    fill(log, clock, 4);
+    cutOffTheEnd(storage);
+    const reopened = open();
+    const before = storage.anchor;
+    expect(reopened.verify().ok).toBe(false);
+
+    clock.tick();
+    add(reopened);
+    add(reopened);
+    add(reopened);
+    expect(reopened.verify().ok).toBe(false);
+    expect(reopened.status().healthy).toBe(false);
+    // What was written down is not moved by a log that has failed its check.
+    expect(storage.anchor).toBe(before);
+    expect(open().verify().ok).toBe(false);
+    expect(open().status().healthy).toBe(false);
+
+    reopened.clear();
+    expect(reopened.verify().ok).toBe(true);
+    expect(reopened.status().healthy).toBe(true);
+    expect(open().status().healthy).toBe(true);
+  });
+
+  it('does not take an entry whose record could not be written for a log that was cut off, and catches up when it is opened', () => {
+    const logger = loggerOf();
+    const { log, storage, open } = setup({ logger });
+    add(log);
+    add(log);
+    storage.failNextAnchorWrite = true;
+    const third = add(log);
+    expect(third.seq).toBe(3);
+    expect(logger.warn).toHaveBeenCalledTimes(1);
+    expect(written(storage)).toMatchObject({ tail: { seq: 2 } });
+    // The log is longer than the record says, and the record is the one that is behind.
+    expect(log.verify()).toMatchObject({ ok: true, lastSeq: 3 });
+
+    const reopened = open();
+    expect(reopened.status().healthy).toBe(true);
+    expect(reopened.status().lastSeq).toBe(3);
+    expect(written(storage)).toMatchObject({ tail: mark(third) });
+    cutOffTheEnd(storage);
+    expect(open().verify()).toMatchObject({ ok: false, problem: 'truncated' });
+  });
+
+  describe.each([
+    ['missing', null],
+    ['not a record', 'this is not json'],
+    ['of another shape', JSON.stringify({ v: 1, head: 'one', tail: 'two' })],
+    [
+      'of a log that cannot be: it begins after it ends',
+      JSON.stringify({
+        v: 1,
+        head: { seq: 5, hash: 'a'.repeat(64) },
+        tail: { seq: 2, hash: 'b'.repeat(64) },
+      }),
+    ],
+    [
+      'of a stop in the middle of something that is not there',
+      JSON.stringify({
+        v: 1,
+        head: { seq: 1, hash: 'a'.repeat(64) },
+        pruning: { seq: 1, hash: 'c'.repeat(64) },
+        tail: { seq: 2, hash: 'b'.repeat(64) },
+      }),
+    ],
+  ] as const)('when the record is %s', (_what, text) => {
+    it('makes it again, says so in the log, and holds the log to it from then on', () => {
+      const logger = loggerOf();
+      const { log, storage, open, clock } = setup({ logger });
+      fill(log, clock, 3);
+      storage.anchor = text;
+
+      const reopened = open();
+      expect(reopened.status().healthy).toBe(true);
+      const [note] = reopened.recent(1);
+      expect(note).toMatchObject({ seq: 4, type: 'system', actor: 'guardian' });
+      expect(note?.note).toContain('no usable record');
+      expect(note?.note).toContain('The record was made now.');
+      expect(written(storage)).toMatchObject({
+        v: 1,
+        head: { seq: 1 },
+        tail: mark(note as AuditEntry),
+      });
+      expect(logger.warn).toHaveBeenCalledTimes(text === null ? 0 : 1);
+
+      cutOffTheEnd(storage);
+      expect(open().verify()).toMatchObject({ ok: false, problem: 'truncated' });
+    });
+  });
+
+  it('does not write a note for a log that has nothing in it, and writes the record with its first entry', () => {
+    const { storage, open } = setup();
+    const log = open();
+    expect(log.recent(5)).toEqual([]);
+    expect(storage.anchor).toBeNull();
+    const first = add(log);
+    expect(written(storage)).toMatchObject({ head: mark(first), tail: mark(first) });
+  });
+
+  it('leaves a log that failed its check alone when there is no record of it: nothing is written for it', () => {
+    const { log, storage, open, clock } = setup();
+    fill(log, clock, 3);
+    storage.anchor = null;
+    storage.setLines(FILE, [...storage.lines(FILE).slice(0, 1), 'nonsense']);
+    const reopened = open();
+    expect(reopened.status().healthy).toBe(false);
+    expect(storage.anchor).toBeNull();
+    expect(reopened.recent(5)).toHaveLength(1);
+    expect(reopened.verify()).toMatchObject({ ok: false, problem: 'bad-line' });
+  });
+
+  it('does not fail an entry when the record cannot be written, and says so', () => {
+    const logger = loggerOf();
+    const { log, storage } = setup({ logger });
+    storage.failNextAnchorWrite = true;
+    expect(add(log).seq).toBe(1);
+    expect(logger.warn).toHaveBeenCalledTimes(1);
+    expect(log.verify()).toMatchObject({ ok: true, entries: 1 });
+    // What the log wrote itself is still what the end is held to while it runs.
+    storage.setLines(FILE, []);
+    expect(log.verify()).toMatchObject({ ok: false, problem: 'truncated' });
+  });
+
+  describe('when the oldest file goes', () => {
+    /** Two entries to a file, and two files kept: the fifth entry makes the third file, and the first goes. */
+    it('says where the log is to begin before the file is taken away, and that it does after', () => {
+      const { log, storage } = small();
+      const [one, , three] = [add(log), add(log), add(log), add(log)] as [
+        AuditEntry,
+        AuditEntry,
+        AuditEntry,
+        AuditEntry,
+      ];
+      const seen: Array<{ name: string; record: unknown }> = [];
+      storage.beforeRemove = (name) => seen.push({ name, record: written(storage) });
+      const five = add(log);
+
+      expect(seen).toEqual([
+        {
+          name: FILE,
+          record: { v: 1, head: mark(one), pruning: mark(three), tail: mark(five) },
+        },
+      ]);
+      expect(storage.list()).not.toContain(FILE);
+      expect(written(storage)).toEqual({ v: 1, head: mark(three), tail: mark(five) });
+    });
+
+    /** What a stop leaves: the files and the record as they were when the first file was about to go. */
+    const stopped = () => {
+      const { log, storage, clock } = small();
+      for (let index = 0; index < 4; index += 1) add(log);
+      let files = new Map<string, string>();
+      let record: string | null = null;
+      storage.beforeRemove = () => {
+        files = new Map(storage.files);
+        record = storage.anchor;
+      };
+      add(log);
+      const reopen = (mutate: (found: MemoryAuditStorage) => void = () => undefined) => {
+        const found = new MemoryAuditStorage();
+        for (const [name, text] of files) found.files.set(name, text);
+        found.anchor = record;
+        mutate(found);
+        clock.tick();
+        return {
+          found,
+          log: new AuditLog({ storage: found, now: clock.now, maxFileBytes: 600, maxFiles: 2 }),
+        };
+      };
+      return { reopen };
+    };
+
+    it('takes a stop before the file was taken away for what it is, and goes on with the file', () => {
+      const { found, log } = stopped().reopen();
+      expect(log.status().healthy).toBe(true);
+      expect(log.verify()).toMatchObject({ ok: true, firstSeq: 1, lastSeq: 5 });
+      expect(JSON.parse(found.anchor ?? '')).not.toHaveProperty('pruning');
+    });
+
+    it('takes a stop after it was taken away, and before the new start was written, for what it is', () => {
+      const { found, log } = stopped().reopen((state) => state.files.delete(FILE));
+      expect(log.status().healthy).toBe(true);
+      expect(log.verify()).toMatchObject({ ok: true, firstSeq: 3, lastSeq: 5 });
+      const record = JSON.parse(found.anchor ?? '') as { head: { seq: number }; pruning?: unknown };
+      expect(record.head.seq).toBe(3);
+      expect(record).not.toHaveProperty('pruning');
+      // It is where the log begins now, and what is cut off it after that is found.
+      const second = 'audit-000002.jsonl';
+      found.setLines(second, found.lines(second).slice(1));
+      const again = new AuditLog({
+        storage: found,
+        now: () => START,
+        maxFileBytes: 600,
+        maxFiles: 2,
+      });
+      expect(again.verify()).toMatchObject({ ok: false, problem: 'head-missing' });
+    });
+
+    it('finds the start cut off as well as the file taken away', () => {
+      const { log } = stopped().reopen((state) => {
+        state.files.delete(FILE);
+        const second = 'audit-000002.jsonl';
+        state.setLines(second, state.lines(second).slice(1));
+      });
+      expect(log.status().healthy).toBe(false);
+      expect(log.verify()).toMatchObject({ ok: false, problem: 'head-missing' });
+    });
+
+    it('does not let the files that go make a log that failed its check right again', () => {
+      const { log, storage, open } = small();
+      for (let index = 0; index < 4; index += 1) add(log);
+      storage.setLines(FILE, storage.lines(FILE).slice(1));
+      const reopened = open();
+      expect(reopened.status().healthy).toBe(false);
+      const before = storage.anchor;
+
+      // Entries 5 to 10: the files that the log began with go, and the ones that are left were made by this log.
+      for (let index = 0; index < 6; index += 1) add(reopened);
+      expect(storage.list()).not.toContain(FILE);
+      expect(storage.list()).not.toContain('audit-000002.jsonl');
+      expect(reopened.verify()).toMatchObject({ ok: false, problem: 'head-missing' });
+      expect(storage.anchor).toBe(before);
+      expect(open().status().healthy).toBe(false);
+    });
+
+    it('does not fail the entry when the file cannot be taken away, and takes it away with a later one', () => {
+      const logger = loggerOf();
+      const { log, storage } = small(logger);
+      for (let index = 0; index < 4; index += 1) add(log);
+      storage.beforeRemove = () => {
+        throw new Error('EBUSY: resource busy or locked');
+      };
+      expect(add(log).seq).toBe(5);
+      expect(logger.warn).toHaveBeenCalledTimes(1);
+      expect(storage.list()).toHaveLength(3);
+      expect(log.verify()).toMatchObject({ ok: true, firstSeq: 1, lastSeq: 5 });
+
+      storage.beforeRemove = null;
+      const six = add(log);
+      expect(storage.list()).toHaveLength(2);
+      expect(log.verify()).toMatchObject({ ok: true, firstSeq: 3, lastSeq: 6 });
+      expect(written(storage)).toMatchObject({ head: { seq: 3 }, tail: mark(six) });
+    });
+  });
+
+  describe('clearing', () => {
+    it('begins it again with the entry that says so', () => {
+      const { log, storage, open, clock } = setup();
+      fill(log, clock, 3);
+      log.clear();
+      const [note] = log.recent(1);
+      expect(written(storage)).toEqual({
+        v: 1,
+        head: mark(note as AuditEntry),
+        tail: mark(note as AuditEntry),
+      });
+      clock.tick();
+      add(log);
+      add(log);
+      cutOffTheEnd(storage);
+      expect(open().verify()).toMatchObject({ ok: false, problem: 'truncated' });
+    });
+
+    it('leaves nothing of the old one behind when the entry that says so could not be written', () => {
+      const { log, storage, open, clock } = setup();
+      fill(log, clock, 3);
+      storage.failNextAppend = true;
+      expect(() => log.clear()).toThrow(AuditWriteError);
+      expect(storage.list()).toEqual([]);
+      expect(storage.anchor).toBeNull();
+      // The log that was is not what the empty one is held to.
+      clock.tick();
+      const reopened = open();
+      expect(reopened.status().healthy).toBe(true);
+      expect(add(reopened).seq).toBe(1);
+      expect(reopened.verify()).toMatchObject({ ok: true, entries: 1 });
+    });
+  });
+});
+
 describe('clearing', () => {
   it('deletes every file and begins a new chain that says why', () => {
     const { log, clock, storage } = setup({ maxFileBytes: 700, maxFiles: 50 });
@@ -726,5 +1124,62 @@ describe('the folder on disk', () => {
     expect(storage.list()).toEqual([]);
     new AuditLog({ storage, now: () => START }).append({ type: 'system' });
     expect(storage.list()).toEqual(['audit-000001.jsonl']);
+  });
+
+  it('keeps what it knows of the ends of the log in a file of its own, and finds what was cut off after a restart', () => {
+    const dir = join(folder(), 'audit');
+    const storage = createFolderAuditStorage(dir);
+    expect(storage.readAnchor()).toBeNull();
+    const first = new AuditLog({ storage, now: () => START });
+    for (let index = 0; index < 3; index += 1) {
+      first.append({ type: 'system', note: `entry ${index}` });
+    }
+    expect(readdirSync(dir).sort()).toEqual(['audit-000001.jsonl', 'audit-anchor.json']);
+    // It is not one of the files that the log is checked in.
+    expect(storage.list()).toEqual(['audit-000001.jsonl']);
+    expect(JSON.parse(readFileSync(join(dir, 'audit-anchor.json'), 'utf8'))).toMatchObject({
+      v: 1,
+      head: { seq: 1 },
+      tail: { seq: 3 },
+    });
+
+    const file = join(dir, 'audit-000001.jsonl');
+    const lines = readFileSync(file, 'utf8')
+      .split('\n')
+      .filter((line) => line !== '');
+    writeFileSync(file, `${lines.slice(0, 2).join('\n')}\n`);
+    const second = new AuditLog({ storage, now: () => START + 1 });
+    expect(second.status().healthy).toBe(false);
+    expect(second.verify()).toMatchObject({ ok: false, problem: 'truncated' });
+
+    second.clear();
+    expect(readdirSync(dir).sort()).toEqual(['audit-000001.jsonl', 'audit-anchor.json']);
+    expect(new AuditLog({ storage, now: () => START + 2 }).status().healthy).toBe(true);
+  });
+
+  it('puts the record in its place whole and leaves no other file, and takes it away without a trace', () => {
+    const dir = join(folder(), 'audit');
+    const storage = createFolderAuditStorage(dir);
+    storage.writeAnchor('one');
+    storage.writeAnchor('two');
+    expect(storage.readAnchor()).toBe('two');
+    expect(readdirSync(dir)).toEqual(['audit-anchor.json']);
+    storage.removeAnchor();
+    expect(readdirSync(dir)).toEqual([]);
+    expect(storage.readAnchor()).toBeNull();
+    expect(() => storage.removeAnchor()).not.toThrow();
+  });
+
+  it('opens and writes a log when the record can be neither read nor written, and says so', () => {
+    const dir = join(folder(), 'audit');
+    // A folder where the file of the record would be: it can be neither read nor replaced.
+    mkdirSync(join(dir, 'audit-anchor.json'), { recursive: true });
+    const logger = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() };
+    const log = new AuditLog({ storage: createFolderAuditStorage(dir), now: () => START, logger });
+    expect(logger.warn).toHaveBeenCalledTimes(1);
+    expect(log.append({ type: 'system', note: 'one' }).seq).toBe(1);
+    expect(logger.warn).toHaveBeenCalledTimes(2);
+    expect(log.verify()).toMatchObject({ ok: true, entries: 1 });
+    expect(readdirSync(dir).sort()).toEqual(['audit-000001.jsonl', 'audit-anchor.json']);
   });
 });

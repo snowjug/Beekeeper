@@ -49,7 +49,31 @@ export class MemoryAuditStorage implements AuditStorage {
   }
 
   remove(name: string): void {
+    this.beforeRemove?.(name);
     this.files.delete(name);
+  }
+
+  /** What the log keeps of its ends apart from the files, as the text that it wrote. */
+  anchor: string | null = null;
+  /** The next write of that record fails (it is a file of its own, and a disk that is full fails it too). */
+  failNextAnchorWrite = false;
+  /** Called before each file is removed, with the record as it is then: what a stop in between would leave. */
+  beforeRemove: ((name: string) => void) | null = null;
+
+  readAnchor(): string | null {
+    return this.anchor;
+  }
+
+  writeAnchor(text: string): void {
+    if (this.failNextAnchorWrite) {
+      this.failNextAnchorWrite = false;
+      throw new Error('ENOSPC: no space left on device');
+    }
+    this.anchor = text;
+  }
+
+  removeAnchor(): void {
+    this.anchor = null;
   }
 
   /** The lines of one file, for tests that tamper with them. */

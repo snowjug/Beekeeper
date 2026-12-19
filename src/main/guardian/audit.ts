@@ -32,6 +32,14 @@ export interface AuditStorage {
   /** How long a file is: 0 when it is not there, and an error when it cannot be looked at. */
   size(name: string): number;
   remove(name: string): void;
+  /**
+   * What the log remembers of where it begins and ends, kept apart from the files that it is checked against, so that
+   * entries taken off either end while Beekeeper was closed are found: null when there is none.
+   */
+  readAnchor(): string | null;
+  /** Replaces it as a whole: what is read afterwards is the old record or the new one, never a part of either. */
+  writeAnchor(text: string): void;
+  removeAnchor(): void;
 }
 
 export interface AuditLogOptions {
@@ -119,6 +127,45 @@ interface Mark {
   hash: string;
 }
 
+/**
+ * What the log remembers of its two ends, and keeps in a file of its own: where the retained log begins (`head`), where it
+ * will begin once the oldest file, which is being taken away, is gone (`pruning`: a stop between the removal and the note
+ * of it is not taken for entries that were cut off), and the newest entry that it wrote (`tail`).
+ */
+interface Anchor {
+  head: Mark;
+  pruning?: Mark;
+  tail: Mark;
+}
+
+const isMark = (value: unknown): value is Mark =>
+  typeof value === 'object' &&
+  value !== null &&
+  Number.isInteger((value as Mark).seq) &&
+  (value as Mark).seq >= 1 &&
+  typeof (value as Mark).hash === 'string' &&
+  HEX_64.test((value as Mark).hash);
+
+/** The record as it was written; null when it is not one (a file that was changed by hand, or is of something else). */
+function parseAnchor(text: string): Anchor | null {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  if (typeof raw !== 'object' || raw === null) return null;
+  const found = raw as Record<string, unknown>;
+  const { head, tail, pruning } = found;
+  if (found['v'] !== 1 || !isMark(head) || !isMark(tail) || head.seq > tail.seq) return null;
+  if (pruning === undefined) return { head, tail };
+  if (!isMark(pruning) || pruning.seq <= head.seq || pruning.seq > tail.seq) return null;
+  return { head, pruning, tail };
+}
+
+const sameMark = (one: Mark, other: Mark): boolean =>
+  one.seq === other.seq && one.hash === other.hash;
+
 /** The hash that chains an entry: SHA-256 of its fields in a fixed order, `prev` included. */
 export function entryHash(entry: Omit<AuditEntry, 'hash'>): string {
   const ordered: Record<string, unknown> = {};
@@ -196,11 +243,13 @@ export class AuditLog implements AuditSink {
   private seq = 0;
   private lastHash = GENESIS_HASH;
   /**
-   * Where the retained log begins, as this log learned it: when it was opened, when the oldest files were let go by
-   * the limit on their number, when it was cleared. Together with the end it is what `verify()` holds the files to,
-   * so that entries cut off the start of a log that runs are found as those cut off its end are.
+   * Where the retained log begins and where it ends, as this log learned it and as it is kept in the file of its own: the
+   * start moves when the oldest files are let go by the limit on their number, the end with each entry, and both begin
+   * again when the log is cleared. It is what `verify()` holds the files to, so that entries cut off either end of the
+   * log, while Beekeeper runs and while it is closed, are found. Once the log has failed its check the record is not moved
+   * any more, so that what was found stays found until the log is cleared.
    */
-  private head: Mark | null = null;
+  private anchor: Anchor | null = null;
   /**
    * The entry that each file that is kept was known to begin with: the entry that made it, or the one it began with when
    * the log was opened and checked out. What `head` becomes when the files before it go, so that it is never read from
@@ -257,11 +306,37 @@ export class AuditLog implements AuditSink {
     this.seq = entry.seq;
     this.lastHash = entry.hash;
     const mark = { seq: entry.seq, hash: entry.hash };
-    // An entry that is the first in its file is what the file begins with.
-    if (before === 0) this.starts.set(file, mark);
-    this.head ??= mark;
-    this.prune();
+    // An entry that is the first in its file is what the file begins with, if nothing is known of what it begins with yet: a
+    // file that was emptied (by something else) keeps the start that it was made with, and the entries it lost stay missing.
+    if (before === 0 && !this.starts.has(file)) this.starts.set(file, mark);
+    this.remember(mark);
+    try {
+      this.prune();
+    } catch (error) {
+      // The entry is on record: files that could not be taken away are tried again with the next one.
+      this.logger.warn('Old Guardian audit files could not be removed', error);
+    }
     return entry;
+  }
+
+  /** The newest entry is the end of the log; the first of it is also where it begins. */
+  private remember(mark: Mark): void {
+    if (!this.healthy) return;
+    this.anchor = { head: this.anchor?.head ?? mark, tail: mark };
+    this.keep();
+  }
+
+  /** Writes the record. A record that cannot be written is the log's to tell, and never fails what is on record. */
+  private keep(): void {
+    if (this.anchor === null) return;
+    try {
+      this.storage.writeAnchor(JSON.stringify({ v: 1, ...this.anchor }));
+    } catch (error) {
+      this.logger.warn(
+        'The record of the ends of the Guardian audit log could not be written',
+        error,
+      );
+    }
   }
 
   /** The newest entries first. Lines that cannot be read are skipped (verify() reports them). */
@@ -283,6 +358,10 @@ export class AuditLog implements AuditSink {
   /** Re-reads every file and checks each hash, link and sequence number. */
   verify(): AuditVerification {
     const names = this.storage.list();
+    const anchor = this.anchor;
+    // The ends that are expected: the ones that were written down. A log that has none (it is empty, or it failed its check
+    // when it was opened and nothing was written for it) is held to what is in it.
+    const tail: Mark | null = anchor?.tail ?? null;
     let previous: AuditEntry | null = null;
     let entries = 0;
     let firstSeq: number | null = null;
@@ -301,10 +380,12 @@ export class AuditLog implements AuditSink {
         if (typeof parsed === 'string') return fail(parsed);
         if (previous === null) {
           if (parsed.seq === 1 && parsed.prev !== GENESIS_HASH) return fail('broken-chain');
-          // The log began with another entry than the one it knew: the start was cut off, or an entry was replaced.
+          // The log began with another entry than the one it knew: the start was cut off, or an entry was replaced. While the
+          // oldest file is being taken away it may also begin where the log is to begin once that is done.
           if (
-            this.head !== null &&
-            (parsed.seq !== this.head.seq || parsed.hash !== this.head.hash)
+            anchor !== null &&
+            !sameMark(anchor.head, parsed) &&
+            !(anchor.pruning !== undefined && sameMark(anchor.pruning, parsed))
           ) {
             return fail('head-missing');
           }
@@ -314,12 +395,18 @@ export class AuditLog implements AuditSink {
         }
         const { hash, ...body } = parsed;
         if (entryHash(body) !== hash) return fail('hash-mismatch');
+        // The newest entry that the log knew it had written is there as it was, or it was changed (and its hash made again).
+        if (tail !== null && parsed.seq === tail.seq && parsed.hash !== tail.hash) {
+          return fail('hash-mismatch');
+        }
         previous = parsed;
         firstSeq ??= parsed.seq;
         entries += 1;
       }
     }
-    if (this.seq > 0 && (previous?.seq !== this.seq || previous.hash !== this.lastHash)) {
+    // The log ends before the newest entry that it knew it had written: the end was cut off. A log that is longer is not
+    // that: an entry was written, and the record of it was not (the log stopped between the two).
+    if (tail !== null && (previous?.seq ?? 0) < tail.seq) {
       return {
         ok: false,
         problem: 'truncated',
@@ -362,8 +449,16 @@ export class AuditLog implements AuditSink {
     // The files that a half-written end was waiting to be put right in are gone.
     this.mend = null;
     this.starts.clear();
-    // A new chain begins: its first entry is where it begins.
-    this.head = null;
+    // A new chain begins: its first entry is where it begins and where it ends, and the record of the old one goes.
+    this.anchor = null;
+    try {
+      this.storage.removeAnchor();
+    } catch (error) {
+      this.logger.warn(
+        'The record of the ends of the Guardian audit log could not be removed',
+        error,
+      );
+    }
     this.healthy = true;
     this.problem = null;
     this.append({
@@ -376,6 +471,8 @@ export class AuditLog implements AuditSink {
 
   private open(): void {
     const tornOff = this.repairTheEnd();
+    const stored = this.loadAnchor();
+    this.anchor = stored;
     const result = this.verify();
     if (!result.ok) {
       this.healthy = false;
@@ -387,21 +484,54 @@ export class AuditLog implements AuditSink {
       this.seq = last.seq;
       this.lastHash = last.hash;
     }
-    // What is there when the log is opened is where it begins: what was cut off while Beekeeper was closed is not known.
-    this.head = this.firstEntry();
-    // What each file begins with is only taken from a log that checked out: a file that was changed is not to be what the
-    // log is taken to begin with once the files before it have gone.
-    if (result.ok) {
-      for (const name of this.storage.list()) {
-        const first = this.firstEntryOf(name);
-        if (first !== null) this.starts.set(name, first);
-      }
-    }
+    const first = this.firstEntry();
+    if (result.ok) this.settle(stored, first, last);
     if (tornOff) {
       this.note(
         'The last entry of the audit log was only half written when Beekeeper stopped, and was taken off.',
       );
     }
+    if (result.ok && stored === null && last !== null) {
+      this.note(
+        'There was no usable record of where the audit log begins and ends (it was made by an older version of Beekeeper, or it was taken away), so entries cut off its ends before now cannot be told. The record was made now.',
+      );
+    }
+  }
+
+  /**
+   * The log checked out against what was written down: what each file begins with is taken as known, and the record is
+   * brought up to what is there. That can only be what a stop left undone (an entry that was written and not yet noted, files
+   * that were being taken away), or the first record of a log that had none. A log that failed its check is left as it is:
+   * the record is not moved, so that what was found stays found.
+   */
+  private settle(stored: Anchor | null, first: Mark | null, last: AuditEntry | null): void {
+    for (const name of this.storage.list()) {
+      const start = this.firstEntryOf(name);
+      if (start !== null) this.starts.set(name, start);
+    }
+    if (first === null || last === null) return;
+    const current: Anchor = { head: first, tail: { seq: last.seq, hash: last.hash } };
+    this.anchor = current;
+    if (stored === null || stored.pruning !== undefined || !sameMark(stored.tail, current.tail)) {
+      this.keep();
+    }
+  }
+
+  /** What was written down of the ends of the log; null when nothing was, or what was is not a record. */
+  private loadAnchor(): Anchor | null {
+    let text: string | null;
+    try {
+      text = this.storage.readAnchor();
+    } catch (error) {
+      this.logger.warn('The record of the ends of the Guardian audit log could not be read', error);
+      return null;
+    }
+    if (text === null) return null;
+    const anchor = parseAnchor(text);
+    if (anchor === null) {
+      this.logger.warn('The record of the ends of the Guardian audit log is not a record');
+    }
+    return anchor;
   }
 
   /** A note in the chain, for what the log itself did. It is on record as best it can be, and never stops the opening. */
@@ -504,18 +634,24 @@ export class AuditLog implements AuditSink {
   private prune(): void {
     const names = this.storage.list();
     const gone = names.slice(0, Math.max(0, names.length - this.maxFiles));
-    for (const name of gone) {
+    for (const [index, name] of gone.entries()) {
+      // The log begins with the entry that the next file was known to begin with once this file is gone. It is not read
+      // from the next file now: an entry that was taken off its start would then be what the log is taken to have begun with,
+      // and the check would pass again as the file before it went. The record says where the log is to begin before the
+      // file goes, and that it does after: a stop between the two is not taken for entries that were cut off. A file that is
+      // not known (the log did not check out when it was opened) leaves the start as it was, and the check says so.
+      const next = this.starts.get(names[index + 1] ?? '');
+      if (this.healthy && this.anchor !== null && next !== undefined) {
+        this.anchor = { ...this.anchor, pruning: next };
+        this.keep();
+      }
       this.storage.remove(name);
       this.starts.delete(name);
+      if (this.healthy && this.anchor !== null && next !== undefined) {
+        this.anchor = { head: next, tail: this.anchor.tail };
+        this.keep();
+      }
     }
-    if (gone.length === 0) return;
-    // The limit on the number of files let the oldest go: the log begins with the entry that the oldest file that is left
-    // was known to begin with. It is not read from the file now: an entry that was taken off its start would then be what
-    // the log is taken to have begun with, and the check would pass again as the file before it went. A file that is not
-    // known (the log did not check out when it was opened) leaves the start as it was, and the check says so.
-    const oldest = this.storage.list()[0];
-    const known = oldest === undefined ? undefined : this.starts.get(oldest);
-    if (known !== undefined) this.head = known;
   }
 }
 

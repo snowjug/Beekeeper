@@ -4,12 +4,17 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
+  renameSync,
   rmSync,
   statSync,
   truncateSync,
+  writeFileSync,
 } from 'node:fs';
 import { join } from 'node:path';
 import { isAuditFileName, type AuditStorage } from './audit';
+
+/** What the log remembers of its ends: a file of its own in the folder, which is not one of the files that it checks. */
+const ANCHOR = 'audit-anchor.json';
 
 const isMissing = (error: unknown): boolean =>
   error instanceof Error && (error as NodeJS.ErrnoException).code === 'ENOENT';
@@ -48,5 +53,29 @@ export function createFolderAuditStorage(dir: string): AuditStorage {
       }
     },
     remove: (name) => rmSync(pathOf(name), { force: true }),
+    readAnchor: () => {
+      try {
+        return readFileSync(join(dir, ANCHOR), 'utf8');
+      } catch (error) {
+        if (isMissing(error)) return null;
+        throw error;
+      }
+    },
+    writeAnchor: (text) => {
+      mkdirSync(dir, { recursive: true });
+      // Written beside it and put in its place, so that what is read afterwards is the old record or the new, whole.
+      const beside = join(dir, `${ANCHOR}.tmp`);
+      try {
+        writeFileSync(beside, text, 'utf8');
+        renameSync(beside, join(dir, ANCHOR));
+      } catch (error) {
+        rmSync(beside, { force: true });
+        throw error;
+      }
+    },
+    removeAnchor: () => {
+      rmSync(join(dir, ANCHOR), { force: true });
+      rmSync(join(dir, `${ANCHOR}.tmp`), { force: true });
+    },
   };
 }

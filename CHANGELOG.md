@@ -169,6 +169,15 @@ All notable changes to Beekeeper are documented here. The format follows
   (it is told to stop at once). Before, the mode was looked at only before each effect, so a helper that had begun
   but not yet done its work could still finish it. The step is then told that it did not work, and not that nothing was
   changed, since what the helper had done by then is not known.
+- Entries cut off the start or the end of the audit log while Beekeeper was closed are now found when it starts again.
+  Before, the shorter log looked intact after the restart, since it took what was left for the whole log. The log now keeps
+  a small file of its own beside it (`audit-anchor.json`: the entry the log begins with, and the newest one it wrote);
+  the start is written down before the limit on the number of files lets the oldest go, so that a stop in between is not
+  taken for entries that were cut off, and a log that failed its check stays failed until it is cleared. A record that is
+  missing is made again with a note in the log saying that earlier cuts cannot be told.
+- Emptying a file of the audit log while Beekeeper runs, and then letting the log rotate, no longer hides the entries it
+  held. The next entry written into the emptied file was taken for what the file began with, so when the file before it
+  went, the check passed again.
 - The audit log is no longer left unreadable by a write that fails halfway. After a full disk or a crash in the middle of
   an entry, the half of the entry stayed in the file, the next entry was written onto the end of it, and the check then
   reported a broken log for good, while steps went on running with no readable record. The half is now taken back at

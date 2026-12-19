@@ -122,11 +122,14 @@ architecture is built around "renderers cannot do anything the main process has 
   variation selectors, fillers, tags, format and control characters). Changes of the Guardian settings are recorded
   there too. The log is tamper-evident, not
   tamper-proof: whoever can rewrite every file can forge a consistent chain, and nobody can change, insert or remove an
-  entry from the middle, or cut entries off the start or the end of the log while Beekeeper runs (it remembers where
-  the log begins and ends, and the start moves only when the limit on the number of files lets the oldest go),
-  without `verify()` pointing at it. Entries cut off the very start or end of the log while Beekeeper is closed are the
-  exception: the shorter log looks intact after the restart (a durable record of where the log begins and ends is not
-  kept yet).
+  entry from the middle, or cut entries off the start or the end of the log, while Beekeeper runs and while it is
+  closed, without `verify()` pointing at it. For that the log keeps a small file of its own beside it
+  (`audit-anchor.json`): the entry that the retained log begins with and the newest entry that it wrote. The start moves
+  only when the limit on the number of files lets the oldest go, and is written down before that file goes, so that a
+  stop in between is not taken for entries that were cut off. A log that has failed its check stays failed, and its
+  record is not moved, until it is cleared. That file is not a seal: whoever can change it as well as the log can make a
+  shorter log look whole, and a record that is missing is made again from what is there, with a note in the log saying
+  that entries cut off its ends before then cannot be told.
   A write that fails halfway (a full disk) is taken back at once, and the half of an entry that a crash leaves at the end
   of a file is taken off when the log is opened, with a note in the log saying so; while that cannot be done nothing is
   written, so no step runs on a log whose next entry could not be read.
