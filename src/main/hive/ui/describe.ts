@@ -116,7 +116,12 @@ export function matchControls(controls: readonly UiControl[], find: string): Fou
 export function relocate(old: UiControl, controls: readonly UiControl[]): UiControl | null {
   if (old.id !== '') {
     const same = controls.filter((control) => control.id === old.id);
-    if (same.length === 1 && same[0]?.kind === old.kind) return same[0];
+    const only = same.length === 1 ? same[0] : undefined;
+    // The program may give the id of a control to another thing (a button that says Save, and then Send): it is the same
+    // control only if it is called what it was called.
+    if (only !== undefined && only.kind === old.kind && plain(only.name) === plain(old.name)) {
+      return only;
+    }
   }
   if (old.name === '') return null;
   const wanted = plain(old.name);
@@ -257,10 +262,19 @@ export interface Changes {
   strong: string[];
   /** What may be nothing: a window that moved, controls that were scrolled. Only worth a mention when nothing else is. */
   weak: string[];
+  /**
+   * What the strong changes are, in full and as one text: two pairs of reads that differ in the same way have the same
+   * one, and it is empty when nothing differs. The lines are for a person and say less (they do not give the words that
+   * changed, and they stop after a few): they cannot tell whether a change is the same one that was seen before.
+   */
+  fingerprint: string;
 }
 
 const signature = (control: UiControl): string =>
   `${control.state}|${control.enabled ? '' : 'disabled'}`;
+
+/** Words as they are compared: what a reader sees of them, with the spaces made one. */
+const readable = (text: string): string => asRead(text).replace(/\s+/g, ' ').trim();
 
 const sameWords = (left: string, right: string): boolean =>
   left.replace(/\s+/g, ' ').trim() === right.replace(/\s+/g, ' ').trim();
@@ -354,15 +368,17 @@ const inside = (rect: UiRect, frame: UiRect): UiRect => ({
 /** What is different in a window that was read twice. A control is told by what it is called, never by an id alone. */
 export function changesBetween(before: UiWindow, after: UiWindow): Changes {
   if (before.handle !== after.handle || before.pid !== after.pid) {
+    const line = `Another window is in front now: ${quote(after.title, MAX_UI_TITLE_CHARS)}${appOf(after)}.`;
     return {
-      strong: [
-        `Another window is in front now: ${quote(after.title, MAX_UI_TITLE_CHARS)}${appOf(after)}.`,
-      ],
+      strong: [line],
       weak: [],
+      fingerprint: `${line}\n${after.handle}\n${after.pid}`,
     };
   }
   const strong: string[] = [];
   const weak: string[] = [];
+  /** What the lines leave out and a change is told by: the words that the words of a control changed to. */
+  const details: string[] = [];
   if (
     !sameWords(
       singleLine(before.title, MAX_UI_TITLE_CHARS),
@@ -422,12 +438,15 @@ export function changesBetween(before: UiWindow, after: UiWindow): Changes {
       const earlier = was[at];
       const later = now[at];
       if (earlier !== undefined && later !== undefined) {
-        if (!sameWords(asRead(earlier.text), asRead(later.text)))
+        if (!sameWords(asRead(earlier.text), asRead(later.text))) {
           strong.push(`The words in ${nameOfWords(name)} changed.`);
+          details.push(`${name}\n${readable(later.text)}`);
+        }
       } else if (earlier !== undefined) {
         strong.push(`The words in ${nameOfWords(name)} are gone.`);
       } else if (later !== undefined) {
         strong.push(`There are words in ${nameOfWords(name)} now.`);
+        details.push(`${name}\n${readable(later.text)}`);
       }
     }
   }
@@ -445,7 +464,7 @@ export function changesBetween(before: UiWindow, after: UiWindow): Changes {
       `${movedCount} ${movedCount === 1 ? 'control' : 'controls'} moved: the window was scrolled or changed shape.`,
     );
   }
-  return { strong: capLines(strong), weak };
+  return { strong: capLines(strong), weak, fingerprint: [...strong, ...details].join('\n') };
 }
 
 function capLines(lines: string[]): string[] {

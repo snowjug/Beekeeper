@@ -318,12 +318,28 @@ describe('looking for a control by what it is called', () => {
 describe('finding a control again in a later read of the window', () => {
   const save = control('Save', 'button', { y: 50 }, { id: '7.4' });
 
-  it('is the control that the program still gives the same id, wherever it is and whatever it is called now', () => {
+  it('is the control that the program still gives the same id, wherever it is', () => {
     const later = [
       control('Open', 'button', { y: 10 }, { id: '7.1' }),
-      control('Saved', 'button', { y: 400 }, { id: '7.4' }),
+      control('save', 'button', { y: 400 }, { id: '7.4' }),
     ];
     expect(relocate(save, later)).toBe(later[1]);
+  });
+
+  it('is not the control that has the same id and is called something else now: it may be another thing, and is read again', () => {
+    expect(relocate(save, [control('Send', 'button', { y: 400 }, { id: '7.4' })])).toBeNull();
+    // Another control that is called as it was is the one then, if it is the only one.
+    const later = [
+      control('Send', 'button', { y: 400 }, { id: '7.4' }),
+      control('Save', 'button', { y: 450 }, { id: '9.9' }),
+    ];
+    expect(relocate(save, later)).toBe(later[1]);
+  });
+
+  it('is the control that has the same id when neither of them has a name', () => {
+    const icon = control('', 'button', { y: 50 }, { id: '7.5' });
+    const later = [control('', 'button', { y: 400 }, { id: '7.5' })];
+    expect(relocate(icon, later)).toBe(later[0]);
   });
 
   it('is the only control of that kind with that name when the id is not there any more', () => {
@@ -374,7 +390,7 @@ describe('what changed between two reads of a window', () => {
   const copy = (): UiWindow => structuredClone(before);
 
   it('is nothing when nothing is different', () => {
-    expect(changesBetween(before, copy())).toEqual({ strong: [], weak: [] });
+    expect(changesBetween(before, copy())).toMatchObject({ strong: [], weak: [] });
   });
 
   it('says that another window is in front, and nothing else, when it is another window', () => {
@@ -433,7 +449,7 @@ describe('what changed between two reads of a window', () => {
   it('does not take words that were wrapped differently for other words', () => {
     const was = { ...copy(), texts: [{ control: 'Body', text: 'one two\nthree' }] };
     const now = { ...copy(), texts: [{ control: 'Body', text: 'one  two three ' }] };
-    expect(changesBetween(was, now)).toEqual({ strong: [], weak: [] });
+    expect(changesBetween(was, now)).toMatchObject({ strong: [], weak: [] });
   });
 
   it('says that a control has another name, as long as the program says that it is the same control', () => {
@@ -448,7 +464,7 @@ describe('what changed between two reads of a window', () => {
     expect(changesBetween(before, after).strong).toEqual(['The focus left edit box "Search".']);
 
     const grown = { ...copy(), rect: { ...before.rect, width: before.rect.width + 200 } };
-    expect(changesBetween(before, grown)).toEqual({
+    expect(changesBetween(before, grown)).toMatchObject({
       strong: [],
       weak: ['The window was resized.'],
     });
@@ -461,7 +477,7 @@ describe('what changed between two reads of a window', () => {
       ...one,
       rect: { ...one.rect, x: one.rect.x + 300, y: one.rect.y + 50 },
     }));
-    expect(changesBetween(before, shifted)).toEqual({
+    expect(changesBetween(before, shifted)).toMatchObject({
       strong: [],
       weak: ['The window was moved.'],
     });
@@ -470,7 +486,7 @@ describe('what changed between two reads of a window', () => {
   it('knows a control again that the program gave a new id, by its kind and its name', () => {
     const after = copy();
     after.controls = after.controls.map((one, at) => ({ ...one, id: `2.${at}` }));
-    expect(changesBetween(before, after)).toEqual({ strong: [], weak: [] });
+    expect(changesBetween(before, after)).toMatchObject({ strong: [], weak: [] });
   });
 
   it('does not take an id for the same control when it is a control of another kind now', () => {
@@ -508,7 +524,7 @@ describe('what changed between two reads of a window', () => {
       ...one,
       rect: { ...one.rect, y: one.rect.y + 3 },
     }));
-    expect(changesBetween(before, jitter)).toEqual({ strong: [], weak: [] });
+    expect(changesBetween(before, jitter)).toMatchObject({ strong: [], weak: [] });
 
     const scrolled = copy();
     scrolled.controls = scrolled.controls.map((one) => ({
@@ -538,6 +554,53 @@ describe('what changed between two reads of a window', () => {
     expect(lines.join('\n')).toMatch(/and \d+ more/);
   });
 
+  describe('what says that two changes are the same, as the reads that follow each other are compared', () => {
+    const withWords = (text: string): UiWindow => ({
+      ...copy(),
+      texts: [{ control: 'Body', text }],
+    });
+    const was = withWords('one');
+
+    it('is empty when nothing changed, and the same for the same change', () => {
+      expect(changesBetween(was, structuredClone(was)).fingerprint).toBe('');
+      const flipped = copy();
+      flipped.controls[1] = { ...before.controls[1]!, state: 'on' };
+      expect(changesBetween(before, flipped).fingerprint).not.toBe('');
+      expect(changesBetween(before, flipped).fingerprint).toBe(
+        changesBetween(before, structuredClone(flipped)).fingerprint,
+      );
+    });
+
+    it('is another when the words changed to other words, though what is said of it is the same', () => {
+      const two = changesBetween(was, withWords('two'));
+      const three = changesBetween(was, withWords('three'));
+      expect(two.strong).toEqual(three.strong);
+      expect(two.fingerprint).not.toBe(three.fingerprint);
+      expect(changesBetween(was, withWords('two')).fingerprint).toBe(two.fingerprint);
+    });
+
+    it('takes words that were only wrapped differently for the same words', () => {
+      expect(changesBetween(was, withWords('two\nwords')).fingerprint).toBe(
+        changesBetween(was, withWords('two  words ')).fingerprint,
+      );
+    });
+
+    it('is another when what differs is in the changes that were not told, for there were too many', () => {
+      const first = copy();
+      const second = copy();
+      for (let index = 0; index < 12; index += 1) {
+        first.controls.push(control(`New ${index}`, 'button', { y: 200 + index * 30 }));
+        second.controls.push(
+          control(index < 9 ? `New ${index}` : `Other ${index}`, 'button', { y: 200 + index * 30 }),
+        );
+      }
+      const one = changesBetween(before, first);
+      const other = changesBetween(before, second);
+      expect(one.strong).toEqual(other.strong);
+      expect(one.fingerprint).not.toBe(other.fingerprint);
+    });
+  });
+
   function wild(random: Random): UiWindow {
     const controls = random.list(0, 25, (index) =>
       control(
@@ -560,7 +623,8 @@ describe('what changed between two reads of a window', () => {
 
   property('is nothing for a read and the same read, and never fails for any two', (random) => {
     const one = wild(random);
-    expect(changesBetween(one, structuredClone(one))).toEqual({ strong: [], weak: [] });
+    expect(changesBetween(one, structuredClone(one))).toMatchObject({ strong: [], weak: [] });
+    expect(changesBetween(one, structuredClone(one)).fingerprint).toBe('');
     const two = wild(random);
     const result = changesBetween(one, two);
     for (const line of [...result.strong, ...result.weak]) {

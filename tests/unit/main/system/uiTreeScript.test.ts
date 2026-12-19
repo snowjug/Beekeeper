@@ -70,11 +70,50 @@ describe('ui-tree.ps1', () => {
   });
 
   it('never reads the words of a password box, or of a box whose name says that it holds a secret', () => {
-    expect(CODE).toMatch(/\$secret = \$info\.IsPassword -or \$secretName\.IsMatch\(\$name\)/);
-    expect(CODE).toMatch(/if \(\$holdsWords -and -not \$secret\)/);
+    expect(CODE).toMatch(/if \(\$holdsWords -and -not \(Test-Secret \$info\)\)/);
+    expect(CODE).toContain('if ($Info.IsPassword) { return $true }');
     for (const word of ['pass(word|code|phrase)', 'secret', '\\bcvv\\b', 'card number', 'token']) {
       expect(CODE).toContain(word);
     }
+  });
+
+  it('tells a secret by everything that names the box, as a person reads it, and leaves alone a box that cannot be asked', () => {
+    const body = /function Test-Secret \{[\s\S]*?\n\}/.exec(CODE)?.[0] ?? '';
+    // Whatever the box is called, labelled or described by, over the whole name and not the part that is kept.
+    for (const source of [
+      '$Info.Name',
+      '$Info.AutomationId',
+      '$Info.HelpText',
+      '$Info.LabeledBy',
+    ]) {
+      expect(body).toContain(source);
+    }
+    // Look-alike forms made plain, and the characters that cannot be seen taken out, before the names are matched.
+    expect(body).toContain('.Normalize([System.Text.NormalizationForm]::FormKC)');
+    expect(body).toContain("-replace '[\\p{Cf}\\p{Cc}]', ''");
+    expect(body.indexOf('Normalize(')).toBeLessThan(body.indexOf('$secretName.IsMatch($plain)'));
+    // A box that cannot be asked about is one that is not read.
+    expect(body).toMatch(/\} catch \{ return \$true \}\s*\}$/);
+    expect(CODE).not.toMatch(/Test-Secret \$name/);
+  });
+
+  it('gives no more of a value than fits in the box, and says that there was more', () => {
+    const body = /function Read-Words \{[\s\S]*?\n\}/.exec(CODE)?.[0] ?? '';
+    expect(body).toContain('[Math]::Floor($Rect.Width / 6)');
+    expect(body).toContain('$script:valueCut = $true');
+    expect(body).toContain('$value.Substring(0, $fits)');
+    expect(CODE).toContain('if ($script:valueCut) { $textCut = $true }');
+    expect(CODE).toContain('Read-Words $child $rect');
+  });
+
+  it('says what the title of the window was when it was done, and a window that is gone by then is not read', () => {
+    const walked = CODE.indexOf('while ($queue.Count -gt 0');
+    const asked = CODE.indexOf('$titleEnd = [string]$window.Current.Name');
+    expect(walked).toBeGreaterThan(0);
+    expect(asked).toBeGreaterThan(walked);
+    expect(CODE).toMatch(
+      /\$titleEnd = \[string\]\$window\.Current\.Name \} catch \{ Exit-Failure 'not-found' 'That window is gone\.' \}/,
+    );
   });
 
   it('only looks: no control is pressed, switched, opened, filled in or moved, and nothing is started or written', () => {
@@ -119,6 +158,7 @@ describe('ui-tree.ps1', () => {
       'handle',
       'pid',
       'title',
+      'titleEnd',
       'app',
       'x',
       'y',

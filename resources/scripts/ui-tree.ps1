@@ -145,9 +145,10 @@ function Get-State {
 }
 
 # The words that a document or an edit box SHOWS, or $null when it has none to give. The ranges that are in view are read,
-# not the whole document: what was scrolled away is not on the screen, and is not what the user is looking at.
+# not the whole document: what was scrolled away is not on the screen, and is not what the user is looking at. A box that
+# only gives its value (it does not say which part is in view) gives no more of it than fits in the box.
 function Read-Words {
-  param($Element)
+  param($Element, $Rect)
   try {
     $pattern = $null
     if ($Element.TryGetCurrentPattern([System.Windows.Automation.TextPattern]::Pattern, [ref]$pattern)) {
@@ -162,10 +163,36 @@ function Read-Words {
     }
     $pattern = $null
     if ($Element.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$pattern)) {
-      return [string]$pattern.Current.Value
+      $value = [string]$pattern.Current.Value
+      $rows = [Math]::Max(1, [Math]::Floor($Rect.Height / 14))
+      $fits = [int][Math]::Max(20, [Math]::Floor($Rect.Width / 6) * $rows)
+      if ($value.Length -gt $fits) {
+        $script:valueCut = $true
+        return $value.Substring(0, $fits)
+      }
+      return $value
     }
   } catch { }
   return $null
+}
+
+# Whether an edit box or a document holds a secret, by everything that names it, as a person reads the names: look-alike
+# forms made plain and the characters that cannot be seen taken out, over the whole name and not the part that is kept. What
+# cannot be asked is a box that is left alone.
+function Test-Secret {
+  param($Info)
+  try {
+    if ($Info.IsPassword) { return $true }
+    $names = @($Info.Name, $Info.AutomationId, $Info.HelpText)
+    $label = $Info.LabeledBy
+    if ($null -ne $label) { $names += $label.Current.Name }
+    foreach ($text in $names) {
+      if ([string]::IsNullOrEmpty($text)) { continue }
+      $plain = ([string]$text).Normalize([System.Text.NormalizationForm]::FormKC) -replace '[\p{Cf}\p{Cc}]', ''
+      if ($secretName.IsMatch($plain)) { return $true }
+    }
+    return $false
+  } catch { return $true }
 }
 
 $window = $null
@@ -232,10 +259,11 @@ while ($queue.Count -gt 0 -and -not $truncated) {
             ',"enabled":' + (ConvertTo-JsonBool $info.IsEnabled) + ',"focused":' + (ConvertTo-JsonBool $info.HasKeyboardFocus) +
             ',"state":' + (ConvertTo-JsonString $state) + '}')
           $holdsWords = ($kind -eq 'ControlType.Edit') -or ($kind -eq 'ControlType.Document')
-          $secret = $info.IsPassword -or $secretName.IsMatch($name)
-          if ($holdsWords -and -not $secret) {
+          if ($holdsWords -and -not (Test-Secret $info)) {
             if ($texts.Count -lt $textLimit) {
-              $words = Read-Words $child
+              $script:valueCut = $false
+              $words = Read-Words $child $rect
+              if ($script:valueCut) { $textCut = $true }
               if ($null -ne $words -and $words.Length -gt 0) {
                 if ($words.Length -ge $charLimit) { $textCut = $true }
                 $texts.Add('{"control":' + (ConvertTo-JsonString $name) + ',"text":' +
@@ -257,9 +285,15 @@ while ($queue.Count -gt 0 -and -not $truncated) {
 if ($controls.Count -eq 0 -and $failedReads -gt 0) { $unreadable = $true }
 
 if ($null -eq $title) { $title = '' }
+# The title once the reading is over: a window that was another by then was read as two, and the caller does not use it.
+$titleEnd = $title
+if (-not $unreadable) {
+  try { $titleEnd = [string]$window.Current.Name } catch { Exit-Failure 'not-found' 'That window is gone.' }
+}
 $appJson = 'null'
 if ($null -ne $app) { $appJson = ConvertTo-JsonString $app }
 Write-Result ('{"window":{"handle":"' + $WindowHandle + '","pid":' + $ProcessId + ',"title":' + (ConvertTo-JsonString $title) +
+  ',"titleEnd":' + (ConvertTo-JsonString $titleEnd) +
   ',"app":' + $appJson + ',' + (Get-RectJson $windowRect) + '},"controls":[' + ($controls -join ',') + '],"texts":[' +
   ($texts -join ',') + '],"truncated":' + (ConvertTo-JsonBool $truncated) + ',"textCut":' + (ConvertTo-JsonBool $textCut) +
   ',"unreadable":' + (ConvertTo-JsonBool $unreadable) + '}')

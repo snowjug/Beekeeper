@@ -113,6 +113,8 @@ const ReplySchema = z.object({
     handle: z.string(),
     pid: z.number().int(),
     title: z.string(),
+    /** The title once the reading was over: a window that was another by then was not read as one. */
+    titleEnd: z.string().optional(),
     app: z.string().nullable().optional(),
     ...place,
   }),
@@ -311,6 +313,15 @@ export function createWindowReader(deps: WindowReaderDeps): WindowReader {
       }
       const hidden = new Concealed();
       const title = oneLine(window.title, MAX_UI_TITLE_CHARS, hidden);
+      // What was read while the window showed one thing, and ended as another, may be of both: a tab that was switched to
+      // one that is never looked at in the middle of the reading is not told by the title of the start alone.
+      if (
+        window.titleEnd !== undefined &&
+        singleLine(window.titleEnd, MAX_UI_TITLE_CHARS) !== title
+      ) {
+        deps.logger.warn('The window that was read had another title when the reading was over');
+        throw new UiReadError('changed');
+      }
       const { controls, truncated } = controlsOf(parsed.data, hidden);
       const { texts, cut: textCut } = textsOf(parsed.data, hidden);
       const app = window.app == null ? '' : singleLine(window.app, MAX_APP_CHARS);
