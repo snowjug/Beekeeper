@@ -417,6 +417,7 @@ export function cancelResult(ctx: RunContext, spec: NounSpec, target: Target): C
       ],
       speech: `I couldn't find that ${spec.name}.`,
       autoCloseMs: 4000,
+      failed: true,
     };
   }
 

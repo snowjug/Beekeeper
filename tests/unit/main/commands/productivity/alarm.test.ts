@@ -18,6 +18,7 @@ describe('setting an alarm', () => {
 
     expect(result.speech).toBe('Alarm set for tomorrow at 7:00 AM');
     expect(result.autoCloseMs).toBe(3500);
+    expect(result.failed).toBeUndefined();
     expect(result.cards[0]).toMatchObject({
       kind: 'status',
       tone: 'success',
@@ -67,6 +68,8 @@ describe('setting an alarm', () => {
       tone: 'warning',
       title: 'That time has already passed',
     });
+    // The alarm was not set: in a task that is a step that did not work (the time can pass while a question is open).
+    expect(result.failed).toBe(true);
     expect(h.timers.list()).toEqual([]);
   });
 
@@ -74,6 +77,7 @@ describe('setting an alarm', () => {
     const h = createHarness();
     const result = await execute(h, alarmCommand, 'set an alarm in 400 days');
     expect(statusOf(result.cards[0]).title).toBe("That's too far away");
+    expect(result.failed).toBe(true);
     expect(h.timers.list()).toEqual([]);
   });
 

@@ -63,9 +63,11 @@ describe('adding notes', () => {
       tone: 'warning',
       title: 'That note is too long',
     });
+    expect(long.failed).toBe(true);
     expect(h.notes.list().total).toBe(0);
 
-    await execute(h, notesCommand, `take a note ${'x'.repeat(MAX_NOTE_LENGTH)}`);
+    const kept = await execute(h, notesCommand, `take a note ${'x'.repeat(MAX_NOTE_LENGTH)}`);
+    expect(kept.failed).toBeUndefined();
     expect(h.notes.list().notes[0]?.text).toHaveLength(MAX_NOTE_LENGTH);
   });
 });

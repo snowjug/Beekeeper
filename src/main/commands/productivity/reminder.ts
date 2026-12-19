@@ -200,6 +200,7 @@ function warn(ctx: RunContext, title: string, detail: string, speech: string): C
     cards: [statusCard(ctx, { tone: 'warning', icon: 'bell', title, detail })],
     speech,
     autoCloseMs: 5000,
+    failed: true,
   };
 }
 

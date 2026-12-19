@@ -109,7 +109,11 @@ export const dictionaryCommand = defineCommand<DefineSlots>({
       ctx.logger.warn('Dictionary lookup failed:', error);
       const title = "I couldn't reach the dictionary";
       const detail = 'Check your connection and try again.';
-      return { cards: [status(ctx, 'error', title, detail)], speech: `${title}. ${detail}` };
+      return {
+        cards: [status(ctx, 'error', title, detail)],
+        speech: `${title}. ${detail}`,
+        failed: true,
+      };
     }
 
     if (found === null) {
@@ -117,6 +121,7 @@ export const dictionaryCommand = defineCommand<DefineSlots>({
       return {
         cards: [status(ctx, 'warning', title, 'Check the spelling or try another word.')],
         speech: `I couldn't find a definition for ${slots.word}.`,
+        failed: true,
       };
     }
 

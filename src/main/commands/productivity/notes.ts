@@ -311,6 +311,7 @@ function addNote(text: string, ctx: RunContext): CommandResult {
       ],
       speech: 'That note is too long.',
       autoCloseMs: 4000,
+      failed: true,
     };
   }
   const note = ctx.services.notes.add(text);

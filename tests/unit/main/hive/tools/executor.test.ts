@@ -663,6 +663,22 @@ describe('a command that fails', () => {
         });
       },
     ],
+    [
+      'a dictionary that cannot be reached',
+      'define_word',
+      { word: 'serendipity' },
+      (services) => {
+        Object.assign(services.dictionary, { define: failing });
+      },
+    ],
+    [
+      'a word that is not in the dictionary',
+      'define_word',
+      { word: 'blorptastic' },
+      (services) => {
+        Object.assign(services.dictionary, { define: () => Promise.resolve(null) });
+      },
+    ],
   ])(
     'is a step that did not work, not a step that is done: %s',
     async (_what, tool, args, arrange) => {
