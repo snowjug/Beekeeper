@@ -138,7 +138,10 @@ architecture is built around "renderers cannot do anything the main process has 
   its sum again every time it is started, so a file changed afterwards is never run. It is started with no shell, the
   arguments as a list and an environment without any key or token of Beekeeper's, only by the Queen's screen tools after
   Guardian said yes, never by a model's words. Those tools make a task look before it acts, check right before a step
-  that the window in front is the one you were asked about, press only keys on a short list (never the Windows key; Alt+F4
+  that the window in front is the one you were asked about (your answer is a click in a window of Beekeeper's own, which
+  takes the keys: the window you were asked about is given them again first, when it is still there as it was and a
+  window of Beekeeper's has them, and the window the task last worked in before a look; one that you went to meanwhile
+  is left alone, and the step is not done), press only keys on a short list (never the Windows key; Alt+F4
   and Delete always ask, and so do the keys that send a message: Ctrl+Enter wherever it is pressed, Enter in a chat
   program or a chat page, Alt+S and F9 in a mail program or page, and a line break typed in a chat; a paste, Ctrl+V or a control that says Paste, needs the clipboard permission as reading the
   clipboard does, and is refused while it is off, which is how Beekeeper starts), refuse to type text that looks like a

@@ -14,6 +14,8 @@ export interface Win32Probe {
   windowFromPhysicalPoint: (point: bigint) => number;
   getAncestor: (handle: number, flags: number) => number;
   getForegroundWindow: () => number;
+  /** Gives the keys to a window; 0 when Windows would not. */
+  setForegroundWindow: (handle: number) => number;
   getTopWindow: (parent: number) => number;
   getWindow: (handle: number, command: number) => number;
   isWindowVisible: (handle: number) => number;
@@ -55,6 +57,9 @@ export function bindWin32Probe(koffi: KoffiLike): Win32Probe {
     getForegroundWindow: user32.func(
       'intptr_t GetForegroundWindow()',
     ) as Win32Probe['getForegroundWindow'],
+    setForegroundWindow: user32.func(
+      'int SetForegroundWindow(intptr_t hWnd)',
+    ) as Win32Probe['setForegroundWindow'],
     getTopWindow: user32.func('intptr_t GetTopWindow(intptr_t hWnd)') as Win32Probe['getTopWindow'],
     getWindow: user32.func(
       'intptr_t GetWindow(intptr_t hWnd, uint32 uCmd)',
@@ -277,6 +282,25 @@ export function createWindowProbe(win32: Win32Probe, options: WindowProbeOptions
         return Promise.resolve(null);
       }
     },
+
+    activate(window) {
+      try {
+        const handle = Number(window.id);
+        if (!Number.isSafeInteger(handle) || handle <= 0) return Promise.resolve(false);
+        // A handle may be given to another window when the one that had it is closed: the keys go only to a window of the
+        // same process and the same program as the one that was listed.
+        const now = describe(handle, new Map());
+        if (now === null || now.pid !== window.pid || now.app !== window.app) {
+          return Promise.resolve(false);
+        }
+        win32.setForegroundWindow(handle);
+        // Windows may say yes and leave the keys where they were (the process that asks is not the one that has them):
+        // what counts is the window that has them now.
+        return Promise.resolve(topLevel(win32.getForegroundWindow()) === handle);
+      } catch {
+        return Promise.resolve(false);
+      }
+    },
   };
 }
 
@@ -294,6 +318,7 @@ export function createLazyWindowProbe(options: LazyWindowProbeOptions): WindowPr
     at: () => Promise.resolve(null),
     visible: () => Promise.resolve(null),
     foreground: () => Promise.resolve(null),
+    activate: () => Promise.resolve(false),
   };
   if ((options.platform ?? process.platform) !== 'win32') return none;
   let loading: Promise<WindowProbe> | null = null;
@@ -307,5 +332,6 @@ export function createLazyWindowProbe(options: LazyWindowProbeOptions): WindowPr
     at: async (pixel, signal) => (await probe()).at(pixel, signal),
     visible: async (signal) => (await probe()).visible(signal),
     foreground: async (signal) => (await probe()).foreground(signal),
+    activate: async (window, signal) => (await probe()).activate(window, signal),
   };
 }

@@ -45,6 +45,12 @@ export interface WindowProbe {
   visible(signal: AbortSignal): Promise<readonly ProbedWindow[] | null>;
   /** The window in front, the one that gets the keys; null when that cannot be told. Never throws. */
   foreground(signal: AbortSignal): Promise<ProbedWindow | null>;
+  /**
+   * Gives the keys to a window that was listed, as the user does by clicking it, and says whether it is the window in
+   * front afterwards. A handle that does not belong to the window that was listed any more (another process or another
+   * program has it now) is left alone. Never throws.
+   */
+  activate(window: ProbedWindow, signal: AbortSignal): Promise<boolean>;
 }
 
 /** Where a place of a picture (a fraction of it) is on the screen, in pixels. */

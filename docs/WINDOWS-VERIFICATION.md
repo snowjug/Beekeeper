@@ -178,10 +178,14 @@ Notepad open with an empty document.
 
 1. Type in the bar `click in the Notepad window and type hello`. A card asks "Let Beekeeper look at your screen for this
    task?" and says "Use the screen:" with the model's reason (see DR-12): press **Allow**. The task card lists "Use the
-   screen: ..." and then "Look at the screen" (which does not ask again).
+   screen: ..." and then "Look at the screen" (which does not ask again). The first look finds Beekeeper's bar in
+   front, since the question took the keys: nothing is typed before a click has put the task into Notepad.
 2. A card asks "Click" followed by what the model says it is clicking, with "At 50% from the left, 40% from the top"
    or similar: press **Allow**. The pointer moves to that place and clicks. A second card asks "Type hello" and shows
-   all of the text: press **Allow**. "hello" appears in Notepad.
+   all of the text: press **Allow**. The click on **Allow** gave the keys to Beekeeper's bar, and Beekeeper gives them
+   back to Notepad before it types, so "hello" appears in Notepad and not in the bar, and Notepad is in front
+   afterwards. This relies on `SetForegroundWindow`, which Windows may refuse: if "hello" does not appear and the task
+   says that the window in front changed, or Notepad stays behind the bar, note it.
 3. After each step the model is told whether the screen changed and which window is in front, and goes on from the new
    picture. When a step did not change anything, the step in the task card reads, for example, "Click the Save button:
    nothing changed", and the model is told to look again before it tries again.

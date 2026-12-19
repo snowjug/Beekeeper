@@ -231,6 +231,11 @@ class Looks {
   private known: readonly MonitorInfo[] = [];
   /** What the task has typed, followed as a field with its cursor: a secret that is typed in pieces is whole in here. */
   private field = new TypedField();
+  /**
+   * The window the task works in: the last one that was in front at a look and was not Beekeeper's own. Kept when the
+   * look is lost, since it is what the keys are given back to when an answer to a question takes them away.
+   */
+  private work: ProbedWindow | null = null;
   /** The last tasks that are over: nothing of them is kept, though a step of one may still have been under way. */
   private readonly over: string[] = [];
 
@@ -255,6 +260,7 @@ class Looks {
     this.monitor = undefined;
     this.known = [];
     this.field = new TypedField();
+    this.work = null;
   }
 
   /**
@@ -322,6 +328,12 @@ class Looks {
     this.looked = true;
     this.interruption = false;
     this.known = look.view.monitors;
+    if (look.front !== null && !look.front.own) this.work = look.front;
+  }
+
+  /** The window the task last worked in, which a question that was answered may have taken the keys from. */
+  workOf(taskId: string): ProbedWindow | null {
+    return taskId === this.taskId ? this.work : null;
   }
 
   /** From now on the task looks at this monitor and works on it; none: the whole screen. */
@@ -585,6 +597,11 @@ interface ActSlots {
    * done when it is the very same one.
    */
   landing: ProbedWindow;
+  /**
+   * The window that was in front when the screen was last looked at, the one that the user was asked about. The answer
+   * to a question may have taken the keys to a window of Beekeeper's own, and then the window is given them again.
+   */
+  front: ProbedWindow | null;
   /** The places of a pointer step (both ends of a drag); none for keys. */
   points: readonly Point[];
   /** Where the picture was on the screen when the places were turned into pixels. */
@@ -634,6 +651,26 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
       return { windows, front };
     } catch {
       return { windows: null, front: null };
+    }
+  }
+
+  /**
+   * A question is answered in a window of Beekeeper's own, and a click in it gives that window the keys: the window the
+   * user was asked about is no longer in front, which is what a step is checked for right before it is done. Where that
+   * window is still there as it was, it is given the keys again. A window that the user went to is left alone (then the
+   * check says that the window changed), and so is the screen once the user took it back.
+   */
+  async function giveBackKeys(was: ProbedWindow | null, signal: AbortSignal): Promise<void> {
+    const probe = deps.windows;
+    if (probe === undefined || was === null || was.own) return;
+    if (deps.mayCapture?.() === false) return;
+    try {
+      const front = await probe.foreground(signal);
+      if (front === null || !front.own) return;
+      const there = (await probe.visible(signal))?.find((window) => sameProbed(window, was));
+      if (there !== undefined) await probe.activate(there, signal);
+    } catch {
+      // The keys were not given back: the step goes to its own check, which does not let it through.
     }
   }
 
@@ -1018,6 +1055,7 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
           action: step.action,
           window: look.view.activeWindow,
           landing: window,
+          front: look.front,
           points: step.points ?? [],
           bounds: look.view.bounds ?? null,
           ...(edit === undefined ? {} : { edit }),
@@ -1362,6 +1400,9 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
       let seen: Awaited<ReturnType<typeof seeWindows>>;
       try {
         await engage(taskId, ctx.signal);
+        // The question about this look was answered in a window of Beekeeper's own, which has the keys now: the window
+        // the task works in has them back before the picture is taken, so that what it sees in front is that window.
+        await giveBackKeys(looks.workOf(taskId), ctx.signal);
         seen = await seeWindows(taskId, ctx.signal, undefined, monitor);
       } catch (error) {
         met(taskId, error);
@@ -1441,6 +1482,9 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
             'The window in front changed since you looked, so nothing was done. Look at the screen again.',
           );
         };
+        // The user answered the question in a window of Beekeeper's own, which has the keys now: the window that they
+        // were asked about is given them again, and then checked.
+        await giveBackKeys(planned.front, ctx.signal);
         let now = await see(taskId, ctx.signal, { small: true });
         if (!sameWindow(now.activeWindow, window)) return windowChanged();
         if (planned.places !== undefined) {

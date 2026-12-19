@@ -24,6 +24,7 @@ import {
   type DesktopPort,
   type ObserveOptions,
 } from '@main/hive/drive/ports';
+import type { ProbedWindow } from '@main/hive/drive/windows';
 import { createToolRunner, type StepOutcome } from '@main/hive/tools/executor';
 import { Toolbox } from '@main/hive/tools/toolbox';
 import { createFakeLogger, createFakeServices, NOW } from '../../commands/helpers';
@@ -3702,6 +3703,147 @@ describe('keys and text that send a message', () => {
     expect(outcome.status).toBe('denied');
     expect(world.approvals.asked).toEqual([]);
     expect(world.desktop.acts).toEqual([]);
+  });
+});
+
+describe('when answering a question took the keys to a window of Beekeeper itself', () => {
+  const BEEKEEPER: WindowInfo = { title: 'Beekeeper', app: 'beekeeper' };
+  const BAR = { x: 400, y: 620, width: 480, height: 80 };
+  const reason = { reason: 'no command can type in Notepad' };
+  const text = { x: 0.5, y: 0.4, what: 'the text of the document' };
+
+  /**
+   * Notepad is in front and the bar of Beekeeper lies over it; every question is answered by a click in the bar, which
+   * is how a window of Beekeeper's gets the keys. The task has looked, with the keys in Notepad.
+   */
+  async function asked(options: Parameters<typeof setup>[0] = {}) {
+    const notepad = win('notepad', 'Untitled - Notepad');
+    const mail = win('mail', 'Inbox - Mail');
+    const bar = win('beekeeper', 'Beekeeper', BAR, { own: true });
+    const windows = new FakeWindows([bar, notepad, mail]);
+    windows.front = notepad;
+    const world = setup({
+      windows,
+      screens: [screen('notepad', NOTEPAD), screen('bar', BEEKEEPER), screen('mail', MAIL)],
+      ...options,
+    });
+    const task = world.begin();
+    await world.run(task, 'use_screen', reason);
+    await world.run(task, 'look_at_screen');
+    world.desktop.advances = false;
+    world.approvals.asked.length = 0;
+    const take = (front: ProbedWindow, screenOf: number): void => {
+      windows.front = front;
+      world.desktop.index = screenOf;
+    };
+    world.approvals.onAsk = (question) => {
+      take(bar, 1);
+      question.answer('approved');
+    };
+    windows.whenActivated = (window) => take(window, window.id === notepad.id ? 0 : 1);
+    return { ...world, task, windows, notepad, mail, bar, take };
+  }
+
+  it('gives the keys back to the window that was asked about, and types in it', async () => {
+    const { run, task, desktop, windows, notepad, approvals } = await asked();
+    const outcome = await run(task, 'type_text', { text: 'hello' });
+    expect(outcome.status).toBe('done');
+    expect(desktop.acts).toEqual([{ type: 'type', text: 'hello' }]);
+    expect(windows.activations).toEqual([notepad]);
+    expect(approvals.asked).toHaveLength(1);
+  });
+
+  it('does the same for a click, which is done in the window that was in front when the user was asked', async () => {
+    const { run, task, desktop, windows, notepad } = await asked();
+    const outcome = await run(task, 'click', text);
+    expect(outcome.status).toBe('done');
+    expect(desktop.acts).toHaveLength(1);
+    expect(windows.activations).toEqual([notepad]);
+  });
+
+  it('leaves alone a window that the user went to while the question was open, and does nothing', async () => {
+    const { run, task, desktop, windows, approvals, take, mail } = await asked();
+    approvals.onAsk = (question) => {
+      take(mail, 2);
+      question.answer('approved');
+    };
+    const outcome = await run(task, 'type_text', { text: 'hello' });
+    expect(outcome.status).toBe('failed');
+    expect(outcome.observation).toContain('window in front changed');
+    expect(windows.activations).toEqual([]);
+    expect(desktop.acts).toEqual([]);
+  });
+
+  it('does not give the keys to a window that is not as it was when the user was asked', async () => {
+    const { run, task, desktop, windows, approvals, take, bar, notepad } = await asked();
+    approvals.onAsk = (question) => {
+      take(bar, 1);
+      // The same window, and another document: the title is not the one that the user was asked about.
+      windows.windows = [
+        bar,
+        { ...notepad, title: '*Untitled - Notepad' },
+        win('mail', 'Inbox - Mail'),
+      ];
+      question.answer('approved');
+    };
+    const outcome = await run(task, 'type_text', { text: 'hello' });
+    expect(outcome.status).toBe('failed');
+    expect(windows.activations).toEqual([]);
+    expect(desktop.acts).toEqual([]);
+  });
+
+  it('does nothing when Windows will not give the keys, and tries again at the next look, which finds Notepad in front', async () => {
+    const { run, task, desktop, windows, notepad } = await asked();
+    windows.activating = false;
+    const refused = await run(task, 'type_text', { text: 'hello' });
+    expect(refused.status).toBe('failed');
+    expect(refused.observation).toContain('window in front changed');
+    expect(desktop.acts).toEqual([]);
+
+    // The look is asked about too, and the answer takes the keys to the bar again: the window is given them back.
+    windows.activating = true;
+    await run(task, 'look_at_screen');
+    expect(windows.front).toBe(notepad);
+    const typed = await run(task, 'type_text', { text: 'hello' });
+    expect(typed.status).toBe('done');
+    expect(desktop.acts).toEqual([{ type: 'type', text: 'hello' }]);
+    expect(windows.activations).toEqual([notepad, notepad, notepad]);
+  });
+
+  it('does not guess which window the keys belong to before the task has worked in one: the window of Beekeeper is what it sees', async () => {
+    const bar = win('beekeeper', 'Beekeeper', BAR, { own: true });
+    const notepad = win('notepad', 'Untitled - Notepad');
+    const windows = new FakeWindows([bar, notepad]);
+    windows.front = bar;
+    const world = setup({ windows, screens: [screen('bar', BEEKEEPER)] });
+    const task = world.begin();
+    await world.run(task, 'use_screen', reason);
+    await world.run(task, 'look_at_screen');
+    expect(windows.activations).toEqual([]);
+    const typed = await world.run(task, 'type_text', { text: 'hello' });
+    expect(typed.status).toBe('denied');
+    expect(world.desktop.acts).toEqual([]);
+    // A click goes to the window under the place, and is checked as it was asked about: nothing is given back to the
+    // window of Beekeeper itself, which has the keys.
+    const clicked = await world.run(task, 'click', text);
+    expect(clicked.status).toBe('done');
+    expect(windows.activations).toEqual([]);
+  });
+
+  it('does not touch the windows when the screen was taken back from the task meanwhile', async () => {
+    let allowed = true;
+    const { run, task, windows, desktop, approvals, take, bar } = await asked({
+      mayCapture: () => allowed,
+    });
+    approvals.onAsk = (question) => {
+      take(bar, 1);
+      allowed = false;
+      question.answer('approved');
+    };
+    const outcome = await run(task, 'type_text', { text: 'hello' });
+    expect(outcome.status).toBe('failed');
+    expect(windows.activations).toEqual([]);
+    expect(desktop.acts).toEqual([]);
   });
 });
 

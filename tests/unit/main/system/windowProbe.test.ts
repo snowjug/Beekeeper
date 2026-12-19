@@ -7,8 +7,17 @@ import {
   type Win32Probe,
 } from '@main/system/windowProbe';
 import type { KoffiLike } from '@main/system/win32';
+import type { ProbedWindow } from '@main/hive/drive/windows';
 
 const signal = new AbortController().signal;
+const SOME_WINDOW: ProbedWindow = {
+  id: '10',
+  pid: 100,
+  app: 'notepad.exe',
+  title: 'Untitled - Notepad',
+  bounds: { x: 0, y: 0, width: 10, height: 10 },
+  own: false,
+};
 const SELF_PID = 500;
 const NOTEPAD_IMAGE = 'C:\\Windows\\System32\\notepad.exe';
 const SELF_IMAGE = 'C:\\Program Files\\Beekeeper\\Beekeeper.exe';
@@ -45,6 +54,8 @@ interface FakeScreen {
   throws?: boolean;
   noFrameBounds?: boolean;
   stackNeverEnds?: boolean;
+  /** Windows does not let the window be given the keys: the call says so, and the window in front is the same. */
+  refusesFocus?: boolean;
 }
 
 const RECT = { left: 0, top: 0, right: 800, bottom: 600 };
@@ -53,6 +64,7 @@ function fake(screen: FakeScreen) {
   const closed: number[] = [];
   const opened: number[] = [];
   const asked: bigint[] = [];
+  const focused: number[] = [];
   const all = [...screen.stack, ...(screen.others ?? [])];
   const byHandle = (handle: number): FakeWindow | undefined =>
     all.find((window) => window.handle === handle);
@@ -71,6 +83,13 @@ function fake(screen: FakeScreen) {
     getForegroundWindow: () => {
       guard();
       return screen.front ?? 0;
+    },
+    setForegroundWindow: (handle) => {
+      guard();
+      focused.push(handle);
+      if (screen.refusesFocus === true) return 0;
+      screen.front = handle;
+      return 1;
     },
     getTopWindow: () => {
       guard();
@@ -134,7 +153,7 @@ function fake(screen: FakeScreen) {
       return 1;
     },
   };
-  return { win32, closed, opened, asked };
+  return { win32, closed, opened, asked, focused };
 }
 
 function probeOf(screen: FakeScreen, ownImages: readonly (string | null)[] = [SELF_IMAGE]) {
@@ -409,6 +428,49 @@ describe('the window in front', () => {
   });
 });
 
+describe('giving the keys to a window', () => {
+  const stack = (): FakeScreen => ({ stack: [MAIL, NOTEPAD], images: IMAGES, front: 20 });
+
+  it('asks Windows to put the window in front, and says that it is in front afterwards', async () => {
+    const { probe, focused } = probeOf(stack());
+    const notepad = (await probe.visible(signal))?.find((window) => window.id === '10');
+    expect(notepad).toBeDefined();
+    expect(await probe.activate(notepad as ProbedWindow, signal)).toBe(true);
+    expect(focused).toEqual([10]);
+    expect(await probe.foreground(signal)).toMatchObject({ id: '10', app: 'notepad.exe' });
+  });
+
+  it('says no when Windows will not give the keys: the window in front is the same, whatever the call said', async () => {
+    const { probe, focused } = probeOf({ ...stack(), refusesFocus: true });
+    const notepad = (await probe.visible(signal))?.find((window) => window.id === '10');
+    expect(await probe.activate(notepad as ProbedWindow, signal)).toBe(false);
+    expect(focused).toEqual([10]);
+    expect(await probe.foreground(signal)).toMatchObject({ id: '20' });
+  });
+
+  it.each([
+    ['a process that is not the one that owned the handle', { pid: 777 }],
+    ['a program that is not the one that it was', { app: 'mail.exe' }],
+  ])('does not give the keys to a handle that now belongs to %s', async (_what, change) => {
+    const { probe, focused } = probeOf(stack());
+    const notepad = (await probe.visible(signal))?.find((window) => window.id === '10');
+    expect(await probe.activate({ ...(notepad as ProbedWindow), ...change }, signal)).toBe(false);
+    expect(focused).toEqual([]);
+  });
+
+  it.each(['abc', '0', '-4', '1.5', ''])('does not take %j for a window', async (id) => {
+    const { probe, focused } = probeOf(stack());
+    const notepad = (await probe.visible(signal))?.find((window) => window.id === '10');
+    expect(await probe.activate({ ...(notepad as ProbedWindow), id }, signal)).toBe(false);
+    expect(focused).toEqual([]);
+  });
+
+  it('says no, and does not throw, when the call fails', async () => {
+    const { probe } = probeOf({ ...stack(), throws: true });
+    expect(await probe.activate(SOME_WINDOW, signal)).toBe(false);
+  });
+});
+
 describe('the probe of this PC', () => {
   it('tells nothing off Windows, and loads nothing', async () => {
     const load = vi.fn();
@@ -421,6 +483,7 @@ describe('the probe of this PC', () => {
     expect(await probe.at({ x: 1, y: 1 }, signal)).toBeNull();
     expect(await probe.visible(signal)).toBeNull();
     expect(await probe.foreground(signal)).toBeNull();
+    expect(await probe.activate(SOME_WINDOW, signal)).toBe(false);
     expect(load).not.toHaveBeenCalled();
   });
 
@@ -434,6 +497,7 @@ describe('the probe of this PC', () => {
     });
     expect(await probe.visible(signal)).toBeNull();
     expect(await probe.foreground(signal)).toBeNull();
+    expect(await probe.activate(SOME_WINDOW, signal)).toBe(false);
     expect(load).toHaveBeenCalledTimes(1);
   });
 
@@ -470,10 +534,11 @@ describe('the probe of this PC', () => {
         'IsWindowVisible',
         'OpenProcess',
         'QueryFullProcessImageNameW',
+        'SetForegroundWindow',
         'WindowFromPhysicalPoint',
       ].sort(),
     );
-    expect(Object.keys(bound)).toHaveLength(16);
+    expect(Object.keys(bound)).toHaveLength(17);
   });
 
   it('asks Windows for a window at a point of the screen, packed in 64 bits, as the native call is declared', () => {

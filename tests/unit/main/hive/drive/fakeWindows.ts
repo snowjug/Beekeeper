@@ -20,7 +20,7 @@ export function win(
   return { id: `h${handles}`, pid: 1000 + handles, app, title, bounds, own: false, ...extra };
 }
 
-export type Asked = 'at' | 'visible' | 'foreground';
+export type Asked = 'at' | 'visible' | 'foreground' | 'activate';
 
 /**
  * A probe that shows what the fake screen shows: one window, the one in front of the picture that was taken last, the
@@ -47,6 +47,12 @@ export class FakeWindows implements WindowProbe {
   /** The window in front; absent: the one on top. Null: the probe cannot tell. */
   front: ProbedWindow | null | undefined;
   readonly asked: Asked[] = [];
+  /** The windows that were given the keys, in order. */
+  readonly activations: ProbedWindow[] = [];
+  /** Whether Windows lets a window be given the keys: it does not for a process that is not the one that has them. */
+  activating = true;
+  /** Runs when a window is given the keys, as the screen follows what is in front. */
+  whenActivated: ((window: ProbedWindow) => void) | null = null;
   /** Runs when the probe is asked, as something that happens to the user's windows meanwhile does. */
   whenAsked: ((what: Asked) => void) | null = null;
 
@@ -79,5 +85,17 @@ export class FakeWindows implements WindowProbe {
     this.whenAsked?.('foreground');
     if (this.front !== undefined) return Promise.resolve(this.front);
     return Promise.resolve(this.list()?.[0] ?? null);
+  }
+
+  activate(window: ProbedWindow): Promise<boolean> {
+    this.asked.push('activate');
+    this.whenAsked?.('activate');
+    this.activations.push(window);
+    if (!this.activating || !(this.list() ?? []).some((listed) => listed.id === window.id)) {
+      return Promise.resolve(false);
+    }
+    this.front = window;
+    this.whenActivated?.(window);
+    return Promise.resolve(true);
   }
 }
