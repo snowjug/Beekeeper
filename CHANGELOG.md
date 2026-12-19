@@ -203,6 +203,10 @@ All notable changes to Beekeeper are documented here. The format follows
   asked keeps the task paused, a second press meanwhile changes nothing, and cancelling the task ends the ask. With Suggest
   only (you do the steps yourself) your touch of the mouse no longer pauses the task: the engine goes on at once, from that
   very pause.
+- An answer to a question of the task planner now says which question it is for, and is taken only for the one that is open.
+  Before, a second press of Send, or words that were meant for a question that was already answered, could be taken for the
+  answer to the next question that the task asked. The field of the question is also empty again for each new question,
+  where what you had typed for the one before stayed in it.
 - Guardian's list of programs that are never touched, and the "never touch" and "ask first" rules of Settings >
   Guardian, now also hold when a task names a program in other words than Windows does. Before, a task that asked to
   open "Task Manager", "Command Prompt", "Registry Editor", "Git Bash" or "Windows Terminal" was not recognised as
