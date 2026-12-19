@@ -523,7 +523,7 @@ export class AssistantController {
     if (justEnded) this.voice.playEarcon(task.state === 'succeeded' ? 'chime' : 'error');
   }
 
-  /** A task that still goes on, or that ended while the bar was away, is shown again. */
+  /** A task that still goes on, or that ended while the bar was away, is shown again, and keeps the bar open. */
   private async restoreTask(): Promise<void> {
     const tasks = await this.bridge.invoke('hive:tasks').catch(() => []);
     const task = tasks[0];
@@ -531,6 +531,9 @@ export class AssistantController {
     const endedWhileAway = task.endedAt !== undefined && task.endedAt >= this.hiddenAt;
     if (!isTaskFinished(task.state) || endedWhileAway) {
       this.store.getState().addCards([taskCardOf(task)]);
+      // Showing the bar took the pin away: a click elsewhere would hide the controls and the question of a task
+      // that goes on, and the question is not notified again.
+      await this.setPinned(true).catch(() => undefined);
     }
   }
 

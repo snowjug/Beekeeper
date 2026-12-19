@@ -103,9 +103,14 @@ describe('tasks in the store of the bar', () => {
 async function startBar(extra: Record<string, Handler> = {}) {
   const fake = createBridge(baseHandlers(extra));
   const playEarcon = vi.fn();
-  const controller = new AssistantController(fake.bridge, { ...voice(), playEarcon });
+  const startListening = vi.fn(() => Promise.resolve());
+  const controller = new AssistantController(fake.bridge, {
+    ...voice(),
+    playEarcon,
+    startListening,
+  });
   const stop = await controller.start();
-  return { ...fake, playEarcon, controller, stop };
+  return { ...fake, playEarcon, startListening, controller, stop };
 }
 
 describe('tasks in the controller of the bar', () => {
@@ -272,6 +277,79 @@ describe('a bar that comes back while a task went on', () => {
     await waitFor(() => expect(useAssistantStore.getState().visible).toBe(true));
     expect(useAssistantStore.getState().cards).toEqual([]);
     broken.stop();
+  });
+
+  /** Lets the answers of the main process arrive, for the cases where nothing is expected to come of them. */
+  const settle = (): Promise<void> =>
+    act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+  it('pins the bar when it comes back to a task that goes on, so that a click elsewhere does not take its controls and its question away', async () => {
+    const bar = await startBar({
+      'hive:tasks': () => [view({ question: 'Which Priya?' })],
+      'assistant:setPinned': () => undefined,
+    });
+    bar.emit('assistant:show', show);
+    await waitFor(() => expect(bar.inputsOf('assistant:setPinned')).toEqual([{ pinned: true }]));
+    expect(useAssistantStore.getState().pinned).toBe(true);
+    bar.stop();
+  });
+
+  it('pins it for a task that ended while the bar was away, and not for an end that the user has seen', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(10_000);
+    const bar = await startBar({
+      'hive:tasks': () => [view({ state: 'succeeded', answer: 'Sent.', endedAt: 20_000 })],
+      'assistant:setPinned': () => undefined,
+    });
+    bar.emit('assistant:show', show);
+    await waitFor(() => expect(bar.inputsOf('assistant:setPinned')).toEqual([{ pinned: true }]));
+
+    // It ended at 20 s; the bar went away at 30 s: the user had seen it.
+    vi.setSystemTime(30_000);
+    bar.emit('assistant:hide', { reason: 'blur' });
+    bar.emit('assistant:show', show);
+    await waitFor(() => expect(bar.inputsOf('hive:tasks')).toHaveLength(2));
+    await settle();
+    expect(bar.inputsOf('assistant:setPinned')).toHaveLength(1);
+    expect(useAssistantStore.getState().pinned).toBe(false);
+    bar.stop();
+  });
+
+  it('leaves the bar to hide when it loses focus when there is no task to keep it for, or the main process cannot say', async () => {
+    const none = await startBar({ 'hive:tasks': () => [], 'assistant:setPinned': () => undefined });
+    none.emit('assistant:show', show);
+    await waitFor(() => expect(none.inputsOf('hive:tasks')).toHaveLength(1));
+    await settle();
+    expect(none.inputsOf('assistant:setPinned')).toEqual([]);
+    none.stop();
+
+    const broken = await startBar({
+      'hive:tasks': () => {
+        throw new Error('not ready');
+      },
+      'assistant:setPinned': () => undefined,
+    });
+    broken.emit('assistant:show', show);
+    await waitFor(() => expect(broken.inputsOf('hive:tasks')).toHaveLength(1));
+    await settle();
+    expect(broken.inputsOf('assistant:setPinned')).toEqual([]);
+    broken.stop();
+  });
+
+  it('still listens, and shows the task, when the pin cannot be set', async () => {
+    const bar = await startBar({
+      'hive:tasks': () => [view()],
+      'assistant:setPinned': () => {
+        throw new Error('not now');
+      },
+    });
+    bar.emit('assistant:show', { listen: true, source: 'hotkey' });
+    await waitFor(() => expect(bar.startListening).toHaveBeenCalledWith('hotkey'));
+    expect(bar.inputsOf('assistant:setPinned')).toHaveLength(1);
+    expect(taskOf(useAssistantStore.getState().cards)).toMatchObject({ state: 'running' });
+    bar.stop();
   });
 });
 

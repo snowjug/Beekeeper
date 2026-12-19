@@ -161,10 +161,10 @@ the worst. The roadmap asks for this number to be published with the release.
 6. Start another task that asks you something in the bar that is not a permission (`email the report to a friend`
    makes it ask who) and, while that question waits, hide the bar with the hotkey `Ctrl+Shift+Space`, not with Esc: Esc
    is the emergency stop and ends the task, as step 5 shows. Press the hotkey again: the bar comes back **with the task
-   card**, the question still waiting. A permission card is not kept like that: start the task of DR-03 step 2 and hide
-   the bar with the hotkey while a card asks for permission. The permission is declined at once ("You said no" in
-   **Show steps**, nothing is done), since a question that nobody can see is a refusal; when the bar comes back there is
-   no card to answer.
+   card**, the question still waiting, and it stays open when you click on another window (the hotkey hides it again). A
+   permission card is not kept like that: start the task of DR-03 step 2 and hide the bar with the hotkey while a card
+   asks for permission. The permission is declined at once ("You said no" in **Show steps**, nothing is done), since a
+   question that nobody can see is a refusal; when the bar comes back there is no card to answer.
 7. In Settings > Guardian > Audit log press **Refresh**: each task has its "task" entry at the start and one at the end
    with how it ended ("cancelled" for 4 and 5).
 
@@ -178,10 +178,11 @@ the worst. The roadmap asks for this number to be published with the release.
 3. Start a task whose request leaves something open, so that the model asks you (for example `email the report to a
 friend`, which makes it ask who), and hide the bar at once with `Ctrl+Shift+Space` (not Esc, which stops the task).
    When the question arises a Windows notification "Beekeeper has a question" appears once, with the question. Click
-   it: the bar opens with the question.
+   it: the bar opens with the question, and it stays open when you click on another window.
 4. Start a task and hide the bar with the hotkey. When the task ends a notification says "Task finished" (or "Task
    stopped", or "Beekeeper couldn't finish the task") with the first words of the answer. Click it: the bar shows the
-   finished task. The bar did not steal the keyboard while you typed in another app.
+   finished task, and stays open when you click on another window. The bar did not steal the keyboard while you typed in
+   another app.
 
 ### UX-07: Real-time execution timeline
 
