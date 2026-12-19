@@ -888,6 +888,91 @@ describe('waiting for a change', () => {
     expect(outcome.observation).toContain('in 1 second.');
   });
 
+  describe('when a read is under way as the time ends, what the reads before it showed is held to the rules as they are then', () => {
+    /** The first poll shows a change that is not confirmed yet; the second read does not answer until the wait is over. */
+    async function hung(options: Parameters<typeof setup>[0] = {}) {
+      const made = await watching(
+        [readOf([SAVE, control('Confidential plan')], { title: 'Budget 2027 - Notepad' })],
+        { options },
+      );
+      made.reader.whileReading = (call) => {
+        if (call === 2) made.reader.hangs = true;
+      };
+      const running = made.run(made.task, 'wait_for_change', { seconds: 10 });
+      await vi.waitFor(() => expect(made.reader.calls).toHaveLength(2));
+      return { ...made, running };
+    }
+
+    it('tells what it saw, as seen once, when nothing was taken back meanwhile', async () => {
+      const made = await hung();
+      made.deadlines[0]?.end();
+      const outcome = await made.running;
+      expect(outcome.status).toBe('done');
+      expect(outcome.observation).toContain('seen once, at the end of the wait');
+      expect(outcome.observation).toContain('Confidential plan');
+    });
+
+    it('says nothing of it when the user switched the screen off meanwhile', async () => {
+      const mode = { on: true };
+      const made = await hung({ mayCapture: () => mode.on });
+      mode.on = false;
+      made.deadlines[0]?.end();
+      const outcome = await made.running;
+      expect(outcome.status).toBe('failed');
+      expect(outcome.observation).toContain('switched off');
+      expect(outcome.observation).not.toContain('Confidential plan');
+      expect(outcome.observation).not.toContain('Budget 2027');
+    });
+
+    it('says nothing of it when the window became one that is never looked at meanwhile, nor what it is called now', async () => {
+      const made = await hung({ mayLookAt: (window) => !window.title.includes('Secrets') });
+      if (made.windows === null) throw new Error('no probe');
+      made.windows.windows = [{ ...made.notepad, title: 'Secrets - Notepad' }];
+      made.deadlines[0]?.end();
+      const outcome = await made.running;
+      expect(outcome.status).toBe('failed');
+      expect(outcome.observation).toContain('never looks at');
+      expect(outcome.observation).not.toContain('Confidential plan');
+      expect(outcome.observation).not.toContain('Secrets');
+    });
+
+    it('tells only that another window is in front when one is by then, and nothing of what it saw or of that window', async () => {
+      const made = await hung();
+      if (made.windows === null) throw new Error('no probe');
+      made.windows.windows = [win('mail', 'Inbox - Mail')];
+      made.deadlines[0]?.end();
+      const outcome = await made.running;
+      expect(outcome.status).toBe('done');
+      expect(outcome.observation).toContain('Another window is in front now');
+      expect(outcome.observation).not.toContain('Confidential plan');
+      expect(outcome.observation).not.toContain('Mail');
+    });
+
+    it('says nothing of it when Windows cannot tell which window is in front by then', async () => {
+      const made = await hung();
+      if (made.windows === null) throw new Error('no probe');
+      made.windows.windows = null;
+      made.deadlines[0]?.end();
+      const outcome = await made.running;
+      expect(outcome.status).toBe('failed');
+      expect(outcome.observation).not.toContain('Confidential plan');
+    });
+
+    it('asks Windows with the signal of the task and not the one that ended the wait', async () => {
+      const made = await hung();
+      if (made.windows === null) throw new Error('no probe');
+      const aborted: boolean[] = [];
+      const ask = made.windows.visible.bind(made.windows);
+      made.windows.visible = (signal?: AbortSignal) => {
+        aborted.push(signal?.aborted ?? false);
+        return ask();
+      };
+      made.deadlines[0]?.end();
+      await made.running;
+      expect(aborted).toEqual([false]);
+    });
+  });
+
   it('is ended by a stop of the task, which is no end of the wait: it is not told as one in which nothing changed', async () => {
     const { run, task, reader, stop } = await watching([same]);
     reader.hangs = true;

@@ -212,6 +212,23 @@ export function createUiTools(host: UiToolsHost): UiTools {
     return { ok: true, window: second.window, read };
   }
 
+  /**
+   * Whether what was read of a window a while ago may still be handed on: the window in front is either that window, which
+   * must still be one that may be looked at (the screen is still allowed, and its program and its name now are held to the
+   * rules), or another, of which nothing is said. It is asked of Windows once more because time went by since the last read
+   * was held to the rules (a read that did not answer until the end of a wait).
+   */
+  async function stillHolds(
+    signal: AbortSignal,
+    window: ProbedWindow,
+  ): Promise<{ ok: true; other: boolean } | { ok: false; message: string }> {
+    const front = await frontWindow(signal);
+    if (!front.ok) return front;
+    if (!sameWindow(front.window, window)) return { ok: true, other: true };
+    const verdict = admit(front.window);
+    return verdict.ok ? { ok: true, other: false } : verdict;
+  }
+
   const announce = (taskId: string): void => {
     if (taskId === '') return;
     const reads = of(taskId);
@@ -452,6 +469,8 @@ export function createUiTools(host: UiToolsHost): UiTools {
           let settled: Changes | null = null;
           let weak: string[] = [];
           let other = false;
+          /** The end of the wait came while a read was under way. */
+          let cutOff = false;
           try {
             for (
               let poll = 0;
@@ -479,6 +498,13 @@ export function createUiTools(host: UiToolsHost): UiTools {
           } catch (error) {
             // The end of the wait is no failure; a stop of the task is.
             if (ctx.signal.aborted || !limit.aborted) throw error;
+            cutOff = true;
+          }
+          if (cutOff) {
+            // The signal of the wait has ended: the task's own is the one that a stop of the task reaches.
+            const still = await stillHolds(ctx.signal, base.probed);
+            if (!still.ok) return host.failure(ctx, still.message);
+            other = still.other;
           }
           const elapsed = Math.max(1, Math.round((host.now() - started) / 1000));
           const changes = settled ?? pending;
