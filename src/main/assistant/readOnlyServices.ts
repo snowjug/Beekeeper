@@ -5,7 +5,7 @@
  * mode again as it is made, and is refused before the service is asked when it is on.
  */
 import type { CommandServices, NotesService, TimersService, UiBridge } from '../commands/types';
-import type { SystemApi } from '../system/types';
+import type { LastLook, SystemApi } from '../system/types';
 
 export type Effect = 'looks' | 'changes';
 
@@ -83,20 +83,27 @@ interface Mode {
 }
 
 /**
- * The calls that are given a last look, which is asked as the last thing before they write something, since the mode
- * can be switched on in the time that they take (the screen is captured): `args` as the caller made them, and the look in
- * the place where the call takes it. A look that says no throws `ReadOnlyError`, and nothing is written.
+ * The calls that are given a last look, which is asked as the last thing before they do something on this PC (write a
+ * file, start a program, close windows, end a program), since the mode can be switched on in the time that they take (the
+ * screen is captured, the apps are looked for, the windows are listed): `args` as the caller made them, and the look in
+ * the place where the call takes it. A look that says no throws `ReadOnlyError`, and nothing is done.
  */
-type LastLook = (args: readonly unknown[], look: () => void) => unknown[];
+type PutsLookIn = (args: readonly unknown[], look: LastLook) => unknown[];
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
 const LAST_LOOKS = {
-  system: { takeScreenshot: (args, look) => [args[0], look] },
-} as const satisfies Record<string, Record<string, LastLook>>;
+  system: {
+    takeScreenshot: (args, look) => [args[0], look],
+    launchApp: (args, look) => [args[0], args[1], look],
+    closeApp: (args, look) => [args[0], { ...(isRecord(args[1]) ? args[1] : {}), lastLook: look }],
+  },
+} as const satisfies Record<string, Record<string, PutsLookIn>>;
 
 function guarded<T extends object>(
   service: T,
   effects: Readonly<Record<string, Effect>>,
   mode: Mode,
-  lastLooks: Readonly<Record<string, LastLook>> = {},
+  lastLooks: Readonly<Record<string, PutsLookIn>> = {},
 ): T {
   return new Proxy(service, {
     get(target, property) {
@@ -106,24 +113,33 @@ function guarded<T extends object>(
       const effect = Object.hasOwn(effects, property) ? effects[property] : 'changes';
       if (effect === 'looks')
         return (...args: unknown[]): unknown => Reflect.apply(call, target, args);
-      const lastLook = Object.hasOwn(lastLooks, property) ? lastLooks[property] : undefined;
+      const putsLookIn = Object.hasOwn(lastLooks, property) ? lastLooks[property] : undefined;
       return (...args: unknown[]): unknown => {
         if (mode.isReadOnly()) {
           mode.refused();
           throw new ReadOnlyError();
         }
         mode.passed();
+        // Whether the call had changed something before its own look said no: then it is a refusal, and not a call that
+        // changed nothing.
+        let changedFirst = false;
         const given =
-          lastLook === undefined
+          putsLookIn === undefined
             ? args
-            : lastLook(args, () => {
-                if (mode.isReadOnly()) throw new ReadOnlyError();
+            : putsLookIn(args, (changedAlready) => {
+                if (!mode.isReadOnly()) return;
+                changedFirst = changedAlready;
+                throw new ReadOnlyError();
               });
         const answer = Reflect.apply(call, target, given);
         if (!(answer instanceof Promise)) return answer;
-        // A call that its own last look stopped has changed nothing, and is a refusal as one at its start is.
         return answer.catch((error: unknown) => {
-          if (error instanceof ReadOnlyError) mode.vetoed();
+          // A call that its own last look stopped before it changed anything has changed nothing, and is a refusal as one
+          // at its start is.
+          if (error instanceof ReadOnlyError) {
+            if (changedFirst) mode.refused();
+            else mode.vetoed();
+          }
           throw error;
         });
       };

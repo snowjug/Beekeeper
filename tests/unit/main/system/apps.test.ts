@@ -585,6 +585,57 @@ describe('launchApp', () => {
     });
   });
 
+  describe('held to a last look right before a program is started', () => {
+    it('asks the look after the shortcut was checked and before Explorer is asked, and starts nothing when it says no, failing as the look did', async () => {
+      const order: string[] = [];
+      const { api, spawnDetached } = setup({
+        files: [`${MENU}\\Neutral Tools.lnk`, 'C:\\tools\\run.js'],
+        readShortcut: () => 'C:\\tools\\run.js',
+        programForFile: () => {
+          order.push('Windows is asked');
+          return Promise.resolve('wscript');
+        },
+      });
+      const [match] = await api.findApps('neutral tools');
+      order.length = 0;
+      const no = new Error('Read-only mode is on.');
+      const look = vi.fn((_changed: boolean) => {
+        order.push('look');
+        throw no;
+      });
+      // The caller's no is not a failure of the program: it is handed back as it was, and not as "Starting it failed".
+      await expect(api.launchApp(match?.app as InstalledApp, undefined, look)).rejects.toBe(no);
+      expect(order).toEqual(['Windows is asked', 'look']);
+      expect(look).toHaveBeenCalledWith(false);
+      expect(spawnDetached).not.toHaveBeenCalled();
+    });
+
+    it.each(['spotify', 'photos', 'notepad', 'settings'])(
+      'is asked for %s too, whatever kind of app it is, and lets the program start when it says yes',
+      async (query) => {
+        const { api, spawnDetached } = setup();
+        const [match] = await api.findApps(query);
+        const look = vi.fn();
+        await api.launchApp(match?.app as InstalledApp, undefined, look);
+        expect(look).toHaveBeenCalledTimes(1);
+        expect(spawnDetached).toHaveBeenCalledTimes(1);
+      },
+    );
+
+    it('puts a stop before the look: a request that was stopped ends as the stop and the look is not asked', async () => {
+      const { api } = setup();
+      const [match] = await api.findApps('spotify');
+      const stop = new AbortController();
+      const reason = new Error('stopped');
+      stop.abort(reason);
+      const look = vi.fn();
+      await expect(api.launchApp(match?.app as InstalledApp, stop.signal, look)).rejects.toBe(
+        reason,
+      );
+      expect(look).not.toHaveBeenCalled();
+    });
+  });
+
   describe('for a task that is stopped', () => {
     it('starts nothing when the stop comes while the shortcut is checked, and says it was the stop', async () => {
       const { api, spawnDetached, fs } = setup();
@@ -896,6 +947,79 @@ describe('closeApp', () => {
     it('closes as it always did when nothing was said of what was checked: the order of the user', async () => {
       const { api } = setup();
       expect(await api.closeApp('notepad')).toMatchObject({ status: 'closed' });
+    });
+  });
+
+  describe('held to a last look right before anything is closed or ended', () => {
+    const no = new Error('Read-only mode is on.');
+    const listedLater = () => {
+      const waiting: { list?: (windows: unknown) => void } = {};
+      const windows = new Promise<unknown>((resolve) => {
+        waiting.list = resolve;
+      });
+      return { waiting, windows };
+    };
+
+    it.each([
+      ['politely', {}],
+      ['by force', { force: true }],
+    ])(
+      'asks the look after the windows were listed, and closes nothing and ends nothing when it says no, %s',
+      async (_how, options) => {
+        const { waiting, windows } = listedLater();
+        const { api, calls, execCalls } = setup({ windows });
+        const looks: boolean[] = [];
+        const closing = api.closeApp('notepad', {
+          ...options,
+          lastLook: (changed) => {
+            looks.push(changed);
+            throw no;
+          },
+        });
+        const outcome = expect(closing).rejects.toBe(no);
+        // The mode is switched on while the windows are being listed.
+        await vi.waitFor(() => expect(calls.some((call) => call.script === 'windows')).toBe(true));
+        expect(looks).toEqual([]);
+        waiting.list?.(WINDOWS);
+        await outcome;
+        expect(looks).toEqual([false]);
+        expect(calls.some((call) => call.script === 'close-windows')).toBe(false);
+        expect(execCalls).toEqual([]);
+      },
+    );
+
+    it('is asked before each program that is ended by force, and says that something was ended when it is asked for the second', async () => {
+      const { api, execCalls } = setup({
+        windows: [
+          { pid: 100, name: 'notepad', title: 'One - Notepad' },
+          { pid: 101, name: 'notepad', title: 'Two - Notepad' },
+        ],
+      });
+      const looks: boolean[] = [];
+      await expect(
+        api.closeApp('notepad', {
+          force: true,
+          lastLook: (changed) => {
+            looks.push(changed);
+            // The mode is switched on after the first program was ended.
+            if (looks.length === 2) throw no;
+          },
+        }),
+      ).rejects.toBe(no);
+      expect(looks).toEqual([false, true]);
+      expect(execCalls.map(pidOf)).toEqual(['100']);
+    });
+
+    it('lets the windows close and the programs end as usual when it says yes', async () => {
+      const { api, calls, execCalls } = setup();
+      const look = vi.fn();
+      expect(await api.closeApp('notepad', { lastLook: look })).toMatchObject({ status: 'closed' });
+      expect(await api.closeApp('notepad', { force: true, lastLook: look })).toMatchObject({
+        status: 'closed',
+      });
+      expect(calls.some((call) => call.script === 'close-windows')).toBe(true);
+      expect(execCalls).toHaveLength(1);
+      expect(look).toHaveBeenCalledTimes(2);
     });
   });
 

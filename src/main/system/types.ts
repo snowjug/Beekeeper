@@ -115,8 +115,13 @@ export interface ScreenshotResult {
   height: number;
 }
 
-/** The caller's last look before something is written to the disk: it throws to say no, and nothing is written then. */
-export type BeforeWrite = () => void;
+/**
+ * The caller's last look before something is done on this PC (a file is written, a program is started or ended): it throws
+ * to say no, and nothing is done then. `changedAlready` is true when the call has already changed something before this
+ * look (a program was ended, a kept picture was taken away), so that a no after that is told as the refusal that it is and
+ * not as a call that changed nothing.
+ */
+export type LastLook = (changedAlready: boolean) => void;
 
 export interface SystemApi {
   // --- apps -----------------------------------------------------------------
@@ -124,9 +129,11 @@ export interface SystemApi {
   findApps(query: string, limit?: number): Promise<AppMatch[]>;
   /**
    * Launches an app previously returned by findApps. Arbitrary paths are never launched. A `signal` that aborts
-   * before the program is started stops the call, which then rejects with the reason and starts nothing.
+   * before the program is started stops the call, which then rejects with the reason and starts nothing. `lastLook` is
+   * the caller's last look, asked right before the program is started (after what was checked of it): it throws to say
+   * no, and the call then rejects with what it threw, and starts nothing.
    */
-  launchApp(app: InstalledApp, signal?: AbortSignal): Promise<void>;
+  launchApp(app: InstalledApp, signal?: AbortSignal, lastLook?: LastLook): Promise<void>;
   /**
    * The running processes that `closeApp(query)` would close, found as it finds them (the same windows and the same
    * choice) and closing nothing. A task is held to the rules for these programs, and not for the name that was said: a
@@ -139,10 +146,18 @@ export interface SystemApi {
    * before a window is asked to close, or before a program is ended, stops the call: it rejects with the reason and
    * closes or ends nothing more. With `only`, nothing is closed or ended that is not one of those processes (the same
    * id and the same name): when the name has come to mean another one by now, nothing is closed and the call rejects.
+   * `lastLook` is the caller's last look, asked after the windows were listed and as the last thing before windows are
+   * asked to close, and before each program that is ended: it throws to say no, and the call then rejects with what it
+   * threw and closes or ends nothing more (`changedAlready` says that a program was ended before).
    */
   closeApp(
     query: string,
-    options?: { force?: boolean; signal?: AbortSignal; only?: readonly ProcessIdentity[] },
+    options?: {
+      force?: boolean;
+      signal?: AbortSignal;
+      only?: readonly ProcessIdentity[];
+      lastLook?: LastLook;
+    },
   ): Promise<CloseAppResult>;
 
   // --- shell ----------------------------------------------------------------
@@ -157,12 +172,12 @@ export interface SystemApi {
   /** Returns the theme that is active after the change. */
   setDarkMode(mode: 'dark' | 'light' | 'toggle', signal?: AbortSignal): Promise<'dark' | 'light'>;
   /**
-   * A stop that comes while the screen is being captured saves nothing. `beforeWrite` is the caller's last look, asked
-   * after the capture and as the last thing before the folder is made and before the file is written: it throws to say no,
-   * and then nothing is written and the call fails as it threw (a request held to read-only mode, which can be switched
-   * on while the screen is captured).
+   * A stop that comes while the screen is being captured saves nothing. `lastLook` is the caller's last look, asked after
+   * the capture and as the last thing before the folder is made and before each write: it throws to say no, and then
+   * nothing is written and the call fails as it threw (a request held to read-only mode, which can be switched on while
+   * the screen is captured).
    */
-  takeScreenshot(signal?: AbortSignal, beforeWrite?: BeforeWrite): Promise<ScreenshotResult>;
+  takeScreenshot(signal?: AbortSignal, lastLook?: LastLook): Promise<ScreenshotResult>;
 
   // --- audio / display ------------------------------------------------------
   getVolume(): Promise<VolumeState>;

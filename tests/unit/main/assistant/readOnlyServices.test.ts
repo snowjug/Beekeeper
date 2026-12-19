@@ -6,7 +6,7 @@ import {
   watchReadOnly,
 } from '@main/assistant/readOnlyServices';
 import type { CommandServices } from '@main/commands/types';
-import type { ScreenshotResult } from '@main/system/types';
+import type { InstalledApp, LastLook, ScreenshotResult, SystemApi } from '@main/system/types';
 import { createFakeServices, createFakeSystem } from '../commands/helpers';
 
 type Group = keyof typeof READ_ONLY_EFFECTS;
@@ -142,11 +142,11 @@ describe('the last look that a screenshot is given, since the mode can be switch
   function capturing(state: { readOnly: boolean }, onCapture: () => void = () => undefined) {
     const seen: unknown[][] = [];
     const takeScreenshot = vi.fn(
-      async (signal?: AbortSignal, beforeWrite?: () => void): Promise<ScreenshotResult> => {
-        seen.push([signal, beforeWrite]);
+      async (signal?: AbortSignal, lastLook?: LastLook): Promise<ScreenshotResult> => {
+        seen.push([signal, lastLook]);
         await Promise.resolve();
         onCapture();
-        beforeWrite?.();
+        lastLook?.(false);
         return { path: 'C:\\Shots\\a.png', width: 800, height: 600 };
       },
     );
@@ -167,7 +167,7 @@ describe('the last look that a screenshot is given, since the mode can be switch
     expect(watch.changed()).toBe(true);
 
     // The cancellation guard of a step adds the signal again at the end: the look still stands where it belongs.
-    await watch.services.system.takeScreenshot(first, first as unknown as () => void);
+    await watch.services.system.takeScreenshot(first, first as unknown as LastLook);
     expect(seen[1]?.[0]).toBe(first);
     expect(seen[1]?.[1]).toBeTypeOf('function');
   });
@@ -191,5 +191,140 @@ describe('the last look that a screenshot is given, since the mode can be switch
     const watch = watchReadOnly(services, () => state.readOnly);
     await watch.services.system.setVolume(30);
     expect(setVolume).toHaveBeenCalledWith(30);
+  });
+});
+
+type CloseOptions = NonNullable<Parameters<SystemApi['closeApp']>[1]>;
+const CLOSED = { status: 'closed' as const, processes: [] };
+
+describe('the last look that starting a program and closing windows are given, since the mode can be switched on while the apps are looked for or the windows are listed', () => {
+  const notepad: InstalledApp = {
+    name: 'Notepad',
+    key: 'notepad',
+    kind: 'builtin',
+    target: 'notepad.exe',
+  };
+
+  /** The services with a close that takes its looks as the real one does, and a start that takes its one. */
+  function watching(
+    state: { readOnly: boolean },
+    behaviour: {
+      launch?: (lastLook?: LastLook) => Promise<void>;
+      close?: (options?: CloseOptions) => Promise<typeof CLOSED>;
+    },
+  ) {
+    const launchApp = vi.fn(
+      async (_app: InstalledApp, _signal?: AbortSignal, lastLook?: LastLook): Promise<void> => {
+        await behaviour.launch?.(lastLook);
+      },
+    );
+    const closeApp = vi.fn(async (_query: string, options?: CloseOptions) => {
+      await Promise.resolve();
+      return behaviour.close === undefined ? CLOSED : behaviour.close(options);
+    });
+    const services = createFakeServices([], {
+      system: createFakeSystem({ launchApp, closeApp }),
+    });
+    return { watch: watchReadOnly(services, () => state.readOnly), launchApp, closeApp };
+  }
+
+  it('is the third argument of a start, after the app and the signal, and lets the program be started while the mode is off', async () => {
+    const state = { readOnly: false };
+    const looks: LastLook[] = [];
+    const { watch, launchApp } = watching(state, {
+      launch: (lastLook) => {
+        if (lastLook !== undefined) looks.push(lastLook);
+        lastLook?.(false);
+        return Promise.resolve();
+      },
+    });
+    const stop = new AbortController().signal;
+    await watch.services.system.launchApp(notepad, stop);
+    expect(launchApp).toHaveBeenCalledTimes(1);
+    expect(launchApp.mock.calls[0]?.[0]).toBe(notepad);
+    expect(launchApp.mock.calls[0]?.[1]).toBe(stop);
+    expect(looks).toHaveLength(1);
+    expect(watch.changed()).toBe(true);
+    expect(watch.refused()).toBe(false);
+  });
+
+  it('says no to a start that the mode came on for while the apps were looked for, which is told as a refusal that started nothing', async () => {
+    const state = { readOnly: false };
+    const started = vi.fn();
+    const { watch } = watching(state, {
+      launch: async (lastLook) => {
+        await Promise.resolve();
+        state.readOnly = true;
+        lastLook?.(false);
+        started();
+      },
+    });
+    await expect(watch.services.system.launchApp(notepad)).rejects.toBeInstanceOf(ReadOnlyError);
+    expect(started).not.toHaveBeenCalled();
+    expect(watch.refused()).toBe(true);
+    expect(watch.changed()).toBe(false);
+  });
+
+  it('is put into the options of a close next to what the caller asked for, and takes the place of a look that the caller gave', async () => {
+    const state = { readOnly: false };
+    const seen: (CloseOptions | undefined)[] = [];
+    const { watch } = watching(state, {
+      close: (options) => {
+        seen.push(options);
+        return Promise.resolve(CLOSED);
+      },
+    });
+    const stop = new AbortController().signal;
+    const only = [{ pid: 7, name: 'notepad' }];
+    const callers = vi.fn();
+    await watch.services.system.closeApp('notepad', {
+      force: true,
+      signal: stop,
+      only,
+      lastLook: callers,
+    });
+    await watch.services.system.closeApp('notepad');
+    expect(seen[0]).toMatchObject({ force: true, signal: stop, only });
+    expect(seen[0]?.lastLook).toBeTypeOf('function');
+    expect(seen[0]?.lastLook).not.toBe(callers);
+    expect(seen[1]?.lastLook).toBeTypeOf('function');
+
+    state.readOnly = true;
+    expect(() => seen[0]?.lastLook?.(false)).toThrow(ReadOnlyError);
+    expect(callers).not.toHaveBeenCalled();
+  });
+
+  it('is told as a refusal that closed nothing when the mode comes on before the first window is asked to close', async () => {
+    const state = { readOnly: false };
+    const { watch } = watching(state, {
+      close: async (options) => {
+        await Promise.resolve();
+        state.readOnly = true;
+        options?.lastLook?.(false);
+        return CLOSED;
+      },
+    });
+    await expect(watch.services.system.closeApp('notepad')).rejects.toBeInstanceOf(ReadOnlyError);
+    expect(watch.refused()).toBe(true);
+    expect(watch.changed()).toBe(false);
+  });
+
+  it('is told as a refusal after a change when the mode comes on once a program was ended, since that stands', async () => {
+    const state = { readOnly: false };
+    const { watch } = watching(state, {
+      close: async (options) => {
+        options?.lastLook?.(false);
+        await Promise.resolve();
+        // The first program was ended, and the mode is switched on before the second.
+        state.readOnly = true;
+        options?.lastLook?.(true);
+        return CLOSED;
+      },
+    });
+    await expect(watch.services.system.closeApp('notepad', { force: true })).rejects.toBeInstanceOf(
+      ReadOnlyError,
+    );
+    expect(watch.refused()).toBe(true);
+    expect(watch.changed()).toBe(true);
   });
 });

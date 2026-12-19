@@ -48,7 +48,7 @@ export function createScreenshotApi(options: ScreenshotOptions): ScreenshotApi {
   /** Pictures of requests that ended, that could not be taken away: a screen may be on them, so they are not forgotten. */
   const stuck = new Set<string>();
   return {
-    async takeScreenshot(signal, beforeWrite): Promise<ScreenshotResult> {
+    async takeScreenshot(signal, lastLook): Promise<ScreenshotResult> {
       signal?.throwIfAborted();
       for (const path of [...stuck]) {
         try {
@@ -63,7 +63,7 @@ export function createScreenshotApi(options: ScreenshotOptions): ScreenshotApi {
       /** The last look before the disk is touched: a stop comes first, and the caller's no ends the request as it said. */
       const mayWrite = (): void => {
         signal?.throwIfAborted();
-        beforeWrite?.();
+        lastLook?.(false);
       };
       let captured: Awaited<ReturnType<typeof capture>>;
       try {

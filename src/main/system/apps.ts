@@ -15,6 +15,7 @@ import {
   type AppMatch,
   type CloseAppResult,
   type InstalledApp,
+  type LastLook,
   type ProcessIdentity,
   type RunningProcess,
   type SystemApi,
@@ -144,16 +145,25 @@ export function createAppsApi(options: AppsApiOptions): AppsApi {
     return { ...match, app: { ...match.app, program: await programOfShortcut(match.app.target) } };
   }
 
-  /** The last look before a program is started: a stop that came while the program was looked for is in time. */
+  /**
+   * The last look before a program is started: a stop that came while the program was looked for is in time, and so is
+   * the caller's no (read-only mode was switched on meanwhile), which is asked after the stop and before the program.
+   */
   const start = (
     signal: AbortSignal | undefined,
+    lastLook: LastLook | undefined,
     ...call: Parameters<SpawnDetachedFn>
   ): Promise<void> => {
     signal?.throwIfAborted();
+    lastLook?.(false);
     return spawnDetached(...call);
   };
 
-  async function startApp(app: InstalledApp, signal?: AbortSignal): Promise<void> {
+  async function startApp(
+    app: InstalledApp,
+    signal: AbortSignal | undefined,
+    lastLook: LastLook | undefined,
+  ): Promise<void> {
     switch (app.kind) {
       case 'shortcut':
         if (!(await fs.exists(app.target))) {
@@ -171,19 +181,19 @@ export function createAppsApi(options: AppsApiOptions): AppsApi {
             `The shortcut for ${app.name} leads somewhere else than it did, so it was not opened.`,
           );
         }
-        await start(signal, paths.explorer, [app.target]);
+        await start(signal, lastLook, paths.explorer, [app.target]);
         return;
       case 'uwp':
-        await start(signal, paths.explorer, [`shell:AppsFolder\\${app.target}`]);
+        await start(signal, lastLook, paths.explorer, [`shell:AppsFolder\\${app.target}`]);
         return;
       case 'builtin':
         // Built-in targets are fixed names from builtinApps.ts (membership was checked by the caller).
         if (isUriTarget(app.target)) {
-          await start(signal, paths.explorer, [app.target]);
+          await start(signal, lastLook, paths.explorer, [app.target]);
         } else {
           // `start` gives console programs (cmd, PowerShell) their own window. That cmd started says nothing of whether the
           // program did, so cmd is waited for and a program that did not start is told as one.
-          await start(signal, paths.cmd, ['/d', '/c', 'start', '', app.target], {
+          await start(signal, lastLook, paths.cmd, ['/d', '/c', 'start', '', app.target], {
             hidden: true,
             launcherWaitMs: LAUNCHER_WAIT_MS,
           });
@@ -213,8 +223,11 @@ export function createAppsApi(options: AppsApiOptions): AppsApi {
   async function gracefulClose(
     matches: CloseAppResult['processes'],
     signal?: AbortSignal,
+    lastLook?: LastLook,
   ): Promise<CloseAppResult> {
     const targets = matches.map((match) => `${match.pid}:${match.name}`).join('|');
+    // The caller's last look: the windows were listed a while ago, and nothing is closed once it says no.
+    lastLook?.(false);
     // The helper is given the signal: a stop that comes while PowerShell starts (before the windows are asked to close)
     // ends it, and it closes nothing.
     const reply = await runner.run(
@@ -233,6 +246,7 @@ export function createAppsApi(options: AppsApiOptions): AppsApi {
     query: string,
     matches: CloseAppResult['processes'],
     signal?: AbortSignal,
+    lastLook?: LastLook,
   ): Promise<CloseAppResult> {
     const killable = matches.filter((match) => !NO_FORCE_PROCESSES.has(match.name.toLowerCase()));
     if (killable.length === 0) {
@@ -242,9 +256,13 @@ export function createAppsApi(options: AppsApiOptions): AppsApi {
       );
     }
     const failed: string[] = [];
+    // Whether a program was ended already: the look is told, so that a no after that is the refusal that it is.
+    let ended = false;
     for (const target of killable) {
-      // Each program is a step of its own: a stop that came while the one before it was being ended is in time.
+      // Each program is a step of its own: a stop that came while the one before it was being ended is in time, and so is
+      // the caller's no (read-only mode was switched on meanwhile).
       signal?.throwIfAborted();
+      lastLook?.(ended);
       try {
         // The program is asked of Windows by its pid and by the name of its file: Windows reuses a pid, and a program that
         // has taken the pid of the one that was checked since the list was made is not the one to end (taskkill then finds
@@ -259,6 +277,7 @@ export function createAppsApi(options: AppsApiOptions): AppsApi {
             ...(signal === undefined ? {} : { signal }),
           },
         );
+        ended = true;
       } catch (error) {
         // A helper that a stop ended is no failure of the program: the caller is told that it was the stop.
         signal?.throwIfAborted();
@@ -286,14 +305,29 @@ export function createAppsApi(options: AppsApiOptions): AppsApi {
       return Promise.all(matches.map(withProgram));
     },
 
-    async launchApp(app, signal) {
+    async launchApp(app, signal, lastLook) {
       await index.snapshot();
       if (!index.contains(app)) {
         throw new SystemError('not-found', `${app.name} is not in the list of installed apps.`);
       }
+      // What the caller's look threw, to hand it back as it was: its no is no failure of the program.
+      const said: { error?: unknown; given: boolean } = { given: false };
+      const look: LastLook | undefined =
+        lastLook === undefined
+          ? undefined
+          : (changed) => {
+              try {
+                lastLook(changed);
+              } catch (error) {
+                said.error = error;
+                said.given = true;
+                throw error;
+              }
+            };
       try {
-        await startApp(app, signal);
+        await startApp(app, signal, look);
       } catch (error) {
+        if (said.given && error === said.error) throw error;
         // A stop is no failure of the program: it was not started, and that is what the caller is told.
         if (signal?.aborted === true && error === signal.reason) throw error;
         throw toSystemError(error, `Starting ${app.name}`);
@@ -331,8 +365,8 @@ export function createAppsApi(options: AppsApiOptions): AppsApi {
         }
       }
       return closeOptions.force === true
-        ? forceClose(text, matches, closeOptions.signal)
-        : gracefulClose(matches, closeOptions.signal);
+        ? forceClose(text, matches, closeOptions.signal, closeOptions.lastLook)
+        : gracefulClose(matches, closeOptions.signal, closeOptions.lastLook);
     },
 
     async refreshApps() {
