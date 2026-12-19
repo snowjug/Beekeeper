@@ -73,8 +73,10 @@ All notable changes to Beekeeper are documented here. The format follows
   open a page in it, also when it says the name of a well-known site as if it were an app, and where Windows cannot say which program it is the step asks; a window whose caption is too long to be read whole is held to your rules for titles as if their words were in the part that was left off), text it
   reads that looks like instructions to it raises every later step to a click and shows a warning on the task, and Esc
   stops everything. A task stops by itself after 24 steps or 10 minutes of work (both can be changed), and only one
-  runs at a time. A request that a command knows still goes to the command, except one in several steps that the
-  command only guesses at ("open Notepad then Word" is two apps, not one with that name), which is the Queen's.
+  runs at a time. A request that a command knows still goes to that command, as your own order: the rules for programs
+  do not hold it ("open github.com" opens the page whatever the rule for your browser says; read-only mode still stops
+  it). Only a request in several steps that a command merely guesses at ("open Notepad then Word" is two apps, not one
+  with that name) is the Queen's.
   Questions and chat keep being answered in words, as before, and the whole feature is off until you
   switch it on.
 - **The task card (the assistant bar).** A running task is a card with what you asked, what is happening now, a

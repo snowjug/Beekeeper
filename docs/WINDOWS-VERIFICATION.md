@@ -475,6 +475,11 @@ Esc and the `stop` command both end up in one registry of everything that runs f
 
 ### GU-05: Application-specific access permissions
 
+The rules are for the steps of a task, so switch **Plan tasks** on first (Settings > AI > **Tasks with several
+steps**). A command that you say or type on its own, such as `open github.com` or `open Task Manager`, is your own
+order: it runs at once and is not held to the rules (read-only mode does stop it). Step 9 therefore says its requests
+as tasks.
+
 1. Open Settings > Guardian. Under **Apps** type `notepad` in "Program", choose "Never touch" and press **Add rule**.
 2. Under **Try it** choose "Click (medium)" and type `notepad` in "Program it touches". The answer must read
    **Refused**: "This app is on the never-touch list."
@@ -492,16 +497,19 @@ Esc and the `stop` command both end up in one registry of everything that runs f
    "Program it touches". The answer must read **Refused**: "This app is on the never-touch list." Do the same with
    `Command Prompt` and `Git Bash`. Then add a "Never touch" rule for `code` and try `VS Code`: **Refused** as well.
 9. A web address, a search, a file and a mail draft open in the program that Windows chose for them, and the rules hold
-   for that program. Find out what your default browser is called (the name of its file without `.exe`, for example
-   `chrome` or `msedge`), add a "Never touch" rule for it, pick "Ask for risky steps" and, in a task, say `open
-github.com`. Nothing opens, and the task says the step is not allowed ("This app is on the never-touch list").
+   for that program, when a task opens them. Say each request as a task, with "and then tell me ..." after it: a request
+   that a command knows on its own (`open github.com`, `open youtube`, `search for cats`) is done by that command at
+   once, as your own order, and is not held to the rules. Find out what your default browser is called (the name of its
+   file without `.exe`, for example `chrome` or `msedge`), add a "Never touch" rule for it, pick "Ask for risky steps"
+   and say `open github.com and then tell me what the page says`. Nothing opens, and the task says the step is not
+   allowed ("This app is on the never-touch list").
    Change the rule to "Ask first": the task asks before it opens the page. Remove the rule: the page opens after the
-   usual question or on its own, as the level says. In a task, say `open youtube` too (a well-known site that is said as
-   if it were an app, which opens the site when no app has that name): with the rule on your browser it is refused as
+   usual question or on its own, as the level says. Say `open youtube and then tell me what the page says` too (a
+   well-known site that is said as if it were an app, which opens the site when no app has that name): with the rule on
+   your browser it is refused as
    well, and a rule on `youtube` itself refuses it whatever the browser is. Repeat with a `.pdf` or `.docx` that `find_files` returned and the
    program that is set for that kind of file (with a rule "Never touch" for the viewer of PDFs, make a link in your
-   Documents folder with `mklink alias.txt report.pdf`, which needs Developer Mode or an administrator, and say `open
-alias.txt` as a task: it is refused as the PDF is, since the file is judged by where the link leads; remove the rule and it is not opened either, since a link to another kind of file is not opened), and with `write an e-mail to ...` and your mail program. Where the
+   Documents folder with `mklink alias.txt report.pdf`, which needs Developer Mode or an administrator, and say `open alias.txt and then tell me what it says`: it is refused as the PDF is, since the file is judged by where the link leads; remove the rule and it is not opened either, since a link to another kind of file is not opened), and with `write an e-mail to Priya about the report` and your mail program. Where the
    program that Windows uses is a Store app or one that Windows cannot name (the check cannot be done with a rule), the
    task asks before it opens the thing, at every level: "Beekeeper could not tell which app Windows opens this in".
    This relies on AssocQueryStringW naming the program of a web address by the choice you made in Settings > Apps >

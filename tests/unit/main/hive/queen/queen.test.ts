@@ -1777,4 +1777,30 @@ describe('what is said to the assistant, and the Queen who takes it', () => {
       steps: [{ state: 'done' }, { state: 'done' }],
     });
   });
+
+  it('holds "open github.com and then tell me what the page says" to the rule for the browser, while "open github.com" alone is the order of the user and opens it', async () => {
+    const services = createFakeServices(allCommands);
+    const built = setup({
+      services,
+      guardian: { appRules: [{ app: 'chrome', access: 'never' }] },
+      handlers: { programFor: () => Promise.resolve('chrome') },
+      turns: [
+        [call('open_website', { address: 'github.com' }, 'a'), done],
+        [text('That page may not be opened.'), done],
+      ],
+    });
+    const assistant = assistantWith(services, built);
+    const task = await assistant.submit(
+      'open github.com and then tell me what the page says',
+      'text',
+    );
+    await built.queen.manager.idle();
+
+    expect(task.cards[0]).toMatchObject({ kind: 'task' });
+    expect(services.ui.openExternal).not.toHaveBeenCalled();
+    expect(built.queen.manager.list()[0]?.steps).toMatchObject([{ state: 'denied' }]);
+
+    await assistant.submit('open github.com', 'text');
+    expect(services.ui.openExternal).toHaveBeenCalledTimes(1);
+  });
 });

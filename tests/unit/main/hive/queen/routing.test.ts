@@ -39,6 +39,10 @@ const TASKS = [
   'show me how to save this document in Notepad',
   'click the Reveal button',
   'look at the screen and tell me what is open',
+  'open github.com and then tell me what the page says',
+  'open youtube and then tell me what the page says',
+  'open alias.txt and then tell me what it says',
+  'write an e-mail to Priya about the report',
 ] as const;
 
 describe('the requests of the Windows checks that are tasks', () => {

@@ -124,7 +124,11 @@ architecture is built around "renderers cannot do anything the main process has 
   program as they are to an app that is named: a browser or a viewer that you never want touched is not used to open
   anything, and the name of a well-known site given as an app ("youtube") is held to the rules for the browser as well
   as for that name, since with no app of that name the site opens. Where Windows cannot say (a program that only hands the thing on to another one, such as a Store app, or a
-  question that fails), the step asks whatever the level and the rules say. The emergency stop, the stop of one task and read-only mode cannot be called,
+  question that fails), the step asks whatever the level and the rules say. These rules and the level are for the steps
+  of a task: what you say or type yourself and a command understands ("open Notepad", "open github.com") is your own
+  order and runs as it always did, held only by read-only mode and by the confirmations that the commands themselves
+  ask (power, the Recycle Bin, force close); a request in several steps that a command only guesses at ("open Notepad
+  then Word") is the Queen's, and so is held to them. The emergency stop, the stop of one task and read-only mode cannot be called,
   changed or argued with by a model. A task ends by itself after a number of steps and minutes you can lower (24 steps
   and 10 minutes at first), a call you said no to is never asked again, and only one task runs at a time.
 - **The screen engine is a program from outside, so it is pinned, checked and kept on a short leash.** Working the

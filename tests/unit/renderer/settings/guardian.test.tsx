@@ -159,6 +159,17 @@ describe('Guardian page: app rules', () => {
     h.stop();
   });
 
+  it('says that the rules are for what a task does, and not for a command the user gives', async () => {
+    const h = await startController({ section: 'guardian' });
+    renderWithController(<GuardianSection />, h.controller);
+
+    expect(screen.getByText(/^These rules are for what a task does/)).toHaveTextContent(
+      '“open Notepad”, is your own order and is not held to them',
+    );
+    expect(screen.getByText(/are never touched or captured by a task/)).toBeInTheDocument();
+    h.stop();
+  });
+
   it('adds a rule for a program, empties the form and shows the rule', async () => {
     const user = userEvent.setup();
     const h = await startController({ section: 'guardian' });
