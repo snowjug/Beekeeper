@@ -1778,6 +1778,62 @@ describe('what is said to the assistant, and the Queen who takes it', () => {
     });
   });
 
+  it('opens two apps as two steps of one task for "open Notepad and launch Word", and no app called "notepad and launch word" is looked for', async () => {
+    const launched: string[] = [];
+    const findApps = vi.fn((query: string) => Promise.resolve([appNamed(query)]));
+    const services = createFakeServices(allCommands, {
+      system: createFakeSystem({
+        findApps,
+        launchApp: vi.fn((found: InstalledApp) => {
+          launched.push(found.name);
+          return Promise.resolve();
+        }),
+      }),
+    });
+    const built = setup({
+      services,
+      turns: [
+        [call('open_app', { name: 'notepad' }, 'a'), done],
+        [call('open_app', { name: 'word' }, 'b'), done],
+        [text('Notepad and Word are open.'), done],
+      ],
+    });
+    const result = await assistantWith(services, built).submit(
+      'open Notepad and launch Word',
+      'text',
+    );
+    await built.queen.manager.idle();
+
+    expect(result.cards[0]).toMatchObject({ kind: 'task' });
+    expect(launched).toEqual(['notepad', 'word']);
+    expect(findApps).not.toHaveBeenCalledWith('notepad and launch word', expect.anything());
+    expect(built.queen.manager.list()[0]).toMatchObject({
+      state: 'succeeded',
+      steps: [{ state: 'done' }, { state: 'done' }],
+    });
+  });
+
+  it('keeps a note that has "and send flowers" in it as a note, and an app called "Mail and Calendar" as one app', async () => {
+    const findApps = vi.fn((query: string) => Promise.resolve([appNamed(query)]));
+    const added = vi.fn((noted: string) => ({ id: 'note-1', text: noted, createdAt: 0 }));
+    const base = createFakeServices();
+    const services = createFakeServices(allCommands, {
+      system: createFakeSystem({ findApps }),
+      notes: { ...base.notes, add: added },
+    });
+    const built = setup({ services, turns: [] });
+    const assistant = assistantWith(services, built);
+
+    const note = await assistant.submit('take a note call Mom and send flowers', 'text');
+    expect(note.cards[0]?.kind).not.toBe('task');
+    expect(added).toHaveBeenCalledTimes(1);
+
+    const mail = await assistant.submit('open Mail and Calendar', 'text');
+    expect(mail.cards[0]?.kind).not.toBe('task');
+    expect(findApps).toHaveBeenCalledWith('mail and calendar', expect.anything());
+    expect(built.queen.manager.list()).toHaveLength(0);
+  });
+
   it('holds "open github.com and then tell me what the page says" to the rule for the browser, while "open github.com" alone is the order of the user and opens it', async () => {
     const services = createFakeServices(allCommands);
     const built = setup({

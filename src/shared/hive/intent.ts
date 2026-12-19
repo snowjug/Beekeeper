@@ -23,6 +23,7 @@ const FILLER: readonly (readonly string[])[] = [
   ['i', 'would', 'like', 'you', 'to'],
   ['go', 'ahead', 'and'],
   ['just'],
+  ['also'],
   ['now'],
 ];
 
@@ -201,6 +202,14 @@ const isScreenStep = (words: readonly string[], at: number): boolean => {
   return next === undefined || !(NOT_A_STEP.get(verb)?.has(next) ?? false);
 };
 
+/** Whether the word at `at` begins something to be done: an action, a thing to write, a step on a screen. */
+const isStep = (words: readonly string[], at: number): boolean => {
+  const word = words[at];
+  if (word === undefined) return false;
+  const making = MAKING.has(word) && words.some((other) => THINGS.has(other));
+  return ACTIONS.has(word) || making || isScreenStep(words, at);
+};
+
 function wordsOf(text: string): string[] {
   return (
     text
@@ -235,9 +244,7 @@ export function wantsAction(text: string): boolean {
   if (QUESTIONS.has(first)) return false;
   // "tell me a joke" is a chat; "tell Priya I will be late" is a message to send.
   if (first === 'tell' && words[1] === 'me') return false;
-  const making = (word: string): boolean =>
-    MAKING.has(word) && words.some((other) => THINGS.has(other));
-  if (ACTIONS.has(first) || making(first) || isScreenStep(words, 0)) return true;
+  if (isStep(words, 0)) return true;
   // "in Edge click the address bar": where it is done comes first, then what is done.
   if (PLACES.has(first)) {
     for (let at = 1; at <= MAX_WORDS_TO_VERB && at < words.length; at += 1) {
@@ -245,15 +252,14 @@ export function wantsAction(text: string): boolean {
     }
   }
   // "first open the report, then e-mail it": a sequence with something to do in it.
-  return (
-    SEQUENCE.test(text.toLowerCase()) &&
-    words.some((word, at) => ACTIONS.has(word) || making(word) || isScreenStep(words, at))
-  );
+  return SEQUENCE.test(text.toLowerCase()) && words.some((_, at) => isStep(words, at));
 }
 
 /**
- * Whether a request says one thing and then another ("open Notepad then Word"): there are words on both sides of a
- * "then". A command that fits such a request only as a whole, as an app called "notepad then word", is only guessing.
+ * Whether a request says one thing and then another: there are words on both sides of a "then" ("open Notepad then
+ * Word"), or a request to do something has a verb of its own after an "and" ("open Notepad and launch Word"). A command
+ * that fits such a request only as a whole, as an app called "notepad and launch word", is only guessing. An "and" that
+ * joins two names ("open Mail and Calendar") or two words of a note ("buy milk and eggs") has no verb after it.
  */
 export function inSeveralSteps(text: string): boolean {
   const lower = text.toLowerCase();
@@ -262,5 +268,7 @@ export function inSeveralSteps(text: string): boolean {
     const after = wordsOf(lower.slice(apart.index + apart[0].length));
     if (before.length > 0 && after.length > 0) return true;
   }
-  return false;
+  if (!wantsAction(text)) return false;
+  const words = withoutFiller(wordsOf(text));
+  return words.some((word, at) => word === 'and' && isStep(withoutFiller(words.slice(at + 1)), 0));
 }

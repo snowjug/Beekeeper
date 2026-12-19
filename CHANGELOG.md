@@ -75,7 +75,7 @@ All notable changes to Beekeeper are documented here. The format follows
   stops everything. A task stops by itself after 24 steps or 10 minutes of work (both can be changed), and only one
   runs at a time. A request that a command knows still goes to that command, as your own order: the rules for programs
   do not hold it ("open github.com" opens the page whatever the rule for your browser says; read-only mode still stops
-  it). Only a request in several steps that a command merely guesses at ("open Notepad then Word" is two apps, not one
+  it). Only a request in several steps that a command merely guesses at ("open Notepad then Word" and "open Notepad and launch Word" are two apps, not one
   with that name) is the Queen's.
   Questions and chat keep being answered in words, as before, and the whole feature is off until you
   switch it on.

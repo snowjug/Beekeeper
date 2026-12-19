@@ -146,6 +146,15 @@ describe('requests in several steps', () => {
     'open github.com after that tell me what the page says',
     'search for cats afterwards open the first result',
     'open notepad. after which press Control S',
+    'open Notepad and launch Word',
+    'close Notepad and open Word',
+    'Open Notepad, and launch Word',
+    'open Notepad and also launch Word',
+    'open Notepad and type hello world',
+    'open github.com and tell me what the page says',
+    'open Settings and turn on Bluetooth',
+    'hey beekeeper, set my volume to 30 and mute the mic',
+    'open Word and write an e-mail to Priya',
   ])('is said of: %s', (text) => {
     expect(inSeveralSteps(text)).toBe(true);
   });
@@ -158,6 +167,17 @@ describe('requests in several steps', () => {
     'open notepad and then',
     'and then',
     'what happened back then',
+    'open Mail and Calendar',
+    'open Clock and Alarms',
+    'take a note buy milk and eggs',
+    'play rock and roll',
+    'open notepad and',
+    'and open notepad',
+    'what is the weather and show me the forecast',
+    'how do I copy and paste in Excel',
+    'tell me about salt and pepper',
+    'go ahead and delete the old screenshots',
+    'please open the report and the invoice',
   ])('is not said of: %s', (text) => {
     expect(inSeveralSteps(text)).toBe(false);
   });
