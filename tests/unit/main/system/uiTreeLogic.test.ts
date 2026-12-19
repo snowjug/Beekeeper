@@ -1,12 +1,13 @@
 /**
  * The parts of `ui-tree.ps1` that decide what a model is told of a window, run by a real PowerShell: how a name is read as a
- * person reads it, the tell of a box that holds a secret, and the words that a box gives. Windows UI Automation is not on
- * this machine, so a box is stood in for by a small object that records what it is asked; the functions are the script's own
- * text, cut out of it, and nothing of them is written again here (the cases and the program that runs them are in
- * `tests/unit/support/uiTreeDriver.ts`, and `tests/windows/uiTreeLogic.windows.test.ts` runs the very same cases with Windows
- * PowerShell 5.1, which is what the app uses). It is skipped wherever there is no PowerShell 7 (the parts that are run only use
- * what both have). Set BEEKEEPER_PWSH to the path of `pwsh` to use another place than the default one. The program runs in a
- * home directory of its own that is removed after.
+ * person reads it, the tell of a box that holds a secret, the words that a box gives, and the walk over the tree of the window
+ * (what it lists, where it stops, what it says it did not read). Windows UI Automation is not on this machine, so a node is
+ * stood in for by a small object that gives what the script reads of it, records what it is asked and fails where a case says
+ * it does; the functions and the loop are the script's own text, cut out of it, and nothing of them is written again here (the
+ * cases and the program that runs them are in `tests/unit/support/uiTreeDriver.ts`, and `tests/windows/uiTreeLogic.windows.test.ts`
+ * runs the very same cases with Windows PowerShell 5.1, which is what the app uses). It is skipped wherever there is no
+ * PowerShell 7 (the parts that are run only use what both have). Set BEEKEEPER_PWSH to the path of `pwsh` to use another place
+ * than the default one. The program runs in a home directory of its own that is removed after.
  */
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
@@ -15,10 +16,13 @@ import { join } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
 import {
   SECRET_CASES,
+  WALK_CASES,
   WORDS_CASES,
   pwsh7Path,
   runUiTreeCases,
   unixPrivateEnv,
+  walkExpected,
+  walkObserved,
   type UiTreeOutcome,
 } from '../../support/uiTreeDriver';
 
@@ -84,6 +88,15 @@ describe.skipIf(!available)('ui-tree.ps1, run by PowerShell', () => {
       const answers = JSON.stringify(outcome?.words);
       expect(answers).not.toContain('CONFIDENTIAL-PREFIX');
       expect(answers).not.toContain('never seen');
+    });
+  });
+
+  // The walk is the script's own text, from the lists that it starts with to the reply that it makes, run over a tree of
+  // stand-ins for the nodes of UI Automation that give what the script reads and fail where a case says they do. What it
+  // lists, what it says it did not read and what it says it could not read are held to what each case says.
+  describe('walking the tree of a window', () => {
+    it.each(WALK_CASES)('$key', ({ key, facts }) => {
+      expect(walkObserved(facts, outcome?.walk[key])).toEqual(walkExpected(facts));
     });
   });
 });

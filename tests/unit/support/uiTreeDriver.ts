@@ -1,8 +1,9 @@
 /**
  * The cases for the parts of `ui-tree.ps1` that decide what a model is told of a window (how a name is read as a person reads it,
- * the tell of a box that holds a secret, the words that a box gives), and the PowerShell program that runs them. Windows UI
- * Automation is not on every machine, so a box is stood in for by a small object that records what it is asked; the functions are
- * the script's own text, cut out of it, and nothing of them is written again here. `uiTreeLogic.test.ts` runs the cases with
+ * the tell of a box that holds a secret, the words that a box gives, the walk over the tree of the window), and the PowerShell
+ * program that runs them. Windows UI Automation is not on every machine, so a node is stood in for by a small object that gives
+ * what the script reads of it, records what it is asked, and fails where a case says it does; the functions and the loop are the
+ * script's own text, cut out of it, and nothing of them is written again here. `uiTreeLogic.test.ts` runs the cases with
  * PowerShell 7 where there is one, and `tests/windows/uiTreeLogic.windows.test.ts` with the Windows PowerShell 5.1 that the app
  * uses. The program runs in a folder of its own that is removed after.
  */
@@ -35,6 +36,14 @@ export function unixPrivateEnv(home: string): NodeJS.ProcessEnv {
 /** The text of the script, with the line ends of Unix. */
 export function readUiTreeScript(root: string = process.cwd()): string {
   return readFileSync(join(root, 'resources', 'scripts', 'ui-tree.ps1'), 'utf8').replace(
+    /\r\n/g,
+    '\n',
+  );
+}
+
+/** The text of the helpers that every script of the folder shares (the way it writes JSON), with the line ends of Unix. */
+export function readCommonScript(root: string = process.cwd()): string {
+  return readFileSync(join(root, 'resources', 'scripts', '_common.ps1'), 'utf8').replace(
     /\r\n/g,
     '\n',
   );
@@ -260,12 +269,712 @@ export const WORDS_CASES: readonly WordsCase[] = [
   },
 ];
 
+/** The place of a node on the screen: whole numbers or not, or one of the rectangles that Windows gives for a node that has none. */
+export type WalkRect =
+  | { x: number; y: number; width: number; height: number }
+  | 'empty'
+  | 'infinite'
+  | 'infinite-origin';
+
+/** A node of UI Automation as the script reads it, and what goes wrong when it is asked. */
+export interface WalkNode {
+  /** Names the node in the facts: no two of a case have the same one (letters are not told apart), and none is `root`. */
+  id: string;
+  /** The window (`root`) or the node that this one is a child of; the children of one node come in the order of the list. */
+  parent: string;
+  /** What it is called: its id when left out. */
+  name?: string;
+  /** The type of control, as `ControlType.<kind>`: Pane when left out. */
+  kind?: string;
+  rect?: WalkRect;
+  offscreen?: boolean;
+  /** True when left out. */
+  enabled?: boolean;
+  focused?: boolean;
+  /** The id that the program gives it: `[42, its place in the list]` when left out, none when null. */
+  runtimeId?: readonly number[] | null;
+  automationId?: string;
+  help?: string;
+  labeledBy?: string;
+  password?: boolean;
+  /** The ranges of words in view that the box gives through its text pattern, one text each: left out, the box has no such pattern. */
+  ranges?: readonly string[];
+  /** The value that the box gives through its value pattern: left out, the box has no such pattern. */
+  value?: string;
+  /** What the control says it is switched to (`On`, `Off`, `Indeterminate`), selected in (a boolean) or open to (`Expanded`, ...). */
+  toggle?: string;
+  selected?: boolean;
+  expand?: string;
+  idThrows?: boolean;
+  /**
+   * Reading what the node is (its `Current`, as the real thing does with the properties of what it gives) fails. PowerShell does
+   * not pass on the failure of a property: the script is given nothing, as if the node had nothing to say. What the script does
+   * with such a node is what a case of this kind holds it to.
+   */
+  currentThrows?: boolean;
+  firstChildThrows?: boolean;
+  nextSiblingThrows?: boolean;
+  /** Asking for the next sibling gives this node again, for ever. */
+  siblingsLoop?: boolean;
+  /** Asking for the next sibling takes this long. */
+  siblingDelayMs?: number;
+}
+
+/** What the script is told besides the nodes: the numbers it was started with, and the window. */
+export interface WalkSetup {
+  maxControls?: number;
+  maxTexts?: number;
+  maxTextChars?: number;
+  maxVisits?: number;
+  /** The time that is left to read, from the start of the walk; negative: it is over already. A long one when left out. */
+  deadlineMs?: number;
+  /** Windows would not say what the window is: it is not walked. */
+  unreadable?: boolean;
+  title?: string;
+  /** What the window is called once the walk is over: the title when left out. */
+  rootName?: string;
+  rootFirstChildThrows?: boolean;
+  /** The window cannot be asked what it is once the walk is over (PowerShell gives nothing for it, see `currentThrows`). */
+  rootCurrentThrows?: boolean;
+}
+
+export interface WalkControl {
+  id: string;
+  name: string;
+  kind: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  enabled: boolean;
+  focused: boolean;
+  state: string;
+}
+
+export interface WalkText {
+  control: string;
+  named: string[];
+  text: string;
+}
+
+/** What the reply of the script is held to. What a case leaves out is held to be nothing: no word cut, nothing cut short. */
+export interface WalkFacts {
+  /** The names of the controls that the reply lists, in the order of the list. */
+  listed?: readonly string[];
+  /** The controls that the reply lists, as far as each of them says (a field that is left out is not looked at). */
+  controls?: readonly Partial<WalkControl>[];
+  texts?: readonly WalkText[];
+  /** What the boxes that were given words were asked for, by id (a box that is left out is not looked at). */
+  asked?: Readonly<Record<string, readonly string[]>>;
+  truncated?: boolean;
+  textCut?: boolean;
+  unreadable?: boolean;
+  title?: string;
+  titleEnd?: string;
+}
+
+export interface WalkCase {
+  key: string;
+  nodes: readonly WalkNode[];
+  setup?: WalkSetup;
+  facts: WalkFacts;
+}
+
+const place = (x: number, y: number, width: number, height: number): WalkRect => ({
+  x,
+  y,
+  width,
+  height,
+});
+const DEFAULT_PLACE = place(0, 0, 100, 20);
+const names = (prefix: string, count: number): string[] =>
+  Array.from({ length: count }, (_, at) => `${prefix}${String(at + 1)}`);
+/** `count` nodes side by side. */
+const row = (prefix: string, count: number, parent: string, more: Partial<WalkNode> = {}) =>
+  names(prefix, count).map((id): WalkNode => ({ id, parent, ...more }));
+/** `count` nodes, each the child of the one before it. */
+const line = (
+  prefix: string,
+  count: number,
+  parent: string,
+  more: (position: number) => Partial<WalkNode> = () => ({}),
+) =>
+  names(prefix, count).map((id, at): WalkNode => ({
+    id,
+    parent: at === 0 ? parent : `${prefix}${String(at)}`,
+    ...more(at + 1),
+  }));
+
+/** What a control that is named by an enemy of the reply might be called: a name is data, and may be made of anything. */
+const HOSTILE_NAME = 'a "quoted" \\ name",\n"enabled":false,"x":"\tand \u0007 bell';
+
+/** What a control says of itself when it has nothing to say of its state, its id or its place. */
+const plain = { enabled: true, focused: false, state: '' } as const;
+
+export const WALK_CASES: readonly WalkCase[] = [
+  {
+    key: 'a plain tree is listed breadth first, with the id, the kind and the place of each control',
+    nodes: [
+      { id: 'A', parent: 'root', kind: 'Button', rect: place(10, 10, 50, 20) },
+      { id: 'B', parent: 'root', kind: 'Hyperlink', rect: place(10, 40, 50, 20) },
+      { id: 'C', parent: 'root', kind: 'Pane', rect: place(0, 70, 200, 100) },
+      { id: 'A1', parent: 'A', kind: 'Text', rect: place(12, 12, 40, 16) },
+      { id: 'C1', parent: 'C', kind: 'Text', rect: place(5, 75, 60, 20) },
+      { id: 'C2', parent: 'C', kind: 'Text', rect: place(5, 95, 60, 20) },
+    ],
+    facts: {
+      listed: ['A', 'B', 'C', 'A1', 'C1', 'C2'],
+      controls: [
+        { id: '42.1', kind: 'ControlType.Button', x: 10, y: 10, width: 50, height: 20, ...plain },
+        {
+          id: '42.2',
+          kind: 'ControlType.Hyperlink',
+          x: 10,
+          y: 40,
+          width: 50,
+          height: 20,
+          ...plain,
+        },
+        { id: '42.3', kind: 'ControlType.Pane', x: 0, y: 70, width: 200, height: 100, ...plain },
+        { id: '42.4', kind: 'ControlType.Text', x: 12, y: 12, width: 40, height: 16, ...plain },
+        { id: '42.5', kind: 'ControlType.Text', x: 5, y: 75, width: 60, height: 20, ...plain },
+        { id: '42.6', kind: 'ControlType.Text', x: 5, y: 95, width: 60, height: 20, ...plain },
+      ],
+    },
+  },
+  {
+    key: 'a place with a fraction is rounded to a whole pixel, half to the even one, and may be left of the screen',
+    nodes: [
+      { id: 'Left', parent: 'root', rect: place(-1920.4, 20.6, 49.5, 20.5) },
+      { id: 'Even', parent: 'root', rect: place(0.5, 1.5, 2.5, 3.5) },
+    ],
+    facts: {
+      listed: ['Left', 'Even'],
+      controls: [
+        { x: -1920, y: 21, width: 50, height: 20 },
+        { x: 0, y: 2, width: 2, height: 4 },
+      ],
+    },
+  },
+  {
+    key: 'a control says whether it is enabled and has the keys, and what it is switched to, selected in or open to',
+    nodes: [
+      { id: 'on', parent: 'root', kind: 'Button', toggle: 'On' },
+      { id: 'off', parent: 'root', kind: 'CheckBox', toggle: 'Off', enabled: false, focused: true },
+      { id: 'mixed', parent: 'root', kind: 'RadioButton', toggle: 'Indeterminate' },
+      { id: 'picked', parent: 'root', kind: 'ListItem', selected: true },
+      { id: 'unpicked', parent: 'root', kind: 'ListItem', selected: false },
+      { id: 'open', parent: 'root', kind: 'MenuItem', expand: 'Expanded' },
+      { id: 'shut', parent: 'root', kind: 'TreeItem', expand: 'Collapsed' },
+      { id: 'half', parent: 'root', kind: 'ComboBox', expand: 'PartiallyExpanded' },
+      { id: 'leaf', parent: 'root', kind: 'SplitButton', expand: 'LeafNode' },
+      { id: 'pane', parent: 'root', kind: 'Pane', toggle: 'On' },
+      { id: 'both', parent: 'root', kind: 'TabItem', toggle: 'Off', selected: true },
+    ],
+    facts: {
+      listed: [
+        'on',
+        'off',
+        'mixed',
+        'picked',
+        'unpicked',
+        'open',
+        'shut',
+        'half',
+        'leaf',
+        'pane',
+        'both',
+      ],
+      controls: [
+        { state: 'on', enabled: true, focused: false },
+        { state: 'off', enabled: false, focused: true },
+        { state: 'mixed' },
+        { state: 'selected' },
+        { state: '' },
+        { state: 'expanded' },
+        { state: 'collapsed' },
+        { state: '' },
+        { state: '' },
+        { state: '' },
+        { state: 'off' },
+      ],
+    },
+  },
+  {
+    key: 'a control that cannot say its id is listed without one',
+    nodes: [
+      { id: 'noid', parent: 'root', runtimeId: null },
+      { id: 'thrown', parent: 'root', idThrows: true },
+      { id: 'empty', parent: 'root', runtimeId: [] },
+      { id: 'some', parent: 'root', runtimeId: [7, 8, 9] },
+    ],
+    facts: {
+      listed: ['noid', 'thrown', 'empty', 'some'],
+      controls: [{ id: '' }, { id: '' }, { id: '' }, { id: '7.8.9' }],
+    },
+  },
+  {
+    key: 'the first child of a node cannot be asked for: what is under it is not read, the read is not whole, and the walk goes on',
+    nodes: [
+      { id: 'A', parent: 'root', firstChildThrows: true },
+      { id: 'B', parent: 'root' },
+      { id: 'A1', parent: 'A' },
+      { id: 'B1', parent: 'B' },
+    ],
+    facts: { listed: ['A', 'B', 'B1'], truncated: true },
+  },
+  {
+    key: 'the next sibling of a control cannot be asked for: the controls after it are not read, the read is not whole, and what is under the ones that were read still is',
+    nodes: [
+      { id: 'A', parent: 'root', nextSiblingThrows: true },
+      { id: 'B', parent: 'root' },
+      { id: 'C', parent: 'root' },
+      { id: 'A1', parent: 'A' },
+    ],
+    facts: { listed: ['A', 'A1'], truncated: true },
+  },
+  {
+    key: 'a node that cannot be turned into a control is left out with what is under it, the read is not whole, and its next sibling is read',
+    nodes: [
+      { id: 'A', parent: 'root', rect: place(2 ** 40, 0, 50, 20) },
+      { id: 'B', parent: 'root' },
+      { id: 'A1', parent: 'A' },
+      { id: 'B1', parent: 'B' },
+    ],
+    facts: { listed: ['B', 'B1'], truncated: true },
+  },
+  {
+    // PowerShell hides the failure of a property of a .NET object: `$child.Current` is then nothing, and the catch of the walk
+    // is not reached. The node is passed over, what is under it is walked, and nothing says that it was not read.
+    key: 'a node whose description cannot be asked for gives nothing: it is not listed, what is under it is walked, and the read is not said to be partial',
+    nodes: [
+      { id: 'A', parent: 'root', currentThrows: true },
+      { id: 'B', parent: 'root' },
+      { id: 'A1', parent: 'A' },
+      { id: 'B1', parent: 'B' },
+    ],
+    facts: { listed: ['B', 'A1', 'B1'] },
+  },
+  {
+    key: 'an off-screen container with controls in view: the controls are listed and the container is not',
+    nodes: [
+      { id: 'P', parent: 'root', offscreen: true },
+      { id: 'Q', parent: 'root' },
+      { id: 'C1', parent: 'P' },
+      { id: 'C2', parent: 'P' },
+      { id: 'PP', parent: 'P', offscreen: true },
+      { id: 'D', parent: 'PP' },
+    ],
+    facts: { listed: ['Q', 'C1', 'C2', 'D'] },
+  },
+  {
+    key: 'the depth that the walk goes to is reached at a control that is in view: the read is not whole',
+    nodes: line('n', 14, 'root'),
+    facts: { listed: names('n', 13), truncated: true },
+  },
+  {
+    key: 'the depth that the walk goes to is reached at a control that is off screen: the read is whole',
+    nodes: line('n', 14, 'root', (position) => (position === 13 ? { offscreen: true } : {})),
+    facts: { listed: names('n', 12) },
+  },
+  {
+    key: 'a tree as deep as the walk goes is read whole',
+    nodes: line('n', 12, 'root'),
+    facts: { listed: names('n', 12) },
+  },
+  {
+    key: 'once the depth is reached, what is still to be walked is left, and the read is not whole',
+    nodes: [...line('A', 14, 'root'), ...line('B', 14, 'root')],
+    facts: {
+      listed: [...names('A', 12).flatMap((one, at) => [one, `B${String(at + 1)}`]), 'A13'],
+      truncated: true,
+    },
+  },
+  {
+    key: 'the limit of controls: the ones after it are not listed, and the read is not whole',
+    nodes: row('c', 5, 'root'),
+    setup: { maxControls: 3 },
+    facts: { listed: names('c', 3), truncated: true },
+  },
+  {
+    key: 'as many controls as the limit is not too many',
+    nodes: row('c', 3, 'root'),
+    setup: { maxControls: 3 },
+    facts: { listed: names('c', 3) },
+  },
+  {
+    key: 'the limit of controls is never under one, whatever it is asked for',
+    nodes: row('c', 3, 'root'),
+    setup: { maxControls: 0 },
+    facts: { listed: ['c1'], truncated: true },
+  },
+  {
+    key: 'the limit of controls is never over five hundred, whatever it is asked for',
+    nodes: row('c', 520, 'root'),
+    setup: { maxControls: 100_000 },
+    facts: { listed: names('c', 500), truncated: true },
+  },
+  {
+    key: 'the limit of nodes visited is never under a hundred, whatever it is asked for: the ones after it are not read, and the read is not whole',
+    nodes: row('c', 105, 'root'),
+    setup: { maxVisits: 10 },
+    facts: { listed: names('c', 100), truncated: true },
+  },
+  {
+    key: 'nodes that are out of view are visited all the same, and count against the limit of nodes visited',
+    nodes: row('h', 105, 'root', { offscreen: true }),
+    setup: { maxVisits: 100 },
+    facts: { listed: [], truncated: true },
+  },
+  {
+    key: 'the time that is allowed is over before the first node: nothing is read, and the window is said not to have been read',
+    nodes: row('c', 3, 'root'),
+    setup: { deadlineMs: -1000 },
+    facts: { listed: [], truncated: true, unreadable: true },
+  },
+  {
+    key: 'the time that is allowed runs out in the middle of the walk: what was read stays, and the read is not whole',
+    nodes: [
+      { id: 'A', parent: 'root', siblingDelayMs: 3000 },
+      { id: 'B', parent: 'root' },
+      { id: 'C', parent: 'root' },
+    ],
+    setup: { deadlineMs: 2000 },
+    facts: { listed: ['A'], truncated: true },
+  },
+  {
+    key: 'a window whose root has no child at all is one that cannot be read, and not an empty one',
+    nodes: [],
+    facts: { listed: [], unreadable: true },
+  },
+  {
+    key: 'a window whose root cannot be asked for its first child is one that cannot be read',
+    nodes: [{ id: 'A', parent: 'root' }],
+    setup: { rootFirstChildThrows: true },
+    facts: { listed: [], truncated: true, unreadable: true },
+  },
+  {
+    key: 'a window of which every node failed to be read is one that cannot be read',
+    nodes: [{ id: 'A', parent: 'root', rect: place(2 ** 40, 0, 50, 20) }],
+    facts: { listed: [], truncated: true, unreadable: true },
+  },
+  {
+    key: 'a window whose only node cannot be asked for its first child is one that cannot be read',
+    nodes: [
+      { id: 'A', parent: 'root', offscreen: true, firstChildThrows: true },
+      { id: 'A1', parent: 'A' },
+    ],
+    facts: { listed: [], truncated: true, unreadable: true },
+  },
+  {
+    key: 'a window with nothing in view is an empty one, and not one that cannot be read',
+    nodes: [
+      { id: 'A', parent: 'root', offscreen: true },
+      { id: 'B', parent: 'root', offscreen: true },
+      { id: 'C', parent: 'root', rect: place(0, 0, 0, 20) },
+    ],
+    facts: { listed: [] },
+  },
+  {
+    key: 'a window that Windows would not describe is not walked, and its title is not asked for again',
+    nodes: [{ id: 'A', parent: 'root' }],
+    setup: { unreadable: true, title: 'Quiet', rootName: 'Changed' },
+    facts: { listed: [], unreadable: true, title: 'Quiet', titleEnd: 'Quiet' },
+  },
+  {
+    key: 'a control that has no place on the screen is not listed, and what is under it is walked',
+    nodes: [
+      { id: 'noWidth', parent: 'root', rect: place(0, 0, 0, 20) },
+      { id: 'noHeight', parent: 'root', rect: place(0, 0, 100, 0) },
+      { id: 'empty', parent: 'root', rect: 'empty' },
+      { id: 'wide', parent: 'root', rect: 'infinite' },
+      { id: 'far', parent: 'root', rect: 'infinite-origin' },
+      { id: 'fine', parent: 'root' },
+      { id: 'under1', parent: 'noWidth' },
+      { id: 'under2', parent: 'noHeight' },
+      { id: 'under3', parent: 'empty' },
+      { id: 'under4', parent: 'wide' },
+      { id: 'under5', parent: 'far' },
+    ],
+    facts: { listed: ['fine', 'under1', 'under2', 'under3', 'under4', 'under5'] },
+  },
+  {
+    key: 'a box named like a secret, or with a password, is listed and not read; the other boxes and a document give their words with the names that they were judged by',
+    nodes: [
+      { id: 'PIN', parent: 'root', kind: 'Edit', ranges: ['1234'] },
+      {
+        id: 'Notes',
+        parent: 'root',
+        kind: 'Edit',
+        ranges: ['hello', 'world'],
+        automationId: 'notesBox',
+        help: 'a note',
+        labeledBy: 'Your notes',
+      },
+      {
+        id: 'Pass',
+        parent: 'root',
+        name: 'Search',
+        kind: 'Edit',
+        password: true,
+        ranges: ['hunter2'],
+      },
+      { id: 'Doc', parent: 'root', kind: 'Document', ranges: ['A page'] },
+      { id: 'Entry', parent: 'root', kind: 'Edit', automationId: 'txtPin', ranges: ['9999'] },
+      { id: 'Card', parent: 'root', kind: 'Edit', labeledBy: 'Card number', ranges: ['4111'] },
+    ],
+    facts: {
+      listed: ['PIN', 'Notes', 'Search', 'Doc', 'Entry', 'Card'],
+      texts: [
+        {
+          control: 'Notes',
+          named: ['Notes', 'notesBox', 'a note', 'Your notes'],
+          text: 'hello\nworld\n',
+        },
+        { control: 'Doc', named: ['Doc'], text: 'A page\n' },
+      ],
+      asked: { PIN: [], Notes: ['text'], Pass: [], Doc: ['text'], Entry: [], Card: [] },
+    },
+  },
+  {
+    key: 'only an edit box and a document are read for words',
+    nodes: [
+      { id: 'Label', parent: 'root', kind: 'Text', ranges: ['seen on the screen'] },
+      { id: 'Field', parent: 'root', kind: 'Edit', ranges: ['typed'] },
+    ],
+    facts: {
+      listed: ['Label', 'Field'],
+      texts: [{ control: 'Field', named: ['Field'], text: 'typed\n' }],
+      asked: { Label: [], Field: ['text'] },
+    },
+  },
+  {
+    key: 'words that fill more than the limit of characters are cut, and the read says that words were left out',
+    nodes: [{ id: 'Long', parent: 'root', kind: 'Edit', ranges: ['x'.repeat(150)] }],
+    setup: { maxTextChars: 100 },
+    facts: {
+      listed: ['Long'],
+      texts: [{ control: 'Long', named: ['Long'], text: 'x'.repeat(100) }],
+      textCut: true,
+    },
+  },
+  {
+    key: 'the limit of characters is never under a hundred, whatever it is asked for',
+    nodes: [{ id: 'Long', parent: 'root', kind: 'Edit', ranges: ['x'.repeat(150)] }],
+    setup: { maxTextChars: 10 },
+    facts: {
+      listed: ['Long'],
+      texts: [{ control: 'Long', named: ['Long'], text: 'x'.repeat(100) }],
+      textCut: true,
+    },
+  },
+  {
+    key: 'the limit of characters is never over twenty thousand, whatever it is asked for',
+    nodes: [{ id: 'Long', parent: 'root', kind: 'Edit', ranges: ['x'.repeat(25_000)] }],
+    setup: { maxTextChars: 99_999 },
+    facts: {
+      listed: ['Long'],
+      texts: [{ control: 'Long', named: ['Long'], text: 'x'.repeat(20_000) }],
+      textCut: true,
+    },
+  },
+  {
+    key: 'words that stop short of the limit of characters are not said to be cut',
+    nodes: [{ id: 'Near', parent: 'root', kind: 'Edit', ranges: ['x'.repeat(98)] }],
+    setup: { maxTextChars: 100 },
+    facts: {
+      listed: ['Near'],
+      texts: [{ control: 'Near', named: ['Near'], text: `${'x'.repeat(98)}\n` }],
+    },
+  },
+  {
+    key: 'words that reach the limit of characters with their line end are said to be cut, for the box may hold more',
+    nodes: [{ id: 'Edge', parent: 'root', kind: 'Edit', ranges: ['x'.repeat(99)] }],
+    setup: { maxTextChars: 100 },
+    facts: {
+      listed: ['Edge'],
+      texts: [{ control: 'Edge', named: ['Edge'], text: `${'x'.repeat(99)}\n` }],
+      textCut: true,
+    },
+  },
+  {
+    key: 'a box that only has a value gives no words, and the read says that words were left out',
+    nodes: [{ id: 'Value', parent: 'root', kind: 'Edit', value: 'some words' }],
+    facts: { listed: ['Value'], textCut: true, asked: { Value: ['text', 'value'] } },
+  },
+  {
+    key: 'a box that has no words gives none, and the read does not say that any were left out',
+    nodes: [{ id: 'Empty', parent: 'root', kind: 'Edit', ranges: [] }],
+    facts: { listed: ['Empty'], asked: { Empty: ['text'] } },
+  },
+  {
+    key: 'the limit of boxes that are read: the later ones are not read, and the read says that words were left out',
+    nodes: [
+      { id: 'First', parent: 'root', kind: 'Edit', ranges: ['one'] },
+      { id: 'Second', parent: 'root', kind: 'Edit', ranges: ['two'] },
+    ],
+    setup: { maxTexts: 1 },
+    facts: {
+      listed: ['First', 'Second'],
+      texts: [{ control: 'First', named: ['First'], text: 'one\n' }],
+      textCut: true,
+      asked: { First: ['text'], Second: [] },
+    },
+  },
+  {
+    key: 'as many boxes with words as the limit is not too many',
+    nodes: [
+      { id: 'First', parent: 'root', kind: 'Edit', ranges: ['one'] },
+      { id: 'Second', parent: 'root', kind: 'Edit', ranges: ['two'] },
+    ],
+    setup: { maxTexts: 2 },
+    facts: {
+      listed: ['First', 'Second'],
+      texts: [
+        { control: 'First', named: ['First'], text: 'one\n' },
+        { control: 'Second', named: ['Second'], text: 'two\n' },
+      ],
+    },
+  },
+  {
+    key: 'the limit of boxes that are read is never over five, whatever it is asked for',
+    nodes: row('e', 6, 'root', { kind: 'Edit', ranges: ['w'] }),
+    setup: { maxTexts: 50 },
+    facts: {
+      listed: names('e', 6),
+      texts: names('e', 5).map((control) => ({ control, named: [control], text: 'w\n' })),
+      textCut: true,
+    },
+  },
+  {
+    key: 'a long name is cut to the length that is kept, in the list and in the names that go with the words',
+    nodes: [{ id: 'Wide', parent: 'root', name: 'x'.repeat(400), kind: 'Edit', ranges: ['typed'] }],
+    facts: {
+      listed: ['x'.repeat(300)],
+      texts: [{ control: 'x'.repeat(300), named: ['x'.repeat(300)], text: 'typed\n' }],
+    },
+  },
+  {
+    key: 'a name with quotes, slashes, line ends and a bell is written as the text that it is, and cannot add to the reply',
+    nodes: [{ id: 'Odd', parent: 'root', name: HOSTILE_NAME }],
+    facts: { listed: [HOSTILE_NAME], controls: [{ name: HOSTILE_NAME, enabled: true, state: '' }] },
+  },
+  {
+    key: 'the title of the window is asked for again when the walk is over',
+    nodes: [{ id: 'A', parent: 'root' }],
+    setup: { title: 'Before', rootName: 'After' },
+    facts: { listed: ['A'], title: 'Before', titleEnd: 'After' },
+  },
+  {
+    key: 'a window whose title cannot be asked for again has an empty title at the end, and is not said to be gone',
+    nodes: [{ id: 'A', parent: 'root' }],
+    setup: { title: 'Before', rootCurrentThrows: true },
+    facts: { listed: ['A'], title: 'Before', titleEnd: '' },
+  },
+  {
+    key: 'a provider that gives the same sibling again and again is stopped by the limit of controls',
+    nodes: [{ id: 'A', parent: 'root', siblingsLoop: true }],
+    setup: { maxControls: 3 },
+    facts: { listed: ['A', 'A', 'A'], truncated: true },
+  },
+];
+
+/** What the program says of one walk. */
+export interface UiTreeWalkOutcome {
+  /** The data of the reply, as the text that the script would have printed; null when it gave up instead. */
+  reply: string | null;
+  /** The code that the script gave up with, when it did. */
+  exit: string | null;
+  /** What each node that was given words was asked for, by id. */
+  asked: Record<string, string[]>;
+  /** What went wrong in the program itself, when something did: not the answer of the script. */
+  failure: string | null;
+}
+
 /** What the driver reports, by the `key` of each case. */
 export interface UiTreeOutcome {
   secret: Record<string, boolean>;
   /** The same cases of `secret`, with the Turkish culture on, in which a capital I is not the capital of i. */
   secretTurkish: Record<string, boolean>;
   words: Record<string, { words: string | null; left: boolean; asked: string[] }>;
+  walk: Record<string, UiTreeWalkOutcome>;
+}
+
+interface WalkReply {
+  window: { title: string; titleEnd: string };
+  controls: WalkControl[];
+  texts: WalkText[];
+  truncated: boolean;
+  textCut: boolean;
+  unreadable: boolean;
+}
+
+/** A case as the program reads it: every node says all that is told of it, and the ids of the program are in. */
+function walkSpecOf(one: WalkCase): object {
+  const title = one.setup?.title ?? 'A window';
+  return {
+    key: one.key,
+    ...one.setup,
+    title,
+    rootName: one.setup?.rootName ?? title,
+    nodes: one.nodes.map((node, at) => ({
+      ...node,
+      name: node.name ?? node.id,
+      kind: node.kind ?? 'Pane',
+      rect: node.rect ?? DEFAULT_PLACE,
+      runtimeId: node.runtimeId === undefined ? [42, at + 1] : node.runtimeId,
+    })),
+  };
+}
+
+/** What a walk has to come to, as far as its case says: what the case leaves out is nothing. */
+export function walkExpected(facts: WalkFacts): Record<string, unknown> {
+  return {
+    listed: facts.listed ?? [],
+    ...(facts.controls === undefined ? {} : { controls: facts.controls }),
+    texts: facts.texts ?? [],
+    ...(facts.asked === undefined ? {} : { asked: facts.asked }),
+    truncated: facts.truncated ?? false,
+    textCut: facts.textCut ?? false,
+    unreadable: facts.unreadable ?? false,
+    ...(facts.title === undefined ? {} : { title: facts.title }),
+    ...(facts.titleEnd === undefined ? {} : { titleEnd: facts.titleEnd }),
+  };
+}
+
+const only = (from: object, keys: readonly string[]): Record<string, unknown> =>
+  Object.fromEntries(
+    keys.map((key): [string, unknown] => [key, (from as Record<string, unknown>)[key]]),
+  );
+
+/** What the program found a walk to come to, cut to what its case speaks of, to be held to `walkExpected`. */
+export function walkObserved(
+  facts: WalkFacts,
+  walk: UiTreeWalkOutcome | undefined,
+): Record<string, unknown> {
+  if (walk === undefined) throw new Error('The program said nothing of this case.');
+  if (walk.failure !== null) throw new Error(`The program failed on this case: ${walk.failure}`);
+  if (walk.exit !== null) throw new Error(`The script gave up with ${walk.exit}.`);
+  if (walk.reply === null) throw new Error('The script made no reply.');
+  const reply = JSON.parse(walk.reply) as WalkReply;
+  const wanted = facts.controls;
+  return {
+    listed: reply.controls.map((control) => control.name),
+    ...(wanted === undefined
+      ? {}
+      : {
+          controls: reply.controls.map((control, at) =>
+            only(control, Object.keys(wanted[at] ?? {})),
+          ),
+        }),
+    texts: reply.texts,
+    ...(facts.asked === undefined ? {} : { asked: only(walk.asked, Object.keys(facts.asked)) }),
+    truncated: reply.truncated,
+    textCut: reply.textCut,
+    unreadable: reply.unreadable,
+    ...(facts.title === undefined ? {} : { title: reply.window.title }),
+    ...(facts.titleEnd === undefined ? {} : { titleEnd: reply.window.titleEnd }),
+  };
 }
 
 const STUBS = String.raw`
@@ -274,6 +983,9 @@ namespace System.Windows.Automation
     public class AutomationPattern { }
     public static class TextPattern { public static readonly AutomationPattern Pattern = new AutomationPattern(); }
     public static class ValuePattern { public static readonly AutomationPattern Pattern = new AutomationPattern(); }
+    public static class TogglePattern { public static readonly AutomationPattern Pattern = new AutomationPattern(); }
+    public static class SelectionItemPattern { public static readonly AutomationPattern Pattern = new AutomationPattern(); }
+    public static class ExpandCollapsePattern { public static readonly AutomationPattern Pattern = new AutomationPattern(); }
 }
 namespace Fixture
 {
@@ -294,12 +1006,18 @@ namespace Fixture
     }
     public class ValueCurrent { public string Value; }
     public class ValueProvider { public ValueCurrent Current = new ValueCurrent(); }
+    public class ToggleCurrent { public string ToggleState; }
+    public class ToggleProvider { public ToggleCurrent Current = new ToggleCurrent(); }
+    public class SelectionCurrent { public bool IsSelected; }
+    public class SelectionItemProvider { public SelectionCurrent Current = new SelectionCurrent(); }
+    public class ExpandCurrent { public string ExpandCollapseState; }
+    public class ExpandCollapseProvider { public ExpandCurrent Current = new ExpandCurrent(); }
     public class Element
     {
         public TextProvider Text;
         public ValueProvider Value;
         public System.Collections.Generic.List<string> Asked = new System.Collections.Generic.List<string>();
-        public bool TryGetCurrentPattern(System.Windows.Automation.AutomationPattern pattern, out object result)
+        public virtual bool TryGetCurrentPattern(System.Windows.Automation.AutomationPattern pattern, out object result)
         {
             if (pattern == System.Windows.Automation.TextPattern.Pattern) { Asked.Add("text"); result = Text; return Text != null; }
             if (pattern == System.Windows.Automation.ValuePattern.Pattern) { Asked.Add("value"); result = Value; return Value != null; }
@@ -307,18 +1025,219 @@ namespace Fixture
             return false;
         }
     }
+
+    // As System.Windows.Rect gives a place: a number for each side, and one that says that there is none.
+    public class Rect
+    {
+        public double X;
+        public double Y;
+        public double Width;
+        public double Height;
+        public bool IsEmpty { get { return Width < 0; } }
+    }
+    public class ControlTypeInfo { public string ProgrammaticName; }
+    public class Node : Element
+    {
+        public Info Data;
+        public Node Parent;
+        public System.Collections.Generic.List<Node> Children = new System.Collections.Generic.List<Node>();
+        public int[] RuntimeId;
+        public bool RuntimeIdThrows;
+        public bool CurrentThrows;
+        public bool FirstChildThrows;
+        public bool NextSiblingThrows;
+        public bool SiblingsLoop;
+        public int SiblingDelayMs;
+        public ToggleProvider Toggle;
+        public SelectionItemProvider Selection;
+        public ExpandCollapseProvider Expand;
+        public Info Current
+        {
+            get
+            {
+                if (CurrentThrows) { throw new System.InvalidOperationException("the node cannot be read"); }
+                return Data;
+            }
+        }
+        public int[] GetRuntimeId()
+        {
+            if (RuntimeIdThrows) { throw new System.InvalidOperationException("the id of the node cannot be read"); }
+            return RuntimeId;
+        }
+        public override bool TryGetCurrentPattern(System.Windows.Automation.AutomationPattern pattern, out object result)
+        {
+            if (pattern == System.Windows.Automation.TogglePattern.Pattern) { result = Toggle; return Toggle != null; }
+            if (pattern == System.Windows.Automation.SelectionItemPattern.Pattern) { result = Selection; return Selection != null; }
+            if (pattern == System.Windows.Automation.ExpandCollapsePattern.Pattern) { result = Expand; return Expand != null; }
+            return base.TryGetCurrentPattern(pattern, out result);
+        }
+    }
+    public class Info
+    {
+        public string Name;
+        public string AutomationId;
+        public string HelpText;
+        public bool IsOffscreen;
+        public bool IsEnabled;
+        public bool HasKeyboardFocus;
+        public bool IsPassword;
+        public Rect BoundingRectangle;
+        public ControlTypeInfo ControlType;
+        public Node LabeledBy;
+    }
+    public class Walker
+    {
+        public Node GetFirstChild(Element element)
+        {
+            Node node = (Node)element;
+            if (node.FirstChildThrows) { throw new System.InvalidOperationException("the first child cannot be asked for"); }
+            return node.Children.Count > 0 ? node.Children[0] : null;
+        }
+        public Node GetNextSibling(Element element)
+        {
+            Node node = (Node)element;
+            if (node.NextSiblingThrows) { throw new System.InvalidOperationException("the next sibling cannot be asked for"); }
+            if (node.SiblingDelayMs > 0) { System.Threading.Thread.Sleep(node.SiblingDelayMs); }
+            if (node.SiblingsLoop) { return node; }
+            if (node.Parent == null) { return null; }
+            int at = node.Parent.Children.IndexOf(node);
+            return at + 1 < node.Parent.Children.Count ? node.Parent.Children[at + 1] : null;
+        }
+    }
+}
+`;
+
+/**
+ * The programs of the walk that the script's own text does not give: what it calls to say something or to give up, and the tree of
+ * stand-in nodes that a case describes. The walk itself is cut out of the script and put in `Invoke-StandInWalk`.
+ */
+const WALK_HELPERS = String.raw`
+function Write-Result {
+  param([string]$DataJson = 'null')
+  $script:walkReply = $DataJson
+}
+
+function Exit-Failure {
+  param([string]$Code, [string]$Message)
+  throw ('exit-failure:' + $Code)
+}
+
+function New-StandInRect {
+  param($Spec)
+  $rect = New-Object Fixture.Rect
+  if ($Spec -is [string]) {
+    if ($Spec -eq 'empty') {
+      $rect.X = [double]::PositiveInfinity
+      $rect.Y = [double]::PositiveInfinity
+      $rect.Width = [double]::NegativeInfinity
+      $rect.Height = [double]::NegativeInfinity
+    } elseif ($Spec -eq 'infinite') {
+      $rect.Width = [double]::PositiveInfinity
+      $rect.Height = [double]::PositiveInfinity
+    } elseif ($Spec -eq 'infinite-origin') {
+      $rect.X = [double]::PositiveInfinity
+      $rect.Y = [double]::PositiveInfinity
+      $rect.Width = 10
+      $rect.Height = 10
+    } else {
+      throw ('there is no place called ' + $Spec)
+    }
+  } else {
+    $rect.X = [double]$Spec.x
+    $rect.Y = [double]$Spec.y
+    $rect.Width = [double]$Spec.width
+    $rect.Height = [double]$Spec.height
+  }
+  return $rect
+}
+
+function New-StandInNode {
+  param([string]$Name)
+  $node = New-Object Fixture.Node
+  $node.Data = New-Object Fixture.Info
+  $node.Data.Name = $Name
+  $node.Data.IsEnabled = $true
+  return $node
+}
+
+# The window is the root; every node of the case is the child of the one it names, in the order of the case.
+function New-StandInTree {
+  param($Spec)
+  $root = New-StandInNode ([string]$Spec.rootName)
+  $root.CurrentThrows = [bool]$Spec.rootCurrentThrows
+  $root.FirstChildThrows = [bool]$Spec.rootFirstChildThrows
+  $byId = [ordered]@{}
+  foreach ($one in @($Spec.nodes)) {
+    if ($null -eq $one) { continue }
+    $node = New-StandInNode ([string]$one.name)
+    $info = $node.Data
+    $info.ControlType = New-Object Fixture.ControlTypeInfo
+    $info.ControlType.ProgrammaticName = 'ControlType.' + [string]$one.kind
+    $info.IsOffscreen = [bool]$one.offscreen
+    if ($null -ne $one.enabled) { $info.IsEnabled = [bool]$one.enabled }
+    $info.HasKeyboardFocus = [bool]$one.focused
+    $info.IsPassword = [bool]$one.password
+    $info.AutomationId = $one.automationId
+    $info.HelpText = $one.help
+    $info.BoundingRectangle = New-StandInRect $one.rect
+    if ($null -ne $one.labeledBy) { $info.LabeledBy = New-StandInNode ([string]$one.labeledBy) }
+    if ($null -ne $one.runtimeId) { $node.RuntimeId = [int[]]@($one.runtimeId) }
+    $node.RuntimeIdThrows = [bool]$one.idThrows
+    $node.CurrentThrows = [bool]$one.currentThrows
+    $node.FirstChildThrows = [bool]$one.firstChildThrows
+    $node.NextSiblingThrows = [bool]$one.nextSiblingThrows
+    $node.SiblingsLoop = [bool]$one.siblingsLoop
+    if ($null -ne $one.siblingDelayMs) { $node.SiblingDelayMs = [int]$one.siblingDelayMs }
+    if ($null -ne $one.ranges) {
+      $node.Text = New-Object Fixture.TextProvider
+      $node.Text.Ranges = @($one.ranges | ForEach-Object { $piece = New-Object Fixture.Range; $piece.Text = [string]$_; $piece })
+    }
+    if ($null -ne $one.value) {
+      $node.Value = New-Object Fixture.ValueProvider
+      $node.Value.Current.Value = [string]$one.value
+    }
+    if ($null -ne $one.toggle) {
+      $node.Toggle = New-Object Fixture.ToggleProvider
+      $node.Toggle.Current.ToggleState = [string]$one.toggle
+    }
+    if ($null -ne $one.selected) {
+      $node.Selection = New-Object Fixture.SelectionItemProvider
+      $node.Selection.Current.IsSelected = [bool]$one.selected
+    }
+    if ($null -ne $one.expand) {
+      $node.Expand = New-Object Fixture.ExpandCollapseProvider
+      $node.Expand.Current.ExpandCollapseState = [string]$one.expand
+    }
+    $byId[[string]$one.id] = $node
+  }
+  foreach ($one in @($Spec.nodes)) {
+    if ($null -eq $one) { continue }
+    $node = $byId[[string]$one.id]
+    $parent = $root
+    if ([string]$one.parent -ne 'root') { $parent = $byId[[string]$one.parent] }
+    if ($null -eq $parent) { throw ('there is no node called ' + [string]$one.parent) }
+    $node.Parent = $parent
+    $parent.Children.Add($node)
+  }
+  $script:walkNodes = $byId
+  return $root
 }
 `;
 
 /** The program that runs the cases: the stand-ins, then the functions of the script cut out of it, then the loop over the cases. */
-export function buildDriver(script: string): string {
-  const cutOut = (pattern: RegExp): string => {
-    const found = pattern.exec(script);
-    if (found === null) throw new Error(`ui-tree.ps1 has nothing like ${pattern.source}`);
+export function buildDriver(script: string, common: string): string {
+  const cutFrom = (text: string, pattern: RegExp): string => {
+    const found = pattern.exec(text);
+    if (found === null) throw new Error(`The script has nothing like ${pattern.source}`);
     return found[0];
   };
-  const functionOf = (name: string): string =>
-    cutOut(new RegExp(`^function ${name} \\{[\\s\\S]*?\\n\\}`, 'm'));
+  const cutOut = (pattern: RegExp): string => cutFrom(script, pattern);
+  const functionPattern = (name: string): RegExp =>
+    new RegExp(`^function ${name} \\{[\\s\\S]*?\\n\\}`, 'm');
+  const functionOf = (name: string): string => cutOut(functionPattern(name));
+  // What the script is started with when nothing is said: the defaults of its parameters.
+  const defaultOf = (name: string): string =>
+    cutOut(new RegExp(`\\[int\\]\\$${name} = \\d+`)).replace(/^.* = /, '');
   // The pattern that tells a secret is made when the script starts, in the culture that it runs in: it is cut out once to be made
   // as the script makes it, and once more after the culture was changed, as it is made on a PC where that culture is on.
   const secretName = cutOut(/^\$secretName = [\s\S]*?\)$/m);
@@ -331,6 +1250,39 @@ export function buildDriver(script: string): string {
     `  $result.${into}[$case.key] = [bool](Test-Secret $info)`,
     '}',
   ];
+  // The walk is the script's text from the lists that it fills to the reply that it makes. What the script has made by then (the
+  // window, its title, the limits, the time that is left) is made here, from the case.
+  const walkFunction = [
+    'function Invoke-StandInWalk {',
+    '  param($Spec)',
+    `  $MaxControls = ${defaultOf('MaxControls')}`,
+    `  $MaxTexts = ${defaultOf('MaxTexts')}`,
+    `  $MaxTextChars = ${defaultOf('MaxTextChars')}`,
+    `  $MaxVisits = ${defaultOf('MaxVisits')}`,
+    '  if ($null -ne $Spec.maxControls) { $MaxControls = [int]$Spec.maxControls }',
+    '  if ($null -ne $Spec.maxTexts) { $MaxTexts = [int]$Spec.maxTexts }',
+    '  if ($null -ne $Spec.maxTextChars) { $MaxTextChars = [int]$Spec.maxTextChars }',
+    '  if ($null -ne $Spec.maxVisits) { $MaxVisits = [int]$Spec.maxVisits }',
+    cutOut(/^\$limit = .*$/m),
+    cutOut(/^\$textLimit = .*$/m),
+    cutOut(/^\$charLimit = .*$/m),
+    cutOut(/^\$visitLimit = .*$/m),
+    cutOut(/^\$maxDepth = .*$/m),
+    cutOut(/^\$maxNameChars = .*$/m),
+    cutOut(/^\$stateKinds = @\([\s\S]*?\)$/m),
+    '  $walker = New-Object Fixture.Walker',
+    '  $window = New-StandInTree $Spec',
+    '  $title = [string]$Spec.title',
+    "  $app = 'stand-in'",
+    '  $windowRect = New-Object Fixture.Rect',
+    '  $WindowHandle = 1234',
+    '  $ProcessId = 5678',
+    '  $unreadable = [bool]$Spec.unreadable',
+    '  $deadline = [DateTime]::UtcNow.AddMinutes(10)',
+    '  if ($null -ne $Spec.deadlineMs) { $deadline = [DateTime]::UtcNow.AddMilliseconds([double]$Spec.deadlineMs) }',
+    cutOut(/^\$controls = New-Object [\s\S]*$/m),
+    '}',
+  ].join('\n');
   return [
     "$ErrorActionPreference = 'Stop'",
     // Where there is no console to give an encoding to, Windows PowerShell says so by failing: the answer is plain ASCII anyway.
@@ -347,9 +1299,18 @@ export function buildDriver(script: string): string {
     functionOf('Get-Names'),
     functionOf('Test-Secret'),
     functionOf('Read-Words'),
+    functionOf('Get-RectJson'),
+    functionOf('Test-UsableRect'),
+    functionOf('Cut-Text'),
+    functionOf('Get-RuntimeId'),
+    functionOf('Get-State'),
+    cutFrom(common, functionPattern('ConvertTo-JsonString')),
+    cutFrom(common, functionPattern('ConvertTo-JsonBool')),
+    WALK_HELPERS,
+    walkFunction,
     `$lone = [string][char]0xD800`,
     '$cases = Get-Content -Raw -LiteralPath $args[0] -Encoding UTF8 | ConvertFrom-Json',
-    '$result = [ordered]@{ secret = [ordered]@{}; secretTurkish = [ordered]@{}; words = [ordered]@{} }',
+    '$result = [ordered]@{ secret = [ordered]@{}; secretTurkish = [ordered]@{}; words = [ordered]@{}; walk = [ordered]@{} }',
     ...secretPass('secret'),
     'foreach ($case in $cases.words) {',
     '  $element = New-Object Fixture.Element',
@@ -366,10 +1327,26 @@ export function buildDriver(script: string): string {
     '  $words = Read-Words $element',
     '  $result.words[$case.key] = [ordered]@{ words = $words; left = [bool]$script:wordsLeft; asked = @($element.Asked) }',
     '}',
+    // A case that goes wrong in the program itself is told of, and does not end the others that share this PowerShell.
+    'foreach ($case in $cases.walk) {',
+    '  $script:walkReply = $null',
+    '  $script:walkNodes = [ordered]@{}',
+    '  $exitCode = $null',
+    '  $failure = $null',
+    '  try {',
+    '    $null = Invoke-StandInWalk $case',
+    '  } catch {',
+    '    $text = [string]$_.Exception.Message',
+    "    if ($text.StartsWith('exit-failure:')) { $exitCode = $text.Substring(13) } else { $failure = $text }",
+    '  }',
+    '  $asked = [ordered]@{}',
+    '  foreach ($key in $script:walkNodes.Keys) { $asked[$key] = @($script:walkNodes[$key].Asked) }',
+    '  $result.walk[$case.key] = [ordered]@{ reply = $script:walkReply; exit = $exitCode; asked = $asked; failure = $failure }',
+    '}',
     "[System.Threading.Thread]::CurrentThread.CurrentCulture = [System.Globalization.CultureInfo]::GetCultureInfo('tr-TR')",
     secretName,
     ...secretPass('secretTurkish'),
-    '$result | ConvertTo-Json -Depth 6 -Compress',
+    '$result | ConvertTo-Json -Depth 8 -Compress',
   ].join('\n');
 }
 
@@ -394,6 +1371,10 @@ export interface UiTreeRunOptions {
   env?: (folder: string) => NodeJS.ProcessEnv;
   /** The text of `ui-tree.ps1`; the file of the project when left out. */
   script?: string;
+  /** The text of `_common.ps1`; the file of the project when left out. */
+  common?: string;
+  /** The walks to run: all of `WALK_CASES` when left out. */
+  walk?: readonly WalkCase[];
 }
 
 /** Runs every case in one PowerShell, and answers what it reported for each. Throws when it could not be run. */
@@ -402,7 +1383,11 @@ export function runUiTreeCases(options: UiTreeRunOptions): UiTreeOutcome {
   try {
     const driver = join(folder, 'driver.ps1');
     const cases = join(folder, 'cases.json');
-    writeFileSync(driver, buildDriver(options.script ?? readUiTreeScript()), 'utf8');
+    writeFileSync(
+      driver,
+      buildDriver(options.script ?? readUiTreeScript(), options.common ?? readCommonScript()),
+      'utf8',
+    );
     writeFileSync(
       cases,
       JSON.stringify({
@@ -415,12 +1400,14 @@ export function runUiTreeCases(options: UiTreeRunOptions): UiTreeOutcome {
           password,
         })),
         words: WORDS_CASES.map(({ key, ranges, value, fails }) => ({ key, ranges, value, fails })),
+        walk: (options.walk ?? WALK_CASES).map(walkSpecOf),
       }),
       'utf8',
     );
     const done = spawnSync(options.executable, [...options.flags, '-File', driver, cases], {
       encoding: 'utf8',
       timeout: 120_000,
+      maxBuffer: 64 * 1024 * 1024,
       env: { ...process.env, ...options.env?.(folder) },
     });
     if (done.status !== 0) {
