@@ -72,4 +72,10 @@ describe('nodeFs', () => {
     expect(await nodeFs.kind(join(root, 'link'))).toBe('link');
     expect(await nodeFs.kind(join(root, 'missing'))).toBeNull();
   });
+
+  it('knows nothing of a drive where it cannot ask Windows, so that nothing is looked at on it', async () => {
+    // These tests do not run on Windows (and a Windows run has no such drive as "Q:\" with a type Windows cannot tell).
+    if (process.platform === 'win32') return;
+    expect(await nodeFs.driveKind('C:\\')).toBe('unknown');
+  });
 });

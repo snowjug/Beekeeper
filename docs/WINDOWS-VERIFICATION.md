@@ -568,13 +568,17 @@ Files` to it, put `explorer` on "Never touch" and `notepad` on "Allowed" under A
     for `.js` files in Settings > Apps > Default apps, put `code` on "Never touch", and say `open` and the name of the
     shortcut followed by `and then tell me what is open` (a bare `open` and a name is the command that opens an app, which
     is your own order and is not held to the rules): it is refused as the editor is, and it is not taken for the Windows Script Host. Set the program for `.js`
-    files back and it is held to that one. A shortcut whose target is on a share, is a link (a symbolic link made with
+    files back and it is held to that one. A shortcut whose target is on a share, is on a drive that is mapped to a share
+    (`net use X: \\server\share`, then a shortcut to `X:\report.txt`), is a link (a symbolic link made with
     `mklink /D`, which needs an administrator or Developer Mode, or a junction made with `mklink /J` to a local folder)
     or has one on the way, or does not exist (a shortcut to `C:\gone\notepad.exe` that is not there is no Notepad, whatever
     its name ends in), asks at every level ("Beekeeper could not tell which app Windows opens this in"), and nothing is
-    looked at through the link before the question. This relies on Windows telling where a shortcut leads (`readShortcutLink` of
-    Electron) and AssocQueryStringW naming the program of a kind of file, neither of which has been run on Windows: if a
-    shortcut to a program is asked about when it should not be, or the editor is not named, note which.
+    looked at through the link, or on the share, before the question: with a network monitor or the log of the file
+    server at hand, no connection to the server is made while the card is open. This relies on Windows telling where a
+    shortcut leads (`readShortcutLink` of Electron), AssocQueryStringW naming the program of a kind of file and
+    GetDriveTypeW saying that a letter is a network drive without contacting the server, none of which has been run on
+    Windows: if a shortcut to a program is asked about when it should not be, the editor is not named, or a mapped drive
+    is looked at before the question, note which.
 11. Closing an app is held to the programs that the name comes to. With KeePass (or Bitwarden) running and Guardian on
     "Ask for risky steps" with **Plan tasks** on, say `close keepa and then tell me what is open` (the start of its name,
     five letters): the step is not allowed ("This app is on the never-touch list") and KeePass stays open, though the

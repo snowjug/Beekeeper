@@ -14,8 +14,26 @@ describe('plainKind', () => {
         'c:\\tools\\scripts',
         'c:\\tools\\scripts\\run.js',
       ]);
+      // The drive is asked about once, before anything on it is looked at.
+      expect(fs.drivesAsked.map((root) => root.toLowerCase())).toEqual(['c:\\']);
     }
   });
+
+  it.each([
+    ['a drive that is a share, or the mapping of one', 'remote'],
+    ['a drive that Windows cannot say anything of', 'unknown'],
+  ] as const)(
+    'looks at nothing on %s, however local its path looks: it would make Windows contact the server before anyone was asked',
+    async (_what, kind) => {
+      const fs = createMemoryFs(['X:\\Team\\report.txt', SCRIPT], { drives: { 'X:': kind } });
+      expect(await plainKind(fs, 'X:\\Team\\report.txt')).toBeNull();
+      expect(await plainKind(fs, 'x:/Team')).toBeNull();
+      expect(fs.drivesAsked.map((root) => root.toLowerCase())).toEqual(['x:\\', 'x:\\']);
+      expect(fs.looked).toEqual([]);
+      // Another drive is another drive.
+      expect(await plainKind(fs, SCRIPT)).toBe('file');
+    },
+  );
 
   it('is folder for a folder that is there, whatever its name ends in', async () => {
     const fs = createMemoryFs([SCRIPT, 'C:\\Work\\notepad.exe\\report.txt']);
@@ -44,6 +62,7 @@ describe('plainKind', () => {
     const fs = createMemoryFs([SCRIPT]);
     expect(await plainKind(fs, path)).toBeNull();
     expect(fs.looked).toEqual([]);
+    expect(fs.drivesAsked).toEqual([]);
   });
 
   it.each([

@@ -179,6 +179,7 @@ describe('screenshot run of a request that is replaced', () => {
     const entered = { capture: false, folder: false, write: false };
     const fs: SystemFs = {
       kind: () => Promise.resolve(null),
+      driveKind: () => Promise.resolve('local'),
       readdir: () => Promise.resolve([]),
       exists: () => Promise.resolve(false),
       mkdir: () => {

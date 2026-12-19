@@ -177,12 +177,13 @@ architecture is built around "renderers cannot do anything the main process has 
   for the files of JavaScript may be an editor that you never want touched. A shortcut that cannot be read, or leads to
   something that is not looked at (below) or to a file that Windows cannot name a program for, asks at every level, and
   is opened only while it still leads to what was checked, which is looked at again just before it is opened. Nothing
-  is looked at on a share (a target that begins with two
-  backslashes), and nothing through a link (a symbolic link or a junction can lead to a share, so looking through one is
+  is looked at on a share (a target that begins with two backslashes), nothing on a drive that is mapped to a share (a
+  letter that Windows says is a network drive, which it says without contacting the server, or that it cannot say
+  anything of), and nothing through a link (a symbolic link or a junction can lead to a share, so looking through one is
   the same as looking at the share): reaching a share would make Windows contact that server, and send what it knows of
-  you, before you were asked, so a shortcut whose target is on a share, is a link or has a link on the way, or is not
-  there, is one whose program is not known. A drive that is mapped to a share is a place that you set up and
-  is looked at like any other. Where Windows cannot say (a program that only hands the thing on to another one, such as a Store app, or a
+  you, before you were asked, so a shortcut whose target is on a share or on a mapped drive, is a link or has a link on
+  the way, or is not there, is one whose program is not known, and a program on a share is not taken for the program that
+  its name says either. Where Windows cannot say (a program that only hands the thing on to another one, such as a Store app, or a
   question that fails), the step asks whatever the level and the rules say. These rules and the level are for the steps
   of a task: what you say or type yourself and a command understands ("open Notepad", "open github.com") is your own
   order and runs as it always did, held only by read-only mode and by the confirmations that the commands themselves

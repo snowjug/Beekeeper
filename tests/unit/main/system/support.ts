@@ -6,6 +6,7 @@ import type {
   PowerShellScript,
   ScriptArgs,
 } from '@main/system/powershell';
+import type { DriveKind } from '@main/system/drives';
 import type { DirEntry, SystemFs } from '@main/system/systemFs';
 import type { InstalledApp } from '@main/system/types';
 import { normalizeAppName } from '@main/system/appAliases';
@@ -81,6 +82,8 @@ export interface MemoryFs extends SystemFs {
   looked: string[];
   /** The paths that were looked at from inside a link: nothing is to be looked at through one. */
   through: string[];
+  /** Every root that `driveKind` was asked about, in order. */
+  drivesAsked: string[];
 }
 
 function key(path: string): string {
@@ -92,19 +95,29 @@ function key(path: string): string {
 
 /**
  * Builds a filesystem from absolute file paths; their parent folders exist implicitly. A path in `links` is a link (a
- * symbolic link or a junction): `kind` says so, and a path inside it is recorded in `through` and is nowhere.
+ * symbolic link or a junction): `kind` says so, and a path inside it is recorded in `through` and is nowhere. Every
+ * drive is a drive of this PC unless `drives` says what it is ("X:": "remote").
  */
 export function createMemoryFs(
   filePaths: readonly string[] = [],
-  options: { unreadable?: readonly string[]; links?: readonly string[] } = {},
+  options: {
+    unreadable?: readonly string[];
+    links?: readonly string[];
+    drives?: Readonly<Record<string, DriveKind>>;
+  } = {},
 ): MemoryFs {
   const names = new Map<string, string>();
   const files = new Map<string, Uint8Array>();
   const dirs = new Set<string>();
   const unreadable = new Set((options.unreadable ?? []).map(key));
   const links = new Set((options.links ?? []).map(key));
+  const driveOf = (path: string): string => path.slice(0, 2).toLowerCase();
+  const kinds = new Map(
+    Object.entries(options.drives ?? {}).map(([drive, kind]) => [driveOf(drive), kind] as const),
+  );
   const looked: string[] = [];
   const through: string[] = [];
+  const drivesAsked: string[] = [];
 
   const addDirectory = (path: string): void => {
     let current = win32.normalize(path).replace(/[\\/]+$/, '');
@@ -130,6 +143,11 @@ export function createMemoryFs(
     dirs,
     looked,
     through,
+    drivesAsked,
+    driveKind(root) {
+      drivesAsked.push(root);
+      return Promise.resolve(kinds.get(driveOf(root)) ?? 'local');
+    },
     kind(path) {
       looked.push(path);
       const here = key(path);

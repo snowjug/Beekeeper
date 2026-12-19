@@ -27,6 +27,7 @@ import type { HandedOver, HandlerPort } from '@main/hive/tools/ports';
 import { commandToolbox, Toolbox } from '@main/hive/tools/toolbox';
 import { defineTool } from '@main/hive/tools/types';
 import { createHandlerPort, type Win32Assoc } from '@main/system/handlers';
+import type { DriveKind } from '@main/system/drives';
 import { FakeApprovals } from '../../guardian/fakeApprovals';
 import { MemoryAuditStorage } from '../../guardian/support';
 import { createMemoryFs, fakeExec, fakeRunner } from '../../system/support';
@@ -1123,20 +1124,25 @@ describe('a shortcut that is called one thing and runs another', () => {
   });
 });
 
-describe('a shortcut that leads to a folder that is called like a program', () => {
+describe('where a shortcut leads, which is looked at before the user is asked', () => {
   const ENV = { APPDATA: 'C:\\Users\\me\\AppData\\Roaming', SystemRoot: 'C:\\Windows' };
   const SHORTCUT = `${ENV.APPDATA}\\Microsoft\\Windows\\Start Menu\\Programs\\Project Files.lnk`;
 
   /** The real way of finding and opening shortcuts (the Start menu, and where each one leads), over a fake disk. */
-  function realShortcuts(leadsTo: string, files: readonly string[]) {
+  function realShortcuts(
+    leadsTo: string,
+    files: readonly string[],
+    more: { drives?: Readonly<Record<string, DriveKind>>; program?: string } = {},
+  ) {
     const spawnDetached = vi.fn<(file: string, args: readonly string[]) => Promise<void>>(() =>
       Promise.resolve(),
     );
+    const fs = createMemoryFs([SHORTCUT, ...files], more.drives ? { drives: more.drives } : {});
     const apps = createAppsApi({
       runner: fakeRunner(() => []).runner,
       exec: fakeExec().exec,
       spawnDetached,
-      fs: createMemoryFs([SHORTCUT, ...files]),
+      fs,
       env: ENV,
       paths: resolveSystemPaths(ENV),
       logger: silentLogger,
@@ -1144,8 +1150,11 @@ describe('a shortcut that leads to a folder that is called like a program', () =
       sleep: () => Promise.resolve(),
       selfPid: 9999,
       readShortcut: () => leadsTo,
+      ...(more.program === undefined
+        ? {}
+        : { programForFile: () => Promise.resolve(more.program ?? null) }),
     });
-    return { system: { findApps: apps.findApps, launchApp: apps.launchApp }, spawnDetached };
+    return { system: { findApps: apps.findApps, launchApp: apps.launchApp }, spawnDetached, fs };
   }
 
   const rules = [
@@ -1216,6 +1225,28 @@ describe('a shortcut that leads to a folder that is called like a program', () =
     const outcome = await run(call('open_app', { name: 'Project Files' }), task);
     expect(outcome.status).toBe('declined');
     expect(approvals.asked).toHaveLength(1);
+    expect(spawnDetached).not.toHaveBeenCalled();
+  });
+
+  it('is asked about before anything on a drive that is mapped to a share is looked at, and is not opened when it is declined', async () => {
+    const { system, spawnDetached, fs } = realShortcuts(
+      'X:\\Team\\report.txt',
+      ['X:\\Team\\report.txt'],
+      {
+        drives: { 'X:': 'remote' },
+        program: 'notepad',
+      },
+    );
+    const { run, task, call, approvals } = setup(
+      { autonomy: 'allow-list', appRules: [...rules] },
+      { system, programsOf },
+    );
+    approvals.autoAnswer = 'declined';
+    const outcome = await run(call('open_app', { name: 'Project Files' }), task);
+    expect(outcome.status).toBe('declined');
+    expect(approvals.asked).toHaveLength(1);
+    // Looking at the share makes Windows contact the server and sign in to it: that is not done for a step that is declined.
+    expect(fs.looked.filter((path) => /^x:/i.test(path))).toEqual([]);
     expect(spawnDetached).not.toHaveBeenCalled();
   });
 });

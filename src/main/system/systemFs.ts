@@ -1,4 +1,5 @@
 import { access, lstat, mkdir, readdir, rm, writeFile } from 'node:fs/promises';
+import { createLazyDrivePort, type DriveKind } from './drives';
 
 export interface DirEntry {
   name: string;
@@ -16,6 +17,11 @@ export interface SystemFs {
    * Null when nothing is there, or when it cannot be told.
    */
   kind(path: string): Promise<PathKind | null>;
+  /**
+   * What the drive of a root ("C:\") is, as Windows says it without reading anything from the drive: a drive that is a
+   * share, or the mapping of one, is remote, and reaching what is on it makes Windows contact that server.
+   */
+  driveKind(root: string): Promise<DriveKind>;
   readdir(path: string): Promise<DirEntry[]>;
   exists(path: string): Promise<boolean>;
   mkdir(path: string): Promise<void>;
@@ -24,6 +30,8 @@ export interface SystemFs {
   /** Takes a file away again; a file that is not there is no failure. */
   remove(path: string): Promise<void>;
 }
+
+const drives = createLazyDrivePort();
 
 export const nodeFs: SystemFs = {
   async kind(path) {
@@ -37,6 +45,7 @@ export const nodeFs: SystemFs = {
       return null;
     }
   },
+  driveKind: (root) => drives.kindOf(root),
   async readdir(path) {
     const entries = await readdir(path, { withFileTypes: true });
     return entries.map((entry) => ({

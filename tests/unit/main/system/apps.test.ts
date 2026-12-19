@@ -1,5 +1,6 @@
 import { describe, expect, it, vi, type Mock } from 'vitest';
 import { createAppsApi } from '@main/system/apps';
+import type { DriveKind } from '@main/system/drives';
 import { resolveSystemPaths, type SpawnDetachedFn } from '@main/system/exec';
 import type { InstalledApp } from '@main/system/types';
 import { silentLogger, type Logger } from '@shared/logger';
@@ -51,6 +52,8 @@ interface Options {
   programForFile?: (path: string) => Promise<string | null>;
   /** Paths on the disk that are links (a symbolic link or a junction), which can lead anywhere. */
   links?: readonly string[];
+  /** What a drive is, when it is not a drive of this PC ("X:": "remote", a share that is mapped to a letter). */
+  drives?: Readonly<Record<string, DriveKind>>;
 }
 
 function setup(options: Options = {}) {
@@ -78,7 +81,10 @@ function setup(options: Options = {}) {
     return options.execHandler?.(call) ?? { stdout: '', stderr: '' };
   });
   const spawnDetached = options.spawnDetached ?? vi.fn<SpawnDetachedFn>(() => Promise.resolve());
-  const fs = createMemoryFs(files, options.links === undefined ? {} : { links: options.links });
+  const fs = createMemoryFs(files, {
+    ...(options.links === undefined ? {} : { links: options.links }),
+    ...(options.drives === undefined ? {} : { drives: options.drives }),
+  });
   const api = createAppsApi({
     runner,
     exec,
@@ -381,6 +387,26 @@ describe('the program that a shortcut leads to', () => {
     expect(fs.looked).toEqual(['C:\\tools', 'C:\\tools\\scripts', target]);
     expect(programForFile).toHaveBeenCalledWith(target);
   });
+
+  it.each([
+    ['a file', 'X:\\Team\\report.txt'],
+    ['a program', 'X:\\Team\\tool.exe'],
+    ['a folder', 'X:\\Team'],
+  ])(
+    'does not look at %s on a drive that is mapped to a share before anyone was asked, and it is not known: that would make Windows contact the server',
+    async (_what, target) => {
+      const programForFile = vi.fn(() => Promise.resolve('notepad'));
+      const { api, fs } = setup({
+        files: [NEUTRAL, 'X:\\Team\\report.txt', 'X:\\Team\\tool.exe'],
+        drives: { 'X:': 'remote' },
+        readShortcut: () => target,
+        programForFile,
+      });
+      expect((await api.findApps('neutral tools'))[0]?.app).toMatchObject({ program: null });
+      expect(fs.looked.filter((path) => /^x:/i.test(path))).toEqual([]);
+      expect(programForFile).not.toHaveBeenCalled();
+    },
+  );
 
   it('is not told for a target that is not there, which nothing is known of', async () => {
     const programForFile = vi.fn(() => Promise.resolve('code'));
