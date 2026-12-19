@@ -194,11 +194,10 @@ export class AzureSpeaker {
     this.synthesizer = synthesizer;
     this.endHandler = options.onEnd;
 
-    let finished = false;
     const finish = (): void => {
-      if (finished) return;
-      finished = true;
-      if (this.synthesizer === synthesizer) this.release();
+      // A cancel has reported the end already: a late callback of the old synthesizer adds nothing.
+      if (this.synthesizer !== synthesizer) return;
+      this.release();
       options.onEnd();
     };
     player.onAudioStart = () => options.onStart();

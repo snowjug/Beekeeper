@@ -166,6 +166,30 @@ describe('AzureSpeaker', () => {
     expect(synthesizer.close).toHaveBeenCalled();
   });
 
+  it('a synthesis error that comes after a cancel does not report the end again', () => {
+    const { sdk, synthesizer } = fakeSdk();
+    const speaker = new AzureSpeaker();
+    const onEnd = vi.fn();
+    let fail: () => void = () => undefined;
+    synthesizer.speakSsmlAsync.mockImplementation(
+      (_ssml: string, _ok: unknown, onError: () => void) => {
+        fail = onError;
+      },
+    );
+    speaker.speak(sdk, TOKEN, 'Hello', {
+      voice: 'v',
+      rate: 1,
+      onStart: vi.fn(),
+      onBoundary: vi.fn(),
+      onEnd,
+    });
+    speaker.cancel();
+
+    fail();
+
+    expect(onEnd).toHaveBeenCalledTimes(1);
+  });
+
   it('a synthesis error ends the utterance', () => {
     const { sdk, synthesizer } = fakeSdk();
     const speaker = new AzureSpeaker();
