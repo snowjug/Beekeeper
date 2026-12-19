@@ -39,6 +39,13 @@ export interface SpawnDetachedOptions {
    */
   launcherWaitMs?: number;
   /**
+   * The arguments are the command line as it is written, and are not quoted for the program: for `cmd /s /c "..."`, whose
+   * command is read by cmd and not by the program that is started, and which is quoted by whoever writes it. Without it
+   * only an argument with a space in it is put in quotes, and one that has `&` in it and no space is left bare for cmd to
+   * read as the end of the command.
+   */
+  verbatimArguments?: boolean;
+  /**
    * A stop that comes while a launcher is still pending (see `launcherWaitMs`) ends the launcher, and not the program that
    * it already handed to Windows: the call rejects with the reason of the stop, and what the launcher was still to do is
    * not done. A signal that was aborted before the call starts nothing.
@@ -84,6 +91,7 @@ export const defaultSpawnDetached: SpawnDetachedFn = (file, args, options = {}) 
       detached: true,
       stdio: 'ignore',
       windowsHide: options.hidden === true,
+      windowsVerbatimArguments: options.verbatimArguments === true,
     });
     let giveUp: NodeJS.Timeout | undefined;
     let over = false;

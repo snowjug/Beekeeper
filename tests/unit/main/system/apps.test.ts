@@ -500,7 +500,9 @@ describe('launchApp', () => {
     await api.launchApp(notepad?.app as InstalledApp);
     const [file, args, options] = spawnDetached.mock.lastCall ?? [];
     expect(file).toBe(PATHS.cmd);
-    expect(args).toEqual(['/d', '/c', 'start', '', `${SYSTEM32}\\notepad.exe`]);
+    // The command is written out whole, as `cmd /s` reads it: the path of the program is in quotes inside it.
+    expect(args).toEqual(['/d', '/s', '/c', `"start "" "${SYSTEM32}\\notepad.exe""`]);
+    expect(options?.verbatimArguments).toBe(true);
     // cmd only hands the program to Windows: how it ends says whether the program started.
     expect(options?.hidden).toBe(true);
     expect(options?.launcherWaitMs).toBeGreaterThan(0);
@@ -515,12 +517,17 @@ describe('launchApp', () => {
     const ALIASES = 'C:\\Users\\me\\AppData\\Local\\Microsoft\\WindowsApps';
     const WITH_ALIASES = { ...ENV, LOCALAPPDATA: 'C:\\Users\\me\\AppData\\Local' };
 
+    /** The program that `cmd /c start` is told to start, taken out of the command that it is given. */
+    function programOf(args: readonly string[] | undefined): string | undefined {
+      return /^"start "" "(.*)""$/.exec(args?.at(-1) ?? '')?.[1];
+    }
+
     /** What `cmd /c start` is given to start, for the program that the name comes to. */
     async function startedFor(name: string, options: Options): Promise<string | undefined> {
       const { api, spawnDetached } = setup(options);
       const [match] = await api.findApps(name);
       await api.launchApp(match?.app as InstalledApp);
-      return spawnDetached.mock.lastCall?.[1].at(-1);
+      return programOf(spawnDetached.mock.lastCall?.[1]);
     }
 
     it.each([
@@ -559,6 +566,57 @@ describe('launchApp', () => {
       expect(
         await startedFor('notepad', { env: WITH_ALIASES, programs: [`${ALIASES}\\notepad.exe`] }),
       ).toBe(`${ALIASES}\\notepad.exe`);
+    });
+
+    describe('with a name of the folder that cmd would read as something else than a name', () => {
+      /** A profile of which the folder of the aliases is where the file is: the only path of these that a person names. */
+      const aliasesOf = (profile: string) => ({
+        env: { ...ENV, LOCALAPPDATA: `C:\\Users\\${profile}\\AppData\\Local` },
+        folder: `C:\\Users\\${profile}\\AppData\\Local\\Microsoft\\WindowsApps`,
+      });
+
+      it.each([
+        ['an ampersand, which would end the command and start another', 'A&B'],
+        ['a space', 'John Smith'],
+        ['a caret', 'A^B'],
+        ['parentheses', 'A(1)'],
+        ['a semicolon and a comma', 'A;B,C'],
+      ])(
+        'hands the program to cmd as a quoted path, which is the command that it is told to run and nothing else, for %s',
+        async (_what, profile) => {
+          const { env, folder } = aliasesOf(profile);
+          const { api, spawnDetached } = setup({ env, programs: [`${folder}\\notepad.exe`] });
+          const [notepad] = await api.findApps('notepad');
+          await api.launchApp(notepad?.app as InstalledApp);
+          const [file, args, options] = spawnDetached.mock.lastCall ?? [];
+          expect(file).toBe(PATHS.cmd);
+          // Written out whole, and not left to the quoting of the arguments, which quotes only what has a space in it.
+          expect(args).toEqual(['/d', '/s', '/c', `"start "" "${folder}\\notepad.exe""`]);
+          expect(options?.verbatimArguments).toBe(true);
+          // What cmd reads once /s has taken the outer quotes off: outside the quotes of its two arguments (the title, and
+          // the path) there are the word `start` and the spaces between, and nothing a path could have put there.
+          const read = (args?.at(-1) ?? '').slice(1, -1);
+          expect(read).toBe(`start "" "${folder}\\notepad.exe"`);
+          expect(read.replace(/"[^"]*"/g, '')).toBe('start  ');
+        },
+      );
+
+      it.each([
+        ['a percent sign, which cmd reads as a variable even in quotes', 'A%TEMP%B'],
+        ['an exclamation mark, which cmd reads as a variable where it is asked to', 'Hello!'],
+      ])(
+        'does not hand a path with %s to cmd at all: it is handed to Explorer, which reads no command',
+        async (_what, profile) => {
+          const { env, folder } = aliasesOf(profile);
+          const { api, spawnDetached } = setup({ env, programs: [`${folder}\\notepad.exe`] });
+          const [notepad] = await api.findApps('notepad');
+          await api.launchApp(notepad?.app as InstalledApp);
+          expect(spawnDetached).toHaveBeenCalledTimes(1);
+          expect(spawnDetached).toHaveBeenLastCalledWith(PATHS.explorer, [
+            `${folder}\\notepad.exe`,
+          ]);
+        },
+      );
     });
 
     it('starts nothing, and says that it is not where Windows keeps it, when no such file is there: a bare name is never handed to start', async () => {

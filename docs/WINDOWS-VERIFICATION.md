@@ -68,6 +68,15 @@ behind as a stub. Uninstall it (Settings > Apps > Installed apps), say `open Cal
 only the Store opens, Beekeeper still says "Opening Calculator", which is then wrong, and the answer is to be taken from
 the UWP list of apps instead of the fixed entry.
 
+The path of the program is written into the command of `cmd` in quotes (`cmd /d /s /c "start "" "C:\...\notepad.exe""`),
+since the quoting that Windows gives an argument leaves a path with an `&` in it and no space bare, and `cmd` reads the
+`&` as the end of the command. To check, on a PC where this can be done: create a local user whose name has an ampersand
+(`Tom&Jerry`), sign in as that user, and say `open Notepad` (the Store version of Notepad is started by its alias in
+`C:\Users\Tom&Jerry\AppData\Local\Microsoft\WindowsApps`): Notepad opens, and the card does not say that Windows could
+not start it. This relies on the reading of quotes by `cmd /s`, which has not been tried; if it fails, say so with the
+text that the log shows for the launcher. A user name with a `%` or an `!` in it cannot be told from this: the path is
+handed to Explorer then (Notepad opens, and the card cannot say whether it did).
+
 The stop time: start a long task (number 5) and press Esc twice. With a screen recording at 60 frames per second, count
 the frames from the second press to the last movement of the pointer or the last typed letter. Do it five times and note
 the worst. The roadmap asks for this number to be published with the release.

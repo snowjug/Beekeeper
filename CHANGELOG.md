@@ -183,6 +183,10 @@ All notable changes to Beekeeper are documented here. The format follows
   holds the very picture that was written: when somebody has put another file at that name since, or the new screenshot
   was given that name in the same second, it is left alone. Before, such a file was deleted, and the new screenshot could
   disappear while the answer still gave its path.
+- "Open Notepad" (and the other programs of Windows that are started through `cmd /c start`) no longer fails, or starts
+  something else, for a user whose profile folder has an `&` in its name and no space (`C:\Users\A&B`): `cmd` read the
+  `&` in the path of the program as the end of the command. The path is now written into the command in quotes; one
+  with a `%` or `!` in it, which `cmd` reads even in quotes, is handed to Explorer instead.
 
 ## [1.1.1] - 2026-11-11
 

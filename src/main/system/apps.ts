@@ -65,6 +65,13 @@ const KILL_TIMEOUT_MS = 10_000;
  * takes a moment; after this long it is taken to have started it (Windows may be waiting for an answer to a question).
  */
 const LAUNCHER_WAIT_MS = 5000;
+
+/**
+ * What cmd reads as part of a command even inside quotes: `%` (a variable), `!` (a variable, where cmd is set to expand
+ * them as it goes), and `"` itself (which no Windows path has). Quotes protect a command from every other character that a
+ * path can have, `&` and `^` among them.
+ */
+const CMD_READS_INSIDE_QUOTES = /[%!"]/;
 const MAX_QUERY_LENGTH = 100;
 /** taskkill exit code for "the process was not found". */
 const TASKKILL_NOT_FOUND = 128;
@@ -202,8 +209,19 @@ export function createAppsApi(options: AppsApiOptions): AppsApi {
           }
           // `start` gives console programs (cmd, PowerShell) their own window. That cmd started says nothing of whether the
           // program did, so cmd is waited for and a program that did not start is told as one.
-          await start(signal, lastLook, paths.cmd, ['/d', '/c', 'start', '', program], {
+          if (CMD_READS_INSIDE_QUOTES.test(program)) {
+            // The path has a character that cmd reads as part of a command even in quotes (a variable, `%` or `!`): cmd is
+            // not given it. Explorer opens the file as a double click does, and reads no command, but its end says nothing
+            // of whether the program started.
+            await start(signal, lastLook, paths.explorer, [program]);
+            return;
+          }
+          // The command is written out whole, for `cmd /s`, with the path in quotes: the arguments of a program are quoted
+          // only when they have a space in them, and a path with `&` in it and no space would be left for cmd to read as
+          // the end of the command, and the start of another.
+          await start(signal, lastLook, paths.cmd, ['/d', '/s', '/c', `"start "" "${program}""`], {
             hidden: true,
+            verbatimArguments: true,
             launcherWaitMs: LAUNCHER_WAIT_MS,
             // A stop ends the launcher while it is waited for: what it was still to start is then not started.
             ...(signal === undefined ? {} : { signal }),
