@@ -256,9 +256,12 @@ written in the document into the box, then the rest`: the first part is typed, t
     leaves no trace: say no to the first part, and the rest is typed without trouble. Two cases that a made-up key lets
     you see (type nothing real): `sk-:` followed by 24 letters, then a click into the text, Home, Right four times and
     Backspace: the Backspace is refused, since it would make the key whole; and 24 letters, Ctrl+Home, then `s` and `k-`
-    as separate steps: the last is refused. The limit of the guard is the same with a click in the place of Ctrl+Home:
-    the cursor is then not known, and a key put together from three or more pieces may get through. That is known, and
-    stated in SECURITY.md and PRIVACY.md: if it does, note the steps.
+    as separate steps: the last is refused; with a click in the place of Ctrl+Home the `s` and the `k-` typed one after
+    the other are one piece, and refused as well. When what was typed can no longer be followed (type `abc`, click, type
+    `d`, press Backspace, then type `e`), Autonomous inside my allow-list, with Notepad allowed, asks before the
+    Backspace and before the `e`, with "What was typed in this field can no longer be followed". A step that DeskDive
+    holds for your confirmation, or that does not answer in time, is not taken to have been done: after a held Home,
+    the next piece is not typed on the idea that the cursor is still where it was.
 
 ### DR-04: Understand live screen changes during execution
 

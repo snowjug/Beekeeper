@@ -707,6 +707,41 @@ describe('programs that start other programs', () => {
   });
 });
 
+describe('a step that types or deletes in a field that can no longer be followed', () => {
+  const allowed = {
+    autonomy: 'allow-list' as const,
+    appRules: [{ app: 'notepad', access: 'allow' as const }],
+  };
+
+  it.each(['input.type', 'input.key'] as const)(
+    'asks, though the level and the rule for the program would let %s run on its own',
+    (kind) => {
+      const result = run({ kind, target: { app: 'notepad', untracked: true } }, allowed);
+      expect(result).toMatchObject({ verdict: 'ask', code: 'field-untracked' });
+      expect(result.warnings).toHaveLength(1);
+      expect(run({ kind, target: { app: 'notepad' } }, allowed)).toMatchObject({
+        verdict: 'allow',
+        code: 'autonomous',
+      });
+    },
+  );
+
+  it('only ever adds a question: what is refused, or asked about already, stays what it was', () => {
+    const target = { app: 'notepad', untracked: true };
+    expect(run({ kind: 'input.type', target }, { ...allowed, readOnly: true })).toMatchObject({
+      verdict: 'deny',
+      code: 'read-only',
+    });
+    expect(
+      run({ kind: 'input.type', target }, { appRules: [{ app: 'notepad', access: 'never' }] }),
+    ).toMatchObject({ verdict: 'deny', code: 'app-blocked' });
+    expect(run({ kind: 'input.type', target }, { autonomy: 'ask' })).toMatchObject({
+      verdict: 'ask',
+      code: 'ask-every-time',
+    });
+  });
+});
+
 describe('a step that hands something to the program that Windows chooses', () => {
   const open = (target: ActionTarget) => ({ kind: 'app.open' as const, target });
 

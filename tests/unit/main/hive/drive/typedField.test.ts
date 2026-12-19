@@ -307,6 +307,111 @@ describe('deleting when the cursor is lost', () => {
   });
 });
 
+describe('pieces that are typed one after the other when the cursor is lost', () => {
+  it('are one piece: they are typed together, wherever the cursor was, so the whole of them is tried at every place', () => {
+    // 24 characters, a click, "s", "k-": they stand together, and in front of the 24 characters they make a key.
+    expect(run(new TypedField(), [type(FILLER), LOST, type('s'), type('k-')])).toEqual({
+      stoppedAt: 3,
+      why: 'secret',
+    });
+    // A key that is typed in three pieces after the click, in front of or inside what was typed before.
+    expect(run(new TypedField(), [type(FILLER), LOST, type('s'), type('k'), type('-')])).toEqual({
+      stoppedAt: 4,
+      why: 'secret',
+    });
+  });
+
+  it('are not one piece when something moved the cursor between them: the later one may be anywhere', () => {
+    const field = new TypedField();
+    expect(run(field, [type(FILLER), LOST, type('s'), move('left')])).toEqual({ stoppedAt: null });
+    // It is not refused as a piece (it is not a key by itself, tried anywhere in what the field holds), but it is the
+    // kind of step that cannot be followed any more, and the tools ask about it.
+    expect(field.check(type('k-'))).toBeNull();
+    expect(field.untracked(type('k-'))).toBe(true);
+  });
+});
+
+describe('a step that can no longer be followed', () => {
+  const afterClick = (...steps: FieldEdit[]): TypedField => {
+    const field = new TypedField();
+    expect(run(field, [type('abc'), LOST, ...steps])).toEqual({ stoppedAt: null });
+    return field;
+  };
+
+  it('is none while the cursor is known: every step is followed, and none is asked about', () => {
+    const field = new TypedField();
+    expect(run(field, [type('abc'), move('left'), erase('back'), type('d')])).toEqual({
+      stoppedAt: null,
+    });
+    for (const edit of [type('x'), erase('back'), erase('forward'), move('right')]) {
+      expect(field.untracked(edit), JSON.stringify(edit)).toBe(false);
+    }
+  });
+
+  it('is none for the first thing that is done after the cursor was lost, however it is done', () => {
+    const field = afterClick();
+    for (const edit of [type('x'), erase('back'), erase('forward'), move('right')]) {
+      expect(field.untracked(edit), JSON.stringify(edit)).toBe(false);
+    }
+  });
+
+  it('is none for what goes on being typed: the piece goes on from the last one', () => {
+    expect(afterClick(type('x')).untracked(type('y'))).toBe(false);
+    // A step that moves the cursor is not typing or deleting: it changes nothing in the text.
+    expect(afterClick(type('x')).untracked(move('left'))).toBe(false);
+  });
+
+  it('is a deletion after something was typed, and typing after something was deleted or after the cursor moved', () => {
+    expect(afterClick(type('x')).untracked(erase('back'))).toBe(true);
+    expect(afterClick(erase('back')).untracked(type('y'))).toBe(true);
+    expect(afterClick(erase('back')).untracked(erase('back'))).toBe(true);
+    expect(afterClick(type('x'), move('left')).untracked(type('y'))).toBe(true);
+    expect(afterClick(type('x'), LOST).untracked(type('y'))).toBe(true);
+  });
+
+  it('is not made by a step that is only checked', () => {
+    const field = afterClick(type('x'));
+    expect(field.untracked(erase('back'))).toBe(true);
+    field.check(erase('back'));
+    expect(field.untracked(type('y'))).toBe(false);
+  });
+});
+
+describe('a step whose outcome is not known', () => {
+  it('leaves the cursor lost, so that the next piece is tried at every place, whatever the step was', () => {
+    // "sk-abc", then a Home that may or may not have been done: the next piece may be at the start or at the end.
+    const field = new TypedField();
+    expect(run(field, [type('sk-abc')])).toEqual({ stoppedAt: null });
+    field.applyUncertain(move('home'));
+    expect(field.check(type('defghijklmnopqrs'))).toBe('secret');
+    expect(field.check(type('de'))).toBeNull();
+  });
+
+  it('counts a piece that was typed as typed: what may be in the field is what is followed', () => {
+    const field = new TypedField();
+    expect(run(field, [type('sk-')])).toEqual({ stoppedAt: null });
+    field.applyUncertain(type('abcdefgh'));
+    expect(field.check(type('ijklmnop'))).toBe('secret');
+  });
+
+  it('is about what happens next: further typing or deleting is one that cannot be followed', () => {
+    const field = new TypedField();
+    field.apply(type('abc'));
+    field.applyUncertain(erase('back'));
+    expect(field.untracked(type('d'))).toBe(true);
+    expect(field.untracked(erase('back'))).toBe(true);
+    expect(field.untracked(move('left'))).toBe(false);
+  });
+
+  it('is nothing for a step that was refused by the engine: it was not done, and the field is as it was', () => {
+    const field = new TypedField();
+    expect(run(field, [type(FILLER)])).toEqual({ stoppedAt: null });
+    // The engine did not do a Home: the cursor is at the end, and "sk-" typed there is no key.
+    expect(field.check(type('sk-'))).toBeNull();
+    expect(field.untracked(type('sk-'))).toBe(false);
+  });
+});
+
 describe('what a chord does to a field', () => {
   it.each([
     [['a'], type('a')],

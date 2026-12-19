@@ -65,6 +65,8 @@ const TYPING_KINDS: ReadonlySet<ActionKind> = new Set([
   'input.key',
   'clipboard.paste',
 ]);
+/** The steps that type into a field or delete from it, which the text of the field is followed through. */
+const FIELD_KINDS: ReadonlySet<ActionKind> = new Set(['input.type', 'input.key']);
 /** A control's visible label says what pressing it does. */
 const LABELLED_KINDS: ReadonlySet<ActionKind> = new Set([
   'input.click',
@@ -307,6 +309,17 @@ export function decide(input: PolicyInput, ctx: PolicyContext): Decision {
       warnings: [
         ...warnings,
         'Beekeeper could not tell which app this opens in, so your rules for apps could not be checked.',
+      ],
+    });
+  }
+
+  // Typing or deleting in a field whose text can no longer be followed cannot be held against what it really holds: it
+  // asks, whatever the level and the rule for the app say.
+  if (outcome.verdict === 'allow' && target?.untracked === true && FIELD_KINDS.has(kind)) {
+    outcome = decision('ask', 'field-untracked', risk, {
+      warnings: [
+        ...warnings,
+        'Beekeeper can no longer follow what was typed in this field, so it cannot tell what this step would make of it.',
       ],
     });
   }

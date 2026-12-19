@@ -136,14 +136,18 @@ architecture is built around "renderers cannot do anything the main process has 
   password or a key (also when it is typed in pieces over several steps, by text or by keys: what a task typed is
   followed as the text of a field with its cursor, through typing, Left, Right, Home, End, Ctrl+Home, Ctrl+End,
   Backspace and Delete, and each step is held against the field it would make, with invisible characters left out as a
-  reader leaves them out. A click, Enter, Tab, a shortcut or any key that cannot be followed loses the cursor, after which
-  a piece is tried at every place of what was typed, also with what stands between the pieces deleted, and a deletion is
-  tried for each character of what was typed (a colon, or a letter in front of a key, is all that can keep it from being
-  one); a step that is declined or denied is not counted as typed, and a task does not type more than 3,000 characters
-  by itself. The limit: a secret that is assembled from three or more pieces after the cursor was lost, by edits that
-  cannot be followed (a click, a selection that is then deleted, Ctrl with the arrow keys), may not be recognised, so this
-  is a guard against a model that splits a key to get it past, and not a promise that no key can ever be put together on
-  the screen), and treat everything the program
+  reader leaves them out. What a step typed or moved is taken into the field only when the engine says it did it: a
+  step that is declined, denied or refused is not counted, and one that the engine only holds for you, or that ended in
+  doubt (no answer, a crash), may or may not have been done, so the cursor is not followed after it. A click, Enter, Tab,
+  a shortcut or any key that cannot be followed loses the cursor, after which the pieces that are typed one step after
+  another are tried as one piece at every place of what was typed, also with what stands between the pieces deleted, and
+  a deletion is tried for each character of what was typed (a colon, or a letter in front of a key, is all that can keep
+  it from being one). Where the text can no longer be followed (typing or deleting again after something was typed or
+  deleted since the cursor was lost, or after a key moved it), the step asks, whatever the level and the rules say, as
+  it cannot be held against what the field really holds; a task does not type more than 3,000 characters by itself. The
+  limit: a secret put together after the cursor was lost by edits that you then allow one by one is as safe as your
+  answers are, so this is a guard against a model that splits a key to get it past, and not a promise that no key can
+  ever be put together on the screen), and treat everything the program
   answers as data: parsed against a schema, window titles cut to one clean line, its own words never shown to a model.
   A click, a scroll, a pointer move or a drag goes to the window under the pointer, not to the one in front, so Windows
   is asked which window that is (both ends of a drag, which must be in one window) and Guardian is asked about that

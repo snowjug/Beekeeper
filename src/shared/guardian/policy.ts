@@ -220,6 +220,11 @@ export const ActionTargetSchema = z
      * Beekeeper could not tell which program that is: no rule for apps can be held to it.
      */
     appUnknown: z.boolean().optional(),
+    /**
+     * What the task typed in the field of this window can no longer be followed (the cursor was lost and the text was
+     * typed into or deleted from since): where this step goes in relation to the rest cannot be told, so a person is asked.
+     */
+    untracked: z.boolean().optional(),
     /** The control is a password field. */
     passwordField: z.boolean().optional(),
     /** The window is one of Beekeeper's own (the bar, a question, the settings): no step is ever done in it. */
@@ -272,6 +277,8 @@ export const DECISION_MESSAGES = {
     'Beekeeper could not read what is at that place on the screen, so it asks you before it presses it.',
   'app-unknown':
     'Beekeeper could not tell which app Windows opens this in, so it cannot check your rules for apps and asks you first.',
+  'field-untracked':
+    'What was typed in this field can no longer be followed, so Beekeeper asks you before it types or deletes more in it.',
   // deny
   stopped: 'You stopped Beekeeper, so this step was dropped.',
   'unknown-kind': 'That is not something Beekeeper can do.',

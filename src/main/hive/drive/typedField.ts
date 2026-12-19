@@ -76,6 +76,14 @@ export class TypedField {
   private text = '';
   /** Where the cursor is in the text; null when that is not known (and never is again, in this task). */
   private caret: number | null = 0;
+  /** How many times the text was typed into, or deleted from, since the cursor was lost. */
+  private lostEdits = 0;
+  /**
+   * Where, in the text, the piece begins that has been typed one step after another since the cursor was lost: those
+   * steps put it in one place, wherever that is, so the whole of it is tried at every place. Null when nothing was
+   * typed since, or when something has moved the cursor or deleted since the last typing.
+   */
+  private runStart: number | null = null;
 
   /** Whether the step may be done; null if so. Changes nothing. */
   check(edit: FieldEdit): FieldProblem | null {
@@ -90,15 +98,29 @@ export class TypedField {
     }
   }
 
-  /** The step is about to be done: the field takes it, as far as it can be followed. */
+  /**
+   * Whether the step is one whose place in the field is no longer known: typing or deleting after the cursor was lost
+   * and something was typed or deleted since, so that where one went in relation to the other cannot be told. Such a
+   * step cannot be checked against what the field really holds, so a person is asked about it. Changes nothing.
+   */
+  untracked(edit: FieldEdit): boolean {
+    if (this.caret !== null || this.lostEdits === 0) return false;
+    if (edit.kind === 'erase') return true;
+    return edit.kind === 'type' && this.runStart === null;
+  }
+
+  /** The step was done: the field takes it, as far as it can be followed. */
   apply(edit: FieldEdit): void {
     switch (edit.kind) {
       case 'type':
-        this.text =
-          this.caret === null
-            ? this.text + edit.text
-            : this.text.slice(0, this.caret) + edit.text + this.text.slice(this.caret);
-        if (this.caret !== null) this.caret += edit.text.length;
+        if (this.caret === null) {
+          this.runStart ??= this.text.length;
+          this.text += edit.text;
+          this.lostEdits += 1;
+          return;
+        }
+        this.text = this.text.slice(0, this.caret) + edit.text + this.text.slice(this.caret);
+        this.caret += edit.text.length;
         return;
       case 'move':
         this.move(edit.to);
@@ -107,9 +129,46 @@ export class TypedField {
         this.erase(edit.direction);
         return;
       case 'lost':
-        this.caret = null;
+        this.moveWithoutKnowing();
         return;
     }
+  }
+
+  /**
+   * The step may or may not have been done (the engine holds it for the user, or did not say, or the call failed on the
+   * way): what may be in the field is followed, the cursor is not, and what comes after cannot be told from where it goes.
+   */
+  applyUncertain(edit: FieldEdit): void {
+    switch (edit.kind) {
+      case 'type':
+        if (this.caret !== null) this.loseCaret();
+        this.text += edit.text;
+        this.lostEdits += 1;
+        this.runStart = null;
+        return;
+      case 'erase':
+        if (this.caret !== null) this.loseCaret();
+        this.lostEdits += 1;
+        this.runStart = null;
+        return;
+      case 'move':
+      case 'lost':
+        this.moveWithoutKnowing();
+        return;
+    }
+  }
+
+  /** The cursor is not known from here on: nothing has been typed or deleted since. */
+  private loseCaret(): void {
+    this.caret = null;
+    this.lostEdits = 0;
+    this.runStart = null;
+  }
+
+  /** Something moves the cursor, or changes the text, in a way that cannot be followed. */
+  private moveWithoutKnowing(): void {
+    if (this.caret !== null) this.loseCaret();
+    else if (this.lostEdits > 0) this.runStart = null;
   }
 
   private checkTyping(piece: string): FieldProblem | null {
@@ -118,12 +177,12 @@ export class TypedField {
       const made = this.text.slice(0, this.caret) + piece + this.text.slice(this.caret);
       return looksSecret(made) || looksSecret(squash(asRead(made))) ? 'secret' : null;
     }
-    // The cursor is lost: the piece may be anywhere, and what stands between the pieces may be deleted.
-    const text = asRead(this.text);
-    const read = asRead(piece);
-    return anywhereSecret(text, read) || anywhereSecret(squash(text), squash(read))
-      ? 'secret'
-      : null;
+    // The cursor is lost: what is typed after it may be anywhere, and what stands between the pieces may be deleted.
+    // The pieces that follow one another are one, and it is that whole piece that is tried at every place.
+    const start = this.runStart ?? this.text.length;
+    const base = asRead(this.text.slice(0, start));
+    const run = asRead(this.text.slice(start) + piece);
+    return anywhereSecret(base, run) || anywhereSecret(squash(base), squash(run)) ? 'secret' : null;
   }
 
   private checkErasing(direction: 'back' | 'forward'): FieldProblem | null {
@@ -145,7 +204,10 @@ export class TypedField {
   }
 
   private move(to: 'left' | 'right' | 'home' | 'end' | 'top' | 'bottom'): void {
-    if (this.caret === null) return;
+    if (this.caret === null) {
+      this.moveWithoutKnowing();
+      return;
+    }
     // The start and the end of the whole text are the same in one line and in many.
     if (to === 'top' || to === 'bottom') {
       this.caret = to === 'top' ? 0 : this.text.length;
@@ -153,22 +215,29 @@ export class TypedField {
     }
     if (to === 'home' || to === 'end') {
       // In more than one line they go to the start or the end of a line, which is not known to be that of the text.
-      if (this.text.includes('\n')) this.caret = null;
+      if (this.text.includes('\n')) this.loseCaret();
       else this.caret = to === 'home' ? 0 : this.text.length;
       return;
     }
     const over = to === 'left' ? this.caret - 1 : this.caret;
     if (over < 0 || over >= this.text.length) return;
     if (PLAIN.test(this.text.charAt(over))) this.caret += to === 'left' ? -1 : 1;
-    else this.caret = null;
+    else this.loseCaret();
   }
 
   private erase(direction: 'back' | 'forward'): void {
-    if (this.caret === null) return;
+    if (this.caret === null) {
+      // Something was deleted, and what it was cannot be told: the text keeps what it had, and what comes next is not known
+      // to be where the last piece was.
+      this.lostEdits += 1;
+      this.runStart = null;
+      return;
+    }
     const from = direction === 'back' ? this.caret - 1 : this.caret;
     if (from < 0 || from >= this.text.length) return;
     if (!PLAIN.test(this.text.charAt(from))) {
-      this.caret = null;
+      this.loseCaret();
+      this.lostEdits = 1;
       return;
     }
     this.text = this.text.slice(0, from) + this.text.slice(from + 1);

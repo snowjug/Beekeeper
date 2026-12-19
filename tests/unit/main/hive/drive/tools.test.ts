@@ -2391,6 +2391,146 @@ describe('each way of working the screen', () => {
       expect(desktop.acts).toHaveLength(3);
     });
 
+    it('is refused at its last piece when the pieces typed after a click stand together in front of the rest', async () => {
+      const { run, task, desktop } = await looked(changing());
+      expect((await run(task, 'type_text', { text: FILLER })).status).toBe('done');
+      expect((await run(task, 'click', { x: 0.1, y: 0.5, what: 'the field' })).status).toBe('done');
+      expect((await run(task, 'type_text', { text: 's' })).status).toBe('done');
+      const last = await run(task, 'type_text', { text: 'k-' });
+      expect(last.status).toBe('refused');
+      expect(desktop.acts).toHaveLength(3);
+    });
+
+    describe('when a step that moves or deletes is not known to have been done', () => {
+      const REST = 'defghijklmnopqrs';
+
+      it.each([
+        ['is held for the user to confirm', 'held'],
+        ['does not answer in time', 'timeout'],
+        ['stops the engine in the middle', 'crashed'],
+      ] as const)(
+        'is followed as one that may have been: a Home that %s, and then the rest of the key',
+        async (_why, how) => {
+          const { run, task, desktop } = await looked(changing());
+          expect((await run(task, 'type_text', { text: 'sk-abc' })).status).toBe('done');
+          if (how === 'held') desktop.holds = true;
+          else desktop.actError = new DesktopError(how, 'raw');
+          await run(task, 'press_keys', { keys: ['home'] });
+          desktop.holds = false;
+          desktop.actError = null;
+          // The step ended in doubt, so the task looks again before it goes on; the screen still has the cursor where it
+          // was: at the end, after "sk-abc".
+          await run(task, 'look_at_screen');
+          const rest = await run(task, 'type_text', { text: REST });
+          expect(rest.status).toBe('refused');
+          expect(rest.observation).toContain('looks like a password or a key');
+        },
+      );
+
+      it.each([
+        ['is held for the user to confirm', 'held'],
+        ['does not answer in time', 'timeout'],
+        ['stops the engine in the middle', 'crashed'],
+      ] as const)(
+        'is not taken to have done nothing: a Home that %s may have been done, and then "sk-" is typed',
+        async (_why, how) => {
+          const { run, task, desktop } = await looked(changing());
+          expect((await run(task, 'type_text', { text: FILLER })).status).toBe('done');
+          if (how === 'held') desktop.holds = true;
+          else desktop.actError = new DesktopError(how, 'raw');
+          await run(task, 'press_keys', { keys: ['home'] });
+          desktop.holds = false;
+          desktop.actError = null;
+          await run(task, 'look_at_screen');
+          // If the Home was done, "sk-" is typed in front of the 24 characters, and that is a key.
+          const start = await run(task, 'type_text', { text: 'sk-' });
+          expect(start.status).toBe('refused');
+          expect(start.observation).toContain('looks like a password or a key');
+        },
+      );
+
+      it('is followed as one that may have been done when it is a deletion, too', async () => {
+        const { run, task, desktop } = await looked(changing());
+        expect((await run(task, 'type_text', { text: `sk-:${FILLER}` })).status).toBe('done');
+        desktop.holds = true;
+        await run(task, 'press_keys', { keys: ['backspace'] });
+        desktop.holds = false;
+        await run(task, 'look_at_screen');
+        // The cursor is not known any more, and the colon may be all that keeps the text from being a key: neither a
+        // piece that would complete it nor another deletion is let through.
+        const more = await run(task, 'type_text', { text: REST });
+        expect(more.status).toBe('refused');
+        const erased = await run(task, 'press_keys', { keys: ['backspace'] });
+        expect(erased.status).toBe('refused');
+      });
+
+      it('is not followed as one that was done when the engine refused it: nothing happened', async () => {
+        const { run, task, desktop } = await looked(changing());
+        expect((await run(task, 'type_text', { text: FILLER })).status).toBe('done');
+        desktop.actError = new DesktopError('rejected', 'raw');
+        await run(task, 'press_keys', { keys: ['home'] });
+        desktop.actError = null;
+        await run(task, 'look_at_screen');
+        // The cursor is where it was, at the end: "sk-" typed there is no key, as it was not before the refused Home.
+        expect((await run(task, 'type_text', { text: 'sk-' })).status).toBe('done');
+      });
+
+      it('does not count a step that did not get as far as the engine', async () => {
+        const { run, task, desktop } = await looked({
+          ...changing(),
+          answers: (asked) => (asked.prompt.title.startsWith('Press') ? 'declined' : 'approved'),
+        });
+        expect((await run(task, 'type_text', { text: FILLER })).status).toBe('done');
+        // Declined: the Home is not done, and is not counted as done.
+        expect((await run(task, 'press_keys', { keys: ['home'] })).status).toBe('declined');
+        expect((await run(task, 'type_text', { text: 'sk-' })).status).toBe('done');
+        expect(desktop.acts).toHaveLength(2);
+      });
+    });
+
+    describe('when the text of the field can no longer be followed', () => {
+      const allowed = {
+        autonomy: 'allow-list' as const,
+        appRules: [{ app: 'notepad', access: 'allow' as const }],
+      };
+
+      it('asks about the next step that types or deletes, though the program is allowed, and about no other', async () => {
+        const { run, task, approvals } = await looked({ ...changing(), guardian: allowed });
+        // Followed: nothing is asked.
+        expect((await run(task, 'type_text', { text: 'abc' })).status).toBe('done');
+        expect((await run(task, 'click', { x: 0.1, y: 0.5, what: 'the field' })).status).toBe(
+          'done',
+        );
+        // The first and the following typing after the click go on from one place: nothing is asked.
+        expect((await run(task, 'type_text', { text: 'def' })).status).toBe('done');
+        expect((await run(task, 'type_text', { text: 'ghi' })).status).toBe('done');
+        expect(approvals.asked).toHaveLength(0);
+        // A deletion, after typing that went somewhere unknown, is one that cannot be told from where it is.
+        expect((await run(task, 'press_keys', { keys: ['backspace'] })).status).toBe('done');
+        expect(approvals.asked.map((asked) => asked.prompt.title)).toEqual(['Press backspace']);
+        // Typing after that asks as well, and a key that is no edit of the text does not.
+        approvals.asked.length = 0;
+        expect((await run(task, 'type_text', { text: 'jkl' })).status).toBe('done');
+        expect((await run(task, 'press_keys', { keys: ['left'] })).status).toBe('done');
+        expect(approvals.asked.map((asked) => asked.prompt.title)).toHaveLength(1);
+      });
+
+      it('does not ask while the cursor is followed, however much is typed and deleted', async () => {
+        const { run, task, approvals } = await looked({ ...changing(), guardian: allowed });
+        for (const [tool, args] of [
+          ['type_text', { text: 'abc' }],
+          ['press_keys', { keys: ['left'] }],
+          ['press_keys', { keys: ['backspace'] }],
+          ['type_text', { text: 'd' }],
+          ['press_keys', { keys: ['home'] }],
+          ['type_text', { text: 'e' }],
+        ] as const) {
+          expect((await run(task, tool, args)).status).toBe('done');
+        }
+        expect(approvals.asked).toHaveLength(0);
+      });
+    });
+
     it.each([
       ['a click, which may put the cursor in the text', ['click']],
       ['Enter, which may leave the field or take a new line', ['press', 'enter']],

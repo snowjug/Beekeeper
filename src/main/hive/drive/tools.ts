@@ -168,6 +168,10 @@ class ScreenOff extends Error {
     this.name = 'ScreenOff';
   }
 }
+
+/** Whether the engine said that it refused the step, which is the one answer that tells that nothing was done. */
+const refusedByEngine = (error: unknown): boolean =>
+  error instanceof DesktopError && error.code === 'rejected';
 /** The longest name of a monitor a model may give. */
 const MAX_MONITOR_NAME_CHARS = 80;
 /** What a model may say in its reason for working the screen, and how much of it the user is shown. */
@@ -388,6 +392,7 @@ function targetOf(
   label?: string,
   own = false,
   read?: PlaceReading,
+  untracked = false,
 ): ActionTarget | undefined {
   const target: ActionTarget = {
     ...(window?.app ? { app: window.app.slice(0, 260) } : {}),
@@ -395,6 +400,7 @@ function targetOf(
     ...(label === undefined ? {} : { label: label.slice(0, 200) }),
     ...(read === undefined || read.seen === '' ? {} : { seen: read.seen }),
     ...(read?.unread === true ? { unread: true } : {}),
+    ...(untracked ? { untracked: true } : {}),
     ...(own ? { own: true } : {}),
   };
   return Object.keys(target).length === 0 ? undefined : target;
@@ -853,12 +859,16 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
         // are: Guardian refuses those by name).
         if (window.app === null && !window.own) return { ok: false, message: UNKNOWN_PROGRAM };
         // A secret may be typed in pieces, each of them harmless: a step is held against the field that all of what was
-        // typed makes, with its cursor. It is only checked here; the field takes it when the step is about to be done,
-        // so that one that is declined, denied or never done leaves no trace.
+        // typed makes, with its cursor. It is only checked here; the field takes it once the engine has done it, so that
+        // one that is declined, denied, refused or never done leaves no trace.
+        let untracked = false;
         if (step.edit !== undefined) {
-          const problem = looks.fieldOf(ctx.taskId).check(step.edit);
+          const field = looks.fieldOf(ctx.taskId);
+          const problem = field.check(step.edit);
           if (problem === 'secret') return { ok: false, message: SECRET_IN_PIECES };
           if (problem === 'too-much') return { ok: false, message: TOO_MUCH_TYPED };
+          // Where the text can no longer be followed a person is asked, whatever the level and the rule for the program.
+          untracked = field.untracked(step.edit);
         }
         // What a model calls a control is only its word for it. What is written at the place is read by Beekeeper
         // itself: a "Continue" that is really a "Send", or a "Paste", is judged as that, and a place that nothing could
@@ -870,7 +880,7 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
           step.kind === 'input.click' && read !== undefined && PASTE_LABEL.test(asRead(read.seen))
             ? 'clipboard.paste'
             : step.kind;
-        const target = targetOf(window, step.label, window.own, read);
+        const target = targetOf(window, step.label, window.own, read, untracked);
         const detail = [
           step.detail,
           read === undefined || read.seen === ''
@@ -1283,6 +1293,8 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
       let marked = false;
       // The step reached the engine: what comes after it, a picture that cannot be taken, does not undo that.
       let happened = false;
+      // The engine is doing the step: if the call ends in doubt, the step may or may not have been done.
+      let acting = false;
       try {
         // The user was asked about the window that was in front when the screen was looked at.
         const now = await see(taskId, ctx.signal, { small: true });
@@ -1307,11 +1319,19 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
           looks.miss(taskId);
           return failure(ctx, moved);
         }
-        // The step is about to be done: what it types or moves is taken into the field that is followed, and only now,
-        // so that a step that was declined, denied or dropped before this point never counts as typed.
-        if (planned.edit !== undefined) looks.fieldOf(taskId).apply(planned.edit);
+        acting = true;
         const result = await desktop.act(action, ctx.signal);
+        acting = false;
         happened = true;
+        // What the step typed or moved is taken into the field that is followed only now that the engine has done it: a
+        // step that was declined, denied or dropped before this point, or that the engine refused, never counts as typed.
+        // A step that is only held for the user to confirm may be done later, or never: it is followed as one that may
+        // have been, and the cursor is not followed any more.
+        if (planned.edit !== undefined) {
+          const field = looks.fieldOf(taskId);
+          if (result === 'held') field.applyUncertain(planned.edit);
+          else field.apply(planned.edit);
+        }
         await clearMarks(marked, ctx.signal);
         marked = false;
         if (result === 'held') {
@@ -1401,6 +1421,11 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
         };
       } catch (error) {
         await clearMarks(marked, ctx.signal);
+        // The call to the engine ended in doubt (it did not answer, it stopped, the task was cut short): the step may
+        // have been done. Only an engine that says it refused the step has certainly not done it.
+        if (acting && planned.edit !== undefined && !refusedByEngine(error)) {
+          looks.fieldOf(taskId).applyUncertain(planned.edit);
+        }
         if (error instanceof ScreenOff) {
           // Not a step that missed, and not the user's takeover: the user switched the screen off.
           looks.lose(taskId, SCREEN_OFF);
