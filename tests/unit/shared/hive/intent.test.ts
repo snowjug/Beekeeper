@@ -6,6 +6,8 @@ describe('requests that ask for something to be done', () => {
     'open the Q3 report',
     'Open the Q3 report and e-mail it to Priya',
     'email the report to Priya',
+    'e-mail the report to a friend',
+    'E-mail Priya the file',
     'find my tax documents',
     'send Priya the invoice',
     'please open my notes folder',
@@ -155,6 +157,7 @@ describe('requests in several steps', () => {
     'open Settings and turn on Bluetooth',
     'hey beekeeper, set my volume to 30 and mute the mic',
     'open Word and write an e-mail to Priya',
+    'open the report and e-mail it to Priya',
   ])('is said of: %s', (text) => {
     expect(inSeveralSteps(text)).toBe(true);
   });

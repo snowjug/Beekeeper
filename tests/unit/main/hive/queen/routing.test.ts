@@ -43,6 +43,8 @@ const TASKS = [
   'open youtube and then tell me what the page says',
   'open alias.txt and then tell me what it says',
   'write an e-mail to Priya about the report',
+  'email the report to a friend',
+  'e-mail the report to a friend',
   'open command and then tell me what is open',
   'open notes helper and then tell me what is open',
   'open registry and then tell me what you see',

@@ -105,7 +105,7 @@ the worst. The roadmap asks for this number to be published with the release.
    Nothing more was done."), the open card goes away and nothing else runs.
 5. Start another task (`open Notepad and then open Calculator`) and press Esc at once: the task stops too, and so does
    the bar. Wait half a minute: no window opens after the stop, however slow the PC was to find the apps.
-6. Start another task that asks you something in the bar that is not a permission (`e-mail the report to a friend`
+6. Start another task that asks you something in the bar that is not a permission (`email the report to a friend`
    makes it ask who) and, while that question waits, hide the bar with the hotkey `Ctrl+Shift+Space`, not with Esc: Esc
    is the emergency stop and ends the task, as step 5 shows. Press the hotkey again: the bar comes back **with the task
    card**, the question still waiting. A permission card is not kept like that: start the task of DR-03 step 2 and hide
@@ -122,7 +122,7 @@ the worst. The roadmap asks for this number to be published with the release.
    "Did not work", "Stopped") and the time since the start ("+4s", "+1m 05s"). A new step appears without pressing
    anything while the task goes on. A step that was allowed but that the command could not do (an app that is not on
    the PC, a page the browser cannot open, a forecast that cannot be had) reads "Did not work", not "Done".
-3. Start a task whose request leaves something open, so that the model asks you (for example `e-mail the report to a
+3. Start a task whose request leaves something open, so that the model asks you (for example `email the report to a
 friend`, which makes it ask who), and hide the bar at once with `Ctrl+Shift+Space` (not Esc, which stops the task).
    When the question arises a Windows notification "Beekeeper has a question" appears once, with the question. Click
    it: the bar opens with the question.

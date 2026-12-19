@@ -40,6 +40,7 @@ const ACTIONS: ReadonlySet<string> = new Set([
   'look',
   'send',
   'email',
+  'e-mail',
   'mail',
   'forward',
   'reply',
