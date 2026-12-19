@@ -65,6 +65,55 @@ describe('describing a change of the Guardian settings', () => {
     const next = changed({ appRules: [{ app: 'My Secret App.exe', access: 'ask' }] });
     expect(describeGuardianChange(defaults, next)).toBe('app rules +my secret app ask');
   });
+
+  describe('when a program has more than one rule', () => {
+    const rules = (...access: Array<'never' | 'ask' | 'allow'>) =>
+      changed({ appRules: access.map((one) => ({ app: 'notepad', access: one })) });
+
+    it.each([
+      [['never', 'allow'], ['allow'], 'app rules notepad never -> allow'],
+      [['allow', 'never'], ['allow'], 'app rules notepad never -> allow'],
+      [['ask', 'never', 'allow'], ['ask'], 'app rules notepad never -> ask'],
+      [['allow'], ['allow', 'never'], 'app rules notepad allow -> never'],
+      [['allow'], ['ask', 'allow'], 'app rules notepad allow -> ask'],
+    ] as const)(
+      'names the access that applies, the strictest: %j then %j',
+      (before, after, text) => {
+        expect(describeGuardianChange(rules(...before), rules(...after))).toBe(text);
+      },
+    );
+
+    it.each([
+      [['ask', 'allow'], ['ask']],
+      [['never'], ['never', 'allow']],
+      [
+        ['never', 'ask'],
+        ['ask', 'never'],
+      ],
+    ] as const)(
+      'says nothing when the access that applies is the same: %j then %j',
+      (before, after) => {
+        expect(describeGuardianChange(rules(...before), rules(...after))).toBeNull();
+      },
+    );
+
+    it('names a program whose last rule was removed, and one whose rules were all added', () => {
+      expect(describeGuardianChange(rules('never', 'allow'), defaults)).toBe('app rules -notepad');
+      expect(describeGuardianChange(defaults, rules('allow', 'never'))).toBe(
+        'app rules +notepad never',
+      );
+    });
+
+    it('keeps the rules of one title apart from those of another', () => {
+      const bank = (access: 'never' | 'allow') => ({ app: 'chrome', title: 'Bank', access });
+      const news = (access: 'never' | 'allow') => ({ app: 'chrome', title: 'News', access });
+      const before = changed({ appRules: [bank('never'), news('allow')] });
+      const after = changed({ appRules: [bank('allow'), news('allow')] });
+      expect(describeGuardianChange(before, after)).toBe(
+        'app rules chrome (title "Bank") never -> allow',
+      );
+    });
+  });
 });
 
 describe('auditing the Guardian settings', () => {

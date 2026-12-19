@@ -169,6 +169,10 @@ All notable changes to Beekeeper are documented here. The format follows
   (it is told to stop at once). Before, the mode was looked at only before each effect, so a helper that had begun
   but not yet done its work could still finish it. The step is then told that it did not work, and not that nothing was
   changed, since what the helper had done by then is not known.
+- Changing or removing one of several rules for the same program in Settings > Guardian is now written in the audit
+  log. Before, the log compared only the rule that was written last for each program, while the policy applies the
+  strictest, so removing a "never" rule that stood next to an "allow" rule for the same program (a loosening) left no
+  entry. The entry now names the access that applies, the strictest, before and after.
 - Switching read-only mode on while a click or typing of a task is under way on the screen no longer stops the whole
   assistant. The step was ended (as it should be), but the screen engine was left stopped, and the watch for a user who
   takes over read that as the user pressing Escape twice: it ended the task, the speech, the streams and every open

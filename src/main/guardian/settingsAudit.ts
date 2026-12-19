@@ -1,6 +1,12 @@
 /** What changed in the Guardian settings, as one line for the audit log. */
 import type { AuditRecord } from '@shared/guardian/audit';
-import { normalizeAppName, type AppRule, type GuardianSettings } from '@shared/guardian/policy';
+import {
+  ACCESS_STRICTNESS,
+  normalizeAppName,
+  type AppAccess,
+  type AppRule,
+  type GuardianSettings,
+} from '@shared/guardian/policy';
 import type { Logger } from '@shared/logger';
 
 const ACCESS_FIELDS = [
@@ -14,9 +20,25 @@ function ruleKey(rule: AppRule): string {
   return rule.title ? `${app} (title "${rule.title}")` : app;
 }
 
+/**
+ * The access that applies for each program (and window title): the strictest of the rules that name it, as the policy
+ * takes it when it meets more than one. A change is a change of that, and not of whichever rule was written last.
+ */
+function effectiveAccess(rules: readonly AppRule[]): Map<string, AppAccess> {
+  const found = new Map<string, AppAccess>();
+  for (const rule of rules) {
+    const key = ruleKey(rule);
+    const have = found.get(key);
+    if (have === undefined || ACCESS_STRICTNESS[rule.access] > ACCESS_STRICTNESS[have]) {
+      found.set(key, rule.access);
+    }
+  }
+  return found;
+}
+
 function describeRules(previous: readonly AppRule[], next: readonly AppRule[]): string | null {
-  const before = new Map(previous.map((rule) => [ruleKey(rule), rule.access]));
-  const after = new Map(next.map((rule) => [ruleKey(rule), rule.access]));
+  const before = effectiveAccess(previous);
+  const after = effectiveAccess(next);
   const changes: string[] = [];
   for (const [key, access] of after) {
     const was = before.get(key);

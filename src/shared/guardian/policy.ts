@@ -141,7 +141,11 @@ export function isBuiltinBlockedApp(
   );
 }
 
-const ACCESS_STRICTNESS: Readonly<Record<AppAccess, number>> = { allow: 0, ask: 1, never: 2 };
+export const ACCESS_STRICTNESS: Readonly<Record<AppAccess, number>> = {
+  allow: 0,
+  ask: 1,
+  never: 2,
+};
 
 /**
  * The most restrictive rule that matches the window, or null when none does. A rule with a title
