@@ -1746,13 +1746,17 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
         await clearMarks(marked, ctx.signal);
         // The call to the engine ended in doubt (it did not answer, it stopped, the task was cut short): the step may
         // have been done. Only an engine that says it refused the step has certainly not done it.
+        const maybeDone = happened || (acting && !refusedByEngine(error));
         if (acting && planned.edit !== undefined && !refusedByEngine(error)) {
           looks.fieldOf(taskId).applyUncertain(planned.edit);
         }
+        // A step that may have changed the screen is checked before the task may end well, as one that was done is.
+        const unsure = (result: CommandResult): CommandResult =>
+          maybeDone ? { ...result, mayHaveActed: true } : result;
         if (error instanceof ScreenOff) {
           // Not a step that missed, and not the user's takeover: the user switched the screen off.
           looks.lose(taskId, SCREEN_OFF);
-          return failure(ctx, happened ? SCREEN_OFF_AFTER : SCREEN_OFF);
+          return unsure(failure(ctx, happened ? SCREEN_OFF_AFTER : SCREEN_OFF));
         }
         if (switchedOn) {
           // Not the engine's own failure, and not a step that missed: the mode ended it, and what it did is not known.
@@ -1760,15 +1764,39 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
             taskId,
             'Read-only mode ended the last step, so what you saw may be out of date.',
           );
-          return failure(ctx, SWITCHED_ON_UNDER_WAY);
+          return unsure(failure(ctx, SWITCHED_ON_UNDER_WAY));
         }
         met(taskId, error);
+        if (happened) {
+          // The engine did the step and only what came of it could not be seen (the user took over, or a look failed):
+          // the step was done, and the model is told so, or it may do it again.
+          looks.lose(
+            taskId,
+            'The last step was done, but what came of it could not be seen, so what you saw may be out of date.',
+          );
+          return {
+            cards: [
+              note(
+                ctx,
+                `${done} What came of it could not be seen: ${describeDesktopError(error)} Look at the screen before you do anything more.`,
+              ),
+            ],
+            stepNote: 'done; what came of it could not be seen',
+          };
+        }
         looks.lose(
           taskId,
           'The last step did not finish cleanly, so what you saw may be out of date.',
         );
         looks.miss(taskId);
-        return failure(ctx, describeDesktopError(error));
+        return unsure(
+          failure(
+            ctx,
+            maybeDone
+              ? `${describeDesktopError(error)} The step may have been done all the same: look at the screen before you try it again.`
+              : describeDesktopError(error),
+          ),
+        );
       }
     }),
 

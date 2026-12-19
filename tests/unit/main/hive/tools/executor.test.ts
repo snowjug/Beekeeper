@@ -571,6 +571,54 @@ describe('what a command read from outside', () => {
   });
 });
 
+describe('a step that may have changed the screen though it did not end as done', () => {
+  function step(extra: { failed?: boolean; mayHaveActed?: boolean }) {
+    const module: AnyCommandModule = {
+      id: 'maybe-step',
+      number: 96,
+      group: 'assistant',
+      title: 'Maybe a step',
+      icon: 'app',
+      examples: [],
+      match: () => null,
+      run: (_slots, ctx) => ({
+        cards: [
+          { kind: 'text', id: ctx.newId(), createdAt: ctx.now.getTime(), markdown: 'it ended' },
+        ],
+        ...extra,
+      }),
+    };
+    const tool = defineTool({
+      name: 'maybe_step',
+      description: 'a step',
+      args: z.object({}).strict(),
+      plan: () => ({
+        ok: true,
+        command: 'maybe-step',
+        slots: {},
+        gate: { kind: 'system.info', summary: 'A step' },
+      }),
+    });
+    return { module, tool };
+  }
+
+  it('is told to the planner when the command says so, and is still a step that failed', async () => {
+    const { module, tool } = step({ failed: true, mayHaveActed: true });
+    const { run, task, call } = setup({}, { toolbox: new Toolbox([tool]), modules: [module] });
+    const outcome = await run(call('maybe_step'), task);
+    expect(outcome.status).toBe('failed');
+    expect(outcome.mayHaveActed).toBe(true);
+  });
+
+  it('is not said when the command does not say it', async () => {
+    const { module, tool } = step({ failed: true });
+    const { run, task, call } = setup({}, { toolbox: new Toolbox([tool]), modules: [module] });
+    const outcome = await run(call('maybe_step'), task);
+    expect(outcome.status).toBe('failed');
+    expect(outcome.mayHaveActed).toBeUndefined();
+  });
+});
+
 describe('how much of what a tool read the model is shown', () => {
   /** A command that reads `size` characters (as one text) and may say what else it only had checked. */
   function reader(size: number, extra: { scanText?: string } = {}) {

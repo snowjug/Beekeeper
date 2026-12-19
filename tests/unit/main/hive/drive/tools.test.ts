@@ -1757,6 +1757,8 @@ describe('when read-only mode is switched on while a step on the screen is under
       expect(outcome.observation).not.toBe(NOT_ALLOWED);
       expect(outcome.observation).toContain('Read-only mode was switched on');
       expect(outcome.observation).toContain('may or may not have been done');
+      // It may have been done, so the task is checked after it, as after a step that was.
+      expect(outcome.mayHaveActed).toBe(true);
       // The screen is not what it was seen as: the next step needs a new look.
       expect(outcome.pictures).toBeUndefined();
     },
@@ -2599,6 +2601,59 @@ describe('when a step goes wrong', () => {
     const again = await run(task, 'click', open);
     expect(again.status).toBe('done');
     expect(desktop.acts).toHaveLength(1);
+  });
+
+  it('tells a step that ended in doubt as one that may have been done, so that the task is checked after it', async () => {
+    const { run, begin, desktop } = setup();
+    const task = begin();
+    await run(task, 'look_at_screen');
+    desktop.actError = new DesktopError('timeout', 'raw');
+    const failed = await run(task, 'click', open);
+    expect(failed.status).toBe('failed');
+    expect(failed.mayHaveActed).toBe(true);
+    expect(failed.observation).toContain('may have been done');
+  });
+
+  it('does not say that a step that the engine refused may have been done: it was not', async () => {
+    const { run, begin, desktop } = setup();
+    const task = begin();
+    await run(task, 'look_at_screen');
+    desktop.actError = new DesktopError('rejected', 'raw');
+    const failed = await run(task, 'click', open);
+    expect(failed.status).toBe('failed');
+    expect(failed.mayHaveActed).toBeUndefined();
+    expect(failed.observation).not.toContain('may have been done');
+  });
+
+  it('tells a step that the engine did, and whose result could not be seen, as done, and says so: it is not done again', async () => {
+    const { run, begin, desktop } = setup();
+    const task = begin();
+    await run(task, 'look_at_screen');
+    // The engine does the step, and the looks that follow it fail (the user took over, or the engine did not answer).
+    desktop.whileActing = () => {
+      desktop.observeError = new DesktopError('timeout', 'raw');
+    };
+    const outcome = await run(task, 'click', open);
+    expect(outcome.status).toBe('done');
+    expect(outcome.observation).toContain('could not be seen');
+    expect(outcome.observation).toContain('before you do anything more');
+    expect(outcome.summary).toContain('done; what came of it could not be seen');
+    expect(outcome.pictures).toBeUndefined();
+    expect(desktop.acts).toHaveLength(1);
+  });
+
+  it('tells a step that was done and then lost its picture to the screen being switched off as one that may have changed it', async () => {
+    const on = { value: true };
+    const { run, begin, desktop } = setup({ mayCapture: () => on.value });
+    const task = begin();
+    await run(task, 'look_at_screen');
+    desktop.whileActing = () => {
+      on.value = false;
+    };
+    const outcome = await run(task, 'click', open);
+    expect(outcome.status).toBe('failed');
+    expect(outcome.mayHaveActed).toBe(true);
+    expect(outcome.observation).toContain('switched off');
   });
 
   it('does the same when the window in front was not the one the user was asked about', async () => {

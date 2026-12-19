@@ -40,6 +40,8 @@ export interface StepOutcome {
   cards: Card[];
   /** What the model is shown next to the text, such as what is on the screen. */
   pictures?: Picture[];
+  /** The step did not end as done, but it may have changed the screen all the same: see `CommandResult.mayHaveActed`. */
+  mayHaveActed?: boolean;
 }
 
 export interface ExecutorDeps {
@@ -544,6 +546,10 @@ export function createToolRunner(deps: ExecutorDeps): ToolRunner {
       observation === '' ? 'Done.' : observation,
       cards,
     );
-    return pictures.length === 0 ? finished : { ...finished, pictures };
+    return {
+      ...finished,
+      ...(pictures.length === 0 ? {} : { pictures }),
+      ...(result.mayHaveActed === true ? { mayHaveActed: true } : {}),
+    };
   };
 }

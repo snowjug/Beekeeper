@@ -557,10 +557,12 @@ export async function runPlan(
         screenMoved = true;
       }
       // Work that came after a check found something missing is checked again, whichever tool did it: the model may go
-      // about it another way than the one that was checked.
+      // about it another way than the one that was checked. A step of a tool that works the screen that ended in doubt (the
+      // engine did not say whether it did it) may have changed it all the same, and the verdict is not believed after it.
       if (
-        outcome.status === 'done' &&
-        (deps.checked?.has(call.name) === true || missing !== null)
+        (outcome.status === 'done' &&
+          (deps.checked?.has(call.name) === true || missing !== null)) ||
+        outcome.mayHaveActed === true
       ) {
         acted = true;
       }

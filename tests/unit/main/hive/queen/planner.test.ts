@@ -1559,6 +1559,52 @@ describe('a task that worked the screen is checked before it ends', () => {
     expect(result.answer).not.toContain('all is fine');
   });
 
+  it('does not take the verdict of a check for the end when a step that the checker took ended in doubt: it may have changed the screen, so the result is checked again', async () => {
+    const { start, requests } = setup(
+      [
+        [call('open_app', {}, 'a'), done],
+        [text('I opened the report.'), done],
+        // The checker clicks something, the engine does not say whether it did it, and the checker says that all is well.
+        [call('open_app', {}, 'b'), done],
+        [text('CHECKED: it shows the report.'), done],
+        [text('CHECKED: the report is open, and nothing else changed.'), done],
+      ],
+      (called) =>
+        Promise.resolve(
+          called.id === 'b' ? outcome({ status: 'failed', mayHaveActed: true }) : outcome(),
+        ),
+      undefined,
+      checked,
+    );
+    const result = await start();
+    expect(requests).toHaveLength(5);
+    expect(asksAgain(requests, 4)).toContain('CHECKED:');
+    expect(result).toMatchObject({
+      state: 'succeeded',
+      answer: 'I opened the report.\n\nChecked: the report is open, and nothing else changed.',
+    });
+  });
+
+  it('takes the verdict of a check for the end when a step that the checker took did not happen: it was refused, so the screen is as it was', async () => {
+    const { start, requests } = setup(
+      [
+        [call('open_app', {}, 'a'), done],
+        [text('I opened the report.'), done],
+        [call('open_app', {}, 'b'), done],
+        [text('CHECKED: it shows the report.'), done],
+      ],
+      (called) => Promise.resolve(called.id === 'b' ? outcome({ status: 'failed' }) : outcome()),
+      undefined,
+      checked,
+    );
+    const result = await start();
+    expect(requests).toHaveLength(4);
+    expect(result).toMatchObject({
+      state: 'succeeded',
+      answer: 'I opened the report.\n\nChecked: it shows the report.',
+    });
+  });
+
   it('checks again the work that came after a check found something missing, whatever tool did it', async () => {
     const { start, requests } = setup(
       [

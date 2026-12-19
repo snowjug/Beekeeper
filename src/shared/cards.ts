@@ -340,6 +340,12 @@ export interface CommandResult {
   /** For the timeline of a task: how a step that is done really ended, when "done" alone would mislead. */
   stepNote?: string;
   /**
+   * For a planner and nobody else: the step did not end as done, but it may have changed what is on the screen all the same
+   * (the engine did not say whether it did it, or what came of it could not be seen). The task is checked before it may end
+   * well, as after a step that was done.
+   */
+  mayHaveActed?: boolean;
+  /**
    * For a planner and nobody else: the pictures that come with this result were handed over without their words
    * having been read, so nothing in them was checked for instructions. The task is then treated as one that read an
    * injection: every change asks.
