@@ -687,7 +687,10 @@ with Beekeeper.
 1. Ask `walk me through changing the font size in Notepad`. The task asks to use the screen, reads the window and looks at
    the screen once, then says in words what to do first and draws a box around the right control (the Format or View menu,
    or Font). It does not click anything. It asks you to tell it when you have done the step, or waits for the window to
-   change; once you have, it reads the window again, and shows the next step.
+   change; once you have, it reads the window again, and shows the next step. While it waits, what it said about the step is
+   on the task card under the status line (it is gone when the task ends, and the answer stays), and a screen reader says
+   each new instruction once. **Show steps** lists a mark with its reference (`Marked button "Save" (r1.1)...`) and a wait
+   as "Something changed..." or "Nothing changed...", and a mark that could not be placed says why.
 2. At a step where the control that is needed is not yet in the window (a menu that is closed), the task says where to look
    in words and does not point at something else.
 3. Ask for something in the program that you have never used with Beekeeper (`walk me through saving this file as a PDF`

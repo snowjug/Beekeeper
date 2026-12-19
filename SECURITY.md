@@ -153,7 +153,11 @@ architecture is built around "renderers cannot do anything the main process has 
   stop. What a tool returns is wrapped as data inside a block with a random boundary the text cannot forge, scanned for
   signs of injection on normalised text, and a flagged result raises every later step of the task to a click and shows
   a warning on the task card (also on the card of a step that asks anyway, at the level "Ask every time", for a rule that
-  says ask, or for a step that always needs a click: what was read leads what the card says); a step that needs a
+  says ask, or for a step that always needs a click: what was read leads what the card says); what the model says while it
+  works (the words that come with its tool calls, such as the instruction of a guided step: the newest three, each at most
+  600 characters, made plain) is shown on the task card as text, never read as markup or as an instruction, kept only in
+  memory and dropped when the task ends, and the detail of a step (at most 300 characters: what a mark pointed at, what a
+  wait saw, or why a mark could not be placed) is the text that the step showed on the card; a step that needs a
   permission as well (a paste uses the clipboard) is asked about once, with
   both said in the one question, and a question that was open while your settings changed, or while the task read
   orders, is asked again for a reason that is new, so that a click on one question is never taken for the answer to
