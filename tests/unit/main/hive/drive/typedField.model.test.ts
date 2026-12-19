@@ -94,6 +94,8 @@ interface Operation {
   edit: FieldEdit;
   /** Guardian asks about it whatever the field says: a paste needs the permission for the clipboard. */
   asks?: boolean;
+  /** Not a step of the task: the user took over, and the tools are told of that, not of an edit. */
+  takeover?: boolean;
   happens: (program: Program) => void;
 }
 
@@ -291,6 +293,30 @@ function setText(program: Program, text: string, where: number): void {
 /** One step of a task, chosen at random, with what it means to the program fixed when it is chosen. */
 function operation(random: Random): Operation {
   const kind = random.int(0, 99);
+  if (kind >= 97) {
+    // The user takes over while the task waits: they click somewhere else in the box, select a part of it, or take a few
+    // characters away, and the task goes on from there. What the user types is theirs, and is not the guard's to hold.
+    const a = random.next();
+    const b = random.next();
+    const mode = random.int(0, 2);
+    const at = (program: Program, fraction: number): number =>
+      Math.floor(fraction * (program.text.length + 1));
+    return {
+      name:
+        ['the user clicks elsewhere', 'the user selects', 'the user deletes'][mode] ??
+        'the user acts',
+      edit: { kind: 'lost' },
+      takeover: true,
+      happens: (p) => {
+        if (mode === 0) p.put(at(p, a));
+        else if (mode === 1) p.select(at(p, a), at(p, b));
+        else {
+          p.put(at(p, a));
+          p.remove(1 + Math.floor(b * 4), 0);
+        }
+      },
+    };
+  }
   if (kind < 34) {
     const text = random.pick(PIECES);
     return {
@@ -356,6 +382,13 @@ describe('a step that makes the text of a box look like a key is refused or aske
       const program = new Program(random.pick(PIECES));
       const steps: string[] = [];
       for (const step of random.list(1, 40, () => operation(random))) {
+        if (step.takeover === true) {
+          // Nothing is checked or asked: it is not a step. The tools are told, and the user does what they do.
+          steps.push(step.name);
+          field.takenOver();
+          step.happens(program);
+          continue;
+        }
         const refused = field.check(step.edit) !== null;
         steps.push(`${step.name}${refused ? ' (refused)' : ''}`);
         if (refused) continue;

@@ -349,12 +349,14 @@ class Looks {
     this.remember(taskId, look);
   }
 
-  /** The user took over the mouse or keyboard: what the task saw is out of date until it looks again. */
+  /** The user took over the mouse or keyboard: what the task saw is out of date until it looks again, and so is the field. */
   interrupt(taskId: string, why: string): void {
     if (!this.began(taskId)) return;
     this.look = null;
     this.lost = why;
     this.interruption = true;
+    // The user may have moved the cursor or changed the text: what was typed is not followed as a field any more.
+    this.field.takenOver();
   }
 
   /** A step ended in doubt: what was seen before it cannot be acted on any more. */

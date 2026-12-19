@@ -196,7 +196,10 @@ architecture is built around "renderers cannot do anything the main process has 
   another are tried as one piece at every place of what was typed, also with what stands between the pieces deleted, and
   a deletion is tried for each character of what was typed (a colon, or a letter in front of a key, is all that can keep
   it from being one); Enter and Tab put the line break or the tab in at the cursor and take the cursor away, as a key
-  that may as well send a form or leave the field. Where the text can no
+  that may as well send a form or leave the field. When you take over the mouse or the keyboard while the task waits,
+  what it typed is followed no more: you may have put the cursor anywhere in the field, or changed the text, so every
+  typing and deletion after that asks, whatever the level and the rules say, and a fresh look does not bring the old
+  cursor back. Where the text can no
   longer be followed (typing or deleting again after something was typed or
   deleted since the cursor was lost, or after a key moved it), the step asks, whatever the level and the rules say, as
   it cannot be held against what the field really holds; so it does where something may be selected (Shift with an

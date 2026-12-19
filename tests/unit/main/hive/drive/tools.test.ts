@@ -2731,6 +2731,23 @@ describe('each way of working the screen', () => {
       expect((await run(task, 'type_text', { text: 'sk-' })).status).toBe('done');
     });
 
+    it.each([false, true])(
+      'is refused at its last piece only when the user took over and the cursor may be anywhere: %s',
+      async (tookOver) => {
+        const { run, task, desktop, interrupted } = await looked(changing());
+        expect((await run(task, 'type_text', { text: `k-${FILLER}` })).status).toBe('done');
+        if (tookOver) {
+          // While the task waits, the user clicks at the start of the field; the task looks again and goes on.
+          interrupted('task-1');
+          expect((await run(task, 'look_at_screen')).status).toBe('done');
+        }
+        const last = await run(task, 'type_text', { text: 's' });
+        expect(last.status).toBe(tookOver ? 'refused' : 'done');
+        if (tookOver) expect(last.observation).toContain('looks like a password or a key');
+        expect(desktop.acts).toHaveLength(tookOver ? 1 : 2);
+      },
+    );
+
     it('is refused when invisible characters pad it out: they are in the field, and a reader does not see them', async () => {
       const { run, task, desktop } = await looked(changing());
       expect((await run(task, 'type_text', { text: 'sk-' })).status).toBe('done');
@@ -2962,6 +2979,40 @@ describe('each way of working the screen', () => {
         autonomy: 'allow-list' as const,
         appRules: [{ app: 'notepad', access: 'allow' as const }],
       };
+
+      it('asks about every typing after the user took over, though the program is allowed: what is in the field is not what was followed', async () => {
+        const { run, task, approvals, interrupted } = await looked({
+          ...changing(),
+          guardian: allowed,
+        });
+        expect((await run(task, 'type_text', { text: 'abc' })).status).toBe('done');
+        expect(approvals.asked).toHaveLength(0);
+        interrupted('task-1');
+        expect((await run(task, 'look_at_screen')).status).toBe('done');
+        approvals.asked.length = 0;
+        // Typing and deleting both ask, from then on and after every look: the user may have changed anything.
+        expect((await run(task, 'type_text', { text: 'def' })).status).toBe('done');
+        expect((await run(task, 'press_keys', { keys: ['backspace'] })).status).toBe('done');
+        expect((await run(task, 'look_at_screen')).status).toBe('done');
+        expect((await run(task, 'type_text', { text: 'ghi' })).status).toBe('done');
+        expect(approvals.asked.map((asked) => asked.prompt.title)).toEqual([
+          'Type "def"',
+          'Press backspace',
+          'Type "ghi"',
+        ]);
+      });
+
+      it('asks about nothing after a takeover when nothing was typed before it', async () => {
+        const { run, task, approvals, interrupted } = await looked({
+          ...changing(),
+          guardian: allowed,
+        });
+        interrupted('task-1');
+        expect((await run(task, 'look_at_screen')).status).toBe('done');
+        approvals.asked.length = 0;
+        expect((await run(task, 'type_text', { text: 'abc' })).status).toBe('done');
+        expect(approvals.asked).toHaveLength(0);
+      });
 
       it('asks about the next step that types or deletes, though the program is allowed, and about no other', async () => {
         const { run, task, approvals } = await looked({ ...changing(), guardian: allowed });

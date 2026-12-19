@@ -258,6 +258,17 @@ export class TypedField {
     }
   }
 
+  /**
+   * The user took over the mouse or the keyboard: they may have clicked somewhere else in the field, typed, deleted or
+   * pasted, or gone to another field altogether. The cursor is not known from here on, and what is followed is no longer
+   * what the field holds, so it proves no piece harmless: all typing and deletion after it asks, for the rest of the task,
+   * and a fresh look does not bring the old cursor back. Where nothing was typed there is nothing to lose track of.
+   */
+  takenOver(): void {
+    if (this.text.length > 0) this.blind = true;
+    this.moveWithoutKnowing();
+  }
+
   /** What is typed or deleted where something may be selected takes it away, and what it was is not known. */
   private takeSelection(): void {
     if (this.selecting && this.text.length > 0) this.blind = true;
