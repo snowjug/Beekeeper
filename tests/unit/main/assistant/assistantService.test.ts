@@ -13,6 +13,7 @@ import {
 } from '@main/assistant/assistantService';
 import type { StartResult } from '@main/hive/queen/manager';
 import { builtinApps } from '@main/system/builtinApps';
+import { createScreenshotApi } from '@main/system/screenshots';
 import type { AppMatch, SystemApi } from '@main/system/types';
 import {
   createFakeLogger,
@@ -21,6 +22,7 @@ import {
   NOW,
   sampleForecast,
 } from '../commands/helpers';
+import { createMemoryFs } from '../system/support';
 
 /** The same object, with every function of it writing its name in `calls` before it does what it did. */
 function recording<T extends object>(target: T, name: string, calls: string[]): T {
@@ -334,6 +336,34 @@ describe('a command that waits for the PC when its request is replaced or stoppe
       { kind: 'status', tone: 'warning', icon: 'lock', title: 'Read-only mode is on' },
     ]);
     expect(result.speech).toBe('Screenshot saved.');
+  });
+
+  it('saves nothing, and says that the mode is on, when the mode begins while the screen is being captured: a picture is not written after the mode is on', async () => {
+    const holder: { settings?: { guardian: { readOnly: boolean } } } = {};
+    const fs = createMemoryFs();
+    const screenshots = createScreenshotApi({
+      fs,
+      picturesDir: 'C:\\Users\\me\\Pictures\\Beekeeper',
+      now: () => NOW.getTime(),
+      capture: () => {
+        // The request was made, and let in, with the mode off; it is on when the screen has been captured.
+        if (holder.settings !== undefined) holder.settings.guardian.readOnly = true;
+        return Promise.resolve({ png: Buffer.from([1, 2, 3]), width: 800, height: 600 });
+      },
+    });
+    const { service, services, settings } = setup({
+      system: { takeScreenshot: (signal, look) => screenshots.takeScreenshot(signal, look) },
+    });
+    holder.settings = settings;
+    const result = await service.submit('take a screenshot', 'text');
+
+    expect(fs.files.size).toBe(0);
+    expect(fs.dirs.size).toBe(0);
+    expect(services.ui.openCaptureStudio).not.toHaveBeenCalled();
+    expect(result.cards).toMatchObject([
+      { kind: 'status', tone: 'warning', icon: 'lock', title: 'Read-only mode is on' },
+    ]);
+    expect(result.speech).toBe("Read-only mode is on, so I can't do that.");
   });
 });
 

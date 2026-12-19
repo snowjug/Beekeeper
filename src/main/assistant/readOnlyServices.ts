@@ -71,10 +71,32 @@ export class ReadOnlyError extends Error {
   }
 }
 
+/** What the guard tells of the calls that it lets through and of those that it refuses. */
+interface Mode {
+  isReadOnly(): boolean;
+  /** A call that changes something was let through. */
+  passed(): void;
+  /** A call was refused: the mode was on when it was made, or came on before its last look. */
+  refused(): void;
+  /** A call that was let through was stopped by its last look, before it changed anything. */
+  vetoed(): void;
+}
+
+/**
+ * The calls that are given a last look, which is asked as the last thing before they write something, since the mode
+ * can be switched on in the time that they take (the screen is captured): `args` as the caller made them, and the look in
+ * the place where the call takes it. A look that says no throws `ReadOnlyError`, and nothing is written.
+ */
+type LastLook = (args: readonly unknown[], look: () => void) => unknown[];
+const LAST_LOOKS = {
+  system: { takeScreenshot: (args, look) => [args[0], look] },
+} as const satisfies Record<string, Record<string, LastLook>>;
+
 function guarded<T extends object>(
   service: T,
   effects: Readonly<Record<string, Effect>>,
-  isReadOnly: () => boolean,
+  mode: Mode,
+  lastLooks: Readonly<Record<string, LastLook>> = {},
 ): T {
   return new Proxy(service, {
     get(target, property) {
@@ -84,9 +106,26 @@ function guarded<T extends object>(
       const effect = Object.hasOwn(effects, property) ? effects[property] : 'changes';
       if (effect === 'looks')
         return (...args: unknown[]): unknown => Reflect.apply(call, target, args);
+      const lastLook = Object.hasOwn(lastLooks, property) ? lastLooks[property] : undefined;
       return (...args: unknown[]): unknown => {
-        if (isReadOnly()) throw new ReadOnlyError();
-        return Reflect.apply(call, target, args);
+        if (mode.isReadOnly()) {
+          mode.refused();
+          throw new ReadOnlyError();
+        }
+        mode.passed();
+        const given =
+          lastLook === undefined
+            ? args
+            : lastLook(args, () => {
+                if (mode.isReadOnly()) throw new ReadOnlyError();
+              });
+        const answer = Reflect.apply(call, target, given);
+        if (!(answer instanceof Promise)) return answer;
+        // A call that its own last look stopped has changed nothing, and is a refusal as one at its start is.
+        return answer.catch((error: unknown) => {
+          if (error instanceof ReadOnlyError) mode.vetoed();
+          throw error;
+        });
       };
     },
   });
@@ -100,12 +139,21 @@ export function guardForReadOnly(
   services: CommandServices,
   isReadOnly: () => boolean,
 ): CommandServices {
+  return guardedBy(services, {
+    isReadOnly,
+    passed: () => undefined,
+    refused: () => undefined,
+    vetoed: () => undefined,
+  });
+}
+
+function guardedBy(services: CommandServices, mode: Mode): CommandServices {
   return {
     ...services,
-    system: guarded(services.system, READ_ONLY_EFFECTS.system, isReadOnly),
-    notes: guarded(services.notes, READ_ONLY_EFFECTS.notes, isReadOnly),
-    timers: guarded(services.timers, READ_ONLY_EFFECTS.timers, isReadOnly),
-    ui: guarded(services.ui, READ_ONLY_EFFECTS.ui, isReadOnly),
+    system: guarded(services.system, READ_ONLY_EFFECTS.system, mode, LAST_LOOKS.system),
+    notes: guarded(services.notes, READ_ONLY_EFFECTS.notes, mode),
+    timers: guarded(services.timers, READ_ONLY_EFFECTS.timers, mode),
+    ui: guarded(services.ui, READ_ONLY_EFFECTS.ui, mode),
   };
 }
 
@@ -124,18 +172,24 @@ export interface ReadOnlyWatch {
 
 /** `guardForReadOnly`, with a note of the calls that changed something and of those that were refused. */
 export function watchReadOnly(services: CommandServices, isReadOnly: () => boolean): ReadOnlyWatch {
+  let passed = 0;
   let refused = false;
-  let changed = false;
-  // Asked only for the calls that change something.
-  const asked = (): boolean => {
-    const on = isReadOnly();
-    if (on) refused = true;
-    else changed = true;
-    return on;
-  };
   return {
-    services: guardForReadOnly(services, asked),
+    services: guardedBy(services, {
+      isReadOnly,
+      passed: () => {
+        passed += 1;
+      },
+      refused: () => {
+        refused = true;
+      },
+      // It was let through, and its own last look refused it before it changed anything: a refusal like any other.
+      vetoed: () => {
+        passed -= 1;
+        refused = true;
+      },
+    }),
     refused: () => refused,
-    changed: () => changed,
+    changed: () => passed > 0,
   };
 }

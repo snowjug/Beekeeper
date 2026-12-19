@@ -248,6 +248,32 @@ describe('takeScreenshot', () => {
     );
   });
 
+  it('does not capture the screen when the stop comes while a picture that was kept is taken away: nothing is started after the stop', async () => {
+    const first = new AbortController();
+    const fs = createMemoryFs();
+    const capture = vi.fn(() => Promise.resolve({ png: PNG, width: 1920, height: 1080 }));
+    const api = createScreenshotApi({ capture, picturesDir: PICTURES, fs, now: () => TAKEN_AT });
+    const write = fs.writeNewFile.bind(fs);
+    fs.writeNewFile = async (path, data) => {
+      await write(path, data);
+      first.abort(new Error('first stop'));
+    };
+    const remove = fs.remove.bind(fs);
+    fs.remove = () => Promise.reject(new Error('locked'));
+    await expect(api.takeScreenshot(first.signal)).rejects.toBeInstanceOf(ScreenshotLeftBehind);
+    expect(capture).toHaveBeenCalledTimes(1);
+
+    // The next request is stopped while the kept picture is taken away (which succeeds, as the scanner let go).
+    const second = new AbortController();
+    fs.remove = async (path) => {
+      await remove(path);
+      second.abort(new Error('second stop'));
+    };
+    await expect(api.takeScreenshot(second.signal)).rejects.toThrow('second stop');
+    expect(capture).toHaveBeenCalledTimes(1);
+    expect(fs.files.size).toBe(0);
+  });
+
   it('leaves a file that was there alone, also when the next name cannot be written either: only what it made itself goes', async () => {
     const taken = `${PICTURES}\\Screenshot 2026-11-10 16-20-53.png`;
     const { api, fs } = setup({ files: [taken] });
@@ -259,5 +285,60 @@ describe('takeScreenshot', () => {
     };
     await expect(api.takeScreenshot()).rejects.toMatchObject({ code: 'failed' });
     expect([...fs.files.keys()]).toEqual([taken.toLowerCase()]);
+  });
+});
+
+describe('takeScreenshot, held to a last look before it writes', () => {
+  const no = (): never => {
+    throw new Error('Read-only mode is on.');
+  };
+
+  it('asks the last look after the screen was captured, and writes as usual when it lets it through', async () => {
+    const order: string[] = [];
+    const { api, fs } = setup({
+      capture: () => {
+        order.push('capture');
+        return Promise.resolve({ png: PNG, width: 1920, height: 1080 });
+      },
+    });
+    const result = await api.takeScreenshot(undefined, () => {
+      order.push('last look');
+    });
+    expect(order.slice(0, 2)).toEqual(['capture', 'last look']);
+    expect(fs.files.has(result.path.toLowerCase())).toBe(true);
+  });
+
+  it('writes nothing and makes no folder when the last look says no after the capture, and the request fails as the last look says', async () => {
+    const { api, fs, capture } = setup();
+    await expect(api.takeScreenshot(undefined, no)).rejects.toThrow('Read-only mode is on.');
+    expect(capture).toHaveBeenCalledTimes(1);
+    expect(fs.files.size).toBe(0);
+    expect(fs.dirs.has(PICTURES.toLowerCase())).toBe(false);
+  });
+
+  it('asks again right before the file is written, since making the folder takes a moment: nothing is written when it says no then', async () => {
+    const { api, fs } = setup();
+    let looks = 0;
+    await expect(
+      api.takeScreenshot(undefined, () => {
+        looks += 1;
+        if (looks >= 2) no();
+      }),
+    ).rejects.toThrow('Read-only mode is on.');
+    expect(looks).toBe(2);
+    expect(fs.files.size).toBe(0);
+  });
+
+  it('puts a stop before the last look: a request that was stopped ends as the stop, and the last look is not asked', async () => {
+    const stop = new AbortController();
+    const { api } = setup({
+      capture: () => {
+        stop.abort(new Error('Stopped (esc).'));
+        return Promise.resolve({ png: PNG, width: 1920, height: 1080 });
+      },
+    });
+    const look = vi.fn();
+    await expect(api.takeScreenshot(stop.signal, look)).rejects.toThrow('Stopped (esc).');
+    expect(look).not.toHaveBeenCalled();
   });
 });

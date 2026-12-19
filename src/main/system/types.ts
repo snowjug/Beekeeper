@@ -115,6 +115,9 @@ export interface ScreenshotResult {
   height: number;
 }
 
+/** The caller's last look before something is written to the disk: it throws to say no, and nothing is written then. */
+export type BeforeWrite = () => void;
+
 export interface SystemApi {
   // --- apps -----------------------------------------------------------------
   /** Fuzzy-matches installed apps (Start Menu shortcuts, UWP apps) plus built-in aliases. Best first. */
@@ -153,8 +156,13 @@ export interface SystemApi {
   power(action: 'shutdown' | 'restart' | 'sleep', signal?: AbortSignal): Promise<void>;
   /** Returns the theme that is active after the change. */
   setDarkMode(mode: 'dark' | 'light' | 'toggle', signal?: AbortSignal): Promise<'dark' | 'light'>;
-  /** A stop that comes while the screen is being captured saves nothing. */
-  takeScreenshot(signal?: AbortSignal): Promise<ScreenshotResult>;
+  /**
+   * A stop that comes while the screen is being captured saves nothing. `beforeWrite` is the caller's last look, asked
+   * after the capture and as the last thing before the folder is made and before the file is written: it throws to say no,
+   * and then nothing is written and the call fails as it threw (a request held to read-only mode, which can be switched
+   * on while the screen is captured).
+   */
+  takeScreenshot(signal?: AbortSignal, beforeWrite?: BeforeWrite): Promise<ScreenshotResult>;
 
   // --- audio / display ------------------------------------------------------
   getVolume(): Promise<VolumeState>;

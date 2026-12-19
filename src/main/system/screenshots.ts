@@ -48,7 +48,7 @@ export function createScreenshotApi(options: ScreenshotOptions): ScreenshotApi {
   /** Pictures of requests that ended, that could not be taken away: a screen may be on them, so they are not forgotten. */
   const stuck = new Set<string>();
   return {
-    async takeScreenshot(signal): Promise<ScreenshotResult> {
+    async takeScreenshot(signal, beforeWrite): Promise<ScreenshotResult> {
       signal?.throwIfAborted();
       for (const path of [...stuck]) {
         try {
@@ -58,6 +58,13 @@ export function createScreenshotApi(options: ScreenshotOptions): ScreenshotApi {
           // Still held: it stays in mind, and what was asked for now goes on.
         }
       }
+      // The kept pictures were taken away while the request could have been stopped: nothing is started after that.
+      signal?.throwIfAborted();
+      /** The last look before the disk is touched: a stop comes first, and the caller's no ends the request as it said. */
+      const mayWrite = (): void => {
+        signal?.throwIfAborted();
+        beforeWrite?.();
+      };
       let captured: Awaited<ReturnType<typeof capture>>;
       try {
         captured = await capture();
@@ -70,6 +77,8 @@ export function createScreenshotApi(options: ScreenshotOptions): ScreenshotApi {
       if (png.length === 0 || !Number.isInteger(width) || !Number.isInteger(height)) {
         throw new SystemError('failed', 'The screen capture was empty.');
       }
+      // The screen was captured while read-only mode could have been switched on: not even the folder is made then.
+      mayWrite();
 
       try {
         await fs.mkdir(picturesDir);
@@ -82,7 +91,7 @@ export function createScreenshotApi(options: ScreenshotOptions): ScreenshotApi {
       const takenAt = new Date(now());
       for (let attempt = 1; attempt <= MAX_NAME_ATTEMPTS; attempt += 1) {
         // The folder was made while the task could have been stopped: nothing is written after that.
-        signal?.throwIfAborted();
+        mayWrite();
         const path = win32.join(picturesDir, screenshotFileName(takenAt, attempt));
         try {
           await fs.writeNewFile(path, png);

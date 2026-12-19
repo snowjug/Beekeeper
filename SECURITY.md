@@ -204,7 +204,9 @@ architecture is built around "renderers cannot do anything the main process has 
   mode is on, however long ago it was asked: turning the mode on cancels the confirmations that wait or count down, and
   the click of one that is still on screen, or the end of a countdown, looks at the mode again just before it acts, and
   so does every call of a command that changes something or opens something (a command that is still looking for an app
-  when the mode is switched on opens nothing, and says that the mode is on; one that had already changed something,
+  when the mode is switched on opens nothing, and says that the mode is on; a screenshot is asked again after the screen
+  was captured, as the last thing before the folder is made and the file is written, so that nothing is saved when the
+  mode came on meanwhile; one that had already changed something,
   such as a screenshot that was saved before its preview was refused, still says what it did and gives the mode
   besides, since a change is never hidden behind "nothing was changed"); a
   request in several steps that a command only guesses at ("open Notepad
