@@ -412,11 +412,21 @@ export function createWireProvider(config: WireProviderConfig): ChatProvider {
         }
 
         const assembler = new Assembler(info.label);
+        // The answer is read in pieces and one piece holds many events, so much of it can be waiting when the caller
+        // cancels: none of that is handed over after the cancel.
+        const unlessStopped = function* (events: Iterable<ChatEvent>): Generator<ChatEvent> {
+          for (const item of events) {
+            if (signal.aborted) throw stopped();
+            yield item;
+          }
+        };
         try {
           for await (const payload of readSse(response.body, info.label)) {
+            if (signal.aborted) throw stopped();
             arm(idleTimeoutMs);
-            yield* assembler.push(payload);
+            yield* unlessStopped(assembler.push(payload));
           }
+          if (signal.aborted) throw stopped();
         } catch (error) {
           // What the model had written in calls that will never be handed over was still produced.
           yield* assembler.withhold();
@@ -428,7 +438,7 @@ export function createWireProvider(config: WireProviderConfig): ChatProvider {
           }
           throw failure;
         }
-        yield* assembler.end();
+        yield* unlessStopped(assembler.end());
       } finally {
         disarm();
         signal.removeEventListener('abort', stopOnCancel);

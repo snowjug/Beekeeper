@@ -386,6 +386,21 @@ describe('AiService streaming', () => {
     expect(events).toEqual([{ streamId: 's', done: true }]);
   });
 
+  it('shows nothing that comes after the user cancelled, whatever the runner still hands over', async () => {
+    const controller = new AbortController();
+    const { runner } = scripted([text('First'), text('After the cancel'), done]);
+    const { ai } = service({ chat: runner });
+    const events: unknown[] = [];
+    await ai.stream({ cardId: 'c', prompt: 'hi', turns: [] }, controller.signal, (e) => {
+      events.push(e);
+      controller.abort();
+    });
+    expect(events).toEqual([
+      { cardId: 'c', delta: 'First' },
+      { cardId: 'c', done: true },
+    ]);
+  });
+
   it('says that the circled answer was cut off when the model ran out of room, and still shows what there is of it', async () => {
     const { runner } = scripted([
       { type: 'provider', info: AZURE },

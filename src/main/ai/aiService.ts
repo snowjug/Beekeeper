@@ -181,6 +181,8 @@ export class AiService implements AnswerStreamer {
   ): Promise<void> {
     try {
       for await (const event of this.deps.chat.run(request, signal, options)) {
+        // Whatever still arrives after a cancel is not shown: the user asked for the answer to stop.
+        if (signal.aborted) break;
         if (event.type === 'text') sink.delta(event.delta);
         else if (event.type === 'provider') sink.source({ model: event.info.model });
         else if (event.type === 'fallback') sink.source({ notice: describeFallback(event) });

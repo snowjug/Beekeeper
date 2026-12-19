@@ -1082,6 +1082,88 @@ describe('a cancel', () => {
     }
     expect(signal?.aborted).toBe(true);
   });
+
+  describe('when the rest of the answer was already waiting', () => {
+    // The server's answer is read in pieces, and one piece can hold the rest of it: it is all there already when the
+    // caller cancels. Cancelling is a decision of the caller, and what comes after it is not handed over.
+    const call = toolDelta(0, { id: 'c', function: { name: 'open_app', arguments: '{}' } });
+
+    async function readUntilCancelled(whole: string, cancelOn: (item: ChatEvent) => boolean) {
+      const controller = new AbortController();
+      const harness = setup(() => sseResponse([whole]));
+      const seen: ChatEvent[] = [];
+      let failure: unknown = null;
+      try {
+        for await (const item of harness.provider.stream(REQUEST, controller.signal)) {
+          seen.push(item);
+          if (cancelOn(item)) controller.abort();
+        }
+      } catch (error) {
+        failure = error;
+      }
+      return { seen, failure };
+    }
+
+    it('hands over no more text, no call and no end of the answer, and says that it was cancelled', async () => {
+      const { seen, failure } = await readUntilCancelled(
+        delta('First') + delta('After the cancel') + call + finish('tool_calls') + DONE,
+        (item) => item.type === 'text',
+      );
+      expect(seen).toEqual([{ type: 'text', delta: 'First' }]);
+      expect(failure).toMatchObject({ kind: 'aborted' });
+    });
+
+    it('hands over no call that came in the same piece as what was cancelled on', async () => {
+      const oneFrame = event({
+        choices: [
+          {
+            delta: {
+              content: 'First',
+              tool_calls: [{ index: 0, id: 'c', function: { name: 'open_app', arguments: '{}' } }],
+            },
+            finish_reason: 'tool_calls',
+          },
+        ],
+      });
+      const { seen, failure } = await readUntilCancelled(
+        oneFrame + DONE,
+        (item) => item.type === 'text',
+      );
+      expect(seen).toEqual([{ type: 'text', delta: 'First' }]);
+      expect(failure).toMatchObject({ kind: 'aborted' });
+    });
+
+    it('does not say that the answer is done to a caller that cancelled on the way to its end', async () => {
+      const half = toolDelta(0, {
+        id: 'c',
+        function: { name: 'compose_email', arguments: '{"to' },
+      });
+      const { seen, failure } = await readUntilCancelled(
+        half + finish('length') + DONE,
+        (item) => item.type === 'withheld',
+      );
+      expect(seen.map((item) => item.type)).toEqual(['withheld']);
+      expect(failure).toMatchObject({ kind: 'aborted' });
+    });
+
+    it('is a cancel, and not a failure of the server, whatever else was waiting', async () => {
+      const { seen, failure } = await readUntilCancelled(
+        delta('First') + event({ error: { message: 'boom', code: 500 } }) + DONE,
+        (item) => item.type === 'text',
+      );
+      expect(seen).toEqual([{ type: 'text', delta: 'First' }]);
+      expect(failure).toMatchObject({ kind: 'aborted' });
+    });
+
+    it('is a cancel when nothing was left to hand over: the stream does not just end as if all was well', async () => {
+      const { seen, failure } = await readUntilCancelled(
+        delta('Hi') + DONE,
+        (item) => item.type === 'text',
+      );
+      expect(seen).toEqual([{ type: 'text', delta: 'Hi' }]);
+      expect(failure).toMatchObject({ kind: 'aborted' });
+    });
+  });
 });
 
 describe('a deadline that the caller set', () => {
