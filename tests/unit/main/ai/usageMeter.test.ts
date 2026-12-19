@@ -313,6 +313,18 @@ describe('the spending limit', () => {
     expect(meter.summary().remainingUsd).toBe(0);
     expect(setup(null).meter.summary()).toMatchObject({ limitUsd: null, remainingUsd: null });
   });
+
+  it('says that usage is kept whatever the month it is from, which is what clearing deletes', () => {
+    const { meter, clock } = setup(null, DEC_31);
+    expect(meter.summary().stored).toBe(false);
+    meter.record(CLOUD, { inputTokens: 1000, outputTokens: 10 });
+    expect(meter.summary().stored).toBe(true);
+    // The month is over: nothing is counted in the new one, and what was counted before is still kept.
+    clock.time = JAN_01;
+    expect(meter.summary()).toMatchObject({ total: { requests: 0 }, byProvider: [], stored: true });
+    meter.clear();
+    expect(meter.summary().stored).toBe(false);
+  });
 });
 
 describe('counting a run, whatever way it ends', () => {

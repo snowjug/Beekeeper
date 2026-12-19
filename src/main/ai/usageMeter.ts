@@ -10,6 +10,7 @@ import {
   addUsage,
   emptyUsage,
   emptyUsageFile,
+  hasStoredUsage,
   monthKeyOf,
   pruneMonths,
   remainingUnderLimit,
@@ -144,7 +145,8 @@ export class UsageMeter {
 
   summary(): UsageSummary {
     const month = monthKeyOf(this.now());
-    const providers = this.deps.store.get().months[month] ?? {};
+    const file = this.deps.store.get();
+    const providers = file.months[month] ?? {};
     const total = totalUsage(providers);
     const limit = this.deps.limitUsd();
     return {
@@ -160,6 +162,7 @@ export class UsageMeter {
         ),
       limitUsd: limit,
       remainingUsd: remainingUnderLimit(limit, total.costUsd),
+      stored: hasStoredUsage(file),
     };
   }
 

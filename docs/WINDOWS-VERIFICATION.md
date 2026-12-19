@@ -767,6 +767,10 @@ Continue with the questions asked in AI-04 and AI-07.
 5. Press **Clear usage** and then **Yes, clear it**: the lines are gone, the group reads "Nothing has been used yet."
    and a toast says "Usage cleared". Ask a question, quit Beekeeper from the tray, start it and press **Refresh**: the
    request is still counted.
+6. Quit Beekeeper from the tray and change the month in `%APPDATA%\Beekeeper\usage.json` to an earlier one (for example
+   `2026-12` to `2026-11`), as if the month had changed. Start it: the group reads "Nothing has been used this month.
+   What earlier months counted is kept until you clear it." and **Clear usage** is enabled, with no model and no limit
+   set as well. **Yes, clear it** takes the earlier counts away too.
 
 ### AI-10: Configurable spending limits
 

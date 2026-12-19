@@ -16,6 +16,7 @@ function summaryOf(requests: number): UsageSummary {
     byProvider: requests === 0 ? [] : [{ id: 'ollama', counts: { ...emptyUsage(), requests } }],
     limitUsd: null,
     remainingUsd: null,
+    stored: requests > 0,
   };
 }
 

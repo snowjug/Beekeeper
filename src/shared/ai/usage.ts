@@ -40,6 +40,11 @@ export function emptyUsageFile(): UsageFile {
   return { version: 1, months: {} };
 }
 
+/** Whether any usage is kept, for any month: what clearing takes away, whichever month it is from. */
+export function hasStoredUsage(file: UsageFile): boolean {
+  return Object.values(file.months).some((providers) => Object.keys(providers).length > 0);
+}
+
 /** Dollars are kept to a millionth, so sums do not drift. */
 function roundUsd(value: number): number {
   return Math.round(value * 1_000_000) / 1_000_000;
@@ -88,4 +93,9 @@ export interface UsageSummary {
   limitUsd: number | null;
   /** Dollars left before the limit (never below 0), or null when there is no limit. */
   remainingUsd: number | null;
+  /**
+   * Whether any usage is kept at all, also from months before this one. Clearing deletes all of it, so this, and not the
+   * count of this month, is what says that there is something to clear.
+   */
+  stored: boolean;
 }

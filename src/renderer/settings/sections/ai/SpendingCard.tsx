@@ -54,9 +54,12 @@ export function SpendingCard() {
   const unpriced = ai.monthlyLimitUsd === null ? [] : unpricedCloudModels(ai);
   const rows = summary === null ? [] : usageRows(summary, ai);
 
-  // With no model and no limit the group is there only while something was counted or the count cannot be read: what was
-  // used outlives the models, and has to stay where it can be looked at and cleared.
-  const counted = summary !== null && (summary.total.requests > 0 || summary.byProvider.length > 0);
+  // With no model and no limit the group is there only while something was counted, in this month or an earlier one (what
+  // is kept outlives the models and the month, and has to stay where it can be looked at and cleared), or the count
+  // cannot be read.
+  const counted =
+    summary !== null &&
+    (summary.stored || summary.total.requests > 0 || summary.byProvider.length > 0);
   if (!hasModels(ai) && ai.monthlyLimitUsd === null && !failed && !counted) return null;
 
   return (
@@ -109,7 +112,9 @@ export function SpendingCard() {
             : summary === null
               ? 'Reading...'
               : summary.total.requests === 0
-                ? 'Nothing has been used yet.'
+                ? summary.stored
+                  ? 'Nothing has been used this month. What earlier months counted is kept until you clear it.'
+                  : 'Nothing has been used yet.'
                 : describeUsage(summary.total, 'cloud')
         }
       >
@@ -121,7 +126,7 @@ export function SpendingCard() {
             label="Clear usage"
             confirmLabel="Yes, clear it"
             icon="trash-can"
-            disabled={summary === null || summary.total.requests === 0}
+            disabled={summary === null || !summary.stored}
             onConfirm={clear}
           />
         </div>

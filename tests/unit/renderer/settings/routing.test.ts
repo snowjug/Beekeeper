@@ -211,6 +211,7 @@ describe('what a model used', () => {
       ],
       limitUsd: null,
       remainingUsd: null,
+      stored: true,
     };
     const rows = usageRows(summary, { llmProviders: [LOCAL, CLOUD] });
     expect(rows.map(({ id, label, place }) => ({ id, label, place }))).toEqual([

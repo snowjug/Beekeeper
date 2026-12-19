@@ -65,6 +65,7 @@ const USED: UsageSummary = {
   ],
   limitUsd: null,
   remainingUsd: null,
+  stored: true,
 };
 
 const NOTHING: UsageSummary = {
@@ -73,7 +74,11 @@ const NOTHING: UsageSummary = {
   byProvider: [],
   limitUsd: null,
   remainingUsd: null,
+  stored: false,
 };
+
+/** A new month, with what the month before counted still kept. */
+const EARLIER: UsageSummary = { ...NOTHING, month: '2027-01', stored: true };
 
 async function mount(
   configure: (view: View) => void = () => undefined,
@@ -194,6 +199,26 @@ describe('what stays on the page when the last model is gone', () => {
     await user.click(within(spending).getByRole('button', { name: 'Yes, clear it' }));
     await waitFor(() => expect(h.inputsOf('ai:clearUsage')).toHaveLength(1));
     // Nothing is counted any more, so there is nothing left to show.
+    await waitFor(() =>
+      expect(screen.queryByRole('group', { name: 'Spending and usage' })).toBeNull(),
+    );
+    h.stop();
+  });
+
+  it('keeps what an earlier month counted where it can be cleared, when nothing is counted in this one', async () => {
+    const user = userEvent.setup();
+    // The month changed after the last model was removed: this month holds nothing, and the file still holds the last.
+    const { h } = await mount(undefined, { used: EARLIER });
+    const spending = await screen.findByRole('group', { name: 'Spending and usage' });
+    expect(
+      within(spending).getByText(
+        'Nothing has been used this month. What earlier months counted is kept until you clear it.',
+      ),
+    ).toBeInTheDocument();
+
+    await user.click(within(spending).getByRole('button', { name: 'Clear usage' }));
+    await user.click(within(spending).getByRole('button', { name: 'Yes, clear it' }));
+    await waitFor(() => expect(h.inputsOf('ai:clearUsage')).toHaveLength(1));
     await waitFor(() =>
       expect(screen.queryByRole('group', { name: 'Spending and usage' })).toBeNull(),
     );
