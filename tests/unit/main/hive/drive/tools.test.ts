@@ -3980,6 +3980,28 @@ describe('when answering a question took the keys to a window of Beekeeper itsel
     expect(windows.activations).toEqual([notepad, notepad, notepad]);
   });
 
+  it('gives the keys at the next look to the window that the task switched to, and not to the one that it looked at before', async () => {
+    const WORD: WindowInfo = { title: 'Document1 - Word', app: 'winword' };
+    const { run, task, windows, notepad, mail, bar, desktop, take } = await asked({
+      screens: [
+        screen('notepad', NOTEPAD),
+        screen('bar', BEEKEEPER),
+        screen('mail', MAIL),
+        screen('word', WORD),
+      ],
+    });
+    // The task opened Word over Notepad, and the question in the bar has the keys: Word lies right under the bar.
+    const word = win('winword', 'Document1 - Word');
+    windows.windows = [bar, word, notepad, mail];
+    take(bar, 1);
+    windows.whenActivated = (window) => {
+      desktop.index = window.id === word.id ? 3 : 0;
+    };
+    const looked = await run(task, 'look_at_screen');
+    expect(windows.activations).toEqual([word]);
+    expect(looked.observation).toContain('"Document1 - Word"');
+  });
+
   describe('before the task has worked in a window, when the bar has the keys at its first look', () => {
     const taskbar = () =>
       win('explorer', 'Taskbar', { x: 0, y: 680, width: 1280, height: 40 }, { topmost: true });

@@ -151,8 +151,9 @@ architecture is built around "renderers cannot do anything the main process has 
   Guardian said yes, never by a model's words. Those tools make a task look before it acts, check right before a step
   that the window in front is the one you were asked about (your answer is a click in a window of Beekeeper's own, which
   takes the keys: the window you were asked about is given them again first, when it is still there as it was and a
-  window of Beekeeper's has them, and so is the window the task last worked in before a look, or while it has worked in
-  none the window that lies under the bar (never one that is always on top, that lets clicks through, that is
+  window of Beekeeper's has them, and so is, before a look, the window that lies under the bar, which is the one that had
+  the keys before the bar did: a window that the task switched to since its last look is the one that is looked at, and
+  not the one that it looked at then (never one that is always on top, that lets clicks through, that is
   Beekeeper's own, whose program Windows cannot name or that is never looked at); one that you went to meanwhile
   is left alone, and so is every window once the task was stopped, whatever was still on its way to Windows; the step is
   not done), press only keys on a short list (never the Windows key; Alt+F4

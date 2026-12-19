@@ -231,11 +231,6 @@ class Looks {
   private known: readonly MonitorInfo[] = [];
   /** What the task has typed, followed as a field with its cursor: a secret that is typed in pieces is whole in here. */
   private field = new TypedField();
-  /**
-   * The window the task works in: the last one that was in front at a look and was not Beekeeper's own. Kept when the
-   * look is lost, since it is what the keys are given back to when an answer to a question takes them away.
-   */
-  private work: ProbedWindow | null = null;
   /** The last tasks that are over: nothing of them is kept, though a step of one may still have been under way. */
   private readonly over: string[] = [];
 
@@ -260,7 +255,6 @@ class Looks {
     this.monitor = undefined;
     this.known = [];
     this.field = new TypedField();
-    this.work = null;
   }
 
   /**
@@ -328,12 +322,6 @@ class Looks {
     this.looked = true;
     this.interruption = false;
     this.known = look.view.monitors;
-    if (look.front !== null && !look.front.own) this.work = look.front;
-  }
-
-  /** The window the task last worked in, which a question that was answered may have taken the keys from. */
-  workOf(taskId: string): ProbedWindow | null {
-    return taskId === this.taskId ? this.work : null;
   }
 
   /** From now on the task looks at this monitor and works on it; none: the whole screen. */
@@ -658,17 +646,17 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
    * A question is answered in a window of Beekeeper's own, and a click in it gives that window the keys: the window the
    * user was asked about is no longer in front, which is what a step is checked for right before it is done. Where that
    * window is still there as it was, it is given the keys again. A window that the user went to is left alone (then the
-   * check says that the window changed), and so is the screen once the user took it back. Before a look that has no
-   * window to go back to (the task has not worked in one yet) `below` gives the keys to the window that lies under the
-   * bar: it is the one that had them before the bar did, unless it is always on top or Windows cannot say whose it is.
+   * check says that the window changed), and so is the screen once the user took it back. A look has no window that it
+   * was asked about: it is given the keys to the window that lies under the bar, which is the one that had them before the
+   * bar did (a window that the task switched to since its last look, and not the one that it looked at then), unless that
+   * is always on top, lets clicks through, is never looked at or is one whose program Windows cannot name.
    */
   async function giveBackKeys(
-    was: ProbedWindow | null,
+    to: ProbedWindow | 'under-the-bar' | null,
     signal: AbortSignal,
-    below = false,
   ): Promise<void> {
     const probe = deps.windows;
-    if (probe === undefined || was?.own === true || (was === null && !below)) return;
+    if (probe === undefined || to === null || (to !== 'under-the-bar' && to.own)) return;
     if (deps.mayCapture?.() === false) return;
     try {
       const front = await probe.foreground(signal);
@@ -676,8 +664,10 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
       const windows = await probe.visible(signal);
       // A stop that came while the windows were listed gives the keys to no window: the step was given up already.
       if (signal.aborted) return;
-      let there = was === null ? undefined : windows?.find((window) => sameProbed(window, was));
-      if (there === undefined && below) there = windows?.find(mayHaveHadTheKeys);
+      const there =
+        to === 'under-the-bar'
+          ? windows?.find(mayHaveHadTheKeys)
+          : windows?.find((window) => sameProbed(window, to));
       if (there !== undefined) await probe.activate(there, signal);
     } catch {
       // The keys were not given back: the step goes to its own check, which does not let it through.
@@ -1432,8 +1422,9 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
       try {
         await engage(taskId, ctx.signal);
         // The question about this look was answered in a window of Beekeeper's own, which has the keys now: the window
-        // the task works in has them back before the picture is taken, so that what it sees in front is that window.
-        await giveBackKeys(looks.workOf(taskId), ctx.signal, true);
+        // that had them before is given them back before the picture is taken, so that what the task sees in front is
+        // what it, or the user, left in front, and not a window that it worked in before and has left since.
+        await giveBackKeys('under-the-bar', ctx.signal);
         seen = await seeWindows(taskId, ctx.signal, undefined, monitor);
       } catch (error) {
         met(taskId, error);
