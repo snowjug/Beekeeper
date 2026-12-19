@@ -18,6 +18,8 @@ export class SpeechPlayer {
   private context: AudioContext | null = null;
   private readonly clips = new Set<ScheduledClip>();
   private nextStart = 0;
+  /** Counts the stops: a clip that was still being prepared when one came does not play. */
+  private generation = 0;
 
   /** True while anything is playing or scheduled. */
   get speaking(): boolean {
@@ -29,8 +31,10 @@ export class SpeechPlayer {
    * (or was stopped), and rejects when the audio cannot be decoded.
    */
   async enqueue(result: SynthesizeResult, volume = 1): Promise<void> {
+    const generation = this.generation;
     const context = await this.ensureContext();
     const buffer = await this.decode(context, result);
+    if (generation !== this.generation) return;
 
     const source = context.createBufferSource();
     source.buffer = buffer;
@@ -74,8 +78,12 @@ export class SpeechPlayer {
     await this.enqueue(result, volume);
   }
 
-  /** Stops everything that is playing or queued; pending `enqueue` promises resolve. */
+  /**
+   * Stops everything that is playing or queued, and every clip that is still being prepared;
+   * pending `enqueue` promises resolve.
+   */
   stop(): void {
+    this.generation += 1;
     for (const clip of [...this.clips]) {
       try {
         clip.source.stop();

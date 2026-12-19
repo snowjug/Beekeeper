@@ -144,6 +144,40 @@ describe('SpeechPlayer', () => {
     expect(player.speaking).toBe(false);
   });
 
+  it('stop() while a clip is still being decoded: the clip never plays', async () => {
+    let decoded: (buffer: { duration: number }) => void = () => undefined;
+    vi.stubGlobal(
+      'AudioContext',
+      class extends FakeContext {
+        constructor() {
+          super();
+          this.decode.mockImplementation(
+            () =>
+              new Promise<{ duration: number }>((resolve) => {
+                decoded = resolve;
+              }),
+          );
+        }
+      },
+    );
+    const player = new SpeechPlayer();
+    const clip = player.enqueue({
+      ...pcm(1),
+      format: 'mp3',
+      data: new Uint8Array([1, 2, 3]).buffer,
+      engine: 'elevenlabs',
+    });
+    await vi.waitFor(() => expect(contexts[0]?.decode).toHaveBeenCalledTimes(1));
+
+    player.stop();
+    decoded({ duration: 2 });
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+    expect(contexts[0]?.sources).toHaveLength(0);
+    expect(player.speaking).toBe(false);
+    await clip;
+  });
+
   it('play() replaces what is playing', async () => {
     const player = new SpeechPlayer();
     const old = player.enqueue(pcm(5));
