@@ -161,15 +161,24 @@ export function createUiTools(host: UiToolsHost): UiTools {
    * others, as a pinned calculator does), and otherwise the first that is not Beekeeper's own, a mark that lets every click
    * through, or a bar that lies over the rest. While a window of Beekeeper's own has the keys (a question that is open), what
    * the user was working in is not known, and the first window that does not lie over the others is the one.
+   *
+   * The window that has the keys is asked for after the list of windows, and what that look shows of it (its title above all)
+   * is what it is by now: it is that record that is judged, and never the entry of the older list. When the two looks do not
+   * agree on which window it is, nothing is judged on either.
    */
   async function frontWindow(signal: AbortSignal): Promise<Front> {
     const visible = await host.windows.visible(signal);
     if (visible === null) return { ok: false, message: NO_WINDOW };
     const usable = visible.filter((window) => !window.own && window.clickThrough !== true);
     const keys = await host.windows.foreground(signal);
-    const front =
-      (keys === null ? undefined : usable.find((window) => window.id === keys.id)) ??
-      usable.find((window) => window.topmost !== true);
+    const listed = keys === null ? undefined : usable.find((window) => window.id === keys.id);
+    if (keys !== null && listed !== undefined) {
+      if (!sameWindow(keys, listed) || keys.own || keys.clickThrough === true) {
+        return { ok: false, message: CHANGED_WHILE_READ };
+      }
+      return { ok: true, window: keys };
+    }
+    const front = usable.find((window) => window.topmost !== true);
     return front === undefined
       ? { ok: false, message: NOTHING_IN_FRONT }
       : { ok: true, window: front };
@@ -419,7 +428,11 @@ export function createUiTools(host: UiToolsHost): UiTools {
             ctx.signal,
           );
           if (there === null || !sameWindow(there, got.window)) return host.failure(ctx, COVERED);
-          if (!host.mayCapture()) return host.failure(ctx, host.words.screenOff);
+          // That window was held to the rules when it was read, and it is held to them once more as it is now, right before
+          // something is drawn over it: the screen may have been switched off since, or its title may have become one that is
+          // never looked at.
+          const verdict = admit(there);
+          if (!verdict.ok) return host.failure(ctx, verdict.message);
           const shapes: Shape[] = [
             { type: 'box', from: box.from, to: box.to },
             ...(label === undefined

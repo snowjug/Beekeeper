@@ -490,6 +490,67 @@ describe('reading the window in front', () => {
       expect(outcome.observation).not.toContain('Secrets');
     });
 
+    it('judges the title that the last look at the window that has the keys shows, and not the one that the list of windows had a moment before', async () => {
+      const { run, task, windows, notepad } = await started({
+        mayLookAt: (window) => !window.title.includes('Secrets'),
+      });
+      if (windows === null) throw new Error('no probe');
+      let looks = 0;
+      // The second look is the one that follows the read. The title changes as the window that has the keys is asked for, and
+      // the list of windows, asked for just before, still has the old one.
+      windows.whenAsked = (what) => {
+        if (what === 'foreground' && (looks += 1) === 2) {
+          windows.front = { ...notepad, title: 'Secrets - Notepad' };
+        }
+      };
+      const outcome = await run(task, 'read_window');
+      expect(outcome.status).toBe('failed');
+      expect(outcome.observation).toContain('never looks at');
+      expect(outcome.observation).not.toContain('Save');
+      expect(outcome.observation).not.toContain('Secrets');
+    });
+
+    describe.each([
+      ['first', 1],
+      ['last', 2],
+    ])(
+      'when the %s look at the window that has the keys shows another window than the list did',
+      (_which, number) => {
+        it.each([
+          ['another program under that handle', { app: 'mail' }],
+          ['another process under that handle', { pid: 99_999 }],
+          ['a window of Beekeeper’s own', { own: true }],
+          ['a mark that lets every click through', { clickThrough: true }],
+        ])('the read is dropped: it shows %s', async (_what, change) => {
+          const { run, task, windows, notepad } = await started();
+          if (windows === null) throw new Error('no probe');
+          let looks = 0;
+          windows.whenAsked = (what) => {
+            if (what === 'foreground' && (looks += 1) === number) {
+              windows.front = { ...notepad, ...change };
+            }
+          };
+          const outcome = await run(task, 'read_window');
+          expect(outcome.status).toBe('failed');
+          expect(outcome.observation).toContain('changed while it was read');
+          expect(outcome.observation).not.toContain('Save');
+        });
+      },
+    );
+
+    it('reads a window whose title changed between the list of windows and the look at the window that has the keys, when the new title is one that is looked at', async () => {
+      const { run, task, windows, notepad, reader } = await started({
+        mayLookAt: (window) => !window.title.includes('Secrets'),
+      });
+      if (windows === null) throw new Error('no probe');
+      windows.windows = [{ ...notepad, title: 'Secrets - Notepad' }];
+      windows.front = { ...notepad, title: 'Notes - Notepad' };
+      const outcome = await run(task, 'read_window');
+      expect(outcome.status).toBe('done');
+      expect(outcome.observation).toContain('Save');
+      expect(reader.calls).toHaveLength(1);
+    });
+
     it('drops a read whose own title is one that is never looked at, whatever the probe said of the window', async () => {
       const { run, task, reader } = await started({
         mayLookAt: (window) => !window.title.includes('Secrets'),
@@ -775,6 +836,20 @@ describe('pointing at a control', () => {
       const outcome = await run(task, 'highlight_control', { control: 'r1.1' });
       expect(outcome.status).toBe('failed');
       expect(outcome.observation).toContain('switched off');
+      expect(desktop.shown).toEqual([]);
+    });
+
+    it('for a window whose title became one that is never looked at while the window on top of the control was asked for, right before it is drawn', async () => {
+      const { run, task, windows, notepad, desktop } = await readyToPoint({
+        mayLookAt: (window) => !window.title.includes('Secrets'),
+      });
+      if (windows === null) throw new Error('no probe');
+      windows.whenAsked = (what) => {
+        if (what === 'at') windows.windows = [{ ...notepad, title: 'Secrets - Notepad' }];
+      };
+      const outcome = await run(task, 'highlight_control', { control: 'r1.1' });
+      expect(outcome.status).toBe('failed');
+      expect(outcome.observation).toContain('never looks at');
       expect(desktop.shown).toEqual([]);
     });
   });
