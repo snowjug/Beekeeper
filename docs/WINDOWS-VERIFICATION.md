@@ -723,6 +723,9 @@ Esc and the `stop` command both end up in one registry of everything that runs f
     refused, stopped or fails leaves it where it is). This relies on Windows refusing
     the deletion with EBUSY or EPERM, which Beekeeper tries again after 100, 200, 300 and 400 ms (a loop of its own, since
     Node's retry option of `rm` is ignored for a file), and has not been run on Windows.
+13. Esc is the stop with History open too. Ask a question with a long answer, as in step 11, and press the **History**
+    button of the bar while it is read out. Press `Esc` once: the speech stops at once, the bar closes (the first press
+    does not only leave History) and the last audit line says `speech 1`.
 
 ### GU-05: Application-specific access permissions
 

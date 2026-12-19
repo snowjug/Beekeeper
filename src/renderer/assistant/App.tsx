@@ -54,13 +54,13 @@ export function App({ levelRef, onToggleListening }: AppProps) {
 
   usePushToTalk(onToggleListening);
 
-  // Esc closes everything (back out of History first); it also stops speech and listening.
+  // Esc is the stop, whichever view is open (History has its Back button): it ends what runs for the user, speech and
+  // listening too, and closes the bar. A first press that only left History would leave a task running.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
       if (event.key !== 'Escape' || !visible) return;
       event.preventDefault();
-      if (useAssistantStore.getState().view === 'history') controller.closeHistory();
-      else void controller.close('escape');
+      void controller.close('escape');
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
