@@ -558,16 +558,21 @@ github.com and then tell me what the page says`, and before pressing **Allow** c
     `C:\Windows\System32\cmd.exe`, pick "Ask for risky steps" with **Plan tasks** on, and say
     `open notes helper and then tell me what is open`: the step is not allowed ("This app is on the never-touch list")
     and no Command Prompt opens. Point the shortcut at `notepad.exe` instead: Notepad opens, after the usual question or
-    on its own as the level says. A shortcut that leads to a folder asks before it opens at every level ("Beekeeper could
-    not tell which app Windows opens this in"). A shortcut that leads to a script is held to the program that Windows
+    on its own as the level says. A shortcut that leads to a folder is held to the rules for Explorer, whatever the name of
+    the folder ends in: make a folder called `C:\Work\notepad.exe` (`mkdir C:\Work\notepad.exe`) and a shortcut `Project
+Files` to it, put `explorer` on "Never touch" and `notepad` on "Allowed" under App access, pick "Autonomous inside my
+    allow-list", and say `open project files and then tell me what is open`: the step is not allowed ("This app is on the
+    never-touch list") and no Explorer window opens; take `explorer` off the list and it asks first, as it does for any
+    program that is not on the allow-list. A shortcut that leads to a script is held to the program that Windows
     opens that kind of file with: point a shortcut at a `.js` file, set Visual Studio Code (or any editor) as the program
     for `.js` files in Settings > Apps > Default apps, put `code` on "Never touch", and say `open` and the name of the
     shortcut followed by `and then tell me what is open` (a bare `open` and a name is the command that opens an app, which
     is your own order and is not held to the rules): it is refused as the editor is, and it is not taken for the Windows Script Host. Set the program for `.js`
     files back and it is held to that one. A shortcut whose target is on a share, is a link (a symbolic link made with
     `mklink /D`, which needs an administrator or Developer Mode, or a junction made with `mklink /J` to a local folder)
-    or has one on the way, or does not exist, asks at every level like the one to a folder, and nothing is looked at
-    through the link before the question. This relies on Windows telling where a shortcut leads (`readShortcutLink` of
+    or has one on the way, or does not exist (a shortcut to `C:\gone\notepad.exe` that is not there is no Notepad, whatever
+    its name ends in), asks at every level ("Beekeeper could not tell which app Windows opens this in"), and nothing is
+    looked at through the link before the question. This relies on Windows telling where a shortcut leads (`readShortcutLink` of
     Electron) and AssocQueryStringW naming the program of a kind of file, neither of which has been run on Windows: if a
     shortcut to a program is asked about when it should not be, or the editor is not named, note which.
 11. Closing an app is held to the programs that the name comes to. With KeePass (or Bitwarden) running and Guardian on

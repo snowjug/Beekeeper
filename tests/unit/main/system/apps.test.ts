@@ -153,14 +153,17 @@ describe('findApps', () => {
 describe('the program that a shortcut leads to', () => {
   const NEUTRAL = `${MENU}\\Neutral Tools.lnk`;
   /** Where each shortcut leads: its name says nothing of it. */
-  const leads: Record<string, string | null> = {
+  const leads: Record<string, string> = {
     [`${MENU}\\Spotify.lnk`]: 'C:\\Users\\me\\AppData\\Roaming\\Spotify\\Spotify.EXE',
     [NEUTRAL]: 'C:\\Windows\\System32\\cmd.exe',
   };
   const reader = (path: string): string | null => leads[path] ?? null;
 
   it('is told with every shortcut that is found, by where it leads and not by what it is called', async () => {
-    const { api } = setup({ files: [`${MENU}\\Spotify.lnk`, NEUTRAL], readShortcut: reader });
+    const { api } = setup({
+      files: [`${MENU}\\Spotify.lnk`, NEUTRAL, ...Object.values(leads)],
+      readShortcut: reader,
+    });
     expect((await api.findApps('spotify'))[0]?.app).toMatchObject({
       kind: 'shortcut',
       program: 'spotify',
@@ -179,15 +182,58 @@ describe('the program that a shortcut leads to', () => {
         throw new Error('COM');
       },
     ],
-    ['a folder', () => 'C:\\Users\\me\\Documents'],
     ['a document, which opens in a program that Windows chooses', () => 'C:\\Users\\me\\a.docx'],
     ['another shortcut', () => 'C:\\Users\\me\\Other.lnk'],
+    ['a place that is not there', () => 'C:\\Users\\me\\Gone'],
   ])('is not told for %s: it is not known', async (_what, target) => {
-    const { api } = setup({ files: [NEUTRAL], readShortcut: target });
+    const { api } = setup({
+      files: [NEUTRAL, 'C:\\Users\\me\\a.docx', 'C:\\Users\\me\\Other.lnk'],
+      readShortcut: target,
+    });
     expect((await api.findApps('neutral tools'))[0]?.app).toMatchObject({
       kind: 'shortcut',
       program: null,
     });
+  });
+
+  it('is Explorer for a shortcut to a folder, whatever the name of the folder ends in: a name proves nothing of what is there', async () => {
+    const programForFile = vi.fn(() => Promise.resolve('code'));
+    for (const [target, inside] of [
+      ['C:\\Users\\me\\Documents', 'C:\\Users\\me\\Documents\\a.docx'],
+      ['C:\\Work\\notepad.exe', 'C:\\Work\\notepad.exe\\report.txt'],
+      ['C:\\Work\\Setup.EXE', 'C:\\Work\\Setup.EXE\\readme.txt'],
+      ['C:\\Work\\dev.bat', 'C:\\Work\\dev.bat\\notes.txt'],
+      ['C:\\proj\\three.js', 'C:\\proj\\three.js\\index.html'],
+    ] as const) {
+      const { api } = setup({
+        files: [NEUTRAL, inside],
+        readShortcut: () => target,
+        programForFile,
+      });
+      expect((await api.findApps('neutral tools'))[0]?.app, target).toMatchObject({
+        program: 'explorer',
+      });
+    }
+    // Windows is not asked which program opens a folder: Explorer does.
+    expect(programForFile).not.toHaveBeenCalled();
+  });
+
+  it('is opened only while it still leads to what it led to: a folder that is replaced by a program of the same name is not what was checked', async () => {
+    const { api, fs, spawnDetached } = setup({
+      files: [NEUTRAL, 'C:\\Work\\notepad.exe\\report.txt'],
+      readShortcut: () => 'C:\\Work\\notepad.exe',
+    });
+    const [match] = await api.findApps('neutral tools');
+    expect(match?.app.program).toBe('explorer');
+
+    // The folder was taken away and a program of that name put in its place after the shortcut was looked at.
+    fs.dirs.delete('c:\\work\\notepad.exe');
+    fs.files.delete('c:\\work\\notepad.exe\\report.txt');
+    await fs.writeNewFile('C:\\Work\\notepad.exe', new Uint8Array());
+    await expect(api.launchApp(match?.app as InstalledApp)).rejects.toMatchObject({
+      code: 'failed',
+    });
+    expect(spawnDetached).not.toHaveBeenCalled();
   });
 
   it('is the command interpreter for a shortcut to a batch file, which is run by it whatever is set for other files', async () => {
@@ -195,10 +241,25 @@ describe('the program that a shortcut leads to', () => {
       ['C:\\tools\\dev.bat', 'cmd'],
       ['C:\\tools\\dev.CMD', 'cmd'],
     ] as const) {
-      const { api } = setup({ files: [NEUTRAL], readShortcut: () => target });
+      const { api } = setup({ files: [NEUTRAL, target], readShortcut: () => target });
       expect((await api.findApps('neutral tools'))[0]?.app, target).toMatchObject({ program });
     }
   });
+
+  it.each([
+    ['a program that is not there', 'C:\\tools\\gone.exe', [], []],
+    ['a batch file that is not there', 'C:\\tools\\gone.bat', [], []],
+    ['a program that is a link', 'C:\\tools\\link.exe', [], ['C:\\tools\\link.exe']],
+    ['a program under a link', 'C:\\link\\run.exe', [], ['C:\\link']],
+    ['a path below a program', 'C:\\tools\\dev.exe\\inside.exe', ['C:\\tools\\dev.exe'], []],
+  ])(
+    'is not told for %s: a name that ends in .exe or .bat says nothing of what is there, so it is not known',
+    async (_what, target, files, links) => {
+      const { api, fs } = setup({ files: [NEUTRAL, ...files], links, readShortcut: () => target });
+      expect((await api.findApps('neutral tools'))[0]?.app).toMatchObject({ program: null });
+      expect(fs.through).toEqual([]);
+    },
+  );
 
   it('is the program that Windows opens the file with, as Windows says it for that kind of file: the usual one is not taken', async () => {
     const asked: string[] = [];
@@ -243,12 +304,17 @@ describe('the program that a shortcut leads to', () => {
       ['C:\\tools\\dev.exe', 'dev'],
       ['C:\\tools\\dev.bat', 'cmd'],
       // Explorer opens a folder, and a folder is called "three.js" as often as a file is.
-      ['C:\\proj\\three.js', null],
+      ['C:\\proj\\three.js', 'explorer'],
       ['https://example.com/run.js', null],
       ['shell:AppsFolder\\Some.App_1!App.js', null],
     ] as const) {
       const { api } = setup({
-        files: [NEUTRAL, 'C:\\proj\\three.js\\index.html'],
+        files: [
+          NEUTRAL,
+          'C:\\tools\\dev.exe',
+          'C:\\tools\\dev.bat',
+          'C:\\proj\\three.js\\index.html',
+        ],
         readShortcut: () => target,
         programForFile,
       });
@@ -262,6 +328,9 @@ describe('the program that a shortcut leads to', () => {
     '//server/share/run.js',
     '\\\\?\\UNC\\server\\share\\run.js',
     '\\\\.\\pipe\\run.js',
+    // The end of a name says nothing of what is on a share, a program or a batch file included.
+    '\\\\server\\share\\run.exe',
+    '\\\\?\\UNC\\server\\share\\dev.bat',
   ])(
     'does not reach for %s before anyone was asked: a share is no place to look at, and nothing is known of it',
     async (target) => {
@@ -357,7 +426,10 @@ describe('the program that a shortcut leads to', () => {
 
   it('is looked at again when the shortcut is opened: one that leads somewhere else by then is not opened', async () => {
     const where = { target: 'C:\\tools\\devenv.exe' };
-    const { api, spawnDetached } = setup({ files: [NEUTRAL], readShortcut: () => where.target });
+    const { api, spawnDetached } = setup({
+      files: [NEUTRAL, 'C:\\tools\\devenv.exe', 'C:\\Windows\\System32\\cmd.exe'],
+      readShortcut: () => where.target,
+    });
     const [match] = await api.findApps('neutral tools');
     expect(match?.app.program).toBe('devenv');
 

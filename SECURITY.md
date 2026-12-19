@@ -168,13 +168,16 @@ architecture is built around "renderers cannot do anything the main process has 
   is closed. A page of the Windows Settings app is held to the rules for that app (the program
   SystemSettings) by its name, since the program that hands its address on is not the one that shows it. A shortcut of
   the Start menu is called what it likes, so it is held to the program that it leads to (as Windows tells it, read from
-  the shortcut: the Developer Command Prompt is the Command Prompt whatever it is named) as well as to its name. A
-  program is what it is, and a batch file is run by the command interpreter; any other file (a script, a console, a
-  document) is opened in the program that Windows is set to open that kind of file with, which is asked of Windows
-  and never taken to be the one that is usual for it, since the program for the files of JavaScript may be an editor
-  that you never want touched. A shortcut that cannot be read, or leads to a folder or to a file that Windows cannot
-  name a program for, asks at every level, and is opened only while it still leads to the program that was checked,
-  which is asked again just before it is opened. Nothing is looked at on a share (a target that begins with two
+  the shortcut: the Developer Command Prompt is the Command Prompt whatever it is named) as well as to its name, and
+  what it leads to is looked at, and not taken from what the end of its name says. A program that is there is what it
+  is, and a batch file that is there is run by the command interpreter; a folder is opened by Explorer, whatever its
+  name ends in (a folder called notepad.exe is Explorer's and is held to your rules for Explorer, not to those for
+  Notepad); any other file (a script, a console, a document) is opened in the program that Windows is set to open that
+  kind of file with, which is asked of Windows and never taken to be the one that is usual for it, since the program
+  for the files of JavaScript may be an editor that you never want touched. A shortcut that cannot be read, or leads to
+  something that is not looked at (below) or to a file that Windows cannot name a program for, asks at every level, and
+  is opened only while it still leads to what was checked, which is looked at again just before it is opened. Nothing
+  is looked at on a share (a target that begins with two
   backslashes), and nothing through a link (a symbolic link or a junction can lead to a share, so looking through one is
   the same as looking at the share): reaching a share would make Windows contact that server, and send what it knows of
   you, before you were asked, so a shortcut whose target is on a share, is a link or has a link on the way, or is not

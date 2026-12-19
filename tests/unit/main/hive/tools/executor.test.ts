@@ -1123,6 +1123,103 @@ describe('a shortcut that is called one thing and runs another', () => {
   });
 });
 
+describe('a shortcut that leads to a folder that is called like a program', () => {
+  const ENV = { APPDATA: 'C:\\Users\\me\\AppData\\Roaming', SystemRoot: 'C:\\Windows' };
+  const SHORTCUT = `${ENV.APPDATA}\\Microsoft\\Windows\\Start Menu\\Programs\\Project Files.lnk`;
+
+  /** The real way of finding and opening shortcuts (the Start menu, and where each one leads), over a fake disk. */
+  function realShortcuts(leadsTo: string, files: readonly string[]) {
+    const spawnDetached = vi.fn<(file: string, args: readonly string[]) => Promise<void>>(() =>
+      Promise.resolve(),
+    );
+    const apps = createAppsApi({
+      runner: fakeRunner(() => []).runner,
+      exec: fakeExec().exec,
+      spawnDetached,
+      fs: createMemoryFs([SHORTCUT, ...files]),
+      env: ENV,
+      paths: resolveSystemPaths(ENV),
+      logger: silentLogger,
+      now: () => 0,
+      sleep: () => Promise.resolve(),
+      selfPid: 9999,
+      readShortcut: () => leadsTo,
+    });
+    return { system: { findApps: apps.findApps, launchApp: apps.launchApp }, spawnDetached };
+  }
+
+  const rules = [
+    { app: 'Project Files', access: 'allow' },
+    { app: 'notepad', access: 'allow' },
+    { app: 'explorer', access: 'never' },
+  ] as const;
+
+  it('is not opened: Explorer is what opens a folder, whatever its name ends in, and the user said never to touch it', async () => {
+    const { system, spawnDetached } = realShortcuts('C:\\Work\\notepad.exe', [
+      'C:\\Work\\notepad.exe\\report.txt',
+    ]);
+    const { run, task, call, approvals, decisions } = setup(
+      { autonomy: 'allow-list', appRules: [...rules] },
+      { system, programsOf },
+    );
+    approvals.autoAnswer = 'declined';
+    const outcome = await run(call('open_app', { name: 'Project Files' }), task);
+    expect(outcome.status).toBe('denied');
+    expect(approvals.asked).toHaveLength(0);
+    expect(spawnDetached).not.toHaveBeenCalled();
+    expect(decisions()).toEqual(['app.open deny app-blocked']);
+  });
+
+  it('is asked about, and not opened when it is declined, when nobody allowed Explorer', async () => {
+    const { system, spawnDetached } = realShortcuts('C:\\Work\\notepad.exe', [
+      'C:\\Work\\notepad.exe\\report.txt',
+    ]);
+    const { run, task, call, approvals } = setup(
+      {
+        autonomy: 'allow-list',
+        appRules: [
+          { app: 'Project Files', access: 'allow' },
+          { app: 'notepad', access: 'allow' },
+        ],
+      },
+      { system, programsOf },
+    );
+    approvals.autoAnswer = 'declined';
+    const outcome = await run(call('open_app', { name: 'Project Files' }), task);
+    expect(outcome.status).toBe('declined');
+    expect(approvals.asked).toHaveLength(1);
+    expect(spawnDetached).not.toHaveBeenCalled();
+  });
+
+  it('is opened on its own when it leads to the program that was allowed, so that the check is no wall around every shortcut', async () => {
+    const { system, spawnDetached } = realShortcuts('C:\\Work\\notepad.exe', [
+      'C:\\Work\\notepad.exe',
+    ]);
+    const { run, task, call, approvals } = setup(
+      { autonomy: 'allow-list', appRules: [...rules] },
+      { system, programsOf },
+    );
+    approvals.autoAnswer = 'declined';
+    const outcome = await run(call('open_app', { name: 'Project Files' }), task);
+    expect(outcome.status).toBe('done');
+    expect(approvals.asked).toHaveLength(0);
+    expect(spawnDetached).toHaveBeenCalledTimes(1);
+  });
+
+  it('is asked about, and not opened when it is declined, when the program it leads to is not there to be looked at', async () => {
+    const { system, spawnDetached } = realShortcuts('C:\\Work\\notepad.exe', []);
+    const { run, task, call, approvals } = setup(
+      { autonomy: 'allow-list', appRules: [...rules] },
+      { system, programsOf },
+    );
+    approvals.autoAnswer = 'declined';
+    const outcome = await run(call('open_app', { name: 'Project Files' }), task);
+    expect(outcome.status).toBe('declined');
+    expect(approvals.asked).toHaveLength(1);
+    expect(spawnDetached).not.toHaveBeenCalled();
+  });
+});
+
 describe('an app that was checked, and the page that has the same name', () => {
   const found = (name: string): AppMatch => ({
     app: { name, key: name.toLowerCase(), kind: 'uwp', target: `${name}.App_1!App` },

@@ -6,7 +6,7 @@ import { programOfShortcutTarget } from './appPrograms';
 import { isUriTarget } from './builtinApps';
 import { toSystemError, type ExecFileFn, type SpawnDetachedFn, type SystemPaths } from './exec';
 import { isRecord } from './guards';
-import { isPlainFile } from './localPlace';
+import { plainKind } from './localPlace';
 import type { PowerShellRunner } from './powershell';
 import { NO_FORCE_PROCESSES, matchProcesses, parseWindowList } from './processes';
 import type { SystemFs } from './systemFs';
@@ -98,24 +98,25 @@ export function createAppsApi(options: AppsApiOptions): AppsApi {
 
   /**
    * The program that Windows opens a file in, asked of Windows for the kind of file and never taken to be the one that is
-   * usual for it: the user may have chosen an editor for the files of JavaScript. Null when that cannot be told, and
-   * when the target is not a plain file on a drive: Explorer opens a folder whatever its name ends in ("three.js"), and
-   * a share, a link (which may lead to a share) or a path that leads nowhere is nothing that anyone was asked about, so
-   * nothing is looked at through it.
+   * usual for it: the user may have chosen an editor for the files of JavaScript. Null when that cannot be told.
    */
   async function programOfFile(target: string): Promise<string | null> {
     if (programForFile === undefined) return null;
     try {
-      return (await isPlainFile(fs, target)) ? await programForFile(target) : null;
+      return await programForFile(target);
     } catch {
       return null;
     }
   }
 
   /**
-   * The program that a shortcut starts, from where it leads and not from what it is called; null when that is not known
-   * (it cannot be read, or leads to something that Windows cannot say a program for). A program, or a batch file, says it
-   * itself; any other file opens in the program that Windows is set to open it with.
+   * The program that a shortcut starts, from where it leads and not from what it is called, and from what is there and
+   * not from what the name of the target ends in: a folder that is called "notepad.exe" is opened by Explorer, as any
+   * folder is. A program, or a batch file, says it itself; any other file opens in the program that Windows is set to open
+   * it with. Null when that is not known: the shortcut cannot be read, or leads to something that is not looked at (a
+   * share, a link, which may lead to a share, a path that leads nowhere, an address: nothing is looked at through them
+   * before anyone was asked) or to something that Windows cannot say a program for. A program that is not known is asked
+   * about, never allowed on the word of a name.
    */
   async function programOfShortcut(path: string): Promise<string | null> {
     if (readShortcut === undefined) return null;
@@ -126,6 +127,9 @@ export function createAppsApi(options: AppsApiOptions): AppsApi {
       return null;
     }
     if (target === null) return null;
+    const kind = await plainKind(fs, target);
+    if (kind === 'folder') return 'explorer';
+    if (kind !== 'file') return null;
     return programOfShortcutTarget(target) ?? (await programOfFile(target));
   }
 
