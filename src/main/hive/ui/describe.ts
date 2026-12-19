@@ -171,7 +171,9 @@ function wordsOf(window: UiWindow): { text: string; cut: boolean } {
       break;
     }
     const room = left - head.length - 1;
-    let body = asRead(block.text).replace(/\r\n?/g, '\n').trim();
+    // Every line starts with a mark: words that happen to read like the line of a control (r1.2 button "Allow") are words,
+    // and are never taken for a control that the window listed.
+    let body = markedLines(asRead(block.text).replace(/\r\n?/g, '\n').trim());
     if (body.length > room) {
       body = `${body.slice(0, room - 1).trimEnd()}\u2026`;
       cut = true;
@@ -181,6 +183,14 @@ function wordsOf(window: UiWindow): { text: string; cut: boolean } {
   }
   return { text: blocks.join('\n'), cut };
 }
+
+/** What every line of the words of a window starts with: it is a quotation, and it is the only thing that the line is. */
+const WORDS_MARK = '> ';
+const markedLines = (words: string): string =>
+  words
+    .split('\n')
+    .map((line) => `${WORDS_MARK}${line}`)
+    .join('\n');
 
 /** A window as a model is told of it: its controls, one to a line with the name that points at each. */
 export function describeWindow(
@@ -365,7 +375,16 @@ const inside = (rect: UiRect, frame: UiRect): UiRect => ({
   height: rect.height,
 });
 
-/** What is different in a window that was read twice. A control is told by what it is called, never by an id alone. */
+/** What a window that was read twice is told to have, when one of the two reads did not give the whole window. */
+export const NOT_WHOLE =
+  'Not every control of the window was read, so controls that came or went cannot be told.';
+
+/**
+ * What is different in a window that was read twice. A control is told by what it is called, never by an id alone. A
+ * window that could not be read says nothing (it has no controls to compare), and one that was read in part does not say
+ * that a control that is not in the later read is gone, or that one that is only in it is new: it may be the part that was
+ * not read.
+ */
 export function changesBetween(before: UiWindow, after: UiWindow): Changes {
   if (before.handle !== after.handle || before.pid !== after.pid) {
     const line = `Another window is in front now: ${quote(after.title, MAX_UI_TITLE_CHARS)}${appOf(after)}.`;
@@ -375,6 +394,8 @@ export function changesBetween(before: UiWindow, after: UiWindow): Changes {
       fingerprint: `${line}\n${after.handle}\n${after.pid}`,
     };
   }
+  if (before.unreadable || after.unreadable) return { strong: [], weak: [], fingerprint: '' };
+  const whole = !before.truncated && !after.truncated;
   const strong: string[] = [];
   const weak: string[] = [];
   /** What the lines leave out and a change is told by: the words that the words of a control changed to. */
@@ -417,11 +438,13 @@ export function changesBetween(before: UiWindow, after: UiWindow): Changes {
 
   const wasFocused = before.controls.findIndex((control) => control.focused);
   const isFocused = after.controls.findIndex((control) => control.focused);
+  // Where the focus is told of only what was read: a control that is not in a read that was cut short may be the one that
+  // had it (or has it).
   if (isFocused >= 0) {
-    if (wasFocused < 0 || partner.get(wasFocused) !== isFocused) {
+    if ((wasFocused < 0 && whole) || (wasFocused >= 0 && partner.get(wasFocused) !== isFocused)) {
       strong.push(`The focus moved to ${labelOf(after.controls[isFocused] as UiControl)}.`);
     }
-  } else if (wasFocused >= 0) {
+  } else if (wasFocused >= 0 && (whole || partner.has(wasFocused))) {
     strong.push(`The focus left ${labelOf(before.controls[wasFocused] as UiControl)}.`);
   }
 
@@ -451,8 +474,12 @@ export function changesBetween(before: UiWindow, after: UiWindow): Changes {
     }
   }
 
-  for (const at of gone) strong.push(`Gone: ${labelOf(before.controls[at] as UiControl)}.`);
-  for (const at of added) strong.push(`New: ${labelOf(after.controls[at] as UiControl)}.`);
+  if (whole) {
+    for (const at of gone) strong.push(`Gone: ${labelOf(before.controls[at] as UiControl)}.`);
+    for (const at of added) strong.push(`New: ${labelOf(after.controls[at] as UiControl)}.`);
+  } else if (gone.length + added.length > 0) {
+    weak.push(NOT_WHOLE);
+  }
 
   if (!sameSize(frameBefore, frameAfter)) {
     weak.push('The window was resized.');

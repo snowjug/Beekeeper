@@ -347,7 +347,7 @@ describe('reading the window in front', () => {
     expect(found.observation).toContain('1 of 2 controls match "save"');
     expect(found.observation).toContain('r1.1 button "Save"');
     expect(found.observation).not.toContain('"Open"');
-    expect(found.observation).toContain('Words in "Body":\nDear Priya,\nthe report is ready.');
+    expect(found.observation).toContain('Words in "Body":\n> Dear Priya,\n> the report is ready.');
   });
 
   it('refuses arguments that are not what it takes: more than it asks for, or words that hide something', async () => {
@@ -1000,6 +1000,56 @@ describe('waiting for a change', () => {
     expect(outcome.status).toBe('done');
     expect(outcome.observation).toContain('Nothing changed in the window');
     expect(outcome.observation).not.toContain('not known');
+  });
+
+  describe('when a read gives the window only in part, or not at all', () => {
+    it('does not say that controls are gone when the later read has fewer because it was cut short: they may be the part that was not read', async () => {
+      const { run, task } = await watching([readOf([], { truncated: true })]);
+      const outcome = await run(task, 'wait_for_change', { seconds: SECONDS });
+      expect(outcome.observation).not.toContain('Gone:');
+      expect(outcome.observation).not.toContain('Something changed');
+      expect(outcome.observation).toContain('not known whether the rest changed');
+      expect(outcome.observation).not.toContain('Nothing changed');
+    });
+
+    it('does not say that nothing changed when the read it began from was cut short', async () => {
+      const { run, task } = await watching([same], {
+        baseline: readOf([SAVE, OPEN], { truncated: true }),
+      });
+      const outcome = await run(task, 'wait_for_change', { seconds: SECONDS });
+      expect(outcome.observation).toContain('not known whether the rest changed');
+      expect(outcome.observation).not.toContain('Nothing changed');
+    });
+
+    it('still tells a change of a control that was read, though the window was read in part', async () => {
+      const { run, task } = await watching([
+        readOf([SAVE, { ...OPEN, enabled: false }], { truncated: true }),
+      ]);
+      const outcome = await run(task, 'wait_for_change', { seconds: SECONDS });
+      expect(outcome.observation).toContain('Something changed in the window');
+      expect(outcome.observation).toContain('button "Open" is disabled now.');
+      expect(outcome.observation).not.toContain('Gone:');
+    });
+
+    it('says that it is not known whether anything changed when the window cannot be read at all: no control is gone and nothing woke the task', async () => {
+      const { run, task, reader } = await watching([readOf([], { unreadable: true })]);
+      const outcome = await run(task, 'wait_for_change', { seconds: SECONDS });
+      expect(outcome.status).toBe('done');
+      expect(outcome.observation).not.toContain('Gone:');
+      expect(outcome.observation).not.toContain('Something changed');
+      expect(outcome.observation).not.toContain('Nothing changed');
+      expect(outcome.observation).toContain('cannot be read by name');
+      expect(outcome.observation).toContain('look_at_screen');
+      // It went on to wait out the time: an unreadable read is no reason to stop early.
+      expect(reader.calls.length).toBe(Math.ceil((SECONDS * 1000) / POLL_MS));
+    });
+
+    it('does not take a read that could not be made for a comparison, and goes on when the next one can be made', async () => {
+      const { run, task } = await watching([readOf([], { unreadable: true }), switched, switched]);
+      const outcome = await run(task, 'wait_for_change', { seconds: SECONDS });
+      expect(outcome.observation).toContain('button "Open" is disabled now.');
+      expect(outcome.observation).not.toContain('Gone:');
+    });
   });
 
   describe('when a read is under way as the time ends, what the reads before it showed is held to the rules as they are then', () => {

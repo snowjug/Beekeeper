@@ -69,6 +69,8 @@ const MARK_NOT_PLACED =
 const READ_AGAIN = 'That read is not kept any more (the last three are). Read the window again.';
 const NOT_COMPARED =
   'The wait ended before the window could be read again, so it is not known whether anything changed. Read the window with read_window to see it as it is now.';
+const NOT_READABLE_WAIT =
+  'The window cannot be read by name (its program does not say what it shows), so whether anything changed is not known. Use look_at_screen to see it instead.';
 
 export interface UiToolsHost {
   reader: WindowReader;
@@ -493,6 +495,10 @@ export function createUiTools(host: UiToolsHost): UiTools {
           let other = false;
           /** How many reads were compared with the one that the wait began from: none, and nothing is known of a change. */
           let compared = 0;
+          /** A read that could not give the window (its program does not say what it shows) is no comparison. */
+          let notReadable = false;
+          /** The window, or the read that it was begun from, was only read in part. */
+          let partial = false;
           /** The end of the wait came while a read was under way. */
           let cutOff = false;
           try {
@@ -509,6 +515,13 @@ export function createUiTools(host: UiToolsHost): UiTools {
                 break;
               }
               if (got.read.concealed !== '') hidden.push(got.read.concealed);
+              // What could not be read says nothing of the window, however it differs from what was read: no evidence
+              // of a change, and none that there was no change.
+              if (got.read.unreadable || base.window.unreadable) {
+                notReadable = true;
+                continue;
+              }
+              if (got.read.truncated || base.window.truncated) partial = true;
               const changes = changesBetween(base.window, got.read);
               compared += 1;
               weak = changes.weak;
@@ -544,8 +557,11 @@ export function createUiTools(host: UiToolsHost): UiTools {
               'Read the window again with read_window to see it as it is now.',
             ].join('\n');
           } else if (compared === 0) {
-            // No read was ever compared (the first did not answer before the end): that is no evidence of no change.
-            said = NOT_COMPARED;
+            // No read was ever compared (the first did not answer before the end, or none could be read): that is no
+            // evidence of no change.
+            said = notReadable ? NOT_READABLE_WAIT : NOT_COMPARED;
+          } else if (partial) {
+            said = `No change was seen in what was read in ${elapsed} ${elapsed === 1 ? 'second' : 'seconds'}, but more controls were in the window than were read, so it is not known whether the rest changed.`;
           } else {
             said = [
               `Nothing changed in the window in ${elapsed} ${elapsed === 1 ? 'second' : 'seconds'}.`,
