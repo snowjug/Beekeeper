@@ -2,7 +2,9 @@
  * Read-only mode, at the point where a command changes something. A request is held to the mode when it is made, but
  * a command may take a while (the apps are looked for, which on a cold start takes seconds), and the user can switch
  * the mode on in that time: so each call of a command that changes the PC, or starts something on it, looks at the
- * mode again as it is made, and is refused before the service is asked when it is on.
+ * mode again as it is made, and is refused before the service is asked when it is on. A call that starts a helper and
+ * waits for it is also given a signal that the mode ends (as a stop ends it) when it comes on while the helper is under
+ * way, since the helper does its work a moment after the last look was taken.
  */
 import type { CommandServices, NotesService, TimersService, UiBridge } from '../commands/types';
 import type { LastLook, SystemApi } from '../system/types';
@@ -99,11 +101,55 @@ const LAST_LOOKS = {
   },
 } as const satisfies Record<string, Record<string, PutsLookIn>>;
 
+/** How often a call that has started a helper looks at the mode while the helper is under way. */
+const WATCH_EVERY_MS = 20;
+
+/** The signal that a call is given in place of its own: the stop of its caller, and the mode, end it. */
+type HoldSignal = (callers: AbortSignal | undefined) => AbortSignal;
+
+/**
+ * The calls that start a helper (cmd, PowerShell, taskkill) and wait for it, which does its work a moment after the last
+ * look was taken: the mode can be switched on in that moment, and the helper is ended then as a stop ends it, before it
+ * has done what it was started for. Each puts the signal that it is given in the place where its call takes one.
+ */
+type HoldsSignal = (args: readonly unknown[], hold: HoldSignal) => unknown[];
+const signalAt =
+  (index: number): HoldsSignal =>
+  (args, hold) => {
+    const given = [...args];
+    const callers = args[index];
+    given[index] = hold(callers instanceof AbortSignal ? callers : undefined);
+    return given;
+  };
+const HELPERS = {
+  system: {
+    launchApp: signalAt(1),
+    closeApp: (args, hold) => {
+      const options = isRecord(args[1]) ? args[1] : {};
+      const callers = options['signal'];
+      return [
+        args[0],
+        { ...options, signal: hold(callers instanceof AbortSignal ? callers : undefined) },
+      ];
+    },
+    openSettingsPage: signalAt(1),
+    lockWorkstation: signalAt(0),
+    emptyRecycleBin: signalAt(0),
+    power: signalAt(1),
+    setDarkMode: signalAt(1),
+    setVolume: signalAt(1),
+    adjustVolume: signalAt(1),
+    setMuted: signalAt(1),
+    setBrightness: signalAt(1),
+  },
+} as const satisfies Record<string, Record<string, HoldsSignal>>;
+
 function guarded<T extends object>(
   service: T,
   effects: Readonly<Record<string, Effect>>,
   mode: Mode,
   lastLooks: Readonly<Record<string, PutsLookIn>> = {},
+  helpers: Readonly<Record<string, HoldsSignal>> = {},
 ): T {
   return new Proxy(service, {
     get(target, property) {
@@ -114,6 +160,7 @@ function guarded<T extends object>(
       if (effect === 'looks')
         return (...args: unknown[]): unknown => Reflect.apply(call, target, args);
       const putsLookIn = Object.hasOwn(lastLooks, property) ? lastLooks[property] : undefined;
+      const holdsSignal = Object.hasOwn(helpers, property) ? helpers[property] : undefined;
       return (...args: unknown[]): unknown => {
         if (mode.isReadOnly()) {
           mode.refused();
@@ -123,25 +170,66 @@ function guarded<T extends object>(
         // Whether the call had changed something before its own look said no: then it is a refusal, and not a call that
         // changed nothing.
         let changedFirst = false;
-        const given =
-          putsLookIn === undefined
-            ? args
-            : putsLookIn(args, (changedAlready) => {
-                if (!mode.isReadOnly()) return;
-                changedFirst = changedAlready;
-                throw new ReadOnlyError();
-              });
-        const answer = Reflect.apply(call, target, given);
-        if (!(answer instanceof Promise)) return answer;
-        return answer.catch((error: unknown) => {
-          // A call that its own last look stopped before it changed anything has changed nothing, and is a refusal as one
-          // at its start is.
-          if (error instanceof ReadOnlyError) {
-            if (changedFirst) mode.refused();
-            else mode.vetoed();
+        // Whether the mode ended the helper while it was under way: what it had done by then is not known.
+        let flipped = false;
+        const cleanups: Array<() => void> = [];
+        const hold: HoldSignal = (callers) => {
+          const own = new AbortController();
+          if (callers?.aborted === true) {
+            own.abort(callers.reason);
+          } else if (callers !== undefined) {
+            const relay = (): void => own.abort(callers.reason);
+            callers.addEventListener('abort', relay, { once: true });
+            cleanups.push(() => callers.removeEventListener('abort', relay));
           }
+          const watching = setInterval(() => {
+            if (own.signal.aborted || !mode.isReadOnly()) return;
+            flipped = true;
+            own.abort(new ReadOnlyError());
+          }, WATCH_EVERY_MS);
+          watching.unref();
+          cleanups.push(() => clearInterval(watching));
+          return own.signal;
+        };
+        const over = (): void => {
+          for (const cleanup of cleanups) cleanup();
+        };
+        let answer: unknown;
+        try {
+          const held = holdsSignal === undefined ? args : holdsSignal(args, hold);
+          const given =
+            putsLookIn === undefined
+              ? held
+              : putsLookIn(held, (changedAlready) => {
+                  if (!mode.isReadOnly()) return;
+                  changedFirst = changedAlready;
+                  throw new ReadOnlyError();
+                });
+          answer = Reflect.apply(call, target, given);
+        } catch (error) {
+          over();
           throw error;
-        });
+        }
+        if (!(answer instanceof Promise)) {
+          over();
+          return answer;
+        }
+        return answer.then(
+          (result: unknown) => {
+            over();
+            return result;
+          },
+          (error: unknown) => {
+            over();
+            // A call that its own last look stopped before it changed anything has changed nothing, and is a refusal as
+            // one at its start is; one whose helper was ended by the mode may have changed something.
+            if (error instanceof ReadOnlyError || flipped) {
+              if (changedFirst || flipped) mode.refused();
+              else mode.vetoed();
+            }
+            throw error;
+          },
+        );
       };
     },
   });
@@ -166,7 +254,13 @@ export function guardForReadOnly(
 function guardedBy(services: CommandServices, mode: Mode): CommandServices {
   return {
     ...services,
-    system: guarded(services.system, READ_ONLY_EFFECTS.system, mode, LAST_LOOKS.system),
+    system: guarded(
+      services.system,
+      READ_ONLY_EFFECTS.system,
+      mode,
+      LAST_LOOKS.system,
+      HELPERS.system,
+    ),
     notes: guarded(services.notes, READ_ONLY_EFFECTS.notes, mode),
     timers: guarded(services.timers, READ_ONLY_EFFECTS.timers, mode),
     ui: guarded(services.ui, READ_ONLY_EFFECTS.ui, mode),

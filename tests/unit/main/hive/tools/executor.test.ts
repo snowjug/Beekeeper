@@ -11,7 +11,7 @@ import {
 } from '@main/commands/types';
 import { SystemError, type AppMatch, type SystemApi } from '@main/system/types';
 import { createAppsApi } from '@main/system/apps';
-import { resolveSystemPaths } from '@main/system/exec';
+import { resolveSystemPaths, type SpawnDetachedFn } from '@main/system/exec';
 import { silentLogger } from '@shared/logger';
 import { rankApps } from '@main/system/appRanking';
 import { builtinApps } from '@main/system/builtinApps';
@@ -1560,24 +1560,34 @@ describe('a step that closes an app, held to the programs that closing it would 
 });
 
 describe('a step that closes an app, and the stop', () => {
-  it('gives the closing, and the force close that the user agrees to after it, the signal of the task', async () => {
+  it('gives the closing, and the force close that the user agrees to after it, a signal that the stop of the task ends while the closing is under way', async () => {
     const { run, task, call, approvals, spies, stop } = setup({ autonomy: 'ask-risky' });
     approvals.autoAnswer = 'approved';
     const notepad = { pid: 100, name: 'notepad', title: 'Untitled - Notepad' };
     spies.closeApp
       .mockResolvedValueOnce({ status: 'needs-force', processes: [notepad] })
-      .mockResolvedValueOnce({ status: 'closed', processes: [notepad] });
-    const outcome = await run(call('close_app', { name: 'notepad' }), task);
-    expect(outcome.status).toBe('done');
+      .mockImplementationOnce(
+        (_name, options) =>
+          new Promise((_resolve, reject) => {
+            options?.signal?.addEventListener(
+              'abort',
+              () => reject(options.signal?.reason as Error),
+              { once: true },
+            );
+          }),
+      );
+    const running = run(call('close_app', { name: 'notepad' }), task);
+    await vi.waitFor(() => expect(spies.closeApp).toHaveBeenCalledTimes(2));
 
     const [first, second] = spies.closeApp.mock.calls;
     expect(first?.[1]?.signal).toBeInstanceOf(AbortSignal);
     expect(second?.[1]).toMatchObject({ force: true });
-    expect(second?.[1]?.signal).toBe(first?.[1]?.signal);
-    // It is the signal of the task: Esc aborts it, so that a closing that is still under way stops at its next step.
-    expect(first?.[1]?.signal?.aborted).toBe(false);
+    expect(second?.[1]?.signal).toBeInstanceOf(AbortSignal);
+    // Esc ends the closing that is still under way, at its next step.
+    expect(second?.[1]?.signal?.aborted).toBe(false);
     stop.trigger('esc');
-    expect(first?.[1]?.signal?.aborted).toBe(true);
+    expect(second?.[1]?.signal?.aborted).toBe(true);
+    expect((await running).status).toBe('stopped');
   });
 
   it('closes nothing when the stop came before the step began, and the force close is not asked for either', async () => {
@@ -1709,6 +1719,81 @@ describe('a step that is stopped while it waits for something', () => {
       status: 'stopped',
     });
     expect(waiting).toHaveLength(0);
+  });
+});
+
+describe('a step whose helper is still under way when read-only mode is switched on', () => {
+  /** A helper that is still going until the signal that it was given ends it, as the real ones end when they are stopped. */
+  const untilStopped = (signal: AbortSignal | undefined): Promise<never> =>
+    new Promise<never>((_resolve, reject) => {
+      signal?.addEventListener('abort', () => reject(signal.reason as Error), { once: true });
+    });
+
+  it('ends the launcher that has not started the program yet, as a stop ends it, and the step did not work', async () => {
+    const launchers: Array<AbortSignal | undefined> = [];
+    const spawnDetached: SpawnDetachedFn = (_file, _args, options) => {
+      launchers.push(options?.signal);
+      return untilStopped(options?.signal);
+    };
+    const apps = createAppsApi({
+      runner: fakeRunner(() => []).runner,
+      exec: fakeExec().exec,
+      spawnDetached,
+      fs: createMemoryFs(['C:\\Windows\\System32\\notepad.exe']),
+      env: { SystemRoot: 'C:\\Windows' },
+      paths: resolveSystemPaths({ SystemRoot: 'C:\\Windows' }),
+      logger: silentLogger,
+      now: () => 0,
+      sleep: () => Promise.resolve(),
+      selfPid: 9999,
+    });
+    const { run, task, call, state } = setup(
+      { autonomy: 'ask-risky' },
+      { programsOf, system: { findApps: apps.findApps, launchApp: apps.launchApp } },
+    );
+    const running = run(call('open_app', { name: 'notepad' }), task);
+    await vi.waitFor(() => expect(launchers).toHaveLength(1));
+    expect(launchers[0]?.aborted).toBe(false);
+    state.settings.readOnly = true;
+    const outcome = await running;
+    expect(launchers[0]?.aborted).toBe(true);
+    expect(launchers[0]?.reason).toMatchObject({ name: 'ReadOnlyError' });
+    // What the launcher had done by then is not known, so the step is not told as one that changed nothing.
+    expect(outcome.status).toBe('failed');
+  });
+
+  it('ends the helper that is asking the windows to close, and ends no program by force, and the step did not work', async () => {
+    const helpers: Array<AbortSignal | undefined> = [];
+    const { runner } = fakeRunner(({ script, options }) => {
+      if (script === 'windows') return [{ pid: 50, name: 'notepad', title: 'a - Notepad' }];
+      helpers.push(options.signal);
+      return untilStopped(options.signal);
+    });
+    const { exec, calls: ended } = fakeExec();
+    const apps = createAppsApi({
+      runner,
+      exec,
+      spawnDetached: () => Promise.resolve(),
+      fs: createMemoryFs(),
+      env: { SystemRoot: 'C:\\Windows' },
+      paths: resolveSystemPaths({ SystemRoot: 'C:\\Windows' }),
+      logger: silentLogger,
+      now: () => 0,
+      sleep: () => Promise.resolve(),
+      selfPid: 9999,
+    });
+    const { run, task, call, approvals, state } = setup(
+      { autonomy: 'ask-risky' },
+      { system: { findOpenApps: apps.findOpenApps, closeApp: apps.closeApp } },
+    );
+    approvals.autoAnswer = 'approved';
+    const running = run(call('close_app', { name: 'notepad' }), task);
+    await vi.waitFor(() => expect(helpers).toHaveLength(1));
+    state.settings.readOnly = true;
+    const outcome = await running;
+    expect(helpers[0]?.aborted).toBe(true);
+    expect(outcome.status).toBe('failed');
+    expect(ended).toEqual([]);
   });
 });
 

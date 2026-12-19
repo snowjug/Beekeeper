@@ -163,6 +163,11 @@ All notable changes to Beekeeper are documented here. The format follows
 - A search for files by a task no longer lists a file that Windows hides, nor enters a folder that Windows hides. Before,
   only names that start with a dot were left out, and a file or folder with the hidden attribute of Windows and an
   ordinary name was listed with its name and size. The same goes for a file of which Windows cannot say.
+- Read-only mode (Settings > Guardian) now ends a helper that a command had already started when the mode was switched
+  on, within a fraction of a second, as the stop does: the launcher that hands a program to Windows, PowerShell, and
+  the process that ends a program. Before, the mode was looked at only before each effect, so a helper that had begun
+  but not yet done its work could still finish it. The step is then told that it did not work, and not that nothing was
+  changed, since what the helper had done by then is not known.
 
 ## [1.1.1] - 2026-11-11
 

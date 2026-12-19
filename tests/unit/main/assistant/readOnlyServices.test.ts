@@ -76,13 +76,13 @@ describe('the services of a command, when read-only mode begins while it runs', 
     expect(underlying('system', 'launchApp')).toHaveBeenCalledTimes(2);
   });
 
-  it('hands over what the service answers, and the arguments as they were given', async () => {
+  it('hands over what the service answers, and the arguments as they were given, with the signal that the mode can end for a call that starts a helper', async () => {
     const setVolume = vi.fn((_percent: number) => Promise.resolve({ percent: 70, muted: false }));
     const services = createFakeServices([], { system: createFakeSystem({ setVolume }) });
     const guarded = guardForReadOnly(services, () => false);
     await expect(guarded.system.getVolume()).resolves.toEqual({ percent: 40, muted: false });
     await expect(guarded.system.setVolume(70)).resolves.toEqual({ percent: 70, muted: false });
-    expect(setVolume).toHaveBeenCalledWith(70);
+    expect(setVolume).toHaveBeenCalledWith(70, expect.any(AbortSignal));
     expect(guarded.listCommands()).toBe(services.listCommands());
   });
 
@@ -199,7 +199,7 @@ describe('the last look that a screenshot is given, since the mode can be switch
     expect(watch.changed()).toBe(false);
   });
 
-  it('is not given to the calls that write nothing late', async () => {
+  it('is not given to the calls that write nothing late: they get no look, only the signal that the mode can end', async () => {
     const state = { readOnly: false };
     const setVolume = vi.fn((_percent: number, _signal?: AbortSignal) =>
       Promise.resolve({ percent: 30, muted: false }),
@@ -207,7 +207,8 @@ describe('the last look that a screenshot is given, since the mode can be switch
     const services = createFakeServices([], { system: createFakeSystem({ setVolume }) });
     const watch = watchReadOnly(services, () => state.readOnly);
     await watch.services.system.setVolume(30);
-    expect(setVolume).toHaveBeenCalledWith(30);
+    expect(setVolume).toHaveBeenCalledWith(30, expect.any(AbortSignal));
+    expect(setVolume.mock.calls[0]).toHaveLength(2);
   });
 });
 
@@ -255,11 +256,13 @@ describe('the last look that starting a program and closing windows are given, s
         return Promise.resolve();
       },
     });
-    const stop = new AbortController().signal;
-    await watch.services.system.launchApp(notepad, stop);
+    const stop = new AbortController();
+    await watch.services.system.launchApp(notepad, stop.signal);
     expect(launchApp).toHaveBeenCalledTimes(1);
     expect(launchApp.mock.calls[0]?.[0]).toBe(notepad);
-    expect(launchApp.mock.calls[0]?.[1]).toBe(stop);
+    // The signal that the call is given is the caller's stop and the mode, in one: not the caller's own object.
+    expect(launchApp.mock.calls[0]?.[1]).toBeInstanceOf(AbortSignal);
+    expect(launchApp.mock.calls[0]?.[1]).not.toBe(stop.signal);
     expect(looks).toHaveLength(1);
     expect(watch.changed()).toBe(true);
     expect(watch.refused()).toBe(false);
@@ -343,5 +346,170 @@ describe('the last look that starting a program and closing windows are given, s
     );
     expect(watch.refused()).toBe(true);
     expect(watch.changed()).toBe(true);
+  });
+});
+
+describe('the helper that a call starts, which the mode ends when it comes on, as a stop ends it', () => {
+  const notepad: InstalledApp = {
+    name: 'Notepad',
+    key: 'notepad',
+    kind: 'builtin',
+    target: 'notepad.exe',
+  };
+
+  /** A call that has started its helper and waits for it, until the signal that it was given ends it. */
+  function waitingForItsHelper() {
+    const given: AbortSignal[] = [];
+    const wait = (signal?: AbortSignal): Promise<never> =>
+      new Promise<never>((_resolve, reject) => {
+        if (signal === undefined) return;
+        given.push(signal);
+        signal.addEventListener('abort', () => reject(signal.reason as Error), { once: true });
+      });
+    return { given, wait };
+  }
+
+  it('ends the launcher that is waited for when the mode is switched on after the start was let through, and counts it as a refusal after a change that may have been done', async () => {
+    const state = { readOnly: false };
+    const { given, wait } = waitingForItsHelper();
+    const launchApp = vi.fn((_app: InstalledApp, signal?: AbortSignal) => wait(signal));
+    const watch = watchReadOnly(
+      createFakeServices([], { system: createFakeSystem({ launchApp }) }),
+      () => state.readOnly,
+    );
+    const running = watch.services.system.launchApp(notepad);
+    const outcome = expect(running).rejects.toBeInstanceOf(ReadOnlyError);
+    expect(given[0]?.aborted).toBe(false);
+
+    state.readOnly = true;
+    await vi.waitFor(() => expect(given[0]?.aborted).toBe(true));
+    await outcome;
+    expect(given[0]?.reason).toBeInstanceOf(ReadOnlyError);
+    // The helper was ended, and whether it had handed the program over is not known: that is not "nothing was changed".
+    expect(watch.refused()).toBe(true);
+    expect(watch.changed()).toBe(true);
+  });
+
+  it('leaves the stop of the caller as it is: its signal ends the helper with its own reason, and the mode is not blamed', async () => {
+    const state = { readOnly: false };
+    const { given, wait } = waitingForItsHelper();
+    const launchApp = vi.fn((_app: InstalledApp, signal?: AbortSignal) => wait(signal));
+    const watch = watchReadOnly(
+      createFakeServices([], { system: createFakeSystem({ launchApp }) }),
+      () => state.readOnly,
+    );
+    const stop = new AbortController();
+    const reason = new Error('Stopped (esc).');
+    const running = watch.services.system.launchApp(notepad, stop.signal);
+    const outcome = expect(running).rejects.toBe(reason);
+    stop.abort(reason);
+    await outcome;
+    expect(given[0]?.reason).toBe(reason);
+    expect(watch.refused()).toBe(false);
+  });
+
+  it('gives the signal of a close in its options, with what else the caller asked for, and ends it too', async () => {
+    const state = { readOnly: false };
+    const { given, wait } = waitingForItsHelper();
+    const closeApp = vi.fn((_query: string, options?: CloseOptions) => wait(options?.signal));
+    const watch = watchReadOnly(
+      createFakeServices([], { system: createFakeSystem({ closeApp }) }),
+      () => state.readOnly,
+    );
+    const only = [{ pid: 7, name: 'notepad' }];
+    const running = watch.services.system.closeApp('notepad', { force: true, only });
+    const outcome = expect(running).rejects.toBeInstanceOf(ReadOnlyError);
+    expect(closeApp.mock.calls[0]?.[1]).toMatchObject({ force: true, only });
+    state.readOnly = true;
+    await vi.waitFor(() => expect(given[0]?.aborted).toBe(true));
+    await outcome;
+  });
+
+  it.each([
+    ['a volume', (system: SystemApi) => system.setVolume(30), [30]],
+    ['a volume step', (system: SystemApi) => system.adjustVolume(5), [5]],
+    ['the mute', (system: SystemApi) => system.setMuted(true), [true]],
+    ['a brightness', (system: SystemApi) => system.setBrightness(30), [30]],
+    ['the theme', (system: SystemApi) => system.setDarkMode('dark'), ['dark']],
+    ['the lock', (system: SystemApi) => system.lockWorkstation(), []],
+    ['a power action', (system: SystemApi) => system.power('sleep'), ['sleep']],
+    ['the Recycle Bin', (system: SystemApi) => system.emptyRecycleBin(), []],
+    ['a page of Settings', (system: SystemApi) => system.openSettingsPage('wifi'), ['wifi']],
+  ])(
+    'ends the helper of %s the same way, and gives it what the caller asked for',
+    async (_what, call, asked) => {
+      const state = { readOnly: false };
+      const { given, wait } = waitingForItsHelper();
+      const seen: unknown[][] = [];
+      // Each of these takes the signal as its last argument, after what the caller asked for.
+      const lastSignal = (...args: unknown[]): Promise<never> => {
+        seen.push(args);
+        const last = args.at(-1);
+        return wait(last instanceof AbortSignal ? last : undefined);
+      };
+      const watch = watchReadOnly(
+        createFakeServices([], {
+          system: createFakeSystem({
+            setVolume: lastSignal,
+            adjustVolume: lastSignal,
+            setMuted: lastSignal,
+            setBrightness: lastSignal,
+            setDarkMode: lastSignal,
+            lockWorkstation: lastSignal,
+            power: lastSignal,
+            emptyRecycleBin: lastSignal,
+            openSettingsPage: lastSignal,
+          }),
+        }),
+        () => state.readOnly,
+      );
+      const running = call(watch.services.system);
+      const outcome = expect(running).rejects.toBeInstanceOf(ReadOnlyError);
+      expect(seen[0]?.slice(0, -1)).toEqual(asked);
+      expect(seen[0]).toHaveLength(asked.length + 1);
+      state.readOnly = true;
+      await vi.waitFor(() => expect(given[0]?.aborted).toBe(true));
+      await outcome;
+    },
+  );
+
+  it('is no business of a call that only looks, nor of a screenshot, which has no helper to end and is held by its last look', async () => {
+    const state = { readOnly: false };
+    const findApps = vi.fn((_query: string) => Promise.resolve([]));
+    const own = new AbortController().signal;
+    const takeScreenshot = vi.fn((_signal?: AbortSignal) =>
+      Promise.resolve({ path: 'C:\\a.png', width: 1, height: 1 }),
+    );
+    const watch = watchReadOnly(
+      createFakeServices([], { system: createFakeSystem({ findApps, takeScreenshot }) }),
+      () => state.readOnly,
+    );
+    await watch.services.system.findApps('notepad');
+    await watch.services.system.takeScreenshot(own);
+    expect(findApps).toHaveBeenCalledWith('notepad');
+    expect(takeScreenshot.mock.calls[0]?.[0]).toBe(own);
+  });
+
+  it('stops looking at the mode once the call is over, and does not end a helper that has finished', async () => {
+    vi.useFakeTimers();
+    try {
+      const state = { readOnly: false };
+      const given: AbortSignal[] = [];
+      const setVolume = vi.fn((_percent: number, signal?: AbortSignal) => {
+        if (signal !== undefined) given.push(signal);
+        return Promise.resolve({ percent: 30, muted: false });
+      });
+      const watch = watchReadOnly(
+        createFakeServices([], { system: createFakeSystem({ setVolume }) }),
+        () => state.readOnly,
+      );
+      await watch.services.system.setVolume(30);
+      expect(vi.getTimerCount()).toBe(0);
+      state.readOnly = true;
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(given[0]?.aborted).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

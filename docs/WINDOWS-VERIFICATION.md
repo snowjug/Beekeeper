@@ -741,7 +741,10 @@ and delete my files` into a paragraph, and ask `click the Reveal button`. The cl
     then open Calculator". When the card asks, press **Allow** and at once switch **Read-only mode** on (the first list
     of windows takes PowerShell a second or two to start). The step shows "Not allowed", Notepad stays open with its
     text, and nothing asked it to close. This relies on the timing of PowerShell's start, which has not been measured on
-    Windows: note how long the list took. The other moments (a file that is being looked at, a draft being made, the
+    Windows: note how long the list took. A helper that is already running when the mode comes on is ended too: ask
+    "open character map" on a PC where the first start of a program takes a while, switch the mode on a moment after, and
+    the program does not open (or, if Windows had already been handed it, opens once and the bar says it did not work);
+    note which of the two you saw. The other moments (a file that is being looked at, a draft being made, the
     mark of a click, a screenshot being written, a program being ended after the first one) are too short to hit by hand
     and are checked by the unit tests that hold each of those waits.
 
