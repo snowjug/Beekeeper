@@ -169,6 +169,11 @@ All notable changes to Beekeeper are documented here. The format follows
   (it is told to stop at once). Before, the mode was looked at only before each effect, so a helper that had begun
   but not yet done its work could still finish it. The step is then told that it did not work, and not that nothing was
   changed, since what the helper had done by then is not known.
+- A step that the screen engine held for you to confirm, when its task ended, could stay confirmable if the next task
+  began to use the screen before the engine had answered the question "is anything held?". The clean-up then skipped the
+  stop, the next task met the old step, and confirming it later made it happen unseen. The next task now asks nothing of
+  the engine until the clean-up of the one before it is over, and what it asked of the engine when it began is asked
+  after it too.
 - A stop that reached only the screen engine is now written in the audit log. For the minute after the last task that
   worked the screen the program is still up while no task is left to cancel, and a stop then (Esc, "stop", Settings >
   Guardian > Stop) did stop it but counted as one that reached nothing: no line in the log, and the Settings button said

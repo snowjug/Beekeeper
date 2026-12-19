@@ -128,6 +128,9 @@ export function createQueen(deps: QueenDeps): Queen {
 
   // Which tasks worked the screen and are not over: the finished view no longer says so.
   const worked = new Set<string>();
+  // The clean-up of a held step that a task which is over left on the screen. What the task that comes next asks of the
+  // engine comes after it: the step is the last task's, and the next one must neither meet it nor leave it confirmable.
+  let cleaning: Promise<void> = Promise.resolve();
   // What state the engine was in when each task began (asked without starting it): an engine that the user stopped or
   // took over before the task goes on for it, one that they stopped or took over during it does not.
   const stateAtStart = new Map<string, Promise<EngineState | null>>();
@@ -154,7 +157,9 @@ export function createQueen(deps: QueenDeps): Queen {
           engineAtStart: (taskId) => stateAtStart.get(taskId) ?? Promise.resolve(null),
           // The task owns the engine from its first ask on, whatever that comes to: it is watched for a takeover and
           // kept from the idle release, so a first look that fails does not leave the program running for good.
-          onEngaged: (taskId) => {
+          onEngaged: async (taskId) => {
+            // The engine is free for the task once what the task before it left on the screen is put right.
+            await cleaning;
             worked.add(taskId);
             watch?.begin(taskId);
             idle?.begin(taskId);
@@ -240,7 +245,11 @@ export function createQueen(deps: QueenDeps): Queen {
     // What the task saw of the screen, and the words read from it, are kept only while the task goes on.
     screen?.forget(view.id);
     deps.drive?.screenText.release?.();
-    if (worked.delete(view.id)) void dropHeldStep();
+    if (worked.delete(view.id)) {
+      cleaning = cleaning.then(dropHeldStep).catch((error: unknown) => {
+        deps.logger.warn('The screen engine could not be cleaned up after a task', error);
+      });
+    }
     stateAtStart.delete(view.id);
   });
 
@@ -249,10 +258,11 @@ export function createQueen(deps: QueenDeps): Queen {
    * has said it is over, and confirming the step later would make it happen unseen. What the engine says about itself
    * is only a help: an engine that does not answer, or answers garbled, may still be holding the step, so it is
    * stopped all the same (stopping never starts a program, and ends one that does not confirm it). Only an engine
-   * that says it holds nothing is left as it is, and so is one that a task has begun to work since: it is theirs.
+   * that says it holds nothing is left as it is. One task runs at a time and the next one asks nothing of the engine
+   * until this is over (`cleaning`), so nothing else works the screen meanwhile: whatever is held is this task's.
    */
   async function dropHeldStep(): Promise<void> {
-    if (desktop === undefined || worked.size > 0) return;
+    if (desktop === undefined) return;
     let state: EngineState | null = null;
     try {
       state = (await desktop.peek?.(new AbortController().signal)) ?? null;
@@ -260,8 +270,6 @@ export function createQueen(deps: QueenDeps): Queen {
       // An engine that cannot be asked is treated like one that does not answer.
     }
     if (state !== null && state !== 'reviewing') return;
-    // The probe took a moment: another task may have begun to work the screen in it.
-    if (worked.size > 0) return;
     try {
       await desktop.stop();
     } catch (error) {
@@ -269,12 +277,17 @@ export function createQueen(deps: QueenDeps): Queen {
     }
   }
 
-  /** Asks the engine what state it is in, without starting it, as a task begins: before the task does anything. */
+  /**
+   * Asks the engine what state it is in, without starting it, as a task begins: before the task does anything, and after
+   * the clean-up of what the task before it left, which may stop the engine.
+   */
   function rememberEngineState(taskId: string): void {
     if (desktop?.peek === undefined) return;
+    const ask = (): Promise<EngineState | null> =>
+      desktop.peek?.(new AbortController().signal) ?? Promise.resolve(null);
     stateAtStart.set(
       taskId,
-      desktop.peek(new AbortController().signal).catch(() => null),
+      cleaning.then(ask).catch(() => null),
     );
   }
 

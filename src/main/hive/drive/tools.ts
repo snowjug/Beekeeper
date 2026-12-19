@@ -92,9 +92,10 @@ export interface DriveToolsDeps {
   /**
    * The task asked something of the engine for the first time, whatever came of it (a look, a mark): from now on the
    * task owns the engine, so it is watched for a takeover and kept from the idle release, even when its first look
-   * fails.
+   * fails. The ask holds until this is over: whoever owns the engine may have something to put right before the task
+   * touches it (a step that the task before it left held for the user to confirm).
    */
-  onEngaged?: (taskId: string) => void;
+  onEngaged?: (taskId: string) => void | Promise<void>;
   /**
    * What state the engine was in when the task began, when that could be told (null: it was not running). An engine
    * that was stopped or taken over then is let go on for the task, which is the user's new request; one that is
@@ -638,6 +639,8 @@ interface Step {
 export function createDriveTools(deps: DriveToolsDeps): DriveTools {
   const { desktop } = deps;
   const looks = new Looks();
+  /** The first ask of the task that has the engine, until the engine is free for it (`onEngaged`). */
+  let engagement: { taskId: string; ready: Promise<void> } | null = null;
 
   /** The windows that are on the screen and the one in front, as the probe tells it; null for what it cannot tell. */
   async function survey(signal: AbortSignal): Promise<Pick<Look, 'windows' | 'front'>> {
@@ -963,7 +966,11 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
    */
   async function engage(taskId: string, signal: AbortSignal): Promise<void> {
     if (taskId === '') return;
-    if (looks.engage(taskId)) deps.onEngaged?.(taskId);
+    if (looks.engage(taskId)) {
+      engagement = { taskId, ready: Promise.resolve(deps.onEngaged?.(taskId)) };
+    }
+    // The ask waits until the engine is free for the task, however many asks come together.
+    if (engagement?.taskId === taskId) await engagement.ready;
     if (looks.checked(taskId)) return;
     const state = await desktop.state(signal);
     if (state === 'stopped' || state === 'paused') {

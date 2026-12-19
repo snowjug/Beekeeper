@@ -11,6 +11,7 @@ import type { DesktopAction, EngineState, ScreenView, Shape } from '@shared/hive
 import { DesktopError, type ActResult, type DesktopPort, type ObserveOptions } from './ports';
 import { RpcClient, RpcError } from './rpc';
 import type { SidecarLauncher, SidecarProcess } from './sidecar';
+import { waitUnless } from './waiting';
 import {
   blockedFailure,
   parseActOutcome,
@@ -564,17 +565,4 @@ export class DeskDiveEngine implements DesktopPort {
 
 function describe(error: unknown): string {
   return error instanceof Error ? error.message.slice(0, 200) : 'unknown';
-}
-
-/** Waits until the promise (which never fails) is over, or the signal ends: a call that was given up does not wait. */
-function waitUnless(promise: Promise<void>, signal: AbortSignal): Promise<void> {
-  if (signal.aborted) return Promise.resolve();
-  return new Promise((resolve) => {
-    const done = (): void => {
-      signal.removeEventListener('abort', done);
-      resolve();
-    };
-    signal.addEventListener('abort', done, { once: true });
-    void promise.then(done);
-  });
 }

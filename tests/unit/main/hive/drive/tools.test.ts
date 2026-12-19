@@ -244,7 +244,7 @@ function setup(
       : { reading: options.reading },
   );
   const onWorking = vi.fn((_taskId: string) => undefined);
-  const onEngaged = vi.fn((_taskId: string): void => undefined);
+  const onEngaged = vi.fn((_taskId: string): void | Promise<void> => undefined);
   const onTakeover = vi.fn((_taskId: string, _what: 'paused' | 'stopped'): void => undefined);
   const { tools, modules, acting, hands, unlocked, gateway, interrupted, forget } =
     createDriveTools({
@@ -773,6 +773,71 @@ describe('the task and the engine', () => {
     await run(begin('task-1'), 'point_at', circle);
     expect(onEngaged).toHaveBeenCalledWith('task-1');
     expect(desktop.log).toEqual(['show:1']);
+  });
+
+  describe('when the engine is not free for the task yet', () => {
+    /** The engine is not free for the task until the test says so. */
+    function notFree(made: ReturnType<typeof setup>) {
+      let free: () => void = () => undefined;
+      made.onEngaged.mockImplementation(
+        () =>
+          new Promise<void>((resolve) => {
+            free = resolve;
+          }),
+      );
+      return () => free();
+    }
+    const awhile = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 20));
+
+    it('asks nothing of the engine until it is, and then goes on', async () => {
+      const made = setup();
+      const free = notFree(made);
+      const looking = made.run(made.begin('task-1'), 'look_at_screen');
+      await awhile();
+      expect(made.desktop.observed).toEqual([]);
+      free();
+      expect((await looking).status).toBe('done');
+      expect(made.desktop.observed).toHaveLength(1);
+    });
+
+    it('does not let a second ask of the same task pass before the first one may', async () => {
+      const made = setup();
+      const free = notFree(made);
+      made.desktop.log.length = 0;
+      const task = made.begin('task-1');
+      const first = made.run(task, 'look_at_screen');
+      const second = made.run(task, 'point_at', circle);
+      await awhile();
+      expect(made.desktop.observed).toEqual([]);
+      expect(made.desktop.log).toEqual([]);
+      free();
+      await Promise.all([first, second]);
+      expect(made.onEngaged).toHaveBeenCalledTimes(1);
+      expect(made.desktop.observed.length).toBeGreaterThan(0);
+    });
+
+    it('does not keep a task that was stopped waiting', async () => {
+      const made = setup();
+      made.onEngaged.mockImplementation(() => new Promise<void>(() => undefined));
+      const task = made.begin('task-1');
+      const looking = made.run(task, 'look_at_screen');
+      await awhile();
+      task.cancel();
+      const outcome = await Promise.race([
+        looking,
+        new Promise<string>((resolve) => setTimeout(() => resolve('still waiting'), 500)),
+      ]);
+      expect(outcome).toMatchObject({ status: 'stopped' });
+      expect(made.desktop.observed).toEqual([]);
+    });
+
+    it('tells a step that could not be put right as one that did not work, and asks nothing of the engine', async () => {
+      const made = setup();
+      made.onEngaged.mockImplementation(() => Promise.reject(new Error('the clean-up broke')));
+      const outcome = await made.run(made.begin('task-1'), 'look_at_screen');
+      expect(outcome.status).toBe('failed');
+      expect(made.desktop.observed).toEqual([]);
+    });
   });
 
   it('lets the engine go on at the first thing of a task whichever tool it is, when the user stopped it before the task began', async () => {

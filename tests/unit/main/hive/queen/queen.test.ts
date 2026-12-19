@@ -222,6 +222,10 @@ describe('the Queen and the screen', () => {
       /** How long the engine is kept after the last task that worked the screen. */
       idleMs?: number;
       onResume?: () => void;
+      /** Runs when a step is handed to the engine, as the engine changing its state for it does. */
+      onAct?: () => void;
+      /** Runs when the engine is told to stop. */
+      onStop?: () => void;
       stopAll?: () => void;
       pollMs?: number;
     } = {},
@@ -247,6 +251,7 @@ describe('the Queen and the screen', () => {
       },
       act: async (action) => {
         acts.push(action);
+        options.onAct?.();
         if (options.actError !== undefined) throw options.actError;
         if (options.actGate !== undefined) await options.actGate;
         return options.held === true ? 'held' : 'done';
@@ -263,6 +268,7 @@ describe('the Queen and the screen', () => {
       },
       stop: () => {
         stopped += 1;
+        options.onStop?.();
         return Promise.resolve();
       },
       ...(options.peek === undefined
@@ -1108,43 +1114,80 @@ describe('the Queen and the screen', () => {
       await vi.waitFor(() => expect(stopped()).toBe(1));
     });
 
-    it('is not dropped by stopping an engine that the next task has begun to work by then', async () => {
-      let asked = 0;
-      let answer: (state: EngineState) => void = () => undefined;
-      const late = new Promise<EngineState>((resolve) => {
-        answer = resolve;
+    describe('when the next task comes before the clean-up of the held step is over', () => {
+      /** A held step is on the screen; the engine says so until it is stopped, and says that it is stopped after. */
+      function holdingEngine() {
+        const engine = { state: 'ready' as EngineState };
+        const probe: { gate: Promise<void> | null } = { gate: null };
+        const stopAll = vi.fn();
+        let openProbe: () => void = () => undefined;
+        const built = withScreen({
+          held: true,
+          engineState: () => engine.state,
+          // What the engine says is what it was when it was asked, and the answer is a while on its way once a step is held.
+          peek: () => {
+            const was = engine.state;
+            return (probe.gate ?? Promise.resolve()).then(() => was);
+          },
+          onAct: () => {
+            engine.state = 'reviewing';
+            probe.gate = new Promise<void>((resolve) => {
+              openProbe = resolve;
+            });
+          },
+          onStop: () => {
+            engine.state = 'stopped';
+          },
+          onResume: () => {
+            engine.state = 'ready';
+          },
+          stopAll,
+          pollMs: 5,
+          turns: [
+            ...HELD,
+            [call('use_screen', WHY, 'u2'), done],
+            [call('look_at_screen', {}, 'a2'), done],
+            [text('It is open.'), done],
+          ],
+        });
+        return { ...built, engine, stopAll, openProbe: () => openProbe() };
+      }
+
+      it('is dropped all the same: the next task waits for the clean-up, and does not meet the step or leave it confirmable', async () => {
+        const { queen, stopped, observed, resumed, engine, openProbe } = holdingEngine();
+        queen.port.start(REQUEST);
+        await queen.manager.idle();
+        // The step is held on the screen, and nobody has dropped it yet.
+        expect(engine.state).toBe('reviewing');
+        const before = observed.length;
+
+        queen.port.start('open the file in Notepad');
+        for (let tick = 0; tick < 5; tick += 1)
+          await new Promise((resolve) => setImmediate(resolve));
+        // The new task asks for the screen, and waits: nothing was asked of the engine for it.
+        expect(observed.length).toBe(before);
+        expect(stopped()).toBe(0);
+
+        openProbe();
+        await queen.manager.idle();
+        expect(stopped()).toBe(1);
+        // The stop was before the new task engaged: the engine is let go on for it, and it looks.
+        expect(resumed()).toBe(1);
+        expect(observed.length).toBeGreaterThan(before);
+        expect(queen.manager.list()[0]).toMatchObject({ state: 'succeeded' });
       });
-      let letLook: () => void = () => undefined;
-      const observeHold: { gate: Promise<void> | null } = { gate: null };
-      const { queen, stopped, observed } = withScreen({
-        held: true,
-        observeHold,
-        // The first answer is for the task that begins, the second one for the clean-up of its held step.
-        peek: () => (asked++ === 1 ? late : 'ready'),
-        turns: [
-          ...HELD,
-          [call('use_screen', WHY, 'u2'), done],
-          [call('look_at_screen', {}, 'a2'), done],
-          [text('It is open.'), done],
-        ],
+
+      it('is not met by the next task as a stop of the user: what it asked of the engine at its start is asked after the clean-up', async () => {
+        const { queen, stopAll, openProbe } = holdingEngine();
+        queen.port.start(REQUEST);
+        await queen.manager.idle();
+        queen.port.start('open the file in Notepad');
+        await new Promise((resolve) => setImmediate(resolve));
+        openProbe();
+        await queen.manager.idle();
+        expect(queen.manager.list()[0]).toMatchObject({ state: 'succeeded' });
+        expect(stopAll).not.toHaveBeenCalled();
       });
-      queen.port.start(REQUEST);
-      await queen.manager.idle();
-      const before = observed.length;
-      observeHold.gate = new Promise<void>((resolve) => {
-        letLook = resolve;
-      });
-      queen.port.start('open the file in Notepad');
-      // The new task is at its first look: it works the screen now.
-      await vi.waitFor(() => expect(observed.length).toBeGreaterThan(before));
-      answer('reviewing');
-      await new Promise((resolve) => setImmediate(resolve));
-      await new Promise((resolve) => setImmediate(resolve));
-      expect(stopped()).toBe(0);
-      letLook();
-      await queen.manager.idle();
-      await new Promise((resolve) => setImmediate(resolve));
-      expect(stopped()).toBe(0);
     });
   });
 
