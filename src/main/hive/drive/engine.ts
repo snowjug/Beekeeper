@@ -288,13 +288,35 @@ export class DeskDiveEngine implements DesktopPort {
   interruptions(): string | null {
     const heard = this.heard;
     if (heard === null || heard.client.closed) return null;
-    let serial = this.serials.get(heard.client);
+    return this.markOf(heard.client, heard.generation);
+  }
+
+  /** The mark of a generation that a program was in: which program it was (they are numbered as they are started), and it. */
+  private markOf(client: RpcClient, generation: number): string {
+    let serial = this.serials.get(client);
     if (serial === undefined) {
       this.lastSerial += 1;
       serial = this.lastSerial;
-      this.serials.set(heard.client, serial);
+      this.serials.set(client, serial);
     }
-    return `${serial}.${heard.generation}`;
+    return `${serial}.${generation}`;
+  }
+
+  /**
+   * The mark that the program's own answer to a resume tells: the generation that the session was in when it went on.
+   * Null when the answer does not tell it (it leaves the generation out, or is not understood) or the program is gone.
+   * It is the answer to the resume that tells, and never what was heard before it or meanwhile: a look at the session that
+   * was answered while the resume was on its way says the stop as it was then.
+   */
+  private answeredIn(result: ToolResult): string | null {
+    const client = this.client;
+    if (client === null) return null;
+    try {
+      const { generation } = parseSessionStatus(result);
+      return generation === null ? null : this.markOf(client, generation);
+    } catch {
+      return null;
+    }
   }
 
   /** What a reply tells of the session: the generation of the look, or the state and generation of a reply about the session. */
@@ -323,14 +345,11 @@ export class DeskDiveEngine implements DesktopPort {
     }
     // The stop is to be undone: the engine's own may let the session go on again from now.
     this.stoppedOnPurpose = false;
-    // What the program said of its session before this is not what it will have said when it has gone on: a program whose reply
-    // does not say which generation it went on in (or is not understood) is not taken for one that stayed in the same.
-    if (only !== undefined) this.heard = null;
-    await this.call('session_resume', {}, signal, this.timeouts.observeMs);
+    const answer = await this.call('session_resume', {}, signal, this.timeouts.observeMs);
     // Going on changes no generation. Another one means that the user stopped or took over the session while the program
-    // was asked, and it has gone on over that: it is put back, as it would be by a stop that was asked for. A program that does
-    // not say which generation it went on in cannot be told from that, and is put back as well.
-    if (only !== undefined && this.interruptions() !== only) {
+    // was asked, and it has gone on over that: it is put back, as it would be by a stop that was asked for. A program whose
+    // answer does not say which generation it went on in cannot be told from that, and is put back as well.
+    if (only !== undefined && this.answeredIn(answer) !== only) {
       await this.stop();
       throw failure('stopped');
     }

@@ -1432,6 +1432,38 @@ describe('which stop or takeover the session is in', () => {
       expect(deskdive.state).toBe('terminated');
     });
 
+    it('puts the stop back when the answer to going on is not understood, though a look that came in meanwhile said the older stop: only the answer to the resume tells', async () => {
+      const { engine, deskdive, mark, signal } = await stoppedByTheUser();
+      deskdive.defer.add('session_resume');
+      const resuming = codeOf(engine.resume(signal, mark));
+      await settle();
+      expect(deskdive.called('session_resume')).toHaveLength(1);
+      // A look at the session is answered while the resume is on its way, and it still says the stop that was asked about.
+      await expect(engine.peek(signal)).resolves.toBe('stopped');
+      expect(engine.interruptions()).toBe(mark);
+      // The user's double Escape comes after that look, and the answer of the program to the resume is not one.
+      deskdive.userStops();
+      deskdive.resumeAnswer = 'garbled';
+      deskdive.releaseDeferred();
+      expect(await resuming).toBe('stopped');
+      expect(deskdive.called('session_stop')).toHaveLength(1);
+      expect(deskdive.state).toBe('terminated');
+    });
+
+    it('puts the stop back when the answer to going on leaves out the generation, though a look that came in meanwhile said the older stop', async () => {
+      const { engine, deskdive, mark, signal } = await stoppedByTheUser();
+      deskdive.defer.add('session_resume');
+      const resuming = codeOf(engine.resume(signal, mark));
+      await settle();
+      await expect(engine.peek(signal)).resolves.toBe('stopped');
+      deskdive.userStops();
+      deskdive.omitGeneration = true;
+      deskdive.releaseDeferred();
+      expect(await resuming).toBe('stopped');
+      expect(deskdive.called('session_stop')).toHaveLength(1);
+      expect(deskdive.state).toBe('terminated');
+    });
+
     it('keeps it stopped for good once it was put back: nothing of the engine lets it go on again by itself', async () => {
       const { engine, deskdive, mark, signal } = await stoppedByTheUser();
       deskdive.defer.add('session_resume');
