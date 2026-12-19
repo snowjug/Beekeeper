@@ -1,6 +1,7 @@
 import type { Logger } from '@shared/logger';
 import type { AiTestResult } from '@shared/ipc/types';
 import { AiError, failureMessage, type AiErrorKind } from './errors';
+import { MAX_ERROR_BODY_BYTES, MAX_REPLY_BODY_BYTES, readLimitedText } from './responseBody';
 import { readSse } from './sse';
 
 // The error type is shared by every provider; it started life here.
@@ -114,7 +115,7 @@ export class AzureOpenAiClient {
     const response = await this.post(config, { messages, stream: true }, signal);
     if (!response.body) throw new AiError('server', FRIENDLY.server);
     try {
-      for await (const payload of readSse(response.body)) {
+      for await (const payload of readSse(response.body, 'Azure OpenAI')) {
         const delta = deltaOf(payload);
         if (delta) yield delta;
       }
@@ -135,7 +136,7 @@ export class AzureOpenAiClient {
         },
         signal,
       );
-      await response.arrayBuffer();
+      await readLimitedText(response.body, MAX_REPLY_BODY_BYTES);
       return {
         ok: true,
         message: `Connected to deployment "${config.deployment}".`,
@@ -167,7 +168,7 @@ export class AzureOpenAiClient {
       throw this.normalize(error, signal);
     }
     if (!response.ok) {
-      const text = await response.text().catch(() => '');
+      const text = await readLimitedText(response.body, MAX_ERROR_BODY_BYTES).catch(() => '');
       this.deps.logger.warn(`Azure OpenAI responded with HTTP ${response.status}`);
       throw errorFromStatus(response.status, text);
     }

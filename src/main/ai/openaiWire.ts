@@ -16,12 +16,18 @@ import type {
   ToolCall,
 } from './chat';
 import { AiError, errorFromHttpStatus, failureMessage } from './errors';
+import { MAX_ERROR_BODY_BYTES, readLimitedText } from './responseBody';
 import { readSse } from './sse';
 
 type WireObject = Record<string, unknown>;
 
-/** Text and tool arguments together: a server that never stops talking is cut off here. */
+/**
+ * Text, and the names, ids and arguments of tool calls, together: a server that never stops talking is cut off here. What
+ * a call keeps while it is put together counts as much as what a model says in it.
+ */
 const MAX_STREAM_CHARS = 2_000_000;
+/** What a tool call takes of that room whatever it says: calls that say nothing cannot be started by the thousand. */
+const CALL_COST_CHARS = 64;
 const DEFAULT_HEADER_TIMEOUT_MS = 30_000;
 /** A model on this PC is loaded from disk on its first question, which can take a minute on a slow PC. */
 const LOCAL_HEADER_TIMEOUT_MS = 120_000;
@@ -276,10 +282,19 @@ class Assembler {
     // A call without an index continues the last one, unless it brings an id of its own.
     const index = call.index ?? (call.id ? this.lastIndex + 1 : Math.max(this.lastIndex, 0));
     this.lastIndex = index;
-    const pending = this.calls.get(index) ?? { id: '', name: '', args: '' };
-    if (call.id) pending.id = call.id;
+    const known = this.calls.get(index);
+    const pending = known ?? { id: '', name: '', args: '' };
+    if (known === undefined) this.count(CALL_COST_CHARS);
+    // Some servers repeat the id in every piece: it is kept once, so it is counted once.
+    if (call.id && call.id !== pending.id) {
+      this.count(call.id.length);
+      pending.id = call.id;
+    }
     // The name comes whole in the first piece; some servers repeat it in every piece, so the first one wins.
-    if (call.function?.name && pending.name === '') pending.name = call.function.name;
+    if (call.function?.name && pending.name === '') {
+      this.count(call.function.name.length);
+      pending.name = call.function.name;
+    }
     if (call.function?.arguments) {
       this.count(call.function.arguments.length);
       pending.args += call.function.arguments;
@@ -377,7 +392,7 @@ export function createWireProvider(config: WireProviderConfig): ChatProvider {
         // The headers are here: from now on only silence between pieces counts, not the length of the answer.
         arm(idleTimeoutMs);
         if (!response.ok) {
-          const text = await response.text().catch(() => '');
+          const text = await readLimitedText(response.body, MAX_ERROR_BODY_BYTES).catch(() => '');
           logger.warn(`Language model "${info.id}" answered HTTP ${response.status}`);
           throw errorFromHttpStatus(response.status, text, info.label);
         }
@@ -387,7 +402,7 @@ export function createWireProvider(config: WireProviderConfig): ChatProvider {
 
         const assembler = new Assembler(info.label);
         try {
-          for await (const payload of readSse(response.body)) {
+          for await (const payload of readSse(response.body, info.label)) {
             arm(idleTimeoutMs);
             yield* assembler.push(payload);
           }

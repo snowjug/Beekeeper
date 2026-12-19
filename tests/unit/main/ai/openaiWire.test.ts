@@ -8,6 +8,7 @@ import {
   toWireMessages,
   type WireProviderConfig,
 } from '@main/ai/openaiWire';
+import { lazyBody } from './support';
 
 const INFO: ProviderInfo = {
   id: 'ollama',
@@ -826,6 +827,62 @@ describe('a failure in the answer', () => {
     const { error } = await collect(harness);
     expect(error).toMatchObject({ kind: 'server' });
   });
+
+  it('ends a server that never ends a line, and stops reading it: what it sends is not kept for ever', async () => {
+    const { body, state } = lazyBody(
+      64,
+      (index) => (index === 0 ? 'data: ' : '') + 'x'.repeat(65_536),
+    );
+    const harness = setup(() => new Response(body, { status: 200 }));
+    const { events, error } = await collect(harness);
+    expect(error).toMatchObject({ kind: 'server' });
+    expect(error?.message).toContain('Ollama llama3.2');
+    expect(events).toEqual([]);
+    expect(state.cancelled).toBe(true);
+    expect(state.made).toBeLessThan(20);
+  });
+});
+
+describe('what an answer makes the program keep', () => {
+  // A call that is still being put together is kept until the answer ends: everything of it counts against the room that
+  // an answer has, the arguments and also the names and ids, and also that there are calls at all.
+  it.each([
+    ['an id', (): Record<string, unknown> => ({ id: 'i'.repeat(100_000) })],
+    ['a name', (): Record<string, unknown> => ({ function: { name: 'n'.repeat(100_000) } })],
+  ])(
+    'ends a server that starts calls with %s of 100,000 characters, again and again',
+    async (_what, fields) => {
+      const { body, state } = lazyBody(40, (index) => toolDelta(index, fields()));
+      const harness = setup(() => new Response(body, { status: 200 }));
+      const { events, error } = await collect(harness);
+      expect(error).toMatchObject({ kind: 'server' });
+      expect(events.some((item) => item.type === 'tool-call')).toBe(false);
+      expect(state.made).toBeLessThan(40);
+    },
+  );
+
+  it('ends a server that starts calls by the thousand and says nothing in them', async () => {
+    const empty = event({
+      choices: [
+        { delta: { tool_calls: Array.from({ length: 40_000 }, (_unused, index) => ({ index })) } },
+      ],
+    });
+    const harness = setup(() => sseResponse([empty, finish('tool_calls'), DONE]));
+    expect((await collect(harness)).error).toMatchObject({ kind: 'server' });
+  });
+
+  it('counts an id once, though a server repeats it with every piece of the call', async () => {
+    const piece = toolDelta(0, {
+      id: 'c'.repeat(1_000),
+      function: { name: 'open_app', arguments: ' ' },
+    });
+    const harness = setup(() =>
+      sseResponse([...Array.from({ length: 2_100 }, () => piece), finish('tool_calls'), DONE]),
+    );
+    const { events, error } = await collect(harness);
+    expect(error).toBeNull();
+    expect(events.filter((item) => item.type === 'tool-call')).toHaveLength(1);
+  });
 });
 
 describe('an answer that is an error status', () => {
@@ -874,6 +931,28 @@ describe('an answer that is an error status', () => {
   it('is a server failure when a good answer has no body', async () => {
     const harness = setup(() => new Response(null, { status: 200 }));
     expect((await collect(harness)).error).toMatchObject({ kind: 'server' });
+  });
+
+  describe('that says a lot', () => {
+    const PIECE = 4_096;
+
+    it('is read for its first words only, and the server is not waited on for the rest', async () => {
+      const { body, state } = lazyBody(1_024, () => 'x'.repeat(PIECE));
+      const harness = setup(() => new Response(body, { status: 500 }));
+      const { error, events } = await collect(harness);
+      expect(error).toMatchObject({ kind: 'server', status: 500 });
+      expect(events).toEqual([]);
+      expect(state.cancelled).toBe(true);
+      expect(state.made * PIECE).toBeLessThanOrEqual(8 * 1_024 + 2 * PIECE);
+    });
+
+    it('still tells a content filter by the words at its start', async () => {
+      const filtered = lazyBody(1_024, (index) =>
+        index === 0 ? '{"error":{"code":"content_filter"}}' : ' '.repeat(PIECE),
+      );
+      const harness = setup(() => new Response(filtered.body, { status: 400 }));
+      expect((await collect(harness)).error).toMatchObject({ kind: 'content-filter' });
+    });
   });
 });
 
