@@ -1,14 +1,22 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { emptyUsageFile, type UsageFile } from '@shared/ai/usage';
 import { silentLogger } from '@shared/logger';
-import { DEFAULT_SETTINGS } from '@shared/settings';
+import { DEFAULT_SETTINGS, SettingsSchema } from '@shared/settings';
+import { AiService } from '@main/ai/aiService';
+import { AzureOpenAiClient } from '@main/ai/azureOpenAi';
+import { createChatRunner } from '@main/ai/chatRunner';
+import { createRegistry } from '@main/ai/registry';
+import { UsageMeter, type UsageStore } from '@main/ai/usageMeter';
 import type { OcrResult, OcrService } from '@main/capture/ocr';
 import { CaptureStore } from '@main/capture/store';
 import {
   CircleService,
   type CircleActions,
+  type CircleAi,
   type CircleCapture,
   type CircleImage,
 } from '@main/circle/service';
+import type { SecretName } from '@main/services/secureKeys';
 
 class FakeImage implements CircleImage {
   readonly crops: Array<{ x: number; y: number; width: number; height: number }> = [];
@@ -60,7 +68,7 @@ function ocrResult(text: string): OcrResult {
   };
 }
 
-function setup(options: { aiConfigured?: boolean; text?: string } = {}) {
+function setup(options: { canAskAboutImage?: boolean; text?: string; ai?: CircleAi } = {}) {
   const store = new CaptureStore();
   const recognize = vi.fn((_image: Uint8Array, _options?: unknown) =>
     Promise.resolve(ocrResult(options.text ?? 'Hello world')),
@@ -84,7 +92,7 @@ function setup(options: { aiConfigured?: boolean; text?: string } = {}) {
     ocr,
     store,
     actions,
-    ai: { isConfigured: () => options.aiConfigured ?? false, askAboutImage },
+    ai: options.ai ?? { canAskAboutImage: () => options.canAskAboutImage ?? false, askAboutImage },
     settings: () => DEFAULT_SETTINGS,
     newId: () => 'session-12345678',
     logger: silentLogger,
@@ -94,7 +102,7 @@ function setup(options: { aiConfigured?: boolean; text?: string } = {}) {
 
 describe('CircleService session', () => {
   it('registers a capture, serves it from the store and describes it for the overlay', () => {
-    const { service, store } = setup({ aiConfigured: true });
+    const { service, store } = setup({ canAskAboutImage: true });
     const session = service.register(capture());
     expect(session).toMatchObject({
       id: 'session-12345678',
@@ -253,7 +261,7 @@ describe('CircleService actions', () => {
 
 describe('CircleService Ask AI', () => {
   it('sends a downscaled crop to the AI service and can stop the stream', () => {
-    const { service, askAboutImage } = setup({ aiConfigured: true });
+    const { service, askAboutImage } = setup({ canAskAboutImage: true });
     const record = service.register(capture());
     const emit = vi.fn();
     service.askAi(record.id, { x: 0, y: 0, width: 1280, height: 720 }, 'what is this?', 's1', emit);
@@ -270,11 +278,103 @@ describe('CircleService Ask AI', () => {
   });
 
   it('cancels the running AI request when the session ends', () => {
-    const { service, askAboutImage } = setup({ aiConfigured: true });
+    const { service, askAboutImage } = setup({ canAskAboutImage: true });
     const record = service.register(capture());
     service.askAi(record.id, { x: 0, y: 0, width: 100, height: 100 }, undefined, 's2', vi.fn());
     const signal = (askAboutImage.mock.calls[0] as unknown as [unknown, AbortSignal])[1];
     service.end();
     expect(signal.aborted).toBe(true);
+  });
+});
+
+describe('CircleService offers questions about the picture', () => {
+  // Through the real AI service, router and registry: what each model is set up to do decides, and the answer is
+  // not handed to the service by the test.
+  const model = (id: string, vision: boolean, baseUrl = 'http://localhost:11434/v1') => ({
+    id,
+    label: id,
+    baseUrl,
+    model: 'llava',
+    tier: 'fast',
+    tools: true,
+    vision,
+    price: null,
+    enabled: true,
+  });
+
+  function withRealAi(ai: Record<string, unknown>) {
+    let current = SettingsSchema.parse({ ai: { useAzureOpenAi: false, ...ai } });
+    const configure = (next: Record<string, unknown>): void => {
+      current = SettingsSchema.parse({ ai: { useAzureOpenAi: false, ...next } });
+    };
+    const noNetwork: typeof fetch = () => Promise.reject(new Error('no network'));
+    const keys = { get: (name: SecretName) => (name === 'llm:cloud' ? 'test-only-key' : null) };
+    let usage: UsageFile = emptyUsageFile();
+    const usageStore: UsageStore = {
+      get: () => usage,
+      update: (mutate) => {
+        const next = mutate(usage);
+        if (next !== undefined) usage = next;
+        return usage;
+      },
+    };
+    const chat = createChatRunner({
+      registry: createRegistry({
+        settings: () => current,
+        keys,
+        env: {},
+        fetch: noNetwork,
+        logger: silentLogger,
+      }),
+      meter: new UsageMeter({ store: usageStore, limitUsd: () => null }),
+      settings: () => current,
+      logger: silentLogger,
+    });
+    const realAi = new AiService({
+      client: new AzureOpenAiClient({ fetch: noNetwork, logger: silentLogger }),
+      chat,
+      fetch: noNetwork,
+      settings: () => current,
+      keys,
+      env: {},
+      logger: silentLogger,
+    });
+    return { ...setup({ ai: realAi }), realAi, configure };
+  }
+
+  it('does not when the only model cannot look at pictures, though it answers questions of words', () => {
+    const { service, realAi } = withRealAi({ llmProviders: [model('words', false)] });
+    expect(realAi.isConfigured()).toBe(true);
+    expect(service.register(capture()).aiAvailable).toBe(false);
+    expect(service.describe().aiAvailable).toBe(false);
+  });
+
+  it('does when a model that can look at pictures is set up, wherever it stands in the list', () => {
+    const { service } = withRealAi({ llmProviders: [model('words', false), model('eyes', true)] });
+    expect(service.register(capture()).aiAvailable).toBe(true);
+  });
+
+  it('follows the models as they are set up, for every session and not once for all: switched off, and on again', () => {
+    const { service, configure } = withRealAi({ llmProviders: [model('eyes', true)] });
+    expect(service.register(capture()).aiAvailable).toBe(true);
+    configure({ llmProviders: [] });
+    expect(service.register(capture()).aiAvailable).toBe(false);
+    configure({ llmProviders: [model('eyes', true)] });
+    expect(service.register(capture()).aiAvailable).toBe(true);
+  });
+
+  it('follows what a model is set up to do: with "Can see pictures" ticked off, the next session has no questions', () => {
+    const { service, configure } = withRealAi({ llmProviders: [model('eyes', true)] });
+    expect(service.register(capture()).aiAvailable).toBe(true);
+    configure({ llmProviders: [model('eyes', false)] });
+    expect(service.register(capture()).aiAvailable).toBe(false);
+  });
+
+  it('does not either when the only model that sees is in the cloud and the questions have to stay on this PC', () => {
+    const models = [model('words', false), model('cloud', true, 'https://cloud.invalid/v1')];
+    const { service, configure } = withRealAi({ localOnly: true, llmProviders: models });
+    expect(service.register(capture()).aiAvailable).toBe(false);
+    configure({ localOnly: false, llmProviders: models });
+    expect(service.register(capture()).aiAvailable).toBe(true);
   });
 });

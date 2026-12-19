@@ -6,7 +6,7 @@ import { SettingsSchema, type Settings } from '@shared/settings';
 import { AiService } from '@main/ai/aiService';
 import { buildMessages, buildVisionMessages } from '@main/ai/prompt';
 import { AiError, type AzureOpenAiClient } from '@main/ai/azureOpenAi';
-import { createChatRunner, type ChatRunner } from '@main/ai/chatRunner';
+import { createChatRunner, type ChatRunner, type RunOptions } from '@main/ai/chatRunner';
 import type { ChatMessage, ChatPart, ChatRequest } from '@main/ai/chat';
 import { failureMessage } from '@main/ai/errors';
 import type { RunEvent } from '@main/ai/fallback';
@@ -459,6 +459,22 @@ describe('AiService streaming', () => {
       { streamId: 's', delta: 'A cat.' },
       { streamId: 's', done: true },
     ]);
+  });
+
+  it('asks the router whether a question about a picture could be answered with what answering one asks of it, and a question of words with nothing', async () => {
+    const isAvailable = vi.fn((_options?: RunOptions) => true);
+    const { runner, asked } = scripted([text('x'), done]);
+    const { ai } = service({ chat: { ...runner, isAvailable } });
+    expect(ai.canAskAboutImage()).toBe(true);
+    await ai.askAboutImage(
+      { png: Buffer.from('png'), question: undefined, streamId: 's' },
+      new AbortController().signal,
+      () => undefined,
+    );
+    expect(asked[0]?.options).toEqual({ needs: ['vision'] });
+    expect(isAvailable).toHaveBeenLastCalledWith(asked[0]?.options);
+    expect(ai.isConfigured()).toBe(true);
+    expect(isAvailable).toHaveBeenLastCalledWith();
   });
 });
 

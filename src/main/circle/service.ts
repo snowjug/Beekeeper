@@ -53,7 +53,11 @@ export interface CircleActions {
 }
 
 export interface CircleAi {
-  isConfigured(): boolean;
+  /**
+   * Some model could answer a question about the picture now (one that can look at pictures): read again for every
+   * session, because models are added, switched off and edited while Beekeeper runs.
+   */
+  canAskAboutImage(): boolean;
   askAboutImage(request: VisionRequest, signal: AbortSignal, emit: VisionEmit): Promise<void>;
 }
 
@@ -129,7 +133,7 @@ export class CircleService {
       height: record.geometry.image.height,
       scaleFactor: record.scaleFactor,
       display: record.display,
-      aiAvailable: this.deps.ai.isConfigured(),
+      aiAvailable: this.deps.ai.canAskAboutImage(),
       defaultAction: this.deps.settings().circle.defaultAction,
     };
   }

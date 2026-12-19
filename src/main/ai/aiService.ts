@@ -19,6 +19,8 @@ const PROVIDER_TEST_TIMEOUT_MS = 45_000;
 const REGION = /^[a-z0-9-]{1,40}$/i;
 /** What the user is told when an answer ran out of room: what there is of it is shown, and it is not the whole. */
 const CUT_OFF_NOTICE = 'The answer was cut off: the model ran out of room.';
+/** What a question about a picture asks of a model, for the answer and for whether there is anyone to give it. */
+const PICTURE_QUESTION: RunOptions = { needs: ['vision'] };
 
 export interface SecretReader {
   get(name: 'speech' | 'openai'): string | null;
@@ -89,6 +91,15 @@ export class AiService implements AnswerStreamer {
     return this.deps.chat.isAvailable();
   }
 
+  /**
+   * Some model could answer a question about a picture now. `isConfigured` only says that one could answer a question
+   * of words: a model that cannot look at pictures is configured and still cannot answer this. The router is asked what
+   * `askAboutImage` asks it, so what it knows of each model decides, as it will when the question is asked.
+   */
+  canAskAboutImage(): boolean {
+    return this.deps.chat.isAvailable(PICTURE_QUESTION);
+  }
+
   /** The model that would be asked first: the card shows it until another one takes over. */
   modelName(): string {
     return this.deps.chat.firstModel();
@@ -130,7 +141,7 @@ export class AiService implements AnswerStreamer {
     await this.answer(
       { messages: buildVisionMessages(request.png, request.question, this.style()) },
       signal,
-      { needs: ['vision'] },
+      PICTURE_QUESTION,
       {
         delta: (delta) => emit({ streamId, delta }),
         // The overlay shows one answer: which model gave it does not matter there. That it was cut off does.
