@@ -304,6 +304,19 @@ All notable changes to Beekeeper are documented here. The format follows
   with the change never read. The change is now read before each further step (the steps that are not started yet are not
   run, and the model plans them again with the change in front of it) and before an answer, or the result of a check, is
   taken as the end.
+- Circle to Search no longer shows **Ask about this** when no model that can look at pictures is set up: before, with only
+  models that answer in words, the three buttons were there and could only fail ("No model can look at pictures"). It is
+  decided each time the overlay opens, so a model that is added, switched off or told that it cannot see pictures counts at
+  once.
+- A check of its own work that a model answers "NOT DONE. the file is not saved" (a period, a comma, an exclamation mark or
+  a semicolon instead of a colon) no longer ends the task as a success that could not be checked: it is read as not done,
+  and the model goes back to work. "Not done yet" is still not a verdict. A step that the screen engine took back by itself
+  after a timeout, when the engine answered that it was still stopped, is no longer taken for a resume: the program is ended
+  and the next step starts a new one, instead of the task being held as if you had taken over.
+- Settings > AI keeps the card of the screen engine when its state cannot be read and no model is set up (it says
+  "Unavailable" and offers "Try again", and an engine that is on the PC can still be removed), and the lines of a task card
+  that say what you asked and what the task does now break a very long file name instead of running past the side of the
+  bar.
 
 ## [1.1.1] - 2026-11-11
 

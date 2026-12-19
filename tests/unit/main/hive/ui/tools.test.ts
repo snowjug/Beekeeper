@@ -665,7 +665,7 @@ describe('reading the window in front', () => {
 
 describe('pointing at a control', () => {
   it('draws a box on the control as it is when it is found again, wherever it was when it was read', async () => {
-    const { run, task, reader, desktop } = await readyToPoint();
+    const { run, task, reader, desktop, approvals } = await readyToPoint();
     // The window was scrolled a little since: the control is lower now.
     const lower = control('Save', 'button', {
       id: '7.1',
@@ -674,6 +674,8 @@ describe('pointing at a control', () => {
     reader.answers = [readOf([lower, OPEN])];
     const outcome = await run(task, 'highlight_control', { control: 'r1.1' });
     expect(outcome.status).toBe('done');
+    // The screen was allowed for the task: a mark does not ask again, so nothing is open while the window is moved.
+    expect(approvals.asked).toHaveLength(0);
     expect(outcome.observation).toContain('Marked button "Save" (r1.1)');
     expect(desktop.shown).toHaveLength(1);
     const [box] = desktop.shown[0] ?? [];

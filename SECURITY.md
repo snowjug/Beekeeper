@@ -249,7 +249,8 @@ architecture is built around "renderers cannot do anything the main process has 
   request in several steps that a command only guesses at ("open Notepad
   then Word", "open Notepad and launch Word") is the Queen's, and so is held to them. The emergency stop, the stop of one task and read-only mode cannot be called,
   changed or argued with by a model. A task ends by itself after a number of steps and minutes you can lower (24 steps
-  and 10 minutes at first), a call you said no to is never asked again, and only one task runs at a time.
+  and 10 minutes at first), a call you said no to is not asked again for as long as you do not change the request (when you
+  do, the new request may need it, so it may be asked once more), and only one task runs at a time.
 - **The screen engine is a program from outside, so it is pinned, checked and kept on a short leash.** Working the
   screen is done by DeskDive (open source, MIT or Apache-2.0), which you download once from its own GitHub release. The
   version and two SHA-256 sums (of the archive and of the program inside it) are part of Beekeeper: a download that
@@ -422,8 +423,11 @@ architecture is built around "renderers cannot do anything the main process has 
   that is on top where the control is must be the window that was read (a pop-up over it stops the mark), and the task must
   have looked at the screen, as for any box. The reading goes through PowerShell with a limit of 12 seconds and the signal of
   the task, so a stop ends it, it presses, types, fills in and moves nothing, a wait is a wake-up and no proof (a change is
-  told only when two reads in a row show the same change, in full; a wait that ended before one read could be compared says
-  that it is not known whether anything changed, and never that nothing did), and a task may make at most 60 reads and 30 waits.
+  told in full when two reads in a row show the same change, and a change that only one read showed, the last one before the
+  end of the wait, is told as "seen once, at the end of the wait"; a wait that ended before one read could be compared says
+  that it is not known whether anything changed, and never that nothing did), and a task may ask for at most 60 reads of a
+  window with read_window and for 30 waits (the look that comes before a mark is drawn and the reads that a wait makes, one
+  every 0.7 seconds for 20 seconds at most, are not counted among the 60: the 30 waits and their time are what bound them).
   Limits: UI Automation does not see into every program (one that runs with more rights, a game, a program that draws its
   own controls, a page that a browser has not opened to it): the reply says so, and a picture is the way then; the list of
   secret words is English, and look-alike letters of other alphabets (a Cyrillic "a" in "password") are not made plain by it; a

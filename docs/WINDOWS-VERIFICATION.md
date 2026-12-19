@@ -146,6 +146,12 @@ the worst. The roadmap asks for this number to be published with the release.
    request** during the first step and type `leave it at ten`: **Show steps** lists the change, and the second step is not
    done (the volume stays at 10 percent). The moment is short (a step takes a fraction of a second), so this is hard to
    hit by hand: it is held by the unit tests, which hold the planner at that moment; note whether you could.
+6. A call that you said no to is not asked about again while the request stays as it was, and may be once you changed the
+   request (the new request may need it). Start the task of DR-03 step 2 and press **Don't allow** on the first permission
+   card: the task says what it could not do, or tries another way, and the same question does not come back. Doing the
+   same again, press **Change the request** while the task still runs and type `ask me again`: the same question may come
+   back now. The task often ends before there is time for this, so it is held by the unit tests of the planner (a call that
+   was said no to is not asked again; the same call is asked again once the request was changed); note whether you could.
 
 ### DR-08: Pause, resume and cancel ongoing tasks
 
@@ -538,7 +544,9 @@ depends on the model: write down which one you used.
 
 These checks are about the results of Circle to Search (its hotkey is in Settings > Hotkeys) and need an
 AI service that can see pictures, set up in Settings > AI: without one the whole **Ask about this** section, with its three
-one-tap buttons, is not shown at all (check that first). Nothing here has been run against a live service.
+one-tap buttons, is not shown at all (check that first: with only models whose **Can see pictures** is off, circle something
+and there is no **Ask about this**; tick **Can see pictures** on one model, press the hotkey again, and the section is there.
+It is decided each time the overlay opens). Nothing here has been run against a live service.
 
 ### VI-03: Search selected images, objects and products
 
@@ -637,9 +645,12 @@ $form.Controls.Add($box)
    with a few words if the model gave one). Nothing is clicked: the dialog is still open when the box has gone.
 2. Do it with the window on a second monitor, and with the display scaling of that monitor at 150%: the box is on the
    button, not shifted by a third of the distance or on the other monitor.
-3. While the question about highlighting is open, drag the dialog somewhere else: the box that is drawn is on the button where
-   it is now, or nothing is drawn and the task says that the control could not be found; it is never drawn where the button
-   was.
+3. Ask the task to read the window and then to highlight (`read the window, then highlight the Save button`) and press **Pause**
+   on the task card while it reads: it is headed **Paused** after the read, with nothing drawn yet. Drag the dialog somewhere
+   else and press **Resume**: the box that is drawn is on the button where it is now, or nothing is drawn and the task says
+   that the control could not be found; it is never drawn where the button was. (No question about highlighting comes up in
+   between: once the screen is allowed for the task, a mark asks nothing more, and it is Pause that makes the time to move
+   the dialog. The moment is short; note whether you could.)
 4. Open a program that lies over the button (an always-on-top window such as the Calculator pinned on top, over the Save
    button) and ask for the same: no box is drawn, and the task says that something else is over the control.
 
@@ -1082,8 +1093,8 @@ task of the Queen, which always asks for careful thinking, so the row stays "Fou
 
 Continue with the two models of AI-04 (neither is marked "Can see pictures").
 
-1. Press Alt+Shift+C, circle something and press **Ask about this**: the overlay says "No model can look at pictures.
-   Add one in Settings > AI." and nothing was sent to any model.
+1. Press Alt+Shift+C and circle something: the results have no **Ask about this** section (neither model can look at
+   pictures), and nothing is sent to any model.
 2. Add an Ollama model named "Eyes" with **Model** `llava`, tick **Can see pictures** and switch it on. Circle something
    again and press **Ask about this**: an answer about the picture streams in. Ask a text question in the bar: it is
    still answered by "Quick" (the card reads "Answer - llama3.2:1b"), not by "Eyes".
