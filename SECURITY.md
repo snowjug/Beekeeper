@@ -133,7 +133,8 @@ architecture is built around "renderers cannot do anything the main process has 
   arguments as a list and an environment without any key or token of Beekeeper's, only by the Queen's screen tools after
   Guardian said yes, never by a model's words. Those tools make a task look before it acts, check right before a step
   that the window in front is the one you were asked about, press only keys on a short list (never the Windows key; Alt+F4
-  and Delete always ask; a paste, Ctrl+V or a control that says Paste, needs the clipboard permission as reading the
+  and Delete always ask, and so do the keys that send a message: Ctrl+Enter wherever it is pressed, Enter in a chat
+  program or a chat page, Alt+S and F9 in a mail program or page, and a line break typed in a chat; a paste, Ctrl+V or a control that says Paste, needs the clipboard permission as reading the
   clipboard does, and is refused while it is off, which is how Beekeeper starts), refuse to type text that looks like a
   password or a key (also when it is typed in pieces over several steps, by text or by keys: what a task typed is
   followed as the text of a field with its cursor, through typing, Left, Right, Home, End, Ctrl+Home, Ctrl+End,

@@ -48,6 +48,7 @@ import {
 } from './ports';
 import { readPlaces, type PlaceReading } from './placeText';
 import { editOfChord, MAX_FIELD_CHARS, TypedField, type FieldEdit } from './typedField';
+import { sendsByKeys, sendsByTyping } from './sending';
 import {
   overlaps,
   pixelAt,
@@ -972,10 +973,17 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
         const pressing = step.action.type === 'click' || step.action.type === 'drag';
         const read =
           pressing && step.points !== undefined ? readPlaces(look.reading, step.points) : undefined;
-        const kind: ActionKind =
-          step.kind === 'input.click' && read !== undefined && PASTE_LABEL.test(asRead(read.seen))
+        // What a key or a line break does depends on the window that has the keyboard: Enter sends in a chat, Ctrl+Enter
+        // and Alt+S send mail. Such a step is the one that sends a message, which always asks.
+        const sends =
+          (step.action.type === 'key' && sendsByKeys(step.action.keys, window)) ||
+          (step.action.type === 'type' && sendsByTyping(step.action.text, window));
+        const kind: ActionKind = sends
+          ? 'message.send'
+          : step.kind === 'input.click' && read !== undefined && PASTE_LABEL.test(asRead(read.seen))
             ? 'clipboard.paste'
             : step.kind;
+        const summary = sends ? `${step.summary} (sends a message)` : step.summary;
         const target = targetOf(window, step.label, window.own, read, untracked);
         const detail = [
           step.detail,
@@ -1001,7 +1009,7 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
           ok: true,
           command: 'screen-act',
           slots,
-          gate: request(kind, step.summary, {
+          gate: request(kind, summary, {
             ...(detail === '' ? {} : { detail }),
             ...(target === undefined ? {} : { target }),
           }),

@@ -3383,6 +3383,93 @@ describe('the window a step lands in', () => {
   });
 });
 
+describe('keys and text that send a message', () => {
+  const reason = { reason: 'no command can send this' };
+  /** The program is allowed at the level that lets an allowed program run on its own: only what sends can make it ask. */
+  const allowed = (app: string): Partial<GuardianSettings> => ({
+    autonomy: 'allow-list',
+    appRules: [{ app, access: 'allow' }],
+  });
+
+  async function inFront(app: string, title: string, guardian: Partial<GuardianSettings>) {
+    const front: WindowInfo = { title, app };
+    const world = setup({
+      screens: [screen('one', front), screen('two', front), screen('three', front)],
+      guardian,
+    });
+    const task = world.begin();
+    await world.run(task, 'use_screen', reason);
+    await world.run(task, 'look_at_screen');
+    world.approvals.asked.length = 0;
+    return { ...world, task };
+  }
+
+  it('asks before Ctrl+Enter in an allowed mail composer, and sends nothing when the user says no', async () => {
+    const world = await inFront('outlook', 'Message - Outlook', allowed('outlook'));
+    world.approvals.onAsk = (asked) => asked.answer('declined');
+    const outcome = await world.run(world.task, 'press_keys', { keys: ['ctrl', 'enter'] });
+    expect(outcome.status).toBe('declined');
+    expect(world.desktop.acts).toEqual([]);
+    expect(world.approvals.asked).toHaveLength(1);
+    expect(world.approvals.asked[0]?.prompt.title).toBe('Press ctrl+enter (sends a message)');
+    expect(world.approvals.asked[0]?.prompt.danger).toBe(true);
+  });
+
+  it.each([
+    ['Alt+S in a mail composer', 'outlook', 'Message - Outlook', ['alt', 's']],
+    [
+      'Ctrl+Enter in a text editor, where it is not told from a send',
+      'notepad',
+      'a.txt',
+      ['ctrl', 'enter'],
+    ],
+    ['Enter in a chat program', 'ms-teams', 'Chat | Ana | Microsoft Teams', ['enter']],
+    ['Enter in a page of a chat service', 'chrome', 'Slack | general', ['enter']],
+  ])(
+    'asks before %s, whatever the level and the rule for the program',
+    async (_why, app, title, keys) => {
+      const world = await inFront(app, title, allowed(app));
+      world.approvals.onAsk = (asked) => asked.answer('declined');
+      const outcome = await world.run(world.task, 'press_keys', { keys });
+      expect(outcome.status).toBe('declined');
+      expect(world.desktop.acts).toEqual([]);
+      expect(world.approvals.asked).toHaveLength(1);
+    },
+  );
+
+  it('asks before a line break typed in a chat, where it is an Enter, and not before the words', async () => {
+    const world = await inFront('slack', 'general - Slack', allowed('slack'));
+    world.approvals.onAsk = (asked) => asked.answer('declined');
+    expect((await world.run(world.task, 'type_text', { text: 'hello\nthere' })).status).toBe(
+      'declined',
+    );
+    expect(world.desktop.acts).toEqual([]);
+    world.approvals.asked.length = 0;
+    expect((await world.run(world.task, 'type_text', { text: 'hello' })).status).toBe('done');
+    expect(world.approvals.asked).toEqual([]);
+  });
+
+  it('does not ask for the same keys where they send nothing: Enter and Alt+S in a text editor, Enter in a mail composer', async () => {
+    const notes = await inFront('notepad', 'Untitled - Notepad', allowed('notepad'));
+    expect((await notes.run(notes.task, 'press_keys', { keys: ['enter'] })).status).toBe('done');
+    expect(notes.approvals.asked).toEqual([]);
+    const mail = await inFront('outlook', 'Message - Outlook', allowed('outlook'));
+    expect((await mail.run(mail.task, 'press_keys', { keys: ['enter'] })).status).toBe('done');
+    expect(mail.approvals.asked).toEqual([]);
+  });
+
+  it('is refused, and asks nobody, in a program that is never touched', async () => {
+    const world = await inFront('outlook', 'Message - Outlook', {
+      autonomy: 'allow-list',
+      appRules: [{ app: 'outlook', access: 'never' }],
+    });
+    const outcome = await world.run(world.task, 'press_keys', { keys: ['ctrl', 'enter'] });
+    expect(outcome.status).toBe('denied');
+    expect(world.approvals.asked).toEqual([]);
+    expect(world.desktop.acts).toEqual([]);
+  });
+});
+
 describe('what a model is told about the engine', () => {
   it('knows a word for every failure, and says the least about one it does not know', () => {
     for (const code of [
