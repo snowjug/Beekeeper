@@ -57,9 +57,10 @@ export function builtinApps(): InstalledApp[] {
 }
 
 /**
- * The folders in which Windows looks for a program that is named without a path, as far as the programs that can be
- * taken away are in them: the system folder, where Windows is, and where the apps of the Store that stand for a program
- * leave an alias of it.
+ * The folders in which Windows keeps its programs, in the order in which it looks for one that is named without a path
+ * (the current folder is not one of them: it is whatever the process happens to be in, and a program put there would be
+ * started in the place of the program of Windows): the system folder, where Windows is, the folder of PowerShell, and where
+ * the apps of the Store that stand for a program leave an alias of it.
  */
 function programFolders(env: NodeJS.ProcessEnv): string[] {
   const home = windowsHome(env);
@@ -67,10 +68,28 @@ function programFolders(env: NodeJS.ProcessEnv): string[] {
   return [
     win32.join(home, 'System32'),
     home,
+    win32.join(home, 'System32', 'WindowsPowerShell', 'v1.0'),
     ...(aliases === undefined || aliases === ''
       ? []
       : [win32.join(aliases, 'Microsoft', 'WindowsApps')]),
   ];
+}
+
+/**
+ * Where a built-in program is, as the whole path of the file in the first of the folders where Windows keeps its
+ * programs that has it: what is started is that file, and never the name, which Windows would look for in the current
+ * folder first. Null when it is in none of them.
+ */
+export async function locateBuiltin(
+  fs: Pick<SystemFs, 'exists'>,
+  env: NodeJS.ProcessEnv,
+  program: string,
+): Promise<string | null> {
+  for (const folder of programFolders(env)) {
+    const path = win32.join(folder, program);
+    if (await fs.exists(path)) return path;
+  }
+  return null;
 }
 
 /**
@@ -83,21 +102,11 @@ export async function presentBuiltinApps(
   fs: Pick<SystemFs, 'exists'>,
   env: NodeJS.ProcessEnv,
 ): Promise<InstalledApp[]> {
-  const folders = programFolders(env);
   const present: BuiltinApp[] = [];
   for (const app of BUILTIN_APPS) {
-    if (app.removable !== true || (await isInOneOf(fs, folders, app.target))) present.push(app);
+    if (app.removable !== true || (await locateBuiltin(fs, env, app.target)) !== null) {
+      present.push(app);
+    }
   }
   return present.map(asInstalledApp);
-}
-
-async function isInOneOf(
-  fs: Pick<SystemFs, 'exists'>,
-  folders: readonly string[],
-  program: string,
-): Promise<boolean> {
-  for (const folder of folders) {
-    if (await fs.exists(win32.join(folder, program))) return true;
-  }
-  return false;
 }

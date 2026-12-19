@@ -3,7 +3,7 @@ import { displayNameFor } from './appAliases';
 import { AppIndex } from './appIndex';
 import { rankApps } from './appRanking';
 import { programOfShortcutTarget } from './appPrograms';
-import { isUriTarget } from './builtinApps';
+import { isUriTarget, locateBuiltin } from './builtinApps';
 import { toSystemError, type ExecFileFn, type SpawnDetachedFn, type SystemPaths } from './exec';
 import { isRecord } from './guards';
 import { plainKind } from './localPlace';
@@ -191,9 +191,18 @@ export function createAppsApi(options: AppsApiOptions): AppsApi {
         if (isUriTarget(app.target)) {
           await start(signal, lastLook, paths.explorer, [app.target]);
         } else {
+          // What is started is the file that was found where Windows keeps its programs, whole: given the bare name, `start`
+          // would look in the current folder of this process first, and a program put there would be started in its place.
+          const program = await locateBuiltin(fs, options.env, app.target);
+          if (program === null) {
+            throw new SystemError(
+              'not-found',
+              `${app.name} is not where Windows keeps it, so it was not started.`,
+            );
+          }
           // `start` gives console programs (cmd, PowerShell) their own window. That cmd started says nothing of whether the
           // program did, so cmd is waited for and a program that did not start is told as one.
-          await start(signal, lastLook, paths.cmd, ['/d', '/c', 'start', '', app.target], {
+          await start(signal, lastLook, paths.cmd, ['/d', '/c', 'start', '', program], {
             hidden: true,
             launcherWaitMs: LAUNCHER_WAIT_MS,
             // A stop ends the launcher while it is waited for: what it was still to start is then not started.

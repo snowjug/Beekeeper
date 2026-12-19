@@ -19,6 +19,7 @@ const MENU = `${APPDATA}\\Microsoft\\Windows\\Start Menu\\Programs`;
 const ENV = { APPDATA, SystemRoot: 'C:\\Windows' };
 const PATHS = resolveSystemPaths(ENV);
 const SELF = 4242;
+const SYSTEM32 = 'C:\\Windows\\System32';
 
 const WINDOWS = [
   { pid: 100, name: 'notepad', title: 'Untitled - Notepad' },
@@ -57,6 +58,8 @@ interface Options {
   links?: readonly string[];
   /** What a drive is, when it is not a drive of this PC ("X:": "remote", a share that is mapped to a letter). */
   drives?: Readonly<Record<string, DriveKind>>;
+  /** The environment of the process, where it is not the plain one (the folder of the aliases of Store apps, for one). */
+  env?: NodeJS.ProcessEnv;
 }
 
 function setup(options: Options = {}) {
@@ -93,7 +96,7 @@ function setup(options: Options = {}) {
     exec,
     spawnDetached,
     fs,
-    env: ENV,
+    env: options.env ?? ENV,
     paths: PATHS,
     logger: options.logger ?? silentLogger,
     now: () => 0,
@@ -497,7 +500,7 @@ describe('launchApp', () => {
     await api.launchApp(notepad?.app as InstalledApp);
     const [file, args, options] = spawnDetached.mock.lastCall ?? [];
     expect(file).toBe(PATHS.cmd);
-    expect(args).toEqual(['/d', '/c', 'start', '', 'notepad.exe']);
+    expect(args).toEqual(['/d', '/c', 'start', '', `${SYSTEM32}\\notepad.exe`]);
     // cmd only hands the program to Windows: how it ends says whether the program started.
     expect(options?.hidden).toBe(true);
     expect(options?.launcherWaitMs).toBeGreaterThan(0);
@@ -506,6 +509,75 @@ describe('launchApp', () => {
     const [settings] = await api.findApps('settings');
     await api.launchApp(settings?.app as InstalledApp);
     expect(spawnDetached).toHaveBeenLastCalledWith(PATHS.explorer, ['ms-settings:']);
+  });
+
+  describe('a built-in program, which is started by the file that was found where Windows keeps it', () => {
+    const ALIASES = 'C:\\Users\\me\\AppData\\Local\\Microsoft\\WindowsApps';
+    const WITH_ALIASES = { ...ENV, LOCALAPPDATA: 'C:\\Users\\me\\AppData\\Local' };
+
+    /** What `cmd /c start` is given to start, for the program that the name comes to. */
+    async function startedFor(name: string, options: Options): Promise<string | undefined> {
+      const { api, spawnDetached } = setup(options);
+      const [match] = await api.findApps(name);
+      await api.launchApp(match?.app as InstalledApp);
+      return spawnDetached.mock.lastCall?.[1].at(-1);
+    }
+
+    it.each([
+      ['calculator', [`${SYSTEM32}\\calc.exe`], `${SYSTEM32}\\calc.exe`],
+      ['registry editor', ['C:\\Windows\\regedit.exe'], 'C:\\Windows\\regedit.exe'],
+      [
+        'powershell',
+        [`${SYSTEM32}\\WindowsPowerShell\\v1.0\\powershell.exe`],
+        `${SYSTEM32}\\WindowsPowerShell\\v1.0\\powershell.exe`,
+      ],
+      ['device manager', [`${SYSTEM32}\\devmgmt.msc`], `${SYSTEM32}\\devmgmt.msc`],
+    ])(
+      'is given the whole path of the file for %s, and not a bare name that Windows could look for in the current folder',
+      async (name, programs, expected) => {
+        expect(await startedFor(name, { programs })).toBe(expected);
+      },
+    );
+
+    it('is the one in the system folder when the home of Windows and the alias of a Store app have one too: the order in which Windows looks, and never the current folder', async () => {
+      expect(
+        await startedFor('notepad', {
+          env: WITH_ALIASES,
+          programs: [
+            `${ALIASES}\\notepad.exe`,
+            'C:\\Windows\\notepad.exe',
+            `${SYSTEM32}\\notepad.exe`,
+          ],
+        }),
+      ).toBe(`${SYSTEM32}\\notepad.exe`);
+      expect(
+        await startedFor('notepad', {
+          env: WITH_ALIASES,
+          programs: [`${ALIASES}\\notepad.exe`, 'C:\\Windows\\notepad.exe'],
+        }),
+      ).toBe('C:\\Windows\\notepad.exe');
+      expect(
+        await startedFor('notepad', { env: WITH_ALIASES, programs: [`${ALIASES}\\notepad.exe`] }),
+      ).toBe(`${ALIASES}\\notepad.exe`);
+    });
+
+    it('starts nothing, and says that it is not where Windows keeps it, when no such file is there: a bare name is never handed to start', async () => {
+      const { api, spawnDetached } = setup({ programs: [] });
+      const [calculator] = await api.findApps('calculator');
+      expect(calculator?.app.name).toBe('Calculator');
+      await expect(api.launchApp(calculator?.app as InstalledApp)).rejects.toMatchObject({
+        code: 'not-found',
+        message: expect.stringContaining('Calculator') as string,
+      });
+      expect(spawnDetached).not.toHaveBeenCalled();
+    });
+
+    it('still hands the page of Windows Settings (ms-settings:) to Explorer, which has no file to look for', async () => {
+      const { api, spawnDetached } = setup({ programs: [] });
+      const [settings] = await api.findApps('settings');
+      await api.launchApp(settings?.app as InstalledApp);
+      expect(spawnDetached).toHaveBeenLastCalledWith(PATHS.explorer, ['ms-settings:']);
+    });
   });
 
   it('says that a program did not start when cmd was started but what it was to start was not', async () => {

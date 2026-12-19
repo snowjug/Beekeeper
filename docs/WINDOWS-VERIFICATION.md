@@ -57,6 +57,17 @@ so that what it was still to start is not started, cannot be hit by hand (`cmd` 
 unit tests hold a launcher that never ends. If you do catch it, with Esc right after "open paint", the card says
 **Stopped** and Paint does not open: note it.
 
+A built-in program is started by the whole path of the file that Beekeeper found (the system folder first, then the home
+of Windows, the folder of PowerShell and the folder of the aliases of Store apps), and never by its bare name, which
+`start` would look for in the current folder of the process first. To check: copy another program, say `C:\Windows\System32\winver.exe`, to
+`notepad.exe` in the folder that Beekeeper was started from (where `beekeeper.exe` is, or the "Start in" folder of the
+shortcut that you start it with), restart Beekeeper and say `open Notepad`: the real Notepad opens (Task Manager > Details >
+Open file location says `C:\Windows\System32`), and not the copy of Winver. Delete the copy afterwards. Calculator is the one
+that cannot be told: it is a Store app that Windows lets a person uninstall, and `calc.exe` in the system folder may stay
+behind as a stub. Uninstall it (Settings > Apps > Installed apps), say `open Calculator` and note what Windows does: if
+only the Store opens, Beekeeper still says "Opening Calculator", which is then wrong, and the answer is to be taken from
+the UWP list of apps instead of the fixed entry.
+
 The stop time: start a long task (number 5) and press Esc twice. With a screen recording at 60 frames per second, count
 the frames from the second press to the last movement of the pointer or the last typed letter. Do it five times and note
 the worst. The roadmap asks for this number to be published with the release.

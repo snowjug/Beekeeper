@@ -34,7 +34,9 @@ architecture is built around "renderers cannot do anything the main process has 
   with zod in the main process before a handler runs. Unknown channels have no handler.
 - **No shell injection.** OS commands run with `execFile`/`spawn` and argument arrays only; the
   PowerShell helpers are bundled scripts that take validated parameters. Apps are launched through
-  a whitelist (Start Menu shortcuts and UWP AppUserModelIDs from the machine's own index). ESLint
+  a whitelist (Start Menu shortcuts and UWP AppUserModelIDs from the machine's own index, and a fixed list of programs
+  of Windows that are started by the whole path of the file found in the folders where Windows keeps them, never by a
+  bare name that `start` would look for in the current folder first). ESLint
   forbids `eval`, `new Function` and `child_process.exec`.
 - **Navigation is blocked.** Windows cannot navigate away from `beekeeper://app/...` and cannot
   open new windows; external links open in the default browser through `shell.openExternal`, only
