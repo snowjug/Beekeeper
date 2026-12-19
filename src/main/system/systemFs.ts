@@ -41,54 +41,92 @@ const drives = createLazyDrivePort();
  * is usually free a moment later: Windows then refuses the deletion with EBUSY or EPERM, which are tried again, each
  * time a little later, for about a second.
  */
-const REMOVE_RETRIES = { maxRetries: 4, retryDelay: 100 } as const;
+const REMOVE_RETRIES = 4;
+const REMOVE_FIRST_WAIT_MS = 100;
+const REMOVE_RETRIED_CODES: ReadonlySet<string> = new Set(['EBUSY', 'EPERM']);
 
-export const nodeFs: SystemFs = {
-  async kind(path) {
+/** What the real thing needs that a test replaces: the deletion, and the wait between two tries of it. */
+export interface NodeFsDeps {
+  rm?: (path: string, options: { force: true }) => Promise<void>;
+  sleep?: (ms: number) => Promise<void>;
+}
+
+/**
+ * Tries a deletion again, each time a little later (100, 200, 300 and 400 ms), when Windows refuses it with EBUSY or EPERM.
+ * Node's own `maxRetries` of `rm` is ignored unless the deletion is recursive, which a file is not to be.
+ */
+async function removeFile(
+  path: string,
+  rmFile: NonNullable<NodeFsDeps['rm']>,
+  sleep: NonNullable<NodeFsDeps['sleep']>,
+): Promise<void> {
+  for (let attempt = 0; ; attempt += 1) {
     try {
-      const info = await lstat(path);
-      // Node reports a junction as a symbolic link on Windows, so both are `link`.
-      if (info.isSymbolicLink()) return 'link';
-      if (info.isDirectory()) return 'folder';
-      return info.isFile() ? 'file' : 'other';
-    } catch {
-      return null;
-    }
-  },
-  driveKind: (root) => drives.kindOf(root),
-  async readdir(path) {
-    const entries = await readdir(path, { withFileTypes: true });
-    return entries.map((entry) => ({
-      name: entry.name,
-      isDirectory: entry.isDirectory(),
-      isFile: entry.isFile(),
-    }));
-  },
-  async exists(path) {
-    try {
-      await access(path);
-      return true;
-    } catch {
-      return false;
-    }
-  },
-  async mkdir(path) {
-    await mkdir(path, { recursive: true });
-  },
-  async writeNewFile(path, data) {
-    // 'wx' makes the file here, so that it is ours; one that is there is never opened (EEXIST), let alone touched.
-    const handle = await open(path, 'wx');
-    try {
-      await handle.writeFile(data);
-      await handle.close();
+      await rmFile(path, { force: true });
+      return;
     } catch (error) {
-      // What was made for this call goes with it, whether the write or the closing failed: no half file is left.
-      await handle.close().catch(() => undefined);
-      await rm(path, { force: true, ...REMOVE_RETRIES }).catch(() => undefined);
-      throw error;
+      const code = (error as NodeJS.ErrnoException).code;
+      if (attempt >= REMOVE_RETRIES || code === undefined || !REMOVE_RETRIED_CODES.has(code)) {
+        throw error;
+      }
+      await sleep(REMOVE_FIRST_WAIT_MS * (attempt + 1));
     }
-  },
-  async remove(path) {
-    await rm(path, { force: true, ...REMOVE_RETRIES });
-  },
-};
+  }
+}
+
+export function createNodeFs(deps: NodeFsDeps = {}): SystemFs {
+  const rmFile = deps.rm ?? ((path, options) => rm(path, options));
+  const sleep = deps.sleep ?? ((ms) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+  const removeFileAt = (path: string): Promise<void> => removeFile(path, rmFile, sleep);
+  return {
+    async kind(path) {
+      try {
+        const info = await lstat(path);
+        // Node reports a junction as a symbolic link on Windows, so both are `link`.
+        if (info.isSymbolicLink()) return 'link';
+        if (info.isDirectory()) return 'folder';
+        return info.isFile() ? 'file' : 'other';
+      } catch {
+        return null;
+      }
+    },
+    driveKind: (root) => drives.kindOf(root),
+    async readdir(path) {
+      const entries = await readdir(path, { withFileTypes: true });
+      return entries.map((entry) => ({
+        name: entry.name,
+        isDirectory: entry.isDirectory(),
+        isFile: entry.isFile(),
+      }));
+    },
+    async exists(path) {
+      try {
+        await access(path);
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    async mkdir(path) {
+      await mkdir(path, { recursive: true });
+    },
+    async writeNewFile(path, data) {
+      // 'wx' makes the file here, so that it is ours; one that is there is never opened (EEXIST), let alone touched.
+      const handle = await open(path, 'wx');
+      try {
+        await handle.writeFile(data);
+        await handle.close();
+      } catch (error) {
+        // What was made for this call goes with it, whether the write or the closing failed: no half file is left.
+        await handle.close().catch(() => undefined);
+        await removeFileAt(path).catch(() => undefined);
+        throw error;
+      }
+    },
+    async remove(path) {
+      await removeFileAt(path);
+    },
+  };
+}
+
+export const nodeFs: SystemFs = createNodeFs();

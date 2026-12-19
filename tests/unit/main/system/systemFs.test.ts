@@ -1,7 +1,7 @@
 import { mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { afterAll, describe, expect, it } from 'vitest';
-import { nodeFs } from '@main/system/systemFs';
+import { afterAll, describe, expect, it, vi } from 'vitest';
+import { createNodeFs, nodeFs } from '@main/system/systemFs';
 
 // Scratch folder inside the repository, removed again when the tests finish.
 const SCRATCH = join(process.cwd(), 'tests', 'unit', 'main', 'system', '.scratch-systemfs');
@@ -81,6 +81,71 @@ describe('nodeFs', () => {
     await nodeFs.remove(file);
     expect(await nodeFs.exists(file)).toBe(false);
     await expect(nodeFs.remove(file)).resolves.toBeUndefined();
+  });
+
+  describe('a file that another program holds for a moment', () => {
+    const busy = (code = 'EBUSY'): Error => Object.assign(new Error(code), { code });
+
+    /** The deletion that Windows refuses `refusals` times, and then allows, with the waits that were asked for. */
+    function holding(refusals: readonly Error[]) {
+      const queue = [...refusals];
+      const removed: string[] = [];
+      const rmFile = vi.fn((path: string, _options: { force: true }) => {
+        const refusal = queue.shift();
+        if (refusal !== undefined) return Promise.reject(refusal);
+        removed.push(path);
+        return Promise.resolve();
+      });
+      const waits: number[] = [];
+      const sleep = (ms: number): Promise<void> => {
+        waits.push(ms);
+        return Promise.resolve();
+      };
+      return { fs: createNodeFs({ rm: rmFile, sleep }), rmFile, removed, waits };
+    }
+
+    it.each(['EBUSY', 'EPERM'])(
+      'is tried again, each time a little later, when Windows refuses it with %s, and goes when the file is free',
+      async (code) => {
+        const { fs, rmFile, removed, waits } = holding([busy(code), busy(code)]);
+        await expect(fs.remove('C:\\Pictures\\shot.png')).resolves.toBeUndefined();
+        expect(rmFile).toHaveBeenCalledTimes(3);
+        expect(removed).toEqual(['C:\\Pictures\\shot.png']);
+        expect(waits).toEqual([100, 200]);
+      },
+    );
+
+    it('gives up after about a second and fails as Windows did, when the file is never free', async () => {
+      const { fs, rmFile, waits } = holding(Array.from({ length: 9 }, () => busy()));
+      await expect(fs.remove('C:\\Pictures\\shot.png')).rejects.toMatchObject({ code: 'EBUSY' });
+      expect(rmFile).toHaveBeenCalledTimes(5);
+      expect(waits).toEqual([100, 200, 300, 400]);
+    });
+
+    it('does not try again for a failure that waiting does not change', async () => {
+      const { fs, rmFile, waits } = holding([busy('EACCES')]);
+      await expect(fs.remove('C:\\Pictures\\shot.png')).rejects.toMatchObject({ code: 'EACCES' });
+      expect(rmFile).toHaveBeenCalledTimes(1);
+      expect(waits).toEqual([]);
+    });
+
+    it('is tried again when the cleanup of a write that failed meets the same hold, so that no half file stays', async () => {
+      mkdirSync(SCRATCH, { recursive: true });
+      const file = join(SCRATCH, 'half-held.png');
+      const { fs, rmFile, waits } = holding([busy()]);
+      async function* failing(): AsyncGenerator<Buffer> {
+        yield Buffer.from([1, 2, 3]);
+        await Promise.resolve();
+        throw new Error('the disk is full');
+      }
+      await expect(fs.writeNewFile(file, failing() as unknown as Uint8Array)).rejects.toThrow(
+        'the disk is full',
+      );
+      expect(rmFile).toHaveBeenCalledTimes(2);
+      expect(waits).toEqual([100]);
+      // The fake deletion took nothing away: the half file is still there, and the real one is removed here.
+      rmSync(file, { force: true });
+    });
   });
 
   it('tells what a path is without following it: a link is a link, whatever it leads to', async () => {
