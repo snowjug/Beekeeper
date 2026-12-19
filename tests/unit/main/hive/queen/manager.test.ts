@@ -636,6 +636,34 @@ describe('a user who takes over the screen', () => {
     expect(manager.current()).toBeNull();
   });
 
+  it('does not ask the engine to go on for a task that was cancelled, though what it was doing is not over yet', async () => {
+    const { manager, begin, heldAt, resumeScreen } = setup({ turns: script });
+    const id = begin();
+    await tick();
+    manager.pauseForTakeover(id);
+    expect(manager.control(id, 'cancel')).toBe(true);
+    // The step that runs has not ended, so the task is still on its way out, and paused.
+    expect(manager.current()).toMatchObject({ state: 'paused' });
+    expect(manager.control(id, 'resume')).toBe(false);
+    expect(resumeScreen).not.toHaveBeenCalled();
+    heldAt(0).release();
+    await manager.idle();
+    expect(manager.list()[0]).toMatchObject({ state: 'cancelled' });
+    expect(resumeScreen).not.toHaveBeenCalled();
+  });
+
+  it('does not pause a task that was cancelled and is still on its way out', async () => {
+    const { manager, begin, heldAt } = setup({ turns: script });
+    const id = begin();
+    await tick();
+    expect(manager.control(id, 'cancel')).toBe(true);
+    expect(manager.current()).toMatchObject({ state: 'running' });
+    expect(manager.control(id, 'pause')).toBe(false);
+    expect(manager.current()).toMatchObject({ state: 'running' });
+    heldAt(0).release();
+    await manager.idle();
+  });
+
   it('leaves the engine alone when the user resumes a task that they paused themselves', async () => {
     const { manager, begin, heldAt, resumeScreen } = setup({ turns: script });
     const id = begin();

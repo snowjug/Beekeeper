@@ -211,11 +211,12 @@ export class TaskManager {
     if (run === null) return false;
     switch (action) {
       case 'pause':
-        if (run.view.state !== 'running') return false;
+        // A task that was cancelled (its model is still being cleaned up) is not paused, nor let go on.
+        if (run.task.signal.aborted || run.view.state !== 'running') return false;
         run.view.state = 'paused';
         break;
       case 'resume':
-        if (run.view.state !== 'paused') return false;
+        if (run.task.signal.aborted || run.view.state !== 'paused') return false;
         // A task that was held because the user took over goes on only when the engine has: it stays held, with its line,
         // until the engine says that it went on, and a press while the engine is asked changes nothing.
         if (run.takenOver) {
@@ -269,19 +270,16 @@ export class TaskManager {
     }
     run.resuming = true;
     const seen = run.takeovers;
-    const ending = new AbortController();
-    const end = (): void => ending.abort();
-    // A task that is cancelled while the engine is asked does not send it anything more.
-    run.task.signal.addEventListener('abort', end, { once: true });
     void (async () => {
       let engineIsOn = false;
       try {
-        await ask(run.view.id, ending.signal);
+        // With the signal of the task itself: a task that was cancelled sends the engine nothing, and one that is
+        // cancelled while the engine is asked ends the ask.
+        await ask(run.view.id, run.task.signal);
         engineIsOn = true;
       } catch (error) {
         this.deps.logger.warn('The screen engine could not be let go on', error);
       } finally {
-        run.task.signal.removeEventListener('abort', end);
         run.resuming = false;
       }
       if (this.active !== run || isTaskFinished(run.view.state) || run.task.signal.aborted) return;
