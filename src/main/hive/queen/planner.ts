@@ -265,6 +265,13 @@ export async function runPlan(
     }
   };
   const stopped = (): PlanResult => finish('cancelled', 'Stopped. Nothing more was done.');
+  /** The active time a task may take is up: nothing more is started. */
+  const timeIsUp = (): boolean => control.elapsedMs() > budget.maxMillis;
+  const outOfTime = (): PlanResult =>
+    finish(
+      'failed',
+      'I ran out of the time I am allowed for one task, so I stopped. Say what to do next.',
+    );
   const outOfSteps = (turns: number): PlanResult =>
     finish(
       'failed',
@@ -278,12 +285,7 @@ export async function runPlan(
     // one more time, and only an answer without a tool call ends the task well.
     const spent = steps >= budget.maxSteps || toolCalls >= budget.maxToolCalls;
     if (spent && cutOff) return outOfSteps(steps);
-    if (control.elapsedMs() > budget.maxMillis) {
-      return finish(
-        'failed',
-        'I ran out of the time I am allowed for one task, so I stopped. Say what to do next.',
-      );
-    }
+    if (timeIsUp()) return outOfTime();
 
     steps += 1;
     emit({ type: 'thinking' });
@@ -443,6 +445,9 @@ export async function runPlan(
       }
       // A pause holds back the next step, even inside one turn; the step that already runs is allowed to finish.
       if (!(await control.proceed()) || task.signal.aborted) return stopped();
+      // The time may be up by now: a slow answer, the step before this one or a pause used it. What is not started is
+      // not started, however it was planned.
+      if (timeIsUp()) return outOfTime();
       // A change that came while the step before this one ran (or while the task was paused): this call, and every one
       // after it, were planned for the request as it was. Each is answered as skipped, so that every call of the turn has
       // its answer, and the model plans again with the change in front of it.

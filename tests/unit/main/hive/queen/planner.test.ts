@@ -613,6 +613,91 @@ describe('a task that fails', () => {
     expect(requests).toHaveLength(0);
   });
 
+  describe('holds the time that a task may take also when the model has answered and before every tool', () => {
+    const LIMIT = DEFAULT_BUDGET.maxMillis;
+    /** A model whose first turn takes `taking` more active milliseconds, as a slow answer does. */
+    const slowModel = (clock: { ms: number }, taking: number, first: readonly RunEvent[]) => {
+      let turns = 0;
+      return {
+        // eslint-disable-next-line @typescript-eslint/require-await
+        async *run(): AsyncGenerator<RunEvent> {
+          turns += 1;
+          if (turns === 1) {
+            clock.ms += taking;
+            yield* first;
+          } else {
+            yield text('All done.');
+            yield done;
+          }
+        },
+      };
+    };
+
+    it('runs no tool that the model asked for after the time was up', async () => {
+      const clock = { ms: 0 };
+      const { start, run } = setup([], undefined, undefined, {
+        model: slowModel(clock, LIMIT + 1, [call('set_volume', { value: '10' }), done]),
+      });
+      const result = await start({}, control({ elapsedMs: () => clock.ms }));
+      expect(run).not.toHaveBeenCalled();
+      expect(result).toMatchObject({
+        state: 'failed',
+        answer: expect.stringMatching(/ran out of the time/) as string,
+      });
+    });
+
+    it('runs the tool when the time is exactly used up and not more', async () => {
+      const clock = { ms: 0 };
+      const { start, run } = setup([], undefined, undefined, {
+        model: slowModel(clock, LIMIT, [call('set_volume', { value: '10' }), done]),
+      });
+      const result = await start({}, control({ elapsedMs: () => clock.ms }));
+      expect(run).toHaveBeenCalledTimes(1);
+      expect(result.state).toBe('succeeded');
+    });
+
+    it('does not start the next tool of a turn when the one before it used up the time', async () => {
+      const clock = { ms: 0 };
+      const { start, run } = setup(
+        [[call('set_volume', { value: '10' }), call('open_app', { value: 'word' }), done]],
+        () => {
+          clock.ms = LIMIT + 1;
+          return Promise.resolve(outcome());
+        },
+      );
+      const result = await start({}, control({ elapsedMs: () => clock.ms }));
+      expect(run).toHaveBeenCalledTimes(1);
+      expect(result).toMatchObject({
+        state: 'failed',
+        answer: expect.stringMatching(/ran out of the time/) as string,
+      });
+    });
+
+    it('does not start a tool after a pause that used up the time, the pause itself not counted', async () => {
+      const clock = { ms: 0 };
+      let waits = 0;
+      const { start, run } = setup([[call('set_volume', { value: '10' }), done]]);
+      const result = await start(
+        {},
+        control({
+          elapsedMs: () => clock.ms,
+          // The first wait is the one before the model is asked; the second is the one before the tool, and the time that
+          // was left is used up by then.
+          proceed: () => {
+            waits += 1;
+            if (waits === 2) clock.ms = LIMIT + 1;
+            return Promise.resolve(true);
+          },
+        }),
+      );
+      expect(run).not.toHaveBeenCalled();
+      expect(result).toMatchObject({
+        state: 'failed',
+        answer: expect.stringMatching(/ran out of the time/) as string,
+      });
+    });
+  });
+
   it('never asks the user the same thing twice once they said no, and gives up when the model insists', async () => {
     const same = [call('open_app', { value: 'word' }), done] as const;
     const { start, run, requests } = setup([same, same, same, same], () =>
