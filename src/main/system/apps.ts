@@ -1,3 +1,4 @@
+import { failureForLog } from '@shared/failure';
 import type { Logger } from '@shared/logger';
 import { displayNameFor } from './appAliases';
 import { AppIndex } from './appIndex';
@@ -311,7 +312,8 @@ export function createAppsApi(options: AppsApiOptions): AppsApi {
         // A helper that a stop ended is no failure of the program: the caller is told that it was the stop.
         signal?.throwIfAborted();
         if (!isProcessGone(error)) {
-          logger.warn(`taskkill failed for ${target.name} (${target.pid})`, error);
+          // The name of the program is what the user asked about: the log says only which process, and what kind of failure.
+          logger.warn(`taskkill failed for process ${target.pid}`, failureForLog(error));
           failed.push(target.name);
         }
       }

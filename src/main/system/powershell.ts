@@ -1,4 +1,5 @@
 import { win32 } from 'node:path';
+import { failureForLog } from '@shared/failure';
 import type { Logger } from '@shared/logger';
 import { assertWindows, toSystemError, type ExecFileFn } from './exec';
 import { isRecord } from './guards';
@@ -168,7 +169,12 @@ export function createPowerShellRunner(options: PowerShellRunnerOptions): PowerS
         // A stop that ended the helper is no failure of it: the caller is told what stopped it.
         runOptions.signal?.throwIfAborted();
         const failure = toSystemError(error, `The "${script}" helper`);
-        logger.warn(`PowerShell script ${script} failed after ${now() - startedAt} ms`, failure);
+        // What the helper was asked and what it said may be what the user asked about (a name, a place): the log says only
+        // which helper failed, how long it took and what kind of failure it was.
+        logger.warn(
+          `PowerShell script ${script} failed after ${now() - startedAt} ms`,
+          failureForLog(failure),
+        );
         throw failure;
       }
       logger.debug(`PowerShell script ${script} finished in ${now() - startedAt} ms`);

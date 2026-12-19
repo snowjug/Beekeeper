@@ -1,3 +1,4 @@
+import { inspect } from 'node:util';
 import { describe, expect, it, vi } from 'vitest';
 import { buildScriptArgs, createPowerShellRunner, parseScriptReply } from '@main/system/powershell';
 import { SystemError } from '@main/system/types';
@@ -229,6 +230,26 @@ describe('createPowerShellRunner', () => {
     const runner = createPowerShellRunner({ ...base, exec, logger: { ...silentLogger, warn } });
     await expect(runner.run('battery')).rejects.toMatchObject({ code });
     expect(warn).toHaveBeenCalledTimes(1);
+  });
+
+  it('writes no word of what the helper was asked, or said, to the log when it fails: only what kind of failure it was', async () => {
+    const SECRET = 'cancer-treatment-notes';
+    const { exec } = fakeExec(() =>
+      Promise.reject(
+        childProcessError(
+          { code: 1, stderr: `Cannot find ${SECRET}` },
+          `Command failed: powershell -File close-windows.ps1 -Targets 12:${SECRET}`,
+        ),
+      ),
+    );
+    const warn = vi.fn();
+    const runner = createPowerShellRunner({ ...base, exec, logger: { ...silentLogger, warn } });
+    await expect(runner.run('battery')).rejects.toMatchObject({ code: 'failed' });
+    expect(warn).toHaveBeenCalledTimes(1);
+    // Everything that the log would be given, as it would be written: the message, the cause and the stack of an error too.
+    expect(inspect(warn.mock.calls, { depth: 10 })).not.toContain(SECRET);
+    // The log still says which helper failed and how long it took.
+    expect(String(warn.mock.calls[0]?.[0])).toContain('battery');
   });
 
   it('rejects garbled output', async () => {

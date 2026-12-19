@@ -1,3 +1,4 @@
+import { inspect } from 'node:util';
 import { describe, expect, it, vi, type Mock } from 'vitest';
 import { createAppsApi } from '@main/system/apps';
 import type { DriveKind } from '@main/system/drives';
@@ -968,6 +969,26 @@ describe('closeApp', () => {
         message: 'Windows would not end notepad.',
       });
       expect(warn).toHaveBeenCalled();
+    });
+
+    it('writes nothing of what the failure said, and not the name of the program, to the log when Windows refused to end it', async () => {
+      const warn = vi.fn();
+      const SECRET = 'cancer-treatment-notes';
+      const { api } = setup({
+        execHandler: () =>
+          Promise.reject(
+            childProcessError(
+              { code: 1, stderr: `Access is denied to ${SECRET}.` },
+              `Command failed: taskkill /F /FI "IMAGENAME eq ${SECRET}.exe"`,
+            ),
+          ),
+        windows: [{ pid: 100, name: SECRET, title: 'Notes' }],
+        logger: { ...silentLogger, warn },
+      });
+      await expect(api.closeApp(SECRET, { force: true })).rejects.toMatchObject({ code: 'failed' });
+      expect(warn).toHaveBeenCalled();
+      // Everything that the log would be given, as it would be written: the message, the cause and the stack of an error too.
+      expect(inspect(warn.mock.calls, { depth: 10 })).not.toContain(SECRET);
     });
 
     it('never terminates the shell', async () => {
