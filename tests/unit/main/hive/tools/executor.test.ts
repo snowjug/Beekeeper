@@ -35,6 +35,7 @@ import {
   createFakeLogger,
   createFakeServices,
   createFakeSystem,
+  loggedText,
   NOW,
 } from '../../commands/helpers';
 
@@ -61,6 +62,8 @@ function setup(
     findApps?: SystemApi['findApps'];
     /** Replaces other calls of the PC (the closing of apps, for one). */
     system?: Partial<SystemApi>;
+    /** Whether a private session is on, asked each time (default: never). */
+    privateMode?: () => boolean;
   } = {},
 ) {
   const storage = new MemoryAuditStorage();
@@ -73,7 +76,7 @@ function setup(
     audit,
     stop,
     approvals,
-    privateMode: () => false,
+    privateMode: options.privateMode ?? (() => false),
     protectedPaths: () => [],
     newNonce: () => NONCE,
     ...(options.programsOf === undefined ? {} : { programsOf: options.programsOf }),
@@ -668,6 +671,34 @@ describe('a command that fails', () => {
     expect(outcome.observation).toContain("I couldn't");
     expect(outcome.observation).not.toContain('COM exploded');
     expect(logger.warn).toHaveBeenCalled();
+  });
+
+  it.each([
+    ['of a task that is not private', false],
+    ['of a task of a private session that has ended by the time that the step fails', true],
+  ])('leaves what it was asked to close out of the log: %s', async (_what, isPrivate) => {
+    const asked = 'Zq7Oncology';
+    const session = { private: isPrivate };
+    const { run, task, call, approvals, spies, logger, audit } = setup(
+      {},
+      { privateMode: () => session.private },
+    );
+    approvals.autoAnswer = 'approved';
+    spies.closeApp.mockImplementationOnce(() => {
+      session.private = false;
+      return Promise.reject(
+        new SystemError('failed', `Windows would not end ${asked}.`, {
+          cause: new Error(`Command failed: taskkill /FI IMAGENAME eq ${asked}.exe`),
+        }),
+      );
+    });
+    const outcome = await run(call('close_app', { name: asked }), task);
+    expect(outcome.status).toBe('failed');
+    expect(logger.warn).toHaveBeenCalled();
+    expect(loggedText(logger).toLowerCase()).not.toContain(asked.toLowerCase());
+    if (isPrivate) {
+      expect(JSON.stringify(audit.recent(100)).toLowerCase()).not.toContain(asked.toLowerCase());
+    }
   });
 
   type Arrange = (services: ReturnType<typeof setup>['services']) => void;
