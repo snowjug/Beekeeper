@@ -348,4 +348,64 @@ describe('closeApp', () => {
       expect(execCalls).toEqual([]);
     });
   });
+
+  describe('for a task that is stopped', () => {
+    /** The windows are listed when the test says so: the stop comes while the list is awaited. */
+    const listedLater = () => {
+      const waiting: { list?: (windows: unknown) => void } = {};
+      const windows = new Promise<unknown>((resolve) => {
+        waiting.list = resolve;
+      });
+      return { waiting, windows };
+    };
+
+    it.each([
+      ['politely', {}],
+      ['by force', { force: true }],
+    ])(
+      'closes nothing and ends nothing when the stop comes while the windows are listed, %s',
+      async (_how, options) => {
+        const { waiting, windows } = listedLater();
+        const { api, calls, execCalls } = setup({ windows });
+        const stop = new AbortController();
+        const reason = new Error('stopped');
+        const closing = api.closeApp('notepad', { ...options, signal: stop.signal });
+        const outcome = expect(closing).rejects.toBe(reason);
+        await vi.waitFor(() => expect(calls.some((call) => call.script === 'windows')).toBe(true));
+        stop.abort(reason);
+        waiting.list?.(WINDOWS);
+        await outcome;
+        expect(calls.some((call) => call.script === 'close-windows')).toBe(false);
+        expect(execCalls).toEqual([]);
+      },
+    );
+
+    it('ends no more programs once the stop comes between two of them', async () => {
+      const stop = new AbortController();
+      const reason = new Error('stopped');
+      const { api, execCalls } = setup({
+        windows: [
+          { pid: 100, name: 'notepad', title: 'One - Notepad' },
+          { pid: 101, name: 'notepad', title: 'Two - Notepad' },
+        ],
+        // The first program is ended, and the user presses Esc before the second.
+        taskkill: () => stop.abort(reason),
+      });
+      await expect(api.closeApp('notepad', { force: true, signal: stop.signal })).rejects.toBe(
+        reason,
+      );
+      expect(execCalls.map((call) => call.args[1])).toEqual(['100']);
+    });
+
+    it('closes and ends as usual while nothing has stopped it', async () => {
+      const { api, calls, execCalls } = setup();
+      const signal = new AbortController().signal;
+      expect(await api.closeApp('notepad', { signal })).toMatchObject({ status: 'closed' });
+      expect(calls.some((call) => call.script === 'close-windows')).toBe(true);
+      expect(await api.closeApp('notepad', { force: true, signal })).toMatchObject({
+        status: 'closed',
+      });
+      expect(execCalls).toHaveLength(1);
+    });
+  });
 });

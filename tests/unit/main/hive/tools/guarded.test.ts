@@ -58,12 +58,26 @@ describe('the services of a step that can be stopped', () => {
       await Promise.resolve(run('a', 'b'));
       const spy = spyOf(services, service, call);
       expect(spy).toHaveBeenCalledTimes(1);
-      // The signal is given to the call that looks at it again before it starts something, and to no other.
-      expect(spy.mock.calls[0]).toEqual(
-        call === 'launchApp' ? ['a', 'b', running.signal] : ['a', 'b'],
-      );
+      // The signal is given to the calls that look at it again before they start or end something, and to no other.
+      const expected: Record<string, unknown[]> = {
+        launchApp: ['a', 'b', running.signal],
+        closeApp: ['a', { signal: running.signal }],
+      };
+      expect(spy.mock.calls[0]).toEqual(expected[call] ?? ['a', 'b']);
     },
   );
+
+  it('adds the signal to the options of closeApp, whatever else they say', async () => {
+    const services = createFakeServices(allCommands);
+    const running = new AbortController();
+    const guarded = guardServices(services, running.signal);
+    await guarded.system.closeApp('notepad');
+    await guarded.system.closeApp('notepad', { force: true });
+    expect(spyOf(services, 'system', 'closeApp').mock.calls).toEqual([
+      ['notepad', { signal: running.signal }],
+      ['notepad', { force: true, signal: running.signal }],
+    ]);
+  });
 
   it('refuse with the reason of the stop, or with an Error that carries it when the reason is not one', async () => {
     const services = createFakeServices(allCommands);

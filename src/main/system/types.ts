@@ -89,8 +89,15 @@ export interface SystemApi {
    * before the program is started stops the call, which then rejects with the reason and starts nothing.
    */
   launchApp(app: InstalledApp, signal?: AbortSignal): Promise<void>;
-  /** Gracefully closes windows of apps matching `query`. With `force`, kills what remains. */
-  closeApp(query: string, options?: { force?: boolean }): Promise<CloseAppResult>;
+  /**
+   * Gracefully closes windows of apps matching `query`. With `force`, kills what remains. A `signal` that aborts
+   * before a window is asked to close, or before a program is ended, stops the call: it rejects with the reason and
+   * closes or ends nothing more.
+   */
+  closeApp(
+    query: string,
+    options?: { force?: boolean; signal?: AbortSignal },
+  ): Promise<CloseAppResult>;
 
   // --- shell ----------------------------------------------------------------
   openSettingsPage(page: SettingsPage): Promise<void>;

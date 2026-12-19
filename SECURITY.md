@@ -90,7 +90,8 @@ architecture is built around "renderers cannot do anything the main process has 
   task's result is dropped. A step that is already running does not finish what it began: every call that changes
   something or starts something (opening an app, the volume, a note, a timer) looks at the signal again first, so a
   lookup that comes back after the stop starts nothing, and the launcher of programs looks once more just before it
-  starts one. Every stop that reached something is recorded in a hash-chained audit log
+  starts one, and the closing of programs looks again before it asks a window to close and before it ends each program.
+  Every stop that reached something is recorded in a hash-chained audit log
   (`%APPDATA%\Beekeeper\audit`, up to 5 files of 1 MB, secrets redacted even when they are written with hidden or
   full-width characters inside; hidden is whatever Unicode says is not drawn: zero-width and direction marks,
   variation selectors, fillers, tags, format and control characters). Changes of the Guardian settings are recorded

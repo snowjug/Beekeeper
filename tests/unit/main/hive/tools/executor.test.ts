@@ -371,7 +371,11 @@ describe('a question the command asks of the user', () => {
     const outcome = await run(call('close_app', { name: 'notepad' }), task);
     expect(outcome.status).toBe('done');
     expect(decisions()).toEqual(['app.close ask always-ask', 'app.forceClose ask always-ask']);
-    expect(spies.closeApp).toHaveBeenLastCalledWith('notepad', { force: true });
+    // The command is told the signal of the task as well, which the closing looks at before it ends the app.
+    const last = spies.closeApp.mock.calls.at(-1);
+    expect(last?.[0]).toBe('notepad');
+    expect(last?.[1]).toMatchObject({ force: true });
+    expect(last?.[1]?.signal).toBeInstanceOf(AbortSignal);
     expect(approvals.asked.map((asked) => asked.prompt.danger)).toEqual([true, true]);
   });
 
@@ -933,6 +937,37 @@ describe('an app that was checked, and the page that has the same name', () => {
     expect(outcome.status).toBe('denied');
     expect(services.ui.openExternal).not.toHaveBeenCalled();
     expect(spies.launchApp).not.toHaveBeenCalled();
+  });
+});
+
+describe('a step that closes an app, and the stop', () => {
+  it('gives the closing, and the force close that the user agrees to after it, the signal of the task', async () => {
+    const { run, task, call, approvals, spies, stop } = setup({ autonomy: 'ask-risky' });
+    approvals.autoAnswer = 'approved';
+    const notepad = { pid: 100, name: 'notepad', title: 'Untitled - Notepad' };
+    spies.closeApp
+      .mockResolvedValueOnce({ status: 'needs-force', processes: [notepad] })
+      .mockResolvedValueOnce({ status: 'closed', processes: [notepad] });
+    const outcome = await run(call('close_app', { name: 'notepad' }), task);
+    expect(outcome.status).toBe('done');
+
+    const [first, second] = spies.closeApp.mock.calls;
+    expect(first?.[1]?.signal).toBeInstanceOf(AbortSignal);
+    expect(second?.[1]).toMatchObject({ force: true });
+    expect(second?.[1]?.signal).toBe(first?.[1]?.signal);
+    // It is the signal of the task: Esc aborts it, so that a closing that is still under way stops at its next step.
+    expect(first?.[1]?.signal?.aborted).toBe(false);
+    stop.trigger('esc');
+    expect(first?.[1]?.signal?.aborted).toBe(true);
+  });
+
+  it('closes nothing when the stop came before the step began, and the force close is not asked for either', async () => {
+    const { run, task, call, approvals, spies, stop } = setup({ autonomy: 'ask-risky' });
+    approvals.autoAnswer = 'approved';
+    stop.trigger('esc');
+    const outcome = await run(call('close_app', { name: 'notepad' }), task);
+    expect(outcome.status).toBe('stopped');
+    expect(spies.closeApp).not.toHaveBeenCalled();
   });
 });
 

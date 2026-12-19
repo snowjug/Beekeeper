@@ -124,6 +124,7 @@ export function createAppsApi(options: AppsApiOptions): AppsApi {
   async function forceClose(
     query: string,
     matches: CloseAppResult['processes'],
+    signal?: AbortSignal,
   ): Promise<CloseAppResult> {
     const killable = matches.filter((match) => !NO_FORCE_PROCESSES.has(match.name.toLowerCase()));
     if (killable.length === 0) {
@@ -134,6 +135,8 @@ export function createAppsApi(options: AppsApiOptions): AppsApi {
     }
     const failed: string[] = [];
     for (const target of killable) {
+      // Each program is a step of its own: a stop that came while the one before it was being ended is in time.
+      signal?.throwIfAborted();
       try {
         await exec(paths.taskkill, ['/PID', String(target.pid), '/F'], {
           timeout: KILL_TIMEOUT_MS,
@@ -183,6 +186,8 @@ export function createAppsApi(options: AppsApiOptions): AppsApi {
         throw new SystemError('invalid-argument', 'Tell me which app to close.');
       }
       const windows = parseWindowList(await runner.run('windows'));
+      // The windows were listed while the task could have been stopped: nothing is closed or ended after that.
+      closeOptions.signal?.throwIfAborted();
       const { matches, protectedName } = matchProcesses(text, windows, selfPid);
       if (matches.length === 0) {
         if (protectedName !== null) {
@@ -193,7 +198,9 @@ export function createAppsApi(options: AppsApiOptions): AppsApi {
         }
         return { status: 'not-running', processes: [] };
       }
-      return closeOptions.force === true ? forceClose(text, matches) : gracefulClose(matches);
+      return closeOptions.force === true
+        ? forceClose(text, matches, closeOptions.signal)
+        : gracefulClose(matches);
     },
 
     async refreshApps() {

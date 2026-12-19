@@ -5,6 +5,7 @@
  * and does nothing once it has been given: whatever a stopped step finds when its wait is over, it changes nothing.
  */
 import type { CommandServices } from '../../commands/types';
+import { isRecord } from '../../system/guards';
 
 /**
  * The calls of each service that change something or start something. The reads (a list, a time, a forecast) go on.
@@ -43,8 +44,20 @@ export const GUARDED_CALLS = {
   timers: { async: [], sync: ['startTimer', 'schedule', 'cancel', 'cancelAll'] },
 } as const;
 
-/** The calls that are told the signal as well, to look at it again at their own last moment before they start something. */
-const GIVEN_THE_SIGNAL: ReadonlySet<string> = new Set(['launchApp']);
+type GiveTheSignal = (args: readonly unknown[], signal: AbortSignal) => unknown[];
+
+/**
+ * The calls that are told the signal as well, so that they look at it again at their own last moment before they
+ * start something or end something, and how it is given to each: the last argument for a program that is launched,
+ * and a field of the options for a program that is closed.
+ */
+const GIVEN_THE_SIGNAL: ReadonlyMap<string, GiveTheSignal> = new Map<string, GiveTheSignal>([
+  ['launchApp', (args, signal) => [...args, signal]],
+  [
+    'closeApp',
+    ([query, options], signal) => [query, { ...(isRecord(options) ? options : {}), signal }],
+  ],
+]);
 
 /** What a refused call fails with: the reason of the stop, which is an Error as the stop of a task makes it. */
 const stopOf = (signal: AbortSignal): Error =>
@@ -71,7 +84,8 @@ function guard<T extends object>(
           if (later) return Promise.reject(stopOf(signal));
           throw stopOf(signal);
         }
-        return call.apply(object, GIVEN_THE_SIGNAL.has(key) ? [...args, signal] : args);
+        const given = GIVEN_THE_SIGNAL.get(key);
+        return call.apply(object, given === undefined ? args : given(args, signal));
       };
     },
   });
