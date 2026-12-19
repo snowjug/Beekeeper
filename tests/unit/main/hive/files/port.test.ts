@@ -527,7 +527,7 @@ describe('writing a mail draft', () => {
   it('opens the draft in the mail app of the user, as the link that was built for it', async () => {
     const openExternal = vi.fn((_url: string) => Promise.resolve());
     const port = createMailPort({ openExternal });
-    expect(await port.compose(DRAFT)).toBe(true);
+    expect(await port.compose(DRAFT, never)).toBe(true);
     expect(openExternal).toHaveBeenCalledWith(buildMailDraftUrl(DRAFT));
     expect(openExternal.mock.calls[0]?.[0]).toMatch(/^mailto:priya@example\.com\?/);
   });
@@ -535,26 +535,51 @@ describe('writing a mail draft', () => {
   it('opens nothing for a draft that cannot be a link, or an address that is not one', async () => {
     const openExternal = vi.fn((_url: string) => Promise.resolve());
     const port = createMailPort({ openExternal });
-    expect(await port.compose({ ...DRAFT, body: 'x'.repeat(5000) })).toBe(false);
-    expect(await port.compose({ ...DRAFT, to: 'not an address' })).toBe(false);
+    expect(await port.compose({ ...DRAFT, body: 'x'.repeat(5000) }, never)).toBe(false);
+    expect(await port.compose({ ...DRAFT, to: 'not an address' }, never)).toBe(false);
     expect(openExternal).not.toHaveBeenCalled();
   });
 
   it('says so when no mail app took it', async () => {
     const port = createMailPort({ openExternal: () => Promise.reject(new Error('no handler')) });
-    expect(await port.compose(DRAFT)).toBe(false);
+    expect(await port.compose(DRAFT, never)).toBe(false);
   });
 
   it('asks the caller for the last word before the draft is handed over, and opens nothing when the answer is no', async () => {
     const openExternal = vi.fn((_url: string) => Promise.resolve());
     const port = createMailPort({ openExternal });
-    expect(await port.compose(DRAFT, () => Promise.resolve(false))).toBe(false);
+    expect(await port.compose(DRAFT, never, () => Promise.resolve(false))).toBe(false);
     expect(openExternal).not.toHaveBeenCalled();
-    expect(await port.compose(DRAFT, () => Promise.resolve(true))).toBe(true);
+    expect(await port.compose(DRAFT, never, () => Promise.resolve(true))).toBe(true);
     expect(openExternal).toHaveBeenCalledTimes(1);
     // A draft that cannot be a link is not asked about.
     const asked = vi.fn(() => Promise.resolve(true));
-    expect(await port.compose({ ...DRAFT, to: 'not an address' }, asked)).toBe(false);
+    expect(await port.compose({ ...DRAFT, to: 'not an address' }, never, asked)).toBe(false);
     expect(asked).not.toHaveBeenCalled();
+  });
+
+  it('hands nothing over once the stop came: not before the last word is asked, and not when it comes while that is asked', async () => {
+    const openExternal = vi.fn((_url: string) => Promise.resolve());
+    const port = createMailPort({ openExternal });
+
+    const stopped = new AbortController();
+    stopped.abort(new Error('Stopped (esc).'));
+    const asked = vi.fn(() => Promise.resolve(true));
+    expect(await port.compose(DRAFT, stopped.signal, asked)).toBe(false);
+    expect(asked).not.toHaveBeenCalled();
+    expect(openExternal).not.toHaveBeenCalled();
+
+    // The caller's last word takes time, the stop comes inside it, and the answer is still yes.
+    const during = new AbortController();
+    const lastWord = (): Promise<boolean> => {
+      during.abort(new Error('Stopped (esc).'));
+      return Promise.resolve(true);
+    };
+    expect(await port.compose(DRAFT, during.signal, lastWord)).toBe(false);
+    expect(openExternal).not.toHaveBeenCalled();
+
+    // Nothing stopped it: the same draft is opened.
+    expect(await port.compose(DRAFT, never, lastWord)).toBe(true);
+    expect(openExternal).toHaveBeenCalledTimes(1);
   });
 });

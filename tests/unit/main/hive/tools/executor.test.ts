@@ -2005,12 +2005,13 @@ describe('a file that is reached through a link', () => {
       }),
       mail: {
         // Like the port of the PC: the draft is made, and the last word is asked just before it is handed over.
-        compose: async (draft, beforeHandoff) => {
+        compose: async (draft, signal, beforeHandoff) => {
           if (waits.compose !== null) {
             reached.compose = true;
             await waits.compose;
           }
           if (beforeHandoff !== undefined && !(await beforeHandoff())) return false;
+          if (signal.aborted) return false;
           composed.push(draft.to);
           return true;
         },

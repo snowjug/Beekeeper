@@ -34,7 +34,7 @@ function setup() {
   const open = vi.fn((_path: string, _signal: AbortSignal, _beforeHandoff?: BeforeHandoff) =>
     Promise.resolve(true),
   );
-  const compose = vi.fn((_draft: MailDraft, _beforeHandoff?: BeforeHandoff) =>
+  const compose = vi.fn((_draft: MailDraft, _signal: AbortSignal, _beforeHandoff?: BeforeHandoff) =>
     Promise.resolve(true),
   );
   const built = createFileTools({ files: { roots, find, open }, mail: { compose } });
@@ -323,20 +323,24 @@ describe('compose_email', () => {
     });
   });
 
-  it('gives the port the last word before the draft is opened, when the run has one', async () => {
+  it('gives the port the task signal and the last word before the draft is opened, when the run has one', async () => {
     const { module, compose } = setup();
     const beforeHandoff = (): Promise<boolean> => Promise.resolve(true);
-    await module('compose-email').run(draft, { ...runContext(), beforeHandoff });
-    expect(compose.mock.calls[0]?.[1]).toBe(beforeHandoff);
-    // A run that has none gives the port nothing: the call is what it always was.
-    await module('compose-email').run(draft, runContext());
-    expect(compose).toHaveBeenLastCalledWith(draft);
+    const context = { ...runContext(), beforeHandoff };
+    await module('compose-email').run(draft, context);
+    expect(compose.mock.calls[0]?.[1]).toBe(context.signal);
+    expect(compose.mock.calls[0]?.[2]).toBe(beforeHandoff);
+    // A run that has none gives the port no last word: the call is what it always was, with the signal.
+    const plain = runContext();
+    await module('compose-email').run(draft, plain);
+    expect(compose).toHaveBeenLastCalledWith(draft, plain.signal);
   });
 
   it('opens the draft, never sends, and tells the user to look it over', async () => {
     const { module, compose } = setup();
-    const result = await module('compose-email').run(draft, runContext());
-    expect(compose).toHaveBeenCalledWith(draft);
+    const context = runContext();
+    const result = await module('compose-email').run(draft, context);
+    expect(compose).toHaveBeenCalledWith(draft, context.signal);
     expect(result.cards[0]).toMatchObject({
       kind: 'status',
       tone: 'success',

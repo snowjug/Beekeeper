@@ -140,7 +140,8 @@ architecture is built around "renderers cannot do anything the main process has 
   script or a shortcut, and never through a link that leads to a file of another kind than its name says (a name that ends
   in .txt for a PDF, or one that was pointed there while a question was open), since it would open in another program than
   the one that the rules were held to. A file is
-  not handed to Windows once the task was cancelled or stopped, whatever the check was still doing. An e-mail
+  not handed to Windows once the task was cancelled or stopped, whatever the check was still doing, and a mail draft is
+  not either, also when the stop comes while the last check before it is handed over is under way. An e-mail
   is only ever a draft in your mail app. A web address, a search, a file or a draft is opened by the program that
   Windows has chosen for it (your default browser, the program for that kind of file, your mail program), so Windows is
   asked which program that is before Guardian is (for a file, by the kind that the end of its name says and nothing

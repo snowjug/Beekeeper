@@ -189,12 +189,14 @@ export interface MailPortDeps {
 /** A draft in the mail app of the user: the address, subject and text are written for them, and nothing is sent. */
 export function createMailPort(deps: MailPortDeps): MailPort {
   return {
-    compose: async (draft, beforeHandoff) => {
+    compose: async (draft, signal, beforeHandoff) => {
       const url = buildMailDraftUrl(draft);
-      if (url === null) return false;
+      if (url === null || signal.aborted) return false;
       try {
         // The caller's last word, as the last thing before the draft is handed over.
         if (beforeHandoff !== undefined && !(await beforeHandoff())) return false;
+        // The last look, with nothing awaited between it and the call: a stop that came meanwhile is still in time.
+        if (signal.aborted) return false;
         await deps.openExternal(url);
         return true;
       } catch {

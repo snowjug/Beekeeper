@@ -44,10 +44,11 @@ export interface MailDraft {
 
 export interface MailPort {
   /**
-   * Opens a draft in the mail app of the user. It never sends. False when no mail app took it, or when the caller's last
-   * word (`beforeHandoff`, asked as the last thing before the draft is handed over) was no.
+   * Opens a draft in the mail app of the user. It never sends. False when no mail app took it, when a stop came (the
+   * `signal` was aborted, before or while the caller was asked for the last word: nothing is handed over after that), or
+   * when the caller's last word (`beforeHandoff`, asked as the last thing before the draft is handed over) was no.
    */
-  compose(draft: MailDraft, beforeHandoff?: BeforeHandoff): Promise<boolean>;
+  compose(draft: MailDraft, signal: AbortSignal, beforeHandoff?: BeforeHandoff): Promise<boolean>;
 }
 
 /** What a step hands to Windows, to be opened in the program that the user chose for it. */

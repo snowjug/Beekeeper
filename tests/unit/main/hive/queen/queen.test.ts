@@ -1591,6 +1591,7 @@ describe('the Queen at work', () => {
         subject: 'Q3 report',
         body: 'Hi Priya, here it is.',
       },
+      expect.any(AbortSignal),
       expect.any(Function),
     );
     // Every step was put to the user: reading files, opening one, writing the draft.

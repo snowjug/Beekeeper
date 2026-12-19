@@ -243,7 +243,7 @@ export function createFileTools(ports: { files: FilePort; mail: MailPort }): Fil
     }),
     hidden('compose-email', 103, 'Write an e-mail', async (slots, ctx): Promise<CommandResult> => {
       const draft = slots as { to: string; subject: string; body: string };
-      const opened = await mail.compose(draft, ...lastWord(ctx));
+      const opened = await mail.compose(draft, ctx.signal, ...lastWord(ctx));
       return {
         cards: [
           opened

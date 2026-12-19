@@ -254,7 +254,11 @@ describe('"Open the report, then e-mail it to Priya"', () => {
       expect.any(AbortSignal),
       expect.any(Function),
     );
-    expect(world.compose).toHaveBeenCalledExactlyOnceWith(DRAFT, expect.any(Function));
+    expect(world.compose).toHaveBeenCalledExactlyOnceWith(
+      DRAFT,
+      expect.any(AbortSignal),
+      expect.any(Function),
+    );
     expect(world.asked).toEqual(['What is Priya’s e-mail address?']);
 
     // The audit log says the same, and its chain is whole.
