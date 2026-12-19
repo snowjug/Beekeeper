@@ -64,4 +64,13 @@ describe('the confirmation card of an agent step', () => {
     show(card({ action: 'shutdown', title: 'Shut down your PC?', confirmLabel: 'Shut down' }));
     expect(screen.getByRole('heading', { name: 'Please confirm' })).toBeInTheDocument();
   });
+
+  it('breaks a file name and a path that have no space to break at, so that the bar does not cut off the end the user has to read before allowing', () => {
+    const name = `${'AnnualReportFinal2026'.repeat(6)}.docx`;
+    const path = `C:\\Users\\priya\\Documents\\${name}`;
+    show(card({ title: `Delete ${name}`, detail: path }));
+    // The bar hides what runs over its side: the only way to read the whole name is to wrap it.
+    expect(screen.getByText(`Delete ${name}`)).toHaveClass('[overflow-wrap:anywhere]');
+    expect(screen.getByText(path)).toHaveClass('[overflow-wrap:anywhere]');
+  });
 });
