@@ -134,6 +134,9 @@ export function registerCoreHandlers(router: IpcRouter, ctx: AppContext): void {
   router.handle('assistant:setPinned', ({ pinned }) => {
     ctx.assistant.setPinned(pinned);
   });
+  router.handle('assistant:setSpeaking', ({ speaking }) => {
+    ctx.speech.set(speaking);
+  });
   router.handle('assistant:close', ({ reason }) => {
     // Esc is the user's "stop": it ends whatever is still running for them, then closes the bar.
     if (reason === 'escape') ctx.stop.trigger('esc');

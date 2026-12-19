@@ -500,7 +500,12 @@ Esc and the `stop` command both end up in one registry of everything that runs f
     says `confirmations 1`. The same for **Force close** of a program that does not close (give `taskkill` a moment
     by closing it from a program that asks to save first) and for the countdown of shutdown or restart (cancel it during
     the countdown, as before). This relies on `Clear-RecycleBin` and `taskkill` ending when their process is ended,
-    which has never been run on Windows: if the Recycle Bin is emptied anyway, note how long the helper took.
+    which has never been run on Windows: if the Recycle Bin is emptied anyway, note how long the helper took. The card now
+    reads **Stopped** (a neutral card with the stop icon, and not "That did not work" or the lock of read-only mode).
+11. Speech that is going is a stop that reached something. With spoken answers on (Settings > Voice), ask a question
+    with a long answer ("what's the weather this week") and press `Esc` while it is read out: it stops at once and the
+    last audit line says `speech 1` (the actor is `esc`). Ask again and press **Stop now** in Settings while it speaks:
+    the toast says "Stopped: 1 thing cancelled in N ms". With nothing being said, both still do nothing and add no line.
 
 ### GU-05: Application-specific access permissions
 

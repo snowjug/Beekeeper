@@ -60,6 +60,7 @@ export const INVOKE_CHANNELS = {
   'assistant:cancelPending': ['assistant'],
   'assistant:cardAction': ['assistant'],
   'assistant:setPinned': ['assistant'],
+  'assistant:setSpeaking': ['assistant'],
   'assistant:close': ['assistant'],
   'assistant:hidden': ['assistant'],
   'assistant:history': ['assistant', 'settings'],

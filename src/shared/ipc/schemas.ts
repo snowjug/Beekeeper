@@ -146,6 +146,8 @@ export const invokeSchemas = {
   },
   'assistant:cardAction': { input: z.object({ action: cardActionSchema }), output: out<boolean>() },
   'assistant:setPinned': { input: z.object({ pinned: z.boolean() }), output: z.void() },
+  /** The bar tells when it starts and ends speaking: a stop that interrupts speech counts it. */
+  'assistant:setSpeaking': { input: z.object({ speaking: z.boolean() }), output: z.void() },
   'assistant:close': {
     input: z.object({ reason: z.enum(['escape', 'backdrop', 'auto', 'command']) }),
     output: z.void(),

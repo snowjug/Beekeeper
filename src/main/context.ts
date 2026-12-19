@@ -2,6 +2,7 @@ import type { AppLogger } from './logging';
 import type { AiService } from './ai/aiService';
 import type { AppPaths } from './paths';
 import type { AssistantService } from './assistant/assistantService';
+import type { SpeechActivity } from './assistant/speechActivity';
 import type { CircleWindowController } from './circle/windowController';
 import type { WakeWordController } from './wake/controller';
 import type { AuditLog } from './guardian/audit';
@@ -50,6 +51,8 @@ export interface AppContext {
   confirmations: ConfirmationServiceImpl;
   /** The emergency stop: Esc, "stop" and the Stop buttons all end up here. */
   stop: EmergencyStop;
+  /** Whether the bar is speaking, as it tells: what a stop that interrupts speech counts. */
+  speech: SpeechActivity;
   /** Guardian's audit log, opened on first use. */
   audit: () => AuditLog;
   models: ModelManager;

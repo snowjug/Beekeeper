@@ -123,8 +123,16 @@ export class AssistantController {
     this.store.getState().setSettings(settings);
     if (guardian !== null) this.store.getState().setPrivateSession(guardian.privateSession);
     this.applyTheme(info.theme);
+    // The main process counts what a stop interrupts: it is told when the bar starts speaking and when it ends.
+    const offSpeaking = this.store.subscribe((state, previous) => {
+      if (state.speaking === previous.speaking) return;
+      void bridge
+        .invoke('assistant:setSpeaking', { speaking: state.speaking })
+        .catch(() => undefined);
+    });
     return () => {
       for (const off of offs) off();
+      offSpeaking();
       this.clearAutoClose();
     };
   }

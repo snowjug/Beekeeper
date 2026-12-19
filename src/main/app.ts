@@ -32,6 +32,7 @@ import { UsageMeter } from './ai/usageMeter';
 import { buildSettingsView } from './settingsView';
 import { AssistantService, toCommandSettings } from './assistant/assistantService';
 import { replacementForSettled } from './assistant/settledCards';
+import { SpeechActivity, registerSpeechStop } from './assistant/speechActivity';
 import { createUiBridge } from './assistant/uiBridge';
 import { createOcrService } from './capture/ocr';
 import { resolveOcrAssets } from './capture/ocr-assets';
@@ -256,11 +257,10 @@ export function bootstrap(mainDir: string): AppContext {
   // Esc, "stop" and the Stop buttons end a pending confirmation, a streamed answer and speech together, and the action of a
   // confirmation that is already running (the force close, the Recycle Bin, the power call): its helper is ended with them.
   stop.register({ id: STOP_OPERATIONS.confirmations, cancel: () => confirmations.stopAll() });
-  stop.register({
-    id: STOP_OPERATIONS.speech,
-    cancel: () => {
-      windows.send('assistant', 'assistant:stopSpeaking', {});
-    },
+  // Speech is in the window of the bar, which tells when it starts and ends: a stop counts it when there was some.
+  const speech = new SpeechActivity();
+  registerSpeechStop(stop, speech, () => {
+    windows.send('assistant', 'assistant:stopSpeaking', {});
   });
   const models = new ModelManager({ modelsDir: paths.modelsDir, fetch: netFetch, logger });
 
@@ -571,6 +571,7 @@ export function bootstrap(mainDir: string): AppContext {
     timers,
     confirmations,
     stop,
+    speech,
     audit: guardianCore.audit,
     models,
     updates,
