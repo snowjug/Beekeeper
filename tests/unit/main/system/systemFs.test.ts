@@ -1,7 +1,7 @@
 import { mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it, vi } from 'vitest';
-import { createNodeFs, nodeFs } from '@main/system/systemFs';
+import { createNodeFs, fingerprintOf, nodeFs } from '@main/system/systemFs';
 
 // Scratch folder inside the repository, removed again when the tests finish.
 const SCRATCH = join(process.cwd(), 'tests', 'unit', 'main', 'system', '.scratch-systemfs');
@@ -158,6 +158,49 @@ describe('nodeFs', () => {
     expect(await nodeFs.kind(join(root, 'folder'))).toBe('folder');
     expect(await nodeFs.kind(join(root, 'link'))).toBe('link');
     expect(await nodeFs.kind(join(root, 'missing'))).toBeNull();
+  });
+
+  describe('what a file holds, as text', () => {
+    const root = join(SCRATCH, 'fingerprints');
+    const write = (name: string, bytes: number[]): string => {
+      mkdirSync(root, { recursive: true });
+      const path = join(root, name);
+      writeFileSync(path, Uint8Array.from(bytes));
+      return path;
+    };
+
+    it('is the same for the same bytes, and not for others', async () => {
+      const a = write('a.png', [1, 2, 3]);
+      const b = write('b.png', [1, 2, 3]);
+      const c = write('c.png', [1, 2, 4]);
+      expect(await nodeFs.fingerprint(a)).toBe(fingerprintOf(Uint8Array.from([1, 2, 3])));
+      expect(await nodeFs.fingerprint(b)).toBe(await nodeFs.fingerprint(a));
+      expect(await nodeFs.fingerprint(c)).not.toBe(await nodeFs.fingerprint(a));
+    });
+
+    it('is nothing for a file that is not there, and is never the text of a file for what is not one', async () => {
+      const file = write('d.png', [1, 2, 3]);
+      expect(await nodeFs.fingerprint(join(root, 'none.png'))).toBeNull();
+      mkdirSync(join(root, 'folder'), { recursive: true });
+      // A link that leads to a file, or a folder, is not the file that it leads to: it is not read through.
+      symlinkSync(join(root, 'folder'), join(root, 'link'), 'junction');
+      for (const other of [join(root, 'folder'), join(root, 'link')]) {
+        const text = await nodeFs.fingerprint(other);
+        expect(text).not.toBeNull();
+        expect(text).not.toBe(await nodeFs.fingerprint(file));
+        expect(text).not.toMatch(/^[0-9a-f]{64}$/);
+      }
+    });
+
+    it('does not read a file that is longer than it is asked to read, and says only that it is', async () => {
+      const file = write('e.png', [1, 2, 3, 4]);
+      const text = await createNodeFs({ fingerprintLimit: 3 }).fingerprint(file);
+      expect(text).not.toBeNull();
+      expect(text).not.toMatch(/^[0-9a-f]{64}$/);
+      expect(await createNodeFs({ fingerprintLimit: 4 }).fingerprint(file)).toBe(
+        fingerprintOf(Uint8Array.from([1, 2, 3, 4])),
+      );
+    });
   });
 
   it('knows nothing of a drive where it cannot ask Windows, so that nothing is looked at on it', async () => {

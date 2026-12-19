@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+import type { Stats } from 'node:fs';
 import { access, lstat, mkdir, open, readdir, rm } from 'node:fs/promises';
 import { createLazyDrivePort, type DriveKind } from './drives';
 
@@ -9,6 +11,15 @@ export interface DirEntry {
 
 /** What a path is, without following it: a link is a symbolic link or a junction. */
 export type PathKind = 'file' | 'folder' | 'link' | 'other';
+
+/** What a file holds, as short text: the same bytes always give the same text, and other bytes another. */
+export function fingerprintOf(data: Uint8Array): string {
+  return createHash('sha256').update(data).digest('hex');
+}
+
+/** What `fingerprint` says of what it does not read: neither is the text of any file. */
+export const NOT_A_FILE = 'not-a-file';
+export const TOO_LARGE_TO_READ = 'too-large-to-read';
 
 /** The few filesystem operations the system layer needs, so tests can run on an in-memory fake. */
 export interface SystemFs {
@@ -32,6 +43,12 @@ export interface SystemFs {
   writeNewFile(path: string, data: Uint8Array): Promise<void>;
   /** Takes a file away again; a file that is not there is no failure. */
   remove(path: string): Promise<void>;
+  /**
+   * What the file holds (see `fingerprintOf`), for telling whether it is still what was written there: null when nothing is
+   * there; for a link, a folder, or a file too long to be worth reading, text that is none of a file's. A file that cannot
+   * be opened is a failure.
+   */
+  fingerprint(path: string): Promise<string | null>;
 }
 
 const drives = createLazyDrivePort();
@@ -49,7 +66,11 @@ const REMOVE_RETRIED_CODES: ReadonlySet<string> = new Set(['EBUSY', 'EPERM']);
 export interface NodeFsDeps {
   rm?: (path: string, options: { force: true }) => Promise<void>;
   sleep?: (ms: number) => Promise<void>;
+  /** A file longer than this is not read for its fingerprint. Default 64 MiB: a picture is a few. */
+  fingerprintLimit?: number;
 }
+
+const FINGERPRINT_LIMIT_BYTES = 64 * 1024 * 1024;
 
 /**
  * Tries a deletion again, each time a little later (100, 200, 300 and 400 ms), when Windows refuses it with EBUSY or EPERM.
@@ -78,6 +99,7 @@ export function createNodeFs(deps: NodeFsDeps = {}): SystemFs {
   const rmFile = deps.rm ?? ((path, options) => rm(path, options));
   const sleep = deps.sleep ?? ((ms) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
   const removeFileAt = (path: string): Promise<void> => removeFile(path, rmFile, sleep);
+  const fingerprintLimit = deps.fingerprintLimit ?? FINGERPRINT_LIMIT_BYTES;
   return {
     async kind(path) {
       try {
@@ -125,6 +147,25 @@ export function createNodeFs(deps: NodeFsDeps = {}): SystemFs {
     },
     async remove(path) {
       await removeFileAt(path);
+    },
+    async fingerprint(path) {
+      let info: Stats;
+      try {
+        info = await lstat(path);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
+        throw error;
+      }
+      // A link (or a junction) is not the file that it leads to, and a folder is no file: neither is read.
+      if (!info.isFile()) return NOT_A_FILE;
+      const handle = await open(path, 'r');
+      try {
+        // The size is asked of the file that is open, so that it is the one that is read.
+        if ((await handle.stat()).size > fingerprintLimit) return TOO_LARGE_TO_READ;
+        return fingerprintOf(await handle.readFile());
+      } finally {
+        await handle.close().catch(() => undefined);
+      }
     },
   };
 }

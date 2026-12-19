@@ -173,6 +173,11 @@ All notable changes to Beekeeper are documented here. The format follows
   reported a broken log for good, while steps went on running with no readable record. The half is now taken back at
   once, or taken off when Beekeeper starts (with a note in the log saying so); while it cannot be removed, nothing is
   written and no step runs.
+- A screenshot that could not be taken away when a request was stopped (its file was locked) is no longer taken away later
+  as a file that it may no longer be. The kept picture is now taken away at the next screenshot only while the file still
+  holds the very picture that was written: when somebody has put another file at that name since, or the new screenshot
+  was given that name in the same second, it is left alone. Before, such a file was deleted, and the new screenshot could
+  disappear while the answer still gave its path.
 
 ## [1.1.1] - 2026-11-11
 

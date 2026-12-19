@@ -183,6 +183,35 @@ describe('takeScreenshot', () => {
     expect(fs.files.size).toBe(0);
   });
 
+  it.each([
+    ['still the half that the write left', false],
+    ['something else by then', true],
+  ])(
+    'takes a half picture that a failed write left and that could not be taken away at once away at the next screenshot only while it is %s',
+    async (_what, changed) => {
+      const { api, fs } = setup();
+      const write = fs.writeNewFile.bind(fs);
+      fs.writeNewFile = async (path, data) => {
+        await write(path, data.subarray(0, 2));
+        throw Object.assign(new Error('the disk is full'), { code: 'ENOSPC' });
+      };
+      const remove = fs.remove.bind(fs);
+      fs.remove = () => Promise.reject(Object.assign(new Error('EBUSY'), { code: 'EBUSY' }));
+      const half = `${PICTURES}\\Screenshot 2026-11-10 16-20-53.png`;
+      await expect(api.takeScreenshot()).rejects.toBeInstanceOf(ScreenshotLeftBehind);
+      expect(fs.files.has(half.toLowerCase())).toBe(true);
+
+      const theirs = Buffer.from('somebody else wrote this');
+      if (changed) fs.files.set(half.toLowerCase(), theirs);
+      fs.writeNewFile = write;
+      fs.remove = remove;
+      const shot = await api.takeScreenshot();
+      expect(fs.files.has(shot.path.toLowerCase())).toBe(true);
+      if (changed) expect(fs.files.get(half.toLowerCase())).toBe(theirs);
+      else expect(fs.files.has(half.toLowerCase())).toBe(false);
+    },
+  );
+
   it.each(['a stopped request', 'a failed write'] as const)(
     'says where the picture still is when it cannot be taken away again after %s: it is not kept quiet',
     async (what) => {
@@ -350,8 +379,11 @@ describe('takeScreenshot, with a picture that was kept because it could not be t
     throw new Error('Read-only mode is on.');
   };
 
-  /** A first request that was stopped as its file was written and could not be taken away, so that LEFT stays. */
-  async function withKeptPicture() {
+  /**
+   * A first request that was stopped as its file was written and could not be taken away, so that LEFT stays. The next
+   * request is `laterBy` milliseconds after it: 0 is the same second, and so the same file name.
+   */
+  async function withKeptPicture(laterBy = 1000) {
     const stop = new AbortController();
     const fs = createMemoryFs();
     let clock = TAKEN_AT;
@@ -367,7 +399,7 @@ describe('takeScreenshot, with a picture that was kept because it could not be t
     await expect(api.takeScreenshot(stop.signal)).rejects.toBeInstanceOf(ScreenshotLeftBehind);
     fs.writeNewFile = write;
     fs.remove = remove;
-    clock += 1000;
+    clock += laterBy;
     return { api, fs, capture };
   }
 
@@ -417,5 +449,59 @@ describe('takeScreenshot, with a picture that was kept because it could not be t
     };
     await expect(api.takeScreenshot()).rejects.toMatchObject({ code: 'failed' });
     expect([...fs.files.keys()]).toEqual([LEFT.toLowerCase()]);
+  });
+
+  describe('whose name is no longer the name of what it was', () => {
+    const theirs = Buffer.from('a picture that somebody else made');
+
+    it('does not take away the picture that was just written, when the kept one was gone and the new picture has its name', async () => {
+      const { api, fs } = await withKeptPicture(0);
+      // Whatever held the kept picture let go of it and it was deleted, so that its name is free again in that second.
+      await fs.remove(LEFT);
+      const shot = await api.takeScreenshot();
+      expect(shot.path).toBe(LEFT);
+      expect([...fs.files.keys()]).toEqual([LEFT.toLowerCase()]);
+      expect(fs.files.get(LEFT.toLowerCase())).toBe(PNG);
+    });
+
+    it.each([0, 1000])(
+      'leaves alone a file that somebody put at the name of the kept picture once it was gone, when the next request is %d ms later, and does not ask to take it away',
+      async (laterBy) => {
+        const { api, fs } = await withKeptPicture(laterBy);
+        await fs.remove(LEFT);
+        await fs.writeNewFile(LEFT, theirs);
+        const told: boolean[] = [];
+        const shot = await api.takeScreenshot(undefined, (changedAlready) => {
+          told.push(changedAlready);
+        });
+        expect(shot.path).not.toBe(LEFT);
+        expect(fs.files.get(LEFT.toLowerCase())).toBe(theirs);
+        expect(fs.files.has(shot.path.toLowerCase())).toBe(true);
+        // Nothing was taken away, so nothing was asked about: only the looks before the write, which are never "after a change".
+        expect(told.length).toBeGreaterThanOrEqual(2);
+        expect(told).not.toContain(true);
+      },
+    );
+
+    it('forgets a kept picture that is gone, so that a file that comes to have its name later is never taken for it, whatever it holds', async () => {
+      const { api, fs } = await withKeptPicture();
+      await fs.remove(LEFT);
+      await api.takeScreenshot();
+      // Even the very same picture, copied back by somebody: it is theirs.
+      await fs.writeNewFile(LEFT, PNG);
+      await api.takeScreenshot();
+      expect(fs.files.get(LEFT.toLowerCase())).toBe(PNG);
+    });
+
+    it('keeps hold of a kept picture that cannot be looked at, and takes it away once it can', async () => {
+      const { api, fs } = await withKeptPicture();
+      const fingerprint = fs.fingerprint.bind(fs);
+      fs.fingerprint = () => Promise.reject(Object.assign(new Error('EBUSY'), { code: 'EBUSY' }));
+      await api.takeScreenshot();
+      expect(fs.files.has(LEFT.toLowerCase())).toBe(true);
+      fs.fingerprint = fingerprint;
+      await api.takeScreenshot();
+      expect(fs.files.has(LEFT.toLowerCase())).toBe(false);
+    });
   });
 });

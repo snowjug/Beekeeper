@@ -7,7 +7,7 @@ import type {
   ScriptArgs,
 } from '@main/system/powershell';
 import type { DriveKind } from '@main/system/drives';
-import type { DirEntry, SystemFs } from '@main/system/systemFs';
+import { fingerprintOf, NOT_A_FILE, type DirEntry, type SystemFs } from '@main/system/systemFs';
 import type { InstalledApp } from '@main/system/types';
 import { normalizeAppName } from '@main/system/appAliases';
 
@@ -195,6 +195,13 @@ export function createMemoryFs(
       files.delete(key(path));
       names.delete(key(path));
       return Promise.resolve();
+    },
+    fingerprint(path) {
+      const here = key(path);
+      if (insideLink(here) || links.has(here)) return Promise.resolve(NOT_A_FILE);
+      const data = files.get(here);
+      if (data !== undefined) return Promise.resolve(fingerprintOf(data));
+      return Promise.resolve(dirs.has(here) ? NOT_A_FILE : null);
     },
   };
 }

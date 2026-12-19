@@ -1,5 +1,5 @@
 import { win32 } from 'node:path';
-import type { SystemFs } from './systemFs';
+import { fingerprintOf, type SystemFs } from './systemFs';
 import {
   ScreenshotLeftBehind,
   SystemError,
@@ -27,13 +27,29 @@ export interface ScreenshotOptions {
 
 const MAX_NAME_ATTEMPTS = 50;
 
-/** Takes away what was written for a request that ended; a file that stays (it is locked) is said, with where it is. */
-async function takeAway(fs: SystemFs, path: string, stuck: Set<string>): Promise<void> {
+/** Pictures that could not be taken away: where each is, and what it held when it was written. */
+type Kept = Map<string, string>;
+
+/** Windows does not tell capitals apart in a name. */
+const sameFile = (one: string, other: string): boolean =>
+  win32.normalize(one).toLowerCase() === win32.normalize(other).toLowerCase();
+
+/**
+ * Takes away what was written for a request that ended. A file that stays (it is locked) is said, with where it is, and is
+ * kept in mind with what it held (`held`; not known: it is said, and not kept in mind), so that it is taken away later
+ * only for as long as it still holds that.
+ */
+async function takeAway(
+  fs: SystemFs,
+  path: string,
+  held: string | null,
+  kept: Kept,
+): Promise<void> {
   try {
     await fs.remove(path);
   } catch (error) {
-    // Kept in mind: it is tried again at the next screenshot, when whatever holds the file may have let go of it.
-    stuck.add(path);
+    // Tried again at the next screenshot, when whatever holds the file may have let go of it.
+    if (held !== null) kept.set(path, held);
     throw new ScreenshotLeftBehind(path, error);
   }
 }
@@ -52,15 +68,43 @@ export function screenshotFileName(date: Date, attempt = 1): string {
 export function createScreenshotApi(options: ScreenshotOptions): ScreenshotApi {
   const { capture, picturesDir, fs, now } = options;
   /** Pictures of requests that ended, that could not be taken away: a screen may be on them, so they are not forgotten. */
-  const stuck = new Set<string>();
+  const kept: Kept = new Map();
   /**
-   * Takes away the pictures that were kept, now that this request has its own picture: they are never touched for a
-   * request that has none (one that was refused, stopped or failed changes nothing of them). It is housekeeping, and no
-   * part of the request: the caller's last look is asked before each, as for a request that has changed something
+   * Takes away the pictures that were kept, now that this request has its own picture (`current`): they are never touched
+   * for a request that has none (one that was refused, stopped or failed changes nothing of them). It is housekeeping, and
+   * no part of the request: the caller's last look is asked before each, as for a request that has changed something
    * already, and a no (or a stop) only leaves them kept; one that is still held stays kept, and is tried at the next.
+   *
+   * A name is not a picture: it may be free again, and then be the name of `current` (which is never taken away), or of a
+   * file that somebody else put there. Only a file that still holds what was written is taken away; one that is gone, or
+   * holds something else, is forgotten and not touched.
    */
-  async function takeAwayKept(signal: AbortSignal | undefined, lastLook?: LastLook): Promise<void> {
-    for (const path of [...stuck]) {
+  async function takeAwayKept(
+    signal: AbortSignal | undefined,
+    lastLook: LastLook | undefined,
+    current: string,
+  ): Promise<void> {
+    for (const [path, held] of [...kept]) {
+      if (sameFile(path, current)) {
+        kept.delete(path);
+        continue;
+      }
+      try {
+        signal?.throwIfAborted();
+      } catch {
+        return;
+      }
+      let found: string | null;
+      try {
+        found = await fs.fingerprint(path);
+      } catch {
+        // It cannot be looked at (it is still held): it stays in mind, and what was asked for now goes on.
+        continue;
+      }
+      if (found !== held) {
+        kept.delete(path);
+        continue;
+      }
       try {
         signal?.throwIfAborted();
         lastLook?.(true);
@@ -69,7 +113,7 @@ export function createScreenshotApi(options: ScreenshotOptions): ScreenshotApi {
       }
       try {
         await fs.remove(path);
-        stuck.delete(path);
+        kept.delete(path);
       } catch {
         // Still held: it stays in mind, and what was asked for now goes on.
       }
@@ -118,18 +162,19 @@ export function createScreenshotApi(options: ScreenshotOptions): ScreenshotApi {
           if ((error as NodeJS.ErrnoException).code === 'EEXIST') continue;
           // Any other failure may have come after the file was made (the disk filled up, or the closing of a folder that is
           // synchronised failed): what was made for this request is not kept, so no half picture is left in Pictures.
-          await takeAway(fs, path, stuck);
+          // What is there is looked at first: if it cannot be taken away, it is only taken away later while it is still that.
+          await takeAway(fs, path, await fs.fingerprint(path).catch(() => null), kept);
           // A stop that came while it was written ends the request as the stop, and not as a failed write.
           signal?.throwIfAborted();
           throw new SystemError('failed', 'Could not save the screenshot.', { cause: error });
         }
         // The pictures that were kept are taken away now that this request has one of its own, and not before.
-        await takeAwayKept(signal, lastLook);
+        await takeAwayKept(signal, lastLook, path);
         // The stop came while the file was being written (the folder is often synchronised, so that takes a while) or
         // the kept pictures were taken away: what was written for a request that is no more is not kept, and the request
         // ends as it would have before the write.
         if (signal?.aborted) {
-          await takeAway(fs, path, stuck);
+          await takeAway(fs, path, fingerprintOf(png), kept);
           signal.throwIfAborted();
         }
         return { path, width, height };

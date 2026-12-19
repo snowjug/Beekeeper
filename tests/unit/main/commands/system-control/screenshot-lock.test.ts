@@ -211,6 +211,7 @@ describe('screenshot run of a request that is replaced', () => {
         if (at >= 0) saved.splice(at, 1);
         return Promise.resolve();
       },
+      fingerprint: () => Promise.resolve(null),
     };
     const api = createScreenshotApi({
       capture: async () => {
