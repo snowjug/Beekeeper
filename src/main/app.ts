@@ -242,6 +242,8 @@ export function bootstrap(mainDir: string): AppContext {
   const dictionary = createDictionaryService({ fetch: netFetch, logger });
   const confirmations = createConfirmationService({
     logger,
+    // What was agreed to, with a click or a countdown, is not done once read-only mode is on.
+    readOnly: () => settings.get().guardian.readOnly,
     onSettled: (event) => {
       const replacement = replacementForSettled(event, statusCard);
       if (replacement === null) return;
@@ -719,6 +721,8 @@ export function bootstrap(mainDir: string): AppContext {
   };
   settings.onChange((next, previous) => {
     if (next.general.theme !== previous.general.theme) nativeTheme.themeSource = next.general.theme;
+    // Read-only mode began: what was waiting for a click or counting down is not done after it.
+    if (!previous.guardian.readOnly && next.guardian.readOnly) confirmations.cancelChanges();
     // Switched off: the screen engine is not left running.
     if (previous.ai.driveEnabled && !next.ai.driveEnabled) screenEngine.release();
     if (next.general.startWithWindows !== previous.general.startWithWindows) {

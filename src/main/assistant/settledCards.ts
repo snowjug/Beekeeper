@@ -13,7 +13,8 @@ export type StatusCardFactory = (
  * The card for a settled confirmation, or null when the bar needs none. A step an agent asked about
  * is only allowed at this point, not done, so it never says "Done". A cancelled question of an agent
  * gets a card too, because it can be cancelled from outside the bar (the stop, another window) and the
- * old Allow button must not stay on screen; the other kinds are only cancelled by their own buttons.
+ * old Allow button must not stay on screen; the other kinds are cancelled by their own buttons, or by read-only mode
+ * beginning, which says so (a message).
  */
 export function replacementForSettled(
   event: ConfirmationSettledEvent,
@@ -33,6 +34,10 @@ export function replacementForSettled(
     case 'failed':
       return status('error', 'error', 'That did not work', event.message);
     case 'cancelled':
-      return agent ? status('neutral', 'stop', 'Cancelled') : null;
+      if (agent) return status('neutral', 'stop', 'Cancelled');
+      // A change that was cancelled for a reason (read-only mode began) says why: its Confirm button must not stay.
+      return event.message === undefined
+        ? null
+        : status('warning', 'lock', 'Cancelled', event.message);
   }
 }

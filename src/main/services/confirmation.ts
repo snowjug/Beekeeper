@@ -29,9 +29,22 @@ export interface ConfirmationServiceOptions {
   setTimer?: SetTimer;
   clearTimer?: ClearTimer;
   logger?: Logger;
+  /**
+   * Whether read-only mode is on right now. What was agreed to is not done while it is, however long ago it was agreed to
+   * (it is asked again when the button is pressed and when a countdown ends). The questions of Guardian are left out: the
+   * gate looks at the mode again once they are answered.
+   */
+  readOnly?: () => boolean;
   /** Called once when a request reaches a final state (executed, failed, cancelled, expired). */
   onSettled?: (event: ConfirmationSettledEvent) => void;
 }
+
+/** The kind of request that is a question of Guardian, and not a change that the user agreed to. */
+const GUARDIAN_QUESTION: ConfirmAction = 'agent-action';
+const READ_ONLY_REASON =
+  'Read-only mode is on, so nothing was changed. You can turn it off in Settings > Guardian.';
+const READ_ONLY_CANCELLED =
+  'Read-only mode was turned on, so nothing was changed. Ask again after you turn it off in Settings > Guardian.';
 
 const COUNTDOWN_TITLES: Readonly<Record<ConfirmAction, string>> = {
   shutdown: 'Shutting down',
@@ -81,6 +94,7 @@ export class ConfirmationServiceImpl implements ConfirmationService {
   private readonly setTimer: SetTimer;
   private readonly clearTimer: ClearTimer;
   private readonly logger: Logger;
+  private readonly readOnly: (() => boolean) | undefined;
   private readonly onSettled: ((event: ConfirmationSettledEvent) => void) | undefined;
 
   constructor(options: ConfirmationServiceOptions = {}) {
@@ -89,6 +103,7 @@ export class ConfirmationServiceImpl implements ConfirmationService {
     this.setTimer = options.setTimer ?? defaultSetTimer;
     this.clearTimer = options.clearTimer ?? defaultClearTimer;
     this.logger = options.logger ?? silentLogger;
+    this.readOnly = options.readOnly;
     this.onSettled = options.onSettled;
   }
 
@@ -134,12 +149,18 @@ export class ConfirmationServiceImpl implements ConfirmationService {
 
     this.clearTimer(entry.timer);
     entry.first =
-      this.countdownMs(entry.request) > 0 ? this.startCountdown(entry) : this.execute(entry);
+      this.countdownMs(entry.request) > 0 && this.heldBy(entry) === null
+        ? this.startCountdown(entry)
+        : this.execute(entry);
     return entry.first;
   }
 
   /** Cancels a pending or counting-down request. False when it is unknown or already running. */
   cancel(confirmId: string): boolean {
+    return this.cancelWith(confirmId);
+  }
+
+  private cancelWith(confirmId: string, message?: string): boolean {
     const entry = this.entries.get(confirmId);
     if (entry === undefined || (entry.phase !== 'pending' && entry.phase !== 'counting')) {
       return false;
@@ -147,7 +168,12 @@ export class ConfirmationServiceImpl implements ConfirmationService {
     this.clearTimer(entry.timer);
     this.entries.delete(confirmId);
     this.cancelled(entry, 'cancelled');
-    this.notify({ confirmId, action: entry.request.action, status: 'cancelled' });
+    this.notify({
+      confirmId,
+      action: entry.request.action,
+      status: 'cancelled',
+      ...(message === undefined ? {} : { message }),
+    });
     return true;
   }
 
@@ -165,6 +191,24 @@ export class ConfirmationServiceImpl implements ConfirmationService {
     let cancelled = 0;
     for (const [confirmId, entry] of [...this.entries]) {
       if (entry.request.action === action && this.cancel(confirmId)) cancelled += 1;
+    }
+    return cancelled;
+  }
+
+  /**
+   * Read-only mode began: what was waiting for a click, or counting down, is not done after it. The cards say why, so no
+   * button is left that does nothing. The questions of Guardian are left to the gate, which looks at the mode again
+   * once they are answered. Returns how many were cancelled.
+   */
+  cancelChanges(): number {
+    let cancelled = 0;
+    for (const [confirmId, entry] of [...this.entries]) {
+      if (
+        entry.request.action !== GUARDIAN_QUESTION &&
+        this.cancelWith(confirmId, READ_ONLY_CANCELLED)
+      ) {
+        cancelled += 1;
+      }
     }
     return cancelled;
   }
@@ -206,6 +250,20 @@ export class ConfirmationServiceImpl implements ConfirmationService {
     return Promise.resolve({ status: 'countdown', card });
   }
 
+  /**
+   * Why a request that was agreed to must not be done now, or null: read-only mode is on. A check that cannot be made is
+   * a no.
+   */
+  private heldBy(entry: Entry): string | null {
+    if (this.readOnly === undefined || entry.request.action === GUARDIAN_QUESTION) return null;
+    try {
+      return this.readOnly() ? READ_ONLY_REASON : null;
+    } catch (error) {
+      this.logger.error('Confirmation read-only check failed', error);
+      return READ_ONLY_REASON;
+    }
+  }
+
   private async execute(entry: Entry): Promise<ConfirmOutcome> {
     const alive = this.entries.get(entry.confirmId) === entry;
     if (!alive || entry.phase === 'running' || entry.phase === 'settled') {
@@ -213,12 +271,21 @@ export class ConfirmationServiceImpl implements ConfirmationService {
     }
     entry.phase = 'running';
     let outcome: ConfirmOutcome;
-    try {
-      await entry.request.run();
-      outcome = { status: 'executed' };
-    } catch (error) {
-      this.logger.error('Confirmed action failed', entry.request.action, error);
-      outcome = { status: 'failed', message: failureMessage(entry.request.action, error) };
+    // Looked at right before the action runs, so that what was agreed to before the mode was turned on is not done after.
+    const held = this.heldBy(entry);
+    if (held !== null) {
+      outcome = {
+        status: 'failed',
+        message: failureMessage(entry.request.action, new Error(held)),
+      };
+    } else {
+      try {
+        await entry.request.run();
+        outcome = { status: 'executed' };
+      } catch (error) {
+        this.logger.error('Confirmed action failed', entry.request.action, error);
+        outcome = { status: 'failed', message: failureMessage(entry.request.action, error) };
+      }
     }
     entry.phase = 'settled';
     entry.final = outcome;

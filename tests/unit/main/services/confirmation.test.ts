@@ -3,6 +3,7 @@ import type { ConfirmRequest } from '@main/commands/types';
 import {
   CONFIRM_TTL_MS,
   createConfirmationService,
+  type ConfirmationServiceOptions,
   type ConfirmationSettledEvent,
 } from '@main/services/confirmation';
 import { FakeClock } from '../commands/productivity/fakes';
@@ -13,7 +14,7 @@ function flush(): Promise<void> {
   return new Promise((resolve) => setImmediate(resolve));
 }
 
-function setup() {
+function setup(extra: Partial<ConfirmationServiceOptions> = {}) {
   const clock = new FakeClock(START);
   let counter = 0;
   const settled: ConfirmationSettledEvent[] = [];
@@ -28,6 +29,7 @@ function setup() {
     },
     logger,
     onSettled: (event) => settled.push(event),
+    ...extra,
   });
   return { service, clock, settled, logger };
 }
@@ -532,6 +534,132 @@ describe('the cancel hook of a request', () => {
     expect(service.cancel(card.confirmId)).toBe(true);
     expect(service.pendingCount()).toBe(0);
     expect(logger.error).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('read-only mode', () => {
+  const REFUSED =
+    "I couldn't empty the Recycle Bin. Read-only mode is on, so nothing was changed. You can turn it off in Settings > Guardian.";
+  const CANCELLED =
+    'Read-only mode was turned on, so nothing was changed. Ask again after you turn it off in Settings > Guardian.';
+
+  function withReadOnly() {
+    const mode = { on: false };
+    return { mode, ...setup({ readOnly: () => mode.on }) };
+  }
+
+  it('does not run what was asked about before read-only mode was turned on, and says that it did not', async () => {
+    const { service, mode, settled } = withReadOnly();
+    const { request, run } = build();
+    const card = service.request(request);
+    mode.on = true;
+
+    await expect(service.confirm(card.confirmId)).resolves.toEqual({
+      status: 'failed',
+      message: REFUSED,
+    });
+    expect(run).not.toHaveBeenCalled();
+    expect(settled).toEqual([
+      {
+        confirmId: card.confirmId,
+        action: 'empty-recycle-bin',
+        status: 'failed',
+        message: REFUSED,
+      },
+    ]);
+  });
+
+  it('does not start the countdown of a power action once read-only mode is on', async () => {
+    const { service, mode } = withReadOnly();
+    const { request, run } = build({ action: 'shutdown', countdownSeconds: 10 });
+    const card = service.request(request);
+    mode.on = true;
+
+    const outcome = await service.confirm(card.confirmId);
+    expect(outcome.status).toBe('failed');
+    expect(run).not.toHaveBeenCalled();
+    expect(service.pendingCount()).toBe(0);
+  });
+
+  it('does not run a power action whose countdown ends while read-only mode is on', async () => {
+    const { service, mode, clock, settled } = withReadOnly();
+    const { request, run } = build({ action: 'restart', countdownSeconds: 10 });
+    const card = service.request(request);
+    await expect(service.confirm(card.confirmId)).resolves.toMatchObject({ status: 'countdown' });
+
+    mode.on = true;
+    clock.advance(10_000);
+    await flush();
+    expect(run).not.toHaveBeenCalled();
+    expect(settled.map((event) => event.status)).toEqual(['failed']);
+  });
+
+  it('runs what was agreed to while read-only mode is off, even if it was on and was turned off again', async () => {
+    const { service, mode } = withReadOnly();
+    const { request, run } = build();
+    const card = service.request(request);
+    mode.on = true;
+    mode.on = false;
+    await expect(service.confirm(card.confirmId)).resolves.toEqual({ status: 'executed' });
+    expect(run).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not run what was agreed to when the mode cannot be read: a check that cannot be made is a no', async () => {
+    const { service, logger } = setup({
+      readOnly: () => {
+        throw new Error('the settings cannot be read');
+      },
+    });
+    const { request, run } = build();
+    const card = service.request(request);
+    await expect(service.confirm(card.confirmId)).resolves.toMatchObject({ status: 'failed' });
+    expect(run).not.toHaveBeenCalled();
+    expect(logger.error).toHaveBeenCalled();
+  });
+
+  it('leaves the questions of Guardian to the gate, which looks at read-only mode again once they are answered', async () => {
+    const { service, mode } = withReadOnly();
+    const { request, run } = build({ action: 'agent-action' });
+    const card = service.request(request);
+    mode.on = true;
+    await expect(service.confirm(card.confirmId)).resolves.toEqual({ status: 'executed' });
+    expect(run).toHaveBeenCalledTimes(1);
+  });
+
+  it('cancels what was waiting or counting down when read-only mode begins, and keeps the questions of Guardian', async () => {
+    const { service, settled, clock } = withReadOnly();
+    const waiting = build();
+    const counting = build({ action: 'shutdown', countdownSeconds: 10 });
+    const question = build({ action: 'agent-action' });
+    const waitingCard = service.request(waiting.request);
+    const countingCard = service.request(counting.request);
+    await service.confirm(countingCard.confirmId);
+    const questionCard = service.request(question.request);
+
+    expect(service.cancelChanges()).toBe(2);
+    expect(service.cancelChanges()).toBe(0);
+    expect(settled).toEqual([
+      {
+        confirmId: waitingCard.confirmId,
+        action: 'empty-recycle-bin',
+        status: 'cancelled',
+        message: CANCELLED,
+      },
+      {
+        confirmId: countingCard.confirmId,
+        action: 'shutdown',
+        status: 'cancelled',
+        message: CANCELLED,
+      },
+    ]);
+    // The countdown that was cancelled does not run when its time comes.
+    clock.advance(10_000);
+    await flush();
+    expect(counting.run).not.toHaveBeenCalled();
+    expect(waiting.run).not.toHaveBeenCalled();
+    // What Guardian asked is still open, and is answered as before.
+    expect(service.pendingCount()).toBe(1);
+    await expect(service.confirm(questionCard.confirmId)).resolves.toEqual({ status: 'executed' });
   });
 });
 

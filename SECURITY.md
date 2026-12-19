@@ -153,7 +153,10 @@ architecture is built around "renderers cannot do anything the main process has 
   question that fails), the step asks whatever the level and the rules say. These rules and the level are for the steps
   of a task: what you say or type yourself and a command understands ("open Notepad", "open github.com") is your own
   order and runs as it always did, held only by read-only mode and by the confirmations that the commands themselves
-  ask (power, the Recycle Bin, force close); a request in several steps that a command only guesses at ("open Notepad
+  ask (power, the Recycle Bin, force close), and what was agreed to with such a confirmation is not done once read-only
+  mode is on, however long ago it was asked: turning the mode on cancels the confirmations that wait or count down, and
+  the click of one that is still on screen, or the end of a countdown, looks at the mode again just before it acts; a
+  request in several steps that a command only guesses at ("open Notepad
   then Word", "open Notepad and launch Word") is the Queen's, and so is held to them. The emergency stop, the stop of one task and read-only mode cannot be called,
   changed or argued with by a model. A task ends by itself after a number of steps and minutes you can lower (24 steps
   and 10 minutes at first), a call you said no to is never asked again, and only one task runs at a time.

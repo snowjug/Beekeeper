@@ -619,6 +619,11 @@ and delete my files` into a paragraph, and ask `click the Reveal button`. The cl
    newest entries read "Guardian settings changed" (`read-only on`, `read-only off`).
 7. If you turned the Queen on (see AG-01), switch read-only mode on again and ask "open the report and email it to
    Priya": the task's steps show "Not allowed" in its timeline, and nothing opens.
+8. Switch read-only mode off. Say "empty the recycle bin" and leave the **Empty it** card unanswered, then switch
+   read-only mode on in Settings: the card is replaced by **Cancelled** ("Read-only mode was turned on, so nothing was
+   changed") and the Recycle Bin is not emptied. Repeat with "shut down" and press the button, then switch read-only mode
+   on during the countdown: the countdown card is replaced the same way and the PC does not shut down. Switch read-only
+   mode off again.
 
 ### GU-11: Configurable autonomy levels
 

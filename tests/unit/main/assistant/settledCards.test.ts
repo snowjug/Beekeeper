@@ -77,4 +77,19 @@ describe('the card that replaces a settled confirmation', () => {
       expect(settle({ action, status: 'cancelled' }), action).toBeNull();
     }
   });
+
+  it('says why a change that was cancelled for a reason is not done, so no Confirm button is left', () => {
+    expect(
+      settle({
+        action: 'shutdown',
+        status: 'cancelled',
+        message: 'Read-only mode was turned on, so nothing was changed.',
+      }),
+    ).toMatchObject({
+      tone: 'warning',
+      icon: 'lock',
+      title: 'Cancelled',
+      detail: 'Read-only mode was turned on, so nothing was changed.',
+    });
+  });
 });
