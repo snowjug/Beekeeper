@@ -270,8 +270,22 @@ describe('looking for files', () => {
     const { port } = setup(fake);
     await port.find('report', 10, never);
     expect([...fake.hiddenAsked].sort()).toEqual(
-      [`${DOCUMENTS}\\Work`, `${DOCUMENTS}\\report.docx`].sort(),
+      [DOCUMENTS, `${DOCUMENTS}\\Work`, `${DOCUMENTS}\\report.docx`].sort(),
     );
+  });
+
+  it('does not search a folder of documents that Windows keeps hidden, nor give a name from it, and goes on with the others', async () => {
+    const fake = disk();
+    put(fake, DOCUMENTS, dir);
+    put(fake, `${DOCUMENTS}\\private report.docx`, doc(1));
+    put(fake, DOWNLOADS, dir);
+    put(fake, `${DOWNLOADS}\\report.docx`, doc(2));
+    fake.hide(DOCUMENTS);
+    const { port } = setup(fake);
+    const found = await port.find('report', 10, never);
+    expect(found.map((file) => file.name)).toEqual(['report.docx']);
+    expect(fake.readdirCalls).not.toContain(DOCUMENTS);
+    expect(fake.readdirCalls).toContain(DOWNLOADS);
   });
 
   it('keeps out of the places Guardian protects, and of folders that only hold program files', async () => {

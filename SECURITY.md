@@ -147,7 +147,7 @@ architecture is built around "renderers cannot do anything the main process has 
   is not inside one of the folders, as they are named, is not looked at at all (a share of another server would be
   contacted by looking). A search lists no file that Windows keeps out of sight (a name that starts with a dot, or the
   hidden or system attribute of Windows, which an ordinary name does not show) and enters no folder that it keeps out
-  of sight; where Windows cannot say, the file is not listed either. A file is
+  of sight, one of the document folders included; where Windows cannot say, the file is not listed either. A file is
   not handed to Windows once the task was cancelled or stopped, whatever the check was still doing, and a mail draft is
   not either, also when the stop comes while the last check before it is handed over is under way. An e-mail
   is only ever a draft in your mail app. A web address, a search, a file or a draft is opened by the program that

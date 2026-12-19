@@ -113,7 +113,12 @@ export function createFilePort(deps: FilePortDeps): FilePort {
       const places = await protectedPlaces();
       const starts = await searchRoots(places, signal);
       const matches: FoundFile[] = [];
-      const queue = starts.map(({ shown, real }) => ({ root: shown, path: shown, real, depth: 0 }));
+      const queue: { root: string; path: string; real: string; depth: number }[] = [];
+      for (const { shown, real } of starts) {
+        // A folder of documents that Windows keeps out of sight is no more searched than a folder inside one.
+        if (await deps.fs.isHidden(shown)) continue;
+        queue.push({ root: shown, path: shown, real, depth: 0 });
+      }
       let visited = 0;
 
       while (queue.length > 0 && visited < MAX_VISITED && matches.length < MAX_MATCHES) {

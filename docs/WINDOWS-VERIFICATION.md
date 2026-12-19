@@ -99,7 +99,9 @@ the worst. The roadmap asks for this number to be published with the release.
     "Apply changes to this folder, subfolders and files" if asked). Ask `find files named report`: only
     `shown report.docx` is listed, and neither the hidden file, nor the hidden folder, nor what is in it. Switch on
     "Hidden items" in the View menu of Explorer: the files are seen there, and the answer to the same question does not
-    change (a hidden file is kept out of sight for the task whatever Explorer shows). Remove the three items again. If
+    change (a hidden file is kept out of sight for the task whatever Explorer shows). The same holds for a folder that is
+    searched itself: hide **Downloads** in the same way, and its files are not found either. Remove the items again
+    (also the Hidden mark of Downloads). If
     not even `shown report.docx` is listed, the call that asks Windows for the attributes (`GetFileAttributesW`, through
     koffi, which has not been run on Windows) failed, which is a fault to report: a file that Windows cannot say
     anything of is kept out of sight.
