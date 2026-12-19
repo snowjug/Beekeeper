@@ -6,7 +6,10 @@
 import type { ScreenReading, ScreenTextPort } from '../hive/drive/ports';
 import { readImageSize, type OcrResult, type OcrService } from './ocr';
 
-/** The most words of one picture that are kept with their places: a screen has far fewer. */
+/**
+ * The most words of one picture that are kept with their places: a screen has far fewer. A picture with more is not
+ * known whole, so it has no places at all.
+ */
 export const MAX_READ_WORDS = 5000;
 
 interface Pass {
@@ -43,10 +46,14 @@ export function createScreenText(ocr: Pick<OcrService, 'recognize'>): ScreenText
     find: async (png, signal): Promise<ScreenReading | null> => {
       const { result, size } = await passOver(png, signal);
       if (size === null) return null;
+      // A picture with more words than are kept is one that is not known whole: what was left out could be the very word
+      // that makes a click risky, and the words that were kept would be trusted as all that there is. It is read as a
+      // picture whose words could not be read, which a click is asked about.
+      if (result.words.length > MAX_READ_WORDS) return null;
       return {
         width: size.width,
         height: size.height,
-        words: result.words.slice(0, MAX_READ_WORDS).map(({ text, bbox }) => ({
+        words: result.words.map(({ text, bbox }) => ({
           text,
           x: bbox.x,
           y: bbox.y,

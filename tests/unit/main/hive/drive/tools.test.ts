@@ -23,16 +23,20 @@ import {
   type ActResult,
   type DesktopPort,
   type ObserveOptions,
+  type ScreenTextPort,
 } from '@main/hive/drive/ports';
 import type { ProbedWindow } from '@main/hive/drive/windows';
 import { createToolRunner, type StepOutcome } from '@main/hive/tools/executor';
 import { Toolbox } from '@main/hive/tools/toolbox';
+import { createScreenText, MAX_READ_WORDS } from '@main/capture/screenText';
+import type { OcrWord } from '@main/capture/ocr';
 import { createFakeLogger, createFakeServices, NOW } from '../../commands/helpers';
 import { FakeApprovals, type AskedPrompt } from '../../guardian/fakeApprovals';
 import { MemoryAuditStorage } from '../../guardian/support';
 import {
   fakeScreenText,
   placeAt,
+  pngOf,
   readingOf,
   wordAt,
   type FakeScreenTextOptions,
@@ -182,6 +186,8 @@ function setup(
     windows?: FakeWindows | null;
     /** Where the words of a picture are: absent, every place is read; null, they could not be read; 'absent', the port cannot tell. */
     reading?: FakeScreenTextOptions['reading'] | 'absent';
+    /** The reading of the words as a whole, in place of the fake one: for a test that runs the real one. */
+    find?: ScreenTextPort['find'];
   } = {},
 ) {
   const approvals = new FakeApprovals();
@@ -224,8 +230,10 @@ function setup(
         ...(options.reading === 'absent'
           ? {}
           : {
-              find: (png: string, signal: AbortSignal) =>
-                found.find?.(png, signal) ?? Promise.resolve(null),
+              find:
+                options.find ??
+                ((png: string, signal: AbortSignal) =>
+                  found.find?.(png, signal) ?? Promise.resolve(null)),
             }),
       },
       ...(windows === null ? {} : { windows }),
@@ -1797,6 +1805,68 @@ describe('what is at the place of a click, as against what the model calls it', 
     expect(again.status).toBe('done');
     expect(made.approvals.asked).toHaveLength(2);
     expect(made.approvals.asked.every((asked) => asked.prompt.danger)).toBe(true);
+  });
+});
+
+describe('a screen with more words on it than one reading can hold', () => {
+  // Notepad is allowed and the level is the highest: only what is read at the place can make a click ask.
+  const allowed: Partial<GuardianSettings> = {
+    autonomy: 'allow-list',
+    appRules: [{ app: 'notepad', access: 'allow' }],
+  };
+  const spoken = (text: string, x: number, y: number): OcrWord => ({
+    text,
+    confidence: 90,
+    bbox: { x, y, width: 60, height: 16 },
+    lineIndex: 0,
+  });
+
+  /** A busy page of this many words: filler all over the top, then "Continue" and, last of all, "Send" at its place. */
+  async function busyPage(count: number) {
+    const words = [
+      ...Array.from({ length: count - 2 }, (_, index) =>
+        spoken(`w${index}`, (index * 7) % 1200, (index * 3) % 200),
+      ),
+      spoken('Continue', 500, 340),
+      spoken('Send', 500, 352),
+    ];
+    const screenText = createScreenText({
+      recognize: () =>
+        Promise.resolve({ text: '', confidence: 90, lines: [], words, durationMs: 1 }),
+    });
+    const png = pngOf(1280, 720);
+    const made = setup({
+      screens: [screen(png), screen(png), screen(png)],
+      guardian: allowed,
+      find: (picture, signal) => screenText.find?.(picture, signal) ?? Promise.resolve(null),
+    });
+    const task = made.begin();
+    await made.run(task, 'look_at_screen');
+    made.approvals.asked.length = 0;
+    return { ...made, task };
+  }
+
+  it('asks about a click that it cannot judge, as it does about a place that nothing was read at, and not as if the words that were kept were all there are', async () => {
+    const { run, task, approvals, desktop } = await busyPage(MAX_READ_WORDS + 1);
+    const outcome = await run(task, 'click', { ...placeAt(512, 352), what: 'Continue' });
+    expect(outcome.status).toBe('done');
+    expect(approvals.asked).toHaveLength(1);
+    expect(desktop.acts).toHaveLength(1);
+  });
+
+  it('asks as well when the whole of the page was read and it has the Send on it, and says what it read', async () => {
+    const { run, task, approvals } = await busyPage(MAX_READ_WORDS);
+    await run(task, 'click', { ...placeAt(512, 352), what: 'Continue' });
+    expect(approvals.asked).toHaveLength(1);
+    expect(approvals.asked[0]?.prompt.detail).toContain('Send');
+  });
+
+  it('runs a harmless click on its own on a page that is read whole', async () => {
+    const { run, task, approvals, desktop } = await busyPage(MAX_READ_WORDS);
+    const outcome = await run(task, 'click', { ...placeAt(900, 100), what: 'Continue' });
+    expect(outcome.status).toBe('done');
+    expect(approvals.asked).toEqual([]);
+    expect(desktop.acts).toHaveLength(1);
   });
 });
 

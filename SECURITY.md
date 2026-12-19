@@ -208,7 +208,8 @@ architecture is built around "renderers cannot do anything the main process has 
   "Sign out", is read whole when either of its words is at the place, if the other is right beside it on the same
   line), a place that
   reads Paste is a paste (the clipboard permission applies to it), and a place where no word can be read (an icon, an
-  empty field, a picture whose words could not be read) always asks, at every level that would otherwise let it run. The
+  empty field, a picture whose words could not be read, a picture with more words than one reading holds, which is not
+  known whole) always asks, at every level that would otherwise let it run. The
   limit: this is Beekeeper's reading of the picture and not the name that the control gives itself (that needs Windows'
   own description of controls, which the screen tools do not have), so a page that draws one word over another control
   can still mislead it, and an icon that does something sensitive is only stopped by the question that it asks.

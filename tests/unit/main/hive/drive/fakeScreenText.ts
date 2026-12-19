@@ -8,6 +8,19 @@ import type { ScreenReading, ScreenTextPort, ScreenWord } from '@main/hive/drive
 /** The size of the pictures of the fake screens. */
 export const PICTURE = { width: 1280, height: 720 } as const;
 
+/** The header of a PNG of this size: all that the size is read from, which is all that a reading of the words needs. */
+export function pngOf(width: number, height: number, tag = ''): string {
+  const bytes = new Uint8Array(33);
+  bytes.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52]);
+  const view = new DataView(bytes.buffer);
+  view.setUint32(16, width);
+  view.setUint32(20, height);
+  bytes[24] = 8;
+  bytes[25] = 6;
+  bytes[32] = tag.length === 0 ? 0 : tag.charCodeAt(0);
+  return Buffer.from(bytes).toString('base64');
+}
+
 /** Every place of the picture is on a harmless word. */
 export const READ_EVERYWHERE: ScreenReading = {
   ...PICTURE,

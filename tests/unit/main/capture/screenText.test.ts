@@ -1,19 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { OcrResult, OcrWord } from '@main/capture/ocr';
 import { createScreenText, MAX_READ_WORDS } from '@main/capture/screenText';
-
-/** The header of a PNG of this size: all that the size is read from. */
-function pngOf(width: number, height: number, tag = ''): string {
-  const bytes = new Uint8Array(33);
-  bytes.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52]);
-  const view = new DataView(bytes.buffer);
-  view.setUint32(16, width);
-  view.setUint32(20, height);
-  bytes[24] = 8;
-  bytes[25] = 6;
-  bytes[32] = tag.length === 0 ? 0 : tag.charCodeAt(0);
-  return Buffer.from(bytes).toString('base64');
-}
+import { pngOf } from '../hive/drive/fakeScreenText';
 
 const word = (text: string, x: number, y: number, width = 50, height = 12): OcrWord => ({
   text,
@@ -101,11 +89,25 @@ describe('the words of a picture of the screen', () => {
     expect(recognize).toHaveBeenCalledTimes(2);
   });
 
-  it('are no more than a page can hold: the rest is not kept', async () => {
-    const many = Array.from({ length: MAX_READ_WORDS + 50 }, (_, index) =>
+  it('are not known whole when there are more of them than a page can hold, so there is no reading of where they are', async () => {
+    // What was cut off could be the very word that makes a step risky, and the words that were kept would be trusted
+    // as the whole picture: a reading that is not whole is as good as one that could not be made.
+    const many = Array.from({ length: MAX_READ_WORDS + 1 }, (_, index) =>
       word(`w${index}`, index % 1000, 0),
     );
     const screenText = createScreenText({ recognize: () => Promise.resolve(resultOf(...many)) });
+    expect(await screenText.find?.(pngOf(1280, 720), signal)).toBeNull();
+    // The text that goes to the model is the whole of it, as before.
+    expect((await screenText.read(pngOf(1280, 720), signal)).split(' ')).toHaveLength(
+      MAX_READ_WORDS + 1,
+    );
+  });
+
+  it('are kept with their places when there are exactly as many as a page can hold', async () => {
+    const exact = Array.from({ length: MAX_READ_WORDS }, (_, index) =>
+      word(`w${index}`, index % 1000, 0),
+    );
+    const screenText = createScreenText({ recognize: () => Promise.resolve(resultOf(...exact)) });
     const found = await screenText.find?.(pngOf(1280, 720), signal);
     expect(found?.words).toHaveLength(MAX_READ_WORDS);
     expect(found?.words[0]?.text).toBe('w0');
