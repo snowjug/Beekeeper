@@ -10,10 +10,13 @@ import { AuditLog } from '@main/guardian/audit';
 import { Guardian } from '@main/guardian/gate';
 import { EmergencyStop } from '@main/guardian/stop';
 import { createToolRunner } from '@main/hive/tools/executor';
+import { createFilePort, type FileSystemPort } from '@main/hive/files/port';
 import { COMMAND_TOOLS } from '@main/hive/tools/commandTools';
+import { createFileTools } from '@main/hive/tools/fileTools';
 import type { HandedOver, HandlerPort } from '@main/hive/tools/ports';
 import { commandToolbox, Toolbox } from '@main/hive/tools/toolbox';
 import { defineTool } from '@main/hive/tools/types';
+import { createHandlerPort, type Win32Assoc } from '@main/system/handlers';
 import { FakeApprovals } from '../../guardian/fakeApprovals';
 import { MemoryAuditStorage } from '../../guardian/support';
 import {
@@ -802,5 +805,82 @@ describe('an app that is named, which may be a site that Windows hands to the br
     expect(asked).toEqual([]);
     await run(call('open_app', { name: 'the YouTube website' }), task);
     expect(asked).toEqual([HTTPS]);
+  });
+});
+
+describe('a file that is reached through a link', () => {
+  const DOCUMENTS = 'C:\\Users\\me\\Documents';
+  const LINK = `${DOCUMENTS}\\alias.txt`;
+  const REPORT = `${DOCUMENTS}\\report.pdf`;
+  const NOTES = `${DOCUMENTS}\\notes.txt`;
+
+  /** A disk where alias.txt leads to report.pdf, and nothing else is a link. */
+  const disk: FileSystemPort = {
+    readdir: () => Promise.resolve([]),
+    stat: () => Promise.resolve({ isFile: true, sizeBytes: 10, modifiedAt: 0 }),
+    realpath: (path) => Promise.resolve(path.toLowerCase() === LINK.toLowerCase() ? REPORT : path),
+  };
+  /** Windows opens a PDF in the viewer and any other kind of file in the editor. */
+  const native: Win32Assoc = {
+    assocQueryStringW: (_flags, _what, assoc, _extra, out, size) => {
+      const kind = assoc.toString('utf16le').replace(/\0.*$/s, '');
+      const program = kind === '.pdf' ? 'C:\\Apps\\AcroRd32.exe' : 'C:\\Windows\\notepad.exe';
+      Buffer.from(`${program}\0`, 'utf16le').copy(out);
+      size.writeUInt32LE(program.length + 1, 0);
+      return 0;
+    },
+  };
+
+  const world = (guardianSettings: Partial<GuardianSettings>) => {
+    const opened: string[] = [];
+    const fileTools = createFileTools({
+      files: createFilePort({
+        fs: disk,
+        roots: () => [DOCUMENTS],
+        protectedPaths: () => [],
+        openPath: (path) => {
+          opened.push(path);
+          return Promise.resolve(true);
+        },
+      }),
+      mail: { compose: () => Promise.resolve(true) },
+    });
+    const built = setup(guardianSettings, {
+      toolbox: new Toolbox([...COMMAND_TOOLS, ...fileTools.tools]),
+      modules: [...allCommands, ...fileTools.modules],
+      handlers: createHandlerPort(native, disk),
+    });
+    return { ...built, opened };
+  };
+
+  it.each(['ask', 'ask-risky', 'allow-list'] as const)(
+    'is held to the rules for the program of the place where it leads, not of the name of the link, at %s',
+    async (autonomy) => {
+      const { run, task, call, approvals, opened, decisions } = world({
+        autonomy,
+        appRules: [{ app: 'acrord32', access: 'never' }],
+      });
+      for (const path of [LINK, REPORT]) {
+        const outcome = await run(call('open_file', { path }), task);
+        expect(outcome.status, path).toBe('denied');
+      }
+      expect(opened).toEqual([]);
+      expect(approvals.asked).toHaveLength(0);
+      expect(decisions()).toEqual(['app.open deny app-blocked', 'app.open deny app-blocked']);
+    },
+  );
+
+  it('still opens a file that is no link in the program for its own kind', async () => {
+    const { run, task, call, opened, decisions } = world({
+      autonomy: 'ask-risky',
+      appRules: [
+        { app: 'acrord32', access: 'never' },
+        { app: 'notepad', access: 'allow' },
+      ],
+    });
+    const outcome = await run(call('open_file', { path: NOTES }), task);
+    expect(outcome.status).toBe('done');
+    expect(opened).toEqual([NOTES]);
+    expect(decisions()).toEqual(['app.open allow autonomous']);
   });
 });

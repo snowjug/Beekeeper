@@ -634,7 +634,7 @@ export function bootstrap(mainDir: string): AppContext {
     mail: createMailPort({ openExternal: (url) => shell.openExternal(url) }),
     // A web address, a file or a mail draft that a task opens is opened by the program the user chose for it, and the
     // rules for apps are held to that program: Windows is asked which one it is before Guardian is.
-    handlers: createLazyHandlerPort(),
+    handlers: createLazyHandlerPort({ files: diskFileSystem }),
     drive: {
       desktop: screenEngine,
       // Which window is where, as Windows tells it: a step is asked about as the window it lands in, and Beekeeper's own

@@ -117,7 +117,8 @@ architecture is built around "renderers cannot do anything the main process has 
   not handed to Windows once the task was cancelled or stopped, whatever the check was still doing. An e-mail
   is only ever a draft in your mail app. A web address, a search, a file or a draft is opened by the program that
   Windows has chosen for it (your default browser, the program for that kind of file, your mail program), so Windows is
-  asked which program that is before Guardian is, and your rules for apps ("Never touch", "Ask first") are held to that
+  asked which program that is before Guardian is (for a file, by the place where the path really leads, since that is
+  what is handed over: a link called .txt that leads to a PDF is held to the rules for the viewer of PDFs), and your rules for apps ("Never touch", "Ask first") are held to that
   program as they are to an app that is named: a browser or a viewer that you never want touched is not used to open
   anything, and the name of a well-known site given as an app ("youtube") is held to the rules for the browser as well
   as for that name, since with no app of that name the site opens. Where Windows cannot say (a program that only hands the thing on to another one, such as a Store app, or a

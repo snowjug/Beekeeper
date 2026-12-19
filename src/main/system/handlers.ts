@@ -64,7 +64,13 @@ function programName(path: string): string | null {
   return PROGRAM_NAME.test(name) && !HOSTS.has(name) ? name : null;
 }
 
-export function createHandlerPort(win32: Win32Assoc): HandlerPort {
+/** What the port needs of the disk: where a path really leads. */
+export interface HandlerFiles {
+  /** The path with every link resolved, or null when there is nothing there. */
+  realpath(path: string): Promise<string | null>;
+}
+
+export function createHandlerPort(win32: Win32Assoc, files: HandlerFiles): HandlerPort {
   const ask = (what: HandedOver): string | null => {
     const extension = what.kind === 'file' ? winPath.extname(what.path).toLowerCase() : null;
     if (extension !== null && !EXTENSION.test(extension)) return null;
@@ -89,18 +95,24 @@ export function createHandlerPort(win32: Win32Assoc): HandlerPort {
     return end < 0 ? null : programName(text.slice(0, end));
   };
   return {
-    programFor: (what) => {
+    programFor: async (what) => {
       try {
-        return Promise.resolve(ask(what));
+        if (what.kind === 'address') return ask(what);
+        // The kind of file is the one of the place where the path really leads, as that is what the file port hands to
+        // Windows: a link called "notes.txt" that leads to a PDF opens in the program for PDFs.
+        const real = await files.realpath(what.path);
+        return real === null ? null : ask({ kind: 'file', path: real });
       } catch {
         // A call that fails is an answer that is not known.
-        return Promise.resolve(null);
+        return null;
       }
     },
   };
 }
 
 export interface LazyHandlerPortOptions {
+  /** The disk, to tell where a file really is: the kind of file is the one of that place. */
+  files: HandlerFiles;
   /** Default: this machine's. */
   platform?: string;
   /** Default: the real koffi. */
@@ -111,13 +123,13 @@ export interface LazyHandlerPortOptions {
  * The port of this PC. The native module is loaded at the first question, and a module that is missing (or a platform
  * that is not Windows) never keeps the app from starting: such a port tells nothing, and the steps that need it ask.
  */
-export function createLazyHandlerPort(options: LazyHandlerPortOptions = {}): HandlerPort {
+export function createLazyHandlerPort(options: LazyHandlerPortOptions): HandlerPort {
   const none: HandlerPort = { programFor: () => Promise.resolve(null) };
   if ((options.platform ?? process.platform) !== 'win32') return none;
   let loading: Promise<HandlerPort> | null = null;
   const port = (): Promise<HandlerPort> => {
     loading ??= (options.load ?? loadKoffi)()
-      .then((koffi) => createHandlerPort(bindWin32Assoc(koffi)))
+      .then((koffi) => createHandlerPort(bindWin32Assoc(koffi), options.files))
       .catch(() => none);
     return loading;
   };
