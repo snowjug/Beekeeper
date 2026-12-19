@@ -901,6 +901,69 @@ describe('a step that names an app and may hand something to the program that Wi
   });
 });
 
+describe('a step that starts a shortcut, which runs the program that it leads to and not the one that it is called', () => {
+  const open = (target: ActionTarget) => ({ kind: 'app.open' as const, target });
+  // The shortcut is called what it likes; the program that it runs is what the rules are about.
+  const NEUTRAL = { app: 'neutral tools', handler: 'Neutral Tools' };
+
+  it('is refused when the program it leads to is one that is never touched whatever the rules say, at every level', () => {
+    for (const autonomy of AUTONOMY_LEVELS) {
+      expect(run(open({ ...NEUTRAL, program: 'cmd' }), { autonomy }), autonomy).toMatchObject({
+        verdict: 'deny',
+        code: 'app-blocked',
+      });
+    }
+  });
+
+  it('is refused when the program it leads to is one that the user never wants touched, whatever it is called', () => {
+    const rules = [{ app: 'devenv.exe', access: 'never' as const }];
+    for (const autonomy of AUTONOMY_LEVELS) {
+      expect(
+        run(open({ ...NEUTRAL, program: 'devenv' }), { autonomy, appRules: rules }),
+      ).toMatchObject({
+        verdict: 'deny',
+        code: 'app-blocked',
+      });
+    }
+    expect(run(open({ ...NEUTRAL, program: 'notepad' }), { appRules: rules })).not.toMatchObject({
+      code: 'app-blocked',
+    });
+  });
+
+  it('goes by every other name the program it leads to is known by', () => {
+    const rules = [{ app: 'Visual Studio Code', access: 'never' as const }];
+    const programsOf = (app: string): string[] => (app === 'code' ? ['visual studio code'] : []);
+    expect(
+      run(open({ ...NEUTRAL, program: 'code' }), { appRules: rules }, { programsOf }),
+    ).toMatchObject({ verdict: 'deny', code: 'app-blocked' });
+  });
+
+  it('asks when the program it leads to is one that the user wants to be asked about, though the level would let it run', () => {
+    expect(
+      run(open({ ...NEUTRAL, program: 'devenv' }), {
+        autonomy: 'ask-risky',
+        appRules: [{ app: 'devenv', access: 'ask' }],
+      }),
+    ).toMatchObject({ verdict: 'ask', code: 'app-ask' });
+  });
+
+  it('runs on the allow-list only when the program it leads to is on it as well as the names: one that is allowed does not make the other so', () => {
+    const rule = (app: string) => ({ app, access: 'allow' as const });
+    const level = { autonomy: 'allow-list' as const };
+    const target = { ...NEUTRAL, program: 'devenv' };
+    expect(
+      run(open(target), {
+        ...level,
+        appRules: [rule('neutral tools'), rule('Neutral Tools'), rule('devenv')],
+      }),
+    ).toMatchObject({ verdict: 'allow', code: 'autonomous' });
+    expect(run(open(target), { ...level, appRules: [rule('neutral tools')] })).toMatchObject({
+      verdict: 'ask',
+      code: 'not-allow-listed',
+    });
+  });
+});
+
 describe('password fields', () => {
   it('refuses to type or press keys into one', () => {
     for (const kind of ['input.type', 'input.key'] as const) {

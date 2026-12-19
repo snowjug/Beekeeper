@@ -39,6 +39,8 @@ interface Options {
   spawnDetached?: Mock<SpawnDetachedFn>;
   sleep?: (ms: number) => Promise<void>;
   logger?: Logger;
+  /** Where a shortcut leads, as Windows says it: the path of its target, or null for one that cannot be read. */
+  readShortcut?: (path: string) => string | null;
 }
 
 function setup(options: Options = {}) {
@@ -78,6 +80,7 @@ function setup(options: Options = {}) {
     now: () => 0,
     sleep: options.sleep ?? (() => Promise.resolve()),
     selfPid: SELF,
+    ...(options.readShortcut === undefined ? {} : { readShortcut: options.readShortcut }),
   });
   return { api, calls, execCalls, spawnDetached, fs };
 }
@@ -133,6 +136,86 @@ describe('findApps', () => {
   it('refreshApps scans again and counts the apps', async () => {
     const { api } = setup();
     expect(await api.refreshApps()).toBeGreaterThan(20);
+  });
+});
+
+describe('the program that a shortcut leads to', () => {
+  const NEUTRAL = `${MENU}\\Neutral Tools.lnk`;
+  /** Where each shortcut leads: its name says nothing of it. */
+  const leads: Record<string, string | null> = {
+    [`${MENU}\\Spotify.lnk`]: 'C:\\Users\\me\\AppData\\Roaming\\Spotify\\Spotify.EXE',
+    [NEUTRAL]: 'C:\\Windows\\System32\\cmd.exe',
+  };
+  const reader = (path: string): string | null => leads[path] ?? null;
+
+  it('is told with every shortcut that is found, by where it leads and not by what it is called', async () => {
+    const { api } = setup({ files: [`${MENU}\\Spotify.lnk`, NEUTRAL], readShortcut: reader });
+    expect((await api.findApps('spotify'))[0]?.app).toMatchObject({
+      kind: 'shortcut',
+      program: 'spotify',
+    });
+    expect((await api.findApps('neutral tools'))[0]?.app).toMatchObject({
+      name: 'Neutral Tools',
+      program: 'cmd',
+    });
+  });
+
+  it.each([
+    ['a shortcut that cannot be read', () => null],
+    [
+      'a shortcut whose reading throws',
+      () => {
+        throw new Error('COM');
+      },
+    ],
+    ['a folder', () => 'C:\\Users\\me\\Documents'],
+    ['a document, which opens in a program that Windows chooses', () => 'C:\\Users\\me\\a.docx'],
+    ['another shortcut', () => 'C:\\Users\\me\\Other.lnk'],
+  ])('is not told for %s: it is not known', async (_what, target) => {
+    const { api } = setup({ files: [NEUTRAL], readShortcut: target });
+    expect((await api.findApps('neutral tools'))[0]?.app).toMatchObject({
+      kind: 'shortcut',
+      program: null,
+    });
+  });
+
+  it('is the program that runs a script, for a shortcut to one', async () => {
+    for (const [target, program] of [
+      ['C:\\tools\\dev.bat', 'cmd'],
+      ['C:\\tools\\dev.CMD', 'cmd'],
+      ['C:\\tools\\snap.msc', 'mmc'],
+      ['C:\\tools\\run.vbs', 'wscript'],
+    ] as const) {
+      const { api } = setup({ files: [NEUTRAL], readShortcut: () => target });
+      expect((await api.findApps('neutral tools'))[0]?.app, target).toMatchObject({ program });
+    }
+  });
+
+  it('is not looked for when shortcuts cannot be read, and not for an app that is not a shortcut', async () => {
+    const read = vi.fn(reader);
+    const without = setup({ files: [NEUTRAL] });
+    expect((await without.api.findApps('neutral tools'))[0]?.app.program).toBeUndefined();
+    const { api } = setup({ readShortcut: read });
+    expect((await api.findApps('notepad'))[0]?.app).toMatchObject({ kind: 'builtin' });
+    expect((await api.findApps('notepad'))[0]?.app.program).toBeUndefined();
+    expect(read).not.toHaveBeenCalled();
+  });
+
+  it('is looked at again when the shortcut is opened: one that leads somewhere else by then is not opened', async () => {
+    const where = { target: 'C:\\tools\\devenv.exe' };
+    const { api, spawnDetached } = setup({ files: [NEUTRAL], readShortcut: () => where.target });
+    const [match] = await api.findApps('neutral tools');
+    expect(match?.app.program).toBe('devenv');
+
+    await api.launchApp(match?.app as InstalledApp);
+    expect(spawnDetached).toHaveBeenCalledTimes(1);
+
+    // The shortcut was changed after it was looked at and before it was opened.
+    where.target = 'C:\\Windows\\System32\\cmd.exe';
+    await expect(api.launchApp(match?.app as InstalledApp)).rejects.toMatchObject({
+      code: 'failed',
+    });
+    expect(spawnDetached).toHaveBeenCalledTimes(1);
   });
 });
 

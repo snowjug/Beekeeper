@@ -18,6 +18,36 @@ function programOf(target: string): string | null {
   return base.endsWith('.exe') ? base.slice(0, -4) : base;
 }
 
+/** What starts a file that is not a program, by the ending of its name: the program that interprets it. */
+const INTERPRETERS: Readonly<Record<string, string>> = {
+  '.bat': 'cmd',
+  '.cmd': 'cmd',
+  '.msc': 'mmc',
+  '.vbs': 'wscript',
+  '.vbe': 'wscript',
+  '.js': 'wscript',
+  '.jse': 'wscript',
+  '.wsf': 'wscript',
+};
+
+/**
+ * The program that starts when a shortcut that leads to this target is opened, named as the rules for apps name programs
+ * (the file without its folder and ".exe", lower case): what is run is what the shortcut leads to, whatever it is
+ * called. A script is run by its interpreter. Null where that depends on Windows (a folder, a document, an address,
+ * another shortcut) or is not told: nothing is guessed.
+ */
+export function programOfShortcutTarget(target: string): string | null {
+  const base = target
+    .trim()
+    .replace(/^.*[\\/]/, '')
+    .toLowerCase();
+  const dot = base.lastIndexOf('.');
+  if (dot <= 0) return null;
+  const ending = base.slice(dot);
+  if (ending === '.exe') return base.slice(0, dot);
+  return INTERPRETERS[ending] ?? null;
+}
+
 export function programsOf(app: string): string[] {
   const variants = queryVariants(app);
   const found = new Set<string>();

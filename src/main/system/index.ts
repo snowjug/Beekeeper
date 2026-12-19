@@ -39,6 +39,8 @@ export interface SystemApiOptions {
   sleep?: (ms: number) => Promise<void>;
   /** Process id closeApp must never close. Default: this process. */
   selfPid?: number;
+  /** Where a shortcut leads (the path of its target), or null when that cannot be told; see `createAppsApi`. */
+  readShortcut?: (path: string) => string | null;
 }
 
 export interface SystemApiRuntime extends SystemApi {
@@ -94,6 +96,7 @@ export function createSystemApi(options: SystemApiOptions): SystemApiRuntime {
       now,
       sleep,
       selfPid: options.selfPid ?? process.pid,
+      ...(options.readShortcut === undefined ? {} : { readShortcut: options.readShortcut }),
     }),
     ...createAudioApi(runner),
     ...createDisplayApi(runner),

@@ -953,6 +953,107 @@ describe('a page of the Windows Settings app', () => {
   });
 });
 
+describe('a shortcut that is called one thing and runs another', () => {
+  /** A shortcut of the Start menu: it has a name of its own and leads to a program, which is what is started. */
+  const shortcut = (name: string, program: string | null): AppMatch => ({
+    app: {
+      name,
+      key: name.toLowerCase(),
+      kind: 'shortcut',
+      target: `C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs\\${name}.lnk`,
+      program,
+    },
+    score: 0.99,
+  });
+  /** A list of apps that gives one answer for each time that it is asked, and the last one after that. */
+  const asked = (...answers: AppMatch[][]): SystemApi['findApps'] => {
+    let at = 0;
+    return () => {
+      const answer = answers[Math.min(at, answers.length - 1)] ?? [];
+      at += 1;
+      return Promise.resolve(answer);
+    };
+  };
+
+  it.each(['ask', 'ask-risky', 'allow-list'] as const)(
+    'is not opened when it leads to a program that is never touched, whatever it is called: %s',
+    async (autonomy) => {
+      const { run, task, call, approvals, spies, decisions } = setup(
+        { autonomy },
+        { programsOf, findApps: asked([shortcut('Developer Tools for 2022', 'cmd')]) },
+      );
+      approvals.autoAnswer = 'declined';
+      const outcome = await run(call('open_app', { name: 'developer tools' }), task);
+      expect(outcome.status).toBe('denied');
+      expect(approvals.asked).toHaveLength(0);
+      expect(spies.launchApp).not.toHaveBeenCalled();
+      expect(decisions()).toEqual(['app.open deny app-blocked']);
+    },
+  );
+
+  it('is held to a never rule of the user that names the program that it leads to, which no name of the shortcut says', async () => {
+    const { run, task, call, approvals, spies } = setup(
+      { autonomy: 'ask-risky', appRules: [{ app: 'devenv.exe', access: 'never' }] },
+      { programsOf, findApps: asked([shortcut('Studio', 'devenv')]) },
+    );
+    approvals.autoAnswer = 'declined';
+    const outcome = await run(call('open_app', { name: 'studio' }), task);
+    expect(outcome.status).toBe('denied');
+    expect(approvals.asked).toHaveLength(0);
+    expect(spies.launchApp).not.toHaveBeenCalled();
+  });
+
+  it('asks when it cannot be told where the shortcut leads, at the level that lets small steps run', async () => {
+    const { run, task, call, approvals, spies } = setup(
+      { autonomy: 'ask-risky' },
+      { programsOf, findApps: asked([shortcut('Studio', null)]) },
+    );
+    approvals.autoAnswer = 'declined';
+    const outcome = await run(call('open_app', { name: 'studio' }), task);
+    expect(outcome.status).toBe('declined');
+    expect(approvals.asked).toHaveLength(1);
+    expect(spies.launchApp).not.toHaveBeenCalled();
+  });
+
+  it('is opened, and that shortcut only, when it leads to an ordinary program', async () => {
+    const { run, task, call, approvals, spies } = setup(
+      { autonomy: 'ask-risky' },
+      { programsOf, findApps: asked([shortcut('Studio', 'devenv')]) },
+    );
+    approvals.autoAnswer = 'declined';
+    const outcome = await run(call('open_app', { name: 'studio' }), task);
+    expect(outcome.status).toBe('done');
+    expect(approvals.asked).toHaveLength(0);
+    expect(spies.launchApp.mock.calls[0]?.[0]).toMatchObject({ name: 'Studio', program: 'devenv' });
+  });
+
+  it('is not opened when the shortcut leads to another program by the time it opens, though the one that was checked was an ordinary one', async () => {
+    const { run, task, call, approvals, spies } = setup(
+      { autonomy: 'ask-risky' },
+      {
+        programsOf,
+        // The first lookup is the check; the next one, which is the command's own, finds the same name leading to cmd.
+        findApps: asked([shortcut('Studio', 'devenv')], [shortcut('Studio', 'cmd')]),
+      },
+    );
+    approvals.autoAnswer = 'declined';
+    const outcome = await run(call('open_app', { name: 'studio' }), task);
+    expect(outcome.status).toBe('failed');
+    expect(approvals.asked).toHaveLength(0);
+    expect(spies.launchApp).not.toHaveBeenCalled();
+  });
+
+  it('is not opened when what it leads to could be told at the check and cannot be any more', async () => {
+    const { run, task, call, spies } = setup(
+      { autonomy: 'ask-risky' },
+      { programsOf, findApps: asked([shortcut('Studio', 'devenv')], [shortcut('Studio', null)]) },
+    );
+    const outcome = await run(call('open_app', { name: 'studio' }), task);
+    expect(outcome.status).toBe('failed');
+    expect(spies.launchApp).not.toHaveBeenCalled();
+  });
+});
+
 describe('an app that was checked, and the page that has the same name', () => {
   const found = (name: string): AppMatch => ({
     app: { name, key: name.toLowerCase(), kind: 'uwp', target: `${name}.App_1!App` },

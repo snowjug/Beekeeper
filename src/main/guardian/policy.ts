@@ -215,8 +215,9 @@ interface StepProgram {
 }
 
 /**
- * The programs a step is about: the app that it names, in the window that it names, and the program that Windows
- * hands its address or file to. The second has no window yet, so no title can be known for it.
+ * The programs a step is about: the app that it names, in the window that it names, the program that Windows hands its
+ * address or file to, and the program that a shortcut it starts leads to. The others have no window yet, so no title can
+ * be known for them.
  */
 function programsOfStep(target: ActionTarget | undefined, ctx: PolicyContext): StepProgram[] {
   const programs: StepProgram[] = [];
@@ -230,6 +231,9 @@ function programsOfStep(target: ActionTarget | undefined, ctx: PolicyContext): S
   }
   if (target?.handler !== undefined) {
     programs.push({ app: target.handler, also: ctx.programsOf?.(target.handler) ?? [] });
+  }
+  if (target?.program !== undefined) {
+    programs.push({ app: target.program, also: ctx.programsOf?.(target.program) ?? [] });
   }
   return programs;
 }

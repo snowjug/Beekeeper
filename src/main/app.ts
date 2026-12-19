@@ -285,6 +285,15 @@ export function bootstrap(mainDir: string): AppContext {
     picturesDir: paths.picturesDir,
     capture: captureWithoutOverlays,
     logger,
+    // Windows says where a shortcut of the Start menu leads: the program it starts is what the rules for apps are about.
+    readShortcut: (path) => {
+      try {
+        const { target } = shell.readShortcutLink(path);
+        return target === '' ? null : target;
+      } catch {
+        return null;
+      }
+    },
   });
 
   // ---- optional cloud features, OCR and Circle to Search --------------------------------------------

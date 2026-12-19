@@ -17,6 +17,11 @@ export interface OpenAppSlots {
    * the name of a program is judged by the program that opens), or null when none may be. Another app is not opened.
    */
   expect?: string | null;
+  /**
+   * With `expect`, for a shortcut: the program that it led to when it was checked (null: that could not be told). A shortcut
+   * that leads to another one now is not opened. Absent for an app that is not a shortcut.
+   */
+  expectProgram?: string | null;
 }
 
 const OPEN_VERBS = ['open', 'launch', 'start', 'run', 'fire up', 'boot up', 'bring up', 'load'];
@@ -116,7 +121,7 @@ export const openAppCommand = defineCommand<OpenAppSlots>({
     return query.split(' ').length > MAX_AMBIGUOUS_WORDS ? null : { slots: { query }, score: 0.52 };
   },
 
-  async run({ query, expect }, ctx) {
+  async run({ query, expect, expectProgram }, ctx) {
     const { system } = ctx.services;
     let matches: AppMatch[] = [];
     let lookupError: unknown;
@@ -129,8 +134,12 @@ export const openAppCommand = defineCommand<OpenAppSlots>({
     const decision = decideLaunch(query, matches);
     switch (decision.kind) {
       case 'launch':
-        // An app that was checked before it was opened is the only one that is: another one has come to the top since.
+        // An app that was checked before it was opened is the only one that is: another one has come to the top since,
+        // or the shortcut that was checked leads to another program now.
         if (expect !== undefined && expect !== decision.match.app.key) return notTheOneChecked(ctx);
+        if (expectProgram !== undefined && expectProgram !== (decision.match.app.program ?? null)) {
+          return notTheOneChecked(ctx);
+        }
         return launch(ctx, decision.match);
       case 'site':
         // An app that was checked is no web page: the page of the same name is for the browser, which was not asked about.

@@ -2,6 +2,7 @@ import type { Logger } from '@shared/logger';
 import { displayNameFor } from './appAliases';
 import { AppIndex } from './appIndex';
 import { rankApps } from './appRanking';
+import { programOfShortcutTarget } from './appPrograms';
 import { isUriTarget } from './builtinApps';
 import { toSystemError, type ExecFileFn, type SpawnDetachedFn, type SystemPaths } from './exec';
 import { isRecord } from './guards';
@@ -36,6 +37,11 @@ export interface AppsApiOptions {
   ttlMs?: number;
   /** How long a weak first match waits for the packaged apps to finish loading. Default 6 s. */
   uwpWaitMs?: number;
+  /**
+   * Where a shortcut leads, as Windows says it: the path of its target, or null when it cannot be told. Without it the
+   * programs that shortcuts start are not looked into (an app is then given no `program`).
+   */
+  readShortcut?: (path: string) => string | null;
 }
 
 /** Scores from this value on are trusted without waiting for the slow packaged-app list. */
@@ -64,7 +70,7 @@ function isProcessGone(error: unknown): boolean {
 }
 
 export function createAppsApi(options: AppsApiOptions): AppsApi {
-  const { runner, exec, spawnDetached, fs, paths, logger, selfPid } = options;
+  const { runner, exec, spawnDetached, fs, paths, logger, selfPid, readShortcut } = options;
   const uwpWaitMs = options.uwpWaitMs ?? DEFAULT_UWP_WAIT_MS;
   const index = new AppIndex({
     runner,
@@ -75,6 +81,26 @@ export function createAppsApi(options: AppsApiOptions): AppsApi {
     sleep: options.sleep,
     ttlMs: options.ttlMs,
   });
+
+  /**
+   * The program that a shortcut starts, from where it leads and not from what it is called; null when that is not known
+   * (it cannot be read, or leads to something that is not a program).
+   */
+  function programOfShortcut(path: string): string | null {
+    if (readShortcut === undefined) return null;
+    try {
+      const target = readShortcut(path);
+      return target === null ? null : programOfShortcutTarget(target);
+    } catch {
+      return null;
+    }
+  }
+
+  /** What `findApps` gives for a match: a shortcut is given the program that it starts. */
+  function withProgram(match: AppMatch): AppMatch {
+    if (readShortcut === undefined || match.app.kind !== 'shortcut') return match;
+    return { ...match, app: { ...match.app, program: programOfShortcut(match.app.target) } };
+  }
 
   /** The last look before a program is started: a stop that came while the program was looked for is in time. */
   const start = (
@@ -90,6 +116,18 @@ export function createAppsApi(options: AppsApiOptions): AppsApi {
       case 'shortcut':
         if (!(await fs.exists(app.target))) {
           throw new SystemError('not-found', `The shortcut for ${app.name} no longer exists.`);
+        }
+        // What was checked is what is started: a shortcut that leads to another program than it did when it was looked
+        // at (it was changed meanwhile) is not opened.
+        if (
+          readShortcut !== undefined &&
+          app.program !== undefined &&
+          programOfShortcut(app.target) !== app.program
+        ) {
+          throw new SystemError(
+            'failed',
+            `The shortcut for ${app.name} leads somewhere else than it did, so it was not opened.`,
+          );
         }
         await start(signal, paths.explorer, [app.target]);
         return;
@@ -168,7 +206,7 @@ export function createAppsApi(options: AppsApiOptions): AppsApi {
         await index.waitForUwp(uwpWaitMs);
         matches = rankApps(text, await index.snapshot(), limit);
       }
-      return matches;
+      return matches.map(withProgram);
     },
 
     async launchApp(app, signal) {

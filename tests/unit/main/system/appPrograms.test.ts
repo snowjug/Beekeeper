@@ -1,6 +1,45 @@
 import { describe, expect, it } from 'vitest';
 import { BUILTIN_BLOCKED_APPS, isBuiltinBlockedApp } from '@shared/guardian/policy';
-import { programsOf } from '@main/system/appPrograms';
+import { programOfShortcutTarget, programsOf } from '@main/system/appPrograms';
+
+describe('the program that a shortcut starts', () => {
+  it.each([
+    ['C:\\Windows\\System32\\cmd.exe', 'cmd'],
+    ['C:\\Program Files\\Microsoft VS Code\\Code.EXE', 'code'],
+    ['d:\\tools\\Dev Tool.exe', 'dev tool'],
+    ['C:\\Windows\\explorer.exe', 'explorer'],
+    ['C:\\scripts\\build.bat', 'cmd'],
+    ['C:\\scripts\\BUILD.CMD', 'cmd'],
+    ['C:\\Windows\\System32\\devmgmt.msc', 'mmc'],
+    ['C:\\scripts\\clean.vbs', 'wscript'],
+    ['C:\\scripts\\clean.js', 'wscript'],
+    ['  C:\\Windows\\System32\\notepad.exe  ', 'notepad'],
+    ['\\\\server\\share\\tool.exe', 'tool'],
+  ])('is the program %s -> %s', (target, program) => {
+    expect(programOfShortcutTarget(target)).toBe(program);
+  });
+
+  it.each([
+    '',
+    'C:\\Users\\me\\Documents',
+    'C:\\Users\\me\\Documents\\',
+    'C:\\Users\\me\\notes.txt',
+    'C:\\Users\\me\\paper.pdf',
+    'C:\\Users\\me\\other.lnk',
+    'https://example.com',
+    'shell:AppsFolder\\Some.App_1!App',
+  ])('is not told for %j: what opens it depends on Windows', (target) => {
+    expect(programOfShortcutTarget(target)).toBeNull();
+  });
+
+  it('is held to the list of programs that are never touched, as the name of one is', () => {
+    expect(
+      isBuiltinBlockedApp(programOfShortcutTarget('C:\\Windows\\System32\\cmd.exe') ?? ''),
+    ).toBe(true);
+    expect(isBuiltinBlockedApp(programOfShortcutTarget('C:\\x\\run.bat') ?? '')).toBe(true);
+    expect(isBuiltinBlockedApp(programOfShortcutTarget('C:\\x\\snap.msc') ?? '')).toBe(true);
+  });
+});
 
 describe('the programs an app name stands for', () => {
   it.each([

@@ -218,6 +218,11 @@ export const ActionTargetSchema = z
      * that app, or hand an address to this program, and the rules for apps hold for both.
      */
     handler: z.string().max(260).optional(),
+    /**
+     * The program that the step starts when it is told by where a shortcut leads and not by what the shortcut is called
+     * (a shortcut may be called what it likes): the rules for apps hold for it as well as for the names.
+     */
+    program: z.string().max(260).optional(),
     /** File or folder the action reads or changes. */
     path: z.string().max(1024).optional(),
     /** Visible text of the control being used ("Send", "Delete"), as the tool says it: a model's own words. */

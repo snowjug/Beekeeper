@@ -133,16 +133,27 @@ function untilStopped<T>(
   });
 }
 
-/** What a command will start for a name: the app, none, or that it cannot be told. */
-type Launch = { kind: 'app'; name: string; key: string } | { kind: 'none' } | { kind: 'unknown' };
+/**
+ * What a command will start for a name: the app, none, or that it cannot be told. A shortcut also says the program that
+ * it leads to, which is what is started whatever the shortcut is called (null: that cannot be told).
+ */
+type Launch =
+  | { kind: 'app'; name: string; key: string; program?: string | null }
+  | { kind: 'none' }
+  | { kind: 'unknown' };
 
 /** Looks for the app as the command does, with the same list and the same choice, so that what is checked is what opens. */
 async function launchOf(query: string, system: CommandServices['system']): Promise<Launch> {
   try {
     const decision = decideLaunch(query, await system.findApps(query, APP_LOOKUP_LIMIT));
-    return decision.kind === 'launch'
-      ? { kind: 'app', name: decision.match.app.name, key: decision.match.app.key }
-      : { kind: 'none' };
+    if (decision.kind !== 'launch') return { kind: 'none' };
+    const { app } = decision.match;
+    return {
+      kind: 'app',
+      name: app.name,
+      key: app.key,
+      ...(app.kind === 'shortcut' ? { program: app.program ?? null } : {}),
+    };
   } catch {
     // A list of apps that cannot be had is an answer that is not known.
     return { kind: 'unknown' };
@@ -168,9 +179,27 @@ async function gateOf(
   const slots =
     launch === undefined || launch.kind === 'unknown'
       ? planned.slots
-      : { ...(planned.slots as object), expect: launch.kind === 'app' ? launch.key : null };
+      : {
+          ...(planned.slots as object),
+          expect: launch.kind === 'app' ? launch.key : null,
+          // A shortcut is opened only while it leads to the program that was checked.
+          ...(launch.kind === 'app' && launch.program !== undefined
+            ? { expectProgram: launch.program }
+            : {}),
+        };
   if (launch?.kind === 'app') {
-    return { gate: { ...gate, target: { ...gate.target, handler: launch.name } }, slots };
+    // A shortcut is called what it likes, so it is held to the program that it leads to as well as to its name; one whose
+    // program cannot be told is asked about, as any program that cannot be told is.
+    const leads =
+      launch.program === undefined
+        ? {}
+        : launch.program === null
+          ? { appUnknown: true }
+          : { program: launch.program };
+    return {
+      gate: { ...gate, target: { ...gate.target, handler: launch.name, ...leads } },
+      slots,
+    };
   }
   if (launch?.kind === 'unknown') {
     return { gate: { ...gate, target: { ...gate.target, appUnknown: true } }, slots };

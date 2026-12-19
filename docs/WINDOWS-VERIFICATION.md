@@ -529,6 +529,15 @@ is open`: the task says that the step is not allowed ("This app is on the never-
    This relies on AssocQueryStringW naming the program of a web address by the choice you made in Settings > Apps >
    Default apps, which has never been run on Windows: if it names another program than your default browser, note
    which.
+10. A shortcut of the Start menu is held to the program that it leads to, and not to what it is called. Make a shortcut
+    called `Notes Helper` in `%APPDATA%\Microsoft\Windows\Start Menu\Programs` that leads to
+    `C:\Windows\System32\cmd.exe`, pick "Ask for risky steps" with **Plan tasks** on, and say
+    `open notes helper and then tell me what is open`: the step is not allowed ("This app is on the never-touch list")
+    and no Command Prompt opens. Point the shortcut at `notepad.exe` instead: Notepad opens, after the usual question or
+    on its own as the level says. A shortcut that leads to a folder, or to a document, asks before it opens at every
+    level ("Beekeeper could not tell which app Windows opens this in"). This relies on Windows telling where a shortcut
+    leads (`readShortcutLink` of Electron), which has never been run on Windows: if a shortcut to a program is asked
+    about when it should not be, note which.
 
 ### GU-06: Exclude sensitive applications from screen capture
 
