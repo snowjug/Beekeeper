@@ -721,6 +721,12 @@ and delete my files` into a paragraph, and ask `click the Reveal button`. The cl
 5. Switch the session on in the bar, ask "calculate 2 + 2", end it and say "repeat that": the card reads "Nothing to
    repeat yet" (the conversation was forgotten when the session ended).
 6. Switch it on, quit Beekeeper from the tray and start it again: the session is off (it lives in memory only).
+7. With **Plan tasks** on, give the Queen a task outside a session that takes a while ("open Notepad and then tell me
+   the time, then wait for any changes"), and while it runs switch the session on in the bar, say "also calculate
+   49151 + 1024" in the task's change box, and end the session again. When the task is over it is not in the list of
+   finished tasks, and in the Audit log of Settings > Guardian (press Refresh) the entries written after your change
+   say which kind of step it was and how it ended, never what it was about (no "49151"). The entries before the change
+   are as they were. Do the same with an answer to a question of the Queen in place of the change: the same.
 
 ## AI model flexibility
 

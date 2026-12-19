@@ -67,6 +67,7 @@ export type StartResult =
 interface Run {
   view: TaskView;
   task: GuardTask;
+  /** The task began in a private session, or was told something in one: it is not kept when it is over. */
   isPrivate: boolean;
   /** Who waits at a pause, and is told whether to go on. */
   waiters: Array<(proceed: boolean) => void>;
@@ -231,6 +232,7 @@ export class TaskManager {
     const run = this.runOf(taskId);
     const change = text.replace(/\s+/g, ' ').trim().slice(0, MAX_AMENDMENT_CHARS);
     if (run === null || change === '' || run.amended >= MAX_AMENDMENTS) return false;
+    this.hearInPrivate(run);
     run.amended += 1;
     run.amendments.push(change);
     run.view.steps.push({
@@ -248,8 +250,21 @@ export class TaskManager {
   answer(taskId: string, text: string | null): boolean {
     const run = this.runOf(taskId);
     if (run === null || run.question === null) return false;
+    if (text !== null) this.hearInPrivate(run);
     run.question(text);
     return true;
+  }
+
+  /**
+   * What the user says to a task that runs, in a private session, is private, and so is the task from then on: the
+   * words go on into what the task does, and the session may be over before the task is, so a task that began in public
+   * leaves what it is about out of the audit log and out of what is kept, as one that began in private does. This is
+   * done before the words are taken in.
+   */
+  private hearInPrivate(run: Run): void {
+    if (run.isPrivate || !this.deps.isPrivate()) return;
+    run.isPrivate = true;
+    run.task.keepPrivate();
   }
 
   /** Resolves when the task that runs has ended. */

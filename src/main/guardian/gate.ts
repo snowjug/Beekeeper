@@ -132,6 +132,11 @@ export interface GuardTask {
    * could not be scanned at all. Every change asks from then on.
    */
   taint(note: string): void;
+  /**
+   * The user said something to this task in a private session (a change of the request, an answer to a question): what
+   * the task is about is left out of the audit log from now on, though the session ends before the task does.
+   */
+  keepPrivate(): void;
   end(outcome?: 'ok' | 'failed' | 'cancelled'): void;
   /** Cancels this task only, as its own Cancel button does: nothing else that runs is touched. */
   cancel(source?: StopSource): void;
@@ -243,10 +248,11 @@ class Task implements GuardTask {
   private isTainted = false;
   private ended = false;
   /**
-   * The task began in a private session: what it is about stays out of the audit log for good, also when the session
-   * ends while it still runs (a late result or a later record is part of the same private work).
+   * The task began in a private session, or was told something in one: what it is about stays out of the audit log for
+   * good, also when the session ends while it still runs (a late result or a later record is part of the same private
+   * work).
    */
-  private readonly startedPrivate: boolean;
+  private startedPrivate: boolean;
 
   constructor(
     private readonly deps: GuardianDeps,
@@ -310,6 +316,10 @@ class Task implements GuardTask {
   taint(note: string): void {
     this.record({ type: 'taint', risk: 'high', note });
     this.isTainted = true;
+  }
+
+  keepPrivate(): void {
+    this.startedPrivate = true;
   }
 
   async authorize(request: GateRequest): Promise<GateOutcome> {

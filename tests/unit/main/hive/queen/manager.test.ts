@@ -95,6 +95,8 @@ function setup(
 ) {
   const resumeScreen = vi.fn((_taskId: string) => undefined);
   const clock = { now: 1_000_000 };
+  // The private session, as the user switches it: Guardian and the manager are told the same thing.
+  const session = { on: options.isPrivate ?? false };
   const storage = new MemoryAuditStorage();
   const audit = new AuditLog({ storage, now: () => clock.now });
   const stop = new EmergencyStop();
@@ -104,7 +106,7 @@ function setup(
     audit,
     stop,
     approvals,
-    privateMode: () => false,
+    privateMode: () => session.on,
     protectedPaths: () => [],
     newNonce: () => 'abcdef123456',
   });
@@ -149,7 +151,7 @@ function setup(
     prompt: () => 'SYSTEM',
     budget: () => ({ ...DEFAULT_BUDGET, ...options.budget }),
     now: () => clock.now,
-    isPrivate: () => options.isPrivate ?? false,
+    isPrivate: () => session.on,
     resumeScreen,
     ...(options.keep === undefined ? {} : { keep: options.keep }),
   });
@@ -187,6 +189,7 @@ function setup(
     logger,
     begin,
     resumeScreen,
+    session,
   };
 }
 
@@ -837,6 +840,84 @@ describe('a change of the request', () => {
     expect(changes[0]).toBe(`The user changed the request: ${'y'.repeat(MAX_AMENDMENT_CHARS)}`);
     expect(changes).toHaveLength(20);
     expect(manager.amend(id, 'after the end')).toBe(false);
+  });
+});
+
+describe('a task that was told something in a private session, though it began in public', () => {
+  const look = (summary: string) => ({ kind: 'info.query' as const, summary, detail: summary });
+
+  it('stays private from then on: what it does is written to the audit log without what it is about, and it is not kept when it is over', async () => {
+    const { manager, begin, heldAt, session, audit } = setup({
+      turns: [
+        [call('open_app', {}, 'a'), done],
+        [text('Done.'), done],
+      ],
+    });
+    const id = begin('tell me the time, then wait for any changes');
+    await tick();
+
+    session.on = true;
+    expect(manager.amend(id, 'Also calculate 49151 + 1024')).toBe(true);
+    session.on = false;
+
+    // The model reads the change and does what it says, after the session has ended.
+    await heldAt(0).task.run(look('Calculate 49151 + 1024'), () => Promise.resolve(1));
+    heldAt(0).release();
+    await manager.idle();
+
+    expect(JSON.stringify(audit.recent(100))).not.toContain('49151');
+    expect(JSON.stringify(manager.list())).not.toContain('49151');
+    expect(manager.list()).toEqual([]);
+  });
+
+  it('stays private when it was answered in private: the answer is what the model goes on with', async () => {
+    const { manager, begin, heldAt, session, audit } = setup({
+      turns: [
+        [call('ask_user', { question: 'Which address?' }, 'q'), done],
+        [call('open_app', {}, 'a'), done],
+        [text('Done.'), done],
+      ],
+    });
+    const id = begin('mail the report');
+    await tick();
+
+    session.on = true;
+    expect(manager.answer(id, 'priya.private@example.com')).toBe(true);
+    session.on = false;
+    await tick();
+
+    await heldAt(0).task.run(look('Mail priya.private@example.com'), () => Promise.resolve(1));
+    heldAt(0).release();
+    await manager.idle();
+
+    expect(JSON.stringify(audit.recent(100))).not.toContain('priya.private');
+    expect(manager.list()).toEqual([]);
+  });
+
+  it('is a task like any other when it is changed and answered in public, and when the question is turned down in private', async () => {
+    const { manager, begin, heldAt, session, audit } = setup({
+      turns: [
+        [call('ask_user', { question: 'Which address?' }, 'q'), done],
+        [call('open_app', {}, 'a'), done],
+        [text('Done.'), done],
+      ],
+    });
+    const id = begin('mail the report');
+    await tick();
+
+    // Nothing was said in private: a question that is dismissed carries no words of the user.
+    session.on = true;
+    expect(manager.answer(id, null)).toBe(true);
+    session.on = false;
+    await tick();
+    expect(manager.amend(id, 'Also calculate 49151 + 1024')).toBe(true);
+
+    await heldAt(0).task.run(look('Calculate 49151 + 1024'), () => Promise.resolve(1));
+    heldAt(0).release();
+    await manager.idle();
+
+    expect(JSON.stringify(audit.recent(100))).toContain('49151');
+    expect(manager.list()).toHaveLength(1);
   });
 });
 

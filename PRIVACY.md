@@ -108,7 +108,9 @@ never to be touched, is refused.
   nothing you ask is added to the history, and when it ends the conversation so far is forgotten, a request that is
   still being worked on at that moment included. It lives in memory
   only, so it is off at every start. The audit log records that a session started and ended, never what was asked (a
-  task that began in the session keeps its words out of the log until it is over, also after the session has ended). It
+  task that began in the session keeps its words out of the log until it is over, also after the session has ended, and
+  so does a task that began before it and was then changed, or answered, in the session: it is not kept in the list of
+  finished tasks either). It
   does not change what is sent to a cloud service you switched on yourself (see above).
 - Delete `%APPDATA%\Beekeeper` to remove what Beekeeper keeps in your user profile: the settings, history, notes, logs,
   audit log, usage counts, speech models and wallpaper copies. It does not remove the pictures you saved: Capture Studio
