@@ -32,8 +32,12 @@ describe('whether Windows keeps a file out of sight', () => {
     ['an ordinary folder', DIRECTORY, false],
     ['a file with the hidden attribute', ARCHIVE | HIDDEN, true],
     ['a folder with the hidden attribute', DIRECTORY | HIDDEN, true],
-    ['a file of the system, which Explorer also keeps out of sight', ARCHIVE | SYSTEM, true],
-    ['a file that is both', ARCHIVE | HIDDEN | SYSTEM, true],
+    ['a file that only belongs to the system, which Explorer shows', ARCHIVE | SYSTEM, false],
+    [
+      'a protected file of the system, which is both, and which Explorer keeps out of sight',
+      ARCHIVE | HIDDEN | SYSTEM,
+      true,
+    ],
     ['a file that has no attribute at all', 0, false],
   ] as const)('is told for %s', async (_what, attributes, hidden) => {
     const port = createAttributesPort(windows({ '\\\\?\\c:\\docs\\a.docx': attributes }));

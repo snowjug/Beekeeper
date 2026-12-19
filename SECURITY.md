@@ -159,7 +159,8 @@ architecture is built around "renderers cannot do anything the main process has 
   contacted by looking). A folder is entered only when it is plainly one: a symbolic link or a junction is told by asking
   the link itself (Node does not always call a junction one), and a folder of which that cannot be told is not entered.
   A search lists no file that Windows keeps out of sight (a name that starts with a dot, or the
-  hidden or system attribute of Windows, which an ordinary name does not show) and enters no folder that it keeps out
+  hidden attribute of Windows, which an ordinary name does not show and which the protected files of the system have
+  too) and enters no folder that it keeps out
   of sight, one of the document folders included; where Windows cannot say, the file is not listed either. A file is
   not handed to Windows once the task was cancelled or stopped, whatever the check was still doing, and a mail draft is
   not either, also when the stop comes while the last check before it is handed over is under way. An e-mail

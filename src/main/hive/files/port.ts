@@ -23,7 +23,8 @@ export interface FileSystemPort {
   /** The path with every link resolved, or null when there is nothing there. */
   realpath(path: string): Promise<string | null>;
   /**
-   * Whether Windows keeps the file or folder out of sight (its hidden or system attribute), which an ordinary name does
+   * Whether Windows keeps the file or folder out of sight (its hidden attribute, which the protected files of the system
+   * have too), which an ordinary name does
    * not show. True too when that cannot be told: what is not known to be in sight is not shown.
    */
   isHidden(path: string): Promise<boolean>;

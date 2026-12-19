@@ -1,9 +1,11 @@
 /**
  * Whether Windows keeps a file or a folder out of sight, as Windows says it (kernel32's GetFileAttributesW through
- * koffi). The hidden and the system attribute are not in what Node tells of a file, and a name that starts with a dot is
- * only a habit of other systems: a file with an ordinary name may be hidden, and so may a folder. Explorer shows neither
- * of them unless it is told to, so the person who owns them does not know of them. Where Windows cannot say (the file is
- * gone, or refused), off Windows, or where the native module cannot be loaded, the file is kept out of sight too.
+ * koffi). The hidden attribute is not in what Node tells of a file, and a name that starts with a dot is only a habit of
+ * other systems: a file with an ordinary name may be hidden, and so may a folder. Explorer shows neither of them unless it
+ * is told to, so the person who owns them does not know of them. The files of the system that it also keeps out of sight
+ * (the protected ones) are hidden as well, and it is that attribute that says so: a file that is only marked as belonging
+ * to the system is shown by Explorer, and so is no file that is kept out of sight here. Where Windows cannot say (the file
+ * is gone, or refused), off Windows, or where the native module cannot be loaded, the file is kept out of sight too.
  */
 import { win32 } from 'node:path';
 import { loadKoffi, type KoffiLike, type KoffiLoader } from './win32';
@@ -29,7 +31,6 @@ export function bindWin32Attributes(koffi: KoffiLike): Win32Attributes {
 }
 
 const FILE_ATTRIBUTE_HIDDEN = 0x2;
-const FILE_ATTRIBUTE_SYSTEM = 0x4;
 const INVALID_FILE_ATTRIBUTES = 0xffffffff;
 
 /**
@@ -44,9 +45,7 @@ export function createAttributesPort(native: Win32Attributes): AttributesPort {
           Buffer.from(`${win32.toNamespacedPath(path)}\0`, 'utf16le'),
         );
         if (attributes === INVALID_FILE_ATTRIBUTES) return Promise.resolve(true);
-        return Promise.resolve(
-          (attributes & (FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM)) !== 0,
-        );
+        return Promise.resolve((attributes & FILE_ATTRIBUTE_HIDDEN) !== 0);
       } catch {
         return Promise.resolve(true);
       }

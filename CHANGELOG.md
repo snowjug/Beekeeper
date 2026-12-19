@@ -159,8 +159,7 @@ All notable changes to Beekeeper are documented here. The format follows
   start it", and it is not recorded as an opening.
 - A search for files by a task no longer lists a file that Windows hides, nor enters a folder that Windows hides. Before,
   only names that start with a dot were left out, and a file or folder with the hidden attribute of Windows and an
-  ordinary name was listed with its name and size. The same goes for files with the system attribute, and for a file of
-  which Windows cannot say.
+  ordinary name was listed with its name and size. The same goes for a file of which Windows cannot say.
 
 ## [1.1.1] - 2026-11-11
 
