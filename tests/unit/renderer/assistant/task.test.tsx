@@ -2,7 +2,7 @@ import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MotionConfig } from 'framer-motion';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Card, ConfirmCard, StatusCard, TaskCard } from '@shared/cards';
+import type { Card, ConfirmCard, StatusCard } from '@shared/cards';
 import { taskCardOf, type TaskView, type TimelineStep } from '@shared/hive/task';
 import { App } from '@renderer/assistant/App';
 import { TaskCardView, elapsedText, statusLine } from '@renderer/assistant/cards/tasks';
@@ -329,18 +329,18 @@ describe('tasks in the controller of the bar', () => {
       },
     });
     expect(await bar.controller.amendTask('t1', 'to Sam')).toBe(true);
-    await bar.controller.answerTask('t1', 'priya@example.com');
-    await bar.controller.answerTask('t1', null);
+    await bar.controller.answerTask('t1', 2, 'priya@example.com');
+    await bar.controller.answerTask('t1', 2, null);
     expect(seen).toEqual([
       { taskId: 't1', text: 'to Sam' },
-      { taskId: 't1', text: 'priya@example.com' },
-      { taskId: 't1', text: null },
+      { taskId: 't1', questionId: 2, text: 'priya@example.com' },
+      { taskId: 't1', questionId: 2, text: null },
     ]);
     expect(useToastStore.getState().toasts).toEqual([]);
 
     ok = false;
     expect(await bar.controller.amendTask('t1', 'again')).toBe(false);
-    await bar.controller.answerTask('t1', 'late');
+    await bar.controller.answerTask('t1', 2, 'late');
     expect(useToastStore.getState().toasts.map((toast) => toast.title)).toEqual([
       "I couldn't add that to the task",
       'That question is not open any more',
@@ -487,18 +487,21 @@ function renderCard(task: TaskView) {
   const controller = {
     controlTask: vi.fn(() => Promise.resolve()),
     amendTask: vi.fn((_id: string, _text: string) => Promise.resolve(true)),
-    answerTask: vi.fn((_id: string, _text: string | null) => Promise.resolve()),
+    answerTask: vi.fn((_id: string, _questionId: number, _text: string | null) =>
+      Promise.resolve(),
+    ),
     runAction: vi.fn(),
     copyCard: vi.fn(),
     openUrl: vi.fn(),
   };
-  const card: TaskCard = taskCardOf(task);
-  render(
+  const shown = (next: TaskView) => (
     <ControllerContext.Provider value={controller as unknown as AssistantController}>
-      <TaskCardView card={card} index={0} />
-    </ControllerContext.Provider>,
+      <TaskCardView card={taskCardOf(next)} index={0} />
+    </ControllerContext.Provider>
   );
-  return controller;
+  const { rerender } = render(shown(task));
+  // The same card, as the main process sends the task again: what it says now.
+  return Object.assign(controller, { show: (next: TaskView) => rerender(shown(next)) });
 }
 
 describe('the card of a task that runs', () => {
@@ -766,9 +769,11 @@ describe('the card of a task that is paused', () => {
 });
 
 describe('the question of a task', () => {
-  it('is shown with a field that has the focus, and the answer is sent with the task id', async () => {
+  it('is shown with a field that has the focus, and the answer is sent with the task id and the number of the question', async () => {
     const user = userEvent.setup();
-    const controller = renderCard(view({ question: 'What is the address of Priya?' }));
+    const controller = renderCard(
+      view({ question: 'What is the address of Priya?', questionId: 4 }),
+    );
     expect(screen.getByRole('status')).toHaveTextContent('Waiting for your answer');
     const field = screen.getByLabelText('What is the address of Priya?');
     expect(field).toHaveFocus();
@@ -777,28 +782,45 @@ describe('the question of a task', () => {
 
     await user.type(field, '  priya@example.com ');
     await user.click(send);
-    expect(controller.answerTask).toHaveBeenCalledWith('t1', 'priya@example.com');
+    expect(controller.answerTask).toHaveBeenCalledWith('t1', 4, 'priya@example.com');
   });
 
   it('can be sent with Enter, and turned down with Skip', async () => {
     const user = userEvent.setup();
-    const controller = renderCard(view({ question: 'Which Priya?' }));
+    const controller = renderCard(view({ question: 'Which Priya?', questionId: 7 }));
     await user.type(screen.getByLabelText('Which Priya?'), 'Rao{Enter}');
-    expect(controller.answerTask).toHaveBeenLastCalledWith('t1', 'Rao');
+    expect(controller.answerTask).toHaveBeenLastCalledWith('t1', 7, 'Rao');
     await user.click(screen.getByRole('button', { name: 'Skip' }));
-    expect(controller.answerTask).toHaveBeenLastCalledWith('t1', null);
+    expect(controller.answerTask).toHaveBeenLastCalledWith('t1', 7, null);
   });
 
   it('never sends blank words', async () => {
     const user = userEvent.setup();
-    const controller = renderCard(view({ question: 'Which Priya?' }));
+    const controller = renderCard(view({ question: 'Which Priya?', questionId: 1 }));
     await user.type(screen.getByLabelText('Which Priya?'), '   {Enter}');
     expect(controller.answerTask).not.toHaveBeenCalled();
   });
 
+  it('starts the next question of the same task with an empty field: what was typed for the question before is not its answer', async () => {
+    const user = userEvent.setup();
+    const controller = renderCard(view({ question: 'Which Priya?', questionId: 1 }));
+    await user.type(screen.getByLabelText('Which Priya?'), 'Priya Rao');
+
+    // The question changed under the hands of the user (the Queen asked another one): the words were for the first.
+    act(() => controller.show(view({ question: 'Which day?', questionId: 2 })));
+    const field = screen.getByLabelText('Which day?');
+    expect(field).toHaveValue('');
+    expect(field).toHaveFocus();
+    expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
+
+    await user.type(field, 'Friday{Enter}');
+    expect(controller.answerTask).toHaveBeenCalledTimes(1);
+    expect(controller.answerTask).toHaveBeenCalledWith('t1', 2, 'Friday');
+  });
+
   it('breaks a long file name in the question, so that it can be read in the narrow bar, and leaves the focus ring of the field to the page', () => {
     const long = `Which of these: C:\\Users\\priya\\Documents\\${'Quarterly-report-final-'.repeat(8)}.docx?`;
-    renderCard(view({ question: long }));
+    renderCard(view({ question: long, questionId: 1 }));
     const question = screen.getByText(long);
     expect(question).toHaveClass('[overflow-wrap:anywhere]');
     // outline-none took away the only ring that the field had in the light theme (its border is 1.7:1).

@@ -35,7 +35,7 @@ function setup() {
   };
   const control = vi.fn((_taskId: string, _action: string) => true);
   const amend = vi.fn((_taskId: string, _text: string) => true);
-  const answer = vi.fn((_taskId: string, _text: string | null) => true);
+  const answer = vi.fn((_taskId: string, _questionId: number, _text: string | null) => true);
   const list = vi.fn((): TaskView[] => [VIEW]);
   registerHiveHandlers({ router: router as never, manager: { control, amend, answer, list } });
   const call = (channel: string, input?: unknown): unknown => {
@@ -101,14 +101,23 @@ describe('the IPC of the Queen', () => {
     }
   });
 
-  it('takes an answer of up to 500 characters, or null for a question turned down', () => {
+  it('takes an answer of up to 500 characters, or null for a question turned down, with the number of the question', () => {
     for (const text of ['priya@example.com', '', null, 'x'.repeat(500)]) {
-      expect(validateInvoke('hive:answer', { taskId: 't1', text }).ok, String(text)).toBe(true);
+      expect(
+        validateInvoke('hive:answer', { taskId: 't1', questionId: 1, text }).ok,
+        String(text),
+      ).toBe(true);
     }
     for (const bad of [
-      { taskId: 't1', text: 'x'.repeat(501) },
-      { taskId: 't1' },
-      { taskId: 't1', text: 5 },
+      { taskId: 't1', questionId: 1, text: 'x'.repeat(501) },
+      { taskId: 't1', questionId: 1 },
+      { taskId: 't1', questionId: 1, text: 5 },
+      // An answer says which question it is for: one that does not is not passed on.
+      { taskId: 't1', text: 'yes' },
+      { taskId: 't1', questionId: 0, text: 'yes' },
+      { taskId: 't1', questionId: -1, text: 'yes' },
+      { taskId: 't1', questionId: 1.5, text: 'yes' },
+      { taskId: 't1', questionId: '1', text: 'yes' },
     ]) {
       expect(validateInvoke('hive:answer', bad).ok, JSON.stringify(bad)).toBe(false);
     }
@@ -125,14 +134,16 @@ describe('the IPC of the Queen', () => {
     expect(control).toHaveBeenCalledWith('t1', 'pause');
     expect(call('hive:amend', { taskId: 't1', text: 'to Sam' })).toEqual({ ok: true });
     expect(amend).toHaveBeenCalledWith('t1', 'to Sam');
-    expect(call('hive:answer', { taskId: 't1', text: null })).toEqual({ ok: true });
-    expect(answer).toHaveBeenCalledWith('t1', null);
+    expect(call('hive:answer', { taskId: 't1', questionId: 3, text: null })).toEqual({ ok: true });
+    expect(answer).toHaveBeenCalledWith('t1', 3, null);
     expect(call('hive:tasks')).toEqual([VIEW]);
     expect(list).toHaveBeenCalledTimes(1);
 
     control.mockReturnValueOnce(false);
     answer.mockReturnValueOnce(false);
     expect(call('hive:control', { taskId: 'gone', action: 'cancel' })).toEqual({ ok: false });
-    expect(call('hive:answer', { taskId: 'gone', text: 'x' })).toEqual({ ok: false });
+    expect(call('hive:answer', { taskId: 'gone', questionId: 1, text: 'x' })).toEqual({
+      ok: false,
+    });
   });
 });

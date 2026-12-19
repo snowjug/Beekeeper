@@ -28,7 +28,12 @@ export const hiveInvokeSchemas = {
   },
   'hive:answer': {
     input: z
-      .object({ taskId: TaskIdSchema, text: z.string().max(MAX_ANSWER_CHARS).nullable() })
+      .object({
+        taskId: TaskIdSchema,
+        // Which question the answer is for: one that says none, or one that is not a number of a question, is not passed on.
+        questionId: z.number().int().positive(),
+        text: z.string().max(MAX_ANSWER_CHARS).nullable(),
+      })
       .strict(),
     output: out<HiveAck>(),
   },

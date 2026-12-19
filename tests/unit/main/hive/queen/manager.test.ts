@@ -877,10 +877,15 @@ describe('a question for the user', () => {
     const { manager, requests, begin } = setup({ turns: asking });
     const id = begin();
     await tick();
-    expect(manager.current()).toMatchObject({ state: 'running', question: 'Which Priya?' });
+    expect(manager.current()).toMatchObject({
+      state: 'running',
+      question: 'Which Priya?',
+      questionId: 1,
+    });
 
-    expect(manager.answer(id, 'Priya Rao in sales')).toBe(true);
+    expect(manager.answer(id, 1, 'Priya Rao in sales')).toBe(true);
     expect(manager.current()?.question).toBeUndefined();
+    expect(manager.current()?.questionId).toBeUndefined();
     await manager.idle();
 
     const toolMessage = requests[1]?.messages.find((message) => message.role === 'tool');
@@ -898,7 +903,7 @@ describe('a question for the user', () => {
     const { manager, requests, begin } = setup({ turns: asking });
     const id = begin();
     await tick();
-    expect(manager.answer(id, null)).toBe(true);
+    expect(manager.answer(id, 1, null)).toBe(true);
     await manager.idle();
     const toolMessage = requests[1]?.messages.find((message) => message.role === 'tool');
     expect(toolMessage?.content).toContain('did not answer');
@@ -907,15 +912,15 @@ describe('a question for the user', () => {
 
   it('has no answer to take when nothing is asked, or from another task', async () => {
     const { manager, begin } = setup({ turns: asking });
-    expect(manager.answer('nope', 'x')).toBe(false);
+    expect(manager.answer('nope', 1, 'x')).toBe(false);
     const id = begin();
-    expect(manager.answer(id, 'too early')).toBe(false);
+    expect(manager.answer(id, 1, 'too early')).toBe(false);
     await tick();
-    expect(manager.answer('someone else', 'x')).toBe(false);
+    expect(manager.answer('someone else', 1, 'x')).toBe(false);
     expect(manager.current()?.question).toBe('Which Priya?');
-    manager.answer(id, 'Priya');
+    manager.answer(id, 1, 'Priya');
     await manager.idle();
-    expect(manager.answer(id, 'too late')).toBe(false);
+    expect(manager.answer(id, 1, 'too late')).toBe(false);
   });
 
   it('does not count the time the user takes to answer', async () => {
@@ -923,7 +928,7 @@ describe('a question for the user', () => {
     const id = begin();
     await tick();
     clock.now += 3_600_000;
-    manager.answer(id, 'Priya');
+    manager.answer(id, 1, 'Priya');
     await manager.idle();
     expect(manager.list()[0]).toMatchObject({ state: 'succeeded' });
   });
@@ -934,11 +939,66 @@ describe('a question for the user', () => {
     await tick();
     manager.control(id, 'cancel');
     await manager.idle();
-    expect(manager.answer(id, 'late')).toBe(false);
+    expect(manager.answer(id, 1, 'late')).toBe(false);
     const final = lastView(views);
     expect(final.state).toBe('cancelled');
     expect(final.question).toBeUndefined();
     expect(final.steps[0]?.state).toBe('stopped');
+  });
+
+  describe('its number', () => {
+    const twice: readonly Turn[] = [
+      [call('ask_user', { question: 'Which Priya?' }, 'q1'), done],
+      [call('ask_user', { question: 'Which day?' }, 'q2'), done],
+      [text('Thanks, noted.'), done],
+    ];
+
+    it('counts up with every question that the task asks, and goes away with it', async () => {
+      const { manager, begin } = setup({ turns: twice });
+      const id = begin();
+      await tick();
+      expect(manager.current()).toMatchObject({ question: 'Which Priya?', questionId: 1 });
+      manager.answer(id, 1, 'Priya Rao');
+      await tick();
+      expect(manager.current()).toMatchObject({ question: 'Which day?', questionId: 2 });
+      manager.answer(id, 2, 'Friday');
+      await manager.idle();
+      expect(manager.list()[0]?.questionId).toBeUndefined();
+    });
+
+    it('is what an answer is taken for: the answer that was meant for the question before is not the answer to the next one', async () => {
+      const { manager, requests, begin } = setup({ turns: twice });
+      const id = begin();
+      await tick();
+      expect(manager.answer(id, 1, 'Priya Rao')).toBe(true);
+      await tick();
+
+      // A second press, or a word that was understood late: it was for "Which Priya?", and "Which day?" is what is asked now.
+      expect(manager.answer(id, 1, 'Priya Rao')).toBe(false);
+      expect(manager.current()).toMatchObject({ question: 'Which day?', questionId: 2 });
+      expect(manager.answer(id, 3, 'Friday')).toBe(false);
+      expect(manager.answer(id, 2, null)).toBe(true);
+      await manager.idle();
+
+      const told = requests[2]?.messages
+        .filter((message) => message.role === 'tool')
+        .map((message) => message.content);
+      expect(told).toEqual([
+        'The user answered: "Priya Rao"',
+        expect.stringContaining('did not answer'),
+      ]);
+    });
+
+    it('is not taken for another number, even for a refusal to answer, and the question stays open', async () => {
+      const { manager, begin } = setup({ turns: twice });
+      const id = begin();
+      await tick();
+      expect(manager.answer(id, 2, null)).toBe(false);
+      expect(manager.answer(id, 0, 'x')).toBe(false);
+      expect(manager.current()).toMatchObject({ question: 'Which Priya?', questionId: 1 });
+      manager.control(id, 'cancel');
+      await manager.idle();
+    });
   });
 });
 
@@ -1100,7 +1160,7 @@ describe('a task that was told something in a private session, though it began i
     await tick();
 
     session.on = true;
-    expect(manager.answer(id, 'priya.private@example.com')).toBe(true);
+    expect(manager.answer(id, 1, 'priya.private@example.com')).toBe(true);
     session.on = false;
     await tick();
 
@@ -1125,7 +1185,7 @@ describe('a task that was told something in a private session, though it began i
 
     // Nothing was said in private: a question that is dismissed carries no words of the user.
     session.on = true;
-    expect(manager.answer(id, null)).toBe(true);
+    expect(manager.answer(id, 1, null)).toBe(true);
     session.on = false;
     await tick();
     expect(manager.amend(id, 'Also calculate 49151 + 1024')).toBe(true);

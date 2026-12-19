@@ -125,7 +125,15 @@ function Timeline({ task }: { task: TaskView }) {
 }
 
 /** A question of the Queen that only the user can answer: an address, a choice. */
-function Question({ taskId, question }: { taskId: string; question: string }) {
+function Question({
+  taskId,
+  questionId,
+  question,
+}: {
+  taskId: string;
+  questionId: number;
+  question: string;
+}) {
   const controller = useController();
   const field = useRef<HTMLInputElement>(null);
   const [answer, setAnswer] = useState('');
@@ -137,7 +145,7 @@ function Question({ taskId, question }: { taskId: string; question: string }) {
   const send = (event: FormEvent): void => {
     event.preventDefault();
     const text = answer.trim();
-    if (text !== '') void controller.answerTask(taskId, text);
+    if (text !== '') void controller.answerTask(taskId, questionId, text);
   };
 
   return (
@@ -165,7 +173,7 @@ function Question({ taskId, question }: { taskId: string; question: string }) {
         <Button
           size="sm"
           variant="secondary"
-          onClick={() => void controller.answerTask(taskId, null)}
+          onClick={() => void controller.answerTask(taskId, questionId, null)}
         >
           Skip
         </Button>
@@ -306,7 +314,15 @@ export function TaskCardView({ card, index }: { card: TaskCard; index: number })
           Using your screen. Press Esc twice to stop it.
         </p>
       ) : null}
-      {task.question === undefined ? null : <Question taskId={task.id} question={task.question} />}
+      {task.question === undefined || task.questionId === undefined ? null : (
+        // A new question is a new form: what was typed for the one before is not its answer.
+        <Question
+          key={task.questionId}
+          taskId={task.id}
+          questionId={task.questionId}
+          question={task.question}
+        />
+      )}
       <Timeline task={task} />
       {finished && task.answer !== undefined && task.answer !== '' ? (
         <div className="mt-2.5" aria-live="polite">

@@ -87,6 +87,8 @@ interface Run {
   amended: number;
   /** Settles the open question, when there is one. */
   question: ((answer: string | null) => void) | null;
+  /** The number that the last question of the task was given: the next one is one more. */
+  questions: number;
   /** Guardian waits for the user to answer one of its questions (a step to allow). */
   waiting: boolean;
   /** The user took over the screen while the task worked it: the engine is paused until the task is resumed. */
@@ -190,6 +192,7 @@ export class TaskManager {
       amendments: [],
       amended: 0,
       question: null,
+      questions: 0,
       waiting: false,
       takenOver: false,
       takeovers: 0,
@@ -335,10 +338,14 @@ export class TaskManager {
     return true;
   }
 
-  /** Answers the question the Queen asked, or turns it down with null. False when none is open. */
-  answer(taskId: string, text: string | null): boolean {
+  /**
+   * Answers the question the Queen asked, or turns it down with null. The answer says which question it is for, and is taken
+   * only for the one that is open: what was meant for the question before (a second press, words that were understood late)
+   * is not the answer to the next one. False when none is open, or it is another.
+   */
+  answer(taskId: string, questionId: number, text: string | null): boolean {
     const run = this.runOf(taskId);
-    if (run === null || run.question === null) return false;
+    if (run === null || run.question === null || run.view.questionId !== questionId) return false;
     if (text !== null) this.hearInPrivate(run);
     run.question(text);
     return true;
@@ -425,6 +432,7 @@ export class TaskManager {
             run.question = null;
             signal.removeEventListener('abort', onAbort);
             delete run.view.question;
+            delete run.view.questionId;
             this.tick(run);
             this.emit(run);
             resolve(answer);
@@ -433,6 +441,8 @@ export class TaskManager {
           run.question = settle;
           signal.addEventListener('abort', onAbort, { once: true });
           run.view.question = question;
+          run.questions += 1;
+          run.view.questionId = run.questions;
           this.tick(run);
           this.emit(run);
         }),
@@ -493,6 +503,7 @@ export class TaskManager {
     view.answer = result.answer;
     view.endedAt = this.deps.now();
     delete view.question;
+    delete view.questionId;
     delete view.usingScreen;
     // The answer carries the end of the task, whichever it is: what was said on the way is about steps that are over.
     delete view.said;

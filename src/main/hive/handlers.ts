@@ -15,6 +15,8 @@ export function registerHiveHandlers(deps: HiveHandlerDeps): void {
   const { router, manager } = deps;
   router.handle('hive:control', ({ taskId, action }) => ({ ok: manager.control(taskId, action) }));
   router.handle('hive:amend', ({ taskId, text }) => ({ ok: manager.amend(taskId, text) }));
-  router.handle('hive:answer', ({ taskId, text }) => ({ ok: manager.answer(taskId, text) }));
+  router.handle('hive:answer', ({ taskId, questionId, text }) => ({
+    ok: manager.answer(taskId, questionId, text),
+  }));
   router.handle('hive:tasks', () => manager.list());
 }

@@ -1768,7 +1768,8 @@ describe('the Queen and the screen', () => {
       queen.port.start(REQUEST);
       await vi.waitFor(() => expect(queen.manager.current()?.question).toBeDefined());
       expect(queen.manager.current()?.question).toContain('File menu');
-      queen.manager.answer(queen.manager.current()?.id ?? '', 'done');
+      const open = queen.manager.current();
+      queen.manager.answer(open?.id ?? '', open?.questionId ?? 0, 'done');
       await queen.manager.idle();
 
       expect(queen.manager.list()[0]).toMatchObject({

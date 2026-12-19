@@ -64,6 +64,11 @@ export interface TaskView {
   warning?: string;
   /** A question the Queen is waiting for the user to answer. */
   question?: string;
+  /**
+   * Which question that is: 1 for the first one the task asks, and one more for each after it. It is there with the question,
+   * and an answer says which question it is for, so that what was meant for one is never taken for the answer to the next.
+   */
+  questionId?: number;
   /** The task has looked at the screen and is working it: the card says so for as long as the task goes on. */
   usingScreen?: boolean;
   startedAt: number;
