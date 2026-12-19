@@ -74,7 +74,9 @@ function setup(
   // Spies of their own, so that a test can say "this was not touched" without reaching into a method.
   const spies = {
     lockWorkstation: vi.fn(() => Promise.resolve()),
-    setDarkMode: vi.fn((_mode: 'dark' | 'light' | 'toggle') => Promise.resolve('dark' as const)),
+    setDarkMode: vi.fn((_mode: 'dark' | 'light' | 'toggle', _signal?: AbortSignal) =>
+      Promise.resolve('dark' as const),
+    ),
     setVolume: vi.fn((_percent: number) => Promise.resolve({ percent: 40, muted: false })),
     adjustVolume: vi.fn((_delta: number) => Promise.resolve({ percent: 50, muted: false })),
     closeApp: vi.fn<SystemApi['closeApp']>(() =>
@@ -82,7 +84,9 @@ function setup(
     ),
     launchApp: vi.fn<SystemApi['launchApp']>(() => Promise.resolve()),
     openSettingsPage: vi.fn<SystemApi['openSettingsPage']>(() => Promise.resolve()),
-    power: vi.fn((_action: 'shutdown' | 'restart' | 'sleep') => Promise.resolve()),
+    power: vi.fn((_action: 'shutdown' | 'restart' | 'sleep', _signal?: AbortSignal) =>
+      Promise.resolve(),
+    ),
     emptyRecycleBin: vi.fn(() => Promise.resolve()),
     startTimer: vi.fn(() => RECORD),
     schedule: vi.fn(() => RECORD),
@@ -277,7 +281,9 @@ describe('a step the user is asked about', () => {
     };
     const outcome = await run(call('set_dark_mode', { mode: 'dark' }), task);
     expect(outcome.status).toBe('done');
-    expect(spies.setDarkMode).toHaveBeenCalledWith('dark');
+    // The call is given what it was asked for, and the signal of the task as its last argument, to end its helper.
+    expect(spies.setDarkMode.mock.calls[0]?.[0]).toBe('dark');
+    expect(spies.setDarkMode.mock.calls[0]?.[1]).toBeInstanceOf(AbortSignal);
     expect(approvals.asked[0]?.prompt).toMatchObject({
       title: 'Switch to dark mode',
       danger: false,
@@ -337,7 +343,8 @@ describe('a question the command asks of the user', () => {
     approvals.autoAnswer = 'approved';
     const outcome = await run(call('power', { action: 'shutdown' }), task);
     expect(outcome.status).toBe('done');
-    expect(spies.power).toHaveBeenCalledWith('shutdown');
+    expect(spies.power.mock.calls[0]?.[0]).toBe('shutdown');
+    expect(spies.power.mock.calls[0]?.[1]).toBeInstanceOf(AbortSignal);
     expect(approvals.asked).toHaveLength(1);
     expect(approvals.asked[0]?.prompt).toMatchObject({
       title: 'Shut down this PC?',
@@ -919,7 +926,7 @@ describe('a page of the Windows Settings app', () => {
       (await asked.run(asked.call('open_windows_settings', { page: 'sound' }), asked.task)).status,
     ).toBe('done');
     expect(asked.approvals.asked).toHaveLength(1);
-    expect(asked.spies.openSettingsPage).toHaveBeenCalledWith('sound');
+    expect(asked.spies.openSettingsPage.mock.calls[0]?.[0]).toBe('sound');
 
     const allowed = setup(
       { autonomy: 'allow-list', appRules: [{ app: 'SystemSettings.exe', access: 'allow' }] },
@@ -932,7 +939,7 @@ describe('a page of the Windows Settings app', () => {
     );
     expect(outcome.status).toBe('done');
     expect(allowed.approvals.asked).toHaveLength(0);
-    expect(allowed.spies.openSettingsPage).toHaveBeenCalledWith('display');
+    expect(allowed.spies.openSettingsPage.mock.calls[0]?.[0]).toBe('display');
   });
 
   it('is not held to the rule of another program', async () => {
@@ -949,7 +956,7 @@ describe('a page of the Windows Settings app', () => {
     approvals.autoAnswer = 'declined';
     const outcome = await run(call('open_windows_settings', { page: 'wifi' }), task);
     expect(outcome.status).toBe('done');
-    expect(spies.openSettingsPage).toHaveBeenCalledWith('wifi');
+    expect(spies.openSettingsPage.mock.calls[0]?.[0]).toBe('wifi');
   });
 });
 

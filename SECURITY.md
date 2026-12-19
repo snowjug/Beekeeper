@@ -92,7 +92,9 @@ architecture is built around "renderers cannot do anything the main process has 
   lookup that comes back after the stop starts nothing, and the launcher of programs looks once more just before it
   starts one, and the closing of programs looks again before it asks a window to close and before it ends each program,
   and the helper that asks the windows to close is itself ended by the stop, also while PowerShell is still starting and
-  has not asked any window yet.
+  has not asked any window yet. So is the helper or the program of every other call that changes something (the Recycle
+  Bin, the theme, the volume, the brightness, sleep, shutdown, restart and the lock), and a screenshot that is being
+  captured when the stop comes is not saved.
   The lookups that a step is checked against before Guardian is asked (which apps there are, which program Windows
   opens an address with) are not waited for either: a stop ends the step at once and what they find afterwards is dropped.
   Every stop that reached something is recorded in a hash-chained audit log

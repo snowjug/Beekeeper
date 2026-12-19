@@ -17,23 +17,32 @@ export function parseVolumeState(data: unknown): VolumeState {
  * unmutes, like the hardware volume keys.
  */
 export function createAudioApi(runner: PowerShellRunner): AudioApi {
+  /** The options of a helper that is told to end when the signal aborts; none for a read or a call without one. */
+  const ending = (signal: AbortSignal | undefined): { signal?: AbortSignal } =>
+    signal === undefined ? {} : { signal };
   return {
     async getVolume() {
       return parseVolumeState(await runner.run('audio', { Action: 'get' }));
     },
-    async setVolume(percent) {
+    async setVolume(percent, signal) {
       const level = toPercent(percent, 'Volume');
-      return parseVolumeState(await runner.run('audio', { Action: 'set', Percent: level }));
+      return parseVolumeState(
+        await runner.run('audio', { Action: 'set', Percent: level }, ending(signal)),
+      );
     },
-    async adjustVolume(deltaPercent) {
+    async adjustVolume(deltaPercent, signal) {
       if (!Number.isFinite(deltaPercent)) {
         throw new SystemError('invalid-argument', 'The volume change must be a number.');
       }
       const delta = clamp(Math.round(deltaPercent), -100, 100);
-      return parseVolumeState(await runner.run('audio', { Action: 'adjust', Delta: delta }));
+      return parseVolumeState(
+        await runner.run('audio', { Action: 'adjust', Delta: delta }, ending(signal)),
+      );
     },
-    async setMuted(muted) {
-      return parseVolumeState(await runner.run('audio', { Action: muted ? 'mute' : 'unmute' }));
+    async setMuted(muted, signal) {
+      return parseVolumeState(
+        await runner.run('audio', { Action: muted ? 'mute' : 'unmute' }, ending(signal)),
+      );
     },
   };
 }

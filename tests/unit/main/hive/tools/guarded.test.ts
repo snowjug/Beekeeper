@@ -58,10 +58,22 @@ describe('the services of a step that can be stopped', () => {
       await Promise.resolve(run('a', 'b'));
       const spy = spyOf(services, service, call);
       expect(spy).toHaveBeenCalledTimes(1);
-      // The signal is given to the calls that look at it again before they start or end something, and to no other.
+      // The signal is given to the calls that look at it again before they start something, or end what they started, and
+      // to no other: a program that is launched, and a helper or a program that changes something, get it as the last argument.
+      const LAST = [...['a', 'b'], running.signal];
       const expected: Record<string, unknown[]> = {
-        launchApp: ['a', 'b', running.signal],
+        launchApp: LAST,
         closeApp: ['a', { signal: running.signal }],
+        openSettingsPage: LAST,
+        lockWorkstation: LAST,
+        emptyRecycleBin: LAST,
+        power: LAST,
+        setDarkMode: LAST,
+        takeScreenshot: LAST,
+        setVolume: LAST,
+        adjustVolume: LAST,
+        setMuted: LAST,
+        setBrightness: LAST,
       };
       expect(spy.mock.calls[0]).toEqual(expected[call] ?? ['a', 'b']);
     },

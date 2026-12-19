@@ -35,13 +35,16 @@ export function screenshotFileName(date: Date, attempt = 1): string {
 export function createScreenshotApi(options: ScreenshotOptions): ScreenshotApi {
   const { capture, picturesDir, fs, now } = options;
   return {
-    async takeScreenshot(): Promise<ScreenshotResult> {
+    async takeScreenshot(signal): Promise<ScreenshotResult> {
+      signal?.throwIfAborted();
       let captured: Awaited<ReturnType<typeof capture>>;
       try {
         captured = await capture();
       } catch (error) {
         throw new SystemError('failed', 'Could not capture the screen.', { cause: error });
       }
+      // The screen was captured while the task could have been stopped: nothing is saved after that.
+      signal?.throwIfAborted();
       const { png, width, height } = captured;
       if (png.length === 0 || !Number.isInteger(width) || !Number.isInteger(height)) {
         throw new SystemError('failed', 'The screen capture was empty.');

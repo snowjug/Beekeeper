@@ -45,24 +45,43 @@ export function parseTheme(data: unknown): 'dark' | 'light' {
 export function createShellApi(options: ShellApiOptions): ShellApi {
   const { runner, exec, spawnDetached, paths, platform, logger } = options;
 
-  async function runProgram(file: string, args: readonly string[], what: string): Promise<void> {
+  async function runProgram(
+    file: string,
+    args: readonly string[],
+    what: string,
+    signal?: AbortSignal,
+  ): Promise<void> {
     assertWindows(platform);
+    // The last look before a program is started; and a program that is running is ended when the signal aborts.
+    signal?.throwIfAborted();
     try {
-      await exec(file, args, { timeout: COMMAND_TIMEOUT_MS, windowsHide: true });
+      await exec(file, args, {
+        timeout: COMMAND_TIMEOUT_MS,
+        windowsHide: true,
+        ...(signal === undefined ? {} : { signal }),
+      });
     } catch (error) {
+      // A stop that ended the program is no failure of it: the caller is told what stopped it.
+      signal?.throwIfAborted();
       const failure = toSystemError(error, what);
       logger.warn(`${what} failed`, failure);
       throw failure;
     }
   }
 
+  /** The options of a helper that is told to end when the signal aborts; none for a call that has no signal. */
+  const ending = (signal: AbortSignal | undefined): { signal?: AbortSignal } =>
+    signal === undefined ? {} : { signal };
+
   return {
-    async openSettingsPage(page) {
+    async openSettingsPage(page, signal) {
       assertWindows(platform);
       const uri = SETTINGS_URIS[page] as string | undefined;
       if (uri === undefined) {
         throw new SystemError('invalid-argument', `Unknown settings page "${String(page)}".`);
       }
+      // The last look before the page is handed to Windows.
+      signal?.throwIfAborted();
       try {
         await spawnDetached(paths.explorer, [uri]);
       } catch (error) {
@@ -70,36 +89,36 @@ export function createShellApi(options: ShellApiOptions): ShellApi {
       }
     },
 
-    async lockWorkstation() {
-      await runProgram(paths.rundll32, ['user32.dll,LockWorkStation'], 'Locking the PC');
+    async lockWorkstation(signal) {
+      await runProgram(paths.rundll32, ['user32.dll,LockWorkStation'], 'Locking the PC', signal);
     },
 
-    async emptyRecycleBin() {
-      await runner.run('recycle-bin');
+    async emptyRecycleBin(signal) {
+      await runner.run('recycle-bin', {}, ending(signal));
     },
 
-    async power(action) {
+    async power(action, signal) {
       switch (action) {
         case 'shutdown':
-          await runProgram(paths.shutdown, ['/s', '/t', '0'], 'Shutting down');
+          await runProgram(paths.shutdown, ['/s', '/t', '0'], 'Shutting down', signal);
           return;
         case 'restart':
-          await runProgram(paths.shutdown, ['/r', '/t', '0'], 'Restarting');
+          await runProgram(paths.shutdown, ['/r', '/t', '0'], 'Restarting', signal);
           return;
         case 'sleep':
           // SetSuspendState only returns after the PC woke up again, so no timeout applies.
-          await runner.run('sleep', {}, { timeoutMs: 0 });
+          await runner.run('sleep', {}, { timeoutMs: 0, ...ending(signal) });
           return;
         default:
           throw new SystemError('invalid-argument', `Unknown power action "${String(action)}".`);
       }
     },
 
-    async setDarkMode(mode) {
+    async setDarkMode(mode, signal) {
       if (!THEME_MODES.has(mode)) {
         throw new SystemError('invalid-argument', `Unknown theme mode "${String(mode)}".`);
       }
-      return parseTheme(await runner.run('theme', { Mode: mode }));
+      return parseTheme(await runner.run('theme', { Mode: mode }, ending(signal)));
     },
   };
 }

@@ -107,24 +107,29 @@ export interface SystemApi {
   ): Promise<CloseAppResult>;
 
   // --- shell ----------------------------------------------------------------
-  openSettingsPage(page: SettingsPage): Promise<void>;
-  lockWorkstation(): Promise<void>;
-  emptyRecycleBin(): Promise<void>;
-  power(action: 'shutdown' | 'restart' | 'sleep'): Promise<void>;
+  // Every call below that changes something or starts something takes a `signal` as its last argument. It is looked at
+  // again right before the program or the helper is started, and it ends the helper or the program when it aborts
+  // (PowerShell takes a while to start, and what is changed comes at the end of that): the call then rejects with the
+  // reason and has changed nothing more.
+  openSettingsPage(page: SettingsPage, signal?: AbortSignal): Promise<void>;
+  lockWorkstation(signal?: AbortSignal): Promise<void>;
+  emptyRecycleBin(signal?: AbortSignal): Promise<void>;
+  power(action: 'shutdown' | 'restart' | 'sleep', signal?: AbortSignal): Promise<void>;
   /** Returns the theme that is active after the change. */
-  setDarkMode(mode: 'dark' | 'light' | 'toggle'): Promise<'dark' | 'light'>;
-  takeScreenshot(): Promise<ScreenshotResult>;
+  setDarkMode(mode: 'dark' | 'light' | 'toggle', signal?: AbortSignal): Promise<'dark' | 'light'>;
+  /** A stop that comes while the screen is being captured saves nothing. */
+  takeScreenshot(signal?: AbortSignal): Promise<ScreenshotResult>;
 
   // --- audio / display ------------------------------------------------------
   getVolume(): Promise<VolumeState>;
-  setVolume(percent: number): Promise<VolumeState>;
+  setVolume(percent: number, signal?: AbortSignal): Promise<VolumeState>;
   /** Positive or negative percentage-point change, clamped to 0-100. */
-  adjustVolume(deltaPercent: number): Promise<VolumeState>;
-  setMuted(muted: boolean): Promise<VolumeState>;
+  adjustVolume(deltaPercent: number, signal?: AbortSignal): Promise<VolumeState>;
+  setMuted(muted: boolean, signal?: AbortSignal): Promise<VolumeState>;
   /** null when the display does not support software brightness (desktop monitors). */
   getBrightness(): Promise<number | null>;
   /** Throws SystemError('unsupported') on displays without brightness control. */
-  setBrightness(percent: number): Promise<number>;
+  setBrightness(percent: number, signal?: AbortSignal): Promise<number>;
 
   // --- info -----------------------------------------------------------------
   getBattery(): Promise<BatteryInfo>;

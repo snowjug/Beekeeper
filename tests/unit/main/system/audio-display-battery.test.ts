@@ -67,6 +67,17 @@ describe('audio', () => {
     });
     await expect(createAudioApi(runner).getVolume()).rejects.toMatchObject({ code: 'unsupported' });
   });
+
+  it('hands the signal to the helper of every call that changes the volume, to end it, and not to a read', async () => {
+    const { signal } = new AbortController();
+    const { runner, calls } = fakeRunner(() => ({ percent: 33, muted: false }));
+    const audio = createAudioApi(runner);
+    await audio.setVolume(40, signal);
+    await audio.adjustVolume(-5, signal);
+    await audio.setMuted(true, signal);
+    await audio.getVolume();
+    expect(calls.map((call) => call.options.signal)).toEqual([signal, signal, signal, undefined]);
+  });
 });
 
 describe('brightness', () => {
@@ -127,6 +138,15 @@ describe('brightness', () => {
     await expect(display.setBrightness(Number.NaN)).rejects.toMatchObject({
       code: 'invalid-argument',
     });
+  });
+
+  it('hands the signal to the helper that changes the level, to end it, and not to a read', async () => {
+    const { signal } = new AbortController();
+    const { runner, calls } = fakeRunner(() => ({ supported: true, percent: 69 }));
+    const display = createDisplayApi(runner);
+    await display.setBrightness(70, signal);
+    await display.getBrightness();
+    expect(calls.map((call) => call.options.signal)).toEqual([signal, undefined]);
   });
 });
 

@@ -103,4 +103,27 @@ describe('takeScreenshot', () => {
       message: 'Could not find a free file name for the screenshot.',
     });
   });
+
+  it('saves nothing when the stop comes while the screen is being captured, and saves as usual when it does not', async () => {
+    const stop = new AbortController();
+    const reason = new Error('stopped');
+    let finish: (screen: { png: Buffer; width: number; height: number }) => void = () => undefined;
+    const { api, fs } = setup({
+      capture: () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    });
+    const taking = api.takeScreenshot(stop.signal);
+    const outcome = expect(taking).rejects.toBe(reason);
+    await vi.waitFor(() => expect(typeof finish).toBe('function'));
+    stop.abort(reason);
+    finish({ png: PNG, width: 1920, height: 1080 });
+    await outcome;
+    expect(fs.files.size).toBe(0);
+
+    const kept = setup();
+    await kept.api.takeScreenshot(new AbortController().signal);
+    expect(kept.fs.files.size).toBe(1);
+  });
 });

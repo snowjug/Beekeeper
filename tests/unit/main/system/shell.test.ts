@@ -180,3 +180,34 @@ describe('setDarkMode', () => {
     }
   });
 });
+
+describe('a stop that ends what a call started', () => {
+  it('is handed to the program or the helper of every call that changes something, to end it', async () => {
+    const { signal } = new AbortController();
+    const { api, execCalls, runnerCalls } = setup({ runner: () => ({ mode: 'dark' }) });
+    await api.lockWorkstation(signal);
+    await api.power('shutdown', signal);
+    await api.power('restart', signal);
+    expect(execCalls.map((call) => call.options?.signal)).toEqual([signal, signal, signal]);
+
+    await api.emptyRecycleBin(signal);
+    await api.power('sleep', signal);
+    await api.setDarkMode('dark', signal);
+    expect(runnerCalls.map((call) => [call.script, call.options])).toEqual([
+      ['recycle-bin', { signal }],
+      ['sleep', { timeoutMs: 0, signal }],
+      ['theme', { signal }],
+    ]);
+  });
+
+  it('starts nothing for a page of Settings when it was given already, and opens it when it was not', async () => {
+    const { api, spawnDetached } = setup();
+    const stop = new AbortController();
+    const reason = new Error('stopped');
+    stop.abort(reason);
+    await expect(api.openSettingsPage('wifi', stop.signal)).rejects.toBe(reason);
+    expect(spawnDetached).not.toHaveBeenCalled();
+    await api.openSettingsPage('wifi', new AbortController().signal);
+    expect(spawnDetached).toHaveBeenCalledTimes(1);
+  });
+});

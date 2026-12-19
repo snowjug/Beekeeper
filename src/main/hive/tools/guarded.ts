@@ -48,11 +48,23 @@ type GiveTheSignal = (args: readonly unknown[], signal: AbortSignal) => unknown[
 
 /**
  * The calls that are told the signal as well, so that they look at it again at their own last moment before they
- * start something or end something, and how it is given to each: the last argument for a program that is launched,
- * and a field of the options for a program that is closed.
+ * start something or end something, or end the helper that they started when it aborts, and how it is given to each: the
+ * last argument for a program that is launched and for a helper or a program that changes something, and a field of the
+ * options for a program that is closed.
  */
+const LAST_ARGUMENT: GiveTheSignal = (args, signal) => [...args, signal];
 const GIVEN_THE_SIGNAL: ReadonlyMap<string, GiveTheSignal> = new Map<string, GiveTheSignal>([
-  ['launchApp', (args, signal) => [...args, signal]],
+  ['launchApp', LAST_ARGUMENT],
+  ['openSettingsPage', LAST_ARGUMENT],
+  ['lockWorkstation', LAST_ARGUMENT],
+  ['emptyRecycleBin', LAST_ARGUMENT],
+  ['power', LAST_ARGUMENT],
+  ['setDarkMode', LAST_ARGUMENT],
+  ['takeScreenshot', LAST_ARGUMENT],
+  ['setVolume', LAST_ARGUMENT],
+  ['adjustVolume', LAST_ARGUMENT],
+  ['setMuted', LAST_ARGUMENT],
+  ['setBrightness', LAST_ARGUMENT],
   [
     'closeApp',
     ([query, options], signal) => [query, { ...(isRecord(options) ? options : {}), signal }],
