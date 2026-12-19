@@ -208,4 +208,47 @@ describe('CircleWindowController window lifetime', () => {
     expect(service.end).toHaveBeenCalled();
     expect(loggerError).toHaveBeenCalled();
   });
+
+  it('lets go of the capture when its window is closed from outside (Alt+F4), and opens again at the next hotkey', async () => {
+    const { controller, windows, service, created } = setup();
+    await open(controller);
+    expect(controller.isOpen()).toBe(true);
+    expect(service.end).not.toHaveBeenCalled();
+
+    // The window is gone, and with it the page that would have said that the overlay is over: nothing else frees the picture.
+    windows.destroy();
+    created[0]?.emit('closed');
+    expect(service.end).toHaveBeenCalledTimes(1);
+    expect(controller.isOpen()).toBe(false);
+
+    // The next hotkey is a new overlay, and not the end of one that is not there.
+    await open(controller);
+    expect(created).toHaveLength(2);
+    expect(service.register).toHaveBeenCalledTimes(2);
+    expect(controller.isOpen()).toBe(true);
+  });
+
+  it('lets go of the capture at once when the window is closed from outside while the overlay is closing, and only once', async () => {
+    const { controller, windows, service, created } = setup();
+    await open(controller);
+    controller.cancel('api');
+    windows.destroy();
+    created[0]?.emit('closed');
+    expect(service.end).toHaveBeenCalledTimes(1);
+    expect(controller.isOpen()).toBe(false);
+    // The timer that waited for the page to say that it is over is gone with the window.
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(service.end).toHaveBeenCalledTimes(1);
+  });
+
+  it('has nothing to let go of when its window closes while no overlay is open', async () => {
+    const { controller, service, created } = setup();
+    await open(controller);
+    controller.cancel('api');
+    controller.acknowledgeClosed();
+    service.end.mockClear();
+    created[0]?.emit('closed');
+    expect(service.end).not.toHaveBeenCalled();
+    expect(controller.isOpen()).toBe(false);
+  });
 });

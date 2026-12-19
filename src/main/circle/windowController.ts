@@ -70,6 +70,7 @@ export class CircleWindowController {
       this.wiredWindow = win;
       win.on('blur', () => this.onBlur());
       win.on('focus', () => this.clearBlurTimer());
+      win.on('closed', () => this.onClosed());
     }
     if (this.screenWired) return;
     this.screenWired = true;
@@ -229,6 +230,23 @@ export class CircleWindowController {
       this.idleTimer = null;
       if (this.phase === 'idle') this.deps.windows.destroy('circle');
     }, this.deps.idleDestroyMs ?? IDLE_DESTROY_MS);
+  }
+
+  /**
+   * The window was closed from outside (Alt+F4, the task manager): the page that would have said that the overlay is over
+   * is gone with it, so nothing else would free the capture, and the next hotkey would end an overlay that is not there
+   * instead of opening one. An overlay that is still opening finds its own way (it makes a new window, or fails when
+   * nobody answers); what is open, or on its way out, is over now. The window is not touched: it is gone.
+   */
+  private onClosed(): void {
+    if (this.phase !== 'open' && this.phase !== 'closing') return;
+    if (this.closeTimer) {
+      clearTimeout(this.closeTimer);
+      this.closeTimer = null;
+    }
+    this.clearBlurTimer();
+    this.phase = 'idle';
+    this.deps.service.end();
   }
 
   private finishClose(): void {
