@@ -308,6 +308,17 @@ architecture is built around "renderers cannot do anything the main process has 
   question stays a separate message. They can change how an answer sounds. They cannot grant a permission, because what
   Beekeeper may do is decided by the gate in code and by the Guardian settings, never by a prompt. They are limited to
   1,500 characters, and control characters are removed before they are sent.
+- **What a taken-over assistant window could do, and what it could not.** The assistant window is where you type and
+  click, so it holds that much authority over the IPC: it can send a request and answer a question that the main
+  process asked, as you can, and a confirmation card is a click in that window and not a dialog of Windows. Beekeeper
+  does not claim that such a window cannot be taken over; it makes that hard and limits what it would bring. No text
+  of a model, a page, a file or a screen reaches a window as code (markdown is shown without raw HTML, nothing is put in
+  as HTML, and the policy allows scripts of the app only), every message is validated in the main process, a question
+  can be answered once and only when the main process asked it, and everything that holds a step back (the list of
+  programs that are never touched, the places that are protected, read-only mode, the level, the stop) is decided in the
+  main process and not in the window, so a window cannot lift any of them: it can only say yes to what was asked. A
+  system dialog for every irreversible step would put even that yes out of the reach of a window, at the cost of a
+  dialog for each of them; Beekeeper does not do that now, and says so here.
 - **Updates** come from GitHub Releases over HTTPS through `electron-updater` (and are disabled for the
   portable build). Releases are **not code signed**, so Windows SmartScreen shows a warning on first
   run ("More info" > "Run anyway"). Verify downloads against the release page.
