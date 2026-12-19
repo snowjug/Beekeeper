@@ -71,3 +71,57 @@ describe('requests that ask for something to be done', () => {
     expect(wantsAction('write a draft')).toBe(false);
   });
 });
+
+describe('requests to work an app on the screen', () => {
+  it.each([
+    'click Save in the open Notepad window',
+    'Click the Continue button',
+    'double-click the Recycle Bin icon',
+    'right-click the desktop',
+    'tap the Start button',
+    'press Control S',
+    'please press the Enter key',
+    'type hello in Notepad',
+    'type notepad in the address bar and press Enter',
+    'scroll down in the Notepad window',
+    'drag the slider to the right',
+    'hover over the File menu',
+    'can you click the Send button for me',
+    'in Edge click the address bar, type example.com, press enter and tell me what the page says',
+    'in the Notepad window type hello',
+    'inside the Calculator click the 5 button',
+    'on the Settings page click Apply',
+    'describe what is on the screen',
+    'describe the Notepad window',
+  ])('is for the Queen: %s', (text) => {
+    expect(wantsAction(text)).toBe(true);
+  });
+
+  it.each([
+    'press releases about Apple',
+    'press conference tomorrow',
+    'type of pasta that is best for lasagne',
+    'types of pasta',
+    'scrolling is bad for my sleep',
+    'in Paris it rains a lot',
+    'in what year did the war end',
+    'in the 1990s typing was a skill',
+    'on Monday I will be at work',
+    'describe a sunset',
+    'describe how a fridge works',
+  ])('stays a plain answer: %s', (text) => {
+    expect(wantsAction(text)).toBe(false);
+  });
+
+  it('does not take a desktop verb that comes after the first few words of a sentence about something else', () => {
+    expect(
+      wantsAction('in the long history of this strange country people like to click and type'),
+    ).toBe(false);
+  });
+
+  it('takes a sequence that has a step on the screen in it', () => {
+    expect(wantsAction('first click OK and then press Enter')).toBe(true);
+    expect(wantsAction('the OK button, then type hello')).toBe(true);
+    expect(wantsAction('the press conference and then the news')).toBe(false);
+  });
+});

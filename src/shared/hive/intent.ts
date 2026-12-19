@@ -143,6 +143,46 @@ const QUESTIONS: ReadonlySet<string> = new Set([
 /** "then", "and then", "after that": the sign of a request with more than one step. */
 const SEQUENCE = /\b(?:and then|then|after that|afterwards|after which|next)\b/;
 
+/** Verbs that work an app on the screen with the mouse and the keyboard, as a person does. */
+const DESKTOP: ReadonlySet<string> = new Set([
+  'click',
+  'double-click',
+  'right-click',
+  'tap',
+  'press',
+  'type',
+  'scroll',
+  'drag',
+  'hover',
+]);
+
+/** Where a screen step is done, said first: "in Edge click the address bar", "on the Settings page click Apply". */
+const PLACES: ReadonlySet<string> = new Set(['in', 'inside', 'on', 'within']);
+/** How far into a request the verb may come after such a word: "in the Notepad window click Save". */
+const MAX_WORDS_TO_VERB = 6;
+
+/** The things that a screen is made of, when what is asked is what is on one. */
+const SCREEN_THINGS: ReadonlySet<string> = new Set([
+  'screen',
+  'window',
+  'desktop',
+  'monitor',
+  'display',
+]);
+
+/** A verb that is also a noun: "press releases", "press conference", "type of pasta" are not steps on a screen. */
+const NOT_A_STEP: ReadonlyMap<string, ReadonlySet<string>> = new Map([
+  ['press', new Set(['release', 'releases', 'conference', 'conferences', 'freedom', 'secretary'])],
+  ['type', new Set(['of'])],
+]);
+
+const isScreenStep = (words: readonly string[], at: number): boolean => {
+  const verb = words[at];
+  if (verb === undefined || !DESKTOP.has(verb)) return false;
+  const next = words[at + 1];
+  return next === undefined || !(NOT_A_STEP.get(verb)?.has(next) ?? false);
+};
+
 function wordsOf(text: string): string[] {
   return (
     text
@@ -172,14 +212,23 @@ export function wantsAction(text: string): boolean {
   const words = withoutFiller(wordsOf(text));
   const first = words[0];
   if (first === undefined) return false;
+  // "describe what is on the screen" is a look at the screen, which only a task can take; "describe a sunset" is a chat.
+  if (first === 'describe' && words.some((word) => SCREEN_THINGS.has(word))) return true;
   if (QUESTIONS.has(first)) return false;
   // "tell me a joke" is a chat; "tell Priya I will be late" is a message to send.
   if (first === 'tell' && words[1] === 'me') return false;
   const making = (word: string): boolean =>
     MAKING.has(word) && words.some((other) => THINGS.has(other));
-  if (ACTIONS.has(first) || making(first)) return true;
+  if (ACTIONS.has(first) || making(first) || isScreenStep(words, 0)) return true;
+  // "in Edge click the address bar": where it is done comes first, then what is done.
+  if (PLACES.has(first)) {
+    for (let at = 1; at <= MAX_WORDS_TO_VERB && at < words.length; at += 1) {
+      if (isScreenStep(words, at)) return true;
+    }
+  }
   // "first open the report, then e-mail it": a sequence with something to do in it.
   return (
-    SEQUENCE.test(text.toLowerCase()) && words.some((word) => ACTIONS.has(word) || making(word))
+    SEQUENCE.test(text.toLowerCase()) &&
+    words.some((word, at) => ACTIONS.has(word) || making(word) || isScreenStep(words, at))
   );
 }
