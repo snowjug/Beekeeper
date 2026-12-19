@@ -62,7 +62,7 @@ import { PrivateSession } from './guardian/privateSession';
 import { protectedPaths } from './guardian/protectedPaths';
 import { auditGuardianSettings } from './guardian/settingsAudit';
 import { STOP_OPERATIONS } from './guardian/stopReport';
-import { diskFileSystem } from './hive/files/disk';
+import { createDiskFileSystem } from './hive/files/disk';
 import { createFilePort, createMailPort } from './hive/files/port';
 import { DeskDiveEngine } from './hive/drive/engine';
 import { registerHiveHandlers } from './hive/handlers';
@@ -88,6 +88,7 @@ import { createTimersService, openTimersStore } from './services/timers';
 import { createWeatherService } from './services/weather';
 import { createSystemApi } from './system';
 import { programsOf } from './system/appPrograms';
+import { createLazyAttributesPort } from './system/attributes';
 import { createLazyHandlerPort } from './system/handlers';
 import { createLazyWindowProbe } from './system/windowProbe';
 import { readTaskbarTheme, TrayController } from './tray';
@@ -653,7 +654,8 @@ export function bootstrap(mainDir: string): AppContext {
     chat,
     settings: () => settings.get(),
     files: createFilePort({
-      fs: diskFileSystem,
+      // Windows says which files and folders it keeps out of sight (the hidden attribute), which Node does not.
+      fs: createDiskFileSystem(createLazyAttributesPort()),
       roots: userFolders,
       protectedPaths: () => protectedRoots,
       openPath: async (path) => (await shell.openPath(path)) === '',

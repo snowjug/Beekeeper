@@ -1954,6 +1954,7 @@ describe('a file that is reached through a link', () => {
   const reached = { stat: false, compose: false };
   const disk: FileSystemPort = {
     readdir: () => Promise.resolve([]),
+    isHidden: () => Promise.resolve(false),
     stat: async () => {
       if (waits.stat !== null) {
         reached.stat = true;

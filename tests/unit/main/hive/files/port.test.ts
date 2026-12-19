@@ -24,6 +24,10 @@ class FakeDisk implements FileSystemPort {
   /** The names as they were written, since the keys are lower case. */
   private readonly names = new Map<string, string>();
   readonly unreadable = new Set<string>();
+  /** The paths that Windows keeps out of sight (the hidden or the system attribute), whatever their names look like. */
+  private readonly hiddenPaths = new Set<string>();
+  /** Every path that was asked about, to see that the attributes are not asked for what could not be listed anyway. */
+  readonly hiddenAsked: string[] = [];
   readdirCalls: string[] = [];
   /** Every path that the disk was asked about, by any of its calls: a path that is not a place to look at is not here. */
   readonly touched: string[] = [];
@@ -119,6 +123,16 @@ class FakeDisk implements FileSystemPort {
     await this.pause('realpath', path);
     return this.resolve(path);
   }
+
+  hide(path: string): void {
+    this.hiddenPaths.add(this.key(path));
+  }
+
+  isHidden(path: string): Promise<boolean> {
+    this.touched.push(path);
+    this.hiddenAsked.push(path);
+    return Promise.resolve(this.hiddenPaths.has(this.key(path)));
+  }
 }
 
 function disk(): FakeDisk {
@@ -211,6 +225,53 @@ describe('looking for files', () => {
     const found = await port.find('report', 10, never);
     expect(found.map((file) => file.name)).toEqual(['report.docx']);
     expect(fake.readdirCalls).not.toContain(`${DOCUMENTS}\\linked`);
+  });
+
+  it('never lists a file that Windows keeps hidden, whatever its name looks like: a name that starts with a dot is only a habit of other systems', async () => {
+    const fake = disk();
+    put(fake, DOCUMENTS, dir);
+    put(fake, `${DOCUMENTS}\\report private.docx`, doc(3));
+    put(fake, `${DOCUMENTS}\\report system.docx`, doc(4));
+    put(fake, `${DOCUMENTS}\\report.docx`, doc(2));
+    fake.hide(`${DOCUMENTS}\\report private.docx`);
+    fake.hide(`${DOCUMENTS}\\report system.docx`);
+    const { port } = setup(fake);
+    const found = await port.find('report', 10, never);
+    expect(found.map((file) => file.name)).toEqual(['report.docx']);
+  });
+
+  it('never enters a folder that Windows keeps hidden, nor gives a name from it', async () => {
+    const fake = disk();
+    put(fake, DOCUMENTS, dir);
+    put(fake, `${DOCUMENTS}\\Archive`, dir);
+    put(fake, `${DOCUMENTS}\\Archive\\report old.docx`, doc(1));
+    put(fake, `${DOCUMENTS}\\Archive\\Deeper`, dir);
+    put(fake, `${DOCUMENTS}\\Archive\\Deeper\\report older.docx`, doc(1));
+    put(fake, `${DOCUMENTS}\\Work`, dir);
+    put(fake, `${DOCUMENTS}\\Work\\report new.docx`, doc(2));
+    fake.hide(`${DOCUMENTS}\\Archive`);
+    const { port } = setup(fake);
+    const found = await port.find('report', 10, never);
+    expect(found.map((file) => file.name)).toEqual(['report new.docx']);
+    expect(fake.readdirCalls).toContain(`${DOCUMENTS}\\Work`);
+    expect(fake.readdirCalls).not.toContain(`${DOCUMENTS}\\Archive`);
+    expect(fake.readdirCalls).not.toContain(`${DOCUMENTS}\\Archive\\Deeper`);
+  });
+
+  it('asks Windows about the attributes only of what could be listed or entered, so that a big folder is not a big wait', async () => {
+    const fake = disk();
+    put(fake, DOCUMENTS, dir);
+    put(fake, `${DOCUMENTS}\\Work`, dir);
+    put(fake, `${DOCUMENTS}\\report.docx`, doc(2));
+    put(fake, `${DOCUMENTS}\\budget.xlsx`, doc(2));
+    put(fake, `${DOCUMENTS}\\notes.txt`, doc(2));
+    put(fake, `${DOCUMENTS}\\node_modules`, dir);
+    put(fake, `${DOCUMENTS}\\.git`, dir);
+    const { port } = setup(fake);
+    await port.find('report', 10, never);
+    expect([...fake.hiddenAsked].sort()).toEqual(
+      [`${DOCUMENTS}\\Work`, `${DOCUMENTS}\\report.docx`].sort(),
+    );
   });
 
   it('keeps out of the places Guardian protects, and of folders that only hold program files', async () => {

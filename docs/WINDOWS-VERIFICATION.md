@@ -93,6 +93,16 @@ the worst. The roadmap asks for this number to be published with the release.
     `%USERPROFILE%\Documents\Shortcut to data\Secret\private-report.txt` is refused. Remove the link with
     `rmdir "%USERPROFILE%\Documents\Shortcut to data"` (that removes the link and nothing else) and delete the folder
     `Secret` again.
+14. Hidden files are not offered, whatever their names look like. In your Documents folder make two files,
+    `hidden report.docx` and `shown report.docx`, and a folder `Old` with `old report.docx` in it. In File Explorer
+    right-click `hidden report.docx` > Properties > tick **Hidden** > OK, and do the same for the folder `Old` (choose
+    "Apply changes to this folder, subfolders and files" if asked). Ask `find files named report`: only
+    `shown report.docx` is listed, and neither the hidden file, nor the hidden folder, nor what is in it. Switch on
+    "Hidden items" in the View menu of Explorer: the files are seen there, and the answer to the same question does not
+    change (a hidden file is kept out of sight for the task whatever Explorer shows). Remove the three items again. If
+    not even `shown report.docx` is listed, the call that asks Windows for the attributes (`GetFileAttributesW`, through
+    koffi, which has not been run on Windows) failed, which is a fault to report: a file that Windows cannot say
+    anything of is kept out of sight.
 
 ### DR-07: Change instructions while a task is running
 

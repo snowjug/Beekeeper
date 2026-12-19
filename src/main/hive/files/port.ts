@@ -22,6 +22,11 @@ export interface FileSystemPort {
   stat(path: string): Promise<{ isFile: boolean; sizeBytes: number; modifiedAt: number } | null>;
   /** The path with every link resolved, or null when there is nothing there. */
   realpath(path: string): Promise<string | null>;
+  /**
+   * Whether Windows keeps the file or folder out of sight (its hidden or system attribute), which an ordinary name does
+   * not show. True too when that cannot be told: what is not known to be in sight is not shown.
+   */
+  isHidden(path: string): Promise<boolean>;
 }
 
 export interface FilePortDeps {
@@ -132,6 +137,8 @@ export function createFilePort(deps: FilePortDeps): FilePort {
           if (isProtectedBy(places, real)) continue;
           if (entry.kind === 'directory') {
             if (folder.depth < MAX_DEPTH && !SKIPPED_FOLDERS.has(name.toLowerCase())) {
+              // A folder that Windows keeps out of sight is not entered, and nothing in it is named.
+              if (await deps.fs.isHidden(path)) continue;
               queue.push({ root: folder.root, path, real, depth: folder.depth + 1 });
             }
             continue;
@@ -139,6 +146,9 @@ export function createFilePort(deps: FilePortDeps): FilePort {
           if (entry.kind !== 'file') continue;
           const lower = name.toLowerCase();
           if (!words.every((word) => lower.includes(word))) continue;
+          // Only what would be listed is asked about, which keeps a big folder quick. A file may be hidden by Windows
+          // whatever its name looks like.
+          if (await deps.fs.isHidden(path)) continue;
           const info = await deps.fs.stat(path);
           if (info === null || !info.isFile) continue;
           matches.push({
