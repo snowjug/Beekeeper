@@ -148,6 +148,13 @@ function setup(
       .reverse()
       .filter((entry) => entry.type === 'decision')
       .map((entry) => `${entry.kind} ${entry.verdict} ${entry.code}`);
+  /** How each step that ran ended, as the audit has it. */
+  const results = (): string[] =>
+    audit
+      .recent(100)
+      .reverse()
+      .filter((entry) => entry.type === 'result')
+      .map((entry) => `${entry.kind} ${entry.outcome}`);
   return {
     run,
     task,
@@ -159,6 +166,7 @@ function setup(
     logger,
     call,
     decisions,
+    results,
     audit,
     state,
   };
@@ -722,6 +730,23 @@ describe('a command that fails', () => {
     const outcome = await run(call('open_app', { name: 'notepad' }), task);
     expect(spies.launchApp).toHaveBeenCalledTimes(1);
     expect(outcome.status).toBe('failed');
+  });
+
+  it('is written down in the audit as a step that failed, as the timeline has it, and not as one that went well', async () => {
+    const { run, task, call, approvals, spies, results } = setup(
+      { autonomy: 'ask-risky' },
+      { programsOf, findApps: () => Promise.resolve([notepadMatch(0.99)]) },
+    );
+    approvals.autoAnswer = 'approved';
+    spies.launchApp.mockRejectedValueOnce(new SystemError('failed', 'It would not start.'));
+    expect((await run(call('open_app', { name: 'notepad' }), task)).status).toBe('failed');
+    expect(results()).toEqual(['app.open failed']);
+    // A command that reports it itself (the volume could not be changed) is a step that failed too.
+    spies.setVolume.mockRejectedValueOnce(new SystemError('failed', 'Windows refused.'));
+    expect((await run(call('set_volume', { action: 'set', percent: 30 }), task)).status).toBe(
+      'failed',
+    );
+    expect(results()).toEqual(['app.open failed', 'system.volume failed']);
   });
 
   it('is a step that did not work when the name is close to a few apps and the user is asked which: nothing was opened', async () => {

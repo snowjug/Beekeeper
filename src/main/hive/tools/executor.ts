@@ -369,7 +369,7 @@ export function createToolRunner(deps: ExecutorDeps): ToolRunner {
     const summary = gate?.summary ?? `${name}`;
     let result: CommandResult;
     if (gate !== null) {
-      const ran = await task.run(gate, work);
+      const ran = await task.run(gate, work, (value) => value.failed === true);
       if (ran.status === 'failed') {
         return outcome(
           name,

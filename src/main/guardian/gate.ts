@@ -112,8 +112,16 @@ export interface GuardTask {
   /** Untrusted content with signs of injection was read: every change needs a click now. */
   readonly tainted: boolean;
   authorize(request: GateRequest): Promise<GateOutcome>;
-  /** Authorizes, runs the work under the stop and records how it went. */
-  run<T>(request: GateRequest, execute: (signal: AbortSignal) => Promise<T>): Promise<GateRun<T>>;
+  /**
+   * Authorizes, runs the work under the stop and records how it went. A work that returns is `ok` unless `failed` says
+   * that what it returned is the report of a step that did not work (a command that could not do what it was asked
+   * returns such a report instead of throwing): the audit says `failed` then, as the timeline does.
+   */
+  run<T>(
+    request: GateRequest,
+    execute: (signal: AbortSignal) => Promise<T>,
+    failed?: (value: T) => boolean,
+  ): Promise<GateRun<T>>;
   /** Wraps text read from the screen, the web or a file as data and watches it for injection. */
   observe(
     content: string,
@@ -346,6 +354,7 @@ class Task implements GuardTask {
   async run<T>(
     request: GateRequest,
     execute: (signal: AbortSignal) => Promise<T>,
+    failed?: (value: T) => boolean,
   ): Promise<GateRun<T>> {
     const outcome = await this.authorize(request);
     if (outcome.status !== 'allowed') return outcome;
@@ -377,7 +386,8 @@ class Task implements GuardTask {
         result('cancelled', 'stopped before the step finished');
         return { status: 'stopped', decision: synthetic('stopped', decision.risk) };
       }
-      result('ok');
+      if (failed?.(value) === true) result('failed', 'the step reported that it did not work');
+      else result('ok');
       return { status: 'done', value, decision, approvedBy };
     } catch (error) {
       if (this.scope.stopped) {
