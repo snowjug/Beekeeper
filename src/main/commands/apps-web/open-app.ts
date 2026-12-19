@@ -12,6 +12,11 @@ import { findKnownSite, type KnownSite } from './sites';
 export interface OpenAppSlots {
   /** The app name as spoken, without articles ("vs code"). */
   query: string;
+  /**
+   * Set by a step of a task that was checked first: the key of the one app that may be opened (a name that comes close to
+   * the name of a program is judged by the program that opens), or null when none may be. Another app is not opened.
+   */
+  expect?: string | null;
 }
 
 const OPEN_VERBS = ['open', 'launch', 'start', 'run', 'fire up', 'boot up', 'bring up', 'load'];
@@ -111,28 +116,73 @@ export const openAppCommand = defineCommand<OpenAppSlots>({
     return query.split(' ').length > MAX_AMBIGUOUS_WORDS ? null : { slots: { query }, score: 0.52 };
   },
 
-  async run({ query }, ctx) {
+  async run({ query, expect }, ctx) {
     const { system } = ctx.services;
     let matches: AppMatch[] = [];
     let lookupError: unknown;
     try {
-      matches = await system.findApps(query, MAX_CHOICES + 2);
+      matches = await system.findApps(query, APP_LOOKUP_LIMIT);
     } catch (error) {
       lookupError = error;
     }
 
-    const [best, second] = matches;
-    const clearWinner = best !== undefined && isClearWinner(best, second);
-
-    if (best !== undefined && clearWinner && best.score >= EXACT_SCORE) return launch(ctx, best);
-    const site = findKnownSite(query);
-    if (site !== null) return openSite(ctx, site);
-    if (best !== undefined && clearWinner && best.score >= LAUNCH_SCORE) return launch(ctx, best);
-    if (matches.length > 0) return askWhich(ctx, query, matches.slice(0, MAX_CHOICES));
-    if (lookupError !== undefined) return failureResult(ctx, 'look through your apps', lookupError);
-    return notFound(ctx, query);
+    const decision = decideLaunch(query, matches);
+    switch (decision.kind) {
+      case 'launch':
+        // An app that was checked before it was opened is the only one that is: another one has come to the top since.
+        if (expect !== undefined && expect !== decision.match.app.key) return notTheOneChecked(ctx);
+        return launch(ctx, decision.match);
+      case 'site':
+        return openSite(ctx, decision.site);
+      case 'choose':
+        return askWhich(ctx, query, decision.choices);
+      case 'none':
+        if (lookupError !== undefined) {
+          return failureResult(ctx, 'look through your apps', lookupError);
+        }
+        return notFound(ctx, query);
+    }
   },
 });
+
+/** How many apps are looked for: what decides is the best and the runner-up, and a few more are offered. */
+export const APP_LOOKUP_LIMIT = MAX_CHOICES + 2;
+
+/** What the command does with what was found for a name: the same for the check before it and for the step itself. */
+export type LaunchDecision =
+  | { kind: 'launch'; match: AppMatch }
+  | { kind: 'site'; site: KnownSite }
+  | { kind: 'choose'; choices: readonly AppMatch[] }
+  | { kind: 'none' };
+
+export function decideLaunch(query: string, matches: readonly AppMatch[]): LaunchDecision {
+  const [best, second] = matches;
+  const clearWinner = best !== undefined && isClearWinner(best, second);
+  if (best !== undefined && clearWinner && best.score >= EXACT_SCORE) {
+    return { kind: 'launch', match: best };
+  }
+  const site = findKnownSite(query);
+  if (site !== null) return { kind: 'site', site };
+  if (best !== undefined && clearWinner && best.score >= LAUNCH_SCORE) {
+    return { kind: 'launch', match: best };
+  }
+  if (matches.length > 0) return { kind: 'choose', choices: matches.slice(0, MAX_CHOICES) };
+  return { kind: 'none' };
+}
+
+function notTheOneChecked(ctx: RunContext): CommandResult {
+  return {
+    cards: [
+      statusCard(ctx, {
+        tone: 'warning',
+        icon: 'app',
+        title: 'Another app would have opened than the one that was checked',
+        detail: 'Nothing was opened. Say the name of the app again.',
+      }),
+    ],
+    failed: true,
+  };
+}
 
 /**
  * An app wins when nothing comes close to it: the runner-up is weak, the lead is clear, or the

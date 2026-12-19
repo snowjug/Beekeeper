@@ -4,7 +4,9 @@ import { GuardianSchema, type GuardianSettings } from '@shared/guardian/policy';
 import type { ToolCall } from '@main/ai/chat';
 import { allCommands } from '@main/commands';
 import type { AnyCommandModule, DictionaryService, TimerRecord } from '@main/commands/types';
-import type { SystemApi } from '@main/system/types';
+import type { AppMatch, SystemApi } from '@main/system/types';
+import { rankApps } from '@main/system/appRanking';
+import { builtinApps } from '@main/system/builtinApps';
 import { programsOf } from '@main/system/appPrograms';
 import { AuditLog } from '@main/guardian/audit';
 import { Guardian } from '@main/guardian/gate';
@@ -45,6 +47,8 @@ function setup(
     modules?: readonly AnyCommandModule[];
     programsOf?: (app: string) => readonly string[];
     handlers?: HandlerPort;
+    /** How the apps of the PC are looked for; absent: there are none. */
+    findApps?: SystemApi['findApps'];
   } = {},
 ) {
   const storage = new MemoryAuditStorage();
@@ -91,6 +95,7 @@ function setup(
       launchApp: spies.launchApp,
       power: spies.power,
       emptyRecycleBin: spies.emptyRecycleBin,
+      ...(options.findApps === undefined ? {} : { findApps: options.findApps }),
     }),
     timers: { ...base.timers, startTimer: spies.startTimer, schedule: spies.schedule },
     notes: { ...base.notes, clear: spies.notesClear, list: spies.notesList },
@@ -577,6 +582,115 @@ describe('an app a model names in other words than Windows does', () => {
     const outcome = await run(call('open_app', { name: 'Notepad' }), task);
     expect(outcome.status).toBe('done');
     expect(decisions()).toEqual(['app.open ask ask-every-time']);
+  });
+});
+
+describe('an app that a name only comes close to, which is the one that opens', () => {
+  /** The apps as the command finds them: the real ranking over the real catalogue of the programs of Windows. */
+  const catalogue: SystemApi['findApps'] = (query, limit = 5) =>
+    Promise.resolve(rankApps(query, builtinApps(), limit));
+
+  it.each([
+    ['command', 'Command Prompt'],
+    ['console', 'Command Prompt'],
+    ['power shell', 'Windows PowerShell'],
+    ['powershel', 'Windows PowerShell'],
+    ['registry', 'Registry Editor'],
+    ['task manage', 'Task Manager'],
+    ['device', 'Device Manager'],
+    ['event', 'Event Viewer'],
+  ])(
+    'is not opened when it is a program that is never touched: %s opens %s',
+    async (name, opens) => {
+      const { run, task, call, approvals, spies, decisions } = setup(
+        { autonomy: 'ask-risky' },
+        { programsOf, findApps: catalogue },
+      );
+      // The name is not the name of the program, but it is the program that the command would start.
+      expect((await catalogue(name, 5))[0]?.app.name).toBe(opens);
+      const outcome = await run(call('open_app', { name }), task);
+      expect(outcome.status).toBe('denied');
+      expect(outcome.observation).toContain('never-touch list');
+      expect(approvals.asked).toHaveLength(0);
+      expect(spies.launchApp).not.toHaveBeenCalled();
+      expect(decisions()).toEqual(['app.open deny app-blocked']);
+    },
+  );
+
+  it('is held to the never-touch rule of the user for the program that opens, and not for the words that were said', async () => {
+    const { run, task, call, approvals, spies } = setup(
+      { autonomy: 'ask-risky', appRules: [{ app: 'notepad', access: 'never' }] },
+      { programsOf, findApps: catalogue },
+    );
+    const outcome = await run(call('open_app', { name: 'notepa' }), task);
+    expect(outcome.status).toBe('denied');
+    expect(approvals.asked).toHaveLength(0);
+    expect(spies.launchApp).not.toHaveBeenCalled();
+  });
+
+  it('is opened when the program that opens is an ordinary one, and it is that one that is opened', async () => {
+    const { run, task, call, approvals, spies } = setup(
+      { autonomy: 'ask-risky' },
+      { programsOf, findApps: catalogue },
+    );
+    const outcome = await run(call('open_app', { name: 'notepa' }), task);
+    expect(outcome.status).toBe('done');
+    expect(approvals.asked).toHaveLength(0);
+    expect(spies.launchApp).toHaveBeenCalledTimes(1);
+    expect(spies.launchApp.mock.calls[0]?.[0]).toMatchObject({ name: 'Notepad' });
+  });
+
+  it('asks about every one of them when the apps cannot be listed, at the level that lets small steps run', async () => {
+    const broken: SystemApi['findApps'] = () => Promise.reject(new Error('the list is not there'));
+    const { run, task, call, approvals, spies } = setup(
+      { autonomy: 'ask-risky' },
+      { programsOf, findApps: broken },
+    );
+    approvals.autoAnswer = 'declined';
+    const outcome = await run(call('open_app', { name: 'notepad' }), task);
+    expect(outcome.status).toBe('declined');
+    expect(approvals.asked).toHaveLength(1);
+    expect(spies.launchApp).not.toHaveBeenCalled();
+  });
+
+  it('does not open an app when none was found for the name at the check, and one is found when it is opened', async () => {
+    let calls = 0;
+    const prompt = builtinApps().find((candidate) => candidate.name === 'Command Prompt');
+    if (prompt === undefined) throw new Error('Command Prompt is not in the catalogue');
+    const appearing: SystemApi['findApps'] = () => {
+      calls += 1;
+      return Promise.resolve(calls === 1 ? [] : [{ app: prompt, score: 0.99 }]);
+    };
+    const { run, task, call, spies } = setup(
+      { autonomy: 'ask-risky' },
+      { programsOf, findApps: appearing },
+    );
+    const outcome = await run(call('open_app', { name: 'zzz' }), task);
+    expect(outcome.status).toBe('failed');
+    expect(spies.launchApp).not.toHaveBeenCalled();
+  });
+
+  it('does not open an app that is not the one that was checked, between the check and the opening', async () => {
+    let calls = 0;
+    const match = (name: string): AppMatch => {
+      const app = builtinApps().find((candidate) => candidate.name === name);
+      if (app === undefined) throw new Error(`${name} is not in the catalogue`);
+      return { app, score: 0.99 };
+    };
+    const [notepad, prompt] = [match('Notepad'), match('Command Prompt')];
+    const changing: SystemApi['findApps'] = () => {
+      calls += 1;
+      // The first lookup is the one that is checked; the next finds another program under the same name.
+      return Promise.resolve(calls === 1 ? [notepad] : [prompt]);
+    };
+    const { run, task, call, approvals, spies } = setup(
+      { autonomy: 'ask-risky' },
+      { programsOf, findApps: changing },
+    );
+    const outcome = await run(call('open_app', { name: 'notepad' }), task);
+    expect(approvals.asked).toHaveLength(0);
+    expect(outcome.status).toBe('failed');
+    expect(spies.launchApp).not.toHaveBeenCalled();
   });
 });
 

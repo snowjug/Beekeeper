@@ -8,6 +8,7 @@
 import type { Card, CommandResult, ConfirmCard, ConversationTurn, Picture } from '@shared/cards';
 import type { Logger } from '@shared/logger';
 import type { ToolCall } from '../../ai/chat';
+import { APP_LOOKUP_LIMIT, decideLaunch } from '../../commands/apps-web/open-app';
 import { runIntent } from '../../commands/runner';
 import type {
   AnyCommandModule,
@@ -110,18 +111,49 @@ function notRun(
   }
 }
 
+/** What a command will start for a name: the app, none, or that it cannot be told. */
+type Launch = { kind: 'app'; name: string; key: string } | { kind: 'none' } | { kind: 'unknown' };
+
+/** Looks for the app as the command does, with the same list and the same choice, so that what is checked is what opens. */
+async function launchOf(query: string, system: CommandServices['system']): Promise<Launch> {
+  try {
+    const decision = decideLaunch(query, await system.findApps(query, APP_LOOKUP_LIMIT));
+    return decision.kind === 'launch'
+      ? { kind: 'app', name: decision.match.app.name, key: decision.match.app.key }
+      : { kind: 'none' };
+  } catch {
+    // A list of apps that cannot be had is an answer that is not known.
+    return { kind: 'unknown' };
+  }
+}
+
 /**
- * What Guardian is asked about a step. A step that hands something to Windows, to be opened in the program that the user
- * chose for it, is about that program: it is added to the step, so that the rules for apps hold for it as they do for an
- * app that is named. A program that cannot be told is said to be unknown and never left out: a step that the rules
- * cannot be held to must not look like one that has none.
+ * What Guardian is asked about a step, and what the command is told to do. A step that hands something to Windows, to
+ * be opened in the program that the user chose for it, is about that program: it is added to the step, so that the rules
+ * for apps hold for it as they do for an app that is named. So is a step that starts the app that a name comes closest
+ * to (the program that opens is what the rules are about, and "command" opens the Command Prompt), and the command is told
+ * to open that app and no other. A program that cannot be told is said to be unknown and never left out: a step that the
+ * rules cannot be held to must not look like one that has none.
  */
 async function gateOf(
   planned: Extract<ToolPlan, { ok: true }>,
   handlers: HandlerPort | undefined,
-): Promise<GateRequest | null> {
-  const { gate, opens } = planned;
-  if (gate === null || opens === undefined) return gate;
+  system: CommandServices['system'],
+): Promise<{ gate: GateRequest | null; slots: unknown }> {
+  const { gate, opens, launches } = planned;
+  if (gate === null) return { gate, slots: planned.slots };
+  const launch = launches === undefined ? undefined : await launchOf(launches, system);
+  const slots =
+    launch === undefined || launch.kind === 'unknown'
+      ? planned.slots
+      : { ...(planned.slots as object), expect: launch.kind === 'app' ? launch.key : null };
+  if (launch?.kind === 'app') {
+    return { gate: { ...gate, target: { ...gate.target, handler: launch.name } }, slots };
+  }
+  if (launch?.kind === 'unknown') {
+    return { gate: { ...gate, target: { ...gate.target, appUnknown: true } }, slots };
+  }
+  if (opens === undefined) return { gate, slots };
   let program: string | null = null;
   try {
     program = (await handlers?.programFor(opens)) ?? null;
@@ -134,7 +166,7 @@ async function gateOf(
     ...gate.target,
     ...(program === null ? { appUnknown: true } : named ? { handler: program } : { app: program }),
   };
-  return { ...gate, target };
+  return { gate: { ...gate, target }, slots };
 }
 
 export function createToolRunner(deps: ExecutorDeps): ToolRunner {
@@ -198,6 +230,9 @@ export function createToolRunner(deps: ExecutorDeps): ToolRunner {
         },
       },
     };
+    // What Guardian is asked, and what the command is told, are settled before anything else: the program that a
+    // step starts is looked for first, and it is that one that the command is told to open.
+    const { gate, slots } = await gateOf(planned, deps.handlers, deps.services().system);
     const work = (signal: AbortSignal): Promise<CommandResult> => {
       const ctx: RunContext = {
         now: now(),
@@ -208,10 +243,9 @@ export function createToolRunner(deps: ExecutorDeps): ToolRunner {
         signal,
         newId: deps.newId,
       };
-      return runIntent({ command: module, slots: planned.slots, score: 1, input: NO_INPUT }, ctx);
+      return runIntent({ command: module, slots, score: 1, input: NO_INPUT }, ctx);
     };
 
-    const gate = await gateOf(planned, deps.handlers);
     const summary = gate?.summary ?? `${name}`;
     let result: CommandResult;
     if (gate !== null) {

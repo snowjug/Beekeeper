@@ -36,6 +36,12 @@ export type ToolPlan =
        * and adds it to the step before Guardian is asked.
        */
       opens?: HandedOver;
+      /**
+       * The name of an app that the command starts, by looking for the app that the name comes closest to: the app that
+       * opens, and not the name that was said, is what Guardian's rules for apps are held to. The executor looks for it
+       * as the command will, adds its program to the step, and lets the command open that app and no other.
+       */
+      launches?: string;
     }
   | { ok: false; message: string };
 

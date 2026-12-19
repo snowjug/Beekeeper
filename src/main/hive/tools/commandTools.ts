@@ -37,6 +37,7 @@ function plan(
   gate: GateRequest | null,
   confirmations?: Extract<ToolPlan, { ok: true }>['confirmations'],
   opens?: HandedOver,
+  launches?: string,
 ): ToolPlan {
   return {
     ok: true,
@@ -45,6 +46,7 @@ function plan(
     gate,
     ...(confirmations === undefined ? {} : { confirmations }),
     ...(opens === undefined ? {} : { opens }),
+    ...(launches === undefined ? {} : { launches }),
   };
 }
 
@@ -104,6 +106,7 @@ const openApp = defineTool({
       undefined,
       // With no installed app of that name the command opens the site of that name, which Windows hands to the browser.
       findKnownSite(query) === null ? undefined : inTheBrowser('https'),
+      query,
     );
   },
 });

@@ -503,6 +503,11 @@ as tasks.
 8. Under **Try it** choose "Open an app (low)" and type `Task Manager` (the words a person says, not `taskmgr`) in
    "Program it touches". The answer must read **Refused**: "This app is on the never-touch list." Do the same with
    `Command Prompt` and `Git Bash`. Then add a "Never touch" rule for `code` and try `VS Code`: **Refused** as well.
+   "Try it" only knows the name that you type. A task that says a name that only comes close to a program is held to the
+   program that opens: with **Plan tasks** on and Guardian on "Ask for risky steps", say `open command and then tell me what
+is open`: the task says that the step is not allowed ("This app is on the never-touch list") and no Command Prompt
+   opens, though `command` is not the name of any program. The same for `open registry and then tell me what you see`
+   and `open device and then tell me what you see`.
 9. A web address, a search, a file and a mail draft open in the program that Windows chose for them, and the rules hold
    for that program, when a task opens them. Say each request as a task, with "and then tell me ..." after it: a request
    that a command knows on its own (`open github.com`, `open youtube`, `search for cats`) is done by that command at
