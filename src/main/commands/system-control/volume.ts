@@ -93,16 +93,17 @@ export const volumeCommand = defineCommand<VolumeSlots>({
         case 'step':
           state = await system.adjustVolume(
             slots.direction === 'up' ? slots.amount : -slots.amount,
+            ctx.signal,
           );
           break;
         case 'set':
-          state = await system.setVolume(slots.percent);
+          state = await system.setVolume(slots.percent, ctx.signal);
           break;
         case 'mute':
-          state = await system.setMuted(true);
+          state = await system.setMuted(true, ctx.signal);
           break;
         case 'unmute':
-          state = await system.setMuted(false);
+          state = await system.setMuted(false, ctx.signal);
           break;
         case 'get':
           state = await system.getVolume();

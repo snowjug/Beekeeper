@@ -102,7 +102,7 @@ describe('dark mode run', () => {
       const harness = createHarness({ system: { setDarkMode: () => Promise.resolve(applied) } });
       const result = await runCommand(darkModeCommand, slots, harness);
 
-      expect(harness.system.setDarkMode).toHaveBeenCalledWith(slots.mode);
+      expect(harness.system.setDarkMode).toHaveBeenCalledWith(slots.mode, harness.ctx.signal);
       expect(result.cards[0]).toMatchObject({
         kind: 'status',
         tone: 'success',

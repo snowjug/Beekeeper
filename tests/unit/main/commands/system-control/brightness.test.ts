@@ -109,7 +109,7 @@ describe('brightness run', () => {
     });
     const result = await runCommand(brightnessCommand, up(20), harness);
 
-    expect(harness.system.setBrightness).toHaveBeenCalledWith(70);
+    expect(harness.system.setBrightness).toHaveBeenCalledWith(70, harness.ctx.signal);
     expect(result.cards[0]).toMatchObject({
       kind: 'status',
       tone: 'success',
@@ -128,11 +128,11 @@ describe('brightness run', () => {
       },
     });
     await runCommand(brightnessCommand, down(30), harness);
-    expect(harness.system.setBrightness).toHaveBeenLastCalledWith(0);
+    expect(harness.system.setBrightness).toHaveBeenLastCalledWith(0, harness.ctx.signal);
 
     harness.system.getBrightness.mockResolvedValue(95);
     await runCommand(brightnessCommand, up(30), harness);
-    expect(harness.system.setBrightness).toHaveBeenLastCalledWith(100);
+    expect(harness.system.setBrightness).toHaveBeenLastCalledWith(100, harness.ctx.signal);
   });
 
   it('shows the level the panel really applied', async () => {
@@ -140,7 +140,7 @@ describe('brightness run', () => {
       system: { setBrightness: () => Promise.resolve(68) },
     });
     const result = await runCommand(brightnessCommand, set(70), harness);
-    expect(harness.system.setBrightness).toHaveBeenCalledWith(70);
+    expect(harness.system.setBrightness).toHaveBeenCalledWith(70, harness.ctx.signal);
     expect(result.cards[0]).toMatchObject({ title: 'Brightness 68%' });
   });
 

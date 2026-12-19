@@ -106,7 +106,7 @@ export const settingsPagesCommand = defineCommand<SettingsPageSlots>({
   async run({ page }, ctx) {
     const label = LABELS[page];
     try {
-      await ctx.services.system.openSettingsPage(page);
+      await ctx.services.system.openSettingsPage(page, ctx.signal);
     } catch (error) {
       return failureResult(ctx, `open the ${label} settings`, error);
     }

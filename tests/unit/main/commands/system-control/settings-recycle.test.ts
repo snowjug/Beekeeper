@@ -93,7 +93,7 @@ describe('settings pages run', () => {
     const harness = createHarness({ system: { openSettingsPage: () => Promise.resolve() } });
     const result = await runCommand(settingsPagesCommand, { page }, harness);
 
-    expect(harness.system.openSettingsPage).toHaveBeenCalledWith(page);
+    expect(harness.system.openSettingsPage).toHaveBeenCalledWith(page, harness.ctx.signal);
     expect(result.cards[0]).toMatchObject({
       kind: 'status',
       tone: 'success',

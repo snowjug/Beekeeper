@@ -25,6 +25,8 @@ const EXPECTED_FAILURES: ReadonlySet<SystemError['code']> = new Set([
 
 /** A friendly card for a failed action; `action` completes "I couldn't ...". Never throws. */
 export function failureResult(ctx: RunContext, action: string, error: unknown): CommandResult {
+  // A run that was stopped (Esc, a Stop button) ended the helper itself: that is no failure to apologise for.
+  if (ctx.signal.aborted) return { cards: [], failed: true };
   ctx.logger.warn(`Could not ${action}`, error);
   const expected = error instanceof SystemError && EXPECTED_FAILURES.has(error.code);
   const detail =
