@@ -57,6 +57,25 @@ const DEFAULT_MAX_FILE_BYTES = 1024 * 1024;
 const DEFAULT_MAX_FILES = 5;
 const HEX_64 = /^[0-9a-f]{64}$/;
 const FILE_NAME = /^audit-(\d{6})\.jsonl$/;
+const VERDICTS: readonly unknown[] = ['allow', 'ask', 'deny'];
+const OUTCOMES: readonly unknown[] = [
+  'approved',
+  'declined',
+  'expired',
+  'ok',
+  'failed',
+  'cancelled',
+];
+const TEXT_FIELDS = [
+  'taskId',
+  'actor',
+  'kind',
+  'code',
+  'risk',
+  'summary',
+  'detail',
+  'note',
+] as const;
 
 /** The order the fields are hashed in, so the hash never depends on how a line was written. */
 const FIELD_ORDER = [
@@ -118,6 +137,23 @@ function cleanRecord(record: AuditRecord): AuditRecord {
   return clean;
 }
 
+/**
+ * Whether the fields that an entry may have are what they are written as: text where text is, one of the known words
+ * where there are words, a number where there is one, and no field that no entry has. A line that was damaged (or written
+ * by hand) must not be handed to what shows it, and a field that is not in the hash cannot be left to say what it likes.
+ */
+function fieldsAreRight(entry: Record<string, unknown>): boolean {
+  const known: ReadonlySet<string> = new Set([...FIELD_ORDER, 'hash']);
+  if (Object.keys(entry).some((key) => !known.has(key))) return false;
+  for (const field of TEXT_FIELDS) {
+    if (entry[field] !== undefined && typeof entry[field] !== 'string') return false;
+  }
+  if (entry['verdict'] !== undefined && !VERDICTS.includes(entry['verdict'])) return false;
+  if (entry['outcome'] !== undefined && !OUTCOMES.includes(entry['outcome'])) return false;
+  const took = entry['durationMs'];
+  return took === undefined || (typeof took === 'number' && Number.isFinite(took));
+}
+
 function parseEntry(line: string): AuditEntry | AuditProblem {
   let raw: unknown;
   try {
@@ -137,7 +173,8 @@ function parseEntry(line: string): AuditEntry | AuditProblem {
     typeof entry['prev'] === 'string' &&
     HEX_64.test(entry['prev']) &&
     typeof entry['hash'] === 'string' &&
-    HEX_64.test(entry['hash']);
+    HEX_64.test(entry['hash']) &&
+    fieldsAreRight(entry);
   return valid ? (entry as unknown as AuditEntry) : 'bad-entry';
 }
 

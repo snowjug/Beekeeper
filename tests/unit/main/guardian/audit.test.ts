@@ -280,6 +280,61 @@ describe('verify', () => {
     storage.setLines('audit-000001.jsonl', [line]);
     expect(log.verify()).toMatchObject({ ok: false, problem, file: 'audit-000001.jsonl', line: 1 });
   });
+
+  describe('an entry whose fields are not of the type that they are written as', () => {
+    /** A well-formed entry, one of whose fields is replaced: the hash is not what is looked at first. */
+    function withField(field: string, value: unknown) {
+      const { log, storage, clock } = setup();
+      const entry = log.append({ type: 'decision', kind: 'input.click', verdict: 'allow' });
+      clock.tick();
+      storage.setLines('audit-000001.jsonl', [JSON.stringify({ ...entry, [field]: value })]);
+      return { log, storage, reopened: new AuditLog({ storage, now: clock.now }) };
+    }
+
+    it.each([
+      ['a note that is an object', 'note', { corrupt: true }],
+      ['a summary that is a number', 'summary', 7],
+      ['a detail that is a list', 'detail', ['a']],
+      ['a task id that is not text', 'taskId', 12],
+      ['an actor that is not text', 'actor', null],
+      ['a kind that is not text', 'kind', {}],
+      ['a code that is not text', 'code', false],
+      ['a risk that is not text', 'risk', 1],
+      ['a verdict that none of the three', 'verdict', 'maybe'],
+      ['an outcome that none of the known', 'outcome', 'exploded'],
+      ['a duration that is not a number', 'durationMs', '5'],
+      ['a field that no entry has', 'extra', 'hello'],
+    ])(
+      'is reported as an entry of the wrong shape, and is not handed on to be shown: %s',
+      (_what, field, value) => {
+        const { reopened } = withField(field, value);
+        expect(reopened.verify()).toMatchObject({ ok: false, problem: 'bad-entry', line: 1 });
+        expect(reopened.status().healthy).toBe(false);
+        expect(reopened.recent(10)).toEqual([]);
+      },
+    );
+
+    it('still hands on an entry whose fields are all as written', () => {
+      const { log, storage, clock } = setup();
+      log.append({
+        type: 'result',
+        taskId: 't',
+        actor: 'queen',
+        kind: 'input.click',
+        verdict: 'allow',
+        code: 'autonomous',
+        risk: 'low',
+        outcome: 'ok',
+        summary: 'Click Save',
+        detail: 'ok',
+        durationMs: 12,
+        note: 'n',
+      });
+      const reopened = new AuditLog({ storage, now: clock.now });
+      expect(reopened.verify()).toMatchObject({ ok: true, entries: 1 });
+      expect(reopened.recent(10)).toHaveLength(1);
+    });
+  });
 });
 
 describe('rotation', () => {
