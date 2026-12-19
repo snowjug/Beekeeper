@@ -347,7 +347,9 @@ export class DeskDiveEngine implements DesktopPort {
     this.stoppedOnPurpose = false;
     // A stop that is asked for from here on is not undone by this resume, however late the program gets to it.
     const asked = this.stops;
-    const answer = await this.call('session_resume', {}, signal, this.timeouts.observeMs);
+    const answer = await this.call('session_resume', {}, signal, this.timeouts.observeMs, {
+      endIfGivenUp: true,
+    });
     // The program may have applied the resume after a stop that came while it was on its way (what was sent is not taken back):
     // the session is put back, whatever the answer says of it.
     if (this.stops !== asked) {
@@ -610,7 +612,7 @@ export class DeskDiveEngine implements DesktopPort {
     args: Record<string, unknown>,
     signal: AbortSignal,
     timeoutMs: number,
-    options: { stopIfGivenUp?: boolean } = {},
+    options: { stopIfGivenUp?: boolean; endIfGivenUp?: boolean } = {},
   ): Promise<ToolResult> {
     // What was asked for before a stop is not sent after it: a resume that waited for the engine's own stop to be over
     // and was asked before the user's stop came in the meantime is not sent either, so the counter is taken first.
@@ -640,6 +642,17 @@ export class DeskDiveEngine implements DesktopPort {
       // nobody waits for any more does not take it back. Only a stop does.
       if (options.stopIfGivenUp === true && sent && failed.code === 'stopped' && signal.aborted) {
         this.stopOwn();
+      }
+      // A request whose answer is not heard (the task gave up on it, or the program did not answer in time) may still be
+      // done, late, over a stop that came meanwhile, and nothing that was sent is taken back. For a resume that is not
+      // risked: the program is ended, and a new one is started at the next look.
+      if (
+        options.endIfGivenUp === true &&
+        sent &&
+        (failed.code === 'stopped' || failed.code === 'timeout')
+      ) {
+        this.deps.logger.warn('A resume that was sent was given up, so DeskDive was ended');
+        this.drop(client);
       }
       throw failed;
     }

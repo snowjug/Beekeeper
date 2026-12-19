@@ -32,8 +32,11 @@ export class FakeDeskDive {
   generation = 1;
   /** The program does not say which generation it is in (another version of it, or a reply that is not as it should be). */
   omitGeneration = false;
-  /** How session_resume is answered: with the status of the session, as the program does, or with something that is not one. */
-  resumeAnswer: 'status' | 'garbled' | 'stopped' | 'error' = 'status';
+  /**
+   * How session_resume is answered: with the status of the session, as the program does, or with something that is not one;
+   * 'error' is a result that says that it did not go on, and 'refused' is a refusal of the request itself (a protocol error).
+   */
+  resumeAnswer: 'status' | 'garbled' | 'stopped' | 'error' | 'refused' = 'status';
   /**
    * As the real program does: a status that is asked while a step runs is answered only when that step is over, which a stop
    * (or a takeover) brings about, and then with the state that the session is in by then.
@@ -198,6 +201,11 @@ export class FakeDeskDive {
         }
         return;
       case 'session_resume':
+        if (this.resumeAnswer === 'refused') {
+          // The request itself is turned down, as a protocol error: the program has answered, and did nothing.
+          proc.fail(id, -32602, 'Cannot resume');
+          return;
+        }
         if (this.resumeAnswer === 'error') {
           // The program could not go on: the session stays as it is, and the answer says that it is an error.
           proc.reply(id, this.result(this.status(), true));

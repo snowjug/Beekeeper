@@ -1568,6 +1568,54 @@ describe('which stop or takeover the session is in', () => {
       expect(deskdive.state).toBe('ready');
       expect(deskdive.called('session_stop')).toHaveLength(0);
     });
+
+    it('ends the program when the resume that was sent is given up: it may still be done, late, and nothing is waiting to put a stop back', async () => {
+      const { engine, deskdive, launcher } = setup();
+      const task = new AbortController();
+      await engine.state(task.signal);
+      deskdive.userTakesOver();
+      deskdive.defer.add('session_resume');
+      const resuming = codeOf(engine.resume(task.signal));
+      await settle();
+      expect(deskdive.called('session_resume')).toHaveLength(1);
+      // The task is stopped: the resume is given up, and the stop is answered before the program gets to the resume.
+      task.abort();
+      expect(await resuming).toBe('stopped');
+      await engine.stop();
+      expect(launcher.last.killed).toBe(true);
+      deskdive.releaseDeferred();
+      await settle();
+      // Nothing of that program can go on: the next ask starts a new one.
+      expect(launcher.started).toHaveLength(1);
+      await engine.state(new AbortController().signal);
+      expect(launcher.started).toHaveLength(2);
+    });
+
+    it('ends the program when the resume that was sent is not answered in time', async () => {
+      const { engine, deskdive, launcher } = setup();
+      const signal = new AbortController().signal;
+      await engine.state(signal);
+      deskdive.userTakesOver();
+      deskdive.silent.add('session_resume');
+      vi.useFakeTimers();
+      const resuming = codeOf(engine.resume(signal));
+      await vi.advanceTimersByTimeAsync(2500);
+      expect(await resuming).toBe('timeout');
+      expect(launcher.last.killed).toBe(true);
+    });
+
+    it('does not end the program for a resume that was not given up: what the program answered, even a refusal, is an answer', async () => {
+      const { engine, deskdive, launcher } = setup();
+      const signal = new AbortController().signal;
+      await engine.state(signal);
+      deskdive.userTakesOver();
+      deskdive.resumeAnswer = 'refused';
+      expect(await codeOf(engine.resume(signal))).toBe('rejected');
+      expect(launcher.last.killed).toBe(false);
+      deskdive.resumeAnswer = 'error';
+      expect(await codeOf(engine.resume(signal))).toBe('rejected');
+      expect(launcher.last.killed).toBe(false);
+    });
   });
 });
 
