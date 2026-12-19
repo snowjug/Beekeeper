@@ -694,6 +694,75 @@ describe('an app that a name only comes close to, which is the one that opens', 
   });
 });
 
+describe('an app that was checked, and the page that has the same name', () => {
+  const found = (name: string): AppMatch => ({
+    app: { name, key: name.toLowerCase(), kind: 'uwp', target: `${name}.App_1!App` },
+    score: 1,
+  });
+  /** A list of apps that gives one answer for each time that it is asked, and the last one after that. */
+  const asked = (...answers: AppMatch[][]): SystemApi['findApps'] => {
+    let at = 0;
+    return () => {
+      const answer = answers[Math.min(at, answers.length - 1)] ?? [];
+      at += 1;
+      return Promise.resolve(answer);
+    };
+  };
+  const chrome: HandlerPort = { programFor: () => Promise.resolve('chrome') };
+  const browserNever: Partial<GuardianSettings> = {
+    autonomy: 'ask-risky',
+    appRules: [{ app: 'chrome', access: 'never' }],
+  };
+
+  it('is not opened as a page when the app is gone by the time it opens, though the browser is never touched', async () => {
+    const { run, task, call, approvals, spies, services } = setup(browserNever, {
+      programsOf,
+      findApps: asked([found('Netflix')], []),
+      handlers: chrome,
+    });
+    const outcome = await run(call('open_app', { name: 'netflix' }), task);
+    expect(outcome.status).toBe('failed');
+    expect(approvals.asked).toHaveLength(0);
+    expect(spies.launchApp).not.toHaveBeenCalled();
+    expect(services.ui.openExternal).not.toHaveBeenCalled();
+  });
+
+  it('is opened as the app, and only as the app, while it is there', async () => {
+    const { run, task, call, spies, services } = setup(browserNever, {
+      programsOf,
+      findApps: asked([found('Netflix')]),
+      handlers: chrome,
+    });
+    const outcome = await run(call('open_app', { name: 'netflix' }), task);
+    expect(outcome.status).toBe('done');
+    expect(spies.launchApp.mock.calls[0]?.[0]).toMatchObject({ name: 'Netflix' });
+    expect(services.ui.openExternal).not.toHaveBeenCalled();
+  });
+
+  it('is opened as a page when there was no app at the check and the browser may be used', async () => {
+    const { run, task, call, spies, services } = setup(
+      { autonomy: 'ask-risky' },
+      { programsOf, findApps: asked([]), handlers: chrome },
+    );
+    const outcome = await run(call('open_app', { name: 'netflix' }), task);
+    expect(outcome.status).toBe('done');
+    expect(services.ui.openExternal).toHaveBeenCalledTimes(1);
+    expect(spies.launchApp).not.toHaveBeenCalled();
+  });
+
+  it('is not opened as a page when there was no app at the check and the browser is never touched', async () => {
+    const { run, task, call, spies, services } = setup(browserNever, {
+      programsOf,
+      findApps: asked([]),
+      handlers: chrome,
+    });
+    const outcome = await run(call('open_app', { name: 'netflix' }), task);
+    expect(outcome.status).toBe('denied');
+    expect(services.ui.openExternal).not.toHaveBeenCalled();
+    expect(spies.launchApp).not.toHaveBeenCalled();
+  });
+});
+
 describe('a step that is stopped while it waits for something', () => {
   const notepad = (): AppMatch => {
     const app = builtinApps().find((candidate) => candidate.name === 'Notepad');

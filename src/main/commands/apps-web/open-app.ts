@@ -133,6 +133,8 @@ export const openAppCommand = defineCommand<OpenAppSlots>({
         if (expect !== undefined && expect !== decision.match.app.key) return notTheOneChecked(ctx);
         return launch(ctx, decision.match);
       case 'site':
+        // An app that was checked is no web page: the page of the same name is for the browser, which was not asked about.
+        if (typeof expect === 'string') return notTheOneChecked(ctx);
         return openSite(ctx, decision.site);
       case 'choose':
         return askWhich(ctx, query, decision.choices);
@@ -176,8 +178,8 @@ function notTheOneChecked(ctx: RunContext): CommandResult {
       statusCard(ctx, {
         tone: 'warning',
         icon: 'app',
-        title: 'Another app would have opened than the one that was checked',
-        detail: 'Nothing was opened. Say the name of the app again.',
+        title: 'Something else would have opened than what was checked',
+        detail: 'Nothing was opened. Say what you want opened again.',
       }),
     ],
     failed: true,

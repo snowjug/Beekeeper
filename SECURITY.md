@@ -128,7 +128,8 @@ architecture is built around "renderers cannot do anything the main process has 
   anything, and the name of a well-known site given as an app ("youtube") is held to the rules for the browser as well
   as for that name, since with no app of that name the site opens. An app that is named only roughly is held to the
   program that opens as well: "command" comes closest to the Command Prompt, so it is looked for as the command looks for
-  it, before Guardian is asked, and that app and no other is opened, whatever has changed since (a list of apps that cannot
+  it, before Guardian is asked, and that app and no other is opened, whatever has changed since (not another app, and
+  not the web page of the same name either, which is the browser's and was not asked about; a list of apps that cannot
   be had makes the step ask). Where Windows cannot say (a program that only hands the thing on to another one, such as a Store app, or a
   question that fails), the step asks whatever the level and the rules say. These rules and the level are for the steps
   of a task: what you say or type yourself and a command understands ("open Notepad", "open github.com") is your own
