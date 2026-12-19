@@ -232,6 +232,7 @@ export function createQueen(deps: QueenDeps): Queen {
         context: earlierRequests(deps.turns()),
         screen: screenAllowed(),
         guide: guided(),
+        reading: screenTools.has('read_window'),
       });
     },
     budget: () => budgetFromSettings(deps.settings().ai),

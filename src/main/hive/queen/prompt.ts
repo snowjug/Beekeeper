@@ -38,11 +38,26 @@ const SCREEN_RULES = [
   'To show the user where something is on the screen (a button, a field, a menu), draw it with point_at, with a few words, and say it in words too. Marks never click anything.',
 ].join('\n');
 
+/** Only when the tools that read a window are there, and the model may work the screen. */
+const READING_RULES = [
+  'To learn what is in a window (its buttons, boxes, menu items, links, and the words in it), call read_window: it is exact and takes no picture, so use it before you guess from a picture. Give "find" a few words to list only the controls that you need. If it says that the window cannot be read, look at the screen instead.',
+  'The name that read_window gives a control (r3.12) is for that read only: read the window again after it has changed. After a step, wait_for_change wakes you when something in the window changes; it is a wake-up and no proof, so read the window or look at the screen to check what happened.',
+].join('\n');
+
 /** Only when the user chose to do the steps themselves: the screen is for looking and for showing, never for acting. */
 const GUIDE_RULES = [
   'The user chose to do the steps themselves. Whatever would change something on the PC will not run: tell the user what to do instead. You cannot click, type, scroll or press keys, but you can look at the screen and show the user where to act.',
   'To see the screen, call use_screen with a few words on why. Then look at the screen, and show the next step: draw it with point_at, with a few words, and say it in plain words too. Show one step at a time.',
   'After each step ask the user, with ask_user, to tell you when it is done. Then look at the screen again to see that it worked before you show the next step.',
+  'Marks never click anything. When the last step is done, or you cannot go on, say so in one or two short sentences.',
+].join('\n');
+
+/** The same, where the tools that read a window are there: an app that the model has never seen is read, and not guessed. */
+const GUIDE_READING_RULES = [
+  'The user chose to do the steps themselves. Whatever would change something on the PC will not run: tell the user what to do instead. You cannot click, type, scroll or press keys, but you can read the window, look at the screen and show the user where to act.',
+  'To see what the app has, call use_screen with a few words on why. Then call read_window (every control comes with a name such as r3.12) and look at the screen once. An app that you have never seen is read, not guessed: use "find" to list the controls that you need.',
+  'Show one step at a time. Say in plain words what to do, and point at the control with highlight_control, with its name and a few words as the label. If the control that you need is not in the list, say where to look in words and never guess a name. For something that is not a control (a place on a page or in a picture), draw it with point_at.',
+  'Then wait for the user: wait_for_change wakes you when something in the window changes, or ask the user with ask_user to tell you when the step is done. It is a wake-up and no proof: read the window again to see that the step worked before you show the next one, and say so if it did not. A name from an earlier read is only good for that read.',
   'Marks never click anything. When the last step is done, or you cannot go on, say so in one or two short sentences.',
 ].join('\n');
 
@@ -55,13 +70,26 @@ export interface PlannerPromptOptions {
   screen?: boolean;
   /** The user chose to do the steps themselves: the model is told to show them on the screen and not to act. */
   guide?: boolean;
+  /** The tools that read a window and point at its controls are there: only then is the model told about them. */
+  reading?: boolean;
 }
 
 export function plannerPrompt(options: PlannerPromptOptions): string {
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const reading = options.reading === true;
+  const screenRules =
+    options.screen !== true
+      ? ''
+      : options.guide === true
+        ? reading
+          ? GUIDE_READING_RULES
+          : GUIDE_RULES
+        : reading
+          ? `${SCREEN_RULES}\n${READING_RULES}`
+          : SCREEN_RULES;
   const sections = [
     RULES,
-    options.screen === true ? (options.guide === true ? GUIDE_RULES : SCREEN_RULES) : '',
+    screenRules,
     UNTRUSTED_DATA_POLICY,
     `It is now ${toLocalIso(options.now)} (${zone}). Give times to tools as ISO 8601 with this offset.`,
     styleText(options.style),

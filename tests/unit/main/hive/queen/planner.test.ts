@@ -1267,6 +1267,52 @@ describe('the words that tell a model what it is', () => {
     // What a model that acts is told is not told to one that cannot.
     expect(prompt).not.toContain('Direct tools first');
     expect(prompt).not.toContain('last resort');
+    // And it is not told of tools that it does not have.
+    expect(prompt).not.toContain('read_window');
+  });
+
+  describe('when the tools that read a window are there', () => {
+    const options = {
+      now: NOW,
+      style: { personality: 'balanced' as const, instructions: '' },
+      context: '',
+      screen: true,
+      reading: true,
+    };
+
+    it('tells a model that works the screen to read a window before it guesses from a picture, and what to do when it cannot be read', () => {
+      const prompt = plannerPrompt(options);
+      expect(prompt).toContain('read_window');
+      expect(prompt).toContain('before you guess from a picture');
+      expect(prompt).toContain('look at the screen instead');
+      expect(prompt).toContain('for that read only');
+      expect(prompt).toContain('wait_for_change');
+      expect(prompt).toContain('a wake-up and no proof');
+      // The rest of what it is told stays.
+      expect(prompt).toContain('Direct tools first');
+      expect(prompt).toContain('draw it with point_at');
+    });
+
+    it('tells a model that is only to guide how to walk the user through an app it has not seen: read, point at the control, wait, read again', () => {
+      const prompt = plannerPrompt({ ...options, guide: true });
+      expect(prompt).toContain('cannot click, type, scroll or press keys');
+      expect(prompt).toContain('read_window');
+      expect(prompt).toContain('highlight_control');
+      expect(prompt).toContain('never guess a name');
+      expect(prompt).toContain('wait_for_change');
+      expect(prompt).toContain('ask_user');
+      expect(prompt).toContain('read the window again to see that the step worked');
+      expect(prompt).toContain('point_at');
+      expect(prompt).not.toContain('Direct tools first');
+    });
+
+    it('says nothing of them when the screen is not to be used, or when the tools are not there', () => {
+      expect(plannerPrompt({ ...options, screen: false })).not.toContain('read_window');
+      expect(plannerPrompt({ ...options, reading: false })).not.toContain('read_window');
+      expect(plannerPrompt({ ...options, reading: false, guide: true })).not.toContain(
+        'highlight_control',
+      );
+    });
   });
 
   it('carries the personality and the standing instructions of the user, and the earlier requests', () => {

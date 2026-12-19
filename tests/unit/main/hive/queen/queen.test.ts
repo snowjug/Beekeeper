@@ -1411,6 +1411,36 @@ describe('the Queen and the screen', () => {
       }
     });
 
+    it('are told to the model in its rules: how to read a window, and, for a user who is guided, how to walk them through an app', async () => {
+      const systemOf = (request: ChatRequest | undefined): string => {
+        const first = request?.messages[0];
+        return first?.role === 'system' ? first.content : '';
+      };
+      const guided = withScreen({
+        windowReader: reader,
+        guardian: { autonomy: 'suggest' },
+        turns: [[text('Done.'), done]],
+      });
+      guided.queen.port.start(REQUEST);
+      await guided.queen.manager.idle();
+      expect(systemOf(guided.requests[0])).toContain('highlight_control');
+      expect(systemOf(guided.requests[0])).toContain('cannot click, type, scroll or press keys');
+
+      const acting = withScreen({ windowReader: reader, turns: [[text('Done.'), done]] });
+      acting.queen.port.start(REQUEST);
+      await acting.queen.manager.idle();
+      expect(systemOf(acting.requests[0])).toContain('before you guess from a picture');
+      expect(systemOf(acting.requests[0])).not.toContain('highlight_control');
+
+      const without = withScreen({
+        guardian: { autonomy: 'suggest' },
+        turns: [[text('Done.'), done]],
+      });
+      without.queen.port.start(REQUEST);
+      await without.queen.manager.idle();
+      expect(systemOf(without.requests[0])).not.toContain('read_window');
+    });
+
     it('read the window in front for the task, and what is in it comes back to the model as data', async () => {
       const { queen, requests, acts } = withScreen({
         windowReader: reader,
