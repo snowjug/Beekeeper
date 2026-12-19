@@ -264,6 +264,23 @@ export async function runPlan(
       emit({ type: 'amended', text });
     }
   };
+  /**
+   * The user changed the request. Whatever was drafted, checked or refused belonged to the request as it was: a check that is
+   * open is dropped (the task is checked again before it may end, after the change), the checks that it used are given back,
+   * what the last check found missing is no longer known, and the user may be asked again what they said no to.
+   */
+  const revise = (changes: readonly string[]): void => {
+    if (changes.length === 0) return;
+    if (check !== null) {
+      endCheck('overtaken');
+      check = null;
+      acted = true;
+    }
+    checks = 0;
+    missing = null;
+    failedCalls.clear();
+    absorb(changes);
+  };
   const stopped = (): PlanResult => finish('cancelled', 'Stopped. Nothing more was done.');
   /** The active time a task may take is up: nothing more is started. */
   const timeIsUp = (): boolean => control.elapsedMs() > budget.maxMillis;
@@ -280,7 +297,7 @@ export async function runPlan(
 
   for (;;) {
     if (!(await control.proceed()) || task.signal.aborted) return stopped();
-    absorb(control.amendments());
+    revise(control.amendments());
     // The limits are on what a model may do, never on saying that it is done: once they are spent it is asked
     // one more time, and only an answer without a tool call ends the task well.
     const spent = steps >= budget.maxSteps || toolCalls >= budget.maxToolCalls;
@@ -307,6 +324,13 @@ export async function runPlan(
     } catch (error) {
       if (task.signal.aborted || (error instanceof AiError && error.kind === 'aborted'))
         return stopped();
+      // The user changed the request while the model was answering: whatever went wrong with that answer was for the request
+      // as it was, and the model is asked again with the change in front of it.
+      const meanwhile = control.amendments();
+      if (meanwhile.length > 0) {
+        revise(meanwhile);
+        continue;
+      }
       deps.logger.warn('The planner could not get an answer from a model', describeFailure(error));
       if (check !== null) {
         // The work is done as far as the model said; only the check could not be made.
@@ -321,6 +345,12 @@ export async function runPlan(
     // A turn that the model did not finish is not an answer, and nothing in it is run: a call that was cut off is no
     // call, and a text that was cut off is not "done".
     if (turn.finish === 'length' || turn.finish === 'filtered') {
+      // What was cut off was for the request as it was, if the user changed it meanwhile: nothing of it is used.
+      const meanwhile = control.amendments();
+      if (meanwhile.length > 0) {
+        revise(meanwhile);
+        continue;
+      }
       deps.logger.warn(`The planner got a turn that the model did not finish (${turn.finish})`);
       if (check !== null) {
         // The work is done as far as the model said; only the check could not be made.
@@ -347,13 +377,6 @@ export async function runPlan(
     // None of its calls is run and its answer is not taken as the end: it is asked again, with the change in front of it.
     const changedMeanwhile = control.amendments();
     if (changedMeanwhile.length > 0) {
-      if (check !== null) {
-        // What was checked is the result of the request as it was: the check is dropped, and the task is checked again
-        // before it may end, after the change.
-        endCheck('overtaken');
-        check = null;
-        acted = true;
-      }
       if (calls.length > 0) {
         messages.push({ role: 'assistant', content: turn.text, toolCalls: calls });
         for (const stale of calls) {
@@ -362,7 +385,7 @@ export async function runPlan(
       } else if (turn.text.trim() !== '') {
         messages.push({ role: 'assistant', content: turn.text.trim() });
       }
-      absorb(changedMeanwhile);
+      revise(changedMeanwhile);
       continue;
     }
     if (calls.length === 0) {
@@ -458,7 +481,7 @@ export async function runPlan(
         for (const stale of calls.slice(index)) {
           messages.push({ role: 'tool', toolCallId: stale.id, content: STALE_CALL });
         }
-        absorb(changed);
+        revise(changed);
         break;
       }
       toolCalls += 1;

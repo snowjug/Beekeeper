@@ -990,6 +990,185 @@ describe('a task the user changes while it runs', () => {
       content: 'The user changed the request: use celsius',
     });
   });
+
+  describe('what was drafted, checked or refused is of the request as it was', () => {
+    /** A task that did one checked step and said that it is done, so that its answer is being checked. */
+    const toBeChecked = (turns: readonly Turn[], runTool?: ToolRunner) =>
+      setup(turns, runTool, undefined, { checked: new Set(['calculate']) });
+    const changeOf = (text: string): ChatMessage => ({
+      role: 'user',
+      content: `The user changed the request: ${text}`,
+    });
+
+    it('is read when it comes while a check is cut off, and the old draft does not end the task', async () => {
+      const { start, requests } = toBeChecked([
+        [call('calculate', { value: '1' }), done],
+        [text('Old request completed.'), done],
+        [text('CHECKED: it shows'), { type: 'done', reason: 'length' }],
+        [text('Changed request done.'), done],
+        [text('CHECKED: the new result shows'), done],
+      ]);
+      const result = await start({}, arrivingAfter(requests, 3, ['use three instead']));
+      expect(requests).toHaveLength(5);
+      expect(requests[3]?.messages.at(-1)).toEqual(changeOf('use three instead'));
+      expect(result.state).toBe('succeeded');
+      expect(result.answer).toContain('Changed request done.');
+      expect(result.answer).toContain('Checked: the new result shows');
+      expect(result.answer).not.toContain('Old request completed');
+    });
+
+    it('is read when it comes while a check fails to be made, and the old draft does not end the task', async () => {
+      const { start, requests } = toBeChecked([
+        [call('calculate', { value: '1' }), done],
+        [text('Old request completed.'), done],
+        new Error('the provider is down'),
+        [text('Changed request done.'), done],
+        [text('CHECKED: the new result shows'), done],
+      ]);
+      const result = await start({}, arrivingAfter(requests, 3, ['use three instead']));
+      expect(requests).toHaveLength(5);
+      expect(requests[3]?.messages.at(-1)).toEqual(changeOf('use three instead'));
+      expect(result.answer).toContain('Changed request done.');
+      expect(result.answer).not.toContain('Old request completed');
+    });
+
+    it('is read when it comes while an answer fails to be made, and the model is asked again with the change', async () => {
+      const { start, requests } = setup([
+        new Error('the provider hiccuped'),
+        [text('Hello, as you asked.'), done],
+      ]);
+      const result = await start({}, arrivingAfter(requests, 1, ['say hello']));
+      expect(requests).toHaveLength(2);
+      expect(requests[1]?.messages.at(-1)).toEqual(changeOf('say hello'));
+      expect(result).toMatchObject({ state: 'succeeded', answer: 'Hello, as you asked.' });
+    });
+
+    it('is read when it comes while an answer was cut off, and what was cut off is neither run nor the end', async () => {
+      const { start, requests, run } = setup([
+        [call('set_volume', { value: '100' }), { type: 'done', reason: 'length' }],
+        [text('Left the volume.'), done],
+      ]);
+      const result = await start({}, arrivingAfter(requests, 1, ['leave the volume']));
+      expect(run).not.toHaveBeenCalled();
+      expect(requests).toHaveLength(2);
+      expect(requests[1]?.messages.at(-1)).toEqual(changeOf('leave the volume'));
+      expect(result).toMatchObject({ state: 'succeeded', answer: 'Left the volume.' });
+    });
+
+    it('drops the check, and does not take its verdict, when the change comes while a step of the checker runs', async () => {
+      const inbox: string[] = [];
+      const { start, requests } = toBeChecked(
+        [
+          [call('calculate', { value: '1' }), done],
+          [text('Old request completed.'), done],
+          // The check looks at something first, and the user changes the request while that runs.
+          [call('open_app', { value: 'word' }), done],
+          [text('Changed request done.'), done],
+          [text('CHECKED: the new result shows'), done],
+        ],
+        (called) => {
+          if (called.name === 'open_app') inbox.push('use three instead');
+          return Promise.resolve(outcome());
+        },
+      );
+      const result = await start({}, control({ amendments: () => inbox.splice(0) }));
+      expect(requests).toHaveLength(5);
+      expect(result.state).toBe('succeeded');
+      expect(result.answer).toContain('Changed request done.');
+      expect(result.answer).toContain('Checked: the new result shows');
+      expect(result.answer).not.toContain('Old request completed');
+    });
+
+    it('does not charge the checks that a change overtook to the request as it is changed: it is checked as often as any', async () => {
+      let delivered = 0;
+      const { start, requests } = toBeChecked([
+        [call('calculate', { value: '1' }), done],
+        [text('Draft one.'), done],
+        [text('CHECKED: one'), done],
+        [text('Draft two.'), done],
+        [text('CHECKED: two'), done],
+        [text('Draft three.'), done],
+        [text('CHECKED: the final result shows'), done],
+      ]);
+      const result = await start(
+        {},
+        control({
+          amendments: () => {
+            // One change while the first check is made, and another while the second is.
+            if (delivered === 0 && requests.length >= 3) {
+              delivered = 1;
+              return ['first change'];
+            }
+            if (delivered === 1 && requests.length >= 5) {
+              delivered = 2;
+              return ['second change'];
+            }
+            return [];
+          },
+        }),
+      );
+      expect(requests).toHaveLength(7);
+      expect(result.state).toBe('succeeded');
+      expect(result.answer).toBe('Draft three.\n\nChecked: the final result shows');
+    });
+
+    it('lets the user decide again on what they refused, once they changed the request: the question is asked again', async () => {
+      const inbox: string[] = [];
+      let asked = 0;
+      const { start, run } = setup(
+        [
+          [call('open_app', { value: 'word' }, 'one'), done],
+          [call('open_app', { value: 'word' }, 'two'), done],
+          [text('Opened it.'), done],
+        ],
+        () => {
+          asked += 1;
+          if (asked === 1) {
+            inbox.push('I changed my mind, go ahead');
+            return Promise.resolve(
+              outcome({ status: 'declined', observation: 'The user said no.' }),
+            );
+          }
+          return Promise.resolve(outcome({ observation: 'opened' }));
+        },
+      );
+      const result = await start({}, control({ amendments: () => inbox.splice(0) }));
+      expect(run).toHaveBeenCalledTimes(2);
+      expect(result).toMatchObject({ state: 'succeeded', answer: 'Opened it.' });
+    });
+
+    it('does not fail a task for what the last check found missing when the request was changed since', async () => {
+      const { start, requests, events } = toBeChecked([
+        [call('calculate', { value: '1' }), done],
+        [text('Draft.'), done],
+        [text('NOT DONE: the file is not saved'), done],
+        [text('Understood, I will leave the file.'), done],
+      ]);
+      let delivered = false;
+      const result = await start(
+        {},
+        control({
+          // The user changes the request once the check has said what is missing.
+          amendments: () => {
+            const said = events.some(
+              (event) =>
+                event.type === 'step-finished' &&
+                event.tool === 'check' &&
+                event.outcome.summary.endsWith('not done'),
+            );
+            if (!said || delivered) return [];
+            delivered = true;
+            return ['never mind the file'];
+          },
+        }),
+      );
+      expect(requests).toHaveLength(4);
+      expect(result).toMatchObject({
+        state: 'succeeded',
+        answer: 'Understood, I will leave the file.',
+      });
+    });
+  });
 });
 
 describe('a step that shows a picture of the screen', () => {
