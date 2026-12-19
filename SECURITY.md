@@ -153,7 +153,10 @@ architecture is built around "renderers cannot do anything the main process has 
   and never taken to be the one that is usual for it, since the program for the files of JavaScript may be an editor
   that you never want touched. A shortcut that cannot be read, or leads to a folder or to a file that Windows cannot
   name a program for, asks at every level, and is opened only while it still leads to the program that was checked,
-  which is asked again just before it is opened. Where Windows cannot say (a program that only hands the thing on to another one, such as a Store app, or a
+  which is asked again just before it is opened. Nothing is looked at on a share (a target that begins with two
+  backslashes): reaching it would make Windows contact that server, and send what it knows of you, before you were asked,
+  so such a shortcut is one whose program is not known. A drive that is mapped to a share is a place that you set up and
+  is looked at like any other. Where Windows cannot say (a program that only hands the thing on to another one, such as a Store app, or a
   question that fails), the step asks whatever the level and the rules say. These rules and the level are for the steps
   of a task: what you say or type yourself and a command understands ("open Notepad", "open github.com") is your own
   order and runs as it always did, held only by read-only mode and by the confirmations that the commands themselves

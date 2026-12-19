@@ -59,8 +59,11 @@ const KILL_TIMEOUT_MS = 10_000;
 const MAX_QUERY_LENGTH = 100;
 /** taskkill exit code for "the process was not found". */
 const TASKKILL_NOT_FOUND = 128;
-/** A path on a drive ("C:\tools\run.js") or on a share ("\\server\share\run.js"). */
-const ABSOLUTE_PATH = /^(?:[a-z]:[\\/]|\\\\)/i;
+/**
+ * A path on a drive ("C:\tools\run.js"). A path on a share ("\\server\share\run.js", "\\?\UNC\...") is not looked at:
+ * reaching it makes Windows contact that server, and send what it knows of the user, before anyone was asked.
+ */
+const LOCAL_PATH = /^[a-z]:[\\/]/i;
 
 function parseRemainingPids(reply: unknown): Set<number> {
   if (!isRecord(reply) || !Array.isArray(reply.remaining)) {
@@ -106,8 +109,9 @@ export function createAppsApi(options: AppsApiOptions): AppsApi {
    * usual for it: the user may have chosen an editor for the files of JavaScript. Null when that cannot be told.
    */
   async function programOfFile(target: string): Promise<string | null> {
-    // A file is told by a path: an address, or a place of the shell, is not one, and Windows is not asked about it.
-    if (programForFile === undefined || !ABSOLUTE_PATH.test(target)) return null;
+    // A file is told by a path on a drive: an address, a place of the shell or a share is not one, and neither Windows nor
+    // the disk is asked about it.
+    if (programForFile === undefined || !LOCAL_PATH.test(target)) return null;
     try {
       return (await isFolder(target)) ? null : await programForFile(target);
     } catch {

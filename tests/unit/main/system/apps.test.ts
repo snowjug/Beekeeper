@@ -241,6 +241,27 @@ describe('the program that a shortcut leads to', () => {
     expect(programForFile).not.toHaveBeenCalled();
   });
 
+  it.each([
+    '\\\\server\\share\\run.js',
+    '//server/share/run.js',
+    '\\\\?\\UNC\\server\\share\\run.js',
+    '\\\\.\\pipe\\run.js',
+  ])(
+    'does not reach for %s before anyone was asked: a share is no place to look at, and nothing is known of it',
+    async (target) => {
+      const programForFile = vi.fn(() => Promise.resolve('code'));
+      const { api, fs } = setup({ files: [NEUTRAL], readShortcut: () => target, programForFile });
+      const readdir = vi.spyOn(fs, 'readdir');
+      expect((await api.findApps('neutral tools'))[0]?.app).toMatchObject({ program: null });
+      // Looking at it makes Windows contact the server, and send what it knows of the user, before Guardian is asked.
+      expect(programForFile).not.toHaveBeenCalled();
+      const reached = readdir.mock.calls
+        .map(([path]) => path)
+        .filter((path) => path.includes('server') || path.includes('pipe'));
+      expect(reached).toEqual([]);
+    },
+  );
+
   it('is asked of Windows again when the shortcut is opened: a script that opens in another program by then is not opened', async () => {
     const chosen = { program: 'wscript' };
     const { api, spawnDetached } = setup({
