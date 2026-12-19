@@ -222,8 +222,12 @@ export function createWindowProbe(win32: Win32Probe, options: WindowProbeOptions
       pid === options.selfPid ||
       (image !== null &&
         options.ownImages().some((candidate) => candidate !== null && sameImage(candidate, image)));
-    // A window that lets every click through is a layered one with the transparent style. The transparent style alone
-    // only says in which order the window is painted: its pixels are still where the mouse lands.
+    // A window that lets every click through is a layered one with the transparent style: Microsoft documents that the
+    // mouse is passed to the windows beneath only for a layered window that has WS_EX_TRANSPARENT (Window Features, Layered
+    // Windows). The transparent style alone is about the order of painting among the windows of one thread, and a hit that a
+    // window answers as transparent goes only to the windows of the same thread (WM_NCHITTEST), so its pixels are still where
+    // the mouse lands. Where that is wrong a press is refused and never sent to the wrong window: it is checked again with
+    // the window that Windows says is under the pointer.
     const style = win32.getWindowLongPtrW(handle, GWL_EXSTYLE);
     const clickThrough =
       (style & (WS_EX_LAYERED | WS_EX_TRANSPARENT)) === (WS_EX_LAYERED | WS_EX_TRANSPARENT);
