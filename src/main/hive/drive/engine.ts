@@ -345,7 +345,20 @@ export class DeskDiveEngine implements DesktopPort {
     }
     // The stop is to be undone: the engine's own may let the session go on again from now.
     this.stoppedOnPurpose = false;
+    // A stop that is asked for from here on is not undone by this resume, however late the program gets to it.
+    const asked = this.stops;
     const answer = await this.call('session_resume', {}, signal, this.timeouts.observeMs);
+    // The program may have applied the resume after a stop that came while it was on its way (what was sent is not taken back):
+    // the session is put back, whatever the answer says of it.
+    if (this.stops !== asked) {
+      await this.stop();
+      throw failure('stopped');
+    }
+    // A program that says that it did not go on has not gone on.
+    if (answer.isError === true) {
+      this.deps.logger.warn('DeskDive answered that it did not go on');
+      throw failure('rejected');
+    }
     // Going on changes no generation. Another one means that the user stopped or took over the session while the program
     // was asked, and it has gone on over that: it is put back, as it would be by a stop that was asked for. A program whose
     // answer does not say which generation it went on in cannot be told from that, and is put back as well.
@@ -353,6 +366,10 @@ export class DeskDiveEngine implements DesktopPort {
       await this.stop();
       throw failure('stopped');
     }
+    // And the session is going on, as the answer says: one that says that it is still stopped, taken over or held for a review
+    // is not.
+    const state = this.parse(() => parseSessionState(answer));
+    if (state !== 'ready' && state !== 'running') throw failure(state);
   }
 
   /**

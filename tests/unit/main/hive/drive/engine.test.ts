@@ -1491,6 +1491,64 @@ describe('which stop or takeover the session is in', () => {
       await engine.resume(signal);
       expect(deskdive.state).toBe('ready');
     });
+
+    describe.each([
+      ['from the stop that was asked about', true],
+      ['from whichever stop there is', false],
+    ])('going on %s', (_how, conditional) => {
+      it.each([
+        ['says that the session is still stopped', 'stopped', 'stopped'],
+        ['says that it did not go on: the answer is an error', 'error', 'rejected'],
+      ] as const)('is refused when the program %s', async (_what, answer, code) => {
+        const { engine, deskdive, mark, signal } = await stoppedByTheUser();
+        deskdive.resumeAnswer = answer;
+        expect(await codeOf(engine.resume(signal, conditional ? mark : undefined))).toBe(code);
+        expect(deskdive.state).toBe('terminated');
+      });
+
+      it('is taken for done when the program says that the session goes on, whether it says ready or running', async () => {
+        const { engine, deskdive, mark, signal } = await stoppedByTheUser();
+        await engine.resume(signal, conditional ? mark : undefined);
+        expect(deskdive.state).toBe('ready');
+      });
+    });
+  });
+
+  describe('going on that the program was sent before the user stopped the session', () => {
+    it('is put back when it was asked from whichever stop there is: the stop that came after it was sent is not undone', async () => {
+      const { engine, deskdive, signal } = setup();
+      await engine.state(signal);
+      deskdive.userTakesOver();
+      deskdive.defer.add('session_resume');
+      const resuming = codeOf(engine.resume(signal));
+      await settle();
+      expect(deskdive.called('session_resume')).toHaveLength(1);
+      // The emergency stop is asked for, and answered, before the program gets to the resume that it was sent.
+      await engine.stop();
+      expect(deskdive.state).toBe('terminated');
+      deskdive.releaseDeferred();
+      expect(await resuming).toBe('stopped');
+      expect(deskdive.state).toBe('terminated');
+      expect(deskdive.called('session_stop')).toHaveLength(2);
+      // Nothing of the engine lets it go on again by itself after that.
+      deskdive.defer.delete('session_resume');
+      await settle();
+      expect(deskdive.called('session_resume')).toHaveLength(1);
+      await expect(engine.peek(signal)).resolves.toBe('stopped');
+    });
+
+    it('is not put back when no stop was asked for after it was sent', async () => {
+      const { engine, deskdive, signal } = setup();
+      await engine.state(signal);
+      deskdive.userTakesOver();
+      deskdive.defer.add('session_resume');
+      const resuming = engine.resume(signal);
+      await settle();
+      deskdive.releaseDeferred();
+      await expect(resuming).resolves.toBeUndefined();
+      expect(deskdive.state).toBe('ready');
+      expect(deskdive.called('session_stop')).toHaveLength(0);
+    });
   });
 });
 
