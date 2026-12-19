@@ -793,6 +793,17 @@ describe('a selection in a field', () => {
     expect(field.untracked(erase('back'))).toBe(false);
   });
 
+  it('is asked about after the user took over, though nothing was typed before it: what they put in is not followed', () => {
+    const field = new TypedField();
+    expect(field.untracked(type('a'))).toBe(false);
+    field.takenOver();
+    expect(field.untracked(type('a'))).toBe(true);
+    expect(field.untracked(erase('back'))).toBe(true);
+    // And it stays so, whatever is done after: a look, a click and a key do not make the field followed again.
+    field.apply(SHIFT_RIGHT);
+    expect(field.untracked(type('a'))).toBe(true);
+  });
+
   it('is not what takes text away when nothing was typed to take: select all, type over it, and the typing goes on as followed', () => {
     const field = new TypedField();
     expect(run(field, [SELECT(['ctrl', 'a']), type('abc')])).toEqual({ stoppedAt: null });

@@ -3018,7 +3018,7 @@ describe('each way of working the screen', () => {
         ]);
       });
 
-      it('asks about nothing after a takeover when nothing was typed before it', async () => {
+      it('asks about every typing after a takeover, though nothing was typed before it: what the user put in the field is not what is followed', async () => {
         const { run, task, approvals, interrupted } = await looked({
           ...changing(),
           guardian: allowed,
@@ -3026,8 +3026,13 @@ describe('each way of working the screen', () => {
         interrupted('task-1');
         expect((await run(task, 'look_at_screen')).status).toBe('done');
         approvals.asked.length = 0;
+        // Harmless alone, and the rest of a key if the user began one: it is asked about, whatever the level says.
         expect((await run(task, 'type_text', { text: 'abc' })).status).toBe('done');
-        expect(approvals.asked).toHaveLength(0);
+        expect((await run(task, 'type_text', { text: 'sk-' })).status).toBe('done');
+        expect(approvals.asked.map((asked) => asked.prompt.title)).toEqual([
+          'Type "abc"',
+          'Type "sk-"',
+        ]);
       });
 
       it('asks about the next step that types or deletes, though the program is allowed, and about no other', async () => {

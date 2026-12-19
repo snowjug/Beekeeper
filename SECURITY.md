@@ -213,7 +213,8 @@ architecture is built around "renderers cannot do anything the main process has 
   it from being one); Enter and Tab put the line break or the tab in at the cursor and take the cursor away, as a key
   that may as well send a form or leave the field. When you take over the mouse or the keyboard while the task waits,
   what it typed is followed no more: you may have put the cursor anywhere in the field, or changed the text, so every
-  typing and deletion after that asks, whatever the level and the rules say, and a fresh look does not bring the old
+  typing and deletion after that asks, whatever the level and the rules say (also where the task had typed nothing yet:
+  what you put in the field is not followed either), and a fresh look does not bring the old
   cursor back. Where the text can no
   longer be followed (typing or deleting again after something was typed or
   deleted since the cursor was lost, or after a key moved it), the step asks, whatever the level and the rules say, as
