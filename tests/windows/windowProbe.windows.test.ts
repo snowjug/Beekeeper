@@ -1,0 +1,76 @@
+/**
+ * The window probe of the app (which window is where: user32, dwmapi and kernel32 through koffi) asked about a window of our
+ * own, the throw-away form, on Windows. Switched on by `npm run verify:windows`.
+ */
+import { setTimeout as sleep } from 'node:timers/promises';
+import { afterAll, describe, expect, it } from 'vitest';
+import type { ProbedWindow } from '@main/hive/drive/windows';
+import { lazy } from './support/lazy';
+import { createRealProbe, visibleWindows } from './support/probe';
+import { startThrowawayWindow, type ThrowawayWindow } from './support/throwawayWindow';
+
+const enabled = process.platform === 'win32' && process.env['BEEKEEPER_WINDOWS_VERIFY'] === '1';
+
+const describeWindow = (window: ProbedWindow | null): string =>
+  window === null
+    ? 'no window'
+    : `"${window.title}" (handle ${window.id}, process ${String(window.pid)}, ${window.app ?? 'program not known'})`;
+
+describe.skipIf(!enabled)('the real window probe, asked about a throw-away window', () => {
+  const form = lazy(() => startThrowawayWindow());
+  const real = createRealProbe();
+  const signal = new AbortController().signal;
+
+  afterAll(async () => {
+    await (await form.made())?.stop();
+  });
+
+  async function listed(shown: ThrowawayWindow): Promise<ProbedWindow> {
+    const windows = await visibleWindows(real);
+    const found = windows.find((window) => window.id === shown.handle);
+    if (found === undefined) {
+      throw new Error(
+        `The probe lists ${String(windows.length)} windows and none of them has the handle ${shown.handle} of the throw-away window (titles: ${windows.map((window) => window.title).join(' | ')}).`,
+      );
+    }
+    return found;
+  }
+
+  it('[DR-02] lists the throw-away window with its handle, its process, its program, its title and where it is', async () => {
+    const shown = await form.get();
+    const found = await listed(shown);
+    expect(found.id).toBe(shown.handle);
+    expect(found.pid).toBe(shown.pid);
+    expect(found.title).toBe(shown.title);
+    // The program is the file that Windows runs the process from (powershell.exe), which the probe reads without asking the process.
+    expect(found.app?.toLowerCase()).toBe('powershell.exe');
+    expect(found.own).toBe(false);
+    expect(found.titleCut).toBeUndefined();
+    expect(found.bounds.width).toBeGreaterThan(0);
+    expect(found.bounds.height).toBeGreaterThan(0);
+    const windows = await visibleWindows(real);
+    expect(windows.filter((window) => window.id === shown.handle)).toHaveLength(1);
+  });
+
+  it('[DR-02] tells the throw-away window at the pixel in the middle of it', async () => {
+    const shown = await form.get();
+    const { bounds } = await listed(shown);
+    const middle = {
+      x: Math.floor(bounds.x + bounds.width / 2),
+      y: Math.floor(bounds.y + bounds.height / 2),
+    };
+    let answer = await real.probe.at(middle, signal);
+    if (answer?.id !== shown.handle) {
+      // Nothing is brought to the front: a moment is given to what moved over it, and it is asked once more.
+      await sleep(500, undefined, { ref: false });
+      answer = await real.probe.at(middle, signal);
+    }
+    expect(
+      answer?.id,
+      `At (${String(middle.x)}, ${String(middle.y)}), the middle of the throw-away window "${shown.title}" (handle ${shown.handle}), the probe says ${describeWindow(answer)}. If a window of another program covers the middle, move it away and run the checks again; if nothing covers it, the call that asks Windows which window is at a pixel (WindowFromPhysicalPoint, through koffi) is wrong.`,
+    ).toBe(shown.handle);
+    expect(answer?.pid).toBe(shown.pid);
+    expect(answer?.title).toBe(shown.title);
+    expect(answer?.own).toBe(false);
+  });
+});

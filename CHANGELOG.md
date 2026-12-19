@@ -144,6 +144,11 @@ All notable changes to Beekeeper are documented here. The format follows
   programs (a double-click on a file in File Explorer runs it). A task
   that works the screen says so on its card
   ("Using your screen. Press Esc twice to stop it.") for as long as it goes on.
+- `npm run verify:windows`: on a Windows PC it runs the checks that can be automated against the real Windows pieces (the
+  window probe, the helper scripts under Windows PowerShell 5.1, the reader of windows, on a small window of its own),
+  prints PASS, FAIL, SKIPPED or MANUAL for every row of `docs/WINDOWS-VERIFICATION.md` and writes
+  `windows-verification-report.md`; on another platform it says so and does nothing, and `-- --coverage` lists the rows
+  that have an automated check. A PASS says nothing of the manual steps of a row.
 
 ### Changed
 

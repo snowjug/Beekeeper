@@ -12,6 +12,18 @@ ID (for example `GU-04`) and what you saw instead.
 Where a check reads a file under `%APPDATA%\Beekeeper`, open it in Notepad (Win+R, paste the path). The audit log is
 plain text, one JSON object per line.
 
+## The automated part: `npm run verify:windows`
+
+On the Windows PC, before the manual checks below, run `npm install` and then `npm run verify:windows` in the project
+folder. It opens a small window of its own for a few seconds (leave it alone), runs the checks that can be automated
+against the real Windows pieces (the window probe, the helper scripts under Windows PowerShell 5.1, the reader of windows)
+and prints one line per row of this file: **PASS** (the automated checks of the row passed; the manual steps of the row
+are still to be done), **FAIL** (a check failed: its message is in the report), **SKIPPED** (the checks did not run) or
+**MANUAL** (no automated check: only the steps below say). It writes `windows-verification-report.md` next to the project
+(it is not committed), and exits with 1 when a check failed. On another platform it says that it runs only on Windows and
+exits with 0, and `npm run verify:windows -- --coverage` lists on any platform which rows have an automated check. A PASS
+never moves a row from 🧪 to ✅ by itself.
+
 ## HiveDrive: tasks of the Queen
 
 The checks below need what the Queen needs: a language model that can use tools (for example a model on this PC from

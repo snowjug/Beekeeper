@@ -17,17 +17,18 @@ Optional: copy `.env.example` to `.env` to try the Azure features without typing
 
 ## Scripts
 
-| Script              | What it does                                                                        |
-| ------------------- | ----------------------------------------------------------------------------------- |
-| `npm run dev`       | Development build with hot reload                                                   |
-| `npm run build`     | Production build into `out/`                                                        |
-| `npm run typecheck` | `tsc` for the Node (main/preload/shared), web (renderer) and end-to-end projects    |
-| `npm run lint`      | ESLint (type-aware, `--max-warnings=0`) and `prettier --check`                      |
-| `npm run format`    | Prettier write                                                                      |
-| `npm test`          | Vitest with coverage (>= 80 % for `src/main/commands` and `src/shared`)             |
-| `npm run test:e2e`  | Playwright against the built app (run `npm run build` first)                        |
-| `npm run icons`     | Regenerates every icon, tray frame and installer image from `scripts/gen-icons.mjs` |
-| `npm run dist`      | Builds the installer and the portable exe into `release/`                           |
+| Script                   | What it does                                                                                                                                                                                                                                                                            |
+| ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `npm run dev`            | Development build with hot reload                                                                                                                                                                                                                                                       |
+| `npm run build`          | Production build into `out/`                                                                                                                                                                                                                                                            |
+| `npm run typecheck`      | `tsc` for the Node (main/preload/shared), web (renderer), end-to-end and Windows-check projects                                                                                                                                                                                         |
+| `npm run lint`           | ESLint (type-aware, `--max-warnings=0`) and `prettier --check`                                                                                                                                                                                                                          |
+| `npm run format`         | Prettier write                                                                                                                                                                                                                                                                          |
+| `npm test`               | Vitest with coverage (>= 80 % for `src/main/commands` and `src/shared`)                                                                                                                                                                                                                 |
+| `npm run test:e2e`       | Playwright against the built app (run `npm run build` first)                                                                                                                                                                                                                            |
+| `npm run verify:windows` | On Windows: runs the checks against the real Windows adapters (the window probe, the helper scripts, the window reader) and writes `windows-verification-report.md` with PASS, FAIL, SKIPPED or MANUAL per row of `docs/WINDOWS-VERIFICATION.md`; elsewhere it says so and does nothing |
+| `npm run icons`          | Regenerates every icon, tray frame and installer image from `scripts/gen-icons.mjs`                                                                                                                                                                                                     |
+| `npm run dist`           | Builds the installer and the portable exe into `release/`                                                                                                                                                                                                                               |
 
 End-to-end tests drive the real app. The voice tests need the offline model once:
 `node scripts/fetch-model.mjs --dir node_modules/.cache/beekeeper/models` and use Windows' own
