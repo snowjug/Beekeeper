@@ -110,6 +110,13 @@ export class DeskDiveEngine implements DesktopPort {
   /** What was last seen of the screen: where it is, for the marks that are drawn in its pixels. */
   private bounds: Rect | null = null;
   private shut = false;
+  /**
+   * The stop that this engine asked for itself (a step that was given up, or one that was late) and has not finished
+   * letting the session go on. What the program says of itself while it is under way is not the user's doing.
+   */
+  private ownStopping: Promise<void> | null = null;
+  /** Whoever asked for a stop wants the session to stay stopped until somebody resumes it: the engine's own never lets it go on. */
+  private stoppedOnPurpose = false;
 
   constructor(private readonly deps: DeskDiveDeps) {}
 
@@ -150,7 +157,7 @@ export class DeskDiveEngine implements DesktopPort {
       return this.parse(() => parseActOutcome(result)) === 'held' ? 'held' : 'done';
     } catch (error) {
       // A step that is late may still happen: nothing may be left running that nobody waits for.
-      if (error instanceof DesktopError && error.code === 'timeout') void this.stop();
+      if (error instanceof DesktopError && error.code === 'timeout') this.stopOwn();
       throw error;
     }
   }
@@ -193,7 +200,10 @@ export class DeskDiveEngine implements DesktopPort {
         { name: 'session_status', arguments: {} },
         { signal, timeoutMs: this.timeouts.observeMs },
       );
-      return parseSessionState(parseToolResult(raw));
+      const state = parseSessionState(parseToolResult(raw));
+      // A stop that the engine asked for itself is under way: the program is stopped for a moment, and that is not the
+      // user's doing, so it is not told as news.
+      return this.ownStopping === null ? state : null;
     } catch {
       // A probe that fails is not news: the next real call finds out what is wrong, and counts it.
       return null;
@@ -201,24 +211,40 @@ export class DeskDiveEngine implements DesktopPort {
   }
 
   async resume(signal: AbortSignal): Promise<void> {
+    // The stop is to be undone: the engine's own may let the session go on again from now.
+    this.stoppedOnPurpose = false;
     await this.call('session_resume', {}, signal, this.timeouts.observeMs);
   }
 
   /**
    * Stops what the program does and lets go of every key and button. Never throws, and starts nothing. A program that
-   * does not say, in so many words, that the session is over is not trusted to have stopped: it is ended.
+   * does not say, in so many words, that the session is over is not trusted to have stopped: it is ended. Whoever asks
+   * for this stop wants the session to stay stopped until somebody resumes it.
    */
   async stop(): Promise<void> {
+    this.stoppedOnPurpose = true;
+    await this.halt(false);
+  }
+
+  /**
+   * The stop itself. Says which program it stopped, and the state that the session was in when it was asked (`probe`:
+   * that is asked at the same moment and answered first, without keeping the stop waiting), or null when nothing was
+   * stopped: nothing ran, or the program was ended instead.
+   */
+  private async halt(
+    probe: boolean,
+  ): Promise<{ client: RpcClient; before: EngineState | null } | null> {
     // Whatever was asked for before this moment and is not sent yet is not sent now: a stop is not to be undone by
     // a resume or a step that was only waiting for its turn.
     this.stops += 1;
     // A program that is still shaking hands is not let to become the program of anybody: the stop is for it as well.
     if (this.beginning !== null) {
       this.letGoOfAll();
-      return;
+      return null;
     }
     const client = this.client;
-    if (client === null || client.closed) return;
+    if (client === null || client.closed) return null;
+    const before = probe ? this.stateOf(client) : Promise.resolve(null);
     try {
       const raw = await client.request(
         'tools/call',
@@ -229,8 +255,64 @@ export class DeskDiveEngine implements DesktopPort {
       if (answer.isError === true || parseSessionState(answer) !== 'stopped') {
         throw new Error('The program did not say that the session was over.');
       }
+      return { client, before: await before };
     } catch (error) {
       this.deps.logger.warn('DeskDive did not confirm the stop, so it was ended', describe(error));
+      this.drop(client);
+      return null;
+    }
+  }
+
+  /** The state of the session as the program says it, asked at once; null when it does not say. */
+  private stateOf(client: RpcClient): Promise<EngineState | null> {
+    return client
+      .request(
+        'tools/call',
+        { name: 'session_status', arguments: {} },
+        { timeoutMs: this.timeouts.stopMs },
+      )
+      .then((raw) => parseSessionState(parseToolResult(raw)))
+      .catch(() => null);
+  }
+
+  /**
+   * A stop that is the engine's own doing: a step that was given up, or one that was late. The session is let go on as
+   * soon as the program has confirmed it, so that nothing that reads the state of the program afterwards takes the stop
+   * for the user's, which would stop everything, and so that the task can go on. Not when the session was not going on
+   * when it was stopped (the user stopped it or took over, and the engine has not been told yet), and not when somebody
+   * asked for a stop meanwhile: the stop of a user is never undone by this one.
+   */
+  private stopOwn(): void {
+    const run = async (): Promise<void> => {
+      const stopped = await this.halt(true);
+      if (stopped === null) return;
+      if (stopped.before === 'ready' || stopped.before === 'running')
+        await this.goOn(stopped.client);
+    };
+    const mine: Promise<void> = (
+      this.ownStopping === null ? run() : this.ownStopping.then(run)
+    ).finally(() => {
+      if (this.ownStopping === mine) this.ownStopping = null;
+    });
+    this.ownStopping = mine;
+  }
+
+  private async goOn(client: RpcClient): Promise<void> {
+    if (this.stoppedOnPurpose) return;
+    try {
+      const raw = await client.request(
+        'tools/call',
+        { name: 'session_resume', arguments: {} },
+        { timeoutMs: this.timeouts.stopMs },
+      );
+      if (parseToolResult(raw).isError === true) throw new Error('The program did not go on.');
+    } catch (error) {
+      // A program that cannot be let go on is not left stopped for whoever reads its state to take for the user's doing:
+      // it is ended, and a new one is started at the next look.
+      this.deps.logger.warn(
+        'DeskDive did not go on after a stop of the engine, so it was ended',
+        describe(error),
+      );
       this.drop(client);
     }
   }
@@ -323,6 +405,9 @@ export class DeskDiveEngine implements DesktopPort {
     timeoutMs: number,
     options: { stopIfGivenUp?: boolean } = {},
   ): Promise<ToolResult> {
+    // A stop of the engine's own is under way: what is asked now comes after it, when the session has gone on, and is not
+    // refused by a session that is stopped for a moment.
+    if (this.ownStopping !== null) await waitUnless(this.ownStopping, signal);
     const asked = this.stops;
     const client = await this.ensure(signal);
     // A stop came while this call waited for its turn (or for the program to start): it is not sent after the stop.
@@ -341,7 +426,7 @@ export class DeskDiveEngine implements DesktopPort {
       // The task gave up on a step that is under way (it was cancelled): the program has the step, and a reply that
       // nobody waits for any more does not take it back. Only a stop does.
       if (options.stopIfGivenUp === true && sent && failed.code === 'stopped' && signal.aborted) {
-        void this.stop();
+        this.stopOwn();
       }
       throw failed;
     }
@@ -443,6 +528,8 @@ export class DeskDiveEngine implements DesktopPort {
       throw failure('unavailable');
     }
     this.client = client;
+    // A program that has just started has a session of its own: nothing of an earlier stop is in it.
+    this.stoppedOnPurpose = false;
     return client;
   }
 
@@ -472,4 +559,17 @@ export class DeskDiveEngine implements DesktopPort {
 
 function describe(error: unknown): string {
   return error instanceof Error ? error.message.slice(0, 200) : 'unknown';
+}
+
+/** Waits until the promise (which never fails) is over, or the signal ends: a call that was given up does not wait. */
+function waitUnless(promise: Promise<void>, signal: AbortSignal): Promise<void> {
+  if (signal.aborted) return Promise.resolve();
+  return new Promise((resolve) => {
+    const done = (): void => {
+      signal.removeEventListener('abort', done);
+      resolve();
+    };
+    signal.addEventListener('abort', done, { once: true });
+    void promise.then(done);
+  });
 }

@@ -412,6 +412,14 @@ on its own line`) and move the mouse while it types. The task stops moving the p
 5. Open Task Manager and watch `deskdive.exe` while a task is paused after step 1: it is still there (paused), and
    it stays for as long as the task lives. About a minute after the task ends (or after **Cancel**) it is gone, and the
    next task that uses the screen starts it again.
+6. A stop of Beekeeper's own is not your Escape. Start a task that types for a while (as in step 1) and, while it
+   types, switch **Read-only mode** on in Settings > Guardian. The typing stops at once, and the step reads "Read-only
+   mode was switched on ..." and that it may or may not have been done. The task is not ended as by Escape: it does not
+   read "Stopped. Nothing more was done.", the audit log has no line for an emergency stop, and the model can still look
+   at the screen. Switch read-only mode off and press Escape twice while a task types: now it is the emergency stop, and
+   the audit log has the line. This relies on DeskDive taking a `session_resume` after a `session_stop`, which the fake
+   used by the unit tests does but the real program has not been seen to do on Windows: if the task is stopped as if you
+   had pressed Escape, say so.
 
 ### DR-10: Automatically detect failed actions and attempt recovery
 

@@ -15,6 +15,9 @@ interface Call {
   args: Record<string, unknown>;
 }
 
+/** What the program says back: a connection, or the same kept back for a while. */
+type Speaker = Pick<FakeSidecar, 'reply' | 'fail'>;
+
 /**
  * DeskDive's side of the conversation, as far as Beekeeper meets it, written after the program's own source
  * (src/mcp.rs): the same shapes of replies, the same refusals while a session is paused, held for a review or
@@ -41,10 +44,13 @@ export class FakeDeskDive {
   readonly overlayAnswers: Array<'executed' | 'error'> = [];
   /** Tools that never answer. */
   readonly silent = new Set<string>();
+  /** Tools whose answers are kept back (the program has done what was asked, the reply is on its way) until `releaseHeld()`. */
+  readonly hold = new Set<string>();
   readonly calls: Call[] = [];
   initializes = 0;
   initialized = 0;
   private observations = 0;
+  private held: Array<() => void> = [];
 
   attach(proc: FakeSidecar): void {
     proc.onMessage = (message) => this.handle(proc, message);
@@ -52,6 +58,11 @@ export class FakeDeskDive {
 
   called(tool: string): Call[] {
     return this.calls.filter((call) => call.tool === tool);
+  }
+
+  /** Delivers the answers that were kept back. */
+  releaseHeld(): void {
+    for (const send of this.held.splice(0)) send();
   }
 
   private status() {
@@ -91,16 +102,28 @@ export class FakeDeskDive {
     const tool = params.name ?? '';
     this.calls.push({ tool, args: params.arguments ?? {} });
     if (this.silent.has(tool)) return;
+    if (this.hold.has(tool)) {
+      this.answer(
+        {
+          reply: (replyId, result) => this.held.push(() => proc.reply(replyId, result)),
+          fail: (failId, code, text, data) =>
+            this.held.push(() => proc.fail(failId, code, text, data)),
+        },
+        id,
+        tool,
+      );
+      return;
+    }
     this.answer(proc, id, tool);
   }
 
-  private blocked(proc: FakeSidecar, id: number): boolean {
+  private blocked(proc: Speaker, id: number): boolean {
     if (!BLOCKED.has(this.state)) return false;
     proc.fail(id, -32001, `Action blocked: the session is ${this.state}`, { state: this.state });
     return true;
   }
 
-  private answer(proc: FakeSidecar, id: number, tool: string): void {
+  private answer(proc: Speaker, id: number, tool: string): void {
     switch (tool) {
       case 'session_status':
         proc.reply(id, this.result(this.status()));

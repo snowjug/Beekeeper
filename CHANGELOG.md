@@ -169,6 +169,13 @@ All notable changes to Beekeeper are documented here. The format follows
   (it is told to stop at once). Before, the mode was looked at only before each effect, so a helper that had begun
   but not yet done its work could still finish it. The step is then told that it did not work, and not that nothing was
   changed, since what the helper had done by then is not known.
+- Switching read-only mode on while a click or typing of a task is under way on the screen no longer stops the whole
+  assistant. The step was ended (as it should be), but the screen engine was left stopped, and the watch for a user who
+  takes over read that as the user pressing Escape twice: it ended the task, the speech, the streams and every open
+  question within a quarter of a second, and wrote an emergency stop for a "takeover" that never happened. A stop that
+  Beekeeper asks for itself (a step that was given up, a step that was late) now lets the engine's session go on again at
+  once, nothing is told of the engine meanwhile, whatever is asked meanwhile waits for it, and a stop of yours is never
+  undone by it: neither one that you asked for, nor your Escape twice in the program a moment before.
 - Entries cut off the start or the end of the audit log while Beekeeper was closed are now found when it starts again.
   Before, the shorter log looked intact after the restart, since it took what was left for the whole log. The log now keeps
   a small file of its own beside it (`audit-anchor.json`: the entry the log begins with, and the newest one it wrote);

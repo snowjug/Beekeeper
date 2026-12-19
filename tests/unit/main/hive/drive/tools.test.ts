@@ -11,6 +11,7 @@ import { AuditLog } from '@main/guardian/audit';
 import { Guardian } from '@main/guardian/gate';
 import { EmergencyStop } from '@main/guardian/stop';
 import { DeskDiveEngine } from '@main/hive/drive/engine';
+import { TakeoverWatch } from '@main/hive/drive/takeover';
 import {
   createDriveTools,
   describeDesktopError,
@@ -243,8 +244,8 @@ function setup(
       : { reading: options.reading },
   );
   const onWorking = vi.fn((_taskId: string) => undefined);
-  const onEngaged = vi.fn((_taskId: string) => undefined);
-  const onTakeover = vi.fn((_taskId: string, _what: 'paused' | 'stopped') => undefined);
+  const onEngaged = vi.fn((_taskId: string): void => undefined);
+  const onTakeover = vi.fn((_taskId: string, _what: 'paused' | 'stopped'): void => undefined);
   const { tools, modules, acting, hands, unlocked, gateway, interrupted, forget } =
     createDriveTools({
       desktop: options.engine ?? desktop,
@@ -1653,6 +1654,63 @@ describe('when read-only mode is switched on while a step on the screen is under
       expect(outcome.status).toBe('failed');
       expect(outcome.observation).toContain('Read-only mode was switched on');
     } finally {
+      task.end();
+      engine.shutdown();
+    }
+  });
+
+  it('is not taken for the user stopping the screen engine: the watch for takeovers is told nothing, and the task goes on', async () => {
+    const deskdive = new FakeDeskDive();
+    const engine = new DeskDiveEngine({
+      launcher: new FakeLauncher(deskdive),
+      binary: () => '/opt/deskdive/deskdive',
+      logger: createFakeLogger(),
+      version: '0.3.0',
+      appVersion: '1.2.3',
+      timeouts: { handshakeMs: 1000, observeMs: 2000, actMs: 5000, stopMs: 500 },
+    });
+    const mode = { readOnly: false };
+    const { run, begin, onEngaged, onTakeover } = setup({ readOnly: () => mode.readOnly, engine });
+    // Wired as the app wires it: a stop of the engine that the watch finds is the user's emergency stop.
+    const told: string[] = [];
+    const watch = new TakeoverWatch({
+      peek: (signal) => engine.peek(signal),
+      react: (_taskId, what) => told.push(what),
+      logger: createFakeLogger(),
+      intervalMs: 5,
+    });
+    onEngaged.mockImplementation((taskId) => watch.begin(taskId));
+    onTakeover.mockImplementation((taskId, what) => watch.seen(taskId, what));
+    const later = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+    const task = begin();
+    try {
+      expect((await run(task, 'look_at_screen')).status).toBe('done');
+      deskdive.silent.add('desktop_act');
+      const running = run(task, 'type_text', { text: 'hello' });
+      await vi.waitFor(() => expect(deskdive.called('desktop_act')).toHaveLength(1));
+
+      // The program stops and its answer is a while on its way: the watch polls meanwhile.
+      deskdive.hold.add('session_stop');
+      mode.readOnly = true;
+      await vi.waitFor(() => expect(deskdive.called('session_stop')).toHaveLength(1));
+      await later(40);
+      deskdive.releaseHeld();
+      expect((await running).status).toBe('failed');
+      await vi.waitFor(() => expect(deskdive.called('session_resume')).toHaveLength(1));
+      await later(40);
+      expect(told).toEqual([]);
+      expect(deskdive.state).toBe('ready');
+
+      // The task is alive: it looks at the screen again, and nothing says that the user stopped the engine.
+      expect((await run(task, 'look_at_screen')).status).toBe('done');
+      await later(40);
+      expect(told).toEqual([]);
+
+      // A stop of the user is told as it was.
+      await engine.stop();
+      await vi.waitFor(() => expect(told).toEqual(['stopped']));
+    } finally {
+      watch.end('task-1');
       task.end();
       engine.shutdown();
     }

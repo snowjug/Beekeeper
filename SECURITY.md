@@ -346,8 +346,9 @@ architecture is built around "renderers cannot do anything the main process has 
   Esc stops the program within
   milliseconds (measured at about 1.3 ms against the real program on Linux; not yet measured on Windows) and a stop that
   it does not confirm in so many words ends it, as does a stop while it is still starting, a call that was waiting to
-  be sent when the stop came (a resume, a step, a look) is never sent after it, a task that is cancelled while a step is under way stops that step in the
-  program, a step that the program holds for your confirmation is dropped when the task is over (also when the program
+  be sent when the stop came (a resume, a step, a look) is never sent after it, a task that is cancelled while a step is under way, or a step that is late or that read-only mode ends, stops that step in the
+  program and then lets the session go on (a stop that Beekeeper asked for itself is never taken for yours: Escape twice
+  is the emergency stop, and a stop that you asked for is never undone by it), a step that the program holds for your confirmation is dropped when the task is over (also when the program
   does not say what it holds, but not when another task has begun to work it), a program that
   keeps crashing is left alone, switching the screen engine off in Settings ends the program at once and nothing starts
   it again, not even a look that was under way, removing it waits until the program is gone before its file is deleted
