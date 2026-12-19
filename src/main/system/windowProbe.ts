@@ -94,8 +94,9 @@ export function bindWin32Probe(koffi: KoffiLike): Win32Probe {
 const GA_ROOT = 2;
 const GW_HWNDNEXT = 2;
 const GWL_EXSTYLE = -20;
-/** A window that lets every click through to what is behind it (an overlay, a mark). */
+/** A window that lets every click through to what is behind it (an overlay, a mark): layered, and transparent. */
 const WS_EX_TRANSPARENT = 0x20;
+const WS_EX_LAYERED = 0x80000;
 const DWMWA_EXTENDED_FRAME_BOUNDS = 9;
 const DWMWA_CLOAKED = 14;
 const PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
@@ -196,7 +197,11 @@ export function createWindowProbe(win32: Win32Probe, options: WindowProbeOptions
       pid === options.selfPid ||
       (image !== null &&
         options.ownImages().some((candidate) => candidate !== null && sameImage(candidate, image)));
-    const clickThrough = (win32.getWindowLongPtrW(handle, GWL_EXSTYLE) & WS_EX_TRANSPARENT) !== 0;
+    // A window that lets every click through is a layered one with the transparent style. The transparent style alone
+    // only says in which order the window is painted: its pixels are still where the mouse lands.
+    const style = win32.getWindowLongPtrW(handle, GWL_EXSTYLE);
+    const clickThrough =
+      (style & (WS_EX_LAYERED | WS_EX_TRANSPARENT)) === (WS_EX_LAYERED | WS_EX_TRANSPARENT);
     return {
       id: String(handle),
       pid,

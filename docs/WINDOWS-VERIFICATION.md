@@ -227,7 +227,11 @@ Notepad open with an empty document.
 13. While a click card is open (before you press **Allow**), drag another window over the place where it will click, and
     press **Allow**: nothing is clicked and the task is told that the window under that place changed.
 14. Open Settings or the assistant bar of Beekeeper, bring it in front and ask the task to click or press Enter in it:
-    every step is refused ("Beekeeper never works its own windows") and nothing happens in Beekeeper.
+    every step is refused ("Beekeeper never works its own windows") and nothing happens in Beekeeper. The same for a click
+    on a window of Beekeeper that is drawn over another one with the transparent style but is not layered (the program
+    only treats a window that is both layered and transparent as one that lets clicks through): the click goes to the
+    window that Windows says is under the pointer, and never to the one behind it. If a window that you can click on is
+    skipped, or one that lets clicks through is not, note its program and its extended style.
 15. What a model calls a control is only its word for it. Set Guardian to "Autonomous inside my allow-list", allow
     Notepad (or a browser) under Apps, and open a page or a program with a button that reads **Delete** (or **Send**).
     Ask `click the Continue button` (or any other name, so that the model's own words are harmless): the card still asks,

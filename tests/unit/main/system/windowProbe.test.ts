@@ -26,6 +26,8 @@ interface FakeWindow {
   minimised?: boolean;
   cloaked?: boolean;
   clickThrough?: boolean;
+  /** The extended style of the window, when the test wants to say exactly which. */
+  exStyle?: number;
   /** The window of the store that is inside this frame. */
   core?: number;
 }
@@ -96,7 +98,10 @@ function fake(screen: FakeScreen) {
       const title = byHandle(handle)?.title ?? '';
       return text.write(title, 0, 'utf16le') / 2;
     },
-    getWindowLongPtrW: (handle) => (byHandle(handle)?.clickThrough === true ? 0x80020 : 0x80),
+    getWindowLongPtrW: (handle) => {
+      const window = byHandle(handle);
+      return window?.exStyle ?? (window?.clickThrough === true ? 0x80020 : 0x80);
+    },
     findWindowExW: (parent) => byHandle(parent)?.core ?? 0,
     dwmGetWindowAttribute: (handle, attribute, value) => {
       const window = byHandle(handle);
@@ -309,6 +314,26 @@ describe('the windows that can be seen', () => {
     expect(windows?.[0]?.clickThrough).toBe(true);
     expect(windows?.[1]?.clickThrough).toBeUndefined();
   });
+
+  it.each([
+    ['transparent and layered', 0x80020, true],
+    ['transparent and layered, with other styles', 0x80000 | 0x20 | 0x100 | 0x8, true],
+    // The transparent style alone decides the order a window is painted in, and not who gets the mouse.
+    ['transparent, and not layered', 0x20, false],
+    ['transparent, and not layered, with other styles', 0x20 | 0x100 | 0x8, false],
+    ['layered, and not transparent', 0x80000, false],
+    ['neither', 0x80, false],
+  ])(
+    'take a window for one that lets clicks through only when it is layered and transparent: %s',
+    async (_what, exStyle, passes) => {
+      const other: FakeWindow = { handle: 61, pid: 100, title: 'Other', exStyle };
+      const { probe } = probeOf({ stack: [other, NOTEPAD], images: IMAGES });
+      const windows = await probe.visible(signal);
+      // It is on the screen, and so in every list of windows, whatever its style.
+      expect(windows?.map((window) => window.id)).toEqual(['61', '10']);
+      expect(windows?.[0]?.clickThrough === true).toBe(passes);
+    },
+  );
 
   it('ask about the process of a program once, however many windows it has', async () => {
     const second: FakeWindow = { ...NOTEPAD, handle: 11 };
