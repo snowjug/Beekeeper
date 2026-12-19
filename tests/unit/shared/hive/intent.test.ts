@@ -140,6 +140,55 @@ describe('requests to work an app on the screen', () => {
   });
 });
 
+describe('requests about what is on the screen, or to be shown on it', () => {
+  it.each([
+    'summarise this window',
+    'Summarize this page',
+    'summarize the page for me',
+    'please summarise the current window',
+    'sum up this tab',
+    'recap my screen',
+    'what is on the screen',
+    'what is in the active window',
+    'what does this window say',
+    'what is this window?',
+    'which buttons are in this window',
+    'explain this page',
+    'how do I save a file in this app',
+    'where is the save button',
+    "where's the print option",
+    'walk me through exporting a pdf in this app',
+    'guide me through changing the font in Word',
+    'highlight the save button',
+    'point at the print button',
+  ])('is for the Queen: %s', (text) => {
+    expect(wantsAction(text)).toBe(true);
+  });
+
+  it.each([
+    'summarise the plot of Hamlet',
+    'summarize this article for me',
+    'summarise the history of Rome in three lines',
+    'recap the last episode',
+    'what is a window manager',
+    'what is the window tax in England',
+    'how do I resize a window',
+    'what does this word mean',
+    'where is the nearest hospital',
+    'where is the key to the shed',
+    'what is a button in CSS',
+    'highlight the key points of this text',
+    'point me to a good pizza place',
+    'guide to the galaxy',
+    'walk the dog',
+    'walk me home',
+    'what is the capital of France',
+    'how do I open the control panel?',
+  ])('stays a plain answer: %s', (text) => {
+    expect(wantsAction(text)).toBe(false);
+  });
+});
+
 describe('requests in several steps', () => {
   it.each([
     'open Notepad then Word',

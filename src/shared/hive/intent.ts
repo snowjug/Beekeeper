@@ -236,12 +236,110 @@ function withoutFiller(words: readonly string[]): string[] {
   return rest;
 }
 
+/** The things on a screen that a person means when they say "this window", "my screen", "the current page". */
+const ON_SCREEN: ReadonlySet<string> = new Set([
+  'screen',
+  'window',
+  'page',
+  'webpage',
+  'tab',
+  'desktop',
+  'display',
+  'monitor',
+  'dialog',
+  'app',
+  'application',
+  'site',
+  'website',
+]);
+
+/** Words that make "the window" this very one: "this window", "my screen", "the current page". */
+const THIS_ONE: ReadonlySet<string> = new Set(['this', 'that', 'my', 'current', 'active']);
+
+/** Verbs that say what is on a screen in brief. */
+const SUMMING: ReadonlySet<string> = new Set(['summarise', 'summarize', 'recap']);
+
+/** The parts of an app that a person points at: "where is the save button", "highlight the print option". */
+const PARTS: ReadonlySet<string> = new Set([
+  'button',
+  'buttons',
+  'menu',
+  'menus',
+  'field',
+  'fields',
+  'icon',
+  'icons',
+  'tab',
+  'tabs',
+  'link',
+  'links',
+  'checkbox',
+  'checkboxes',
+  'option',
+  'options',
+  'control',
+  'controls',
+  'toolbar',
+  'dropdown',
+  'textbox',
+  'slider',
+]);
+
+/**
+ * Whether the request is about this very screen, window or page: "this window", "my screen", "the current page" (and, where
+ * `plainThe` says it, "the page": for a request that can only be about what is in front of the user, such as one to summarise).
+ * A window, a page or a tab said of in general ("how do I resize a window") is not this one.
+ */
+const aboutThisScreen = (words: readonly string[], plainThe: boolean): boolean =>
+  words.some((word, at) => {
+    const next = words[at + 1];
+    const after = words[at + 2];
+    if (THIS_ONE.has(word) || (plainThe && word === 'the')) {
+      if (next !== undefined && ON_SCREEN.has(next)) return true;
+      if (
+        (next === 'current' || next === 'active') &&
+        after !== undefined &&
+        ON_SCREEN.has(after)
+      ) {
+        return true;
+      }
+    }
+    // "what is on the screen": the screen itself is one, and there is only one.
+    return (
+      (word === 'on' || word === 'in') &&
+      next === 'the' &&
+      after !== undefined &&
+      ['screen', 'desktop', 'monitor', 'display'].includes(after)
+    );
+  });
+
+/**
+ * A request about what is on the screen, to be shown on it or to be guided through an app, which only a task that looks at
+ * the screen can answer: "summarise this window", "what is on my screen", "where is the save button", "walk me through
+ * exporting a PDF". Said as a question or about a thing in general it stays a plain answer.
+ */
+const asksAboutScreen = (words: readonly string[]): boolean => {
+  const first = words[0];
+  if (first === undefined) return false;
+  if (SUMMING.has(first) || (first === 'sum' && words[1] === 'up'))
+    return aboutThisScreen(words, true);
+  if (first === 'walk' && words[1] === 'me' && words[2] === 'through') return true;
+  if (first === 'guide' && words[1] === 'me') return true;
+  if ((first === 'highlight' || first === 'point') && words.some((word) => PARTS.has(word))) {
+    return true;
+  }
+  if (!QUESTIONS.has(first)) return false;
+  if (aboutThisScreen(words, false)) return true;
+  return first === 'where' && words.some((word) => PARTS.has(word));
+};
+
 export function wantsAction(text: string): boolean {
   const words = withoutFiller(wordsOf(text));
   const first = words[0];
   if (first === undefined) return false;
   // "describe what is on the screen" is a look at the screen, which only a task can take; "describe a sunset" is a chat.
   if (first === 'describe' && words.some((word) => SCREEN_THINGS.has(word))) return true;
+  if (asksAboutScreen(words)) return true;
   if (QUESTIONS.has(first)) return false;
   // "tell me a joke" is a chat; "tell Priya I will be late" is a message to send.
   if (first === 'tell' && words[1] === 'me') return false;

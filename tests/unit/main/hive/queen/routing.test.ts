@@ -49,6 +49,12 @@ const TASKS = [
   'open notes helper and then tell me what is open',
   'open registry and then tell me what you see',
   'open device and then tell me what you see',
+  'summarise this window',
+  'summarize this page',
+  'which buttons are in this window',
+  'where is the save button in this window',
+  'walk me through saving a file in this app',
+  'highlight the Save button',
 ] as const;
 
 describe('the requests of the Windows checks that are tasks', () => {
