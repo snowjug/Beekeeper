@@ -1,6 +1,6 @@
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, basename } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createDiskFileSystem } from '@main/hive/files/disk';
 
@@ -38,6 +38,55 @@ describe('the disk as the file port sees it', () => {
 
   it('throws for a folder that is not there, so that the search can skip it', async () => {
     await expect(diskFileSystem.readdir(join(root, 'missing'))).rejects.toThrow();
+  });
+
+  describe('a folder that Node tells as a folder but that leads elsewhere (a junction, which Windows follows)', () => {
+    const notALink = (): Error =>
+      Object.assign(new Error('EINVAL: invalid argument'), { code: 'EINVAL' });
+
+    /** The disk with a `readlink` that says which of the names are links, as Windows does for a junction. */
+    function withLinks(
+      links: Readonly<Record<string, string>>,
+      unreadable: readonly string[] = [],
+    ) {
+      return createDiskFileSystem({ isHidden: () => Promise.resolve(false) }, (path) => {
+        const name = basename(path);
+        if (unreadable.includes(name)) {
+          return Promise.reject(Object.assign(new Error('EACCES'), { code: 'EACCES' }));
+        }
+        return name in links ? Promise.resolve(links[name]) : Promise.reject(notALink());
+      });
+    }
+
+    it('is shown as something else, so that it is never entered, while a folder that is none stays a folder', async () => {
+      mkdirSync(join(root, 'Work'));
+      mkdirSync(join(root, 'My Music'));
+      mkdirSync(join(root, 'My Videos'));
+      writeFileSync(join(root, 'report.docx'), 'hello');
+      const fs = withLinks({
+        'My Music': 'C:\\Users\\me\\Music',
+        'My Videos': 'C:\\Users\\me\\Videos',
+      });
+
+      const entries = await fs.readdir(root);
+      const kinds = Object.fromEntries(entries.map((entry) => [entry.name, entry.kind]));
+      expect(kinds).toEqual({
+        Work: 'directory',
+        'My Music': 'other',
+        'My Videos': 'other',
+        'report.docx': 'file',
+      });
+    });
+
+    it('is shown as something else when it cannot be told whether it is one: what is not known to be a plain folder is not entered', async () => {
+      mkdirSync(join(root, 'Work'));
+      mkdirSync(join(root, 'Locked'));
+      const fs = withLinks({}, ['Locked']);
+      const kinds = Object.fromEntries(
+        (await fs.readdir(root)).map((entry) => [entry.name, entry.kind]),
+      );
+      expect(kinds).toEqual({ Work: 'directory', Locked: 'other' });
+    });
   });
 
   it('says how big a file is and when it changed, and whether it is a file at all', async () => {

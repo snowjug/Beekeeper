@@ -145,7 +145,9 @@ architecture is built around "renderers cannot do anything the main process has 
   the one that the rules were held to. A folder of documents that Windows redirected to a share (Documents or Desktop
   on a file server) is used like any other: its files are found and opened, only after you were asked, and a path that
   is not inside one of the folders, as they are named, is not looked at at all (a share of another server would be
-  contacted by looking). A search lists no file that Windows keeps out of sight (a name that starts with a dot, or the
+  contacted by looking). A folder is entered only when it is plainly one: a symbolic link or a junction is told by asking
+  the link itself (Node does not always call a junction one), and a folder of which that cannot be told is not entered.
+  A search lists no file that Windows keeps out of sight (a name that starts with a dot, or the
   hidden or system attribute of Windows, which an ordinary name does not show) and enters no folder that it keeps out
   of sight, one of the document folders included; where Windows cannot say, the file is not listed either. A file is
   not handed to Windows once the task was cancelled or stopped, whatever the check was still doing, and a mail draft is
