@@ -504,7 +504,9 @@ describe('what an app chose to call things', () => {
       reply({
         texts: [
           block('Field', ['Field', 'txt_pin', '', ''], '4821'),
+          block('Field', ['Field', 'txtPin', '', ''], '4822'),
           block('Field', ['Field', '', 'Your API key', ''], 'sk-abc'),
+          block('Field', ['Field', 'txtApiKey', '', ''], 'sk-abd'),
           block('Field', ['Field', '', '', 'Security\ncode'], '123'),
           block('Notes', ['Notes', 'notesBox', 'Free text', 'Your notes'], 'visible words'),
         ],

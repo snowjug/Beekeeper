@@ -31,13 +31,45 @@ describe('a name that says that a box holds a secret', () => {
       'My PIN',
       'pin1',
       'CVC',
+      'txtPin',
+      'PINCode',
+      'pincode',
+      'ApiKey',
+      'userPIN',
+      'cardNumber',
+      'securityCode',
     ]) {
       expect(namesSecret(name), name).toBe(true);
     }
   });
 
+  it('writes the dotted capital I and the dotless i of Turkish as I and i, to tell a name, and nothing else of the name changes', () => {
+    for (const name of [
+      'P\u0130N',
+      'p\u0131n',
+      'PI\u0307N',
+      'SECUR\u0130TY CODE',
+      'API KEY'.replace('I', '\u0130'),
+    ]) {
+      expect(namesSecret(name), name).toBe(true);
+    }
+    // The letters of Turkish that are no I or i are not touched, and a name that is no secret stays none.
+    expect(namesSecret('\u015eifre')).toBe(false);
+    expect(namesSecret('TAB\u0130LE')).toBe(false);
+  });
+
   it('is not a name that only has the letters of such a word inside a longer word', () => {
-    for (const name of ['Spinning', 'Pinned items', 'Mapping', 'Ping', 'Shopping list', 'Notes']) {
+    for (const name of [
+      'Spinning',
+      'Pinned items',
+      'Mapping',
+      'Ping',
+      'Shopping list',
+      'Notes',
+      'txtSpinningWheel',
+      'PinterestSearch',
+      'TOPINFO',
+    ]) {
       expect(namesSecret(name), name).toBe(false);
     }
   });

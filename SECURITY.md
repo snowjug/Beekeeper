@@ -407,9 +407,14 @@ architecture is built around "renderers cannot do anything the main process has 
   these rules again, as they are then, before it tells what it saw, with the signal of the task. Password boxes and boxes
   that are named, labelled or described as one that holds a secret are not read: the whole name is matched as a person reads
   it (every character that Unicode says is to be ignored when text is drawn, and the format and control characters, taken
-  out, look-alike forms made plain; a box that cannot be asked about is left alone), and the reader matches the name of every
-  box that came back once more with the same words, so that a name that hid a word from the helper does not hide it from the
-  reader. A box that only gives its whole value is not read at all, since it does not say which part of the value is in view
+  out, look-alike forms made plain, the dotted capital I and the dotless i of Turkish written as I and i; the words of a
+  name of two words may be a line, a tab, a run of spaces, a dash, a dot or an underscore apart, or not apart at all, and a
+  name in camel case is read with its words apart, so that `apiKey`, `txtPin` and `PINCode` are told; the pattern is made
+  without regard to the language settings of the PC, since on Turkish settings the capital of i is not I; a box that cannot
+  be asked about is left alone), and the helper sends the names that it went by with the words of each box, and the reader
+  matches every one of them once more with the same words, so that a name that hid a word from the helper, or a mistake of
+  its matching, does not hand the words of a secret to a model. A box that only gives its whole value is not read at all,
+  since it does not say which part of the value is in view
   (a box that was scrolled shows the end of it): the answer says that some words were not read. A control
   is named by the read that it was in and its place in it ("r3.12"; the last three reads of a task are kept in memory until
   the task ends and are never saved), never by where it is. Before a mark is drawn, the control is looked for again in a fresh

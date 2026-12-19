@@ -87,15 +87,9 @@ describe('asRead', () => {
     expect(asRead('\ufb01nd')).toBe('find');
   });
 
-  it('writes the dotted capital I and the dotless i of Turkish as the letters that a list of words is made of', () => {
-    expect(asRead('P\u0130N')).toBe('PIN');
-    expect(asRead('p\u0131n')).toBe('pin');
-    // A capital I and a dot above it, as two characters, are put together by the normal form into the dotted capital I.
-    expect(asRead('PI\u0307N')).toBe('PIN');
-    expect(asRead('SECUR\u0130TY \u0131')).toBe('SECURITY i');
-  });
-
-  it('leaves the other letters of Turkish as they are', () => {
+  it('leaves the letters of Turkish as they are written: a text in Turkish is shown as it is, and only the names of boxes are told by them', () => {
+    expect(asRead('P\u0130N')).toBe('P\u0130N');
+    expect(asRead('kap\u0131 \u0130stanbul')).toBe('kap\u0131 \u0130stanbul');
     expect(asRead('\u015e\u00e7\u011f\u00f6\u00fc')).toBe('\u015e\u00e7\u011f\u00f6\u00fc');
   });
 });

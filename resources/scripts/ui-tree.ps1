@@ -79,7 +79,7 @@ $maxNameChars = 300
 $deadline = [DateTime]::UtcNow.AddSeconds(7)
 $walker = [System.Windows.Automation.TreeWalker]::ControlViewWalker
 $secretName = [System.Text.RegularExpressions.Regex]::new(
-  'pass[\s_.-]*(word|code|phrase)|secret|(?<![a-z])(pin|cvv|cvc)(?![a-z])|security[\s_.-]*code|card[\s_.-]*number|api[\s_.-]*key|token',
+  'pass[\s_.-]*(word|code|phrase)|secret|(?<![a-z])(pin|cvv|cvc)(?![a-z])|pin[\s_.-]*(code|number)|security[\s_.-]*code|card[\s_.-]*number|api[\s_.-]*key|token',
   [System.Text.RegularExpressions.RegexOptions]::IgnoreCase -bor [System.Text.RegularExpressions.RegexOptions]::CultureInvariant)
 # What cannot be seen when text is drawn, as Unicode defines it: the characters that are to be ignored (zero-width and direction
 # marks, variation selectors, the fillers of Hangul and Khmer, tags), the format characters and the control characters. They are
@@ -87,6 +87,10 @@ $secretName = [System.Text.RegularExpressions.Regex]::new(
 # in UTF-16 (a character beyond the first plane is a pair of units), so that what is taken out does not depend on the tables of
 # the Windows that runs this.
 $unseen = [System.Text.RegularExpressions.Regex]::new('[\u0000-\u001F\u007F-\u009F\u00AD\u034F\u0600-\u0605\u061C\u06DD\u070F\u0890-\u0891\u08E2\u115F-\u1160\u17B4-\u17B5\u180B-\u180F\u200B-\u200F\u202A-\u202E\u2060-\u206F\u3164\uFE00-\uFE0F\uFEFF\uFFA0\uFFF0-\uFFFB]|\uD804[\uDCBD\uDCCD]|\uD80D[\uDC30-\uDC3F]|\uD82F[\uDCA0-\uDCA3]|\uD834[\uDD73-\uDD7A]|[\uDB40-\uDB43][\uDC00-\uDFFF]')
+# Where the words of a name in camel case start ("txtPin", "PINCode"): the reader holds these very patterns (a test holds the two to
+# each other).
+$camelLower = [System.Text.RegularExpressions.Regex]::new('([a-z0-9])([A-Z])')
+$camelCapitals = [System.Text.RegularExpressions.Regex]::new('([A-Z]+)([A-Z][a-z])')
 # The kinds of control that can be on, selected or open: the others are not asked about their state.
 $stateKinds = @(
   'ControlType.Button', 'ControlType.CheckBox', 'ControlType.RadioButton', 'ControlType.MenuItem',
@@ -186,6 +190,12 @@ function Get-Plain {
   return $plain.Replace([string][char]0x0130, 'I').Replace([string][char]0x0131, 'i')
 }
 
+# The words of a name in camel case written apart: "txtPin" is "txt Pin" and "PINCode" is "PIN Code".
+function Split-Camel {
+  param([string]$Text)
+  return $camelCapitals.Replace($camelLower.Replace($Text, '$1 $2'), '$1 $2')
+}
+
 # Everything that names an edit box or a document: what it is called, the id that the program gives it, its help text and the name
 # of the label that it is bound to.
 function Get-Names {
@@ -204,7 +214,9 @@ function Test-Secret {
     if ($Info.IsPassword) { return $true }
     foreach ($text in (Get-Names $Info)) {
       if ([string]::IsNullOrEmpty($text)) { continue }
-      if ($secretName.IsMatch((Get-Plain ([string]$text)))) { return $true }
+      $plain = Get-Plain ([string]$text)
+      # As it is written, and with the words of camel case written apart (an id is rarely written with spaces).
+      if ($secretName.IsMatch($plain) -or $secretName.IsMatch((Split-Camel $plain))) { return $true }
     }
     return $false
   } catch { return $true }

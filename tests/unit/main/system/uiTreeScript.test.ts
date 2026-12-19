@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { isControlCodePoint, isInvisibleCodePoint } from '@shared/guardian/text';
-import { SECRET_NAME } from '@shared/hive/ui';
+import { CAMEL_BREAKS, SECRET_NAME } from '@shared/hive/ui';
 import type { UiReadArgs } from '@main/hive/ui/reader';
 
 /**
@@ -99,8 +99,11 @@ describe('ui-tree.ps1', () => {
     }
     const body = /function Test-Secret \{[\s\S]*?\n\}/.exec(CODE)?.[0] ?? '';
     expect(body).toContain('foreach ($text in (Get-Names $Info))');
-    // The names are matched as they read, and never as they are written.
-    expect(body).toContain('$secretName.IsMatch((Get-Plain ([string]$text)))');
+    // The names are matched as they read (and with the words of camel case written apart), and never as they are written.
+    expect(body).toContain('$plain = Get-Plain ([string]$text)');
+    expect(body).toContain(
+      '$secretName.IsMatch($plain) -or $secretName.IsMatch((Split-Camel $plain))',
+    );
     expect(body).not.toContain('$secretName.IsMatch($text)');
     // A box that cannot be asked about is one that is not read.
     expect(body).toMatch(/\} catch \{ return \$true \}\s*\}$/);
@@ -160,6 +163,19 @@ describe('ui-tree.ps1', () => {
       )?.[1];
     expect(quoted).toBe(SECRET_NAME.source);
     expect(SECRET_NAME.flags).toBe('i');
+  });
+
+  it('breaks the words of camel case apart by the very patterns of the reader, one list for both', () => {
+    const quoted = [
+      ...CODE.matchAll(
+        /\$camel(?:Lower|Capitals) = \[System\.Text\.RegularExpressions\.Regex\]::new\('([^'\n]+)'\)/g,
+      ),
+    ].map((one) => one[1]);
+    expect(quoted).toEqual([...CAMEL_BREAKS]);
+    const body = /function Split-Camel \{[\s\S]*?\n\}/.exec(CODE)?.[0] ?? '';
+    expect(body).toContain(
+      "return $camelCapitals.Replace($camelLower.Replace($Text, '$1 $2'), '$1 $2')",
+    );
   });
 
   it('matches without regard to case and to the culture of the PC: on one of Turkish settings the capital of i is not I', () => {

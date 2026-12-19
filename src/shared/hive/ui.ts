@@ -23,14 +23,38 @@ export const MAX_UI_VISITS = 3000;
  * helper script holds this very list, and a test holds the two to each other. A name is matched as a person reads it, with
  * what cannot be seen taken out and look-alike forms written plainly (see `namesSecret`). The words of a name of two words
  * may be a line, a tab, a run of spaces, a dash, a dot or an underscore apart, or not apart at all (an id is often written
- * "apiKey"), and a short word like "pin" is only a word if no letter comes before or after it.
+ * "apiKey" or "pincode"), and a short word like "pin" is only a word if no letter comes before or after it.
  */
 export const SECRET_NAME =
-  /pass[\s_.-]*(word|code|phrase)|secret|(?<![a-z])(pin|cvv|cvc)(?![a-z])|security[\s_.-]*code|card[\s_.-]*number|api[\s_.-]*key|token/i;
+  /pass[\s_.-]*(word|code|phrase)|secret|(?<![a-z])(pin|cvv|cvc)(?![a-z])|pin[\s_.-]*(code|number)|security[\s_.-]*code|card[\s_.-]*number|api[\s_.-]*key|token/i;
 
-/** Whether a name (of a box, its id, its help text or its label) says that the box holds a secret, as a person reads it. */
+/**
+ * Where the words of a name in camel case start, as patterns: after a small letter or a digit that is followed by a capital
+ * ("txtPin"), and before the last capital of a run of capitals that is followed by a small letter ("PINCode"). The helper
+ * script holds these very patterns, and a test holds the two to each other.
+ */
+export const CAMEL_BREAKS = ['([a-z0-9])([A-Z])', '([A-Z]+)([A-Z][a-z])'] as const;
+
+/** The dotted capital I and the dotless i of Turkish, which no normal form makes the letters that a list of words is made of. */
+const TURKISH_I = /[\u0130\u0131]/g;
+
+/** The words of a name written in camel case, written apart: "txtPin" is "txt Pin" and "PINCode" is "PIN Code". */
+function camelApart(text: string): string {
+  return CAMEL_BREAKS.reduce(
+    (made, source) => made.replace(new RegExp(source, 'g'), '$1 $2'),
+    text,
+  );
+}
+
+/**
+ * Whether a name (of a box, its id, its help text or its label) says that the box holds a secret, as a person reads it: as
+ * it is written, and with the words of camel case written apart (an id is rarely written with spaces). The dotted capital
+ * I and the dotless i of Turkish are written as I and i first (no normal form does it): "PİN" is a PIN. This is only for
+ * telling a name, and never for what a box says, which stays as it is written.
+ */
 export function namesSecret(name: string): boolean {
-  return SECRET_NAME.test(asRead(name));
+  const plain = asRead(name).replace(TURKISH_I, (letter) => (letter === '\u0130' ? 'I' : 'i'));
+  return SECRET_NAME.test(plain) || SECRET_NAME.test(camelApart(plain));
 }
 
 /** A rectangle of the screen, in pixels of the whole desktop. */
