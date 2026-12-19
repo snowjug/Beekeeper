@@ -698,7 +698,8 @@ sees pictures (`ollama pull llava`) is only needed for AI-06.
 1. In Settings > AI add two Ollama models ("Ollama (on this PC)", **Add model**). Name the first "Quick", set **Model** to
    `llama3.2:1b` and **Best for** to "Quick answers". Name the second "Careful", set **Model** to `llama3.2:3b` and **Best
    for** to "Careful thinking". Switch both on. Two groups appear below Language models: **Choosing a model** and
-   **Spending and usage** (they are not there while no model is added).
+   **Spending and usage** (with no model added they are not there, unless something that they hold was set or counted:
+   step 7).
 2. In **Choosing a model**, **Answers** reads "Quick answers". Ask in the bar "why is the sky blue": the card is
    titled "Answer - llama3.2:1b".
 3. Choose "Careful thinking" for **Answers** and ask again: "Answer - llama3.2:3b". Choose "Quick answers" again.
@@ -708,6 +709,11 @@ sees pictures (`ollama pull llava`) is only needed for AI-06.
    an amber note under the switch says that no model on this PC is switched on. Switch the models on and the switch off.
 6. Switch **Use Azure OpenAI** on without an endpoint: the favourites list "Azure OpenAI" too, but it is never asked
    until it is set up (the next question is still answered by "Quick"). Switch it off again.
+7. Switch **Keep questions on this PC** on and ask a question or two, so that something is counted. Remove both models
+   (**Remove model**, then **Yes, remove the model**). **Choosing a model** is still there, with the switch on and the amber
+   note that no model on this PC is switched on, and **Spending and usage** is still there, listing the models that are
+   gone (each line ends with "(removed)") with **Clear usage** at hand. Switch **Keep questions on this PC** off and press
+   **Clear usage**, **Yes, clear it**: both groups go, as they are not there on a fresh install.
 
 (AI-05: the **Answers** switch in step 3 is the quick or careful choice. It applies to every question, but not to a
 task of the Queen, which always asks for careful thinking, so the row stays "Foundation".)

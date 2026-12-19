@@ -8,6 +8,7 @@ import {
   describeUsage,
   formatLimit,
   formatMonth,
+  hasModels,
   limitNote,
   parseLimit,
   unpricedCloudModels,
@@ -52,6 +53,11 @@ export function SpendingCard() {
   const note = summary === null ? null : limitNote(ai.monthlyLimitUsd, summary.total.costUsd);
   const unpriced = ai.monthlyLimitUsd === null ? [] : unpricedCloudModels(ai);
   const rows = summary === null ? [] : usageRows(summary, ai);
+
+  // With no model and no limit the group is there only while something was counted or the count cannot be read: what was
+  // used outlives the models, and has to stay where it can be looked at and cleared.
+  const counted = summary !== null && (summary.total.requests > 0 || summary.byProvider.length > 0);
+  if (!hasModels(ai) && ai.monthlyLimitUsd === null && !failed && !counted) return null;
 
   return (
     <SettingsGroup

@@ -1,5 +1,5 @@
-import { useView } from '../context';
-import { hasModels } from '../lib/routing';
+import { useSettingsStore, useView } from '../context';
+import { aiGroupsShown } from '../lib/routing';
 import { InlineNotice } from '../ui/InlineNotice';
 import { SectionPage } from '../ui/SectionPage';
 import { AgentCard } from './ai/AgentCard';
@@ -13,6 +13,8 @@ import { SpendingCard } from './ai/SpendingCard';
 
 export function AiSection() {
   const { ai } = useView();
+  const engine = useSettingsStore((store) => store.drive);
+  const shown = aiGroupsShown(ai, engine !== null && engine.state !== 'missing');
   return (
     <SectionPage section="ai">
       <InlineNotice icon="lock">
@@ -22,15 +24,11 @@ export function AiSection() {
       <AzureSpeechCard />
       <AzureOpenAiCard />
       <LanguageModelsCard />
-      {hasModels(ai) ? (
-        <>
-          <RoutingCard />
-          <PersonalityCard />
-          <AgentCard />
-          <DriveCard />
-          <SpendingCard />
-        </>
-      ) : null}
+      {shown.routing ? <RoutingCard /> : null}
+      {shown.personality ? <PersonalityCard /> : null}
+      {shown.agent ? <AgentCard /> : null}
+      {shown.drive ? <DriveCard /> : null}
+      <SpendingCard />
     </SectionPage>
   );
 }

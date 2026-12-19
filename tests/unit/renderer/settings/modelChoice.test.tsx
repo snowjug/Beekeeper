@@ -6,6 +6,7 @@ import { emptyUsage, type UsageCounts, type UsageSummary } from '@shared/ai/usag
 import { AiSection } from '@renderer/settings/sections/AiSection';
 import {
   clearToasts,
+  makeEngine,
   makeView,
   renderWithController,
   startController,
@@ -96,13 +97,23 @@ async function mount(
 
 const group = (title: string): HTMLElement => screen.getByRole('group', { name: title });
 
+/** The groups that come after the models: with a model they are all there, and without one only what holds something. */
+const AFTER_THE_MODELS = [
+  'Choosing a model',
+  'Personality and instructions',
+  'Tasks with several steps',
+  'Using the screen',
+  'Spending and usage',
+];
+
 describe('Choosing a model and Spending: when they are there', () => {
-  it('are not shown while there is no model, and nothing is asked of the main process for them', async () => {
+  it('are not shown while there is no model and nothing is set or counted; the usage is read once, to know that', async () => {
     const { h } = await mount();
     expect(screen.getByRole('group', { name: 'Language models' })).toBeInTheDocument();
-    expect(screen.queryByRole('group', { name: 'Choosing a model' })).toBeNull();
-    expect(screen.queryByRole('group', { name: 'Spending and usage' })).toBeNull();
-    expect(h.inputsOf('ai:usage')).toHaveLength(0);
+    await waitFor(() => expect(h.inputsOf('ai:usage')).toHaveLength(1));
+    for (const title of AFTER_THE_MODELS) {
+      expect(screen.queryByRole('group', { name: title }), title).toBeNull();
+    }
     h.stop();
   });
 
@@ -117,6 +128,121 @@ describe('Choosing a model and Spending: when they are there', () => {
     const { h } = await mount(withAi({ useAzureOpenAi: true }));
     expect(group('Choosing a model')).toBeInTheDocument();
     expect(group('Spending and usage')).toBeInTheDocument();
+    h.stop();
+  });
+});
+
+describe('what stays on the page when the last model is gone', () => {
+  it('keeps "Keep questions on this PC" where it can be switched off, and says that no model can answer', async () => {
+    const user = userEvent.setup();
+    const { h } = await mount(withAi({ localOnly: true }));
+    const choosing = group('Choosing a model');
+    const keep = within(choosing).getByRole('switch', { name: 'Keep questions on this PC' });
+    expect(keep).toBeChecked();
+    expect(within(choosing).getByText(/No model on this PC is switched on/)).toBeInTheDocument();
+
+    await user.click(keep);
+    await waitFor(() =>
+      expect(h.inputsOf('settings:update')).toEqual([{ ai: { localOnly: false } }]),
+    );
+    // With nothing left to keep the group goes, as it is not there on a fresh install.
+    await waitFor(() =>
+      expect(screen.queryByRole('group', { name: 'Choosing a model' })).toBeNull(),
+    );
+    h.stop();
+  });
+
+  it.each([
+    ['tasks that are switched on', withAi({ agentEnabled: true }), 'Tasks with several steps'],
+    ['the screen that is switched on', withAi({ driveEnabled: true }), 'Using the screen'],
+    [
+      'instructions that were written',
+      withAi({ instructions: 'Answer in simple English' }),
+      'Personality and instructions',
+    ],
+    [
+      'a personality that was chosen',
+      withAi({ personality: 'formal' }),
+      'Personality and instructions',
+    ],
+  ])('keeps %s where they can be changed', async (_what, configure, title) => {
+    const { h } = await mount(configure);
+    expect(group(title)).toBeInTheDocument();
+    // Only that group: the others have nothing to show.
+    for (const other of AFTER_THE_MODELS.filter((candidate) => candidate !== title)) {
+      expect(screen.queryByRole('group', { name: other }), other).toBeNull();
+    }
+    h.stop();
+  });
+
+  it('keeps the screen engine that was downloaded where it can be removed', async () => {
+    const { h } = await mount(undefined, {
+      handlers: { 'drive:status': () => makeEngine({ state: 'ready' }) },
+    });
+    expect(await screen.findByRole('group', { name: 'Using the screen' })).toBeInTheDocument();
+    h.stop();
+  });
+
+  it('keeps what was counted where it can be read and cleared, naming the models that are gone', async () => {
+    const user = userEvent.setup();
+    const { h } = await mount(undefined, { used: USED });
+    const spending = await screen.findByRole('group', { name: 'Spending and usage' });
+    expect(within(spending).getByText('openai (removed)')).toBeInTheDocument();
+    expect(within(spending).getByText('ollama (removed)')).toBeInTheDocument();
+
+    await user.click(within(spending).getByRole('button', { name: 'Clear usage' }));
+    await user.click(within(spending).getByRole('button', { name: 'Yes, clear it' }));
+    await waitFor(() => expect(h.inputsOf('ai:clearUsage')).toHaveLength(1));
+    // Nothing is counted any more, so there is nothing left to show.
+    await waitFor(() =>
+      expect(screen.queryByRole('group', { name: 'Spending and usage' })).toBeNull(),
+    );
+    h.stop();
+  });
+
+  it('keeps a monthly limit that was set', async () => {
+    const { h } = await mount(withAi({ monthlyLimitUsd: 5 }));
+    const spending = await screen.findByRole('group', { name: 'Spending and usage' });
+    expect(
+      within(spending).getByRole('textbox', { name: 'Monthly spending limit in US dollars' }),
+    ).toHaveValue('5');
+    h.stop();
+  });
+
+  it('shows the usage that could not be read, so that the way to try again is there', async () => {
+    const { h } = await mount(undefined, {
+      handlers: {
+        'ai:usage': () => {
+          throw new Error('not now');
+        },
+      },
+    });
+    const spending = await screen.findByRole('group', { name: 'Spending and usage' });
+    expect(
+      within(spending).getByText('The usage could not be read right now.'),
+    ).toBeInTheDocument();
+    expect(within(spending).getByRole('button', { name: 'Refresh' })).toBeInTheDocument();
+    h.stop();
+  });
+
+  it('keeps all of it when the last model is removed from its own card', async () => {
+    const user = userEvent.setup();
+    const { h } = await mount(withAi({ llmProviders: [OLLAMA], localOnly: true }), {
+      used: USED,
+    });
+    await screen.findByRole('group', { name: 'Spending and usage' });
+    const card = group('Ollama');
+    await user.click(within(card).getByRole('button', { name: 'Remove model' }));
+    await user.click(within(card).getByRole('button', { name: 'Yes, remove the model' }));
+    await waitFor(() => expect(screen.queryByRole('group', { name: 'Ollama' })).toBeNull());
+
+    const choosing = group('Choosing a model');
+    expect(
+      within(choosing).getByRole('switch', { name: 'Keep questions on this PC' }),
+    ).toBeChecked();
+    const spending = group('Spending and usage');
+    expect(within(spending).getByText('ollama (removed)')).toBeInTheDocument();
+    expect(within(spending).getByRole('button', { name: 'Clear usage' })).toBeEnabled();
     h.stop();
   });
 });

@@ -1,5 +1,6 @@
 /** Helpers of the "Choosing a model" and "Spending and usage" parts of Settings > AI. */
 import { AZURE_PROVIDER_ID, type AnswerMode } from '@shared/ai/settings';
+import { DEFAULT_PERSONALITY } from '@shared/ai/style';
 import { remainingUnderLimit, type UsageCounts, type UsageSummary } from '@shared/ai/usage';
 import type { SegmentedOption, SelectOption } from '@renderer/components/forms';
 import type { Settings } from '@shared/settings';
@@ -52,6 +53,41 @@ export function hasModelOnThisPc(ai: Pick<AiSettings, 'llmProviders'>): boolean 
 /** Whether there is any model at all to choose between or to count. */
 export function hasModels(ai: Pick<AiSettings, 'useAzureOpenAi' | 'llmProviders'>): boolean {
   return ai.useAzureOpenAi || ai.llmProviders.length > 0;
+}
+
+/** What the AI page shows after the models, apart from the record of what was used, which decides that itself. */
+export interface AiGroups {
+  routing: boolean;
+  personality: boolean;
+  agent: boolean;
+  drive: boolean;
+}
+
+/**
+ * With a model there are all of them. Without one, a group stays while it holds something that was set, so that
+ * removing the last model never takes with it the way to switch "Keep questions on this PC" or the tasks off, to
+ * change what was written for the answers, or to remove the screen engine that was downloaded.
+ */
+export function aiGroupsShown(
+  ai: Pick<
+    Settings['ai'],
+    | 'useAzureOpenAi'
+    | 'llmProviders'
+    | 'localOnly'
+    | 'agentEnabled'
+    | 'driveEnabled'
+    | 'personality'
+    | 'instructions'
+  >,
+  engineKept: boolean,
+): AiGroups {
+  const withModels = hasModels(ai);
+  return {
+    routing: withModels || ai.localOnly,
+    personality: withModels || ai.personality !== DEFAULT_PERSONALITY || ai.instructions !== '',
+    agent: withModels || ai.agentEnabled,
+    drive: withModels || ai.driveEnabled || engineKept,
+  };
 }
 
 /**
