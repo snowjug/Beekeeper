@@ -1545,6 +1545,46 @@ describe('a step that Windows hands to the program that the user chose', () => {
     },
   );
 
+  it.each(BROWSER_TOOLS)(
+    'is not opened by %s when Windows chose another program for it while the question was open: what was allowed is the program that was asked about',
+    async (tool, args) => {
+      for (const next of ['chrome', null] as const) {
+        let handler: string | null = 'firefox';
+        const port: HandlerPort = { programFor: () => Promise.resolve(handler) };
+        const { run, task, call, approvals, services } = setup(
+          { autonomy: 'ask', appRules: [{ app: 'chrome', access: 'never' }] },
+          { handlers: port },
+        );
+        // The user decides about firefox; by the time they say yes, the default is another program (or none that can be told).
+        approvals.onAsk = (asked) => {
+          handler = next;
+          asked.answer('approved');
+        };
+        const outcome = await run(call(tool, args), task);
+        expect(outcome.status, String(next)).toBe('failed');
+        expect(outcome.observation, String(next)).toContain('Nothing was opened');
+        expect(services.ui.openExternal, String(next)).not.toHaveBeenCalled();
+      }
+    },
+  );
+
+  it.each(BROWSER_TOOLS)(
+    'is opened by %s when the program is still the one that the question was about',
+    async (tool, args) => {
+      const { port, asked } = answering('firefox');
+      const { run, task, call, approvals, services } = setup(
+        { autonomy: 'ask', appRules: [{ app: 'chrome', access: 'never' }] },
+        { handlers: port },
+      );
+      approvals.autoAnswer = 'approved';
+      const outcome = await run(call(tool, args), task);
+      expect(outcome.status).toBe('done');
+      // Asked before the question, and again just before the address is handed to Windows.
+      expect(asked).toEqual([HTTPS, HTTPS]);
+      expect(services.ui.openExternal).toHaveBeenCalledTimes(1);
+    },
+  );
+
   it('goes by the way the program is named by Windows, and by every other name the rules know it by', async () => {
     const { port } = answering('chrome');
     const { run, task, call, services } = setup(
@@ -1613,7 +1653,8 @@ describe('a step that Windows hands to the program that the user chose', () => {
     await run(call('open_app', { name: 'Notepad' }), task);
     expect(asked).toEqual([]);
     await run(call('open_website', { address: 'github.com' }), task);
-    expect(asked).toEqual([HTTPS]);
+    // Before Guardian is asked, and again just before the address is handed to Windows.
+    expect(asked).toEqual([HTTPS, HTTPS]);
   });
 });
 
@@ -1731,7 +1772,7 @@ describe('an app that is named, which may be a site that Windows hands to the br
     await run(call('open_app', { name: 'Notepad' }), task);
     expect(asked).toEqual([]);
     await run(call('open_app', { name: 'the YouTube website' }), task);
-    expect(asked).toEqual([HTTPS]);
+    expect(asked).toEqual([HTTPS, HTTPS]);
   });
 });
 
@@ -1759,11 +1800,14 @@ describe('a file that is reached through a link', () => {
       return Promise.resolve(lower === MOVING.toLowerCase() ? moving : path);
     },
   };
-  /** Windows opens a PDF in the viewer and any other kind of file in the editor. */
+  /** Windows opens a PDF in the viewer, an address for mail in the mail program and any other kind of file in the editor. */
+  let editor = 'C:\\Windows\\notepad.exe';
+  let mailer = 'C:\\Apps\\Mail\\outlook.exe';
   const native: Win32Assoc = {
     assocQueryStringW: (_flags, _what, assoc, _extra, out, size) => {
       const kind = assoc.toString('utf16le').replace(/\0.*$/s, '');
-      const program = kind === '.pdf' ? 'C:\\Apps\\AcroRd32.exe' : 'C:\\Windows\\notepad.exe';
+      const program =
+        kind === '.pdf' ? 'C:\\Apps\\AcroRd32.exe' : kind === 'mailto' ? mailer : editor;
       Buffer.from(`${program}\0`, 'utf16le').copy(out);
       size.writeUInt32LE(program.length + 1, 0);
       return 0;
@@ -1772,7 +1816,10 @@ describe('a file that is reached through a link', () => {
 
   const world = (guardianSettings: Partial<GuardianSettings>) => {
     touched.length = 0;
+    editor = 'C:\\Windows\\notepad.exe';
+    mailer = 'C:\\Apps\\Mail\\outlook.exe';
     const opened: string[] = [];
+    const composed: string[] = [];
     const fileTools = createFileTools({
       files: createFilePort({
         fs: disk,
@@ -1783,14 +1830,19 @@ describe('a file that is reached through a link', () => {
           return Promise.resolve(true);
         },
       }),
-      mail: { compose: () => Promise.resolve(true) },
+      mail: {
+        compose: (draft) => {
+          composed.push(draft.to);
+          return Promise.resolve(true);
+        },
+      },
     });
     const built = setup(guardianSettings, {
       toolbox: new Toolbox([...COMMAND_TOOLS, ...fileTools.tools]),
       modules: [...allCommands, ...fileTools.modules],
       handlers: createHandlerPort(native),
     });
-    return { ...built, opened };
+    return { ...built, opened, composed };
   };
 
   it.each(['ask', 'ask-risky', 'allow-list'] as const)(
@@ -1826,6 +1878,48 @@ describe('a file that is reached through a link', () => {
     expect(decisions()).toEqual(['app.open ask ask-every-time']);
     // After the answer the file port looks where the path leads, and opens nothing that leads out of the folders.
     expect(opened).toEqual([]);
+  });
+
+  it('is not opened when Windows chose another program for its kind while the question was open: what was allowed is the program that was asked about', async () => {
+    const { run, task, call, approvals, opened } = world({
+      autonomy: 'ask',
+      appRules: [{ app: 'acrord32', access: 'never' }],
+    });
+    approvals.onAsk = (asked) => {
+      editor = 'C:\\Apps\\AcroRd32.exe';
+      asked.answer('approved');
+    };
+    const outcome = await run(call('open_file', { path: NOTES }), task);
+    expect(outcome.status).toBe('failed');
+    expect(outcome.observation).toContain('Nothing was opened');
+    expect(opened).toEqual([]);
+  });
+
+  it('writes no draft when Windows chose another mail program while the question was open', async () => {
+    const { run, task, call, approvals, composed } = world({
+      autonomy: 'ask',
+      appRules: [{ app: 'thunderbird', access: 'never' }],
+    });
+    approvals.onAsk = (asked) => {
+      mailer = 'C:\\Apps\\Thunderbird.exe';
+      asked.answer('approved');
+    };
+    const outcome = await run(
+      call('compose_email', { to: 'priya@example.com', subject: 'Report', body: 'Hello' }),
+      task,
+    );
+    expect(outcome.status).toBe('failed');
+    expect(composed).toEqual([]);
+
+    // The same draft with the mail program that was asked about is written.
+    const again = world({ autonomy: 'ask', appRules: [{ app: 'thunderbird', access: 'never' }] });
+    again.approvals.autoAnswer = 'approved';
+    const written = await again.run(
+      again.call('compose_email', { to: 'priya@example.com', subject: 'Report', body: 'Hello' }),
+      again.task,
+    );
+    expect(written.status).toBe('done');
+    expect(again.composed).toEqual(['priya@example.com']);
   });
 
   it('still opens a file that is no link in the program for its own kind', async () => {

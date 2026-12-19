@@ -538,6 +538,10 @@ is open`: the task says that the step is not allowed ("This app is on the never-
    Documents folder with `mklink alias.txt report.pdf`, which needs Developer Mode or an administrator, and say `open alias.txt and then tell me what it says`: the question is about the program for `.txt` files, since what is asked about is the kind that the name says, and the PDF viewer is never touched: the link is not opened whatever you answer, since it leads to a file of another kind, and the task says so), and with `write an e-mail to Priya about the report` and your mail program. A folder in Documents that is a junction to a share (`mklink /J share-link \\server\share`) must not be followed before the card is answered: with Guardian on "Ask every time", and a network monitor or the log of the file server at hand, say `open share-link\notes.txt and then tell me what it says` and check that no connection to the server is made while the card is open; the server may be contacted once you press **Allow**, and nothing opens, since the file is outside the folders that Beekeeper looks in. Where the
    program that Windows uses is a Store app or one that Windows cannot name (the check cannot be done with a rule), the
    task asks before it opens the thing, at every level: "Beekeeper could not tell which app Windows opens this in".
+   Change the default browser while a card for such a step is open (with Guardian on "Ask every time", say `open
+github.com and then tell me what the page says`, and before pressing **Allow** choose another browser in Settings >
+   Apps > Default apps): after **Allow** nothing opens and the step reads "Did not work" ("Windows chose another program
+   for this since it was checked"); choose the first browser again and the same request opens it.
    This relies on AssocQueryStringW naming the program of a web address by the choice you made in Settings > Apps >
    Default apps, which has never been run on Windows: if it names another program than your default browser, note
    which.

@@ -21,7 +21,7 @@ import type {
 import type { GateRequest, GateRun, GuardTask } from '../../guardian/gate';
 import { guardServices } from './guarded';
 import { observationOf } from './observation';
-import type { HandlerPort } from './ports';
+import type { HandedOver, HandlerPort } from './ports';
 import type { Toolbox } from './toolbox';
 import { describeArgsProblem, type ToolPlan } from './types';
 
@@ -192,6 +192,24 @@ async function closingOf(query: string, system: CommandServices['system']): Prom
   }
 }
 
+/** The program that Windows opens a thing in: a question to Windows that fails is an answer that is not known. */
+async function programOf(
+  handlers: HandlerPort | undefined,
+  opens: HandedOver,
+): Promise<string | null> {
+  try {
+    return (await handlers?.programFor(opens)) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** What a step that hands something to Windows was allowed for: that program, as it was told when Guardian was asked. */
+interface Handover {
+  opens: HandedOver;
+  program: string | null;
+}
+
 /**
  * What Guardian is asked about a step, and what the command is told to do. A step that hands something to Windows, to
  * be opened in the program that the user chose for it, is about that program: it is added to the step, so that the rules
@@ -205,7 +223,7 @@ async function gateOf(
   planned: Extract<ToolPlan, { ok: true }>,
   handlers: HandlerPort | undefined,
   system: CommandServices['system'],
-): Promise<{ gate: GateRequest | null; slots: unknown }> {
+): Promise<{ gate: GateRequest | null; slots: unknown; handover?: Handover }> {
   const { gate, opens, launches, closes } = planned;
   if (gate === null) return { gate, slots: planned.slots };
   if (closes !== undefined) {
@@ -262,19 +280,14 @@ async function gateOf(
   const asked =
     launch?.kind === 'unknown' ? { ...gate, target: { ...gate.target, appUnknown: true } } : gate;
   if (opens === undefined) return { gate: asked, slots };
-  let program: string | null = null;
-  try {
-    program = (await handlers?.programFor(opens)) ?? null;
-  } catch {
-    // A question to Windows that fails is an answer that is not known.
-  }
+  const program = await programOf(handlers, opens);
   // A step that names an app as well (one that may open that app, or the site of that name) is held to the rules for both.
   const named = gate.target?.app !== undefined;
   const target = {
     ...asked.target,
     ...(program === null ? { appUnknown: true } : named ? { handler: program } : { app: program }),
   };
-  return { gate: { ...asked, target }, slots };
+  return { gate: { ...asked, target }, slots, handover: { opens, program } };
 }
 
 export function createToolRunner(deps: ExecutorDeps): ToolRunner {
@@ -352,8 +365,30 @@ export function createToolRunner(deps: ExecutorDeps): ToolRunner {
         'The user stopped the task.',
       );
     }
-    const { gate, slots } = prepared;
-    const work = (signal: AbortSignal): Promise<CommandResult> => {
+    const { gate, slots, handover } = prepared;
+    const work = async (signal: AbortSignal): Promise<CommandResult> => {
+      // The user may have been deciding for a while: what was allowed is the thing opened in the program that Windows
+      // had chosen for it then, so Windows is asked again, and nothing is handed over if it chose another since.
+      if (
+        handover !== undefined &&
+        (await programOf(deps.handlers, handover.opens)) !== handover.program
+      ) {
+        return {
+          cards: [
+            {
+              kind: 'status',
+              id: deps.newId(),
+              createdAt: now().getTime(),
+              tone: 'warning',
+              icon: 'warning',
+              title: 'Windows chose another program for this since it was checked',
+              detail:
+                'Nothing was opened, as the program that was allowed is not the one that would have opened it. Ask again to have it checked again.',
+            },
+          ],
+          failed: true,
+        };
+      }
       const ctx: RunContext = {
         now: now(),
         turns: deps.turns(),
