@@ -127,11 +127,17 @@ export function readPlaces(reading: ScreenReading | null, points: readonly Point
   }
   const seen: string[] = [];
   let length = 0;
+  // Words that did not fit are left out of what is said, and what is left out may be the very word that makes a step
+  // risky: a reading that was cut short is one that is not known whole.
+  let cut = false;
   for (const [index, word] of reading.words.entries()) {
     if (!near.has(index) || seen.includes(word.text)) continue;
     length += word.text.length + 1;
-    if (length > MAX_SEEN_CHARS) break;
+    if (length > MAX_SEEN_CHARS) {
+      cut = true;
+      break;
+    }
     seen.push(word.text);
   }
-  return { seen: seen.join(' '), unread };
+  return { seen: seen.join(' '), unread: unread || cut };
 }

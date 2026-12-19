@@ -84,6 +84,20 @@ describe('what is written at a place of a picture', () => {
     );
     expect(readPlaces(wide, [at(520, 407)]).seen.length).toBeLessThanOrEqual(MAX_SEEN_CHARS);
   });
+
+  it('is unread when what is there did not all fit: the words that were left out may be the ones that make a step risky', () => {
+    const reading = picture(word('a'.repeat(399), 0, 0, 900, 16), word('Delete', 850, 700, 80, 16));
+    const read = readPlaces(reading, [at(10, 8), at(860, 708)]);
+    expect(read.unread).toBe(true);
+    // What fitted is still said, for the person who is asked.
+    expect(read.seen).toBe('a'.repeat(399));
+    // With room for both words the same two places are read, and the destination is what it is.
+    const short = picture(word('a'.repeat(300), 0, 0, 900, 16), word('Delete', 850, 700, 80, 16));
+    expect(readPlaces(short, [at(10, 8), at(860, 708)])).toEqual({
+      seen: `${'a'.repeat(300)} Delete`,
+      unread: false,
+    });
+  });
 });
 
 describe('a phrase that makes a step risky and is split over two words', () => {
