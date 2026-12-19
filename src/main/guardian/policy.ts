@@ -93,24 +93,17 @@ const UNREAD_KINDS: ReadonlySet<ActionKind> = new Set([
   'input.drag',
   'clipboard.paste',
 ]);
-/** The steps that press something at a place of the screen: the pure launchers start programs for them. */
+/** The steps that press something at a place of the screen: in a launcher they start programs as well. */
 const PRESSING_KINDS: ReadonlySet<ActionKind> = new Set(['input.click', 'input.drag']);
 
 /**
  * Programs that start other programs. What is typed or pressed in one can run anything (a command in the address bar
- * of File Explorer, a name in the box of the Start menu, the Run dialog), so a step there is never "just typing",
- * whatever the rules and the level say.
+ * of File Explorer, a name in the box of the Start menu, the Run dialog), and a click or a drag in one starts programs
+ * as well (a double-click on a file in File Explorer runs it, and the same program is the desktop and the taskbar), so a
+ * step there is never "just typing" or "just a click", whatever the rules and the level say.
  */
 const LAUNCHER_PROGRAMS: ReadonlySet<string> = new Set([
   'explorer',
-  'searchhost',
-  'searchapp',
-  'searchui',
-  'startmenuexperiencehost',
-  'shellexperiencehost',
-]);
-/** Those that are only a launcher (the Start menu, search): a click or a drag in them starts programs as well. */
-const PURE_LAUNCHERS: ReadonlySet<string> = new Set([
   'searchhost',
   'searchapp',
   'searchui',
@@ -165,8 +158,8 @@ function escalate(
   }
   const names = programs.map(normalizeAppName);
   if (
-    (TYPING_KINDS.has(kind) && names.some((name) => LAUNCHER_PROGRAMS.has(name))) ||
-    (PRESSING_KINDS.has(kind) && names.some((name) => PURE_LAUNCHERS.has(name)))
+    (TYPING_KINDS.has(kind) || PRESSING_KINDS.has(kind)) &&
+    names.some((name) => LAUNCHER_PROGRAMS.has(name))
   ) {
     risk = maxRisk(risk, 'high');
     warnings.push(

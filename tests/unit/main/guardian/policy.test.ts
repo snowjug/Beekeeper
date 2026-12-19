@@ -839,33 +839,60 @@ describe('programs that start other programs', () => {
     },
   );
 
-  it('asks about a click or a drag in the Start menu and in search, which start programs, but not in File Explorer', () => {
+  it('asks about a click or a drag in File Explorer, the Start menu and search, which start programs: a double-click on a file in Explorer runs it', () => {
     for (const app of [
+      'explorer',
+      'Explorer.EXE',
       'SearchHost',
       'StartMenuExperienceHost',
       'ShellExperienceHost',
       'SearchApp',
     ]) {
       for (const kind of ['input.click', 'input.drag'] as const) {
-        expect(run({ kind, target: { app } }, allowed(app)), `${app} ${kind}`).toMatchObject({
+        const result = run({ kind, target: { app } }, allowed(app));
+        expect(result, `${app} ${kind}`).toMatchObject({
           verdict: 'ask',
           code: 'always-ask',
+          risk: 'high',
         });
+        expect(result.warnings, `${app} ${kind}`).toHaveLength(1);
       }
     }
+  });
+
+  it('asks about a click in File Explorer at every level that lets a step run, whatever the rule says, and by every name of the program', () => {
+    for (const autonomy of ['ask-risky', 'allow-list'] as const) {
+      expect(
+        run(
+          { kind: 'input.click', target: { app: 'explorer' } },
+          { autonomy, appRules: [{ app: 'explorer', access: 'allow' }] },
+        ),
+        autonomy,
+      ).toMatchObject({ verdict: 'ask', code: 'always-ask' });
+    }
     expect(
-      run({ kind: 'input.click', target: { app: 'explorer' } }, allowed('explorer')),
-    ).toMatchObject({
-      verdict: 'allow',
-      code: 'autonomous',
-    });
+      run({ kind: 'input.click', target: { app: 'File Explorer' } }, allowed('File Explorer'), {
+        programsOf: (app) => (app === 'File Explorer' ? ['explorer'] : []),
+      }),
+    ).toMatchObject({ verdict: 'ask', code: 'always-ask' });
+  });
+
+  it('does not make a question of a click or a drag in an ordinary program', () => {
+    for (const kind of ['input.click', 'input.drag'] as const) {
+      expect(run({ kind, target: { app: 'notepad' } }, allowed('notepad')), kind).toMatchObject({
+        verdict: 'allow',
+        code: 'autonomous',
+      });
+    }
   });
 
   it('does not make a question of scrolling or pointing in them, which start nothing', () => {
-    for (const kind of ['input.scroll', 'input.move'] as const) {
-      expect(run({ kind, target: { app: 'SearchHost' } }, allowed('SearchHost')).verdict).toBe(
-        'allow',
-      );
+    for (const app of ['SearchHost', 'explorer']) {
+      for (const kind of ['input.scroll', 'input.move'] as const) {
+        expect(run({ kind, target: { app } }, allowed(app)).verdict, `${app} ${kind}`).toBe(
+          'allow',
+        );
+      }
     }
   });
 
