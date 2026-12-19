@@ -497,15 +497,22 @@ export class DeskDiveEngine implements DesktopPort {
       const answer = parseToolResult(raw);
       if (answer.isError === true) throw new Error('The program did not go on.');
       const status = parseSessionStatus(answer);
-      this.hear(client, status.state, status.generation);
       // Going on changes no generation. A different one was brought by a stop or a double Escape of the user that came
       // after the engine's stop was confirmed, and the program has gone on over it: it is put back.
       if (status.generation !== stopped.generation) {
+        this.hear(client, status.state, status.generation);
         this.deps.logger.warn(
           'The screen engine was stopped by somebody else while it went on again, so it was stopped again',
         );
         await this.halt(false);
+        return;
       }
+      // The same generation and still not going on (it says that it is stopped, taken over or held for a review) is a
+      // resume that did not happen: it is not heard as one, and the program is ended like one that cannot be let go on.
+      if (status.state !== 'ready' && status.state !== 'running') {
+        throw new Error('The program did not go on.');
+      }
+      this.hear(client, status.state, status.generation);
     } catch (error) {
       // A program that cannot be let go on is not left stopped for whoever reads its state to take for the user's doing:
       // it is ended, and a new one is started at the next look.

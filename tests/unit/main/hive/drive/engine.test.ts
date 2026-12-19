@@ -706,6 +706,25 @@ describe('a stop that the engine asks for itself', () => {
     await expect(engine.observe(signal)).resolves.toBeDefined();
   });
 
+  it.each(['stopped'] as const)(
+    'ends the program when it answers its own resume as still %s, and does not take that answer for one that went on',
+    async (answer) => {
+      const { engine, deskdive, launcher, cancel, failed, signal } = await givenUp();
+      deskdive.resumeAnswer = answer;
+      cancel.abort();
+      expect(await failed).toBe('stopped');
+      await vi.waitFor(() => expect(deskdive.called('session_resume')).toHaveLength(1));
+      // The program is ended, as it is when the resume fails, and nothing of what it said is heard as a resume.
+      await vi.waitFor(() => expect(engine.interruptions()).toBeNull());
+      deskdive.resumeAnswer = 'status';
+      // The next ask starts a new program, which is ready: the task is not told that the user stopped or took over.
+      deskdive.state = 'ready';
+      await expect(engine.state(signal)).resolves.toBe('ready');
+      expect(launcher.started).toHaveLength(2);
+      await expect(engine.observe(signal)).resolves.toBeDefined();
+    },
+  );
+
   it('tells nothing of the stop while it is under way: what the program says of itself then is not news', async () => {
     const { engine, deskdive, cancel, failed, signal } = await givenUp();
     deskdive.hold.add('session_stop');
