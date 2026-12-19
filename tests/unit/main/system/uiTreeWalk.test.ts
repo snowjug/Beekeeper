@@ -1,0 +1,84 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+
+/**
+ * How `ui-tree.ps1` walks the tree of a window, held to what its caller relies on: that what it did not read is said not
+ * to have been read, and that a window that gives nothing is not one that is empty. The walk needs Windows UI Automation,
+ * which is not here, so these are checks of its text; the Windows run (`npm run verify:windows`) reads a real window.
+ */
+const SCRIPT = readFileSync(
+  join(process.cwd(), 'resources', 'scripts', 'ui-tree.ps1'),
+  'utf8',
+).replace(/\r\n/g, '\n');
+
+/** The script without its comments, so that what is checked is code and not what the code says about itself. */
+const CODE = SCRIPT.split('\n')
+  .filter((line) => !line.trim().startsWith('#'))
+  .join('\n');
+
+/** The text of the block that opens at `opening` (up to its matching brace), or an empty text. */
+function blockAt(text: string, opening: string): string {
+  const start = text.indexOf(opening);
+  if (start < 0) return '';
+  let depth = 0;
+  for (let at = start + opening.length - 1; at < text.length; at += 1) {
+    if (text[at] === '{') depth += 1;
+    if (text[at] === '}') {
+      depth -= 1;
+      if (depth === 0) return text.slice(start, at + 1);
+    }
+  }
+  return '';
+}
+
+describe('the walk of ui-tree.ps1', () => {
+  // The first child of a node, the next sibling of a child, and a node that cannot be read each leave out what is after them; the
+  // walk goes on with the nodes that can be read, and the reply says that it is not whole.
+  it('says that the read is not whole when the first child of a node cannot be asked for', () => {
+    expect(CODE).toContain(
+      'try { $child = $walker.GetFirstChild($item[0]) } catch { $failedReads++; $partial = $true }',
+    );
+  });
+
+  it('says that the read is not whole when the next sibling of a child cannot be asked for', () => {
+    expect(CODE).toContain(
+      'try { $child = $walker.GetNextSibling($child) } catch { $child = $null; $partial = $true }',
+    );
+  });
+
+  it('says that the read is not whole when a node cannot be read, and goes on with the next one', () => {
+    expect(CODE).toMatch(
+      /\} catch \{ \$failedReads\+\+; \$partial = \$true \}\s*\n\s*try \{ \$child = \$walker\.GetNextSibling/,
+    );
+    expect(CODE).not.toMatch(/\$failedReads\+\+; \$truncated/);
+    expect(CODE).toContain('while ($queue.Count -gt 0 -and -not $truncated) {');
+  });
+
+  it('gives the part that was not read in the reply as the read being cut short', () => {
+    expect(CODE).toContain('"truncated":\' + (ConvertTo-JsonBool ($truncated -or $partial))');
+  });
+
+  it('goes into the children of a control that is off screen: a container can be, and what it holds be in view', () => {
+    const walked = blockAt(CODE, 'if (-not $info.IsOffscreen) {');
+    expect(walked).not.toBe('');
+    // The control itself is listed only when it is on screen, and its children are asked for whether it is or not.
+    expect(walked).toContain('$controls.Add(');
+    expect(walked).not.toContain('$queue.Enqueue');
+    const loop = blockAt(CODE, 'while ($null -ne $child) {');
+    const after = loop.slice(loop.indexOf(walked) + walked.length);
+    expect(after).toMatch(
+      /if \(\$depth -lt \$maxDepth\) \{ \$queue\.Enqueue\(@\(\$child, \(\$depth \+ 1\)\)\) \}/,
+    );
+  });
+
+  it('says that the read is not whole when the depth that it goes to is reached on a control that is in view, and not for one that is off screen', () => {
+    expect(CODE).toContain('} elseif (-not $info.IsOffscreen) { $truncated = $true }');
+  });
+
+  it('does not take a window that gives no control at all for one that is empty: it is one that cannot be read', () => {
+    expect(CODE).toContain(
+      'if ($controls.Count -eq 0 -and ($failedReads -gt 0 -or $visits -eq 0)) { $unreadable = $true }',
+    );
+  });
+});

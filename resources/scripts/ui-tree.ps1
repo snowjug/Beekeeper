@@ -256,6 +256,9 @@ $controls = New-Object 'System.Collections.Generic.List[string]'
 $texts = New-Object 'System.Collections.Generic.List[string]'
 $queue = New-Object 'System.Collections.Generic.Queue[object]'
 $truncated = $false
+# A step of the walk failed (a node that cannot be read, a first child or a next sibling that cannot be asked for): what is after
+# it was not read, and the reply says that it is not whole. The walk goes on with the nodes that can be read.
+$partial = $false
 $textCut = $false
 $failedReads = 0
 $visits = 0
@@ -265,7 +268,7 @@ while ($queue.Count -gt 0 -and -not $truncated) {
   $item = $queue.Dequeue()
   $depth = [int]$item[1]
   $child = $null
-  try { $child = $walker.GetFirstChild($item[0]) } catch { $failedReads++ }
+  try { $child = $walker.GetFirstChild($item[0]) } catch { $failedReads++; $partial = $true }
   while ($null -ne $child) {
     if ($controls.Count -ge $limit -or $visits -ge $visitLimit -or [DateTime]::UtcNow -gt $deadline) {
       $truncated = $true
@@ -304,15 +307,19 @@ while ($queue.Count -gt 0 -and -not $truncated) {
             }
           }
         }
-        if ($depth -lt $maxDepth) { $queue.Enqueue(@($child, ($depth + 1))) } else { $truncated = $true }
       }
-    } catch { $failedReads++ }
-    try { $child = $walker.GetNextSibling($child) } catch { $child = $null }
+      # A container that is off screen may hold controls that are on screen (scrolled-in items, the pane of a store app): its
+      # children are asked for as well, and only the container itself is left out of the list. Where the depth that is gone to
+      # is reached, only what is in view makes the read not whole.
+      if ($depth -lt $maxDepth) { $queue.Enqueue(@($child, ($depth + 1))) } elseif (-not $info.IsOffscreen) { $truncated = $true }
+    } catch { $failedReads++; $partial = $true }
+    try { $child = $walker.GetNextSibling($child) } catch { $child = $null; $partial = $true }
   }
 }
 
-# Nothing could be read of a window that has controls: Windows does not let this program in.
-if ($controls.Count -eq 0 -and $failedReads -gt 0) { $unreadable = $true }
+# Nothing could be read of a window that has controls: Windows does not let this program in. A window whose root has no child at
+# all is not one that is empty either: a program that draws its own controls gives none, and what it shows is not known.
+if ($controls.Count -eq 0 -and ($failedReads -gt 0 -or $visits -eq 0)) { $unreadable = $true }
 
 if ($null -eq $title) { $title = '' }
 # The title once the reading is over: a window that was another by then was read as two, and the caller does not use it.
@@ -325,5 +332,5 @@ if ($null -ne $app) { $appJson = ConvertTo-JsonString $app }
 Write-Result ('{"window":{"handle":"' + $WindowHandle + '","pid":' + $ProcessId + ',"title":' + (ConvertTo-JsonString $title) +
   ',"titleEnd":' + (ConvertTo-JsonString $titleEnd) +
   ',"app":' + $appJson + ',' + (Get-RectJson $windowRect) + '},"controls":[' + ($controls -join ',') + '],"texts":[' +
-  ($texts -join ',') + '],"truncated":' + (ConvertTo-JsonBool $truncated) + ',"textCut":' + (ConvertTo-JsonBool $textCut) +
+  ($texts -join ',') + '],"truncated":' + (ConvertTo-JsonBool ($truncated -or $partial)) + ',"textCut":' + (ConvertTo-JsonBool $textCut) +
   ',"unreadable":' + (ConvertTo-JsonBool $unreadable) + '}')

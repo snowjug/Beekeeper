@@ -292,8 +292,7 @@ describe('ui-tree.ps1', () => {
 
   it('says that it could not read a window, and not that there is none, when Windows would not tell what the window is', () => {
     expect(CODE).toMatch(/\} catch \{\s*\$unreadable = \$true/);
-    expect(CODE).toMatch(
-      /if \(\$controls\.Count -eq 0 -and \$failedReads -gt 0\) \{ \$unreadable = \$true \}/,
-    );
+    // That a window which gives no control at all is one that cannot be read is held in uiTreeWalk.test.ts.
+    expect(CODE).toMatch(/if \(\$controls\.Count -eq 0 -and \(\$failedReads -gt 0/);
   });
 });

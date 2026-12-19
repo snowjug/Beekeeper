@@ -8,7 +8,10 @@
  * what both have). Set BEEKEEPER_PWSH to the path of `pwsh` to use another place than the default one. The program runs in a
  * home directory of its own that is removed after.
  */
-import { existsSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
 import {
   SECRET_CASES,
@@ -32,6 +35,31 @@ describe.skipIf(!available)('ui-tree.ps1, run by PowerShell', () => {
       env: unixPrivateEnv,
     });
   }, 180_000);
+
+  // The walk itself needs Windows UI Automation, so a mistake of syntax in it (a brace that went missing in an edit) would
+  // show only on Windows, as a helper that fails on its first line: the parser of PowerShell reads the whole script here.
+  it('is a script that PowerShell reads without a single error of syntax', () => {
+    const home = mkdtempSync(join(tmpdir(), 'beekeeper-uitree-parse-'));
+    try {
+      const script = join(process.cwd(), 'resources', 'scripts', 'ui-tree.ps1');
+      const command = [
+        '$errors = $null; $tokens = $null',
+        `[void][System.Management.Automation.Language.Parser]::ParseFile('${script}', [ref]$tokens, [ref]$errors)`,
+        '$errors | ForEach-Object { $_.Message + " (line " + $_.Extent.StartLineNumber + ")" }',
+        'if ($errors.Count -gt 0) { exit 1 }',
+      ].join('; ');
+      const done = spawnSync(PWSH, ['-NoProfile', '-NonInteractive', '-Command', command], {
+        encoding: 'utf8',
+        env: { ...process.env, ...unixPrivateEnv(home) },
+      });
+      expect({ status: done.status, errors: done.stdout.trim() }).toEqual({
+        status: 0,
+        errors: '',
+      });
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
+  }, 60_000);
 
   describe('telling a box that holds a secret', () => {
     it.each(SECRET_CASES)('$key: secret is $secret', ({ key, secret }) => {

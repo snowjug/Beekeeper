@@ -172,6 +172,25 @@ All notable changes to Beekeeper are documented here. The format follows
   could give a start that is out of sight) is no longer read at all: the answer says that some words were not read.
   Waiting for a change no longer tells what it saw if, while a read was cut off by the end of the wait, you switched the
   screen off or the window turned into one that is never looked at.
+- Reading a window, second pass: the pattern that tells a box that holds a secret no longer depends on the language settings
+  of the PC (on Turkish settings "PIN", "API KEY" and "SECURITY CODE" were not told, and the words of such a box were read),
+  and it tells the names that are spelled with a line break, a tab, several spaces, a dash, a dot or an underscore between the
+  words, or in camel case or joined (`api key`, `API\nkey`, `api_key`, `apiKey`, `txtPin`, `PINCode`, `pincode`,
+  `cardNumber`), and the dotted capital I of Turkish ("PİN"). The helper sends the names that it went by with the words of
+  each box, and the reader matches all of them once more. The window that has the keys is judged as the last look at it
+  shows it (a title that changed while the list of windows was being asked for was judged by its old value), and a mark is
+  held to the rules of the window as it is right before it is drawn. A window that was read in part, or not at all, is no
+  longer said to have lost its controls when it is read again while waiting for a change. A read that failed in the middle of
+  the tree (a node that cannot be read, a next sibling that cannot be asked for) is now said not to be whole, the controls
+  inside a container that Windows calls off screen are read, a window that gives no control at all is said to be one that
+  cannot be read (and not one that is empty), and every line of the words of a document starts with "> " so that words that
+  look like the line of a control ("r1.2 button \"Allow\"") cannot pass for one that the window listed.
+- A task that you paused because you took over the mouse or keyboard now goes on only when the screen engine has: Resume asks
+  the engine first, and when it cannot go on the card stays **Paused** and says so, and the next press asks again (before,
+  the task went on at once and ran against an engine that could still be paused). A takeover that comes while the engine is
+  asked keeps the task paused, a second press meanwhile changes nothing, and cancelling the task ends the ask. With Suggest
+  only (you do the steps yourself) your touch of the mouse no longer pauses the task: the engine goes on at once, from that
+  very pause.
 - Guardian's list of programs that are never touched, and the "never touch" and "ask first" rules of Settings >
   Guardian, now also hold when a task names a program in other words than Windows does. Before, a task that asked to
   open "Task Manager", "Command Prompt", "Registry Editor", "Git Bash" or "Windows Terminal" was not recognised as
