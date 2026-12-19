@@ -517,6 +517,45 @@ describe('closeApp', () => {
       expect(closed).toEqual([]);
     });
 
+    it('ends the helper that ends a program when the stop comes after it started and before it ended anything', async () => {
+      const stop = new AbortController();
+      const reason = new Error('stopped');
+      const ended: string[] = [];
+      const { api, execCalls } = setup({
+        // taskkill takes a moment and ends the program at the end of that. A process that was ended ends nothing, and
+        // what is rejected is what Node rejects with for a call that was aborted, not the reason of the stop.
+        execHandler: (call) =>
+          new Promise((resolve, reject) => {
+            const timer = setTimeout(() => {
+              ended.push(call.args[1] ?? '');
+              resolve({ stdout: '', stderr: '' });
+            }, 50);
+            call.options?.signal?.addEventListener(
+              'abort',
+              () => {
+                clearTimeout(timer);
+                reject(
+                  Object.assign(new Error('The operation was aborted'), {
+                    name: 'AbortError',
+                    code: 'ABORT_ERR',
+                  }),
+                );
+              },
+              { once: true },
+            );
+          }),
+      });
+      const closing = api.closeApp('notepad', { force: true, signal: stop.signal });
+      // The caller is told that it was the stop, and not that Windows would not end the program.
+      const outcome = expect(closing).rejects.toBe(reason);
+      await vi.waitFor(() => expect(execCalls).toHaveLength(1));
+      stop.abort(reason);
+      await outcome;
+      // Long enough for a helper that was not ended to have ended the program.
+      await new Promise<void>((resolve) => setTimeout(resolve, 120));
+      expect(ended).toEqual([]);
+    });
+
     it('closes and ends as usual while nothing has stopped it', async () => {
       const { api, calls, execCalls } = setup();
       const signal = new AbortController().signal;

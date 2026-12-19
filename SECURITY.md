@@ -91,8 +91,8 @@ architecture is built around "renderers cannot do anything the main process has 
   something or starts something (opening an app, the volume, a note, a timer) looks at the signal again first, so a
   lookup that comes back after the stop starts nothing, and the launcher of programs looks once more just before it
   starts one, and the closing of programs looks again before it asks a window to close and before it ends each program,
-  and the helper that asks the windows to close is itself ended by the stop, also while PowerShell is still starting and
-  has not asked any window yet. So is the helper or the program of every other call that changes something (the Recycle
+  and the helper that asks the windows to close, and the one that ends a program by force, are themselves ended by the
+  stop, also while PowerShell is still starting and has not asked any window yet. So is the helper or the program of every other call that changes something (the Recycle
   Bin, the theme, the volume, the brightness, sleep, shutdown, restart and the lock), and a screenshot that is being
   captured when the stop comes is not saved.
   The lookups that a step is checked against before Guardian is asked (which apps there are, which program Windows

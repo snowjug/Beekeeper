@@ -183,8 +183,12 @@ export function createAppsApi(options: AppsApiOptions): AppsApi {
       try {
         await exec(paths.taskkill, ['/PID', String(target.pid), '/F'], {
           timeout: KILL_TIMEOUT_MS,
+          // taskkill is ended by the stop too: one that has not ended the program yet ends nothing.
+          ...(signal === undefined ? {} : { signal }),
         });
       } catch (error) {
+        // A helper that a stop ended is no failure of the program: the caller is told that it was the stop.
+        signal?.throwIfAborted();
         if (!isProcessGone(error)) {
           logger.warn(`taskkill failed for ${target.name} (${target.pid})`, error);
           failed.push(target.name);
