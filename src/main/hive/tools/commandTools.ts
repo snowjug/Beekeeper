@@ -183,8 +183,14 @@ const openWindowsSettings = defineTool({
   name: 'open_windows_settings',
   description: 'Open a page of the Windows Settings app: wifi, bluetooth, display or sound.',
   args: z.object({ page: z.enum(['wifi', 'bluetooth', 'display', 'sound']) }).strict(),
+  // The pages are those of the Settings app, whatever program hands the address to it: the rules for apps are held to
+  // it by its name, which Guardian knows to be the program SystemSettings.
   plan: ({ page }) =>
-    plan('settings-pages', { page }, request('app.open', `Open the ${page} settings of Windows`)),
+    plan(
+      'settings-pages',
+      { page },
+      request('app.open', `Open the ${page} settings of Windows`, { target: { app: 'Settings' } }),
+    ),
 });
 
 // ---------------------------------------------------------------------------------------------------------------------

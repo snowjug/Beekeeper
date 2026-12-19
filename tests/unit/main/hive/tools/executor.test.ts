@@ -81,6 +81,7 @@ function setup(
       Promise.resolve({ status: 'closed', processes: [] }),
     ),
     launchApp: vi.fn<SystemApi['launchApp']>(() => Promise.resolve()),
+    openSettingsPage: vi.fn<SystemApi['openSettingsPage']>(() => Promise.resolve()),
     power: vi.fn((_action: 'shutdown' | 'restart' | 'sleep') => Promise.resolve()),
     emptyRecycleBin: vi.fn(() => Promise.resolve()),
     startTimer: vi.fn(() => RECORD),
@@ -98,6 +99,7 @@ function setup(
       adjustVolume: spies.adjustVolume,
       closeApp: spies.closeApp,
       launchApp: spies.launchApp,
+      openSettingsPage: spies.openSettingsPage,
       power: spies.power,
       emptyRecycleBin: spies.emptyRecycleBin,
       ...(options.findApps === undefined ? {} : { findApps: options.findApps }),
@@ -868,6 +870,70 @@ describe('an app that a name only comes close to, which is the one that opens', 
     expect(approvals.asked).toHaveLength(0);
     expect(outcome.status).toBe('failed');
     expect(spies.launchApp).not.toHaveBeenCalled();
+  });
+});
+
+describe('a page of the Windows Settings app', () => {
+  const PAGES = ['wifi', 'bluetooth', 'display', 'sound'] as const;
+
+  it.each(PAGES)(
+    'is not opened when the program of the Settings app is never touched: %s',
+    async (page) => {
+      const { run, task, call, approvals, spies, decisions } = setup(
+        { autonomy: 'allow-list', appRules: [{ app: 'SystemSettings.exe', access: 'never' }] },
+        { programsOf },
+      );
+      // A question that should not have been asked is declined, so that the step that was let through shows as one.
+      approvals.autoAnswer = 'declined';
+      const outcome = await run(call('open_windows_settings', { page }), task);
+      expect(outcome.status).toBe('denied');
+      expect(approvals.asked).toHaveLength(0);
+      expect(spies.openSettingsPage).not.toHaveBeenCalled();
+      expect(decisions()).toEqual(['app.open deny app-blocked']);
+    },
+  );
+
+  it('is asked about when the program of the Settings app is to be asked about, and opened when it was allowed', async () => {
+    const asked = setup(
+      { autonomy: 'allow-list', appRules: [{ app: 'systemsettings', access: 'ask' }] },
+      { programsOf },
+    );
+    asked.approvals.autoAnswer = 'approved';
+    expect(
+      (await asked.run(asked.call('open_windows_settings', { page: 'sound' }), asked.task)).status,
+    ).toBe('done');
+    expect(asked.approvals.asked).toHaveLength(1);
+    expect(asked.spies.openSettingsPage).toHaveBeenCalledWith('sound');
+
+    const allowed = setup(
+      { autonomy: 'allow-list', appRules: [{ app: 'SystemSettings.exe', access: 'allow' }] },
+      { programsOf },
+    );
+    allowed.approvals.autoAnswer = 'declined';
+    const outcome = await allowed.run(
+      allowed.call('open_windows_settings', { page: 'display' }),
+      allowed.task,
+    );
+    expect(outcome.status).toBe('done');
+    expect(allowed.approvals.asked).toHaveLength(0);
+    expect(allowed.spies.openSettingsPage).toHaveBeenCalledWith('display');
+  });
+
+  it('is not held to the rule of another program', async () => {
+    const { run, task, call, approvals, spies } = setup(
+      {
+        autonomy: 'allow-list',
+        appRules: [
+          { app: 'chrome', access: 'never' },
+          { app: 'systemsettings', access: 'allow' },
+        ],
+      },
+      { programsOf },
+    );
+    approvals.autoAnswer = 'declined';
+    const outcome = await run(call('open_windows_settings', { page: 'wifi' }), task);
+    expect(outcome.status).toBe('done');
+    expect(spies.openSettingsPage).toHaveBeenCalledWith('wifi');
   });
 });
 

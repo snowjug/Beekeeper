@@ -131,7 +131,8 @@ architecture is built around "renderers cannot do anything the main process has 
   program that opens as well: "command" comes closest to the Command Prompt, so it is looked for as the command looks for
   it, before Guardian is asked, and that app and no other is opened, whatever has changed since (not another app, and
   not the web page of the same name either, which is the browser's and was not asked about; a list of apps that cannot
-  be had makes the step ask). Where Windows cannot say (a program that only hands the thing on to another one, such as a Store app, or a
+  be had makes the step ask). A page of the Windows Settings app is held to the rules for that app (the program
+  SystemSettings) by its name, since the program that hands its address on is not the one that shows it. Where Windows cannot say (a program that only hands the thing on to another one, such as a Store app, or a
   question that fails), the step asks whatever the level and the rules say. These rules and the level are for the steps
   of a task: what you say or type yourself and a command understands ("open Notepad", "open github.com") is your own
   order and runs as it always did, held only by read-only mode and by the confirmations that the commands themselves
