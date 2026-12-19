@@ -1,15 +1,19 @@
 /**
  * The parts of `ui-tree.ps1` that decide what a model is told of a window (how a name is read as a person reads it, the tell of
- * a box that holds a secret, the words that a box gives), run by Windows PowerShell 5.1: the very cases that
- * `tests/unit/main/system/uiTreeLogic.test.ts` runs with PowerShell 7, here with the shell that the app uses, which has another
- * .NET (its text normalisation, its regular expressions, its JSON). A box is stood in for by a small object that records what
- * it is asked. Switched on by `npm run verify:windows`.
+ * a box that holds a secret, the words that a box gives, the walk over the tree of the window), run by Windows PowerShell 5.1:
+ * the very cases that `tests/unit/main/system/uiTreeLogic.test.ts` runs with PowerShell 7, here with the shell that the app
+ * uses, which has another .NET (its text normalisation, its regular expressions, its JSON). A node is stood in for by a small
+ * object that gives what the script reads of it, records what it is asked and fails where a case says it does. Switched on by
+ * `npm run verify:windows`.
  */
 import { describe, expect, it } from 'vitest';
 import {
   SECRET_CASES,
+  WALK_CASES,
   WORDS_CASES,
   runUiTreeCases,
+  walkExpected,
+  walkObserved,
   type UiTreeOutcome,
 } from '../unit/support/uiTreeDriver';
 import { lazy } from './support/lazy';
@@ -51,5 +55,11 @@ describe.skipIf(!enabled)('ui-tree.ps1, run by Windows PowerShell 5.1', () => {
     const answers = JSON.stringify((await outcome.get()).words);
     expect(answers).not.toContain('CONFIDENTIAL-PREFIX');
     expect(answers).not.toContain('never seen');
+  });
+
+  // The walk over a tree of stand-ins for the nodes of UI Automation: the script's own loop and reply, in the shell that the app
+  // uses, which runs them differently from PowerShell 7 in the places where it has its own ways (JSON, numbers, errors).
+  it.each(WALK_CASES)('[VI-10] walking the tree of a window: $key', async ({ key, facts }) => {
+    expect(walkObserved(facts, (await outcome.get()).walk[key])).toEqual(walkExpected(facts));
   });
 });
