@@ -638,6 +638,52 @@ describe('a task that fails', () => {
     });
   });
 
+  it('takes the same call written in another order of its properties, or with other spacing, for the same call: the user is not asked again', async () => {
+    const written = (id: string, args: string): RunEvent => ({
+      type: 'tool-call',
+      call: { id, name: 'set_volume', arguments: args },
+    });
+    const { start, run } = setup(
+      [
+        [written('one', '{"action":"set","percent":30}'), done],
+        [written('two', '{ "percent": 30, "action": "set" }'), done],
+        [text('Nothing changed.'), done],
+      ],
+      () => Promise.resolve(outcome({ status: 'declined', observation: 'The user said no.' })),
+    );
+    await start();
+    expect(run).toHaveBeenCalledTimes(1);
+  });
+
+  it('takes the properties of objects inside a call in any order too, and keeps the order of a list: it is a difference', async () => {
+    const nested = (id: string, args: unknown): RunEvent => call('open_app', args, id);
+    const { start, run } = setup(
+      [
+        [nested('one', { value: { b: 1, a: [{ y: 1, x: 2 }, 3] } }), done],
+        [nested('two', { value: { a: [{ x: 2, y: 1 }, 3], b: 1 } }), done],
+        [nested('three', { value: { a: [3, { y: 1, x: 2 }], b: 1 } }), done],
+        [text('Nothing changed.'), done],
+      ],
+      () => Promise.resolve(outcome({ status: 'declined', observation: 'The user said no.' })),
+    );
+    await start();
+    // The first is run, the second is the same call, the third is another one.
+    expect(run).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not take calls whose words differ by a space for one call: "A B" is not "AB"', async () => {
+    const { start, run } = setup(
+      [
+        [call('open_app', { value: 'A B' }), done],
+        [call('open_app', { value: 'AB' }), done],
+        [text('Nothing changed.'), done],
+      ],
+      () => Promise.resolve(outcome({ status: 'declined', observation: 'The user said no.' })),
+    );
+    await start();
+    expect(run).toHaveBeenCalledTimes(2);
+  });
+
   it('lets the model try again with other arguments after a refusal', async () => {
     const { start, run } = setup(
       [

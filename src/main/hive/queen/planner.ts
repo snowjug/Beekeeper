@@ -135,8 +135,31 @@ async function collectTurn(
   return turn;
 }
 
+/** The same value with the properties of every object in order: the order that a model wrote them in is no difference. */
+function inOrder(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(inOrder);
+  if (value !== null && typeof value === 'object') {
+    return Object.fromEntries(
+      Object.entries(value)
+        .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+        .map(([key, inner]) => [key, inOrder(inner)]),
+    );
+  }
+  return value;
+}
+
+/**
+ * What makes a call the same call: its tool and its arguments as data, whatever their spacing or the order of their
+ * properties; the words inside them are kept as they are. Arguments that are not JSON stand for themselves.
+ */
 function signatureOf(call: ToolCall): string {
-  return `${call.name}\u0000${call.arguments.replace(/\s+/g, '')}`;
+  let written: string;
+  try {
+    written = JSON.stringify(inOrder(JSON.parse(call.arguments)));
+  } catch {
+    written = call.arguments;
+  }
+  return `${call.name}\u0000${written}`;
 }
 
 const sentence = (text: string): string => (/[.!?]$/.test(text) ? text : `${text}.`);
