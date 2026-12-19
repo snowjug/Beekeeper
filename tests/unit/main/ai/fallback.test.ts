@@ -421,6 +421,56 @@ describe('the spending limit', () => {
   });
 });
 
+describe('a model with no price, while there is a spending limit', () => {
+  // The meter cannot count what it cannot price, so it keeps such a model out: another cause than the limit being reached.
+  const noPrice = (blocked: readonly string[]) => (candidate: ProviderInfo) => {
+    if (blocked.includes(candidate.id)) throw new AiError('unpriced', 'no price');
+  };
+  const local = info('local', { local: true, price: null });
+
+  it('is kept out like a model over the limit, and the switch says that it has no price', async () => {
+    const cloud = scripted(A, [text('From the cloud'), done]);
+    const onPc = scripted(local, [text('From this PC'), done]);
+    const { options, open } = setup({ a: cloud, local: onPc }, { allow: noPrice(['a']) });
+    const { events, error } = await run([A, local], options);
+    expect(error).toBeNull();
+    expect(open).not.toHaveBeenCalledWith(A);
+    expect(cloud.calls.count).toBe(0);
+    expect(events[0]).toEqual({ type: 'fallback', from: A, to: local, reason: 'unpriced' });
+    expect(events).toContainEqual({ type: 'text', delta: 'From this PC' });
+  });
+
+  it('does not count as one of the attempts', async () => {
+    const fakes = {
+      a: scripted(A, [text('no'), done]),
+      b: scripted(B, [text('no'), done]),
+      c: scripted(C, [failure('server')]),
+      d: scripted(D, [failure('server')]),
+      e: scripted(info('e'), [text('From E'), done]),
+    };
+    const { options } = setup(fakes, { allow: noPrice(['a', 'b']), maxAttempts: 3 });
+    const { error, events } = await run([A, B, C, D, info('e')], options);
+    expect(error).toBeNull();
+    expect(events).toContainEqual({ type: 'text', delta: 'From E' });
+  });
+
+  it('is what the user hears when every model was kept out by it', async () => {
+    const { options } = setup(
+      { a: scripted(A, []), b: scripted(B, []) },
+      { allow: noPrice(['a', 'b']) },
+    );
+    const { error } = await run([A, B], options);
+    expect(error?.kind).toBe('unpriced');
+  });
+
+  it('is not what the user hears when a model that was asked failed: that is the news', async () => {
+    const onPc = scripted(local, [failure('network')]);
+    const { options } = setup({ a: scripted(A, []), local: onPc }, { allow: noPrice(['a']) });
+    const { error } = await run([A, local], options);
+    expect(error?.kind).toBe('network');
+  });
+});
+
 describe('a setting that keeps every model off this PC out', () => {
   const stayHere = (candidate: ProviderInfo): void => {
     if (!candidate.local) throw new AiError('local-only', 'stays here');
@@ -530,6 +580,10 @@ describe('the sentence about a switch', () => {
     ['not-found', 'Switched from OpenAI to Ollama llama3.2: it could not find the model.'],
     ['unconfigured', 'Switched from OpenAI to Ollama llama3.2: it is not set up.'],
     ['budget', 'Switched from OpenAI to Ollama llama3.2: the monthly spending limit is reached.'],
+    [
+      'unpriced',
+      'Switched from OpenAI to Ollama llama3.2: it has no price, so it cannot be counted against the spending limit.',
+    ],
     ['local-only', 'Switched from OpenAI to Ollama llama3.2: questions have to stay on this PC.'],
   ] as const)('says why for %s', (reason, expected) => {
     expect(sentence(reason)).toBe(expected);
@@ -548,6 +602,7 @@ describe('the sentence about a switch', () => {
       'timeout',
       'aborted',
       'budget',
+      'unpriced',
       'no-provider',
       'local-only',
     ] as const) {

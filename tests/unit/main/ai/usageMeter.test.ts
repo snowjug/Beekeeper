@@ -5,9 +5,9 @@ import { describe, expect, it, vi } from 'vitest';
 import { LlmProviderSchema } from '@shared/ai/settings';
 import type { ProviderInfo } from '@shared/ai/providers';
 import { emptyUsageFile, UsageFileSchema, type UsageFile } from '@shared/ai/usage';
-import type { ChatRequest } from '@main/ai/chat';
+import type { ChatProvider, ChatRequest } from '@main/ai/chat';
 import { AiError } from '@main/ai/errors';
-import type { RunEvent } from '@main/ai/fallback';
+import { describeFallback, streamWithFallback, type RunEvent } from '@main/ai/fallback';
 import {
   estimateInputTokens,
   estimateTokens,
@@ -305,6 +305,21 @@ describe('the spending limit', () => {
     expect(() => meter.assertAllowed(NO_PRICE)).toThrow(/switch the limit off/);
   });
 
+  it('says of a cloud model with no price that it has none, and of one with a price that the limit is reached', () => {
+    const thrownBy = (action: () => void): unknown => {
+      try {
+        action();
+      } catch (error) {
+        return error;
+      }
+      return undefined;
+    };
+    const { meter } = setup(10);
+    expect(thrownBy(() => meter.assertAllowed(NO_PRICE))).toMatchObject({ kind: 'unpriced' });
+    meter.record(CLOUD, { inputTokens: 5_000_000, outputTokens: 0 }); // $10
+    expect(thrownBy(() => meter.assertAllowed(CLOUD))).toMatchObject({ kind: 'budget' });
+  });
+
   it('applies a change of the limit at once, in both directions', () => {
     const { meter, limitUsd } = setup(10);
     meter.record(CLOUD, { inputTokens: 5_000_000, outputTokens: 0 });
@@ -352,6 +367,49 @@ describe('the spending limit', () => {
     expect(meter.summary()).toMatchObject({ total: { requests: 0 }, byProvider: [], stored: true });
     meter.clear();
     expect(meter.summary().stored).toBe(false);
+  });
+});
+
+describe('what the user is told when the meter keeps a model out of a run', () => {
+  async function switchFrom(favourite: ProviderInfo, meter: UsageMeter) {
+    const asked: string[] = [];
+    const open = (chosen: ProviderInfo): ChatProvider => ({
+      info: chosen,
+      async *stream() {
+        asked.push(chosen.id);
+        yield await Promise.resolve({ type: 'text', delta: 'From this PC' } as const);
+        yield { type: 'done', reason: 'stop' } as const;
+      },
+    });
+    const seen = await drain(
+      meter.observe(
+        streamWithFallback([favourite, LOCAL], REQUEST, new AbortController().signal, {
+          open,
+          allow: (chosen) => meter.assertAllowed(chosen),
+        }),
+        REQUEST,
+      ),
+    );
+    const switched = seen.find((event) => event.type === 'fallback');
+    return { asked, sentence: switched === undefined ? '' : describeFallback(switched) };
+  }
+
+  it('is that the favourite has no price, and not that the limit is reached, when nothing was spent', async () => {
+    const { meter } = setup(5);
+    const { asked, sentence } = await switchFrom(NO_PRICE, meter);
+    expect(sentence).toBe(
+      'Switched from NOPRICE to LOCAL: it has no price, so it cannot be counted against the spending limit.',
+    );
+    expect(asked).toEqual(['local']);
+    expect(meter.summary()).toMatchObject({ remainingUsd: 5, total: { costUsd: 0 } });
+  });
+
+  it('is that the limit is reached when the favourite has a price and the limit is reached', async () => {
+    const { meter } = setup(10);
+    meter.record(CLOUD, { inputTokens: 5_000_000, outputTokens: 0 }); // $10
+    const { asked, sentence } = await switchFrom(CLOUD, meter);
+    expect(sentence).toBe('Switched from CLOUD to LOCAL: the monthly spending limit is reached.');
+    expect(asked).toEqual(['local']);
   });
 });
 

@@ -139,18 +139,15 @@ export class UsageMeter {
   }
 
   /**
-   * Throws an `AiError` of kind `budget` when a cloud model may not be used now. A model on this PC is
-   * free and always allowed; with a limit set, a cloud model with no price cannot be counted, so it is not
-   * allowed either (better a clear message than a limit that does not hold).
+   * Throws an `AiError` when a cloud model may not be used now: of kind `budget` when the limit is reached, and of kind
+   * `unpriced` when it has no price. A model on this PC is free and always allowed; with a limit set, a cloud model with
+   * no price cannot be counted, so it is not allowed either (better a clear message than a limit that does not hold).
    */
   assertAllowed(info: ProviderInfo): void {
     const limit = this.deps.limitUsd();
     if (limit === null || info.local) return;
     if (info.price === null) {
-      throw new AiError(
-        'budget',
-        `${info.label} has no price in Settings > AI, so it cannot be counted against the spending limit. Add its price, or switch the limit off.`,
-      );
+      throw new AiError('unpriced', failureMessage('unpriced', info.label));
     }
     if (this.currentTotal().costUsd >= limit) {
       throw new AiError('budget', failureMessage('budget', info.label));

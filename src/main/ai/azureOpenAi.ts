@@ -25,7 +25,7 @@ export interface ChatMessage {
   content: string | ChatPart[];
 }
 
-type AzureErrorKind = Exclude<AiErrorKind, 'budget' | 'no-provider' | 'local-only'>;
+type AzureErrorKind = Exclude<AiErrorKind, 'budget' | 'unpriced' | 'no-provider' | 'local-only'>;
 
 const FRIENDLY: Record<AzureErrorKind, string> = {
   unconfigured: 'Azure OpenAI is not set up. Add an endpoint, deployment and key in Settings > AI.',
@@ -44,7 +44,10 @@ const FRIENDLY: Record<AzureErrorKind, string> = {
 /** User-facing sentence for any failure (never contains keys or response bodies). */
 export function describeAiError(error: unknown): string {
   if (!(error instanceof AiError)) return FRIENDLY.server;
-  return error.kind === 'budget' || error.kind === 'no-provider' || error.kind === 'local-only'
+  return error.kind === 'budget' ||
+    error.kind === 'unpriced' ||
+    error.kind === 'no-provider' ||
+    error.kind === 'local-only'
     ? failureMessage(error.kind, 'Azure OpenAI')
     : FRIENDLY[error.kind];
 }

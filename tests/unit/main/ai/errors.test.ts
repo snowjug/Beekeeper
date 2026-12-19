@@ -20,6 +20,7 @@ const ALL_KINDS: readonly AiErrorKind[] = [
   'timeout',
   'aborted',
   'budget',
+  'unpriced',
   'no-provider',
   'local-only',
 ];
@@ -45,6 +46,7 @@ describe('what happens next after a failure', () => {
       'bad-request',
       'aborted',
       'budget',
+      'unpriced',
       'no-provider',
       'local-only',
     ] as const) {
@@ -75,6 +77,9 @@ describe('what the user is told', () => {
     );
     expect(failureMessage('budget', 'X')).toMatch(/spending limit/);
     expect(failureMessage('budget', 'X')).toMatch(/Settings > AI/);
+    expect(failureMessage('unpriced', 'X')).toBe(
+      'X has no price in Settings > AI, so it cannot be counted against the spending limit. Add its price, or switch the limit off.',
+    );
     expect(failureMessage('local-only', 'X')).toBe(
       'Questions have to stay on this PC, so no cloud model is used. Turn that off in Settings > AI, or use a model on this PC.',
     );
@@ -127,6 +132,9 @@ describe('the error type shared with the Azure client', () => {
 
   it('is described for the new kinds too, without a wrong word about Azure', () => {
     expect(describeAiError(new AiError('budget', 'x'))).toMatch(/spending limit/);
+    expect(describeAiError(new AiError('unpriced', 'x'))).toMatch(
+      /^Azure OpenAI has no price in Settings > AI/,
+    );
     expect(describeAiError(new AiError('local-only', 'x'))).toMatch(/stay on this PC/);
     expect(describeAiError(new AiError('no-provider', 'x'))).toMatch(/No language model/);
     expect(describeAiError(new AiError('auth', 'x'))).toBe(

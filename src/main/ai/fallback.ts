@@ -32,6 +32,7 @@ const SWITCH_REASONS: Readonly<Record<AiErrorKind, string>> = {
   network: 'it could not be reached',
   timeout: 'it took too long',
   budget: 'the monthly spending limit is reached',
+  unpriced: 'it has no price, so it cannot be counted against the spending limit',
   'content-filter': 'it declined to answer',
   'bad-request': 'it did not accept the request',
   aborted: 'it was cancelled',
@@ -48,9 +49,9 @@ export interface FallbackOptions {
   /** Makes the provider for a route entry; throws `unconfigured` when something it needs is missing. */
   open: (info: ProviderInfo) => ChatProvider;
   /**
-   * Called before a provider is used. Throws an `AiError` of kind `budget` (the spending limit) or `local-only`
-   * (the questions have to stay on this PC) to keep a provider out of this run: the next one is tried, so a model
-   * on this PC can still answer.
+   * Called before a provider is used. Throws an `AiError` of kind `budget` (the spending limit), `unpriced` (the limit
+   * is on and the model has no price to be counted by) or `local-only` (the questions have to stay on this PC) to keep
+   * a provider out of this run: the next one is tried, so a model on this PC can still answer.
    */
   allow?: (info: ProviderInfo) => void;
   /** Most providers to try for one request. Default 3. */
@@ -74,7 +75,11 @@ function normalize(raw: unknown, info: ProviderInfo, signal: AbortSignal, logger
 }
 
 /** A provider the rules of the user keep out is not at fault: what went wrong for another one is the news. */
-const KEPT_OUT: ReadonlySet<AiErrorKind> = new Set<AiErrorKind>(['budget', 'local-only']);
+const KEPT_OUT: ReadonlySet<AiErrorKind> = new Set<AiErrorKind>([
+  'budget',
+  'unpriced',
+  'local-only',
+]);
 
 /** The error the user should hear when every provider failed: an actionable one before a limit. */
 function reportedFailure(failures: readonly Failure[]): AiError {
