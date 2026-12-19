@@ -438,6 +438,15 @@ describe('the question of a task', () => {
     await user.type(screen.getByLabelText('Which Priya?'), '   {Enter}');
     expect(controller.answerTask).not.toHaveBeenCalled();
   });
+
+  it('breaks a long file name in the question, so that it can be read in the narrow bar, and leaves the focus ring of the field to the page', () => {
+    const long = `Which of these: C:\\Users\\priya\\Documents\\${'Quarterly-report-final-'.repeat(8)}.docx?`;
+    renderCard(view({ question: long }));
+    const question = screen.getByText(long);
+    expect(question).toHaveClass('[overflow-wrap:anywhere]');
+    // outline-none took away the only ring that the field had in the light theme (its border is 1.7:1).
+    expect(screen.getByLabelText(long)).not.toHaveClass('outline-none');
+  });
 });
 
 describe('a change of the request, from the card', () => {
@@ -464,6 +473,15 @@ describe('a change of the request, from the card', () => {
     await user.click(screen.getByRole('button', { name: 'Add' }));
     await waitFor(() => expect(controller.amendTask).toHaveBeenCalledTimes(1));
     expect(screen.getByRole('textbox', { name: 'Change the request' })).toHaveValue('to Sam');
+  });
+
+  it('leaves the focus ring of its field to the page, as the field of the question does', async () => {
+    const user = userEvent.setup();
+    renderCard(view());
+    await user.click(screen.getByRole('button', { name: 'Change the request' }));
+    expect(screen.getByRole('textbox', { name: 'Change the request' })).not.toHaveClass(
+      'outline-none',
+    );
   });
 
   it('can be closed without sending anything', async () => {

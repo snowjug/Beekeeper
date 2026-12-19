@@ -137,7 +137,10 @@ function Question({ taskId, question }: { taskId: string; question: string }) {
 
   return (
     <form onSubmit={send} className="mt-3 rounded-control bg-raised px-3 py-2.5">
-      <label className="block text-[14px] font-semibold text-fg" htmlFor={`answer-${taskId}`}>
+      <label
+        className="block text-[14px] font-semibold text-fg [overflow-wrap:anywhere]"
+        htmlFor={`answer-${taskId}`}
+      >
         {question}
       </label>
       <div className="mt-2 flex gap-2">
@@ -148,7 +151,7 @@ function Question({ taskId, question }: { taskId: string; question: string }) {
           maxLength={MAX_ANSWER_CHARS}
           onChange={(event) => setAnswer(event.target.value)}
           autoComplete="off"
-          className="h-9 min-w-0 flex-1 rounded-control border border-line bg-surface px-3 text-sm text-fg outline-none placeholder:text-fg-faint focus:border-accent"
+          className="h-9 min-w-0 flex-1 rounded-control border border-line bg-surface px-3 text-sm text-fg placeholder:text-fg-faint focus:border-accent"
           placeholder="Type your answer"
         />
         <Button type="submit" size="sm" variant="primary" disabled={answer.trim() === ''}>
@@ -200,7 +203,7 @@ function ChangeRequest({ taskId }: { taskId: string }) {
         autoComplete="off"
         // eslint-disable-next-line jsx-a11y/no-autofocus -- the user just asked to type here
         autoFocus
-        className="h-9 min-w-0 flex-1 rounded-control border border-line bg-surface px-3 text-sm text-fg outline-none placeholder:text-fg-faint focus:border-accent"
+        className="h-9 min-w-0 flex-1 rounded-control border border-line bg-surface px-3 text-sm text-fg placeholder:text-fg-faint focus:border-accent"
         placeholder="For example: send it to Sam instead"
       />
       <Button type="submit" size="sm" variant="primary" disabled={text.trim() === ''}>

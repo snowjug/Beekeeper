@@ -146,12 +146,12 @@ export function AuditGroup() {
                 </span>
                 <span className="min-w-0 flex-1">
                   <span
-                    className={`block text-[13.5px] leading-5 font-medium ${TONE_CLASS[view.tone]}`}
+                    className={`block text-[13.5px] leading-5 font-medium [overflow-wrap:anywhere] ${TONE_CLASS[view.tone]}`}
                   >
                     {view.what}
                   </span>
                   {view.detail === '' ? null : (
-                    <span className="block text-[12.5px] leading-[18px] text-fg-muted">
+                    <span className="block text-[12.5px] leading-[18px] text-fg-muted [overflow-wrap:anywhere]">
                       {view.detail}
                     </span>
                   )}

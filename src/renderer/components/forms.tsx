@@ -95,11 +95,16 @@ export function SettingRow({
         <div className={`flex gap-x-4 gap-y-2.5 ${stacked ? 'flex-col' : 'items-center'}`}>
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-              <span className="text-[14px] leading-5 font-medium text-fg">{label}</span>
+              <span className="min-w-0 max-w-full text-[14px] leading-5 font-medium text-fg [overflow-wrap:anywhere]">
+                {label}
+              </span>
               {status}
             </div>
             {description ? (
-              <p id={descriptionId} className="mt-0.5 text-[12.5px] leading-[18px] text-fg-muted">
+              <p
+                id={descriptionId}
+                className="mt-0.5 text-[12.5px] leading-[18px] text-fg-muted [overflow-wrap:anywhere]"
+              >
                 {description}
               </p>
             ) : null}

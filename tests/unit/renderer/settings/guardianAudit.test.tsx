@@ -74,6 +74,31 @@ describe('Audit log group', () => {
     h.stop();
   });
 
+  it('breaks the words of an entry that have no space to break at, so that a long file name does not widen the pane', async () => {
+    const name = `${'Quarterly-report-final-'.repeat(8)}.docx`;
+    const long = makeEntry(4, {
+      type: 'decision',
+      kind: 'file.delete',
+      verdict: 'ask',
+      code: 'always-ask',
+      summary: `Delete ${name}`,
+      detail: `C:\\Users\\priya\\Documents\\${name}`,
+    });
+    const h = await startController({
+      section: 'guardian',
+      handlers: handlers({
+        'guardian:audit': () => ({ entries: [long], status: makeStatus({ entries: 1 }) }),
+      }),
+    });
+    renderWithController(<AuditGroup />, h.controller);
+    const list = await screen.findByRole('list', { name: 'Newest audit entries' });
+    const item = within(list).getByRole('listitem');
+    const spans = [...item.querySelectorAll('span.block')];
+    expect(spans.length).toBeGreaterThanOrEqual(2);
+    for (const span of spans) expect(span).toHaveClass('[overflow-wrap:anywhere]');
+    h.stop();
+  });
+
   it('says how much is on record and that the chain was intact at start', async () => {
     const h = await startController({ section: 'guardian', handlers: handlers() });
     renderWithController(<AuditGroup />, h.controller);
