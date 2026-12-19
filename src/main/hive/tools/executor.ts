@@ -128,9 +128,11 @@ async function gateOf(
   } catch {
     // A question to Windows that fails is an answer that is not known.
   }
+  // A step that names an app as well (one that may open that app, or the site of that name) is held to the rules for both.
+  const named = gate.target?.app !== undefined;
   const target = {
     ...gate.target,
-    ...(program === null ? { appUnknown: true } : { app: program }),
+    ...(program === null ? { appUnknown: true } : named ? { handler: program } : { app: program }),
   };
   return { ...gate, target };
 }

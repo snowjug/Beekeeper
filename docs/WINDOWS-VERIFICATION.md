@@ -481,7 +481,9 @@ Esc and the `stop` command both end up in one registry of everything that runs f
    `chrome` or `msedge`), add a "Never touch" rule for it, pick "Ask for risky steps" and, in a task, say `open
 github.com`. Nothing opens, and the task says the step is not allowed ("This app is on the never-touch list").
    Change the rule to "Ask first": the task asks before it opens the page. Remove the rule: the page opens after the
-   usual question or on its own, as the level says. Repeat with a `.pdf` or `.docx` that `find_files` returned and the
+   usual question or on its own, as the level says. In a task, say `open youtube` too (a well-known site that is said as
+   if it were an app, which opens the site when no app has that name): with the rule on your browser it is refused as
+   well, and a rule on `youtube` itself refuses it whatever the browser is. Repeat with a `.pdf` or `.docx` that `find_files` returned and the
    program that is set for that kind of file, and with `write an e-mail to ...` and your mail program. Where the
    program that Windows uses is a Store app or one that Windows cannot name (the check cannot be done with a rule), the
    task asks before it opens the thing, at every level: "Beekeeper could not tell which app Windows opens this in".

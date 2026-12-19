@@ -68,6 +68,7 @@ function setup(
     closeApp: vi.fn<SystemApi['closeApp']>(() =>
       Promise.resolve({ status: 'closed', processes: [] }),
     ),
+    launchApp: vi.fn<SystemApi['launchApp']>(() => Promise.resolve()),
     power: vi.fn((_action: 'shutdown' | 'restart' | 'sleep') => Promise.resolve()),
     emptyRecycleBin: vi.fn(() => Promise.resolve()),
     startTimer: vi.fn(() => RECORD),
@@ -84,6 +85,7 @@ function setup(
       setVolume: spies.setVolume,
       adjustVolume: spies.adjustVolume,
       closeApp: spies.closeApp,
+      launchApp: spies.launchApp,
       power: spies.power,
       emptyRecycleBin: spies.emptyRecycleBin,
     }),
@@ -681,6 +683,124 @@ describe('a step that Windows hands to the program that the user chose', () => {
     await run(call('open_app', { name: 'Notepad' }), task);
     expect(asked).toEqual([]);
     await run(call('open_website', { address: 'github.com' }), task);
+    expect(asked).toEqual([HTTPS]);
+  });
+});
+
+describe('an app that is named, which may be a site that Windows hands to the browser', () => {
+  const HTTPS: HandedOver = { kind: 'address', scheme: 'https' };
+  const answering = (answer: string | null) => {
+    const asked: HandedOver[] = [];
+    const port: HandlerPort = {
+      programFor: (what) => {
+        asked.push(what);
+        return Promise.resolve(answer);
+      },
+    };
+    return { port, asked };
+  };
+
+  it.each(['ask', 'ask-risky', 'allow-list'] as const)(
+    'is not opened by open_app of a well-known site in a browser that is never touched, at %s',
+    async (autonomy) => {
+      const { port, asked } = answering('chrome');
+      const { run, task, call, approvals, services, spies, decisions } = setup(
+        { autonomy, appRules: [{ app: 'chrome', access: 'never' }] },
+        { handlers: port },
+      );
+      const outcome = await run(call('open_app', { name: 'YouTube' }), task);
+      expect(outcome.status).toBe('denied');
+      expect(asked).toEqual([HTTPS]);
+      expect(approvals.asked).toHaveLength(0);
+      expect(services.ui.openExternal).not.toHaveBeenCalled();
+      expect(spies.launchApp).not.toHaveBeenCalled();
+      expect(decisions()).toEqual(['app.open deny app-blocked']);
+    },
+  );
+
+  it('is held to the rules for the app that is named as well: the name may be an app that is installed', async () => {
+    const { port } = answering('chrome');
+    const { run, task, call, approvals, services, spies } = setup(
+      {
+        autonomy: 'ask-risky',
+        appRules: [
+          { app: 'chrome', access: 'allow' },
+          { app: 'netflix', access: 'never' },
+        ],
+      },
+      { handlers: port },
+    );
+    const outcome = await run(call('open_app', { name: 'Netflix' }), task);
+    expect(outcome.status).toBe('denied');
+    expect(approvals.asked).toHaveLength(0);
+    expect(services.ui.openExternal).not.toHaveBeenCalled();
+    expect(spies.launchApp).not.toHaveBeenCalled();
+  });
+
+  it('does not run on its own on the allow-list when only the browser is on it, and does when both are', async () => {
+    const { port } = answering('chrome');
+    const only = setup(
+      { autonomy: 'allow-list', appRules: [{ app: 'chrome', access: 'allow' }] },
+      { handlers: port },
+    );
+    only.approvals.autoAnswer = 'declined';
+    expect((await only.run(only.call('open_app', { name: 'Netflix' }), only.task)).status).toBe(
+      'declined',
+    );
+    expect(only.decisions()).toEqual(['app.open ask not-allow-listed']);
+
+    const both = setup(
+      {
+        autonomy: 'allow-list',
+        appRules: [
+          { app: 'chrome', access: 'allow' },
+          { app: 'netflix', access: 'allow' },
+        ],
+      },
+      { handlers: port },
+    );
+    expect((await both.run(both.call('open_app', { name: 'Netflix' }), both.task)).status).toBe(
+      'done',
+    );
+    expect(both.approvals.asked).toHaveLength(0);
+    expect(both.decisions()).toEqual(['app.open allow autonomous']);
+    expect(both.services.ui.openExternal).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks about a browser that the user wants to be asked about, though the app that is named has no rule', async () => {
+    const { port } = answering('chrome');
+    const { run, task, call, approvals, decisions } = setup(
+      { autonomy: 'ask-risky', appRules: [{ app: 'chrome', access: 'ask' }] },
+      { handlers: port },
+    );
+    approvals.autoAnswer = 'declined';
+    const outcome = await run(call('open_app', { name: 'GitHub' }), task);
+    expect(outcome.status).toBe('declined');
+    expect(decisions()).toEqual(['app.open ask app-ask']);
+  });
+
+  it.each([
+    ['Windows cannot say which program it is', answering(null).port],
+    ['there is no way to ask Windows', undefined],
+  ])('asks when %s, as the step for a site does', async (_why, port) => {
+    const { run, task, call, approvals, services, decisions } = setup(
+      { autonomy: 'ask-risky' },
+      port === undefined ? {} : { handlers: port },
+    );
+    approvals.autoAnswer = 'declined';
+    const outcome = await run(call('open_app', { name: 'YouTube' }), task);
+    expect(outcome.status).toBe('declined');
+    expect(decisions()).toEqual(['app.open ask app-unknown']);
+    expect(services.ui.openExternal).not.toHaveBeenCalled();
+  });
+
+  it('does not ask Windows for a name that is not a well-known site', async () => {
+    const { port, asked } = answering('chrome');
+    const { run, task, call, approvals } = setup({ autonomy: 'ask-risky' }, { handlers: port });
+    approvals.autoAnswer = 'approved';
+    await run(call('open_app', { name: 'Notepad' }), task);
+    expect(asked).toEqual([]);
+    await run(call('open_app', { name: 'the YouTube website' }), task);
     expect(asked).toEqual([HTTPS]);
   });
 });

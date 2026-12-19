@@ -204,6 +204,11 @@ export const ActionTargetSchema = z
     app: z.string().max(260).optional(),
     /** Title of that window. */
     title: z.string().max(300).optional(),
+    /**
+     * The program that Windows hands this step's address or file to, when the step also names an app: the step may open
+     * that app, or hand an address to this program, and the rules for apps hold for both.
+     */
+    handler: z.string().max(260).optional(),
     /** File or folder the action reads or changes. */
     path: z.string().max(1024).optional(),
     /** Visible text of the control being used ("Send", "Delete"), as the tool says it: a model's own words. */

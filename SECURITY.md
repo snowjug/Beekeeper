@@ -119,7 +119,8 @@ architecture is built around "renderers cannot do anything the main process has 
   Windows has chosen for it (your default browser, the program for that kind of file, your mail program), so Windows is
   asked which program that is before Guardian is, and your rules for apps ("Never touch", "Ask first") are held to that
   program as they are to an app that is named: a browser or a viewer that you never want touched is not used to open
-  anything. Where Windows cannot say (a program that only hands the thing on to another one, such as a Store app, or a
+  anything, and the name of a well-known site given as an app ("youtube") is held to the rules for the browser as well
+  as for that name, since with no app of that name the site opens. Where Windows cannot say (a program that only hands the thing on to another one, such as a Store app, or a
   question that fails), the step asks whatever the level and the rules say. The emergency stop, the stop of one task and read-only mode cannot be called,
   changed or argued with by a model. A task ends by itself after a number of steps and minutes you can lower (24 steps
   and 10 minutes at first), a call you said no to is never asked again, and only one task runs at a time.

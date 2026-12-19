@@ -24,6 +24,7 @@ import {
   normalizeAppName,
   RISKY_LABEL,
   type ActionTarget,
+  type AppAccess,
   type Decision,
   type DecisionCode,
   type GuardianSettings,
@@ -199,6 +200,42 @@ function decision(
   };
 }
 
+/** A program that a step is about, with the other names it goes by. */
+interface StepProgram {
+  app: string;
+  also: readonly string[];
+  title?: string;
+}
+
+/**
+ * The programs a step is about: the app that it names, in the window that it names, and the program that Windows
+ * hands its address or file to. The second has no window yet, so no title can be known for it.
+ */
+function programsOfStep(target: ActionTarget | undefined, ctx: PolicyContext): StepProgram[] {
+  const programs: StepProgram[] = [];
+  if (target?.app !== undefined) {
+    programs.push({
+      app: target.app,
+      also: ctx.programsOf?.(target.app) ?? [],
+      ...(target.title === undefined ? {} : { title: target.title }),
+    });
+  }
+  if (target?.handler !== undefined) {
+    programs.push({ app: target.handler, also: ctx.programsOf?.(target.handler) ?? [] });
+  }
+  return programs;
+}
+
+/**
+ * What the rules say of all the programs of a step: never when any one is never touched, ask when any one is to be asked
+ * about, and allow only when every one of them is allowed, since one that is allowed does not make another so.
+ */
+function combineAccess(accesses: readonly (AppAccess | null)[]): AppAccess | null {
+  if (accesses.includes('never')) return 'never';
+  if (accesses.includes('ask')) return 'ask';
+  return accesses.length > 0 && accesses.every((access) => access === 'allow') ? 'allow' : null;
+}
+
 export function decide(input: PolicyInput, ctx: PolicyContext): Decision {
   const { settings } = ctx;
   const target = input.target;
@@ -231,9 +268,14 @@ export function decide(input: PolicyInput, ctx: PolicyContext): Decision {
 
   if (spec.risk !== 'observe' && settings.readOnly) return decision('deny', 'read-only', spec.risk);
 
-  const also = target?.app === undefined ? [] : (ctx.programsOf?.(target.app) ?? []);
-  const appAccess = matchAppAccess(settings.appRules, { ...(target ?? {}), also });
-  if (isBuiltinBlockedApp(target?.app, also) || appAccess === 'never') {
+  const programs = programsOfStep(target, ctx);
+  const appAccess = combineAccess(
+    programs.map((program) => matchAppAccess(settings.appRules, program)),
+  );
+  if (
+    programs.some((program) => isBuiltinBlockedApp(program.app, program.also)) ||
+    appAccess === 'never'
+  ) {
     return decision('deny', 'app-blocked', spec.risk);
   }
 
@@ -258,7 +300,7 @@ export function decide(input: PolicyInput, ctx: PolicyContext): Decision {
     kind,
     spec.risk,
     target,
-    target?.app === undefined ? [] : [target.app, ...also],
+    programs.flatMap((program) => [program.app, ...program.also]),
   );
   const inApp = actsInApp(kind);
   const rule = inApp ? appAccess : null;

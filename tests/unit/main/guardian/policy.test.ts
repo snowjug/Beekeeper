@@ -783,6 +783,76 @@ describe('a step that hands something to the program that Windows chooses', () =
   });
 });
 
+describe('a step that names an app and may hand something to the program that Windows chooses', () => {
+  const open = (target: ActionTarget) => ({ kind: 'app.open' as const, target });
+  const BOTH = { app: 'netflix', handler: 'chrome' };
+
+  it('is refused when either of the two is never touched, at every level', () => {
+    for (const autonomy of AUTONOMY_LEVELS) {
+      for (const never of ['chrome', 'netflix']) {
+        const rules = [{ app: never, access: 'never' as const }];
+        expect(
+          run(open(BOTH), { autonomy, appRules: rules }),
+          `${autonomy} ${never}`,
+        ).toMatchObject({ verdict: 'deny', code: 'app-blocked' });
+      }
+    }
+  });
+
+  it('is refused when the program it is handed to is one that is never touched whatever the rules say', () => {
+    expect(run(open({ app: 'netflix', handler: 'powershell' }))).toMatchObject({
+      verdict: 'deny',
+      code: 'app-blocked',
+    });
+  });
+
+  it('goes by every other name the program it is handed to is known by', () => {
+    const rules = [{ app: 'Google Chrome', access: 'never' as const }];
+    const programsOf = (app: string): string[] => (app === 'chrome' ? ['google chrome'] : []);
+    expect(run(open(BOTH), { appRules: rules }, { programsOf })).toMatchObject({
+      verdict: 'deny',
+      code: 'app-blocked',
+    });
+    expect(run(open(BOTH), { appRules: rules })).not.toMatchObject({ code: 'app-blocked' });
+  });
+
+  it('asks when either is one that the user wants to be asked about, though the level would let it run', () => {
+    for (const asked of ['chrome', 'netflix']) {
+      expect(
+        run(open(BOTH), { autonomy: 'ask-risky', appRules: [{ app: asked, access: 'ask' }] }),
+        asked,
+      ).toMatchObject({ verdict: 'ask', code: 'app-ask' });
+    }
+  });
+
+  it('runs on its own on the allow-list only when both are on it: one that is allowed does not make the other so', () => {
+    const rule = (app: string) => ({ app, access: 'allow' as const });
+    const level = { autonomy: 'allow-list' as const };
+    expect(
+      run(open(BOTH), { ...level, appRules: [rule('chrome'), rule('netflix')] }),
+    ).toMatchObject({ verdict: 'allow', code: 'autonomous' });
+    for (const only of ['chrome', 'netflix']) {
+      expect(run(open(BOTH), { ...level, appRules: [rule(only)] }), only).toMatchObject({
+        verdict: 'ask',
+        code: 'not-allow-listed',
+      });
+    }
+  });
+
+  it('is judged as before when it names no program that it is handed to', () => {
+    const rules = [{ app: 'netflix', access: 'allow' as const }];
+    expect(
+      run(open({ app: 'netflix' }), { autonomy: 'allow-list', appRules: rules }),
+    ).toMatchObject({ verdict: 'allow', code: 'autonomous' });
+  });
+
+  it('is judged by the program it is handed to when it names no app', () => {
+    expect(
+      run(open({ handler: 'chrome' }), { appRules: [{ app: 'chrome', access: 'never' }] }),
+    ).toMatchObject({ verdict: 'deny', code: 'app-blocked' });
+  });
+});
+
 describe('password fields', () => {
   it('refuses to type or press keys into one', () => {
     for (const kind of ['input.type', 'input.key'] as const) {

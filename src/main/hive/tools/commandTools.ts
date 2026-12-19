@@ -9,6 +9,7 @@ import type { ActionKind } from '@shared/guardian/actions';
 import type { ActionTarget } from '@shared/guardian/policy';
 import type { GateRequest } from '../../guardian/gate';
 import { parseWebsite } from '../../commands/apps-web/domain';
+import { findKnownSite } from '../../commands/apps-web/sites';
 import { UNITS } from '../../commands/lib/units';
 import type { HandedOver } from './ports';
 import { defineTool, type HiveTool, type ToolPlan } from './types';
@@ -94,12 +95,17 @@ const openApp = defineTool({
   description:
     'Open an app installed on this PC by its name, for example "notepad", "chrome" or "vs code". Does not open files or web addresses.',
   args: z.object({ name: appName }).strict(),
-  plan: ({ name }) =>
-    plan(
+  plan: ({ name }) => {
+    const query = name.toLowerCase().replace(/\s+/g, ' ');
+    return plan(
       'open-app',
-      { query: name.toLowerCase().replace(/\s+/g, ' ') },
+      { query },
       request('app.open', `Open ${name}`, { target: { app: name } }),
-    ),
+      undefined,
+      // With no installed app of that name the command opens the site of that name, which Windows hands to the browser.
+      findKnownSite(query) === null ? undefined : inTheBrowser('https'),
+    );
+  },
 });
 
 const closeApp = defineTool({

@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { ACTION_CATALOG, isActionKind, riskRank, type ActionKind } from '@shared/guardian/actions';
 import { GateRequestSchema } from '@shared/guardian/policy';
 import { allCommands } from '@main/commands';
+import { KNOWN_SITES } from '@main/commands/apps-web/sites';
 import { COMMAND_TOOLS, EXCLUDED_COMMANDS } from '@main/hive/tools/commandTools';
 import { kindOfCommand } from '@main/hive/tools/effects';
 import { commandToolbox, Toolbox } from '@main/hive/tools/toolbox';
@@ -522,6 +523,22 @@ describe('the steps Guardian is asked about', () => {
     });
     expect(opens('search_web', { query: 'pizza' })).toEqual({ kind: 'address', scheme: 'https' });
     expect(opens('play_youtube', { query: 'cats' })).toEqual({ kind: 'address', scheme: 'https' });
+  });
+
+  it.each(KNOWN_SITES.flatMap((site) => site.names))(
+    'say that open_app of "%s" may hand a web address to the default browser, as the command opens the site then',
+    (name) => {
+      const planned = planOf({ tool: 'open_app', args: { name }, command: '', kind: null });
+      expect(planned.opens).toEqual({ kind: 'address', scheme: 'https' });
+      expect(planned.gate?.target?.app).toBe(name);
+    },
+  );
+
+  it('say that open_app of a well-known site also does when the words around its name are not the name', () => {
+    const opens = (name: string) =>
+      planOf({ tool: 'open_app', args: { name }, command: '', kind: null }).opens;
+    expect(opens('The YouTube website')).toEqual({ kind: 'address', scheme: 'https' });
+    expect(opens('  Google   Maps ')).toEqual({ kind: 'address', scheme: 'https' });
   });
 
   it('say nothing of the kind for the tools that open an app that they name, or nothing', () => {
