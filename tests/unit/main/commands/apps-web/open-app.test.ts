@@ -96,6 +96,27 @@ describe('open-app matching', () => {
 });
 
 describe('open-app run', () => {
+  it('opens nothing when its request was replaced or stopped while the apps were looked for', async () => {
+    const request = new AbortController();
+    const harness = createHarness({
+      system: {
+        findApps: () => {
+          // A cold start takes seconds, and Esc is pressed in them.
+          request.abort(new Error('stopped'));
+          return Promise.resolve([hit('Notepad', 1, 'builtin')]);
+        },
+        launchApp: () => Promise.resolve(),
+      },
+    });
+    const result = await runCommand(
+      openAppCommand,
+      { query: 'notepad' },
+      { ...harness, ctx: { ...harness.ctx, signal: request.signal } },
+    );
+    expect(harness.system.launchApp).not.toHaveBeenCalled();
+    expect(result.cards).toEqual([]);
+  });
+
   it('launches the app that clearly matches', async () => {
     const notepad = hit('Notepad', 1, 'builtin');
     const harness = createHarness({
@@ -106,7 +127,7 @@ describe('open-app run', () => {
     });
     const result = await runCommand(openAppCommand, { query: 'notepad' }, harness);
 
-    expect(harness.system.launchApp).toHaveBeenCalledWith(notepad.app);
+    expect(harness.system.launchApp).toHaveBeenCalledWith(notepad.app, harness.ctx.signal);
     expect(result.cards).toHaveLength(1);
     expect(result.cards[0]).toMatchObject({
       kind: 'status',

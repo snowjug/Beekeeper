@@ -93,10 +93,14 @@ architecture is built around "renderers cannot do anything the main process has 
   starts one, and the closing of programs looks again before it asks a window to close and before it ends each program,
   and the helper that asks the windows to close, and the one that ends a program by force, are themselves ended by the
   stop, also while PowerShell is still starting and has not asked any window yet. So is the helper or the program of every other call that changes something (the Recycle
-  Bin, the theme, the volume, the brightness, sleep, shutdown, restart and the lock). A screenshot that you ask for
-  yourself is no part of a task (a task cannot take one: it sees the screen only through the screen tools) and the stop
-  does not reach it, but one whose request is replaced by another while the picture is taken or saved saves nothing
-  more and opens nothing.
+  Bin, the theme, the volume, the brightness, sleep, shutdown, restart and the lock). What you say or type yourself is no
+  part of a task, but Esc and the Stop buttons end the command that is under way too, as a newer request does: the app
+  that was being looked for is not opened after that, the windows that were being asked to close stay open, and a
+  screenshot that is being taken saves nothing and opens nothing (a task cannot take one: it sees the screen only through
+  the screen tools). "stop", which is itself a command and runs inside its own run, does not end that run, and taking
+  over the screen is about the task that works it, so neither ends a command that is under way. What you agreed to with
+  a confirmation (the click, or the end of its countdown) is not a command that is under way and is not ended by the
+  stop of a command; the stop cancels the confirmations that are still waiting.
   The lookups that a step is checked against before Guardian is asked (which apps there are, which program Windows
   opens an address with) are not waited for either: a stop ends the step at once and what they find afterwards is dropped.
   Every stop that reached something is recorded in a hash-chained audit log

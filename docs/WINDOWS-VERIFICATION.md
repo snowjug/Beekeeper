@@ -485,6 +485,11 @@ Esc and the `stop` command both end up in one registry of everything that runs f
 8. Repeat step 1 (a confirmation card is waiting), then press **Stop now** in Settings. The toast says "Stopped: 1 thing
    cancelled in N ms", the card in the bar is gone when you open it again, and the new last line of the audit file
    contains `"actor":"ui"`.
+9. A command that is under way is ended too. Restart Beekeeper (the first lookup of apps after a start scans the Start
+   menu and takes a second or more), press `Ctrl+Shift+Space`, type `open notepad`, press Enter and at once press `Esc`.
+   Notepad does not open (if the lookup was too quick to catch, repeat after a restart) and the last audit line says
+   `commands 1`. Type `open notepad` again, wait for Notepad and press `Esc`: no line is added. The word `stop`, typed
+   or said, still gets its answer in the bar: it does not end its own run.
 
 ### GU-05: Application-specific access permissions
 

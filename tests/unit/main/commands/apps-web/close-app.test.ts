@@ -78,7 +78,7 @@ describe('close-app run', () => {
     const harness = createHarness({ system: { closeApp } });
     const result = await runCommand(closeAppCommand, { query: 'notepad' }, harness);
 
-    expect(closeApp).toHaveBeenCalledWith('notepad');
+    expect(closeApp).toHaveBeenCalledWith('notepad', { signal: harness.ctx.signal });
     expect(result.cards[0]).toMatchObject({
       kind: 'status',
       tone: 'success',
@@ -134,6 +134,8 @@ describe('close-app run', () => {
     expect(result.pin).toBe(true);
 
     await request?.run();
+    // The force close is the click of the user, which comes when the request is long over (and often replaced): it is not
+    // given the signal of that request, which would refuse it.
     expect(closeApp).toHaveBeenLastCalledWith('notepad', { force: true });
   });
 

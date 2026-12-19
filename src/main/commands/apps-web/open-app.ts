@@ -130,6 +130,9 @@ export const openAppCommand = defineCommand<OpenAppSlots>({
     } catch (error) {
       lookupError = error;
     }
+    // The apps were looked for while the request could have been replaced or stopped (a cold start takes seconds):
+    // nothing is opened after that.
+    if (ctx.signal.aborted) return { cards: [] };
 
     const decision = decideLaunch(query, matches);
     switch (decision.kind) {
@@ -208,7 +211,7 @@ function isClearWinner(best: AppMatch, runnerUp: AppMatch | undefined): boolean 
 async function launch(ctx: RunContext, match: AppMatch): Promise<CommandResult> {
   const { name } = match.app;
   try {
-    await ctx.services.system.launchApp(match.app);
+    await ctx.services.system.launchApp(match.app, ctx.signal);
   } catch (error) {
     return failureResult(ctx, `open ${name}`, error);
   }

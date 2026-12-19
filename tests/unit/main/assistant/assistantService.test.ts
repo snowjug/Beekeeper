@@ -12,7 +12,15 @@ import {
   type QueenPort,
 } from '@main/assistant/assistantService';
 import type { StartResult } from '@main/hive/queen/manager';
-import { createFakeLogger, createFakeServices, NOW, sampleForecast } from '../commands/helpers';
+import { builtinApps } from '@main/system/builtinApps';
+import type { AppMatch, SystemApi } from '@main/system/types';
+import {
+  createFakeLogger,
+  createFakeServices,
+  createFakeSystem,
+  NOW,
+  sampleForecast,
+} from '../commands/helpers';
 
 /** The same object, with every function of it writing its name in `calls` before it does what it did. */
 function recording<T extends object>(target: T, name: string, calls: string[]): T {
@@ -40,12 +48,15 @@ function setup(
     localOnly?: boolean;
     /** Answers the weather instead of the fake that answers at once. */
     forecast?: () => Promise<ReturnType<typeof sampleForecast>>;
+    /** Replaces calls of the PC: how the apps are looked for, for one. */
+    system?: Partial<SystemApi>;
     isPrivate?: () => boolean;
   } = {},
 ) {
   const historyAdd = vi.fn((entry: Omit<HistoryEntry, 'id'>) => ({ id: 'history-1', ...entry }));
   const base = createFakeServices([], {
     history: { add: historyAdd, list: () => [], clear: () => 0 },
+    ...(options.system === undefined ? {} : { system: createFakeSystem(options.system) }),
     ...(options.forecast === undefined ? {} : { weather: { forecast: options.forecast } }),
   });
   // What a command asked of the PC, in order: a service that was never called was never asked.
@@ -213,6 +224,69 @@ describe('AssistantService.submit', () => {
     const result = await service.submit('purple monkey dishwasher unicorn', 'text');
     expect(result.cards[0]?.kind).toBe('search');
     expect(service.getTurns()[0]?.commandId).toBeNull();
+  });
+});
+
+describe('a command that waits for the PC when its request is replaced or stopped', () => {
+  const flush = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
+
+  /** The apps are looked for as they are on a cold start, and the answer comes when the test says so. */
+  function slowLookup(): { findApps: SystemApi['findApps']; release: () => void } {
+    const notepad = builtinApps().find((candidate) => candidate.name === 'Notepad');
+    if (notepad === undefined) throw new Error('Notepad is not in the catalogue');
+    let release: () => void = () => undefined;
+    const pending = new Promise<AppMatch[]>((resolve) => {
+      release = () => resolve([{ app: notepad, score: 1 }]);
+    });
+    return { findApps: () => pending, release: () => release() };
+  }
+
+  it('opens nothing for a request that was replaced while the apps were looked for', async () => {
+    const { findApps, release } = slowLookup();
+    const { service, effects } = setup({ system: { findApps } });
+    const first = service.submit('open notepad', 'text');
+    await flush();
+    await service.submit('calculate 2 + 2', 'text');
+    release();
+    const result = await first;
+    expect(effects).not.toContain('system.launchApp');
+    expect(result.cards).toEqual([]);
+  });
+
+  it.each(['esc', 'ui'] as const)(
+    'opens nothing when the stop of the user (%s) comes while the apps are looked for',
+    async (source) => {
+      const { findApps, release } = slowLookup();
+      const { service, effects } = setup({ system: { findApps } });
+      const running = service.submit('open notepad', 'text');
+      await flush();
+      expect(service.cancelRun(source)).toBe(1);
+      expect(service.cancelRun(source)).toBe(0);
+      release();
+      const result = await running;
+      expect(effects).not.toContain('system.launchApp');
+      expect(result.cards).toEqual([]);
+    },
+  );
+
+  it.each(['voice', 'takeover', 'shutdown'] as const)(
+    'does not end the command for a stop from %s: "stop" is a command that runs inside its own run, and a takeover is about the screen',
+    async (source) => {
+      const { findApps, release } = slowLookup();
+      const { service, effects } = setup({ system: { findApps } });
+      const running = service.submit('open notepad', 'text');
+      await flush();
+      expect(service.cancelRun(source)).toBe(0);
+      release();
+      await running;
+      expect(effects).toContain('system.launchApp');
+    },
+  );
+
+  it('has nothing to end once the command is over', async () => {
+    const { service } = setup();
+    await service.submit('calculate 2 + 2', 'text');
+    expect(service.cancelRun('esc')).toBe(0);
   });
 });
 

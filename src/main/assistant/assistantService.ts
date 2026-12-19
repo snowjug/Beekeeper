@@ -8,6 +8,7 @@ import type { Settings } from '@shared/settings';
 import { runIntent, webSearchFallback, type CommandEngine } from '../commands';
 import { localizeResult, normalizeUtterance } from '../commands/hindi';
 import type { CommandServices, CommandSettings, RunContext } from '../commands/types';
+import { StopError, type StopSource } from '../guardian/stop';
 import { kindOfCommand } from '../hive/tools/effects';
 import type { StartResult } from '../hive/queen/manager';
 
@@ -111,6 +112,8 @@ export class AssistantService {
   private generation = 0;
   /** Controller of the run that is being executed (a new request aborts the previous one). */
   private abort: AbortController | null = null;
+  /** The run whose command has not come back yet: what a stop of the user ends. */
+  private underway: AbortController | null = null;
   /** Controller of the run that owns the AI stream that is currently being written. */
   private streamAbort: AbortController | null = null;
   private activeStreams = 0;
@@ -147,6 +150,22 @@ export class AssistantService {
     return running;
   }
 
+  /**
+   * The stop of the user ends the command that is under way, as a newer request does: what it looks at after that is
+   * dropped and nothing is opened, closed or changed for it. Esc and the Stop buttons do this. "stop" does not: it is a
+   * command, which runs inside its own run, and ending that would drop its answer (closing the bar). Taking over the
+   * screen is about the task that works it, and the end of the program ends everything anyway. Returns how many
+   * commands were ended (one at most).
+   */
+  cancelRun(source: StopSource): number {
+    if (source !== 'esc' && source !== 'ui') return 0;
+    const run = this.underway;
+    if (run === null) return 0;
+    this.underway = null;
+    run.abort(new StopError(source));
+    return 1;
+  }
+
   async submit(text: string, source: 'text' | 'voice' | 'chip' | 'circle'): Promise<SubmitResult> {
     const now = (this.deps.now ?? (() => new Date()))();
     const settings = this.deps.getSettings();
@@ -175,10 +194,17 @@ export class AssistantService {
       newId: this.deps.newId,
     };
 
-    let result: CommandResult = intent
-      ? (this.readOnlyRefusal(intent.command.id, intent.slots, settings, context) ??
-        (await runIntent(intent, context)))
-      : await this.fallback(text, context, settings);
+    let result: CommandResult;
+    this.underway = controller;
+    try {
+      result = intent
+        ? (this.readOnlyRefusal(intent.command.id, intent.slots, settings, context) ??
+          (await runIntent(intent, context)))
+        : await this.fallback(text, context, settings);
+    } finally {
+      // The command is over: a stop that comes now has nothing of it to end.
+      if (this.underway === controller) this.underway = null;
+    }
     if (spoken.locale === 'hi') {
       result = localizeResult(result, {
         commandId: intent?.command.id ?? null,

@@ -427,6 +427,11 @@ export function bootstrap(mainDir: string): AppContext {
     newId: randomUUID,
   });
   stop.register({ id: STOP_OPERATIONS.streams, cancel: () => assistantService.cancelStreams() });
+  // Esc and the Stop buttons also end the command that is under way (an app that is being looked for is not opened after).
+  stop.register({
+    id: STOP_OPERATIONS.commands,
+    cancel: (source) => assistantService.cancelRun(source),
+  });
   // A private session start or end is on record, shown in the windows, and ends by forgetting the talk.
   wirePrivateSession({
     session: privateSession,

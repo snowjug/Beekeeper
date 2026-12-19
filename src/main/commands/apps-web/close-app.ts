@@ -126,7 +126,8 @@ export const closeAppCommand = defineCommand<CloseAppSlots>({
 
     let result: CloseAppResult;
     try {
-      result = await system.closeApp(query);
+      // The windows are asked to close for this request: one that is replaced or stopped meanwhile closes nothing.
+      result = await system.closeApp(query, { signal: ctx.signal });
     } catch (error) {
       return failureResult(ctx, `close ${name}`, error);
     }
