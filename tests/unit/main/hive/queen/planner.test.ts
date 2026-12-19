@@ -492,6 +492,26 @@ describe('a task that is stopped', () => {
     expect(await viaSignal.start()).toMatchObject({ state: 'cancelled' });
   });
 
+  it('is cancelled, not done, when the user cancelled while the answer was collected and the model finished all the same', async () => {
+    // A model (or a stream that is cleaned up asynchronously) that does not stop at the signal and ends well.
+    let cancel: () => void = () => undefined;
+    const { start, task, run } = setup([], undefined, undefined, {
+      model: {
+        // eslint-disable-next-line @typescript-eslint/require-await
+        async *run(): AsyncGenerator<RunEvent> {
+          cancel();
+          yield text('All done.');
+          yield done;
+        },
+      },
+    });
+    cancel = () => task.controller.abort();
+    const result = await start();
+    expect(result.state).toBe('cancelled');
+    expect(result.answer).not.toContain('All done');
+    expect(run).not.toHaveBeenCalled();
+  });
+
   it('ends when the user cancels while the task waits (a pause)', async () => {
     const { start, requests } = setup([[text('x'), done]]);
     const result = await start({}, control({ proceed: () => Promise.resolve(false) }));

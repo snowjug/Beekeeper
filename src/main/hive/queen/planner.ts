@@ -315,7 +315,9 @@ export async function runPlan(
       }
       return finish('failed', describeFailure(error));
     }
-
+    // A model that went on to the end though the user cancelled (a stream that is cleaned up on its own time does not
+    // stop at the signal) did not finish anything: what it brought is not an answer to take as done.
+    if (task.signal.aborted) return stopped();
     // A turn that the model did not finish is not an answer, and nothing in it is run: a call that was cut off is no
     // call, and a text that was cut off is not "done".
     if (turn.finish === 'length' || turn.finish === 'filtered') {
