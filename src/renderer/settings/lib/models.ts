@@ -89,8 +89,8 @@ export function newProviderId(label: string, taken: ReadonlySet<string>): string
 }
 
 /**
- * A new provider from a preset. It starts switched off, so that a half-set-up model never gets a question:
- * the user checks the address and the model, adds the key of a cloud model, tests it and switches it on.
+ * A new provider from a preset. It starts switched off, so that a model that is not set up yet is not asked: the user
+ * checks the address and the model, adds the key of a cloud model and switches it on, which the test needs, and tests it.
  */
 export function providerFromPreset(
   preset: ProviderPreset,
@@ -172,7 +172,7 @@ export function whatIsMissing(
   if (!provider.enabled) {
     return {
       tone: 'info',
-      text: 'It is switched off. Check the address and the model name, test it, then switch it on.',
+      text: 'It is switched off. Check the address and the model name, switch it on, then press Test connection.',
     };
   }
   return null;

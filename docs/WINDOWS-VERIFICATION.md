@@ -1012,7 +1012,8 @@ cloud model is optional (step 7): it needs a key of any OpenAI-compatible servic
 1. Open Settings > AI and scroll to **Language models**. It reads "No models added yet".
 2. Under **Add a model** choose "Ollama (on this PC)" and press **Add model**. A card "Ollama" appears with the pill
    "On this PC", the address `http://localhost:11434/v1`, the model `llama3.2`, and a note "It is switched off. Check
-   the address and the model name, test it, then switch it on." Close and reopen Settings: the card is still there.
+   the address and the model name, switch it on, then press Test connection." (**Test connection** is greyed out until
+   the model is on). Close and reopen Settings: the card is still there.
 3. Switch **Use this model** on and press **Test connection**: it reads "Connected" with a time in milliseconds.
 4. Quit Ollama from its tray icon and press **Test connection** again: it reads "Connection failed" with a sentence
    that names Ollama and no key or server text. Start Ollama again.

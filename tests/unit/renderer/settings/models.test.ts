@@ -206,6 +206,17 @@ describe('what is missing before a model can be used', () => {
     expect(whatIsMissing({ ...local, enabled: false }, null)?.text).toMatch(/switched off/);
   });
 
+  it('names the steps in the order that the card lets them be done: it is switched on before it is tested, as the test needs it on', () => {
+    for (const [place, key] of [
+      [local, null],
+      [cloud, '••••1a2b'],
+    ] as const) {
+      expect(whatIsMissing({ ...place, enabled: false }, key)?.text).toBe(
+        'It is switched off. Check the address and the model name, switch it on, then press Test connection.',
+      );
+    }
+  });
+
   it('is nothing when it is on and has what it needs: a server on this PC needs no key', () => {
     expect(whatIsMissing({ ...cloud, enabled: true }, '••••1a2b')).toBeNull();
     expect(whatIsMissing({ ...local, enabled: true }, null)).toBeNull();

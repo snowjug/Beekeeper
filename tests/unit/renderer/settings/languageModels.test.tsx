@@ -416,6 +416,34 @@ describe('Language models: the key of a model', () => {
 });
 
 describe('Language models: testing a model', () => {
+  it('can be done by following the card of a new model in the order that it says: switch it on, then press Test connection', async () => {
+    const user = userEvent.setup();
+    const { h } = await mount(undefined, {
+      'ai:testProvider': () => ({ ok: true, message: 'Connected to llama3.2.', latencyMs: 80 }),
+    });
+    await user.click(within(group('Language models')).getByRole('button', { name: 'Add model' }));
+    const card = await screen.findByRole('group', { name: 'Ollama' });
+
+    // What the card says to do first is what it lets be done first: the test waits for the switch.
+    expect(
+      within(card).getByText(
+        'It is switched off. Check the address and the model name, switch it on, then press Test connection.',
+      ),
+    ).toBeInTheDocument();
+    expect(within(card).getByRole('button', { name: 'Test connection' })).toBeDisabled();
+
+    await user.click(within(card).getByRole('switch', { name: 'Use this model' }));
+    await waitFor(() =>
+      expect(within(card).getByRole('button', { name: 'Test connection' })).toBeEnabled(),
+    );
+    expect(within(card).queryByText(/It is switched off/)).toBeNull();
+
+    await user.click(within(card).getByRole('button', { name: 'Test connection' }));
+    expect(await within(card).findByText('Connected')).toBeInTheDocument();
+    expect(h.inputsOf('ai:testProvider')).toEqual([{ id: 'ollama' }]);
+    h.stop();
+  });
+
   it('cannot be done while a model is switched off, or while a cloud model has no key', async () => {
     const { h } = await mount((view) => {
       withProviders(
