@@ -515,12 +515,23 @@ export class AssistantController {
   private onTask(task: TaskView): void {
     const state = this.store.getState();
     const before = state.cards.find((card) => card.kind === 'task' && card.task.id === task.id);
-    state.upsertTask(task);
+    const finished = isTaskFinished(task.state);
+    // A task can end with no card on the bar that is open (the answer to its request has not come yet): the user is
+    // there and no notification is sent, so how it ended is shown, as it is for a bar that comes back to such a task.
+    const endsInFront =
+      before === undefined && finished && state.visible && this.endedAfterBarLeft(task);
+    if (endsInFront) state.addCards([taskCardOf(task)]);
+    else state.upsertTask(task);
     // The question of a task, or its end, is for the user: keep the bar open until they have seen it.
-    if (task.question !== undefined || isTaskFinished(task.state)) this.clearAutoClose();
+    if (task.question !== undefined || finished) this.clearAutoClose();
     const justEnded =
-      isTaskFinished(task.state) && before?.kind === 'task' && !isTaskFinished(before.task.state);
+      finished && (endsInFront || (before?.kind === 'task' && !isTaskFinished(before.task.state)));
     if (justEnded) this.voice.playEarcon(task.state === 'succeeded' ? 'chime' : 'error');
+  }
+
+  /** Whether a task ended after the bar last went away: an end that the user has not seen. */
+  private endedAfterBarLeft(task: TaskView): boolean {
+    return task.endedAt !== undefined && task.endedAt >= this.hiddenAt;
   }
 
   /** A task that still goes on, or that ended while the bar was away, is shown again, and keeps the bar open. */
@@ -528,8 +539,7 @@ export class AssistantController {
     const tasks = await this.bridge.invoke('hive:tasks').catch(() => []);
     const task = tasks[0];
     if (task === undefined) return;
-    const endedWhileAway = task.endedAt !== undefined && task.endedAt >= this.hiddenAt;
-    if (!isTaskFinished(task.state) || endedWhileAway) {
+    if (!isTaskFinished(task.state) || this.endedAfterBarLeft(task)) {
       this.store.getState().addCards([taskCardOf(task)]);
       // Showing the bar took the pin away: a click elsewhere would hide the controls and the question of a task
       // that goes on, and the question is not notified again.

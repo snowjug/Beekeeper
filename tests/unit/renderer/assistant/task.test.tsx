@@ -1,7 +1,7 @@
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Card, StatusCard, TaskCard } from '@shared/cards';
+import type { Card, ConfirmCard, StatusCard, TaskCard } from '@shared/cards';
 import { taskCardOf, type TaskView, type TimelineStep } from '@shared/hive/task';
 import { TaskCardView, elapsedText, statusLine } from '@renderer/assistant/cards/tasks';
 import { ControllerContext } from '@renderer/assistant/context';
@@ -100,6 +100,85 @@ describe('tasks in the store of the bar', () => {
   });
 });
 
+function note(n: number): StatusCard {
+  return {
+    kind: 'status',
+    id: `note-${n}`,
+    createdAt: n,
+    tone: 'neutral',
+    icon: 'info',
+    title: `Note ${n}`,
+  };
+}
+
+const notes = (from: number, to: number): StatusCard[] =>
+  Array.from({ length: to - from + 1 }, (_, index) => note(from + index));
+
+function ask(n: number): ConfirmCard {
+  return {
+    kind: 'confirm',
+    id: `ask-${n}`,
+    createdAt: n,
+    confirmId: `confirm-${n}`,
+    action: 'agent-action',
+    title: `Click "Send" in Mail (${n})`,
+    confirmLabel: 'Allow',
+    danger: true,
+  };
+}
+
+const idsOf = (cards: readonly Card[]): string[] => cards.map((card) => card.id);
+
+describe('the cap of cards in the bar', () => {
+  it('keeps the newest twelve, in their order, and drops the oldest', () => {
+    act(() => useAssistantStore.getState().addCards(notes(1, 20)));
+    expect(idsOf(useAssistantStore.getState().cards)).toEqual(idsOf(notes(9, 20)));
+  });
+
+  it.each(['running', 'paused'] as const)(
+    'never pushes out the card of a task that is %s, however many cards come after it',
+    (state) => {
+      const store = useAssistantStore.getState();
+      act(() => store.addCards([taskCardOf(view({ state })), ...notes(1, 5)]));
+      for (let n = 6; n <= 20; n += 1) act(() => store.addCards([note(n)]));
+      // The task keeps its place and its controls; it is the oldest notes that went.
+      expect(idsOf(useAssistantStore.getState().cards)).toEqual([
+        'task-t1',
+        ...idsOf(notes(10, 20)),
+      ]);
+    },
+  );
+
+  it('never pushes out a question that still waits for the user, however many cards come after it', () => {
+    const store = useAssistantStore.getState();
+    act(() => store.addCards([ask(1), ...notes(1, 4), ask(2)]));
+    for (let n = 5; n <= 30; n += 1) act(() => store.addCards([note(n)]));
+    expect(idsOf(useAssistantStore.getState().cards)).toEqual([
+      'ask-1',
+      'ask-2',
+      ...idsOf(notes(21, 30)),
+    ]);
+  });
+
+  it('lets the card of a task go once the task ended: it is a result like any other', () => {
+    const store = useAssistantStore.getState();
+    act(() => store.addCards([taskCardOf(view({ state: 'succeeded', endedAt: START + 5 }))]));
+    act(() => store.addCards(notes(1, 12)));
+    expect(idsOf(useAssistantStore.getState().cards)).toEqual(idsOf(notes(1, 12)));
+  });
+
+  it('makes room for the card of a task that starts by dropping the oldest card that nothing waits for', () => {
+    const store = useAssistantStore.getState();
+    act(() => store.addCards([ask(1), ...notes(1, 11)]));
+    act(() => store.upsertTask(view({ id: 'new' })));
+    expect(idsOf(useAssistantStore.getState().cards)).toEqual([
+      'ask-1',
+      ...idsOf(notes(2, 11)),
+      'task-new',
+    ]);
+  });
+});
+
 async function startBar(extra: Record<string, Handler> = {}) {
   const fake = createBridge(baseHandlers(extra));
   const playEarcon = vi.fn();
@@ -143,6 +222,55 @@ describe('tasks in the controller of the bar', () => {
     bar.emit('hive:task', view({ state: 'succeeded', answer: 'Done.', endedAt: START + 5 }));
     expect(bar.playEarcon).not.toHaveBeenCalled();
     expect(useAssistantStore.getState().cards).toEqual([]);
+    bar.stop();
+  });
+
+  it('keeps the card of a task while many cards come after it, so that the end of the task has its card to show', async () => {
+    const bar = await startBar();
+    act(() => useAssistantStore.getState().addCards([taskCardOf(view())]));
+    for (let n = 1; n <= 15; n += 1) act(() => useAssistantStore.getState().addCards([note(n)]));
+    bar.emit('hive:task', view({ state: 'succeeded', answer: 'Done.', endedAt: START + 5 }));
+    expect(taskOf(useAssistantStore.getState().cards)).toMatchObject({
+      state: 'succeeded',
+      answer: 'Done.',
+    });
+    expect(bar.playEarcon).toHaveBeenCalledWith('chime');
+    bar.stop();
+  });
+
+  it('shows how a task ended on the bar that is open when it has no card for it, and says so with the sound of an end', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(10_000);
+    const bar = await startBar();
+    act(() => useAssistantStore.getState().noteShown({ listen: false, source: 'hotkey' }));
+    bar.emit('hive:task', view({ state: 'failed', answer: 'No.', endedAt: 20_000 }));
+    expect(taskOf(useAssistantStore.getState().cards)).toMatchObject({
+      state: 'failed',
+      answer: 'No.',
+    });
+    expect(bar.playEarcon).toHaveBeenCalledWith('error');
+    // The answer to the request that started the task comes after its end: it does not bring the old view back.
+    act(() => useAssistantStore.getState().addCards([taskCardOf(view())]));
+    expect(taskOf(useAssistantStore.getState().cards)).toMatchObject({ state: 'failed' });
+    bar.stop();
+  });
+
+  it('does not show again an end that the bar had seen before it went away, or one that came while it was away', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(10_000);
+    const bar = await startBar({ 'hive:tasks': () => [] });
+    // It ended at 20 s; the bar went away at 30 s and came back.
+    vi.setSystemTime(30_000);
+    bar.emit('assistant:hide', { reason: 'blur' });
+    bar.emit('assistant:show', { listen: false, source: 'hotkey' });
+    await waitFor(() => expect(useAssistantStore.getState().visible).toBe(true));
+    bar.emit('hive:task', view({ state: 'succeeded', answer: 'Done.', endedAt: 20_000 }));
+    expect(useAssistantStore.getState().cards).toEqual([]);
+
+    bar.emit('assistant:hide', { reason: 'blur' });
+    bar.emit('hive:task', view({ id: 't2', state: 'succeeded', answer: 'Done.', endedAt: 40_000 }));
+    expect(useAssistantStore.getState().cards).toEqual([]);
+    expect(bar.playEarcon).not.toHaveBeenCalled();
     bar.stop();
   });
 

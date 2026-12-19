@@ -81,6 +81,28 @@ export interface AssistantActions {
 
 const MAX_CARDS = 12;
 
+/** What the cap must not push out: a task that goes on, and a question that still waits for the user's answer. */
+function mustStay(card: Card): boolean {
+  return card.kind === 'confirm' || (card.kind === 'task' && !isTaskFinished(card.task.state));
+}
+
+/**
+ * Keeps the newest cards up to the cap, and the cards that must stay besides, in their order: a long task must not
+ * push out its own card (with Pause, Cancel and its question), nor a permission that nobody has answered yet.
+ */
+function capped(cards: Card[]): Card[] {
+  let leaving = cards.length - MAX_CARDS;
+  if (leaving <= 0) return cards;
+  // The oldest of the others go first.
+  return cards.filter((card) => {
+    if (leaving > 0 && !mustStay(card)) {
+      leaving -= 1;
+      return false;
+    }
+    return true;
+  });
+}
+
 const initial: AssistantState = {
   visible: false,
   view: 'home',
@@ -127,7 +149,7 @@ export const useAssistantStore = create<AssistantState & AssistantActions>()((se
         state.cards.flatMap((card) => (card.kind === 'task' ? [card.task.id] : [])),
       );
       const fresh = cards.filter((card) => card.kind !== 'task' || !known.has(card.task.id));
-      return { cards: [...state.cards, ...fresh].slice(-MAX_CARDS), view: 'home' };
+      return { cards: capped([...state.cards, ...fresh]), view: 'home' };
     }),
   replaceCard: (match, replacement) =>
     set((state) => ({
@@ -147,7 +169,7 @@ export const useAssistantStore = create<AssistantState & AssistantActions>()((se
       }
       // An ended task nobody was watching has nothing left to show here.
       if (isTaskFinished(task.state)) return {};
-      return { cards: [...state.cards, taskCardOf(task)].slice(-MAX_CARDS), view: 'home' };
+      return { cards: capped([...state.cards, taskCardOf(task)]), view: 'home' };
     }),
   appendAnswer: (cardId, delta) =>
     set((state) => ({
