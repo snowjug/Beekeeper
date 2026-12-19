@@ -465,6 +465,21 @@ describe('a selection in a field', () => {
     expect(field.untracked(type('c'))).toBe(true);
   });
 
+  it('is not made into a key by what comes after the replacement of a colon that the user allowed: the next piece asks, whatever it is', () => {
+    // "sk-:xxxx", the colon selected and typed over with "y": the field is "sk-yxxxx", still short of a key, and what is
+    // followed still has the colon between "sk-" and the letters, so the twelve that come next are not a key to it.
+    const field = new TypedField();
+    const start = [type('sk-:xxxx'), move('home'), move('right'), move('right'), move('right')];
+    expect(run(field, [...start, SHIFT_RIGHT, type('y')])).toEqual({ stoppedAt: null });
+    const next = type('x'.repeat(12));
+    expect(field.check(next)).toBeNull();
+    expect(field.untracked(next)).toBe(true);
+    // The field as it is: the colon is gone, and the twelve make it a key. Only the question stands in the way.
+    expect(redactString(`sk-y${'x'.repeat(4)}${'x'.repeat(12)}`)).not.toBe(
+      `sk-y${'x'.repeat(4)}${'x'.repeat(12)}`,
+    );
+  });
+
   it.each([
     ['a cut', [SELECT(['ctrl', 'x'])]],
     ['a paste', [SELECT(['ctrl', 'v'])]],
