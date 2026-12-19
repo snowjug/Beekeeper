@@ -499,6 +499,57 @@ describe('no audit, no action', () => {
     expect(await task.run(click, execute)).toMatchObject({ status: 'done' });
   });
 
+  it('does not run a step whose approval cannot be written down, though the decision to ask was', async () => {
+    const { guardian, approvals, storage } = setup();
+    // The question is asked (its decision is written), the answer is yes, and the record of that yes cannot be written.
+    approvals.onAsk = (asked) => {
+      storage.failNextAppend = true;
+      asked.answer('approved');
+    };
+    const task = guardian.beginTask({ taskId: 't', actor: 'queen' });
+    const execute = vi.fn(() => Promise.resolve(1));
+    const result = await task.run(click, execute);
+    expect(result).toMatchObject({ status: 'denied', decision: { code: 'audit-failed' } });
+    expect(execute).not.toHaveBeenCalled();
+    // Nothing was kept of the yes: the next step is asked about again, and runs after a yes that can be written down.
+    approvals.onAsk = (asked) => asked.answer('approved');
+    expect(await task.run(click, execute)).toMatchObject({ status: 'done', approvedBy: 'user' });
+    expect(approvals.asked).toHaveLength(2);
+  });
+
+  it('keeps no permission that was granted by a yes that cannot be written down', async () => {
+    const { guardian, approvals, storage } = setup();
+    const look: GateRequest = { kind: 'screen.capture', summary: 'Look at the Notepad window' };
+    approvals.onAsk = (asked) => {
+      storage.failNextAppend = true;
+      asked.answer('approved');
+    };
+    const task = guardian.beginTask({ taskId: 't', actor: 'queen' });
+    expect(await task.authorize(look)).toMatchObject({
+      status: 'denied',
+      decision: { code: 'audit-failed' },
+    });
+    approvals.onAsk = (asked) => asked.answer('approved');
+    // Had the permission been kept, this would be allowed without a question.
+    expect(await task.authorize(look)).toMatchObject({ status: 'allowed', approvedBy: 'user' });
+    expect(approvals.asked).toHaveLength(2);
+  });
+
+  it('answers a no as a no when the record of it cannot be written down: nothing runs after it either way', async () => {
+    const { guardian, approvals, storage } = setup();
+    approvals.onAsk = (asked) => {
+      storage.failNextAppend = true;
+      asked.answer('declined');
+    };
+    const task = guardian.beginTask({ taskId: 't', actor: 'queen' });
+    const execute = vi.fn(() => Promise.resolve(1));
+    expect(await task.run(click, execute)).toMatchObject({
+      status: 'declined',
+      answer: 'declined',
+    });
+    expect(execute).not.toHaveBeenCalled();
+  });
+
   it('still reports the result of a step when only the closing record cannot be written', async () => {
     const { guardian, storage, logger } = setup(allowNotepad);
     const task = guardian.beginTask({ taskId: 't', actor: 'queen' });

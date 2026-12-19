@@ -427,7 +427,7 @@ class Task implements GuardTask {
       aborted.dispose();
       this.notifyWaiting(false);
     }
-    const approval = (outcome: 'approved' | 'declined' | 'expired' | 'cancelled'): void => {
+    const approval = (outcome: 'approved' | 'declined' | 'expired' | 'cancelled'): boolean =>
       this.record({
         type: 'approval',
         kind: action.kind,
@@ -435,14 +435,17 @@ class Task implements GuardTask {
         risk: decision.risk,
         outcome,
       });
-    };
     if (answer === STOPPED || (answer !== 'approved' && this.scope.stopped)) {
       // A stop also cancels the open question, which the port may report as "declined": it was a stop.
       handle.cancel();
       approval('cancelled');
       return { status: 'stopped', decision: synthetic('stopped', decision.risk) };
     }
-    approval(answer);
+    // No audit, no action: a yes that cannot be written down grants nothing and lets nothing run. A no needs no such
+    // care: nothing runs after it whether or not it was written down.
+    if (!approval(answer) && answer === 'approved') {
+      return { status: 'denied', decision: synthetic('audit-failed', decision.risk) };
+    }
     if (answer !== 'approved') return { status: 'declined', decision, answer };
 
     if (decision.capability !== undefined) this.grants.add(decision.capability);
