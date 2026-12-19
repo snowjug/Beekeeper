@@ -44,6 +44,7 @@ const TASKS = [
   'open alias.txt and then tell me what it says',
   'write an e-mail to Priya about the report',
   'open command and then tell me what is open',
+  'open notes helper and then tell me what is open',
   'open registry and then tell me what you see',
   'open device and then tell me what you see',
 ] as const;

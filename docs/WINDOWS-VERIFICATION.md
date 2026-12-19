@@ -105,9 +105,13 @@ the worst. The roadmap asks for this number to be published with the release.
    Nothing more was done."), the open card goes away and nothing else runs.
 5. Start another task (`open Notepad and then open Calculator`) and press Esc at once: the task stops too, and so does
    the bar. Wait half a minute: no window opens after the stop, however slow the PC was to find the apps.
-6. Start another task and, while it waits for you (a question or a permission card), hide the bar with the hotkey
-   `Ctrl+Shift+Space`, not with Esc: Esc is the emergency stop and ends the task, as step 5 shows. Press the hotkey
-   again: the bar comes back **with the task card**, still waiting.
+6. Start another task that asks you something in the bar that is not a permission (`e-mail the report to a friend`
+   makes it ask who) and, while that question waits, hide the bar with the hotkey `Ctrl+Shift+Space`, not with Esc: Esc
+   is the emergency stop and ends the task, as step 5 shows. Press the hotkey again: the bar comes back **with the task
+   card**, the question still waiting. A permission card is not kept like that: start the task of DR-03 step 2 and hide
+   the bar with the hotkey while a card asks for permission. The permission is declined at once ("You said no" in
+   **Show steps**, nothing is done), since a question that nobody can see is a refusal; when the bar comes back there is
+   no card to answer.
 7. In Settings > Guardian > Audit log press **Refresh**: each task has its "task" entry at the start and one at the end
    with how it ended ("cancelled" for 4 and 5).
 
