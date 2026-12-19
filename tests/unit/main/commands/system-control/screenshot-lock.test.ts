@@ -1,6 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { screenshotCommand } from '@main/commands/system-control/screenshot';
 import { lockCommand } from '@main/commands/system-control/lock';
+import { createScreenshotApi } from '@main/system/screenshots';
+import type { SystemFs } from '@main/system/systemFs';
 import { SystemError } from '@main/system/types';
 import { createHarness, match, runCommand, scoreOf } from '../apps-web/support';
 
@@ -130,6 +132,103 @@ describe('screenshot run', () => {
       detail: 'Could not capture the screen.',
     });
     expect(result.speech).toBe("Sorry, I couldn't take a screenshot.");
+  });
+});
+
+describe('screenshot run of a request that is replaced', () => {
+  const picturesDir = 'C:\\Users\\me\\Pictures\\Beekeeper';
+  const path = `${picturesDir}\\Screenshot 2026-11-10 16-20-53.png`;
+  const reason = new Error('replaced');
+
+  /** The command run with the signal of a request that the test can replace. */
+  function replaceable(harness: ReturnType<typeof createHarness>) {
+    const request = new AbortController();
+    return { request, run: { ...harness, ctx: { ...harness.ctx, signal: request.signal } } };
+  }
+
+  it('is given the signal of its request', async () => {
+    const harness = createHarness({
+      system: { takeScreenshot: () => Promise.resolve({ path, width: 1, height: 1 }) },
+    });
+    const { run } = replaceable(harness);
+    await runCommand(screenshotCommand, {}, run);
+    expect(harness.system.takeScreenshot).toHaveBeenCalledWith(run.ctx.signal);
+  });
+
+  it('does not open Capture Studio when the request was replaced as the picture was saved', async () => {
+    const harness = createHarness();
+    const { request, run } = replaceable(harness);
+    harness.system.takeScreenshot.mockImplementation(() => {
+      request.abort(reason);
+      return Promise.resolve({ path, width: 1, height: 1 });
+    });
+    const result = await runCommand(screenshotCommand, {}, run);
+    expect(harness.ui.openCaptureStudio).not.toHaveBeenCalled();
+    expect(result.cards).toEqual([]);
+  });
+
+  /** The way a picture is really taken and saved, with the steps that take time under the control of the test. */
+  function taken() {
+    const saved: string[] = [];
+    const gates = { capture: Promise.resolve(), folder: Promise.resolve() };
+    const entered = { capture: false, folder: false };
+    const fs: SystemFs = {
+      readdir: () => Promise.resolve([]),
+      exists: () => Promise.resolve(false),
+      mkdir: () => {
+        entered.folder = true;
+        return gates.folder;
+      },
+      writeNewFile(written) {
+        saved.push(written);
+        return Promise.resolve();
+      },
+    };
+    const api = createScreenshotApi({
+      capture: async () => {
+        entered.capture = true;
+        await gates.capture;
+        return { png: Buffer.from([1, 2, 3]), width: 2, height: 1 };
+      },
+      picturesDir,
+      fs,
+      now: () => new Date(2026, 10, 10, 16, 20, 53).getTime(),
+    });
+    return { saved, gates, entered, takeScreenshot: api.takeScreenshot };
+  }
+
+  it.each(['capture', 'folder'] as const)(
+    'saves nothing and opens nothing when the request is replaced while the %s is awaited',
+    async (step) => {
+      const { saved, gates, entered, takeScreenshot } = taken();
+      let release: () => void = () => undefined;
+      gates[step] = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const harness = createHarness({ system: { takeScreenshot } });
+      const { request, run } = replaceable(harness);
+
+      const running = runCommand(screenshotCommand, {}, run);
+      // The request is replaced while that very step is waited for, and not before it began.
+      await vi.waitFor(() => expect(entered[step]).toBe(true));
+      request.abort(reason);
+      release();
+      const result = await running;
+
+      expect(saved).toEqual([]);
+      expect(harness.ui.openCaptureStudio).not.toHaveBeenCalled();
+      expect(result.cards.every((card) => card.kind !== 'screenshot')).toBe(true);
+    },
+  );
+
+  it('saves the picture and opens it as usual while the request stands', async () => {
+    const { saved, takeScreenshot } = taken();
+    const harness = createHarness({ system: { takeScreenshot } });
+    const { run } = replaceable(harness);
+    const result = await runCommand(screenshotCommand, {}, run);
+    expect(saved).toEqual([path]);
+    expect(harness.ui.openCaptureStudio).toHaveBeenCalledTimes(1);
+    expect(result.cards[0]).toMatchObject({ kind: 'screenshot', path });
   });
 });
 

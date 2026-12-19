@@ -60,6 +60,8 @@ export function createScreenshotApi(options: ScreenshotOptions): ScreenshotApi {
 
       const takenAt = new Date(now());
       for (let attempt = 1; attempt <= MAX_NAME_ATTEMPTS; attempt += 1) {
+        // The folder was made while the task could have been stopped: nothing is written after that.
+        signal?.throwIfAborted();
         const path = win32.join(picturesDir, screenshotFileName(takenAt, attempt));
         try {
           await fs.writeNewFile(path, png);

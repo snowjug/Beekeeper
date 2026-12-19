@@ -93,8 +93,10 @@ architecture is built around "renderers cannot do anything the main process has 
   starts one, and the closing of programs looks again before it asks a window to close and before it ends each program,
   and the helper that asks the windows to close, and the one that ends a program by force, are themselves ended by the
   stop, also while PowerShell is still starting and has not asked any window yet. So is the helper or the program of every other call that changes something (the Recycle
-  Bin, the theme, the volume, the brightness, sleep, shutdown, restart and the lock), and a screenshot that is being
-  captured when the stop comes is not saved.
+  Bin, the theme, the volume, the brightness, sleep, shutdown, restart and the lock). A screenshot that you ask for
+  yourself is no part of a task (a task cannot take one: it sees the screen only through the screen tools) and the stop
+  does not reach it, but one whose request is replaced by another while the picture is taken or saved saves nothing
+  more and opens nothing.
   The lookups that a step is checked against before Guardian is asked (which apps there are, which program Windows
   opens an address with) are not waited for either: a stop ends the step at once and what they find afterwards is dropped.
   Every stop that reached something is recorded in a hash-chained audit log

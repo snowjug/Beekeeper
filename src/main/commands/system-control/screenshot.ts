@@ -51,10 +51,13 @@ export const screenshotCommand = defineCommand<NoSlots>({
   async run(_slots, ctx) {
     let shot;
     try {
-      shot = await ctx.services.system.takeScreenshot();
+      // The picture is taken for this request: one that is replaced meanwhile saves nothing.
+      shot = await ctx.services.system.takeScreenshot(ctx.signal);
     } catch (error) {
       return failureResult(ctx, 'take a screenshot', error);
     }
+    // Saved just as the request was replaced: nothing is opened for a request that is no more.
+    if (ctx.signal.aborted) return { cards: [] };
     const card: ScreenshotCard = {
       kind: 'screenshot',
       id: ctx.newId(),
