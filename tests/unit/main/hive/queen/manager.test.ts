@@ -10,8 +10,11 @@ import {
   isTaskFinished,
   MAX_AMENDMENT_CHARS,
   MAX_INSTRUCTION_CHARS,
+  MAX_SAID_CHARS,
+  MAX_STEP_DETAIL_CHARS,
   type TaskView,
 } from '@shared/hive/task';
+import type { Card } from '@shared/cards';
 import { GuardianSchema } from '@shared/guardian/policy';
 import { AiError } from '@main/ai/errors';
 import type { ChatRequest, ToolCall } from '@main/ai/chat';
@@ -1194,5 +1197,240 @@ describe('what is kept and what is told', () => {
     begin();
     await manager.idle();
     expect(manager.list()[0]?.warning).toBeUndefined();
+  });
+});
+
+describe('what the Queen says while she works', () => {
+  it('shows each thing she says with her calls while the step runs, oldest first, and keeps the newest three', async () => {
+    const { manager, begin, heldAt } = setup({
+      turns: [
+        [text('First, open the File menu.'), call('open_app', {}, 'a'), done],
+        [text('Then choose Save.'), call('open_app', {}, 'b'), done],
+        [text('Name the file.'), call('open_app', {}, 'c'), done],
+        [text('Press Save.'), call('open_app', {}, 'd'), done],
+        [text('All done.'), done],
+      ],
+    });
+    begin('save the file');
+    await tick();
+    // The words are on the view while the step that they came with still runs.
+    expect(manager.current()?.said).toEqual(['First, open the File menu.']);
+    expect(manager.current()?.steps[0]?.state).toBe('running');
+
+    heldAt(0).release();
+    await tick();
+    expect(manager.current()?.said).toEqual(['First, open the File menu.', 'Then choose Save.']);
+    heldAt(1).release();
+    await tick();
+    heldAt(2).release();
+    await tick();
+    expect(manager.current()?.said).toEqual(['Then choose Save.', 'Name the file.', 'Press Save.']);
+    heldAt(3).release();
+    await manager.idle();
+  });
+
+  it('hands out copies of what was said, which later words and a caller that changes one do not touch', async () => {
+    const { manager, views, begin, heldAt } = setup({
+      turns: [
+        [text('One.'), call('open_app', {}, 'a'), done],
+        [text('Two.'), call('open_app', {}, 'b'), done],
+        [text('End.'), done],
+      ],
+    });
+    begin();
+    await tick();
+    manager.current()?.said?.push('tampered');
+    expect(manager.current()?.said).toEqual(['One.']);
+
+    heldAt(0).release();
+    await tick();
+    expect(views.find((view) => view.said?.length === 1)?.said).toEqual(['One.']);
+    heldAt(1).release();
+    await manager.idle();
+  });
+
+  it('keeps each saying to plain words of at most the length allowed, and says nothing for a turn with no words', async () => {
+    const { manager, begin, heldAt } = setup({
+      turns: [
+        [call('open_app', {}, 'a'), done],
+        [
+          text('  Click\u202e <b>Save</b>.\u0000\n\n  [Then](http://x) wait.  '),
+          call('open_app', {}, 'b'),
+          done,
+        ],
+        [text('word '.repeat(300)), call('open_app', {}, 'c'), done],
+        [text('Done.'), done],
+      ],
+    });
+    begin();
+    await tick();
+    expect(manager.current()?.said).toBeUndefined();
+
+    heldAt(0).release();
+    await tick();
+    // A model's words are text: hidden characters and line breaks go, markup and links stay as they were written.
+    expect(manager.current()?.said).toEqual(['Click <b>Save</b>. [Then](http://x) wait.']);
+
+    heldAt(1).release();
+    await tick();
+    const said = manager.current()?.said ?? [];
+    expect(said).toHaveLength(2);
+    expect(said[1]?.length).toBeLessThanOrEqual(MAX_SAID_CHARS);
+    expect(said[1]?.endsWith('\u2026')).toBe(true);
+    heldAt(2).release();
+    await manager.idle();
+  });
+
+  it('is gone once the task ended, and the answer that ends it was never among what was said', async () => {
+    const { manager, views, begin, heldAt } = setup({
+      turns: [
+        [text('Click Save.'), call('open_app', {}, 'a'), done],
+        [text('Saved it.'), done],
+      ],
+    });
+    begin();
+    await tick();
+    heldAt(0).release();
+    await manager.idle();
+
+    const final = lastView(views);
+    expect(final).toMatchObject({ state: 'succeeded', answer: 'Saved it.' });
+    expect(final.said).toBeUndefined();
+    expect(manager.list()[0]?.said).toBeUndefined();
+    expect(views.some((view) => view.said?.includes('Click Save.'))).toBe(true);
+    expect(views.some((view) => view.said?.includes('Saved it.'))).toBe(false);
+  });
+
+  it('is gone too when the task is cancelled in the middle of a saying: its end is the stop that ended it', async () => {
+    const { manager, views, begin, heldAt } = setup({
+      turns: [[text('Click Save.'), call('open_app', {}, 'a'), done]],
+    });
+    const id = begin();
+    await tick();
+    expect(manager.current()?.said).toEqual(['Click Save.']);
+    manager.control(id, 'cancel');
+    heldAt(0).release();
+    await manager.idle();
+    const final = lastView(views);
+    expect(final.state).toBe('cancelled');
+    expect(final.said).toBeUndefined();
+    expect(final.answer).not.toContain('Click Save.');
+  });
+});
+
+describe('the detail of a step', () => {
+  const note = (title: string): Card => ({
+    kind: 'status',
+    id: 'note',
+    createdAt: 1,
+    tone: 'neutral',
+    icon: 'info',
+    title,
+  });
+  const MARKED =
+    'Marked button "Save" (r1.1). The mark points, it presses nothing, and it goes away by itself.';
+  const CHANGED =
+    'Something changed in the window after 2 seconds:\n- The Save button is now enabled\nRead the window again with read_window to see it as it is now.';
+  const outcomes: Record<string, Partial<StepOutcome>> = {
+    mark: {
+      status: 'done',
+      summary: 'Point at a control',
+      cards: [note(MARKED)],
+      observation: 'WRAPPED',
+    },
+    wait: {
+      status: 'done',
+      summary: 'Watch the window',
+      cards: [note(CHANGED)],
+      observation: 'WRAPPED',
+    },
+    refused: {
+      status: 'refused',
+      summary: 'highlight_control: bad arguments',
+      observation: 'There is no such control in that read.',
+    },
+    wrapped: {
+      status: 'failed',
+      summary: 'highlight_control: it did not work',
+      observation:
+        '<untrusted-data-abcdef123456>text read from the screen</untrusted-data-abcdef123456>',
+    },
+    long: { status: 'done', summary: 'Watch the window', cards: [note('x'.repeat(900))] },
+    other: {
+      status: 'done',
+      summary: 'Opened it',
+      cards: [note('Opened Word')],
+      observation: 'text that was read from the screen',
+    },
+    failed: {
+      status: 'failed',
+      summary: 'Open app: it did not work',
+      cards: [note('Word could not be started')],
+    },
+    generic: {
+      status: 'failed',
+      summary: 'Set volume: it did not work',
+      observation: 'The step failed. Try something else or say so.',
+    },
+  };
+  const byId = (toolCall: ToolCall): Promise<StepOutcome> =>
+    Promise.resolve(outcome({ tool: toolCall.name, ...outcomes[toolCall.id] }));
+
+  async function run(calls: ReadonlyArray<readonly [string, string]>) {
+    const { manager, begin } = setup({
+      turns: [
+        ...calls.map(([name, id], index): readonly RunEvent[] => [
+          call(name, { value: String(index) }, id),
+          done,
+        ]),
+        [text('Done.'), done],
+      ],
+      runTool: byId,
+    });
+    begin();
+    await manager.idle();
+    return manager.list()[0]?.steps ?? [];
+  }
+
+  it('is the line that a mark and a wait showed, in one line', async () => {
+    const steps = await run([
+      ['highlight_control', 'mark'],
+      ['wait_for_change', 'wait'],
+    ]);
+    expect(steps[0]?.detail).toBe(MARKED);
+    expect(steps[1]?.detail).toBe(
+      'Something changed in the window after 2 seconds: - The Save button is now enabled Read the window again with read_window to see it as it is now.',
+    );
+  });
+
+  it('is the reason that a mark gave when it could not be placed', async () => {
+    const [step] = await run([['highlight_control', 'refused']]);
+    expect(step?.detail).toBe('There is no such control in that read.');
+  });
+
+  it('is never the text of a result that is inside its untrusted block', async () => {
+    const [step] = await run([['highlight_control', 'wrapped']]);
+    expect(step?.detail).toBeUndefined();
+  });
+
+  it('is cut to the length allowed', async () => {
+    const [step] = await run([['wait_for_change', 'long']]);
+    expect(step?.detail?.length).toBeLessThanOrEqual(MAX_STEP_DETAIL_CHARS);
+    expect(step?.detail?.endsWith('\u2026')).toBe(true);
+  });
+
+  it('is what a step that did not work showed', async () => {
+    const [step] = await run([['open_app', 'failed']]);
+    expect(step?.detail).toBe('Word could not be started');
+  });
+
+  it('is nothing for any other step, whatever it showed', async () => {
+    const [step] = await run([['open_app', 'other']]);
+    expect(step?.detail).toBeUndefined();
+  });
+
+  it('is nothing for a failure that showed nothing: all that it has is what the model was told', async () => {
+    const [step] = await run([['set_volume', 'generic']]);
+    expect(step?.detail).toBeUndefined();
   });
 });

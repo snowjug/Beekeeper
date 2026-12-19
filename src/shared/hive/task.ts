@@ -1,7 +1,8 @@
 /**
  * What the user sees of a task the Queen is carrying out: its state, and a timeline of steps. Plain data, shared
- * by the main process (which makes it) and the bar (which shows it). Nothing here is what a model said: a step is
- * a line written by Beekeeper, and the answer is the one the user gets.
+ * by the main process (which makes it) and the bar (which shows it). A step is a line written by Beekeeper, and the
+ * answer is the one the user gets. What a model said while it worked (`said`) is text from a model: it is made plain and
+ * cut before it is put here, shown as text, and never read as markup or as an instruction.
  */
 import { z } from 'zod';
 import type { TaskCard } from '../cards';
@@ -34,6 +35,11 @@ export interface TimelineStep {
   state: StepState;
   /** Epoch milliseconds when it started. */
   at: number;
+  /**
+   * One line of plain text about what came of the step, for a mark, a wait or a step that did not work: which control
+   * was marked, what changed, or why not. At most `MAX_STEP_DETAIL_CHARS`.
+   */
+  detail?: string;
 }
 
 /** What the progress view of one task shows. */
@@ -45,6 +51,11 @@ export interface TaskView {
   steps: TimelineStep[];
   /** What the Queen says at the end (or why it could not). */
   answer?: string;
+  /**
+   * What the Queen said with her tool calls while the task went on, oldest first: the newest `MAX_SAID_ENTRIES`, each
+   * of plain text and at most `MAX_SAID_CHARS`. It is there only while the task goes on: the answer carries its end.
+   */
+  said?: string[];
   /** The model that is planning, while it is known. */
   model?: string;
   /** A line about a change of model, when there was one. */
@@ -69,6 +80,12 @@ export const TaskIdSchema = z.string().min(1).max(80);
 export const MAX_INSTRUCTION_CHARS = 2000;
 export const MAX_AMENDMENT_CHARS = 500;
 export const MAX_ANSWER_CHARS = 500;
+
+/** What a task may say while it works: how many things its view holds (the newest), and how long each may be. */
+export const MAX_SAID_ENTRIES = 3;
+export const MAX_SAID_CHARS = 600;
+/** The most that the detail of a step may hold. */
+export const MAX_STEP_DETAIL_CHARS = 300;
 
 /** The card that shows a task in the bar. */
 export function taskCardOf(task: TaskView): TaskCard {

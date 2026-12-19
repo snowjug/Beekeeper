@@ -8,13 +8,19 @@ import {
   isTaskFinished,
   MAX_AMENDMENT_CHARS,
   MAX_INSTRUCTION_CHARS,
+  MAX_SAID_CHARS,
+  MAX_SAID_ENTRIES,
+  MAX_STEP_DETAIL_CHARS,
   type TaskControl,
   type TaskView,
   type TimelineStep,
 } from '@shared/hive/task';
+import { singleLine } from '@shared/guardian/text';
 import type { Logger } from '@shared/logger';
 import type { GuardTask, TaskInfo } from '../../guardian/gate';
 import { ASK_USER, createAskUser } from '../tools/askUser';
+import type { StepOutcome } from '../tools/executor';
+import { observationOf } from '../tools/observation';
 import type { UserQuestions } from '../tools/ports';
 import {
   runPlan,
@@ -95,7 +101,11 @@ interface Run {
 }
 
 function snapshot(view: TaskView): TaskView {
-  return { ...view, steps: view.steps.map((step) => ({ ...step })) };
+  return {
+    ...view,
+    steps: view.steps.map((step) => ({ ...step })),
+    ...(view.said === undefined ? {} : { said: [...view.said] }),
+  };
 }
 
 function shown(text: string): string {
@@ -105,6 +115,26 @@ function shown(text: string): string {
 
 function inWords(tool: string): string {
   return tool.replace(/_/g, ' ');
+}
+
+/** The tools whose step tells the user more: a mark and a wait say which control, what changed, or why not. */
+const DETAILED_TOOLS: ReadonlySet<string> = new Set(['highlight_control', 'wait_for_change']);
+
+/**
+ * The one line that tells what came of a step, for a mark, a wait or a step that did not work. It is what the step
+ * showed the user (its cards). A mark or a wait that was turned down showed nothing, and has the reason that Beekeeper
+ * wrote for the model instead. What the model was told of any other step is never copied (it can hold a lot of what
+ * was read from the screen), and neither is the text of a result inside its untrusted block.
+ */
+function detailOf(tool: string, outcome: StepOutcome): string | undefined {
+  const detailed = DETAILED_TOOLS.has(tool);
+  if (!detailed && outcome.status !== 'failed') return undefined;
+  const showed = outcome.cards.length > 0 ? observationOf({ cards: outcome.cards }) : '';
+  const turnedDown = outcome.status === 'refused' || outcome.status === 'failed';
+  const text = showed !== '' || !detailed || !turnedDown ? showed : outcome.observation;
+  if (text.includes('<untrusted-data')) return undefined;
+  const line = singleLine(text, MAX_STEP_DETAIL_CHARS);
+  return line === '' ? undefined : line;
 }
 
 export class TaskManager {
@@ -415,10 +445,17 @@ export class TaskManager {
     const { view } = run;
     switch (event.type) {
       case 'thinking':
-      case 'message':
       case 'amended':
-        // A model's words are not shown, and a change was shown when the user made it.
+        // Nothing to show of a model that thinks, and a change was shown when the user made it.
         return;
+      case 'message': {
+        // What she says with her calls (an instruction, and then a wait) is for the user while the step goes on. The
+        // answer that ends the task is not a message of this kind, and what was said goes when the task ends.
+        const words = singleLine(event.text, MAX_SAID_CHARS);
+        if (words === '') return;
+        view.said = [...(view.said ?? []), words].slice(-MAX_SAID_ENTRIES);
+        break;
+      }
       case 'model':
         view.model = event.model;
         break;
@@ -442,6 +479,8 @@ export class TaskManager {
         if (step !== undefined) {
           step.state = event.outcome.status;
           step.summary = event.outcome.summary;
+          const detail = detailOf(event.tool, event.outcome);
+          if (detail !== undefined) step.detail = detail;
         }
         break;
       }
@@ -457,6 +496,8 @@ export class TaskManager {
     view.endedAt = this.deps.now();
     delete view.question;
     delete view.usingScreen;
+    // The answer carries the end of the task, whichever it is: what was said on the way is about steps that are over.
+    delete view.said;
     for (const step of view.steps) {
       if (step.state === 'running') step.state = 'stopped';
     }
