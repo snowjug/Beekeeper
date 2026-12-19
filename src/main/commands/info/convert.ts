@@ -63,12 +63,16 @@ export const convertCommand = defineCommand<ConvertSlots>({
     if (outcome.status === 'incompatible') {
       const title = `I can't convert ${from.plural} to ${to.plural}`;
       const detail = `${from.plural} measure ${CATEGORY_NAMES[from.category]}, while ${to.plural} measure ${CATEGORY_NAMES[to.category]}.`;
-      return { cards: [warning(ctx, title, detail)], speech: `${title}. ${detail}` };
+      return {
+        cards: [warning(ctx, title, detail)],
+        speech: `${title}. ${detail}`,
+        failed: true,
+      };
     }
     if (outcome.status === 'below-absolute-zero') {
       const title = "That's below absolute zero";
       const detail = 'Nothing can be colder than 0 kelvin (−273.15°C).';
-      return { cards: [warning(ctx, title, detail)], speech: `${title}.` };
+      return { cards: [warning(ctx, title, detail)], speech: `${title}.`, failed: true };
     }
 
     const fromText = formatQuantity(slots.value, from, { fractionDigits: 6 });

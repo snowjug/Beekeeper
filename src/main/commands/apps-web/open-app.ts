@@ -248,7 +248,7 @@ function askWhich(ctx: RunContext, query: string, choices: readonly AppMatch[]):
       text: `open ${app.key}`,
     })),
   });
-  return { cards: [card], speech: title, pin: true };
+  return { cards: [card], speech: title, pin: true, failed: true };
 }
 
 function notFound(ctx: RunContext, query: string): CommandResult {
@@ -259,5 +259,5 @@ function notFound(ctx: RunContext, query: string): CommandResult {
     detail: "It doesn't look like an app that is installed on this PC.",
     actions: [{ type: 'command', label: 'Search the web', text: `search for ${query}` }],
   });
-  return { cards: [card], speech: `I couldn't find ${query}.` };
+  return { cards: [card], speech: `I couldn't find ${query}.`, failed: true };
 }

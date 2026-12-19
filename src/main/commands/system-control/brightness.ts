@@ -25,7 +25,11 @@ function unsupported(ctx: RunContext): CommandResult {
     detail:
       "This display doesn't support software brightness control (most desktop monitors don't). Use the buttons on your monitor instead.",
   });
-  return { cards: [card], speech: "This display doesn't support brightness control." };
+  return {
+    cards: [card],
+    speech: "This display doesn't support brightness control.",
+    failed: true,
+  };
 }
 
 export const brightnessCommand = defineCommand<BrightnessSlots>({

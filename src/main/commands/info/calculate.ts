@@ -133,11 +133,12 @@ export const calculateCommand = defineCommand<CalculateSlots>({
       return {
         cards: [card],
         speech: `${title}. Try something like calculate 15 percent of 2400.`,
+        failed: true,
       };
     }
     if (outcome.status === 'failed') {
       const { title, speech } = failure(outcome.reason);
-      return { cards: [warning(ctx, title, outcome.expression)], speech };
+      return { cards: [warning(ctx, title, outcome.expression)], speech, failed: true };
     }
 
     const resultText = formatValue(outcome.value);

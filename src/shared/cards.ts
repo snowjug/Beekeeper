@@ -332,7 +332,10 @@ export interface CommandResult {
   context?: Record<string, unknown>;
   /** For a planner and nobody else: what a model should be shown, such as what is on the screen. */
   pictures?: Picture[];
-  /** The command could not do what it was asked: its cards say why. Set by the commands of a planner only. */
+  /**
+   * The command could not do what it was asked: its cards say why. A task shows such a step as one that did not work,
+   * and nothing else reads it: for what the user says or types themselves the card is all that there is.
+   */
   failed?: boolean;
   /** For the timeline of a task: how a step that is done really ended, when "done" alone would mislead. */
   stepNote?: string;

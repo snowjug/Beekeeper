@@ -233,6 +233,7 @@ export function createFileTools(ports: { files: FilePort; mail: MailPort }): Fil
                 detail: 'It may have moved, or it is not a file I may open.',
               }),
         ],
+        ...(opened ? {} : { failed: true }),
       };
     }),
     hidden('compose-email', 103, 'Write an e-mail', async (slots, ctx): Promise<CommandResult> => {
@@ -254,6 +255,7 @@ export function createFileTools(ports: { files: FilePort; mail: MailPort }): Fil
                 detail: 'Check that you have a mail app set up.',
               }),
         ],
+        ...(opened ? {} : { failed: true }),
       };
     }),
   ];

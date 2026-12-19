@@ -139,7 +139,7 @@ export const webSearchCommand = defineCommand<WebSearchSlots>({
     };
     if (!opened) {
       const failure = browserFailure(ctx);
-      return { cards: [card, ...failure.cards], speech: failure.speech };
+      return { cards: [card, ...failure.cards], speech: failure.speech, failed: true };
     }
     return {
       cards: [card],

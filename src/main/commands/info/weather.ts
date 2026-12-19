@@ -161,7 +161,7 @@ function errorResult(error: WeatherError, slots: WeatherSlots, ctx: RunContext):
       break;
   }
   const card = statusCard(ctx, { tone: 'error', icon, title, detail });
-  return { cards: [card], speech };
+  return { cards: [card], speech, failed: true };
 }
 
 // ---------------------------------------------------------------------------

@@ -116,7 +116,8 @@ the worst. The roadmap asks for this number to be published with the release.
 1. Start a task. The status line says "Thinking..." and then what the current step is, while the steps happen.
 2. Press **Show steps**. Every step is listed in order with what became of it ("Done", "Not allowed", "You said no",
    "Did not work", "Stopped") and the time since the start ("+4s", "+1m 05s"). A new step appears without pressing
-   anything while the task goes on.
+   anything while the task goes on. A step that was allowed but that the command could not do (an app that is not on
+   the PC, a page the browser cannot open, a forecast that cannot be had) reads "Did not work", not "Done".
 3. Start a task whose request leaves something open, so that the model asks you (for example `e-mail the report to a
 friend`, which makes it ask who), and hide the bar at once with `Ctrl+Shift+Space` (not Esc, which stops the task).
    When the question arises a Windows notification "Beekeeper has a question" appears once, with the question. Click

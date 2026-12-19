@@ -136,7 +136,11 @@ function failure(ctx: RunContext): CommandResult {
     title: "I couldn't read the system information",
     detail: 'Windows did not answer. Please try again.',
   });
-  return { cards: [card], speech: "Sorry, I couldn't read the system information." };
+  return {
+    cards: [card],
+    speech: "Sorry, I couldn't read the system information.",
+    failed: true,
+  };
 }
 
 function describe(data: SystemInfoData, focus: Focus): string {

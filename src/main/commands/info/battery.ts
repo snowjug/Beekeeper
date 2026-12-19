@@ -87,7 +87,7 @@ function failure(ctx: RunContext): CommandResult {
     title: "I couldn't read the battery status",
     detail: 'Windows did not answer. Please try again.',
   });
-  return { cards: [card], speech: "Sorry, I couldn't read the battery status." };
+  return { cards: [card], speech: "Sorry, I couldn't read the battery status.", failed: true };
 }
 
 export const batteryCommand = defineCommand<BatterySlots>({

@@ -3,8 +3,13 @@ import { z } from 'zod';
 import { GuardianSchema, type GuardianSettings } from '@shared/guardian/policy';
 import type { ToolCall } from '@main/ai/chat';
 import { allCommands } from '@main/commands';
-import type { AnyCommandModule, DictionaryService, TimerRecord } from '@main/commands/types';
-import type { AppMatch, SystemApi } from '@main/system/types';
+import {
+  WeatherError,
+  type AnyCommandModule,
+  type DictionaryService,
+  type TimerRecord,
+} from '@main/commands/types';
+import { SystemError, type AppMatch, type SystemApi } from '@main/system/types';
 import { rankApps } from '@main/system/appRanking';
 import { builtinApps } from '@main/system/builtinApps';
 import { programsOf } from '@main/system/appPrograms';
@@ -534,14 +539,175 @@ describe('what a command read from outside', () => {
 });
 
 describe('a command that fails', () => {
-  it('is reported as done with the apology of the command, and the details stay in the log', async () => {
+  it('is reported as failed, with the apology of the command, and the details stay in the log', async () => {
     const { run, task, call, spies, logger } = setup({ autonomy: 'ask-risky' });
     spies.adjustVolume.mockRejectedValueOnce(new Error('COM exploded'));
     const outcome = await run(call('set_volume', { action: 'up' }), task);
-    expect(outcome.status).toBe('done');
+    expect(outcome.status).toBe('failed');
+    expect(outcome.summary).toBe('Change the volume');
     expect(outcome.observation).toContain("I couldn't");
     expect(outcome.observation).not.toContain('COM exploded');
     expect(logger.warn).toHaveBeenCalled();
+  });
+
+  type Arrange = (services: ReturnType<typeof setup>['services']) => void;
+  const failing = (): Promise<never> => Promise.reject(new Error('it broke'));
+  it.each<[string, string, Record<string, unknown>, Arrange]>([
+    [
+      'a theme that cannot be changed',
+      'set_dark_mode',
+      { mode: 'dark' },
+      (services) => {
+        Object.assign(services.system, { setDarkMode: failing });
+      },
+    ],
+    [
+      'an app that cannot be closed, for a reason that is expected',
+      'close_app',
+      { name: 'notepad' },
+      (services) => {
+        Object.assign(services.system, {
+          closeApp: () => Promise.reject(new SystemError('not-found', 'It is not open.')),
+        });
+      },
+    ],
+    ['an app that is not on the PC', 'open_app', { name: 'zzzz' }, () => undefined],
+    [
+      'a page that the browser cannot open',
+      'open_website',
+      { address: 'github.com' },
+      (services) => {
+        Object.assign(services.ui, { openExternal: () => Promise.resolve(false) });
+      },
+    ],
+    [
+      'a search that the browser cannot open',
+      'search_web',
+      { query: 'bees' },
+      (services) => {
+        Object.assign(services.ui, { openExternal: () => Promise.resolve(false) });
+      },
+    ],
+    [
+      'a forecast that cannot be had',
+      'get_weather',
+      { place: 'Pune' },
+      (services) => {
+        Object.assign(services.weather, {
+          forecast: () => Promise.reject(new WeatherError('no-network', 'offline')),
+        });
+      },
+    ],
+    [
+      'a battery that cannot be read',
+      'get_battery',
+      {},
+      (services) => {
+        Object.assign(services.system, { getBattery: failing });
+      },
+    ],
+    [
+      'the system information that cannot be read',
+      'get_system_info',
+      {},
+      (services) => {
+        Object.assign(services.system, { getSystemInfo: failing });
+      },
+    ],
+    ['a sum that cannot be worked out', 'calculate', { expression: '1/0' }, () => undefined],
+    [
+      'units that cannot be converted into each other',
+      'convert_units',
+      { value: 5, from: 'km', to: 'kg' },
+      () => undefined,
+    ],
+    ['a time zone that is not known', 'get_time', { place: 'Atlantis' }, () => undefined],
+    [
+      'a temperature that cannot be',
+      'convert_units',
+      { value: -500, from: 'c', to: 'f' },
+      () => undefined,
+    ],
+    ['a sum that is not one', 'calculate', { expression: '2 +' }, () => undefined],
+    [
+      'a brightness that this display cannot take',
+      'set_brightness',
+      { action: 'get' },
+      (services) => {
+        Object.assign(services.system, { getBrightness: () => Promise.resolve(null) });
+      },
+    ],
+    [
+      'a video search that the browser cannot open',
+      'play_youtube',
+      { query: 'bee documentaries' },
+      (services) => {
+        Object.assign(services.ui, { openExternal: () => Promise.resolve(false) });
+      },
+    ],
+    [
+      'a command that breaks in a way nobody planned for',
+      'add_note',
+      { text: 'buy milk' },
+      (services) => {
+        Object.assign(services.notes, {
+          add: () => {
+            throw new Error('the disk is full');
+          },
+        });
+      },
+    ],
+  ])(
+    'is a step that did not work, not a step that is done: %s',
+    async (_what, tool, args, arrange) => {
+      const { run, task, call, approvals, services } = setup({ autonomy: 'ask-risky' });
+      approvals.autoAnswer = 'approved';
+      arrange(services);
+      const outcome = await run(call(tool, args), task);
+      expect(outcome.status).toBe('failed');
+      // What is said is the apology of the command: the model knows that it did not work, and says so.
+      expect(outcome.observation).not.toBe('Done.');
+    },
+  );
+
+  const notepadMatch = (score: number, name = 'Notepad'): AppMatch => {
+    const app = builtinApps().find((candidate) => candidate.name === 'Notepad');
+    if (app === undefined) throw new Error('Notepad is not in the catalogue');
+    return { app: { ...app, name, key: name.toLowerCase() }, score };
+  };
+
+  it('is a step that did not work when the app that was found cannot be started', async () => {
+    const { run, task, call, approvals, spies } = setup(
+      { autonomy: 'ask-risky' },
+      { programsOf, findApps: () => Promise.resolve([notepadMatch(0.99)]) },
+    );
+    approvals.autoAnswer = 'approved';
+    spies.launchApp.mockRejectedValueOnce(new SystemError('failed', 'It would not start.'));
+    const outcome = await run(call('open_app', { name: 'notepad' }), task);
+    expect(spies.launchApp).toHaveBeenCalledTimes(1);
+    expect(outcome.status).toBe('failed');
+  });
+
+  it('is a step that did not work when the name is close to a few apps and the user is asked which: nothing was opened', async () => {
+    const { run, task, call, approvals, spies } = setup(
+      { autonomy: 'ask-risky' },
+      {
+        programsOf,
+        findApps: () => Promise.resolve([notepadMatch(0.8), notepadMatch(0.78, 'Notepad Plus')]),
+      },
+    );
+    approvals.autoAnswer = 'approved';
+    const outcome = await run(call('open_app', { name: 'notepa' }), task);
+    expect(spies.launchApp).not.toHaveBeenCalled();
+    expect(outcome.status).toBe('failed');
+  });
+
+  it('stays a step that is done when the command did what it was asked', async () => {
+    const { run, task, call, approvals } = setup({ autonomy: 'ask-risky' });
+    approvals.autoAnswer = 'approved';
+    expect((await run(call('calculate', { expression: '2+2' }), task)).status).toBe('done');
+    expect((await run(call('set_volume', { action: 'up' }), task)).status).toBe('done');
+    expect((await run(call('list_notes', {}), task)).status).toBe('done');
   });
 });
 
@@ -577,11 +743,18 @@ describe('an app a model names in other words than Windows does', () => {
   });
 
   it('is still opened when it is an ordinary program, after the usual question', async () => {
-    const { run, task, call, approvals, decisions } = setup({}, { programsOf });
+    const { run, task, call, approvals, decisions, spies } = setup(
+      {},
+      {
+        programsOf,
+        findApps: (query, limit = 5) => Promise.resolve(rankApps(query, builtinApps(), limit)),
+      },
+    );
     approvals.autoAnswer = 'approved';
     const outcome = await run(call('open_app', { name: 'Notepad' }), task);
     expect(outcome.status).toBe('done');
     expect(decisions()).toEqual(['app.open ask ask-every-time']);
+    expect(spies.launchApp.mock.calls[0]?.[0]).toMatchObject({ name: 'Notepad' });
   });
 });
 

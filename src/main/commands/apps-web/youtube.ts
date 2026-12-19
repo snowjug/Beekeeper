@@ -67,7 +67,7 @@ export const youtubeCommand = defineCommand<YouTubeSlots>({
     };
     if (!opened) {
       const failure = browserFailure(ctx);
-      return { cards: [card, ...failure.cards], speech: failure.speech };
+      return { cards: [card, ...failure.cards], speech: failure.speech, failed: true };
     }
     return {
       cards: [card],

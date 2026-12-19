@@ -37,7 +37,7 @@ export function failureResult(ctx: RunContext, action: string, error: unknown): 
     title: `I couldn't ${action}`,
     detail,
   });
-  return { cards: [card], speech: `Sorry, I couldn't ${action}.` };
+  return { cards: [card], speech: `Sorry, I couldn't ${action}.`, failed: true };
 }
 
 /** `ui.openExternal` returned false or threw: the default browser could not be started. */
@@ -48,7 +48,7 @@ export function browserFailure(ctx: RunContext): CommandResult {
     title: "I couldn't open your browser",
     detail: 'Check your default browser and try again.',
   });
-  return { cards: [card], speech: "Sorry, I couldn't open your browser." };
+  return { cards: [card], speech: "Sorry, I couldn't open your browser.", failed: true };
 }
 
 /** Collapses whitespace and caps the length of text taken from the user. */

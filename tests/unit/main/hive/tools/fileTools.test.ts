@@ -253,8 +253,10 @@ describe('open_file', () => {
       tone: 'success',
       title: 'Opened Q3 Report.docx',
     });
+    expect(done.failed).toBeUndefined();
     open.mockResolvedValueOnce(false);
     const failed = await module('open-file').run({ path: REPORT.path }, runContext());
+    expect(failed.failed).toBe(true);
     expect(failed.cards[0]).toMatchObject({
       kind: 'status',
       tone: 'error',
@@ -319,8 +321,10 @@ describe('compose_email', () => {
       title: 'Draft to priya@example.com is open',
       detail: 'Look it over and press Send in your mail app.',
     });
+    expect(result.failed).toBeUndefined();
     compose.mockResolvedValueOnce(false);
     const failed = await module('compose-email').run(draft, runContext());
+    expect(failed.failed).toBe(true);
     expect(failed.cards[0]).toMatchObject({ tone: 'error', title: "I couldn't open a mail draft" });
   });
 });

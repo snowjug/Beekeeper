@@ -1648,6 +1648,64 @@ describe('the Queen at work', () => {
   });
 });
 
+describe('the Queen and a step that did not work', () => {
+  it('shows a volume that could not be changed as a step that did not work, and the task goes on to say so', async () => {
+    const services = createFakeServices(allCommands, {
+      system: createFakeSystem({
+        adjustVolume: vi.fn(() => Promise.reject(new Error('COM exploded'))),
+      }),
+    });
+    const { queen, approvals } = setup({
+      services,
+      guardian: { autonomy: 'ask-risky' },
+      turns: [
+        [call('set_volume', { action: 'up' }, 'a'), done],
+        [text('The volume did not change.'), done],
+      ],
+    });
+    approvals.autoAnswer = 'approved';
+    queen.port.start('turn the volume up');
+    await queen.manager.idle();
+
+    expect(queen.manager.list()[0]).toMatchObject({
+      state: 'succeeded',
+      steps: [{ state: 'failed' }],
+    });
+  });
+
+  it('shows a file and a draft that did not open as steps that did not work, and a page that did open as done', async () => {
+    const services = createFakeServices(allCommands);
+    const { queen, open, compose, approvals } = setup({
+      services,
+      guardian: { autonomy: 'ask-risky' },
+      turns: [
+        [call('open_website', { address: 'github.com' }, 'a'), done],
+        [call('open_file', { path: REPORT.path }, 'b'), done],
+        [
+          call(
+            'compose_email',
+            { to: 'priya@example.com', subject: 'Q3 report', body: 'Hi Priya, here it is.' },
+            'c',
+          ),
+          done,
+        ],
+        [text('Only the page opened.'), done],
+      ],
+    });
+    approvals.autoAnswer = 'approved';
+    open.mockResolvedValue(false);
+    compose.mockResolvedValue(false);
+    queen.port.start('open github, the report and write to Priya');
+    await queen.manager.idle();
+
+    expect(queen.manager.list()[0]?.steps).toMatchObject([
+      { state: 'done' },
+      { state: 'failed' },
+      { state: 'failed' },
+    ]);
+  });
+});
+
 describe('the Queen and the program that Windows opens a thing in', () => {
   const REQUEST = 'open github, the report and write to Priya';
   const DRAFT = { to: 'priya@example.com', subject: 'Q3 report', body: 'Hi Priya, here it is.' };
