@@ -565,6 +565,79 @@ one-tap buttons, is not shown at all (check that first). Nothing here has been r
 2. Circle a table, a diagram and a paragraph of a document in turn with the same button: each answer fits what was circled.
    Circle a part of a chart that is cut off: the answer says that it cannot tell the rest, and does not invent it.
 
+### Reading a window (VI-09, VI-10, VI-11, VI-12, VI-13)
+
+These checks are about the tools that read the window in front through Windows itself (`read_window`), point at one of its
+controls (`highlight_control`) and wait for it to change (`wait_for_change`). They need the same set-up as DR-02 (**Plan
+tasks** and **Let tasks use the screen** on, the engine downloaded, Guardian on "Ask every time") and an AI service that
+can call tools. The helper script that reads a window (`ui-tree.ps1`) and the way it is run were never run on Windows;
+what these checks find out is whether it works, and for which programs. Write down every program that does not.
+
+#### VI-09: Summarize active windows and webpages
+
+1. Open Notepad with a few lines of text and ask `summarise this window`. The question about using the screen comes (and
+   it is the only one: reading the window does not ask again). The task card lists "Read the controls of the window in
+   front" and then a summary that fits the text, and it does not list "Look at the screen": the window was read by
+   name, with no picture. While it works the card says "Using your screen. Press Esc twice to stop it."
+2. Open a web page in Edge and in Chrome in turn and ask `summarise this page`. Write down, for each, whether the answer
+   comes from the page itself or from a picture of the screen ("Look at the screen" in the card). Chrome and Edge open the
+   content of a page to Windows only when a program that needs it is asking; if the page is not in the answer, the model
+   must have said that the window could not be read and looked at the screen, and not made up what the page says.
+3. In a window that holds a long text, scroll so that half of it is out of view and ask `summarise this window`: the summary
+   is of what is in view, and says that it is (the words that were scrolled away are not read).
+
+#### VI-10: Identify relevant application controls
+
+1. Open Calculator and ask `which buttons are in this window`. The answer lists the buttons that the window has (the digits,
+   the operators, Clear, Equals) by name. Open a window that has a dialog box (Notepad, File, Save as) and ask the same:
+   the answer lists the dialog's buttons (Save, Cancel), and not Notepad's.
+2. Ask `where is the save button in this window` in the Save as dialog: the answer says where in words, and points at it (see
+   VI-11). The name of a control that the model uses ("r1.7") is in the card of the step.
+3. Open a page or a window with a password box (a sign-in page, a Wi-Fi password prompt), type something in the box and
+   ask `summarise this window`. The answer never contains what you typed, and may say that there is a password box.
+   Do the same with a box that is called "API key" or "Security code": its text is not read either.
+4. Run Notepad as administrator (right-click, Run as administrator) and ask `summarise this window`: the answer says that the
+   window could not be read, and the model looks at the screen instead; it does not say that the window is empty.
+5. Open Settings > Guardian, add a rule **Never touch** for `notepad`, open Notepad and ask `summarise this window`: the task
+   says that the window in front is one that is never looked at, and does not say which one it is. Remove the rule.
+6. Open Notepad, ask `summarise this window` and, while the question about using the screen is open, switch to a window
+   of a password manager (or a program with a "Never touch" rule): the task must not read it and must not name it.
+
+#### VI-11: Draw live arrows, annotations and highlights on the desktop
+
+1. With the Save as dialog open, ask `highlight the Save button`. After the question about using the screen and a look,
+   a box is drawn on the desktop around the Save button, a few pixels larger than the button, for a moment (and a label
+   with a few words if the model gave one). Nothing is clicked: the dialog is still open when the box has gone.
+2. Do it with the window on a second monitor, and with the display scaling of that monitor at 150%: the box is on the
+   button, not shifted by a third of the distance or on the other monitor.
+3. While the question about highlighting is open, drag the dialog somewhere else: the box that is drawn is on the button where
+   it is now, or nothing is drawn and the task says that the control could not be found; it is never drawn where the button
+   was.
+4. Open a program that lies over the button (an always-on-top window such as the Calculator pinned on top, over the Save
+   button) and ask for the same: no box is drawn, and the task says that something else is over the control.
+
+#### VI-12: Automatically understand the active application's context
+
+This is a request and not something that happens by itself: ask `which buttons are in this window` in four programs you
+use (a text editor, a mail program, a browser, a file manager) and write down for each what was understood of it (the
+title, the program, the controls, the words in view) and what was missed.
+
+#### VI-13: Provide interactive, step-by-step visual guidance
+
+Set Guardian to "Suggest only" (the user does the steps), open Notepad with some text and a program that you have never used
+with Beekeeper.
+
+1. Ask `walk me through changing the font size in Notepad`. The task asks to use the screen, reads the window and looks at
+   the screen once, then says in words what to do first and draws a box around the right control (the Format or View menu,
+   or Font). It does not click anything. It asks you to tell it when you have done the step, or waits for the window to
+   change; once you have, it reads the window again, and shows the next step.
+2. At a step where the control that is needed is not yet in the window (a menu that is closed), the task says where to look
+   in words and does not point at something else.
+3. Ask for something in the program that you have never used with Beekeeper (`walk me through saving this file as a PDF`
+   in a drawing program, for instance): the box is on the control that you would use at each step, or the task says that it
+   cannot tell. Write down how many steps were right.
+4. At a step press Esc twice: the task stops and the box goes away.
+
 ## HiveGuardian
 
 ### GU-02: Visible microphone and screen activity indicators

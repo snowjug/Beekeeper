@@ -32,6 +32,17 @@ All notable changes to Beekeeper are documented here. The format follows
   the same opt-in path as "Ask about this": nothing new is sent anywhere. The answer card shows the label of the button
   and not the long question, a question you typed is left as it is, the buttons wait while an answer streams, and they
   are not there when no AI service is set up. The answers are the model's guess; none was run against a live service.
+- **Reading a window, pointing at a control, and being walked through an app.** A task that you allowed to use the screen
+  can read the window in front by name and not by picture, through Windows UI Automation: its controls (buttons, boxes,
+  menu items, links, tabs, with whether they are on, off, disabled or have the focus) and, when it asks, the words that are
+  in view. It can draw a box around a control that it read, and wait for something in the window to change. "Summarise this
+  window", "which buttons are in this window", "where is the save button" and "walk me through saving a file in this app" now
+  reach the task planner (they were plain answers); with Suggest only or read-only mode on, the task reads the app, points
+  at the control for each step, waits for you and reads again. Nothing is read of a window of a password manager or of a
+  program that you listed as never to be touched (and it is not named), nothing is read of a password box or a box
+  that is named like a secret, nothing of a window that changes into one of those while it is read is used, and what is read
+  is scanned like any text from the screen and never treated as an instruction. The helper that reads the window was never
+  run on Windows: see docs/WINDOWS-VERIFICATION.md, "Reading a window", and the notes in SECURITY.md and PRIVACY.md.
 - **Private session.** The lock button in the assistant bar (and Settings > Guardian > Private session) starts a
   private session: until you end it or quit Beekeeper nothing you ask is added to the history, and when it ends the
   conversation so far is forgotten. It is off at every start. The audit log notes only that a session started and

@@ -50,10 +50,13 @@ const TASKS = [
   'open registry and then tell me what you see',
   'open device and then tell me what you see',
   'summarise this window',
+  'summarise this page',
   'summarize this page',
   'which buttons are in this window',
   'where is the save button in this window',
   'walk me through saving a file in this app',
+  'walk me through changing the font size in Notepad',
+  'walk me through saving this file as a PDF',
   'highlight the Save button',
 ] as const;
 
