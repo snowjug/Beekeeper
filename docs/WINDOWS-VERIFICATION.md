@@ -566,7 +566,10 @@ github.com and then tell me what the page says`, and before pressing **Allow** c
     five letters): the step is not allowed ("This app is on the never-touch list") and KeePass stays open, though the
     name `keepa` is no program. Put `notepad` on "Never touch" under App access and say `close notepa and then tell me
 what is open` with Notepad running: it is refused as Notepad is. Take `notepad` off the list, say it again and
-    answer yes: Notepad closes. This relies on the helper that lists the windows (`windows.ps1`), which has never been
+    answer yes: Notepad closes. A force close asks Windows for the id and the file of the program together: in a Command
+    Prompt, `taskkill /F /FI "PID eq <the id of a running Notepad>" /FI "IMAGENAME eq calc.exe"` says "No tasks running
+    with the specified criteria" (exit code 128) and Notepad stays, and with `IMAGENAME eq notepad.exe` it ends Notepad
+    only, not a program that Notepad started. This relies on the helper that lists the windows (`windows.ps1`), which has never been
     run on Windows: if a name closes a program that the question did not name, note which.
 
 ### GU-06: Exclude sensitive applications from screen capture

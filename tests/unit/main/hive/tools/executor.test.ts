@@ -1258,7 +1258,8 @@ describe('a step that closes an app, held to the programs that closing it would 
     return {
       system: { findOpenApps: apps.findOpenApps, closeApp: apps.closeApp },
       closed,
-      ended: () => execCalls.map((call) => call.args[1]),
+      ended: () =>
+        execCalls.map((call) => call.args.find((arg) => arg.startsWith('PID eq '))?.slice(7)),
     };
   }
 

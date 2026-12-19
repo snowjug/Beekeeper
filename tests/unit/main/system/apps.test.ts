@@ -26,6 +26,10 @@ const WINDOWS = [
   { pid: 4, name: 'svchost', title: 'Windows Service Host' },
 ];
 
+/** The pid that a call of taskkill is about: the `PID eq 100` of its filters. */
+const pidOf = (call: { args: readonly string[] }): string =>
+  call.args.find((arg) => arg.startsWith('PID eq '))?.slice(7) ?? '';
+
 interface Options {
   files?: readonly string[];
   uwp?: unknown;
@@ -70,7 +74,7 @@ function setup(options: Options = {}) {
     }
   });
   const { exec, calls: execCalls } = fakeExec((call) => {
-    options.taskkill?.(call.args[1] ?? '');
+    options.taskkill?.(call.args.find((arg) => arg.startsWith('PID eq '))?.slice(7) ?? '');
     return options.execHandler?.(call) ?? { stdout: '', stderr: '' };
   });
   const spawnDetached = options.spawnDetached ?? vi.fn<SpawnDetachedFn>(() => Promise.resolve());
@@ -539,17 +543,49 @@ describe('closeApp', () => {
   });
 
   describe('with force', () => {
-    it('ends the matching processes by pid only, without the polite round', async () => {
+    it('ends the matching processes by pid and by the name of the program, without the polite round', async () => {
       const killed: string[] = [];
       const { api, calls, execCalls } = setup({ taskkill: (pid) => killed.push(pid) });
       const result = await api.closeApp('notepad', { force: true });
 
       expect(result).toEqual({ status: 'closed', processes: [WINDOWS[0]] });
+      // Both are asked of Windows, so that a pid that another program has taken since the list was made ends nothing.
       expect(execCalls).toEqual([
-        { file: PATHS.taskkill, args: ['/PID', '100', '/F'], options: { timeout: 10_000 } },
+        {
+          file: PATHS.taskkill,
+          args: ['/F', '/FI', 'PID eq 100', '/FI', 'IMAGENAME eq notepad.exe'],
+          options: { timeout: 10_000 },
+        },
       ]);
       expect(killed).toEqual(['100']);
       expect(calls.some((call) => call.script === 'close-windows')).toBe(false);
+    });
+
+    it('ends nothing when the pid belongs to another program by now, as Windows reuses them: the program that was checked is the one that goes', async () => {
+      // Notepad had pid 100 when the windows were listed; Chrome has it now.
+      const running = new Map<number, string>([[100, 'chrome.exe']]);
+      const ended: string[] = [];
+      const { api } = setup({
+        execHandler: (call) => {
+          const valueOf = (key: string): string | undefined =>
+            call.args.find((arg) => arg.startsWith(`${key} eq `))?.slice(key.length + 4);
+          const pid = Number(valueOf('PID') ?? call.args[call.args.indexOf('/PID') + 1]);
+          const wanted = valueOf('IMAGENAME');
+          const image = running.get(pid);
+          if (image === undefined || (wanted !== undefined && wanted !== image)) {
+            return Promise.reject(childProcessError({ code: 128 }));
+          }
+          ended.push(image);
+          return Promise.resolve({ stdout: '', stderr: '' });
+        },
+      });
+      expect(await api.closeApp('notepad', { force: true })).toMatchObject({ status: 'closed' });
+      expect(ended).toEqual([]);
+
+      // The same call ends the program when it still has the pid.
+      running.set(100, 'notepad.exe');
+      await api.closeApp('notepad', { force: true });
+      expect(ended).toEqual(['notepad.exe']);
     });
 
     it('treats a process that already exited as closed', async () => {
@@ -653,7 +689,7 @@ describe('closeApp', () => {
       expect(await api.closeApp('notepad', { only, force: true })).toMatchObject({
         status: 'closed',
       });
-      expect(execCalls.map((call) => call.args[1])).toEqual(['100']);
+      expect(execCalls.map(pidOf)).toEqual(['100']);
     });
 
     it.each(['politely', 'by force'])(
@@ -767,7 +803,7 @@ describe('closeApp', () => {
       await expect(api.closeApp('notepad', { force: true, signal: stop.signal })).rejects.toBe(
         reason,
       );
-      expect(execCalls.map((call) => call.args[1])).toEqual(['100']);
+      expect(execCalls.map(pidOf)).toEqual(['100']);
     });
 
     it('ends the helper that closes windows when the stop comes after it started and before it closed anything', async () => {
@@ -815,7 +851,7 @@ describe('closeApp', () => {
         execHandler: (call) =>
           new Promise((resolve, reject) => {
             const timer = setTimeout(() => {
-              ended.push(call.args[1] ?? '');
+              ended.push(pidOf(call));
               resolve({ stdout: '', stderr: '' });
             }, 50);
             call.options?.signal?.addEventListener(

@@ -233,11 +233,19 @@ export function createAppsApi(options: AppsApiOptions): AppsApi {
       // Each program is a step of its own: a stop that came while the one before it was being ended is in time.
       signal?.throwIfAborted();
       try {
-        await exec(paths.taskkill, ['/PID', String(target.pid), '/F'], {
-          timeout: KILL_TIMEOUT_MS,
-          // taskkill is ended by the stop too: one that has not ended the program yet ends nothing.
-          ...(signal === undefined ? {} : { signal }),
-        });
+        // The program is asked of Windows by its pid and by the name of its file: Windows reuses a pid, and a program that
+        // has taken the pid of the one that was checked since the list was made is not the one to end (taskkill then finds
+        // nothing, which is what a program that is gone is told as). Only that process and no child of it: what was
+        // checked is that process, and a child is whatever it started.
+        await exec(
+          paths.taskkill,
+          ['/F', '/FI', `PID eq ${target.pid}`, '/FI', `IMAGENAME eq ${target.name}.exe`],
+          {
+            timeout: KILL_TIMEOUT_MS,
+            // taskkill is ended by the stop too: one that has not ended the program yet ends nothing.
+            ...(signal === undefined ? {} : { signal }),
+          },
+        );
       } catch (error) {
         // A helper that a stop ended is no failure of the program: the caller is told that it was the stop.
         signal?.throwIfAborted();

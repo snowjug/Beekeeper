@@ -158,7 +158,10 @@ architecture is built around "renderers cannot do anything the main process has 
   closing will match them before Guardian is asked, every program that would be closed is held to your rules and to the
   list of programs that are never touched (the question to force the app is about the same programs), and the closing,
   politely or by force, ends those processes (the same id and the same name) and no others: when the name has come to mean
-  another process by then, nothing is closed. A list of windows that cannot be had makes the step ask, and then nothing
+  another process by then, nothing is closed, and a force close asks Windows for the id and the name of the file together,
+  so an id that another program has taken since the list was made (Windows reuses them) ends nothing; it ends that
+  process and not the programs that it started, which were not checked. A list of windows that cannot be had makes the
+  step ask, and then nothing
   is closed. A page of the Windows Settings app is held to the rules for that app (the program
   SystemSettings) by its name, since the program that hands its address on is not the one that shows it. A shortcut of
   the Start menu is called what it likes, so it is held to the program that it leads to (as Windows tells it, read from
