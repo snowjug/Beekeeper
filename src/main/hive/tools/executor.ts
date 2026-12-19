@@ -420,6 +420,7 @@ export function createToolRunner(deps: ExecutorDeps): ToolRunner {
         logger: deps.logger,
         signal,
         beforeHandoff: lastWord,
+        holdEffect: (own) => readOnly.hold(own),
         newId: deps.newId,
       };
       const result = await runIntent({ command: module, slots, score: 1, input: NO_INPUT }, ctx);

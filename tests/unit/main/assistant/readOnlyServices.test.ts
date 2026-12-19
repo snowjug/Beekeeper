@@ -513,3 +513,81 @@ describe('the helper that a call starts, which the mode ends when it comes on, a
     }
   });
 });
+
+describe('an effect in another program that is under way, held to the mode by the step itself', () => {
+  const none = createFakeServices();
+  const outside = () => new AbortController();
+
+  it('counts the effect as begun, and gives a signal that is not the task’s own, which the task’s stop ends with its own reason', () => {
+    const state = { readOnly: false };
+    const watch = watchReadOnly(none, () => state.readOnly);
+    const stop = outside();
+    const held = watch.hold(stop.signal);
+    try {
+      expect(watch.changed()).toBe(true);
+      expect(held.signal).not.toBe(stop.signal);
+      expect(held.signal.aborted).toBe(false);
+      const reason = new Error('Stopped (esc).');
+      stop.abort(reason);
+      expect(held.signal.aborted).toBe(true);
+      expect(held.signal.reason).toBe(reason);
+      // A stop is not the mode.
+      expect(held.endedByMode()).toBe(false);
+      expect(watch.refused()).toBe(false);
+    } finally {
+      held.release();
+    }
+  });
+
+  it('ends the signal with a ReadOnlyError within a moment of the mode being switched on, and counts it as a refusal after a change', async () => {
+    const state = { readOnly: false };
+    const watch = watchReadOnly(none, () => state.readOnly);
+    const held = watch.hold(outside().signal);
+    try {
+      expect(held.endedByMode()).toBe(false);
+      state.readOnly = true;
+      await vi.waitFor(() => expect(held.signal.aborted).toBe(true));
+      expect(held.signal.reason).toBeInstanceOf(ReadOnlyError);
+      expect(held.endedByMode()).toBe(true);
+      // What the effect had done when it was ended stands: this is not a step that changed nothing.
+      expect(watch.refused()).toBe(true);
+      expect(watch.changed()).toBe(true);
+    } finally {
+      held.release();
+    }
+  });
+
+  it('is given a signal that has ended at once when the task was stopped already', () => {
+    const watch = watchReadOnly(none, () => false);
+    const stop = outside();
+    const reason = new Error('Stopped (esc).');
+    stop.abort(reason);
+    const held = watch.hold(stop.signal);
+    held.release();
+    expect(held.signal.aborted).toBe(true);
+    expect(held.signal.reason).toBe(reason);
+  });
+
+  it('looks at the mode no more once it is released, and ends nothing after that', async () => {
+    vi.useFakeTimers();
+    try {
+      const state = { readOnly: false };
+      const watch = watchReadOnly(none, () => state.readOnly);
+      const stop = outside();
+      const held = watch.hold(stop.signal);
+      expect(vi.getTimerCount()).toBe(1);
+      held.release();
+      expect(vi.getTimerCount()).toBe(0);
+      state.readOnly = true;
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(held.signal.aborted).toBe(false);
+      expect(held.endedByMode()).toBe(false);
+      expect(watch.refused()).toBe(false);
+      // Nor does the stop of the task reach what has been let go of.
+      stop.abort(new Error('late'));
+      expect(held.signal.aborted).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});

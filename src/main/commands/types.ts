@@ -69,12 +69,31 @@ export interface RunContext {
    * is done. A run that has none has nothing to hold it to.
    */
   beforeHandoff?: BeforeHandoff;
+  /**
+   * For an effect that goes on after its last word, in a program that is not Beekeeper (a step on the screen that the
+   * engine is doing): asked as it begins, it gives the signal to do it with in place of `signal`, which read-only mode also
+   * ends, as a stop ends it, if it is switched on while the effect is under way. The effect is counted as begun: whatever
+   * it had done when it was ended stands. A run that has none is not held after its last word.
+   */
+  holdEffect?: HoldEffect;
   /** Creates a unique card id. */
   newId(): string;
 }
 
 /** The last word before something is handed to Windows to be opened, or done on the screen: false means that it is not to be. */
 export type BeforeHandoff = () => Promise<boolean>;
+
+/** An effect that is under way, held to read-only mode. */
+export interface HeldEffect {
+  /** The signal of the task, which read-only mode also ends. */
+  signal: AbortSignal;
+  /** Whether it was read-only mode that ended it. */
+  endedByMode(): boolean;
+  /** The effect is over, one way or the other: nothing is watched any more. */
+  release(): void;
+}
+
+export type HoldEffect = (signal: AbortSignal) => HeldEffect;
 
 export interface CommandModule<S = unknown> {
   /** Stable kebab-case id, e.g. "open-app". */

@@ -6,7 +6,13 @@
  * waits for it is also given a signal that the mode ends (as a stop ends it) when it comes on while the helper is under
  * way, since the helper does its work a moment after the last look was taken.
  */
-import type { CommandServices, NotesService, TimersService, UiBridge } from '../commands/types';
+import type {
+  CommandServices,
+  HeldEffect,
+  NotesService,
+  TimersService,
+  UiBridge,
+} from '../commands/types';
 import type { LastLook, SystemApi } from '../system/types';
 
 export type Effect = 'looks' | 'changes';
@@ -104,6 +110,50 @@ const LAST_LOOKS = {
 /** How often a call that has started a helper looks at the mode while the helper is under way. */
 const WATCH_EVERY_MS = 20;
 
+/** A signal that the mode ends while something is under way, besides the stop of whoever asked for it. */
+interface Hold {
+  signal: AbortSignal;
+  /** Whether the mode ended it. */
+  flipped(): boolean;
+  /** It is over: nothing is watched any more. */
+  release(): void;
+}
+
+/**
+ * The signal that is given in place of `callers` (the stop of the caller, which it relays with its reason): it is also
+ * ended, with a `ReadOnlyError`, when the mode is found on while it is held. `onFlip` is told the moment it is.
+ */
+function holdSignal(
+  callers: AbortSignal | undefined,
+  isReadOnly: () => boolean,
+  onFlip?: () => void,
+): Hold {
+  const own = new AbortController();
+  let flipped = false;
+  let relay: (() => void) | undefined;
+  if (callers?.aborted === true) {
+    own.abort(callers.reason);
+  } else if (callers !== undefined) {
+    relay = (): void => own.abort(callers.reason);
+    callers.addEventListener('abort', relay, { once: true });
+  }
+  const watching = setInterval(() => {
+    if (own.signal.aborted || !isReadOnly()) return;
+    flipped = true;
+    onFlip?.();
+    own.abort(new ReadOnlyError());
+  }, WATCH_EVERY_MS);
+  watching.unref();
+  return {
+    signal: own.signal,
+    flipped: () => flipped,
+    release: () => {
+      clearInterval(watching);
+      if (relay !== undefined) callers?.removeEventListener('abort', relay);
+    },
+  };
+}
+
 /** The signal that a call is given in place of its own: the stop of its caller, and the mode, end it. */
 type HoldSignal = (callers: AbortSignal | undefined) => AbortSignal;
 
@@ -170,29 +220,15 @@ function guarded<T extends object>(
         // Whether the call had changed something before its own look said no: then it is a refusal, and not a call that
         // changed nothing.
         let changedFirst = false;
-        // Whether the mode ended the helper while it was under way: what it had done by then is not known.
-        let flipped = false;
-        const cleanups: Array<() => void> = [];
+        // The signals that the mode ends while a helper is under way, and are let go of when the call is over.
+        const holds: Hold[] = [];
         const hold: HoldSignal = (callers) => {
-          const own = new AbortController();
-          if (callers?.aborted === true) {
-            own.abort(callers.reason);
-          } else if (callers !== undefined) {
-            const relay = (): void => own.abort(callers.reason);
-            callers.addEventListener('abort', relay, { once: true });
-            cleanups.push(() => callers.removeEventListener('abort', relay));
-          }
-          const watching = setInterval(() => {
-            if (own.signal.aborted || !mode.isReadOnly()) return;
-            flipped = true;
-            own.abort(new ReadOnlyError());
-          }, WATCH_EVERY_MS);
-          watching.unref();
-          cleanups.push(() => clearInterval(watching));
-          return own.signal;
+          const held = holdSignal(callers, () => mode.isReadOnly());
+          holds.push(held);
+          return held.signal;
         };
         const over = (): void => {
-          for (const cleanup of cleanups) cleanup();
+          for (const held of holds) held.release();
         };
         let answer: unknown;
         try {
@@ -221,6 +257,8 @@ function guarded<T extends object>(
           },
           (error: unknown) => {
             over();
+            // Whether the mode ended a helper while it was under way: what it had done by then is not known.
+            const flipped = holds.some((held) => held.flipped());
             // A call that its own last look stopped before it changed anything has changed nothing, and is a refusal as
             // one at its start is; one whose helper was ended by the mode may have changed something.
             if (error instanceof ReadOnlyError || flipped) {
@@ -284,6 +322,13 @@ export interface ReadOnlyWatch {
    * services guard each of their calls themselves; this is for what they do not hold.
    */
   holds(): boolean;
+  /**
+   * For an effect that goes on in another program after its last word (a step on the screen that the engine is doing): the
+   * effect is counted as begun, whatever it has done when it ends standing, and the signal to do it with, in place of the
+   * task's own, is ended with a `ReadOnlyError` (a refusal that came after a change) when the mode is switched on while
+   * it is under way. `release` when it is over.
+   */
+  hold(signal: AbortSignal): HeldEffect;
 }
 
 /** `guardForReadOnly`, with a note of the calls that changed something and of those that were refused. */
@@ -311,6 +356,19 @@ export function watchReadOnly(services: CommandServices, isReadOnly: () => boole
       if (!isReadOnly()) return true;
       refused = true;
       return false;
+    },
+    hold: (signal) => {
+      passed += 1;
+      const held = holdSignal(signal, isReadOnly, () => {
+        refused = true;
+      });
+      return {
+        signal: held.signal,
+        endedByMode: () => held.flipped(),
+        release: () => {
+          held.release();
+        },
+      };
     },
   };
 }

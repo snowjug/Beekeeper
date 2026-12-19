@@ -545,6 +545,12 @@ const OFF_LIMITS_BESIDE_NOW =
   'A window that Beekeeper never looks at is on the screen now, so nothing was done. Ask the user to close it or move it out of the way, then look again.';
 /** What a task is told when the last word of a step was no: the mode that holds Beekeeper back from changes was switched on. */
 const NOT_NOW = 'Read-only mode was switched on, so nothing was done.';
+/**
+ * What a task is told when that mode was switched on while the engine had the step: the engine was told to stop at once,
+ * and what it had done by then is not known.
+ */
+const SWITCHED_ON_UNDER_WAY =
+  'Read-only mode was switched on while the step was under way, so the screen engine was stopped. The step may or may not have been done: look at the screen before you say anything of it, and do not do it again.';
 
 /** Every word that sends, deletes, pays or installs, wherever it stands in what is said. */
 const RISKY_WORDS = new RegExp(RISKY_LABEL.source, `${RISKY_LABEL.flags.replace('g', '')}g`);
@@ -1495,6 +1501,8 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
       let happened = false;
       // The engine is doing the step: if the call ends in doubt, the step may or may not have been done.
       let acting = false;
+      // Read-only mode was switched on while it was.
+      let switchedOn = false;
       try {
         // The user was asked about the window that was in front when the screen was looked at. Right before the step
         // that is looked at once more with the smallest picture that the engine can make, so that a step that is going
@@ -1566,7 +1574,19 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
           return failure(ctx, NOT_NOW);
         }
         acting = true;
-        const result = await desktop.act(action, ctx.signal);
+        // The engine does the step in another program, and takes its time: it is given a signal that read-only mode also
+        // ends, as a stop does, since the mode may be switched on after the last word and before the step is done. What the
+        // engine does when its signal is ended (it is told to stop at once) is its own.
+        const held = ctx.holdEffect?.(ctx.signal);
+        let result: Awaited<ReturnType<typeof desktop.act>>;
+        try {
+          result = await desktop.act(action, held?.signal ?? ctx.signal);
+        } catch (error) {
+          switchedOn = held?.endedByMode() === true;
+          throw error;
+        } finally {
+          held?.release();
+        }
         acting = false;
         happened = true;
         // What the step typed or moved is taken into the field that is followed only now that the engine has done it: a
@@ -1676,6 +1696,14 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
           // Not a step that missed, and not the user's takeover: the user switched the screen off.
           looks.lose(taskId, SCREEN_OFF);
           return failure(ctx, happened ? SCREEN_OFF_AFTER : SCREEN_OFF);
+        }
+        if (switchedOn) {
+          // Not the engine's own failure, and not a step that missed: the mode ended it, and what it did is not known.
+          looks.lose(
+            taskId,
+            'Read-only mode ended the last step, so what you saw may be out of date.',
+          );
+          return failure(ctx, SWITCHED_ON_UNDER_WAY);
         }
         met(taskId, error);
         looks.lose(

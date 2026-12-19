@@ -154,8 +154,9 @@ architecture is built around "renderers cannot do anything the main process has 
   before a file or a mail draft is handed to Windows, and before the click or the keys are sent to the screen), and the
   model is told that it was not allowed. What the step had already done before the switch stands, and is told as done.
   A helper that a step started and is waiting for (the launcher that hands a program to Windows, PowerShell, the process
-  that ends a program) is ended within a fraction of a second of the switch, as a stop ends it, before it has done what
-  it was started for; what it had done by then is not known, so the step is told that it did not work, and not that
+  that ends a program, and the screen engine that is doing a click or typing) is ended within a fraction of a second of the
+  switch, as a stop ends it (the screen engine is told to stop at once and lets go of every key and button), before it has
+  done what it was started for; what it had done by then is not known, so the step is told that it did not work, and not that
   nothing was changed.
   File steps use only the document folders and are checked twice, once as a plan and once by the port that opens the
   file after resolving every

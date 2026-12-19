@@ -10,6 +10,7 @@ import { allCommands } from '@main/commands';
 import { AuditLog } from '@main/guardian/audit';
 import { Guardian } from '@main/guardian/gate';
 import { EmergencyStop } from '@main/guardian/stop';
+import { DeskDiveEngine } from '@main/hive/drive/engine';
 import {
   createDriveTools,
   describeDesktopError,
@@ -33,6 +34,7 @@ import type { OcrWord } from '@main/capture/ocr';
 import { createFakeLogger, createFakeServices, NOW } from '../../commands/helpers';
 import { FakeApprovals, type AskedPrompt } from '../../guardian/fakeApprovals';
 import { MemoryAuditStorage } from '../../guardian/support';
+import { FakeDeskDive, FakeLauncher } from './fakeDeskDive';
 import {
   fakeScreenText,
   placeAt,
@@ -103,6 +105,10 @@ class FakeDesktop implements DesktopPort {
   /** Failures the next looks end in, one each, before they work again. */
   observeFailures: DesktopError[] = [];
   actAttempts = 0;
+  /** The signal that each step was given, in order. */
+  readonly actSignals: AbortSignal[] = [];
+  /** Steps stay under way until the signal that they were given ends them. */
+  actsHang = false;
   /** Runs while a step is under way, as something that happens to the user's screen meanwhile does. */
   whileActing: (() => void) | null = null;
   /** Runs while a picture is being taken, as something that happens to the user's settings meanwhile does. */
@@ -132,10 +138,19 @@ class FakeDesktop implements DesktopPort {
     return Promise.resolve(this.current);
   }
 
-  act(action: DesktopAction): Promise<ActResult> {
+  act(action: DesktopAction, signal?: AbortSignal): Promise<ActResult> {
     this.actAttempts += 1;
+    if (signal !== undefined) this.actSignals.push(signal);
     this.whileActing?.();
     if (this.actError !== null) return Promise.reject(this.actError);
+    if (this.actsHang) {
+      // The engine has the step and does not answer; it is let go of when the signal that the step was given ends it.
+      return new Promise<ActResult>((_resolve, reject) => {
+        const ended = (): void => reject(new DesktopError('stopped', 'The step was stopped.'));
+        if (signal?.aborted === true) ended();
+        else signal?.addEventListener('abort', ended, { once: true });
+      });
+    }
     this.log.push(`act:${action.type}`);
     this.acts.push(action);
     if (this.holds) return Promise.resolve('held');
@@ -186,6 +201,8 @@ function setup(
     windows?: FakeWindows | null;
     /** Whether read-only mode is on right now: Guardian is asked, and so is the last word of each step. */
     readOnly?: () => boolean;
+    /** The engine itself, in place of the fake one: for a test that runs the real engine against a fake program. */
+    engine?: DesktopPort;
     /** Where the words of a picture are: absent, every place is read; null, they could not be read; 'absent', the port cannot tell. */
     reading?: FakeScreenTextOptions['reading'] | 'absent';
     /** The reading of the words as a whole, in place of the fake one: for a test that runs the real one. */
@@ -230,7 +247,7 @@ function setup(
   const onTakeover = vi.fn((_taskId: string, _what: 'paused' | 'stopped') => undefined);
   const { tools, modules, acting, hands, unlocked, gateway, interrupted, forget } =
     createDriveTools({
-      desktop,
+      desktop: options.engine ?? desktop,
       screenText: {
         read,
         ...(options.reading === 'absent'
@@ -1558,6 +1575,99 @@ describe('when read-only mode is switched on in the middle of a step that works 
     const outcome = await run(task, 'click', save);
     expect(outcome.status).toBe('done');
     expect(desktop.acts).toHaveLength(1);
+  });
+});
+
+describe('when read-only mode is switched on while a step on the screen is under way', () => {
+  const NOT_ALLOWED = 'Not allowed: Read-only mode is on. Nothing was changed.';
+
+  /** A step that the engine has, and that does not end until the signal that it was given ends it. */
+  async function underWay(tool: 'type_text' | 'click' = 'type_text') {
+    const mode = { readOnly: false };
+    const made = setup({ readOnly: () => mode.readOnly });
+    const task = made.begin();
+    await made.run(task, 'look_at_screen');
+    made.approvals.asked.length = 0;
+    made.desktop.actsHang = true;
+    const running = made.run(
+      task,
+      tool,
+      tool === 'click' ? { x: 0.3, y: 0.4, what: 'the Save button' } : { text: 'hello' },
+    );
+    await vi.waitFor(() => expect(made.desktop.actSignals).toHaveLength(1));
+    return { ...made, task, mode, running };
+  }
+
+  it.each(['type_text', 'click'] as const)(
+    'ends the step of %s as a stop ends it, and tells it as one that did not work: whether it was done is not known',
+    async (tool) => {
+      const { desktop, mode, running } = await underWay(tool);
+      expect(desktop.actSignals[0]?.aborted).toBe(false);
+      mode.readOnly = true;
+      const outcome = await running;
+      expect(desktop.actSignals[0]?.aborted).toBe(true);
+      expect(desktop.actSignals[0]?.reason).toMatchObject({ name: 'ReadOnlyError' });
+      // Not "nothing was changed": the engine had the step when the mode was switched on.
+      expect(outcome.status).toBe('failed');
+      expect(outcome.observation).not.toBe(NOT_ALLOWED);
+      expect(outcome.observation).toContain('Read-only mode was switched on');
+      expect(outcome.observation).toContain('may or may not have been done');
+      // The screen is not what it was seen as: the next step needs a new look.
+      expect(outcome.pictures).toBeUndefined();
+    },
+  );
+
+  it('leaves the stop of the task as it is: a step that Esc ends is stopped, and the mode is not blamed', async () => {
+    const { desktop, task, running } = await underWay();
+    task.cancel();
+    const outcome = await running;
+    expect(desktop.actSignals[0]?.aborted).toBe(true);
+    expect(desktop.actSignals[0]?.reason).not.toMatchObject({ name: 'ReadOnlyError' });
+    expect(outcome.status).toBe('stopped');
+  });
+
+  it('has the real engine told to stop at once, as it is for a task that is stopped, and the step is not told as done', async () => {
+    const deskdive = new FakeDeskDive();
+    const engine = new DeskDiveEngine({
+      launcher: new FakeLauncher(deskdive),
+      binary: () => '/opt/deskdive/deskdive',
+      logger: createFakeLogger(),
+      version: '0.3.0',
+      appVersion: '1.2.3',
+      timeouts: { handshakeMs: 1000, observeMs: 2000, actMs: 5000, stopMs: 500 },
+    });
+    const mode = { readOnly: false };
+    const { run, begin } = setup({ readOnly: () => mode.readOnly, engine });
+    const task = begin();
+    try {
+      expect((await run(task, 'look_at_screen')).status).toBe('done');
+      // The program has the step and does not answer.
+      deskdive.silent.add('desktop_act');
+      const running = run(task, 'type_text', { text: 'hello' });
+      await vi.waitFor(() => expect(deskdive.called('desktop_act')).toHaveLength(1));
+      expect(deskdive.called('session_stop')).toHaveLength(0);
+
+      mode.readOnly = true;
+      await vi.waitFor(() => expect(deskdive.called('session_stop')).toHaveLength(1));
+      const outcome = await running;
+      expect(outcome.status).toBe('failed');
+      expect(outcome.observation).toContain('Read-only mode was switched on');
+    } finally {
+      task.end();
+      engine.shutdown();
+    }
+  });
+
+  it('does not end a step that is over, whatever the mode does after it', async () => {
+    const mode = { readOnly: false };
+    const { run, begin, desktop } = setup({ readOnly: () => mode.readOnly });
+    const task = begin();
+    await run(task, 'look_at_screen');
+    const outcome = await run(task, 'type_text', { text: 'hello' });
+    expect(outcome.status).toBe('done');
+    mode.readOnly = true;
+    await new Promise<void>((resolve) => setTimeout(resolve, 60));
+    expect(desktop.actSignals[0]?.aborted).toBe(false);
   });
 });
 
