@@ -153,6 +153,9 @@ export class DeskDiveEngine implements DesktopPort {
    * it, since the program does not always answer a question about itself while a step is running.
    */
   private heard: Heard | null = null;
+  /** A number for each program that said anything of its session, in the order they were started: see `interruptions`. */
+  private readonly serials = new WeakMap<RpcClient, number>();
+  private lastSerial = 0;
   /** Whoever asked for a stop wants the session to stay stopped until somebody resumes it: the engine's own never lets it go on. */
   private stoppedOnPurpose = false;
 
@@ -277,6 +280,23 @@ export class DeskDiveEngine implements DesktopPort {
     this.heard = generation === null ? null : { client, state, generation };
   }
 
+  /**
+   * Which stop or takeover the session is in, by the program that is running and the generation that it said it was in:
+   * the program counts one more at every stop, takeover and double Escape, and none at a resume, so the same value twice
+   * means that the user did none of these between, whatever the state is. A program that is started later is another one.
+   */
+  interruptions(): string | null {
+    const heard = this.heard;
+    if (heard === null || heard.client.closed) return null;
+    let serial = this.serials.get(heard.client);
+    if (serial === undefined) {
+      this.lastSerial += 1;
+      serial = this.lastSerial;
+      this.serials.set(heard.client, serial);
+    }
+    return `${serial}.${heard.generation}`;
+  }
+
   /** What a reply tells of the session: the generation of the look, or the state and generation of a reply about the session. */
   private listen(client: RpcClient, tool: string, result: ToolResult): void {
     if (tool === 'desktop_observe') {
@@ -293,10 +313,24 @@ export class DeskDiveEngine implements DesktopPort {
     }
   }
 
-  async resume(signal: AbortSignal): Promise<void> {
+  async resume(signal: AbortSignal, only?: string): Promise<void> {
+    if (only !== undefined) {
+      // What was to be undone is the stop or takeover that was asked about, and no other: one that came since is the
+      // user's, and is not sent over.
+      const now = this.interruptions();
+      if (now === null) throw failure('unavailable');
+      if (now !== only) throw failure('stopped');
+    }
     // The stop is to be undone: the engine's own may let the session go on again from now.
     this.stoppedOnPurpose = false;
     await this.call('session_resume', {}, signal, this.timeouts.observeMs);
+    // Going on changes no generation. Another one means that the user stopped or took over the session while the program
+    // was asked, and it has gone on over that: it is put back, as it would be by a stop that was asked for.
+    const now = this.interruptions();
+    if (only !== undefined && now !== null && now !== only) {
+      await this.stop();
+      throw failure('stopped');
+    }
   }
 
   /**

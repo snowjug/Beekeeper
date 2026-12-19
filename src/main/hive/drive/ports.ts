@@ -48,6 +48,15 @@ export interface ObserveOptions {
  */
 export type ActResult = 'done' | 'held';
 
+/**
+ * Where the engine's session stood when a task began, as far as the user's stops and takeovers go: its state, and which
+ * stop or takeover of it that was (`DesktopPort.interruptions`; null when that could not be told).
+ */
+export interface EngineStart {
+  state: EngineState;
+  interruptions: string | null;
+}
+
 export interface DesktopPort {
   /** Looks at the screen. Throws a `DesktopError`. */
   observe(signal: AbortSignal, options?: ObserveOptions): Promise<ScreenView>;
@@ -63,12 +72,23 @@ export interface DesktopPort {
    */
   peek?: (signal: AbortSignal) => Promise<EngineState | null>;
   /**
+   * Which stop or takeover of the session it is in, as of what was last heard of it: a value that is only compared. It
+   * is the same for as long as the user has not stopped or taken over the session again, and another once they have, even
+   * when the state is the same again (a session that was stopped is stopped once more by a second double Escape). Null
+   * when it cannot be told: nothing was heard of the session, or the program that said it is gone.
+   */
+  interruptions?: () => string | null;
+  /**
    * Ends the engine's program while nothing needs it, and starts nothing: the next call starts it afresh. A program
    * that is started afresh has not looked at anything, so this is for when no task works the screen.
    */
   release?: () => void;
-  /** Lets a session that was paused (the user took over) go on. */
-  resume(signal: AbortSignal): Promise<void>;
+  /**
+   * Lets a session that was stopped or paused (the user took over) go on. With `only`, the value that `interruptions` said
+   * when the stop or takeover to be undone was seen: a session that is in another one, or that the user stops or takes over
+   * again while the program is asked, is left stopped (or put back to stopped), and the call fails as stopped.
+   */
+  resume(signal: AbortSignal, only?: string): Promise<void>;
   /** Stops everything the engine does and lets go of every key and button it holds. Never throws. */
   stop(): Promise<void>;
 }

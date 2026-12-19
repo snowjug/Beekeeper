@@ -14,7 +14,7 @@ import { earlierRequests } from '../../ai/prompt';
 import type { ChatRunner } from '../../ai/chatRunner';
 import { allCommands } from '../../commands';
 import type { CommandServices, CommandSettings } from '../../commands/types';
-import type { DesktopPort, ScreenTextPort } from '../drive/ports';
+import type { DesktopPort, EngineStart, ScreenTextPort } from '../drive/ports';
 import type { WindowProbe } from '../drive/windows';
 import { sleep } from '../drive/sleep';
 import { IdleRelease } from '../drive/idle';
@@ -131,9 +131,9 @@ export function createQueen(deps: QueenDeps): Queen {
   // The clean-up of a held step that a task which is over left on the screen. What the task that comes next asks of the
   // engine comes after it: the step is the last task's, and the next one must neither meet it nor leave it confirmable.
   let cleaning: Promise<void> = Promise.resolve();
-  // What state the engine was in when each task began (asked without starting it): an engine that the user stopped or
-  // took over before the task goes on for it, one that they stopped or took over during it does not.
-  const stateAtStart = new Map<string, Promise<EngineState | null>>();
+  // What the engine was in when each task began (asked without starting it): an engine that the user stopped or took
+  // over before the task goes on for it, in that very stop; one that they stopped or took over during it does not.
+  const stateAtStart = new Map<string, Promise<EngineStart | null>>();
   const screenAllowed = (): boolean =>
     deps.drive?.enabled() === true && deps.settings().guardian.screenAccess !== 'deny';
   const screen =
@@ -283,8 +283,11 @@ export function createQueen(deps: QueenDeps): Queen {
    */
   function rememberEngineState(taskId: string): void {
     if (desktop?.peek === undefined) return;
-    const ask = (): Promise<EngineState | null> =>
-      desktop.peek?.(new AbortController().signal) ?? Promise.resolve(null);
+    // Which stop that is is read as the answer comes in, so that it is the one that the state was told for.
+    const ask = async (): Promise<EngineStart | null> => {
+      const state = (await desktop.peek?.(new AbortController().signal)) ?? null;
+      return state === null ? null : { state, interruptions: desktop.interruptions?.() ?? null };
+    };
     stateAtStart.set(
       taskId,
       cleaning.then(ask).catch(() => null),

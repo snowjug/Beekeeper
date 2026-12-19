@@ -24,6 +24,7 @@ import {
   DesktopError,
   type ActResult,
   type DesktopPort,
+  type EngineStart,
   type ObserveOptions,
   type ScreenTextPort,
 } from '@main/hive/drive/ports';
@@ -98,9 +99,15 @@ class FakeDesktop implements DesktopPort {
   /** The engine keeps the next step for the user to confirm on the screen. */
   holds = false;
   engineState: EngineState = 'ready';
+  /** Which stop or takeover the session is in, as the engine says it; null: it cannot tell. */
+  interrupted: string | null = null;
   /** The engine does not say what state it is in. */
   stateError: DesktopError | null = null;
   resumed = 0;
+  /** Which stop each resume said that it was to undo (undefined: any). */
+  readonly resumedOnly: Array<string | undefined> = [];
+  /** Going on again fails with this: the engine found the session in another stop, or stopped it again meanwhile. */
+  resumeError: DesktopError | null = null;
   /** What the screen shows from the first look after a step on, one picture per look; the last one stays. */
   afterAct: readonly ScreenView[] | null = null;
   /** Failures the next looks end in, one each, before they work again. */
@@ -175,8 +182,14 @@ class FakeDesktop implements DesktopPort {
     return Promise.resolve(this.engineState);
   }
 
-  resume(): Promise<void> {
+  interruptions(): string | null {
+    return this.interrupted;
+  }
+
+  resume(_signal?: AbortSignal, only?: string): Promise<void> {
     this.resumed += 1;
+    this.resumedOnly.push(only);
+    if (this.resumeError !== null) return Promise.reject(this.resumeError);
     this.engineState = 'ready';
     return Promise.resolve();
   }
@@ -195,8 +208,8 @@ function setup(
     mayLookAt?: (window: WindowInfo) => boolean;
     /** Whether the user still allows the screen to be taken: asked before and after every capture of a step. */
     mayCapture?: () => boolean;
-    /** The state the engine was in when the task began, when that could be told. */
-    engineAtStart?: () => EngineState | null;
+    /** What the engine was in when the task began, when that could be told. */
+    engineAtStart?: () => EngineStart | null;
     answers?: (prompt: AskedPrompt) => 'approved' | 'declined';
     /** The probe of the windows; absent: one window, the one in front of the fake screen. Null: there is none. */
     windows?: FakeWindows | null;
@@ -888,18 +901,26 @@ describe('the task and the engine', () => {
     expect(desktop.resumed).toBe(1);
   });
 
-  describe('when it is told what state the engine was in when the task began', () => {
+  describe('when it is told what the engine was in when the task began', () => {
+    /** Which stop it was: the one that the engine says it is in now, unless a test says another. */
+    const STOP = '1.7';
+    const began = (state: EngineState | null, interruptions: string | null = STOP) =>
+      state === null ? null : { state, interruptions };
+
     it.each([
       ['paused', 'paused'],
       ['stopped', 'stopped'],
     ] as const)(
-      'lets the engine go on that was %s already when the task began: that was before it, and the task is a new request',
-      async (state, began) => {
-        const { run, begin, desktop } = setup({ engineAtStart: () => began });
+      'lets the engine go on that was %s already when the task began, in the same stop: that was before it, and the task is a new request',
+      async (state, was) => {
+        const { run, begin, desktop } = setup({ engineAtStart: () => began(was) });
         desktop.engineState = state;
+        desktop.interrupted = STOP;
         const outcome = await run(begin(), 'look_at_screen');
         expect(outcome.status).toBe('done');
         expect(desktop.resumed).toBe(1);
+        // Only that stop is undone: the engine is told which it is, and makes sure that it still is when it goes on.
+        expect(desktop.resumedOnly).toEqual([STOP]);
       },
     );
 
@@ -912,9 +933,10 @@ describe('the task and the engine', () => {
       ['paused', 'stopped'],
     ] as const)(
       'does not let the engine go on when the task began with it %s and it is %s now: the user did that during the task',
-      async (began, now) => {
-        const { run, begin, desktop, onTakeover } = setup({ engineAtStart: () => began });
+      async (was, now) => {
+        const { run, begin, desktop, onTakeover } = setup({ engineAtStart: () => began(was) });
         desktop.engineState = now;
+        desktop.interrupted = STOP;
         const outcome = await run(begin('task-1'), 'look_at_screen');
         expect(outcome.status).toBe('failed');
         expect(desktop.resumed).toBe(0);
@@ -922,6 +944,63 @@ describe('the task and the engine', () => {
         expect(onTakeover).toHaveBeenCalledWith('task-1', now);
       },
     );
+
+    it.each(['paused', 'stopped'] as const)(
+      'does not let the engine go on that is %s again, though it was so when the task began: it is another stop, and the user did that during the task',
+      async (state) => {
+        const { run, begin, desktop, onTakeover } = setup({ engineAtStart: () => began(state) });
+        desktop.engineState = state;
+        desktop.interrupted = '1.8';
+        const outcome = await run(begin('task-1'), 'look_at_screen');
+        expect(outcome.status).toBe('failed');
+        expect(desktop.resumed).toBe(0);
+        expect(desktop.observed).toEqual([]);
+        expect(onTakeover).toHaveBeenCalledWith('task-1', state);
+      },
+    );
+
+    it.each([
+      ['nothing was told of it at the start', null, STOP],
+      ['it cannot be told now', STOP, null],
+      ['it cannot be told at all', null, null],
+    ] as const)(
+      'does not let a stopped engine go on when which stop it is cannot be told: %s',
+      async (_what, atStart, now) => {
+        const { run, begin, desktop, onTakeover } = setup({
+          engineAtStart: () => began('stopped', atStart),
+        });
+        desktop.engineState = 'stopped';
+        desktop.interrupted = now;
+        const outcome = await run(begin('task-1'), 'look_at_screen');
+        expect(outcome.status).toBe('failed');
+        expect(desktop.resumed).toBe(0);
+        expect(onTakeover).toHaveBeenCalledWith('task-1', 'stopped');
+      },
+    );
+
+    it('tells that the user stopped it when the engine says that it found the session in another stop as it went on, and looks at nothing', async () => {
+      const { run, begin, desktop, onTakeover } = setup({ engineAtStart: () => began('stopped') });
+      desktop.engineState = 'stopped';
+      desktop.interrupted = STOP;
+      desktop.resumeError = new DesktopError('stopped', 'raw');
+      const outcome = await run(begin('task-1'), 'look_at_screen');
+      expect(outcome.status).toBe('failed');
+      expect(outcome.observation).toContain('stopped the screen engine');
+      expect(desktop.observed).toEqual([]);
+      expect(onTakeover).toHaveBeenCalledWith('task-1', 'stopped');
+    });
+
+    it('lets the engine go on in the stop that was there, after a look that failed: the stop is still the one from before the task', async () => {
+      const { run, begin, desktop } = setup({ engineAtStart: () => began('stopped') });
+      const task = begin('task-1');
+      desktop.stateError = new DesktopError('unavailable', 'raw');
+      expect((await run(task, 'look_at_screen')).status).toBe('failed');
+      desktop.stateError = null;
+      desktop.engineState = 'stopped';
+      desktop.interrupted = STOP;
+      expect((await run(task, 'look_at_screen')).status).toBe('done');
+      expect(desktop.resumed).toBe(1);
+    });
   });
 });
 

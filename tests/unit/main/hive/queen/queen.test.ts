@@ -16,7 +16,9 @@ import { AssistantService } from '@main/assistant/assistantService';
 import { AuditLog } from '@main/guardian/audit';
 import { Guardian } from '@main/guardian/gate';
 import { EmergencyStop } from '@main/guardian/stop';
+import { DeskDiveEngine } from '@main/hive/drive/engine';
 import { DesktopError, type DesktopPort, type ObserveOptions } from '@main/hive/drive/ports';
+import { screenEngineStop } from '@main/hive/drive/stopping';
 import { createQueen, type QueenDeps } from '@main/hive/queen/queen';
 import { PLAN_OPTIONS } from '@main/hive/queen/planner';
 import type { FoundFile, HandedOver, HandlerPort, MailDraft } from '@main/hive/tools/ports';
@@ -29,6 +31,7 @@ import {
 } from '../../commands/helpers';
 import { FakeApprovals } from '../../guardian/fakeApprovals';
 import { MemoryAuditStorage } from '../../guardian/support';
+import { FakeDeskDive, FakeLauncher } from '../drive/fakeDeskDive';
 import {
   fakeScreenText,
   placeAt,
@@ -76,13 +79,15 @@ function setup(
     drive?: QueenDeps['drive'];
     services?: ReturnType<typeof createFakeServices>;
     handlers?: HandlerPort;
+    /** The emergency stop that Guardian has, for a test that registers more of what it stops. */
+    stop?: EmergencyStop;
   } = {},
 ) {
   const settings = SettingsSchema.parse({
     ai: { agentEnabled: true, ...options.ai },
     guardian: options.guardian ?? {},
   });
-  const stop = new EmergencyStop();
+  const stop = options.stop ?? new EmergencyStop();
   const approvals = new FakeApprovals();
   approvals.autoAnswer = 'approved';
   const guardian = new Guardian({
@@ -148,7 +153,18 @@ function setup(
     ...(options.drive === undefined ? {} : { drive: options.drive }),
     ...(options.handlers === undefined ? {} : { handlers: options.handlers }),
   });
-  return { queen, requests, optionsSeen, isAvailable, find, open, compose, approvals, settings };
+  return {
+    queen,
+    requests,
+    optionsSeen,
+    isAvailable,
+    find,
+    open,
+    compose,
+    approvals,
+    settings,
+    stop,
+  };
 }
 
 describe('when the Queen takes a request', () => {
@@ -199,6 +215,8 @@ describe('the Queen and the screen', () => {
       peek?: () => EngineState | null | Promise<EngineState | null>;
       /** What state the engine says it is in when it is asked for its state, which starts it. Default: ready. */
       engineState?: () => EngineState;
+      /** Which stop or takeover of the session the engine says it is in. Default: always the same one. */
+      interruptions?: () => string | null;
       /** A step waits for this before it is done. */
       actGate?: Promise<void>;
       /** A step is refused with this. */
@@ -258,6 +276,7 @@ describe('the Queen and the screen', () => {
       },
       show: () => Promise.resolve(),
       state: () => Promise.resolve(options.engineState?.() ?? 'ready'),
+      interruptions: () => (options.interruptions ?? (() => 'one'))(),
       release: () => {
         released += 1;
       },
@@ -977,10 +996,11 @@ describe('the Queen and the screen', () => {
     ];
 
     it("is let go on for a task that began after the stop: the new request is the user's word for it", async () => {
-      const engine = { state: 'stopped' as EngineState };
+      const engine = { state: 'stopped' as EngineState, stops: 1 };
       const built = withScreen({
         engineState: () => engine.state,
         peek: () => engine.state,
+        interruptions: () => `stop-${engine.stops}`,
         onResume: () => {
           engine.state = 'ready';
         },
@@ -991,6 +1011,46 @@ describe('the Queen and the screen', () => {
       expect(built.resumed()).toBe(1);
       expect(built.observed).toHaveLength(1);
       expect(built.queen.manager.list()[0]).toMatchObject({ state: 'succeeded' });
+    });
+
+    it('is not let go on when the user stopped it again after the task began, though it was stopped before it: that is another stop, and it is theirs', async () => {
+      const engine = { state: 'stopped' as EngineState, stops: 1 };
+      const stopAll = vi.fn();
+      const built = withScreen({
+        engineState: () => engine.state,
+        peek: () => engine.state,
+        interruptions: () => `stop-${engine.stops}`,
+        stopAll,
+        pollMs: 5,
+        turns: [...TURNS, [text('I could not look.'), done]],
+      });
+      // The user presses Escape twice again while they answer the question about using the screen: it is stopped as it was.
+      built.approvals.onAsk = () => {
+        engine.stops = 2;
+      };
+      built.queen.port.start(REQUEST);
+      await built.queen.manager.idle().catch(() => undefined);
+      expect(built.resumed()).toBe(0);
+      expect(built.observed).toEqual([]);
+      expect(stopAll).toHaveBeenCalledWith();
+    });
+
+    it('is not let go on when the engine cannot say which stop it is in: nothing says that it is the one from before the task', async () => {
+      const engine = { state: 'stopped' as EngineState };
+      const stopAll = vi.fn();
+      const built = withScreen({
+        engineState: () => engine.state,
+        peek: () => engine.state,
+        interruptions: () => null,
+        stopAll,
+        pollMs: 5,
+        turns: [...TURNS, [text('I could not look.'), done]],
+      });
+      built.queen.port.start(REQUEST);
+      await built.queen.manager.idle().catch(() => undefined);
+      expect(built.resumed()).toBe(0);
+      expect(built.observed).toEqual([]);
+      expect(stopAll).toHaveBeenCalledWith();
     });
 
     it('is not let go on when the user stopped it after the task began, before its first look: that stop is theirs', async () => {
@@ -1031,6 +1091,89 @@ describe('the Queen and the screen', () => {
       expect(built.observed).toEqual([]);
       built.queen.manager.control(built.queen.manager.current()?.id ?? '', 'cancel');
       await built.queen.manager.idle();
+    });
+  });
+
+  describe('the real screen engine, against a fake program, when the user stopped it', () => {
+    const TURNS: readonly (readonly RunEvent[])[] = [
+      [call('use_screen', WHY, 'u'), done],
+      [call('look_at_screen', {}, 'a'), done],
+      [text('Notepad is open.'), done],
+    ];
+
+    function withEngine() {
+      const deskdive = new FakeDeskDive();
+      const engine = new DeskDiveEngine({
+        launcher: new FakeLauncher(deskdive),
+        binary: () => '/fake/deskdive',
+        logger: createFakeLogger(),
+        version: '0.3.0',
+        appVersion: '1.2.3',
+        timeouts: { handshakeMs: 1000, observeMs: 2000, actMs: 3000, stopMs: 500 },
+      });
+      const stop = new EmergencyStop();
+      stop.register(screenEngineStop(engine, createFakeLogger()));
+      const built = setup({
+        stop,
+        turns: TURNS,
+        drive: {
+          desktop: engine,
+          windows: windowsOf(() => ({
+            activeWindow: { title: 'Untitled - Notepad', app: 'notepad' },
+            bounds: deskdive.bounds,
+          })),
+          enabled: () => true,
+          screenText: fakeScreenText(),
+          sleep: () => Promise.resolve(),
+          stopAll: () => {
+            stop.trigger('takeover');
+          },
+          pollMs: 10_000,
+        },
+      });
+      return { ...built, deskdive, engine };
+    }
+
+    it('lets it go on when the stop was before the task began, and looks', async () => {
+      const { queen, deskdive, engine } = withEngine();
+      try {
+        await engine.state(new AbortController().signal);
+        deskdive.userStops();
+        queen.port.start(REQUEST);
+        await queen.manager.idle();
+        expect(deskdive.called('session_resume')).toHaveLength(1);
+        expect(deskdive.called('desktop_observe')).toHaveLength(1);
+        expect(queen.manager.list()[0]).toMatchObject({ state: 'succeeded' });
+      } finally {
+        engine.shutdown();
+      }
+    });
+
+    it('does not undo a stop that came after the task began, though it was stopped before it: nothing goes on, nothing is looked at, the task ends', async () => {
+      const { queen, deskdive, engine, approvals } = withEngine();
+      try {
+        await engine.state(new AbortController().signal);
+        deskdive.userStops();
+        const generation = deskdive.generation;
+        let again = false;
+        // The user presses Escape twice once more, while they answer the question about using the screen.
+        approvals.onAsk = () => {
+          if (again) return;
+          again = true;
+          deskdive.userStops();
+        };
+        queen.port.start(REQUEST);
+        await queen.manager.idle();
+        expect(deskdive.generation).toBeGreaterThan(generation);
+        expect({
+          resumes: deskdive.called('session_resume').length,
+          looks: deskdive.called('desktop_observe').length,
+          task: queen.manager.list()[0]?.state,
+        }).toEqual({ resumes: 0, looks: 0, task: 'cancelled' });
+        expect(deskdive.state).toBe('terminated');
+      } finally {
+        engine.shutdown();
+      }
     });
   });
 

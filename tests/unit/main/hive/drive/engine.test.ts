@@ -1286,6 +1286,158 @@ describe('peeking at the state', () => {
   });
 });
 
+describe('which stop or takeover the session is in', () => {
+  it('cannot be told before anything was heard of the session, nor once the program is gone or has ended', async () => {
+    const { engine, launcher, signal } = setup();
+    expect(engine.interruptions()).toBeNull();
+    await engine.state(signal);
+    expect(engine.interruptions()).not.toBeNull();
+    launcher.last.exit('gone');
+    expect(engine.interruptions()).toBeNull();
+    await engine.state(signal);
+    expect(engine.interruptions()).not.toBeNull();
+    engine.release();
+    expect(engine.interruptions()).toBeNull();
+  });
+
+  it('is the same as long as nobody stops or takes over the session, whatever is asked of it', async () => {
+    const { engine, signal } = setup();
+    await engine.state(signal);
+    const first = engine.interruptions();
+    await engine.observe(signal);
+    await engine.peek(signal);
+    await engine.state(signal);
+    expect(engine.interruptions()).toBe(first);
+  });
+
+  it('is another once the user stops the session, and another again at a second stop, though the state is the same', async () => {
+    const { engine, deskdive, signal } = setup();
+    await engine.state(signal);
+    const going = engine.interruptions();
+    deskdive.userStops();
+    await expect(engine.peek(signal)).resolves.toBe('stopped');
+    const stopped = engine.interruptions();
+    expect(stopped).not.toBe(going);
+    deskdive.userStops();
+    await expect(engine.peek(signal)).resolves.toBe('stopped');
+    expect(engine.interruptions()).not.toBe(stopped);
+  });
+
+  it('is another once the user takes over the session', async () => {
+    const { engine, deskdive, signal } = setup();
+    await engine.state(signal);
+    const going = engine.interruptions();
+    deskdive.userTakesOver();
+    await expect(engine.peek(signal)).resolves.toBe('paused');
+    expect(engine.interruptions()).not.toBe(going);
+  });
+
+  it('is not changed by going on again: it is still the stop that was there', async () => {
+    const { engine, deskdive, signal } = setup();
+    await engine.state(signal);
+    deskdive.userStops();
+    await expect(engine.peek(signal)).resolves.toBe('stopped');
+    const stopped = engine.interruptions();
+    await engine.resume(signal);
+    expect(engine.interruptions()).toBe(stopped);
+    await expect(engine.state(signal)).resolves.toBe('ready');
+    expect(engine.interruptions()).toBe(stopped);
+  });
+
+  it('is not the same for another program, though that one is in the same generation', async () => {
+    const { engine, deskdive, signal } = setup();
+    await engine.state(signal);
+    const before = engine.interruptions();
+    const generation = deskdive.generation;
+    engine.release();
+    await engine.state(signal);
+    expect(deskdive.generation).toBe(generation);
+    expect(engine.interruptions()).not.toBeNull();
+    expect(engine.interruptions()).not.toBe(before);
+  });
+
+  it('cannot be told of a program that does not say which generation it is in', async () => {
+    const { engine, deskdive, signal } = setup();
+    deskdive.omitGeneration = true;
+    await engine.state(signal);
+    expect(engine.interruptions()).toBeNull();
+  });
+
+  describe('going on again only from the stop that was asked about', () => {
+    /** The user stops the session, and the engine hears of it: the stop that a task that begins now meets. */
+    async function stoppedByTheUser() {
+      const made = setup();
+      await made.engine.state(made.signal);
+      made.deskdive.userStops();
+      await expect(made.engine.peek(made.signal)).resolves.toBe('stopped');
+      const mark = made.engine.interruptions();
+      if (mark === null) throw new Error('it was not told which stop it is');
+      return { ...made, mark };
+    }
+
+    it('lets the session go on when it is still in that stop', async () => {
+      const { engine, deskdive, mark, signal } = await stoppedByTheUser();
+      await engine.resume(signal, mark);
+      expect(deskdive.called('session_resume')).toHaveLength(1);
+      expect(deskdive.state).toBe('ready');
+      await expect(engine.state(signal)).resolves.toBe('ready');
+    });
+
+    it('leaves a session that is in another stop as it is, and sends nothing: that stop is the next one of the user', async () => {
+      const { engine, deskdive, mark, signal } = await stoppedByTheUser();
+      deskdive.userStops();
+      await expect(engine.peek(signal)).resolves.toBe('stopped');
+      expect(await codeOf(engine.resume(signal, mark))).toBe('stopped');
+      expect(deskdive.called('session_resume')).toHaveLength(0);
+      expect(deskdive.state).toBe('terminated');
+      await expect(codeOf(engine.observe(signal))).resolves.toBe('stopped');
+    });
+
+    it('puts the stop back when the user stopped the session again while the program was asked to go on', async () => {
+      const { engine, deskdive, mark, signal } = await stoppedByTheUser();
+      deskdive.defer.add('session_resume');
+      const resuming = codeOf(engine.resume(signal, mark));
+      await settle();
+      expect(deskdive.called('session_resume')).toHaveLength(1);
+      // The user's double Escape comes before the program gets to what it was asked.
+      deskdive.userStops();
+      deskdive.releaseDeferred();
+      expect(await resuming).toBe('stopped');
+      expect(deskdive.called('session_stop')).toHaveLength(1);
+      expect(deskdive.state).toBe('terminated');
+      await expect(codeOf(engine.observe(signal))).resolves.toBe('stopped');
+    });
+
+    it('keeps it stopped for good once it was put back: nothing of the engine lets it go on again by itself', async () => {
+      const { engine, deskdive, mark, signal } = await stoppedByTheUser();
+      deskdive.defer.add('session_resume');
+      const resuming = codeOf(engine.resume(signal, mark));
+      await settle();
+      deskdive.userStops();
+      deskdive.releaseDeferred();
+      await resuming;
+      deskdive.defer.delete('session_resume');
+      await settle();
+      expect(deskdive.called('session_resume')).toHaveLength(1);
+      await expect(engine.peek(signal)).resolves.toBe('stopped');
+    });
+
+    it('does not go on when the program is gone: it says that it is not available, and starts nothing', async () => {
+      const { engine, launcher, mark, signal } = await stoppedByTheUser();
+      engine.release();
+      expect(await codeOf(engine.resume(signal, mark))).toBe('unavailable');
+      expect(launcher.started).toHaveLength(1);
+    });
+
+    it('goes on from any stop when it is not told which one, as it always did', async () => {
+      const { engine, deskdive, signal } = await stoppedByTheUser();
+      deskdive.userStops();
+      await engine.resume(signal);
+      expect(deskdive.state).toBe('ready');
+    });
+  });
+});
+
 describe('the state, resuming and stopping', () => {
   it.each([
     ['ready', 'ready'],

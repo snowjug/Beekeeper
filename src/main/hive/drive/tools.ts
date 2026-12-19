@@ -24,7 +24,6 @@ import {
   parseChord,
   sameWindow,
   type DesktopAction,
-  type EngineState,
   type MonitorInfo,
   type MouseButton,
   type PixelRect,
@@ -42,6 +41,7 @@ import { defineTool, type HiveTool, type ToolPlan } from '../tools/types';
 import {
   DesktopError,
   type DesktopPort,
+  type EngineStart,
   type ObserveOptions,
   type ScreenReading,
   type ScreenTextPort,
@@ -97,12 +97,15 @@ export interface DriveToolsDeps {
    */
   onEngaged?: (taskId: string) => void | Promise<void>;
   /**
-   * What state the engine was in when the task began, when that could be told (null: it was not running). An engine
-   * that was stopped or taken over then is let go on for the task, which is the user's new request; one that is
-   * stopped or taken over after that is the user's doing in the middle of the task, and nothing lets it go on. Without
-   * it, whatever state the engine is in at the first ask is taken to be from before the task.
+   * What the engine was in when the task began, when that could be told (null: it was not running): its state, and which
+   * stop or takeover of the session that was. An engine that was stopped or taken over then, and still is in the very
+   * same stop, is let go on for the task, which is the user's new request. One that is stopped or taken over after that
+   * is the user's doing in the middle of the task, and nothing lets it go on: not a different state, and not another
+   * stop either (a second double Escape leaves the state as it was). Where the engine cannot say which stop it is in,
+   * none is taken for the one from before the task. Without this, whatever the engine is in at the first ask is taken
+   * to be from before the task.
    */
-  engineAtStart?: (taskId: string) => Promise<EngineState | null>;
+  engineAtStart?: (taskId: string) => Promise<EngineStart | null>;
   /** A look, a step or a mark was refused because the user took over the mouse or keyboard, or stopped the engine. */
   onTakeover?: (taskId: string, what: 'paused' | 'stopped') => void;
 }
@@ -973,11 +976,18 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
     if (engagement?.taskId === taskId) await engagement.ready;
     if (looks.checked(taskId)) return;
     const state = await desktop.state(signal);
+    // Which stop or takeover that is, as of this very answer.
+    const now = desktop.interruptions?.() ?? null;
     if (state === 'stopped' || state === 'paused') {
-      // It goes on only when it was so already when the task began: after that it is the user's doing.
-      const earlier = deps.engineAtStart === undefined ? state : await deps.engineAtStart(taskId);
-      if (earlier !== state) throw new DesktopError(state, WORDS_OF_TAKEOVER);
-      await desktop.resume(signal);
+      // It goes on only when it is in the very stop or takeover that it was in when the task began: after that, even
+      // another stop in the same state is the user's doing.
+      if (deps.engineAtStart !== undefined) {
+        const begun = await deps.engineAtStart(taskId);
+        const same = begun !== null && begun.state === state && begun.interruptions === now;
+        if (!same || now === null) throw new DesktopError(state, WORDS_OF_TAKEOVER);
+      }
+      // And only that one: the engine itself makes sure that it is not another by the time it goes on.
+      await desktop.resume(signal, now ?? undefined);
     }
     looks.check(taskId);
   }

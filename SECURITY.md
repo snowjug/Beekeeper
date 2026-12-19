@@ -371,8 +371,10 @@ architecture is built around "renderers cannot do anything the main process has 
   before it acts, resuming the task lets the program go on (and a second takeover straight after is told as well),
   a task is watched from its first ask of the program, whatever comes of that ask, and a stop or a takeover in the middle
   of a task is never undone by a later look: only the user's Resume lets the program go on (an engine that was stopped
-  or taken over before a task began goes on for it once, which the user's new request is the word for, and what the
-  engine was doing is asked as the task begins, without starting it). A double Escape becomes
+  or taken over before a task began goes on for it once, from that very stop or takeover, which the user's new request
+  is the word for: a second stop of theirs after the task began is another one, though the state is the same, and is not
+  undone, and neither is one that comes while the program is asked to go on, which is put back. What the engine was in
+  is asked as the task begins, without starting it). A double Escape becomes
   Beekeeper's own emergency stop,
   for everything. A real person's hands were not tried on a virtual display, so the pause itself is the program's own
   word until it is checked on Windows. Honest limits: the Windows build of DeskDive is not code signed, it runs with

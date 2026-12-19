@@ -426,6 +426,13 @@ on its own line`) and move the mouse while it types. The task stops moving the p
 7. A stop that reaches only the program is written down. Let a screen task finish, and within the minute before
    `deskdive.exe` goes press **Stop** in Settings > Guardian (or Esc): the toast does not say "Nothing was running", and
    the audit log has a line "cancelled screen-engine 1". Press it again once the program is gone: no new line.
+8. A second stop is not undone by the task that comes after the first. Press Escape twice with no task running (the
+   program stops). Ask for something that uses the screen, and press Escape twice again while you answer the first
+   question, the one about using the screen. The task must end as stopped ("Stopped. Nothing more was done.") and
+   take no picture: it must not let the program go on and look. Then repeat without the second Escape: the task goes on
+   from the first stop and looks. This relies on the program counting a stop of a session that is stopped as another stop
+   (its `generation_id` grows), which was checked against the pinned 0.3.0 on Linux with a second `session_stop`
+   (`tests/unit/main/drive/live.test.ts`), and not with a real Escape or on Windows: if the first case looks, say so.
 
 ### DR-10: Automatically detect failed actions and attempt recovery
 

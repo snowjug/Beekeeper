@@ -255,6 +255,31 @@ describe.skipIf(!available)('the real DeskDive, on a display of its own', () => 
     expect(started).toHaveLength(1);
   });
 
+  it('tells which stop the session is in, counts a stop of a stopped session as another, and goes on only from the stop that it was asked about', async () => {
+    const { launcher } = recordingLauncher(display);
+    const engine = engineFor(launcher);
+    await engine.state(signal);
+    const going = engine.interruptions();
+    expect(going).not.toBeNull();
+    await engine.stop();
+    await expect(engine.peek(signal)).resolves.toBe('stopped');
+    const stopped = engine.interruptions();
+    expect(stopped).not.toBe(going);
+    // Stopped again while it is stopped (a second double Escape of the user): the state is the same, the stop is another.
+    await engine.stop();
+    await expect(engine.peek(signal)).resolves.toBe('stopped');
+    const again = engine.interruptions();
+    expect(again).not.toBe(stopped);
+    // The first stop is not the one that it is in: nothing goes on from it, and nothing is sent.
+    await expect(engine.resume(signal, stopped ?? '')).rejects.toMatchObject({ code: 'stopped' });
+    await expect(engine.peek(signal)).resolves.toBe('stopped');
+    // The one that it is in is gone on from, and going on changes no stop.
+    await engine.resume(signal, again ?? '');
+    await expect(engine.peek(signal)).resolves.toMatch(/ready|running/);
+    expect(engine.interruptions()).toBe(again);
+    await expect(engine.observe(signal)).resolves.toMatchObject({ width: SCREEN.width });
+  });
+
   it('lets the session go on after a step was given up: its own stop is one stop that the program counts once, and no stop of anybody else', async () => {
     const { launcher } = recordingLauncher(display);
     const engine = engineFor(launcher);

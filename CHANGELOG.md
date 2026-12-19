@@ -209,6 +209,11 @@ All notable changes to Beekeeper are documented here. The format follows
   engine's stop is being applied is now told at once and left as it is, one that its resume would have undone is put back
   by a second stop, and when you stopped and went on again yourself while the engine's stop was under way, the engine
   does not go on a second time.
+- Escape twice, pressed again after a task began, was undone when the screen engine had already been stopped before the
+  task: both were a session in the state "stopped", so the task took your new stop for the old one and let the engine go
+  on, and looked at the screen. The engine now says which stop or takeover it is in (by the generation that the program
+  counts, and by which program it was), a task lets it go on only from the very one that was there when it began, and
+  the program is asked to go on only from that one: a stop of yours that comes while it is asked is put back.
 - Entries cut off the start or the end of the audit log while Beekeeper was closed are now found when it starts again.
   Before, the shorter log looked intact after the restart, since it took what was left for the whole log. The log now keeps
   a small file of its own beside it (`audit-anchor.json`: the entry the log begins with, and the newest one it wrote);
