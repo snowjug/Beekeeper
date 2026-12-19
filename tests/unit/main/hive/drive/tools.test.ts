@@ -871,11 +871,13 @@ describe('looking at more than one monitor', () => {
     desktop.afterAct = [twoMonitors('after', 'DISPLAY2')];
     const clicked = await run(task, 'click', { x: 0.5, y: 0.5, what: 'Open' });
     expect(clicked.status).toBe('done');
-    // The picture that the words at the place are read from, the cheap looks that wait for the screen to settle, and
-    // the look that is shown: a step lands on the monitor of the last look, so none of them may look at another.
+    // The check before the step that tells which window is in front, the picture that the words at the place are read
+    // from, the cheap looks that wait for the screen to settle, and the look that is shown: a step lands on the monitor
+    // of the last look, so none of them may look at another.
     expect(desktop.observed.length).toBeGreaterThanOrEqual(3);
     expect(desktop.observed.every((options) => options?.monitor === 'DISPLAY2')).toBe(true);
-    expect(desktop.observed[0]).toEqual({ monitor: 'DISPLAY2' });
+    expect(desktop.observed[0]).toEqual({ small: true, monitor: 'DISPLAY2' });
+    expect(desktop.observed[1]).toEqual({ monitor: 'DISPLAY2' });
     expect(desktop.observed.at(-1)).toEqual({ monitor: 'DISPLAY2' });
   });
 
@@ -1835,6 +1837,29 @@ describe('a control that changed between the look and the click', () => {
     expect(desktop.acts).toHaveLength(1);
   });
 
+  it('is not clicked when it changes while the mark of the step is shown: the mark is gone before the words are read', async () => {
+    const made = setup({ guardian: allowed, reading: saying('Save', 'Paste') });
+    const task = made.begin();
+    await made.run(task, 'look_at_screen');
+    made.approvals.asked.length = 0;
+    // The page changes while the user is shown where the click will land, and the picture that the words are read from
+    // is taken when nothing of the mark is on the screen any more.
+    const marksWhenLooked: string[][] = [];
+    made.desktop.whileShowing = () => {
+      made.desktop.index = 1;
+    };
+    made.desktop.whileObserving = () => {
+      marksWhenLooked.push([...made.desktop.log]);
+    };
+    const outcome = await made.run(task, 'click', { ...here, what: 'Continue' });
+    expect(outcome.status).toBe('failed');
+    expect(outcome.observation).toContain('changed');
+    expect(made.desktop.acts).toEqual([]);
+    expect(made.desktop.log).toEqual(['show:2', 'show:0']);
+    // The look at which window is in front comes before the mark, and the picture that is read comes after it is gone.
+    expect(marksWhenLooked).toEqual([[], ['show:2', 'show:0']]);
+  });
+
   it('is not read again when the screen is the very picture that was looked at', async () => {
     const asked: string[] = [];
     const made = setup({
@@ -1895,10 +1920,11 @@ describe('what the screen does after a step', () => {
     expect(pixels(outcome)).toEqual(['final']);
     expect(outcome.observation).toContain('Clicked. The screen changed.');
     expect(outcome.observation).not.toContain('still changing');
-    // A look before the step that is a whole picture, since the words at the place are read from it, then four cheap
-    // looks after it (the last two the same), then the one that is shown.
+    // A look before the step that tells which window is in front, a whole picture, since the words at the place are
+    // read from it, then four cheap looks after the step (the last two the same), then the one that is shown.
     expect(settlePauses(sleep)).toBe(SETTLE_LOOKS);
     expect(desktop.observed).toEqual([
+      { small: true },
       undefined,
       { small: true },
       { small: true },
@@ -2166,11 +2192,11 @@ describe('showing where the next step lands', () => {
     return { ...harness, task };
   }
 
-  it('draws a ring and a label where a click will land, waits a moment, clicks, and takes the marks away', async () => {
+  it('draws a ring and a label where a click will land, waits a moment, takes the marks away, and clicks', async () => {
     const { run, task, desktop, sleep } = await ready();
     await run(task, 'click', { x: 0.25, y: 0.75, what: 'Open' });
 
-    expect(desktop.log.slice(0, 3)).toEqual(['show:2', 'act:click', 'show:0']);
+    expect(desktop.log.slice(0, 3)).toEqual(['show:2', 'show:0', 'act:click']);
     expect(desktop.shown[0]).toEqual([
       { type: 'circle', at: { x: 0.25, y: 0.75 }, radiusPx: MARK_RADIUS_PX },
       { type: 'label', at: { x: 0.25, y: 0.7 }, text: 'Beekeeper: Click Open' },
@@ -2192,7 +2218,7 @@ describe('showing where the next step lands', () => {
   it('draws an arrow from where a drag begins to where it ends', async () => {
     const { run, task, desktop } = await ready();
     await run(task, 'drag', { fromX: 0.1, fromY: 0.2, toX: 0.6, toY: 0.5, what: 'the slider' });
-    expect(desktop.log.slice(0, 3)).toEqual(['show:2', 'act:drag', 'show:0']);
+    expect(desktop.log.slice(0, 3)).toEqual(['show:2', 'show:0', 'act:drag']);
     expect(desktop.shown[0]).toEqual([
       { type: 'arrow', from: { x: 0.1, y: 0.2 }, to: { x: 0.6, y: 0.5 } },
       { type: 'label', at: { x: 0.6, y: 0.45 }, text: 'Beekeeper: Drag the slider' },
@@ -2261,7 +2287,7 @@ describe('showing where the next step lands', () => {
     const { run, task, desktop } = await ready();
     desktop.holds = true;
     await run(task, 'click', { x: 0.5, y: 0.5, what: 'Delete all' });
-    expect(desktop.log.slice(0, 3)).toEqual(['show:2', 'act:click', 'show:0']);
+    expect(desktop.log.slice(0, 3)).toEqual(['show:2', 'show:0', 'act:click']);
   });
 });
 

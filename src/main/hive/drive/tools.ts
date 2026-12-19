@@ -1401,22 +1401,33 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
       // The engine is doing the step: if the call ends in doubt, the step may or may not have been done.
       let acting = false;
       try {
-        // The user was asked about the window that was in front when the screen was looked at. A press is judged by the
-        // words at its place, which are read again from a picture of the screen as it is now: the other steps only need
-        // to know which window is in front, and the smallest picture that the engine can make tells that.
+        // The user was asked about the window that was in front when the screen was looked at. Right before the step
+        // that is looked at once more with the smallest picture that the engine can make, so that a step that is going
+        // to be refused shows nothing.
         const pressing = planned.read !== undefined;
-        const windowsBefore = pressing ? (await survey(ctx.signal)).windows : null;
-        const now = await see(taskId, ctx.signal, pressing ? undefined : { small: true });
-        if (!sameWindow(now.activeWindow, window)) {
+        const windowChanged = (): CommandResult => {
           looks.lose(taskId, 'The window in front changed since you looked.');
           looks.miss(taskId);
           return failure(
             ctx,
             'The window in front changed since you looked, so nothing was done. Look at the screen again.',
           );
-        }
-        // Before the mark is shown: it is drawn with the words of a model, and the picture is of the screen as it is.
+        };
+        let now = await see(taskId, ctx.signal, { small: true });
+        if (!sameWindow(now.activeWindow, window)) return windowChanged();
         if (planned.read !== undefined) {
+          // A press is judged by the words at its place, which are read again from a picture of the screen as it is
+          // when the step is done. The user is shown where it will land first, and the mark is taken away before that
+          // picture: showing it takes a moment, and what is read afterwards must be what is there at the step, not
+          // what was there before the wait.
+          marked = await preview(action, mark, ctx.signal);
+          // The mark was on the screen for a moment: the user may have taken the screen back in that time.
+          if (deps.mayCapture?.() === false) throw new ScreenOff();
+          await clearMarks(marked, ctx.signal);
+          marked = false;
+          const windowsBefore = (await survey(ctx.signal)).windows;
+          now = await see(taskId, ctx.signal);
+          if (!sameWindow(now.activeWindow, window)) return windowChanged();
           const changed = await changedAtPlace(
             planned,
             planned.read,
@@ -1430,9 +1441,11 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
             return failure(ctx, changed);
           }
         }
-        marked = await preview(action, mark, ctx.signal);
-        // The mark was on the screen for a moment: the user may have taken the screen back in that time.
-        if (deps.mayCapture?.() === false) throw new ScreenOff();
+        if (!pressing) {
+          marked = await preview(action, mark, ctx.signal);
+          // The mark was on the screen for a moment: the user may have taken the screen back in that time.
+          if (deps.mayCapture?.() === false) throw new ScreenOff();
+        }
         // The last look before the step, with nothing between it and the step: the window that it lands in must
         // still be the one the user was asked about, whatever has opened or moved since.
         const moved = await movedSince(planned, now, ctx.signal);
