@@ -44,6 +44,14 @@ export interface SystemFs {
   /** Takes a file away again; a file that is not there is no failure. */
   remove(path: string): Promise<void>;
   /**
+   * Takes a file away only while it holds what `held` says it held when it was written (see `fingerprintOf`). It is looked
+   * at before the first try and again after each wait before the next, so that a file that was changed, or put in the place
+   * of it, while a deletion that Windows refused was waited out is not taken. 'gone': there was no file; 'changed': there
+   * is another (or not a file at all), and it is left as it is. A file that stays held fails as `remove` does. Between the
+   * last look and the deletion itself no deletion can be made to wait for the content of a file, so that moment remains.
+   */
+  removeWhileHolding(path: string, held: string): Promise<'removed' | 'gone' | 'changed'>;
+  /**
    * What the file holds (see `fingerprintOf`), for telling whether it is still what was written there: null when nothing is
    * there; for a link, a folder, or a file too long to be worth reading, text that is none of a file's. A file that cannot
    * be opened is a failure.
@@ -73,18 +81,18 @@ export interface NodeFsDeps {
 const FINGERPRINT_LIMIT_BYTES = 64 * 1024 * 1024;
 
 /**
- * Tries a deletion again, each time a little later (100, 200, 300 and 400 ms), when Windows refuses it with EBUSY or EPERM.
- * Node's own `maxRetries` of `rm` is ignored unless the deletion is recursive, which a file is not to be.
+ * Tries again, each time a little later (100, 200, 300 and 400 ms), when Windows refuses with EBUSY or EPERM what the task
+ * does (a deletion, or the look at a file that is held). Node's own `maxRetries` of `rm` is ignored unless the deletion is
+ * recursive, which a file is not to be. The task is run again from its start, so that whatever it looks at is looked at
+ * again after the wait.
  */
-async function removeFile(
-  path: string,
-  rmFile: NonNullable<NodeFsDeps['rm']>,
+async function retrying<T>(
+  task: () => Promise<T>,
   sleep: NonNullable<NodeFsDeps['sleep']>,
-): Promise<void> {
+): Promise<T> {
   for (let attempt = 0; ; attempt += 1) {
     try {
-      await rmFile(path, { force: true });
-      return;
+      return await task();
     } catch (error) {
       const code = (error as NodeJS.ErrnoException).code;
       if (attempt >= REMOVE_RETRIES || code === undefined || !REMOVE_RETRIED_CODES.has(code)) {
@@ -95,10 +103,38 @@ async function removeFile(
   }
 }
 
+/** What a look at a file found: nothing, something that is not a file, a file too long to be read, or what it holds. */
+type Sight =
+  | { kind: 'gone' }
+  | { kind: 'not-a-file' }
+  | { kind: 'too-large' }
+  | { kind: 'bytes'; bytes: Buffer };
+
+async function look(path: string, limit: number): Promise<Sight> {
+  let info: Stats;
+  try {
+    info = await lstat(path);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { kind: 'gone' };
+    throw error;
+  }
+  // A link (or a junction) is not the file that it leads to, and a folder is no file: neither is read.
+  if (!info.isFile()) return { kind: 'not-a-file' };
+  const handle = await open(path, 'r');
+  try {
+    // The size is asked of the file that is open, so that it is the one that is read.
+    if ((await handle.stat()).size > limit) return { kind: 'too-large' };
+    return { kind: 'bytes', bytes: await handle.readFile() };
+  } finally {
+    await handle.close().catch(() => undefined);
+  }
+}
+
 export function createNodeFs(deps: NodeFsDeps = {}): SystemFs {
   const rmFile = deps.rm ?? ((path, options) => rm(path, options));
   const sleep = deps.sleep ?? ((ms) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
-  const removeFileAt = (path: string): Promise<void> => removeFile(path, rmFile, sleep);
+  const removeFileAt = (path: string): Promise<void> =>
+    retrying(() => rmFile(path, { force: true }), sleep);
   const fingerprintLimit = deps.fingerprintLimit ?? FINGERPRINT_LIMIT_BYTES;
   return {
     async kind(path) {
@@ -148,23 +184,26 @@ export function createNodeFs(deps: NodeFsDeps = {}): SystemFs {
     async remove(path) {
       await removeFileAt(path);
     },
+    removeWhileHolding: (path, held) =>
+      retrying(async () => {
+        // Looked at again at each try, after each wait: the file may have been changed or replaced while it was waited for.
+        const sight = await look(path, fingerprintLimit);
+        if (sight.kind === 'gone') return 'gone';
+        if (sight.kind !== 'bytes' || fingerprintOf(sight.bytes) !== held) return 'changed';
+        await rmFile(path, { force: true });
+        return 'removed';
+      }, sleep),
     async fingerprint(path) {
-      let info: Stats;
-      try {
-        info = await lstat(path);
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
-        throw error;
-      }
-      // A link (or a junction) is not the file that it leads to, and a folder is no file: neither is read.
-      if (!info.isFile()) return NOT_A_FILE;
-      const handle = await open(path, 'r');
-      try {
-        // The size is asked of the file that is open, so that it is the one that is read.
-        if ((await handle.stat()).size > fingerprintLimit) return TOO_LARGE_TO_READ;
-        return fingerprintOf(await handle.readFile());
-      } finally {
-        await handle.close().catch(() => undefined);
+      const sight = await look(path, fingerprintLimit);
+      switch (sight.kind) {
+        case 'gone':
+          return null;
+        case 'not-a-file':
+          return NOT_A_FILE;
+        case 'too-large':
+          return TOO_LARGE_TO_READ;
+        case 'bytes':
+          return fingerprintOf(sight.bytes);
       }
     },
   };

@@ -182,7 +182,9 @@ All notable changes to Beekeeper are documented here. The format follows
   as a file that it may no longer be. The kept picture is now taken away at the next screenshot only while the file still
   holds the very picture that was written: when somebody has put another file at that name since, or the new screenshot
   was given that name in the same second, it is left alone. Before, such a file was deleted, and the new screenshot could
-  disappear while the answer still gave its path.
+  disappear while the answer still gave its path. The picture is looked at again before each try of a deletion that
+  Windows refuses while a scanner or a synchronisation client holds the file, so that what was put in its place during
+  the wait is not deleted either.
 - "Open Notepad" (and the other programs of Windows that are started through `cmd /c start`) no longer fails, or starts
   something else, for a user whose profile folder has an `&` in its name and no space (`C:\Users\A&B`): `cmd` read the
   `&` in the path of the program as the end of the command. The path is now written into the command in quotes; one

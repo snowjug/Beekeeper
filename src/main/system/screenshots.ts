@@ -37,7 +37,9 @@ const sameFile = (one: string, other: string): boolean =>
 /**
  * Takes away what was written for a request that ended. A file that stays (it is locked) is said, with where it is, and is
  * kept in mind with what it held (`held`; not known: it is said, and not kept in mind), so that it is taken away later
- * only for as long as it still holds that.
+ * only for as long as it still holds that. What is known to be held is taken away only while it still holds it, also at the
+ * second try that follows a wait: a file that was changed or put in its place meanwhile is left, and nothing of this
+ * request is then left behind.
  */
 async function takeAway(
   fs: SystemFs,
@@ -46,7 +48,8 @@ async function takeAway(
   kept: Kept,
 ): Promise<void> {
   try {
-    await fs.remove(path);
+    if (held === null) await fs.remove(path);
+    else await fs.removeWhileHolding(path, held);
   } catch (error) {
     // Tried again at the next screenshot, when whatever holds the file may have let go of it.
     if (held !== null) kept.set(path, held);
@@ -112,7 +115,9 @@ export function createScreenshotApi(options: ScreenshotOptions): ScreenshotApi {
         return;
       }
       try {
-        await fs.remove(path);
+        // It is looked at again by the deletion itself, before each try and after each wait: the file may be changed, or
+        // another put in its place, while Windows holds the deletion back.
+        await fs.removeWhileHolding(path, held);
         kept.delete(path);
       } catch {
         // Still held: it stays in mind, and what was asked for now goes on.

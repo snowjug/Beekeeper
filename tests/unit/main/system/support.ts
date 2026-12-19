@@ -203,6 +203,14 @@ export function createMemoryFs(
       if (data !== undefined) return Promise.resolve(fingerprintOf(data));
       return Promise.resolve(dirs.has(here) ? NOT_A_FILE : null);
     },
+    /** Looks and deletes through the methods of the object, so that a test that makes either of them fail is heard. */
+    async removeWhileHolding(path, held) {
+      const found = await this.fingerprint(path);
+      if (found === null) return 'gone';
+      if (found !== held) return 'changed';
+      await this.remove(path);
+      return 'removed';
+    },
   };
 }
 

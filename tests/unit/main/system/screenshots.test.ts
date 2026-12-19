@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createScreenshotApi, screenshotFileName } from '@main/system/screenshots';
+import { fingerprintOf } from '@main/system/systemFs';
 import { ScreenshotLeftBehind, SystemError } from '@main/system/types';
 import { createMemoryFs } from './support';
 
@@ -147,6 +148,31 @@ describe('takeScreenshot', () => {
     const result = await api.takeScreenshot(stop.signal);
     stop.abort(new Error('stopped'));
     expect(fs.files.has(result.path.toLowerCase())).toBe(true);
+  });
+
+  it('takes its own picture away after a stop only while the file holds what it wrote: what somebody put in its place meanwhile is left, and the request still ends as the stop', async () => {
+    const stop = new AbortController();
+    const reason = new Error('Stopped (esc).');
+    const { api, fs } = setup();
+    const write = fs.writeNewFile.bind(fs);
+    const theirs = Buffer.from('theirs');
+    fs.writeNewFile = async (path, data) => {
+      await write(path, data);
+      stop.abort(reason);
+      // By the time it is taken away, a file of somebody else is in the place of it.
+      fs.files.set(path.toLowerCase(), theirs);
+    };
+    const asked: Array<[string, string]> = [];
+    const removeWhileHolding = fs.removeWhileHolding.bind(fs);
+    fs.removeWhileHolding = (path, held) => {
+      asked.push([path, held]);
+      return removeWhileHolding(path, held);
+    };
+    await expect(api.takeScreenshot(stop.signal)).rejects.toBe(reason);
+    expect(asked).toEqual([
+      [`${PICTURES}\\Screenshot 2026-11-10 16-20-53.png`, fingerprintOf(PNG)],
+    ]);
+    expect([...fs.files.values()]).toEqual([theirs]);
   });
 
   it.each([
@@ -452,6 +478,19 @@ describe('takeScreenshot, with a picture that was kept because it could not be t
   });
 
   describe('whose name is no longer the name of what it was', () => {
+    it('asks for it to be taken away only while it holds the very picture that was written: the deletion looks again by itself when it has to wait', async () => {
+      const { api, fs } = await withKeptPicture();
+      const asked: Array<[string, string]> = [];
+      const removeWhileHolding = fs.removeWhileHolding.bind(fs);
+      fs.removeWhileHolding = (path, held) => {
+        asked.push([path, held]);
+        return removeWhileHolding(path, held);
+      };
+      await api.takeScreenshot();
+      expect(asked).toEqual([[LEFT, fingerprintOf(PNG)]]);
+      expect(fs.files.has(LEFT.toLowerCase())).toBe(false);
+    });
+
     const theirs = Buffer.from('a picture that somebody else made');
 
     it('does not take away the picture that was just written, when the kept one was gone and the new picture has its name', async () => {

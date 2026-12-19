@@ -1,4 +1,5 @@
-import { mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { createNodeFs, fingerprintOf, nodeFs } from '@main/system/systemFs';
@@ -158,6 +159,104 @@ describe('nodeFs', () => {
     expect(await nodeFs.kind(join(root, 'folder'))).toBe('folder');
     expect(await nodeFs.kind(join(root, 'link'))).toBe('link');
     expect(await nodeFs.kind(join(root, 'missing'))).toBeNull();
+  });
+
+  describe('taking a file away only while it holds what was written there', () => {
+    const root = join(SCRATCH, 'while-holding');
+    const refused = (code = 'EBUSY'): Error => Object.assign(new Error(code), { code });
+    const bytes = (...values: number[]): Uint8Array => Uint8Array.from(values);
+    const made = (name: string, content: Uint8Array): string => {
+      mkdirSync(root, { recursive: true });
+      const path = join(root, name);
+      writeFileSync(path, content);
+      return path;
+    };
+
+    /**
+     * The real files and the real deletion, except that Windows refuses the first `refusals` deletions, and what happens
+     * to the file during each wait is whatever `meanwhile` does.
+     */
+    function waiting(refusals: number, meanwhile: (waits: number) => void = () => undefined) {
+      let refusing = refusals;
+      const tries: string[] = [];
+      const waits: number[] = [];
+      const fs = createNodeFs({
+        rm: (path, options) => {
+          tries.push('rm');
+          if (refusing > 0) {
+            refusing -= 1;
+            return Promise.reject(refused());
+          }
+          return rm(path, options);
+        },
+        sleep: (ms) => {
+          waits.push(ms);
+          meanwhile(waits.length);
+          return Promise.resolve();
+        },
+      });
+      return { fs, tries, waits };
+    }
+
+    it('takes it away at once when it holds that, and says so', async () => {
+      const file = made('a.png', bytes(1, 2, 3));
+      expect(await nodeFs.removeWhileHolding(file, fingerprintOf(bytes(1, 2, 3)))).toBe('removed');
+      expect(existsSync(file)).toBe(false);
+    });
+
+    it('leaves alone a file that holds something else, and a link or a folder, and says so', async () => {
+      const file = made('b.png', bytes(9, 9, 9));
+      const held = fingerprintOf(bytes(1, 2, 3));
+      expect(await nodeFs.removeWhileHolding(file, held)).toBe('changed');
+      expect([...readFileSync(file)]).toEqual([9, 9, 9]);
+      mkdirSync(join(root, 'folder'), { recursive: true });
+      expect(await nodeFs.removeWhileHolding(join(root, 'folder'), held)).toBe('changed');
+      expect(existsSync(join(root, 'folder'))).toBe(true);
+    });
+
+    it('has nothing to take away from a file that is not there', async () => {
+      expect(await nodeFs.removeWhileHolding(join(root, 'none.png'), fingerprintOf(bytes(1)))).toBe(
+        'gone',
+      );
+    });
+
+    it('looks again after each wait, before it tries again, so that a file that was replaced while the deletion was refused is left alone', async () => {
+      const file = made('c.png', bytes(1, 2, 3));
+      // An editor, or a synchronisation client, writes its own file in the place of it while Windows holds the deletion.
+      const { fs, tries, waits } = waiting(1, () => writeFileSync(file, bytes(7, 7, 7)));
+      expect(await fs.removeWhileHolding(file, fingerprintOf(bytes(1, 2, 3)))).toBe('changed');
+      // The deletion was refused once, and was not tried again: what is there is not what was written.
+      expect(tries).toEqual(['rm']);
+      expect(waits).toEqual([100]);
+      expect([...readFileSync(file)]).toEqual([7, 7, 7]);
+    });
+
+    it('takes it away at the next try when it still holds what was written after the wait', async () => {
+      const file = made('d.png', bytes(1, 2, 3));
+      const { fs, tries, waits } = waiting(2);
+      expect(await fs.removeWhileHolding(file, fingerprintOf(bytes(1, 2, 3)))).toBe('removed');
+      expect(tries).toEqual(['rm', 'rm', 'rm']);
+      expect(waits).toEqual([100, 200]);
+      expect(existsSync(file)).toBe(false);
+    });
+
+    it('is gone when the file goes while the deletion is waited for', async () => {
+      const file = made('e.png', bytes(1, 2, 3));
+      const { fs, tries } = waiting(1, () => rmSync(file));
+      expect(await fs.removeWhileHolding(file, fingerprintOf(bytes(1, 2, 3)))).toBe('gone');
+      expect(tries).toEqual(['rm']);
+    });
+
+    it('gives up after about a second and fails as Windows did, with the file still there, when it is never free', async () => {
+      const file = made('f.png', bytes(1, 2, 3));
+      const { fs, tries, waits } = waiting(9);
+      await expect(
+        fs.removeWhileHolding(file, fingerprintOf(bytes(1, 2, 3))),
+      ).rejects.toMatchObject({ code: 'EBUSY' });
+      expect(tries).toHaveLength(5);
+      expect(waits).toEqual([100, 200, 300, 400]);
+      expect(existsSync(file)).toBe(true);
+    });
   });
 
   describe('what a file holds, as text', () => {

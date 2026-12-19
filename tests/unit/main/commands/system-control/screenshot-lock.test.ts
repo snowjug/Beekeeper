@@ -211,6 +211,9 @@ describe('screenshot run of a request that is replaced', () => {
         if (at >= 0) saved.splice(at, 1);
         return Promise.resolve();
       },
+      removeWhileHolding(gone) {
+        return this.remove(gone).then(() => 'removed' as const);
+      },
       fingerprint: () => Promise.resolve(null),
     };
     const api = createScreenshotApi({
