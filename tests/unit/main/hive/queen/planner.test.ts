@@ -1277,6 +1277,116 @@ describe('a step that shows a picture of the screen', () => {
   });
 });
 
+describe('a turn that has looked at the screen or worked it', () => {
+  // "open_app" stands for a step that works the screen (a click), and "calculate" for a look that brings a picture.
+  const checked = { checked: new Set(['open_app']) };
+  const picture: Picture = { mimeType: 'image/png', data: 'AAA' };
+  const lookOrAct = (called: ToolCall): Promise<StepOutcome> =>
+    Promise.resolve(called.name === 'calculate' ? outcome({ pictures: [picture] }) : outcome());
+  const skippedFor = (messages: readonly ChatMessage[], id: string): string | undefined => {
+    const answer = messages.find((message) => message.role === 'tool' && message.toolCallId === id);
+    return typeof answer?.content === 'string' ? answer.content : undefined;
+  };
+
+  it('runs no second step on the screen after one that worked it in the same turn: the model has not seen the result', async () => {
+    const { start, run, requests } = setup(
+      [
+        [
+          call('open_app', { value: 'a' }, 'first'),
+          call('open_app', { value: 'b' }, 'second'),
+          done,
+        ],
+        [text('Done.'), done],
+        [text('CHECKED: it shows a.'), done],
+      ],
+      undefined,
+      undefined,
+      checked,
+    );
+    const result = await start();
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(run.mock.calls[0]?.[0]).toMatchObject({ name: 'open_app', id: 'first' });
+    // The skipped call has its answer, which says what to do, and is not counted as run.
+    expect(skippedFor(requests[1]?.messages ?? [], 'second')).toMatch(
+      /^Skipped: .*call it again next/,
+    );
+    expect(result.toolCalls).toBe(1);
+  });
+
+  it('runs no step on the screen after a look in the same turn: the picture has not been seen', async () => {
+    const { start, run, requests } = setup(
+      [
+        [call('calculate', {}, 'look'), call('open_app', {}, 'click'), done],
+        [text('ok'), done],
+      ],
+      lookOrAct,
+      undefined,
+      checked,
+    );
+    await start();
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(run.mock.calls[0]?.[0]).toMatchObject({ name: 'calculate' });
+    expect(skippedFor(requests[1]?.messages ?? [], 'click')).toContain('Skipped');
+  });
+
+  it('runs a look after a step in the same turn, and steps that do not touch the screen after any', async () => {
+    const { start, run } = setup(
+      [
+        [
+          call('open_app', {}, 'click'),
+          call('calculate', {}, 'look'),
+          call('set_volume', {}, 'volume'),
+          done,
+        ],
+        [text('ok'), done],
+        [text('CHECKED: it shows the result.'), done],
+      ],
+      lookOrAct,
+      undefined,
+      checked,
+    );
+    await start();
+    expect(run.mock.calls.map(([called]) => called.id)).toEqual(['click', 'look', 'volume']);
+  });
+
+  it('does not hold back a step that follows one that was refused: the screen was not touched', async () => {
+    const { start, run } = setup(
+      [
+        [
+          call('open_app', { value: 'a' }, 'first'),
+          call('open_app', { value: 'b' }, 'second'),
+          done,
+        ],
+        [text('Done.'), done],
+      ],
+      (called) =>
+        Promise.resolve(called.id === 'first' ? outcome({ status: 'declined' }) : outcome()),
+      undefined,
+      checked,
+    );
+    await start();
+    expect(run.mock.calls.map(([called]) => called.id)).toEqual(['first', 'second']);
+  });
+
+  it('does not take the model for done while a step that it asked for was left for the next turn', async () => {
+    // Out of calls to make: the skipped step is what is left, and the task cannot end well on its answer then.
+    const { start, run } = setup(
+      [
+        [call('open_app', {}, 'first'), call('open_app', {}, 'second'), done],
+        [text('Both done.'), done],
+        [text('CHECKED: it shows the first only.'), done],
+      ],
+      undefined,
+      undefined,
+      checked,
+    );
+    const result = await start({ budget: { maxSteps: 1, maxToolCalls: 24, maxMillis: 600_000 } });
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(result.state).toBe('failed');
+    expect(result.answer).toMatch(/without finishing/);
+  });
+});
+
 describe('a task that worked the screen is checked before it ends', () => {
   // "open_app" stands for a step that changes what is on the screen.
   const checked = { checked: new Set(['open_app']) };
