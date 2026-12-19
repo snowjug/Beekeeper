@@ -30,6 +30,10 @@ const LEAD = /^[\s>*_`"'#\u2022\u2013\u2014-]+/;
 const DETAILED =
   /^(not\s+done|checked|done)\b[*_`"']*\s*[:\u2013\u2014-][\s:.*_`"'\u2013\u2014-]*(.*)$/i;
 const BARE = /^(not\s+done|checked|done)\b[\s.!*_`"']*$/i;
+// A not-done that a period, a comma, an exclamation mark or a semicolon sets off from its reason is believed as well: the
+// other way would end a task as a success on work that the model itself said was not done. It is only for "not done": a
+// "checked" or a "done" must be set off by a colon or a dash, as the check asked for.
+const NOT_DONE_SET_OFF = /^(not\s+done)\b[*_`"']*\s*[.,!;][\s.,!;:*_`"'\u2013\u2014-]*(.*)$/i;
 const TRAIL = /[\s*_`]+$/;
 
 /** Reads the first line of what a model said after it was asked to check. Null when it is not in the form asked. */
@@ -40,7 +44,7 @@ export function readVerdict(text: string): Verdict | null {
     .find((line) => line !== '');
   if (first === undefined) return null;
   const plain = first.replace(LEAD, '');
-  const match = DETAILED.exec(plain) ?? BARE.exec(plain);
+  const match = DETAILED.exec(plain) ?? BARE.exec(plain) ?? NOT_DONE_SET_OFF.exec(plain);
   const word = match?.[1];
   if (match === null || word === undefined) return null;
   const flat = (match[2] ?? '').replace(/\s+/g, ' ').replace(TRAIL, '').trim();

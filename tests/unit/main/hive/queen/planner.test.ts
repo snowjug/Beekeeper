@@ -1476,6 +1476,39 @@ describe('a task that worked the screen is checked before it ends', () => {
     expect(requests).toHaveLength(2);
   });
 
+  it.each([
+    'NOT DONE. the file is not saved',
+    'Not done, the file is not saved',
+    'NOT DONE! the file is not saved',
+  ])(
+    'sends the model back to work when it says %j, and does not end the task as a success on what it said was not done',
+    async (verdict) => {
+      const { start, requests, events } = setup(
+        [
+          [call('open_app', {}, 'a'), done],
+          [text('Saved it.'), done],
+          [text(verdict), done],
+          [call('open_app', {}, 'b'), done],
+          [text('Now it is saved.'), done],
+          [text('CHECKED: the title shows the file.'), done],
+        ],
+        undefined,
+        undefined,
+        checked,
+      );
+      const result = await start();
+      expect(requests).toHaveLength(6);
+      expect(requests[3]?.messages.at(-1)).toMatchObject({ role: 'user' });
+      expect(result.state).toBe('succeeded');
+      expect(result.answer).toContain('Now it is saved.');
+      expect(result.answer).not.toContain('could not check');
+      expect(checkSteps(events)).toEqual([
+        expect.objectContaining({ status: 'failed', summary: 'Checked the result: not done' }),
+        expect.objectContaining({ status: 'done' }),
+      ]);
+    },
+  );
+
   it('does not take the verdict of a check for the end when the checker worked the screen while it checked: the result is checked again', async () => {
     const { start, requests, events } = setup(
       [
