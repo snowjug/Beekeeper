@@ -428,6 +428,21 @@ describe('looking for files', () => {
     });
   });
 
+  it.each([7, 12, 40])(
+    'needs every word of a query of %i words, and does not leave the last ones out',
+    async (count) => {
+      const words = Array.from({ length: count }, (_, index) => `w${index}`);
+      const fake = disk();
+      put(fake, DOCUMENTS, dir);
+      // The newest file lacks the last word: a search that stops short of it would give that file.
+      put(fake, `${DOCUMENTS}\\${words.slice(0, -1).join(' ')}.pdf`, doc(9));
+      put(fake, `${DOCUMENTS}\\${words.join(' ')}.pdf`, doc(1));
+      const { port } = setup(fake, { roots: [DOCUMENTS] });
+      const found = await port.find(words.join(' '), 1, never);
+      expect(found.map((file) => file.name)).toEqual([`${words.join(' ')}.pdf`]);
+    },
+  );
+
   it('gives up after looking at a great many entries, and still returns what it found', async () => {
     const fake = disk();
     put(fake, DOCUMENTS, dir);

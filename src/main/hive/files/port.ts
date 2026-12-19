@@ -43,7 +43,6 @@ export interface FilePortDeps {
 const MAX_DEPTH = 5;
 const MAX_VISITED = 20_000;
 const MAX_MATCHES = 300;
-const MAX_WORDS = 6;
 const SKIPPED_FOLDERS: ReadonlySet<string> = new Set([
   'node_modules',
   '$recycle.bin',
@@ -60,12 +59,12 @@ function inside(root: string, path: string): boolean {
   return !relative.startsWith('..') && !win32.isAbsolute(relative);
 }
 
+/** Every word of the query: the tool that asks bounds its length, and a word that was left out would name another file. */
 function wordsOf(query: string): string[] {
   return query
     .toLowerCase()
     .split(/[^\p{L}\p{N}]+/u)
-    .filter((word) => word !== '')
-    .slice(0, MAX_WORDS);
+    .filter((word) => word !== '');
 }
 
 export function createFilePort(deps: FilePortDeps): FilePort {
