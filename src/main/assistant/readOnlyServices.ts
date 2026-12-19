@@ -108,3 +108,34 @@ export function guardForReadOnly(
     ui: guarded(services.ui, READ_ONLY_EFFECTS.ui, isReadOnly),
   };
 }
+
+/** What the guarded services of one command saw of the mode while it ran. */
+export interface ReadOnlyWatch {
+  /** The services of the command, each call that changes something refused while the mode is on. */
+  services: CommandServices;
+  /** A call that changes something was refused: the mode was switched on while the command ran. */
+  refused(): boolean;
+  /**
+   * A call that changes something was let through. Whatever it did stands, and a refusal that came after it does not
+   * make the command one that changed nothing.
+   */
+  changed(): boolean;
+}
+
+/** `guardForReadOnly`, with a note of the calls that changed something and of those that were refused. */
+export function watchReadOnly(services: CommandServices, isReadOnly: () => boolean): ReadOnlyWatch {
+  let refused = false;
+  let changed = false;
+  // Asked only for the calls that change something.
+  const asked = (): boolean => {
+    const on = isReadOnly();
+    if (on) refused = true;
+    else changed = true;
+    return on;
+  };
+  return {
+    services: guardForReadOnly(services, asked),
+    refused: () => refused,
+    changed: () => changed,
+  };
+}

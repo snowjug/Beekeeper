@@ -11,7 +11,7 @@ import type { CommandServices, CommandSettings, RunContext } from '../commands/t
 import { StopError, type StopSource } from '../guardian/stop';
 import { kindOfCommand } from '../hive/tools/effects';
 import type { StartResult } from '../hive/queen/manager';
-import { guardForReadOnly } from './readOnlyServices';
+import { watchReadOnly } from './readOnlyServices';
 
 /** Streams an AI answer into an AnswerCard (implemented by the Azure OpenAI service). */
 export interface AnswerStreamer {
@@ -172,12 +172,11 @@ export class AssistantService {
     const settings = this.deps.getSettings();
     // Read-only mode is looked at when the request is made, and again at each call of the command that changes
     // something: a command can take a while, and the mode can be switched on in that time.
-    let refusedMeanwhile = false;
-    const services = guardForReadOnly(this.deps.getServices(), () => {
-      const on = this.deps.getSettings().guardian.readOnly;
-      if (on) refusedMeanwhile = true;
-      return on;
-    });
+    const readOnly = watchReadOnly(
+      this.deps.getServices(),
+      () => this.deps.getSettings().guardian.readOnly,
+    );
+    const services = readOnly.services;
 
     this.abort?.abort();
     const controller = new AbortController();
@@ -213,9 +212,15 @@ export class AssistantService {
       // The command is over: a stop that comes now has nothing of it to end.
       if (this.underway === controller) this.underway = null;
     }
-    // A call that changes something was refused because the mode was switched on while the command ran: nothing was
-    // changed by it, and what the command says about it (it could not do it) is not what is true.
-    if (refusedMeanwhile) result = this.readOnlyAnswer(context);
+    // A call that changes something was refused because the mode was switched on while the command ran. When the command
+    // had changed nothing before that, nothing was changed, and what it says of it (it could not do it) is not what is
+    // true: what is said is the mode. When it had changed something (a picture was saved, and its preview was refused),
+    // what it says of that stands, and the mode is said besides: whatever was done is never hidden.
+    if (readOnly.refused()) {
+      result = readOnly.changed()
+        ? { ...result, cards: [...result.cards, this.readOnlyNote(context)] }
+        : this.readOnlyAnswer(context);
+    }
     if (spoken.locale === 'hi') {
       result = localizeResult(result, {
         commandId: intent?.command.id ?? null,
@@ -287,6 +292,20 @@ export class AssistantService {
     const kind = kindOfCommand(commandId, slots);
     if (kind === 'none' || (kind !== null && ACTION_CATALOG[kind].risk === 'observe')) return null;
     return this.readOnlyAnswer(context);
+  }
+
+  /** The mode is said besides what a command did, when it was switched on after the command had changed something. */
+  private readOnlyNote(context: RunContext): Card {
+    return {
+      kind: 'status',
+      id: this.deps.newId(),
+      createdAt: context.now.getTime(),
+      tone: 'warning',
+      icon: 'lock',
+      title: 'Read-only mode is on',
+      detail:
+        'It was switched on while this ran, so the rest of it was not done. You can turn read-only mode off in Settings > Guardian.',
+    };
   }
 
   private readOnlyAnswer(context: RunContext): CommandResult {

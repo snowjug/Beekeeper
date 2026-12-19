@@ -3,6 +3,7 @@ import {
   guardForReadOnly,
   READ_ONLY_EFFECTS,
   ReadOnlyError,
+  watchReadOnly,
 } from '@main/assistant/readOnlyServices';
 import type { CommandServices } from '@main/commands/types';
 import { createFakeServices, createFakeSystem } from '../commands/helpers';
@@ -91,5 +92,46 @@ describe('the services of a command, when read-only mode begins while it runs', 
     expect(guarded.dictionary).toBe(services.dictionary);
     expect(guarded.history).toBe(services.history);
     expect(guarded.confirm).toBe(services.confirm);
+  });
+});
+
+describe('what the services saw of read-only mode while a command ran', () => {
+  function watched(readOnly: boolean) {
+    const state = { readOnly };
+    const services = createFakeServices();
+    const watch = watchReadOnly(services, () => state.readOnly);
+    return { state, watch };
+  }
+
+  it('saw nothing when the command only looked, whatever the mode was', async () => {
+    const { watch } = watched(true);
+    await watch.services.system.findApps('notepad');
+    expect(watch.refused()).toBe(false);
+    expect(watch.changed()).toBe(false);
+  });
+
+  it('saw a change when a call that changes something was let through', async () => {
+    const { watch } = watched(false);
+    await watch.services.system.setVolume(30);
+    expect(watch.changed()).toBe(true);
+    expect(watch.refused()).toBe(false);
+  });
+
+  it('saw a refusal, and no change, when the mode was on for the only call that changes something', () => {
+    const { watch } = watched(true);
+    expect(() => watch.services.system.setVolume(30)).toThrow(ReadOnlyError);
+    expect(watch.refused()).toBe(true);
+    expect(watch.changed()).toBe(false);
+  });
+
+  it('saw both when the mode was switched on after one call that changes something and before the next', async () => {
+    const { state, watch } = watched(false);
+    await watch.services.system.takeScreenshot();
+    state.readOnly = true;
+    expect(() =>
+      watch.services.ui.openCaptureStudio({ path: 'C:\\a.png', width: 1, height: 1 }),
+    ).toThrow(ReadOnlyError);
+    expect(watch.changed()).toBe(true);
+    expect(watch.refused()).toBe(true);
   });
 });

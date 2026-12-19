@@ -315,6 +315,26 @@ describe('a command that waits for the PC when its request is replaced or stoppe
     expect(effects).toContain('system.launchApp');
     expect(result.cards[0]).not.toMatchObject({ title: 'Read-only mode is on' });
   });
+
+  it('shows the screenshot, and says that the mode is on, when the mode begins after the picture was saved and before its preview opens', async () => {
+    const path = 'C:\\Users\\me\\Pictures\\Beekeeper\\screenshot.png';
+    const holder: { settings?: { guardian: { readOnly: boolean } } } = {};
+    const takeScreenshot = vi.fn(() => {
+      // The picture is saved, and then the mode is switched on.
+      if (holder.settings !== undefined) holder.settings.guardian.readOnly = true;
+      return Promise.resolve({ path, width: 800, height: 600 });
+    });
+    const { service, services, settings } = setup({ system: { takeScreenshot } });
+    holder.settings = settings;
+    const result = await service.submit('take a screenshot', 'text');
+    // The preview is refused, but the picture is on the disk: the answer is not "I won't change anything".
+    expect(services.ui.openCaptureStudio).not.toHaveBeenCalled();
+    expect(result.cards).toMatchObject([
+      { kind: 'screenshot', path },
+      { kind: 'status', tone: 'warning', icon: 'lock', title: 'Read-only mode is on' },
+    ]);
+    expect(result.speech).toBe('Screenshot saved.');
+  });
 });
 
 describe('AI fallback streaming', () => {

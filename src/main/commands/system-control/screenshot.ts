@@ -91,8 +91,18 @@ export const screenshotCommand = defineCommand<NoSlots>({
         { type: 'path', label: 'Show in folder', path: shot.path, mode: 'reveal' },
       ],
     };
-    // The file is saved and the card says so; the preview opens on top (Capture Studio, if enabled).
-    ctx.services.ui.openCaptureStudio({ path: shot.path, width: shot.width, height: shot.height });
+    // The file is saved and the card says so; the preview opens on top (Capture Studio, if enabled). The preview is a
+    // courtesy: when it cannot be opened (read-only mode was switched on since the picture was taken, or Capture Studio
+    // is not there) the picture is still on the disk and still shown here, and that is never turned into a failure.
+    try {
+      ctx.services.ui.openCaptureStudio({
+        path: shot.path,
+        width: shot.width,
+        height: shot.height,
+      });
+    } catch (error) {
+      ctx.logger.warn('The preview of a screenshot could not be opened', error);
+    }
     return { cards: [card], speech: 'Screenshot saved.' };
   },
 });

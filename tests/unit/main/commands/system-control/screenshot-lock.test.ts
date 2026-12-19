@@ -117,6 +117,21 @@ describe('screenshot run', () => {
     expect(harness.ui.openCaptureStudio).not.toHaveBeenCalled();
   });
 
+  it('still shows the saved file when the preview cannot be opened: a picture that is on the disk is never turned into a failure', async () => {
+    const path = 'C:\\Users\\me\\Pictures\\Beekeeper\\Screenshot 2026-11-10 16-20-53.png';
+    const harness = createHarness({
+      system: { takeScreenshot: () => Promise.resolve({ path, width: 1920, height: 1080 }) },
+    });
+    harness.ui.openCaptureStudio.mockImplementation(() => {
+      throw new Error('Capture Studio is not there');
+    });
+    const result = await runCommand(screenshotCommand, {}, harness);
+
+    expect(result.failed).toBeUndefined();
+    expect(result.cards).toMatchObject([{ kind: 'screenshot', path, copyText: path }]);
+    expect(result.speech).toBe('Screenshot saved.');
+  });
+
   it('explains a failed capture', async () => {
     const harness = createHarness({
       system: {
