@@ -521,6 +521,18 @@ describe('the card of a task that runs', () => {
     expect(screen.queryByRole('button', { name: /Show steps/ })).not.toBeInTheDocument();
   });
 
+  it('breaks a long file name in the line of what was asked, so that the bar does not cut it off', () => {
+    const name = `${'AnnualReportFinal2026'.repeat(6)}.docx`;
+    renderCard(view({ instruction: `open ${name}` }));
+    expect(screen.getByText(`You asked: open ${name}`)).toHaveClass('[overflow-wrap:anywhere]');
+  });
+
+  it('breaks a long file name in the line of what the task does now, so that the bar does not cut it off', () => {
+    const name = `${'AnnualReportFinal2026'.repeat(6)}.docx`;
+    renderCard(view({ steps: [step({ state: 'running', summary: `Open ${name}` })] }));
+    expect(screen.getByRole('status')).toHaveClass('[overflow-wrap:anywhere]');
+  });
+
   it('keeps the steps behind a button, and lists them in order with what became of each', async () => {
     const user = userEvent.setup();
     renderCard(

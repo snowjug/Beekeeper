@@ -253,11 +253,17 @@ export function TaskCardView({ card, index }: { card: TaskCard; index: number })
         )
       }
     >
-      <p className="line-clamp-2 text-[13px] text-fg-muted" data-selectable="true">
+      <p
+        className="line-clamp-2 text-[13px] text-fg-muted [overflow-wrap:anywhere]"
+        data-selectable="true"
+      >
         You asked: {task.instruction}
       </p>
       {status === '' ? null : (
-        <p role="status" className="mt-1.5 flex items-center gap-2 text-[14px] font-medium text-fg">
+        <p
+          role="status"
+          className="mt-1.5 flex items-center gap-2 text-[14px] font-medium text-fg [overflow-wrap:anywhere]"
+        >
           {task.state === 'running' && task.question === undefined ? (
             <span aria-hidden className="h-2 w-2 animate-pulse rounded-full bg-accent" />
           ) : null}
