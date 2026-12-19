@@ -1084,6 +1084,81 @@ describe('a cancel', () => {
   });
 });
 
+describe('a deadline that the caller set', () => {
+  // `AbortSignal.timeout()` aborts with a TimeoutError: the clock of the caller ran out, nobody cancelled.
+  const outOfTime = (): DOMException =>
+    new DOMException('The operation was aborted due to timeout', 'TimeoutError');
+
+  it('is a timeout, in the words that fit a model on this PC, when it ran out before anything was sent', async () => {
+    const harness = setup(() => sseResponse([]));
+    const { error } = await collect(harness, REQUEST, AbortSignal.abort(outOfTime()));
+    expect(error).toMatchObject({ kind: 'timeout' });
+    expect(error?.message).toMatch(/still be loading/);
+    expect(harness.fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('is a timeout when it ran out while the server had not started to answer', async () => {
+    const controller = new AbortController();
+    const harness = setup(
+      (_url, init) =>
+        new Promise<Response>((_resolve, reject) => {
+          init.signal?.addEventListener('abort', () => {
+            reject(new DOMException('aborted', 'AbortError'));
+          });
+        }),
+    );
+    const result = collect(harness, REQUEST, controller.signal);
+    controller.abort(outOfTime());
+    expect((await result).error).toMatchObject({ kind: 'timeout' });
+  });
+
+  it('is a timeout when it ran out in the middle of an answer', async () => {
+    const controller = new AbortController();
+    let signal: AbortSignal | undefined;
+    const feed = manual(() => signal);
+    const harness = setup((_url, init) => {
+      signal = init.signal as AbortSignal;
+      feed.watch();
+      return feed.response;
+    });
+    const seen: ChatEvent[] = [];
+    const run = (async () => {
+      try {
+        for await (const item of harness.provider.stream(REQUEST, controller.signal)) {
+          seen.push(item);
+          controller.abort(outOfTime());
+        }
+      } catch (error) {
+        return error;
+      }
+      return null;
+    })();
+    feed.push(delta('Par'));
+    expect(await run).toMatchObject({ kind: 'timeout' });
+    expect(seen).toEqual([{ type: 'text', delta: 'Par' }]);
+  });
+
+  it.each([
+    ['none', undefined],
+    ['a word', 'stop'],
+    ['an error', new Error('stop')],
+    ['an AbortError', new DOMException('stop', 'AbortError')],
+  ])('is still a cancel when somebody stopped it, with %s as the reason', async (_what, reason) => {
+    const controller = new AbortController();
+    const harness = setup(
+      (_url, init) =>
+        new Promise<Response>((_resolve, reject) => {
+          init.signal?.addEventListener('abort', () => {
+            reject(new DOMException('aborted', 'AbortError'));
+          });
+        }),
+    );
+    const result = collect(harness, REQUEST, controller.signal);
+    controller.abort(reason);
+    expect((await result).error).toMatchObject({ kind: 'aborted' });
+  });
+});
+
 describe('time', () => {
   it('waits two minutes for a model on this PC to load, and half a minute for one in the cloud', async () => {
     vi.useFakeTimers();

@@ -333,6 +333,12 @@ export interface WireProviderConfig {
   idleTimeoutMs?: number;
 }
 
+/** Whether a signal was aborted by a clock that ran out (`AbortSignal.timeout`), and not by somebody who cancelled. */
+function ranOutOfTime(signal: AbortSignal): boolean {
+  const reason: unknown = signal.reason;
+  return reason instanceof Error && reason.name === 'TimeoutError';
+}
+
 export function createWireProvider(config: WireProviderConfig): ChatProvider {
   const { info } = config;
   const logger = config.logger ?? silentLogger;
@@ -345,7 +351,12 @@ export function createWireProvider(config: WireProviderConfig): ChatProvider {
     async *stream(request, signal): AsyncGenerator<ChatEvent> {
       const controller = new AbortController();
       const stopOnCancel = (): void => controller.abort();
-      if (signal.aborted) throw new AiError('aborted', failureMessage('aborted', info.label));
+      // The caller stopped the request: somebody cancelled it, or a clock of its own ran out (a connection test has one).
+      const stopped = (): AiError =>
+        ranOutOfTime(signal)
+          ? new AiError('timeout', failureMessage('timeout', info.label, info.local))
+          : new AiError('aborted', failureMessage('aborted', info.label));
+      if (signal.aborted) throw stopped();
       signal.addEventListener('abort', stopOnCancel, { once: true });
 
       let timer: ReturnType<typeof setTimeout> | null = null;
@@ -363,7 +374,7 @@ export function createWireProvider(config: WireProviderConfig): ChatProvider {
       };
       const classify = (error: unknown): AiError => {
         if (error instanceof AiError) return error;
-        if (signal.aborted) return new AiError('aborted', failureMessage('aborted', info.label));
+        if (signal.aborted) return stopped();
         if (timedOut) {
           return new AiError('timeout', failureMessage('timeout', info.label, info.local));
         }

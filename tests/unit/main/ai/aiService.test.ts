@@ -236,6 +236,48 @@ describe('testing a language model', () => {
     const signal = test.mock.calls[0]?.[1];
     expect(signal?.aborted).toBe(false);
   });
+
+  it('says that the model took too long, and not that the test was cancelled, when the time for it ran out', async () => {
+    // What `AbortSignal.timeout(45_000)` does when its time is up, put in the hands of the test.
+    const deadline = new AbortController();
+    const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(deadline.signal);
+    try {
+      const { ai } = service({
+        ai: {
+          useAzureOpenAi: false,
+          llmProviders: [
+            {
+              id: 'ollama',
+              label: 'Ollama',
+              baseUrl: 'http://localhost:11434/v1',
+              model: 'llama3.2',
+              tier: 'fast',
+              tools: true,
+              vision: false,
+              price: null,
+              enabled: true,
+            },
+          ],
+        },
+        fetch: (_url, init) =>
+          new Promise<Response>((_resolve, reject) => {
+            init?.signal?.addEventListener('abort', () => {
+              reject(new DOMException('aborted', 'AbortError'));
+            });
+          }),
+      });
+      const result = ai.testProvider('ollama');
+      expect(timeout).toHaveBeenCalledWith(45_000);
+      deadline.abort(new DOMException('The operation was aborted due to timeout', 'TimeoutError'));
+      const outcome = await result;
+      expect(outcome.ok).toBe(false);
+      expect(outcome.message).toMatch(/took too long to answer/);
+      expect(outcome.message).toMatch(/still be loading/);
+      expect(outcome.message).not.toMatch(/cancel/i);
+    } finally {
+      timeout.mockRestore();
+    }
+  });
 });
 
 describe('AiService streaming', () => {
