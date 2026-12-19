@@ -5,6 +5,7 @@
  */
 import { z } from 'zod';
 import type { Capability, Risk } from './actions';
+import { asRead } from './text';
 
 /** From the most cautious to the most independent. The default is "ask". */
 export const AUTONOMY_LEVELS = ['suggest', 'ask', 'ask-risky', 'allow-list'] as const;
@@ -157,13 +158,17 @@ export function matchAppAccess(
 ): AppAccess | null {
   if (target.app === undefined) return null;
   const names = new Set([target.app, ...(target.also ?? [])].map(normalizeAppName));
-  const title = target.title?.toLowerCase();
+  // Both the title and the words of the rule are read as a person reads them: a hidden character or a full-width
+  // letter cannot make a window look like another one than it is.
+  const title = target.title === undefined ? undefined : asRead(target.title).toLowerCase();
   let strictest: AppAccess | null = null;
   for (const rule of rules) {
     if (!names.has(normalizeAppName(rule.app))) continue;
     if (rule.title) {
-      const needle = rule.title.toLowerCase();
-      const applies = title === undefined ? rule.access !== 'allow' : title.includes(needle);
+      const needle = asRead(rule.title).toLowerCase();
+      // Words that are nothing once read are no words to go by: such a rule can only make things stricter.
+      const applies =
+        title === undefined || needle === '' ? rule.access !== 'allow' : title.includes(needle);
       if (!applies) continue;
     }
     if (strictest === null || ACCESS_STRICTNESS[rule.access] > ACCESS_STRICTNESS[strictest]) {

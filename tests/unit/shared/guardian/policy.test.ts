@@ -130,6 +130,34 @@ describe('app rules', () => {
     expect(matchAppAccess(shuffled, { app: 'chrome', title: 'bank' })).toBe('never');
   });
 
+  it.each([
+    ['an ordinary spelling', 'Confidential'],
+    ['a zero-width character inside', 'Confi\u200bdential'],
+    ['a soft hyphen inside', 'Conf\u00ADidential'],
+    ['a full-width letter', '\uff23onfidential plans'],
+    [
+      'all of it full-width',
+      '\uff23\uff4f\uff4e\uff46\uff49\uff44\uff45\uff4e\uff54\uff49\uff41\uff4c',
+    ],
+  ])(
+    'read the title of a window as a person does, so that a rule for it holds: %s',
+    (_what, title) => {
+      const rule: AppRule[] = [{ app: 'chrome', title: 'Confidential', access: 'never' }];
+      expect(matchAppAccess(rule, { app: 'chrome', title })).toBe('never');
+      expect(matchAppAccess(rule, { app: 'chrome', title: 'Weather' })).toBeNull();
+    },
+  );
+
+  it('read the words of a rule as a person does as well', () => {
+    const hidden: AppRule[] = [{ app: 'chrome', title: 'Confi\u200bdential', access: 'never' }];
+    expect(matchAppAccess(hidden, { app: 'chrome', title: 'Confidential plans' })).toBe('never');
+    const wide: AppRule[] = [{ app: 'chrome', title: '\uff23onfidential', access: 'ask' }];
+    expect(matchAppAccess(wide, { app: 'chrome', title: 'my confidential file' })).toBe('ask');
+    // Words that are nothing once read as a person reads them are not a reason to let every window of the program go.
+    const nothing: AppRule[] = [{ app: 'chrome', title: '\u200b\u200b', access: 'allow' }];
+    expect(matchAppAccess(nothing, { app: 'chrome', title: 'Anything' })).toBeNull();
+  });
+
   it('hold a program to the list by any name it goes by, and to a rule that names any of them', () => {
     expect(isBuiltinBlockedApp('Task Manager')).toBe(false);
     expect(isBuiltinBlockedApp('Task Manager', ['taskmgr'])).toBe(true);
