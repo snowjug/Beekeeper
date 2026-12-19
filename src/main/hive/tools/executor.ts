@@ -112,6 +112,27 @@ function notRun(
   }
 }
 
+const STOPPED = Symbol('stopped');
+
+/**
+ * What a lookup comes to, unless the task is stopped first. The lookups that a step is checked against (which apps there
+ * are, which program opens an address) cannot be called off themselves, and a stop is not made to wait for them: what they
+ * find after it is thrown away. Nothing is asked once the task was stopped.
+ */
+function untilStopped<T>(
+  start: () => Promise<T>,
+  signal: AbortSignal,
+): Promise<T | typeof STOPPED> {
+  if (signal.aborted) return Promise.resolve(STOPPED);
+  return new Promise((resolve, reject) => {
+    const onStop = (): void => resolve(STOPPED);
+    signal.addEventListener('abort', onStop, { once: true });
+    (async () => start())()
+      .then(resolve, reject)
+      .finally(() => signal.removeEventListener('abort', onStop));
+  });
+}
+
 /** What a command will start for a name: the app, none, or that it cannot be told. */
 type Launch = { kind: 'app'; name: string; key: string } | { kind: 'none' } | { kind: 'unknown' };
 
@@ -232,8 +253,20 @@ export function createToolRunner(deps: ExecutorDeps): ToolRunner {
       },
     };
     // What Guardian is asked, and what the command is told, are settled before anything else: the program that a
-    // step starts is looked for first, and it is that one that the command is told to open.
-    const { gate, slots } = await gateOf(planned, deps.handlers, deps.services().system);
+    // step starts is looked for first, and it is that one that the command is told to open. A stop does not wait for it.
+    const prepared = await untilStopped(
+      () => gateOf(planned, deps.handlers, deps.services().system),
+      task.signal,
+    );
+    if (prepared === STOPPED) {
+      return outcome(
+        name,
+        'stopped',
+        `${planned.gate?.summary ?? name}: stopped`,
+        'The user stopped the task.',
+      );
+    }
+    const { gate, slots } = prepared;
     const work = (signal: AbortSignal): Promise<CommandResult> => {
       const ctx: RunContext = {
         now: now(),

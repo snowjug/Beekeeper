@@ -1116,6 +1116,63 @@ describe('a step that is stopped while it waits for something', () => {
     expect(spies.launchApp.mock.calls[0]?.[1]).toBeInstanceOf(AbortSignal);
     expect(spies.launchApp.mock.calls[0]?.[1]?.aborted).toBe(false);
   });
+
+  /** What the step comes to, or `waiting` when it has not come to anything in a short while: a stop is not waited for. */
+  const comesToOrWaits = <T>(running: Promise<T>): Promise<T | 'waiting'> =>
+    Promise.race([
+      running,
+      new Promise<'waiting'>((resolve) => setTimeout(() => resolve('waiting'), 100)),
+    ]);
+  const letItEnd = (): Promise<void> => new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+  it('is stopped at once when the task is cancelled while the first list of apps is still being read, and what comes in later is not used', async () => {
+    const { waiting, findApps } = answeringLater();
+    const { run, task, call, spies, approvals } = setup(
+      { autonomy: 'ask-risky' },
+      { programsOf, findApps },
+    );
+    const running = run(call('open_app', { name: 'notepad' }), task);
+    await vi.waitFor(() => expect(waiting).toHaveLength(1));
+    task.cancel();
+    expect(await comesToOrWaits(running)).toMatchObject({ status: 'stopped' });
+    waiting[0]?.([notepad()]);
+    await letItEnd();
+    expect(waiting).toHaveLength(1);
+    expect(spies.launchApp).not.toHaveBeenCalled();
+    expect(approvals.asked).toHaveLength(0);
+  });
+
+  it('is stopped at once when the task is cancelled while Windows is asked which program opens an address', async () => {
+    const asking: Array<(program: string | null) => void> = [];
+    const handlers: HandlerPort = {
+      programFor: () =>
+        new Promise<string | null>((resolve) => {
+          asking.push(resolve);
+        }),
+    };
+    const { run, task, call, services, approvals } = setup(
+      { autonomy: 'ask-risky' },
+      { programsOf, handlers },
+    );
+    const running = run(call('open_website', { address: 'github.com' }), task);
+    await vi.waitFor(() => expect(asking).toHaveLength(1));
+    task.cancel();
+    expect(await comesToOrWaits(running)).toMatchObject({ status: 'stopped' });
+    asking[0]?.('chrome');
+    await letItEnd();
+    expect(services.ui.openExternal).not.toHaveBeenCalled();
+    expect(approvals.asked).toHaveLength(0);
+  });
+
+  it('looks for nothing once the task was stopped', async () => {
+    const { waiting, findApps } = answeringLater();
+    const { run, task, call } = setup({ autonomy: 'ask-risky' }, { programsOf, findApps });
+    task.cancel();
+    expect(await comesToOrWaits(run(call('open_app', { name: 'notepad' }), task))).toMatchObject({
+      status: 'stopped',
+    });
+    expect(waiting).toHaveLength(0);
+  });
 });
 
 describe('a step that Windows hands to the program that the user chose', () => {

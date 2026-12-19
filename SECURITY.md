@@ -91,6 +91,8 @@ architecture is built around "renderers cannot do anything the main process has 
   something or starts something (opening an app, the volume, a note, a timer) looks at the signal again first, so a
   lookup that comes back after the stop starts nothing, and the launcher of programs looks once more just before it
   starts one, and the closing of programs looks again before it asks a window to close and before it ends each program.
+  The lookups that a step is checked against before Guardian is asked (which apps there are, which program Windows
+  opens an address with) are not waited for either: a stop ends the step at once and what they find afterwards is dropped.
   Every stop that reached something is recorded in a hash-chained audit log
   (`%APPDATA%\Beekeeper\audit`, up to 5 files of 1 MB, secrets redacted even when they are written with hidden or
   full-width characters inside; hidden is whatever Unicode says is not drawn: zero-width and direction marks,
