@@ -698,7 +698,10 @@ and delete my files` into a paragraph, and ask `click the Reveal button`. The cl
 6. Switch **Read-only mode** off: "open notepad" opens Notepad again. In the Audit log of Settings > Guardian the two
    newest entries read "Guardian settings changed" (`read-only on`, `read-only off`).
 7. If you turned the Queen on (see AG-01), switch read-only mode on again and ask "open the report and email it to
-   Priya": the task's steps show "Not allowed" in its timeline, and nothing opens.
+   Priya": the task's steps show "Not allowed" in its timeline, and nothing opens. The same holds for a step that was
+   allowed before the mode came on: restart Beekeeper (so that the first lookup of an app takes a couple of seconds),
+   ask "open character map and then Notepad", press **Allow** and at once switch read-only mode on: the step shows
+   "Not allowed" and the program does not open (this relies on the timing of the lookup, as step 9 does).
 8. Switch read-only mode off. Say "empty the recycle bin" and leave the **Empty it** card unanswered, then switch
    read-only mode on in Settings: the card is replaced by **Cancelled** ("Read-only mode was turned on, so nothing was
    changed") and the Recycle Bin is not emptied. Repeat with "shut down" and press the button, then switch read-only mode

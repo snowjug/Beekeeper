@@ -131,6 +131,7 @@ function setup(
       weatherLocation: { mode: 'auto', city: '' },
       aiConfigured: false,
     }),
+    readOnly: () => state.settings.readOnly,
     turns: () => [],
     logger,
     newId: () => `id-${(counter += 1)}`,
@@ -748,6 +749,28 @@ describe('a command that fails', () => {
       'failed',
     );
     expect(results()).toEqual(['app.open failed', 'system.volume failed']);
+  });
+
+  it('opens nothing when read-only mode begins while the command looks for the app again, after the step was allowed: the step is told as not allowed, and nothing was changed', async () => {
+    const turnedOn: { state?: { settings: { readOnly: boolean } } } = {};
+    let lookups = 0;
+    const findApps: SystemApi['findApps'] = () => {
+      lookups += 1;
+      // The first look is the one that the step is checked against, the second is the command's own.
+      if (lookups === 2 && turnedOn.state !== undefined) turnedOn.state.settings.readOnly = true;
+      return Promise.resolve([notepadMatch(0.99)]);
+    };
+    const { run, task, call, approvals, spies, state } = setup(
+      { autonomy: 'ask-risky' },
+      { programsOf, findApps },
+    );
+    turnedOn.state = state;
+    approvals.autoAnswer = 'approved';
+    const outcome = await run(call('open_app', { name: 'notepad' }), task);
+    expect(lookups).toBe(2);
+    expect(spies.launchApp).not.toHaveBeenCalled();
+    expect(outcome.status).toBe('denied');
+    expect(outcome.observation).toBe('Not allowed: Read-only mode is on. Nothing was changed.');
   });
 
   it('is a step that did not work when the name is close to a few apps and the user is asked which: nothing was opened', async () => {

@@ -116,6 +116,7 @@ function setup(options: {
       weatherLocation: { mode: 'auto', city: '' },
       aiConfigured: false,
     }),
+    readOnly: () => false,
     turns: () => [],
     logger,
     newId,

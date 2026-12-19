@@ -20,6 +20,7 @@ import type {
   RunContext,
 } from '../../commands/types';
 import type { GateRequest, GateRun, GuardTask } from '../../guardian/gate';
+import { watchReadOnly } from '../../assistant/readOnlyServices';
 import { guardServices } from './guarded';
 import { observationOf } from './observation';
 import type { HandedOver, HandlerPort } from './ports';
@@ -46,6 +47,11 @@ export interface ExecutorDeps {
   modules: readonly AnyCommandModule[];
   services: () => CommandServices;
   settings: () => CommandSettings;
+  /**
+   * Whether read-only mode is on, asked again at every call of a step that changes something, since a step can wait
+   * (for the apps to be found) after Guardian allowed it, and the mode can be switched on in that time.
+   */
+  readOnly: () => boolean;
   turns: () => readonly ConversationTurn[];
   logger: Logger;
   newId: () => string;
@@ -352,6 +358,9 @@ export function createToolRunner(deps: ExecutorDeps): ToolRunner {
         },
       },
     };
+    // Read-only mode is held again at each call of the step that changes something: the step was allowed while the mode
+    // was off, and it can wait (the apps are looked for again) until the mode is on.
+    const readOnly = watchReadOnly(services, deps.readOnly);
     // What Guardian is asked, and what the command is told, are settled before anything else: the program that a
     // step starts is looked for first, and it is that one that the command is told to open. A stop does not wait for it.
     const prepared = await untilStopped(
@@ -400,7 +409,7 @@ export function createToolRunner(deps: ExecutorDeps): ToolRunner {
         turns: deps.turns(),
         settings: deps.settings(),
         services: guardServices(
-          services,
+          readOnly.services,
           signal,
           handover === undefined ? undefined : stillTheSame,
         ),
@@ -416,6 +425,19 @@ export function createToolRunner(deps: ExecutorDeps): ToolRunner {
     };
 
     const summary = gate?.summary ?? `${name}`;
+    // A call of the step that changes something was refused because the mode was switched on while the step ran, and
+    // nothing had been changed before that: nothing was done, and that is what the model is told, as it is for a step
+    // that Guardian did not allow. A command that failed for another reason, or after it changed something, is told
+    // as the command says it.
+    const notAllowedNow = (): StepOutcome | null =>
+      readOnly.refused() && !readOnly.changed()
+        ? outcome(
+            name,
+            'denied',
+            `${summary}: not allowed`,
+            'Not allowed: Read-only mode is on. Nothing was changed.',
+          )
+        : null;
     let result: CommandResult;
     if (gate !== null) {
       const ran = await task.run(gate, work, (value) => value.failed === true);
@@ -443,6 +465,8 @@ export function createToolRunner(deps: ExecutorDeps): ToolRunner {
       }
     }
 
+    const notAllowed = notAllowedNow();
+    if (notAllowed !== null) return notAllowed;
     const lines: string[] = [];
     const cards = result.cards.filter((card) => card.kind !== 'confirm');
     let status: StepStatus = result.failed === true ? 'failed' : 'done';

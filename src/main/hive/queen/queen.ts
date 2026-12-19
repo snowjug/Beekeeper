@@ -190,6 +190,8 @@ export function createQueen(deps: QueenDeps): Queen {
     modules: [...allCommands, ...fileTools.modules, ...(screen?.modules ?? [])],
     services: deps.services,
     settings: deps.commandSettings,
+    // Read-only mode is held at each call of a step that changes something, and is asked of the same settings as the gate.
+    readOnly: () => deps.settings().guardian.readOnly,
     turns: deps.turns,
     logger: deps.logger,
     newId: deps.newId,

@@ -1922,3 +1922,73 @@ describe('what is said to the assistant, and the Queen who takes it', () => {
     expect(services.ui.openExternal).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('the Queen and read-only mode that begins while a step runs', () => {
+  const appNamed = (name: string): AppMatch => ({
+    app: { name, key: name, kind: 'shortcut', target: `C:\\Menu\\${name}.lnk` },
+    score: 1,
+  });
+
+  /** The look that a step is checked against comes back at once; the look of the command itself waits to be let go. */
+  function slowSecondLookup() {
+    const released: Array<() => void> = [];
+    let lookups = 0;
+    const findApps = vi.fn((query: string) => {
+      lookups += 1;
+      if (lookups === 1) return Promise.resolve([appNamed(query)]);
+      return new Promise<AppMatch[]>((resolve) => {
+        released.push(() => resolve([appNamed(query)]));
+      });
+    });
+    return { findApps, released };
+  }
+
+  it('opens nothing when the mode is switched on after the step was allowed and while the command looks for the app again, and the step says that it was not allowed', async () => {
+    const { findApps, released } = slowSecondLookup();
+    const launchApp = vi.fn((_app: InstalledApp) => Promise.resolve());
+    const services = createFakeServices(allCommands, {
+      system: createFakeSystem({ findApps, launchApp }),
+    });
+    const built = setup({
+      services,
+      turns: [
+        [call('open_app', { name: 'notepad' }, 'a'), done],
+        [text('Read-only mode is on, so nothing was opened.'), done],
+      ],
+    });
+    built.queen.port.start('open notepad');
+    await vi.waitFor(() => expect(released).toHaveLength(1));
+    // The step was allowed while the mode was off; the mode is on when the command has found the app.
+    built.settings.guardian.readOnly = true;
+    released[0]?.();
+    await built.queen.manager.idle();
+
+    expect(launchApp).not.toHaveBeenCalled();
+    expect(built.queen.manager.list()[0]?.steps).toMatchObject([{ state: 'denied' }]);
+    expect(JSON.stringify(built.requests[1]?.messages)).toContain(
+      'Not allowed: Read-only mode is on. Nothing was changed.',
+    );
+  });
+
+  it('opens the app as always when the mode stays off while the command looks for it again', async () => {
+    const { findApps, released } = slowSecondLookup();
+    const launchApp = vi.fn((_app: InstalledApp) => Promise.resolve());
+    const services = createFakeServices(allCommands, {
+      system: createFakeSystem({ findApps, launchApp }),
+    });
+    const built = setup({
+      services,
+      turns: [
+        [call('open_app', { name: 'notepad' }, 'a'), done],
+        [text('Notepad is open.'), done],
+      ],
+    });
+    built.queen.port.start('open notepad');
+    await vi.waitFor(() => expect(released).toHaveLength(1));
+    released[0]?.();
+    await built.queen.manager.idle();
+
+    expect(launchApp).toHaveBeenCalledTimes(1);
+    expect(built.queen.manager.list()[0]?.steps).toMatchObject([{ state: 'done' }]);
+  });
+});
