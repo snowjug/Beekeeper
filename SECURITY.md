@@ -175,7 +175,8 @@ architecture is built around "renderers cannot do anything the main process has 
   a step in a window of Beekeeper's own (the bar, a question, the settings) is never allowed, by the pointer or by the keys.
   A click or a drag is also held to what is written at its place right before it is done: the words are read again from
   a picture of the screen as it is (not the one that was looked at, which may be seconds old, and taken after the mark
-  that shows where the step will land has gone), and a place that now says
+  that shows where the step will land has gone: a mark that was drawn and cannot be taken away stops the step, since it
+  would be read with the place), and a place that now says
   something that sends, deletes, pays, installs or pastes, other than what the user was asked about, or where nothing
   can be read any more, is not pressed: the task is told that the place changed and looks again, and the click it then
   plans is judged, and asked about, by what is there now. Every such word counts and not only the first, and each end of
