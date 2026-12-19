@@ -50,7 +50,8 @@ export function Markdown({ text }: { text: string }) {
       </pre>
     ),
     table: ({ children }) => (
-      <div className="my-2 overflow-x-auto">
+      // A table that is too wide scrolls sideways and keeps its words whole, unlike the text around it.
+      <div className="my-2 overflow-x-auto [overflow-wrap:normal]">
         <table className="w-full border-collapse text-sm">{children}</table>
       </div>
     ),
@@ -61,7 +62,8 @@ export function Markdown({ text }: { text: string }) {
   };
 
   return (
-    <div className="text-[15px] leading-relaxed" data-selectable="true">
+    // A path or a link has no space to break at, and the bar hides what runs over its side: the text breaks anywhere.
+    <div className="text-[15px] leading-relaxed [overflow-wrap:anywhere]" data-selectable="true">
       <ReactMarkdown remarkPlugins={REMARK_PLUGINS} components={components}>
         {text}
       </ReactMarkdown>

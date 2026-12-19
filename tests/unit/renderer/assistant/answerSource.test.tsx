@@ -153,4 +153,27 @@ describe('the answer card', () => {
     show({ ...ANSWER, streaming: false, markdown: 'Plain answer.' });
     expect(screen.queryByText(/Switched/)).not.toBeInTheDocument();
   });
+
+  it('breaks a document path that has no space to break at, and leaves a table that is too wide to scroll sideways', () => {
+    const path = `C:\\Users\\priya\\Documents\\${'AnnualReportFinal2026'.repeat(6)}.docx`;
+    show({
+      ...ANSWER,
+      streaming: false,
+      markdown: [
+        `I found it here: ${path}`,
+        '',
+        '| Name | Where |',
+        '| --- | --- |',
+        `| report | ${path} |`,
+      ].join('\n'),
+    });
+    // The bar hides what runs over its side: the end of the path can only be read if the text wraps.
+    const text = screen.getByText(`I found it here: ${path}`).closest('[data-selectable="true"]');
+    expect(text).toHaveClass('[overflow-wrap:anywhere]');
+    // A table is not squeezed into the card: it scrolls, as it always did.
+    expect(screen.getByRole('table').parentElement).toHaveClass(
+      'overflow-x-auto',
+      '[overflow-wrap:normal]',
+    );
+  });
 });

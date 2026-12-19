@@ -543,6 +543,13 @@ describe('the card of a task that ended', () => {
     expect(screen.getByRole('heading', { name: heading })).toBeInTheDocument();
     expect(screen.getByText('Stopped. Nothing more was done.')).toBeInTheDocument();
   });
+
+  it('breaks a document path in what it says, so that the end of the path can be read in the bar', () => {
+    const path = `C:\\Users\\priya\\Documents\\${'AnnualReportFinal2026'.repeat(6)}.docx`;
+    renderCard(view({ state: 'failed', answer: `I could not open ${path}.`, endedAt: START + 2 }));
+    const answer = screen.getByText(`I could not open ${path}.`);
+    expect(answer.closest('[data-selectable="true"]')).toHaveClass('[overflow-wrap:anywhere]');
+  });
 });
 
 describe('the words of a task', () => {
