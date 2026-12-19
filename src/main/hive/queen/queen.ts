@@ -24,7 +24,7 @@ import { askUserTool } from '../tools/askUser';
 import { COMMAND_TOOLS } from '../tools/commandTools';
 import { createToolRunner } from '../tools/executor';
 import { createFileTools } from '../tools/fileTools';
-import type { FilePort, MailPort } from '../tools/ports';
+import type { FilePort, HandlerPort, MailPort } from '../tools/ports';
 import { Toolbox } from '../tools/toolbox';
 import { budgetFromSettings } from './budget';
 import { TaskManager, type StartResult, type TaskGate } from './manager';
@@ -38,6 +38,11 @@ export interface QueenDeps {
   settings: () => Settings;
   files: FilePort;
   mail: MailPort;
+  /**
+   * Which program Windows starts for a web address, a file or a mail draft that a task opens: the rules for apps are
+   * held to that program. Without it no such step can say which program it is about, and each of them asks.
+   */
+  handlers?: HandlerPort;
   /**
    * The screen engine, when there is one: with it, and while `enabled` says the user allows it, a task has tools to
    * look at the screen and work it (each asked of Guardian like every other step). Without it, it has none.
@@ -188,6 +193,7 @@ export function createQueen(deps: QueenDeps): Queen {
     logger: deps.logger,
     newId: deps.newId,
     now: clock,
+    ...(deps.handlers === undefined ? {} : { handlers: deps.handlers }),
   });
 
   const manager = new TaskManager({

@@ -228,6 +228,9 @@ describe('open_file', () => {
       command: 'open-file',
       slots: { path: REPORT.path },
       gate: { kind: 'app.open', summary: 'Open Q3 Report.docx', target: { path: REPORT.path } },
+      // Windows opens it in the program that the user chose for that kind of file: that program is what the rules are
+      // held to.
+      opens: { kind: 'file', path: REPORT.path },
     });
     for (const path of [
       'C:\\Windows\\System32\\calc.exe',
@@ -278,6 +281,7 @@ describe('compose_email', () => {
         summary: 'Write an e-mail to priya@example.com: "Q3 report"',
         detail: 'Hi Priya,\nThe report is ready.',
       },
+      opens: { kind: 'address', scheme: 'mailto' },
     });
     const long = planOf('compose_email', { ...draft, body: `${'word '.repeat(150)}end` });
     expect(long.ok && long.gate?.detail?.length).toBe(300);

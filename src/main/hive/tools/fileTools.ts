@@ -152,6 +152,8 @@ export function createFileTools(ports: { files: FilePort; mail: MailPort }): Fil
       command: 'open-file',
       slots: { path },
       gate: request('app.open', `Open ${baseName(path)}`, { target: { path } }),
+      // Windows opens it in the program the user chose for that kind of file, and the rules for apps hold for that one.
+      opens: { kind: 'file', path },
     }),
   });
 
@@ -177,6 +179,8 @@ export function createFileTools(ports: { files: FilePort; mail: MailPort }): Fil
         gate: request('message.compose', `Write an e-mail to ${to}: "${subject}"`, {
           detail: body.length > 300 ? `${body.slice(0, 299)}\u2026` : body,
         }),
+        // The draft opens in the mail program that the user chose for mailto addresses.
+        opens: { kind: 'address', scheme: 'mailto' },
       };
     },
   });

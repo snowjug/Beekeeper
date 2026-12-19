@@ -8,6 +8,7 @@ import type { ConfirmAction } from '@shared/cards';
 import type { ActionKind } from '@shared/guardian/actions';
 import type { GateRequest } from '../../guardian/gate';
 import type { ToolSpec as ChatToolSpec } from '../../ai/chat';
+import type { HandedOver } from './ports';
 
 export interface ToolContext {
   /** The moment the task runs in: tools that take a time check it against this, never against the clock. */
@@ -29,6 +30,12 @@ export type ToolPlan =
        */
       gate: GateRequest | null;
       confirmations?: Readonly<Partial<Record<ConfirmAction, ActionKind>>>;
+      /**
+       * What the command hands to Windows to be opened in a program that the user chose (a web address, a file, a mail
+       * draft). That program, and not the tool, is what Guardian's rules for apps are held to: the executor asks for it
+       * and adds it to the step before Guardian is asked.
+       */
+      opens?: HandedOver;
     }
   | { ok: false; message: string };
 

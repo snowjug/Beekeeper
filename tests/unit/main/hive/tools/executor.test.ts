@@ -11,6 +11,7 @@ import { Guardian } from '@main/guardian/gate';
 import { EmergencyStop } from '@main/guardian/stop';
 import { createToolRunner } from '@main/hive/tools/executor';
 import { COMMAND_TOOLS } from '@main/hive/tools/commandTools';
+import type { HandedOver, HandlerPort } from '@main/hive/tools/ports';
 import { commandToolbox, Toolbox } from '@main/hive/tools/toolbox';
 import { defineTool } from '@main/hive/tools/types';
 import { FakeApprovals } from '../../guardian/fakeApprovals';
@@ -40,6 +41,7 @@ function setup(
     toolbox?: Toolbox;
     modules?: readonly AnyCommandModule[];
     programsOf?: (app: string) => readonly string[];
+    handlers?: HandlerPort;
   } = {},
 ) {
   const storage = new MemoryAuditStorage();
@@ -104,6 +106,7 @@ function setup(
     logger,
     newId: () => `id-${(counter += 1)}`,
     now: () => NOW,
+    ...(options.handlers === undefined ? {} : { handlers: options.handlers }),
   });
   const task = guardian.beginTask({ taskId: 't1', actor: 'queen', instruction: 'do things' });
   const call = (name: string, args: unknown = {}, raw?: string): ToolCall => ({
@@ -117,7 +120,20 @@ function setup(
       .reverse()
       .filter((entry) => entry.type === 'decision')
       .map((entry) => `${entry.kind} ${entry.verdict} ${entry.code}`);
-  return { run, task, guardian, stop, approvals, spies, logger, call, decisions, audit, state };
+  return {
+    run,
+    task,
+    guardian,
+    stop,
+    approvals,
+    spies,
+    services,
+    logger,
+    call,
+    decisions,
+    audit,
+    state,
+  };
 }
 
 describe('a call the model gets wrong', () => {
@@ -556,5 +572,115 @@ describe('an app a model names in other words than Windows does', () => {
     const outcome = await run(call('open_app', { name: 'Notepad' }), task);
     expect(outcome.status).toBe('done');
     expect(decisions()).toEqual(['app.open ask ask-every-time']);
+  });
+});
+
+describe('a step that Windows hands to the program that the user chose', () => {
+  const HTTPS: HandedOver = { kind: 'address', scheme: 'https' };
+  /** A port that says what it is told to, and writes down what it was asked. */
+  const answering = (answer: string | null | Error) => {
+    const asked: HandedOver[] = [];
+    const port: HandlerPort = {
+      programFor: (what) => {
+        asked.push(what);
+        return answer instanceof Error ? Promise.reject(answer) : Promise.resolve(answer);
+      },
+    };
+    return { port, asked };
+  };
+  const BROWSER_TOOLS = [
+    ['open_website', { address: 'github.com' }],
+    ['search_web', { query: 'best pizza' }],
+    ['play_youtube', { query: 'cats' }],
+  ] as const;
+
+  it.each(BROWSER_TOOLS)(
+    'is not opened by %s in a browser that is never touched, at any level, and asks nobody',
+    async (tool, args) => {
+      for (const autonomy of ['ask', 'ask-risky', 'allow-list'] as const) {
+        const { port, asked } = answering('chrome');
+        const { run, task, call, approvals, services, decisions } = setup(
+          { autonomy, appRules: [{ app: 'chrome', access: 'never' }] },
+          { handlers: port },
+        );
+        const outcome = await run(call(tool, args), task);
+        expect(outcome.status, autonomy).toBe('denied');
+        expect(asked, autonomy).toEqual([HTTPS]);
+        expect(approvals.asked, autonomy).toHaveLength(0);
+        expect(services.ui.openExternal, autonomy).not.toHaveBeenCalled();
+        expect(decisions(), autonomy).toEqual(['app.open deny app-blocked']);
+      }
+    },
+  );
+
+  it('goes by the way the program is named by Windows, and by every other name the rules know it by', async () => {
+    const { port } = answering('chrome');
+    const { run, task, call, services } = setup(
+      { appRules: [{ app: 'Google Chrome', access: 'never' }] },
+      {
+        handlers: port,
+        programsOf: (app) => (app === 'chrome' ? ['google chrome'] : []),
+      },
+    );
+    const outcome = await run(call('open_website', { address: 'github.com' }), task);
+    expect(outcome.status).toBe('denied');
+    expect(services.ui.openExternal).not.toHaveBeenCalled();
+  });
+
+  it('asks about a browser that the user wants to be asked about, though the level would let the step run', async () => {
+    const { port } = answering('chrome');
+    const { run, task, call, approvals, services, decisions } = setup(
+      { autonomy: 'ask-risky', appRules: [{ app: 'chrome', access: 'ask' }] },
+      { handlers: port },
+    );
+    approvals.autoAnswer = 'approved';
+    const outcome = await run(call('open_website', { address: 'github.com' }), task);
+    expect(outcome.status).toBe('done');
+    expect(decisions()).toEqual(['app.open ask app-ask']);
+    expect(services.ui.openExternal).toHaveBeenCalledTimes(1);
+  });
+
+  it('opens on its own in a browser that is allowed, where the level lets an allowed program run', async () => {
+    const { port } = answering('chrome');
+    const { run, task, call, approvals, services, decisions } = setup(
+      { autonomy: 'ask-risky', appRules: [{ app: 'chrome', access: 'allow' }] },
+      { handlers: port },
+    );
+    const outcome = await run(call('open_website', { address: 'github.com' }), task);
+    expect(outcome.status).toBe('done');
+    expect(approvals.asked).toHaveLength(0);
+    expect(decisions()).toEqual(['app.open allow autonomous']);
+    expect(services.ui.openExternal).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['Windows cannot say which program it is', answering(null).port],
+    ['the question to Windows fails', answering(new Error('no association')).port],
+    ['there is no way to ask Windows', undefined],
+  ])(
+    'asks when %s, though the level would let it run: the rules cannot be held to a program that is not known',
+    async (_why, port) => {
+      const { run, task, call, approvals, services, decisions } = setup(
+        { autonomy: 'ask-risky' },
+        port === undefined ? {} : { handlers: port },
+      );
+      approvals.autoAnswer = 'declined';
+      const outcome = await run(call('open_website', { address: 'github.com' }), task);
+      expect(outcome.status).toBe('declined');
+      expect(decisions()).toEqual(['app.open ask app-unknown']);
+      expect(approvals.asked).toHaveLength(1);
+      expect(services.ui.openExternal).not.toHaveBeenCalled();
+    },
+  );
+
+  it('asks Windows only about a step that hands something over: not a time, not an app that is named', async () => {
+    const { port, asked } = answering('chrome');
+    const { run, task, call, approvals } = setup({ autonomy: 'ask-risky' }, { handlers: port });
+    approvals.autoAnswer = 'approved';
+    await run(call('get_time'), task);
+    await run(call('open_app', { name: 'Notepad' }), task);
+    expect(asked).toEqual([]);
+    await run(call('open_website', { address: 'github.com' }), task);
+    expect(asked).toEqual([HTTPS]);
   });
 });

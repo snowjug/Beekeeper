@@ -10,6 +10,7 @@ import type { ActionTarget } from '@shared/guardian/policy';
 import type { GateRequest } from '../../guardian/gate';
 import { parseWebsite } from '../../commands/apps-web/domain';
 import { UNITS } from '../../commands/lib/units';
+import type { HandedOver } from './ports';
 import { defineTool, type HiveTool, type ToolPlan } from './types';
 import { line, paragraph } from './text';
 
@@ -34,6 +35,7 @@ function plan(
   slots: unknown,
   gate: GateRequest | null,
   confirmations?: Extract<ToolPlan, { ok: true }>['confirmations'],
+  opens?: HandedOver,
 ): ToolPlan {
   return {
     ok: true,
@@ -41,8 +43,12 @@ function plan(
     slots,
     gate,
     ...(confirmations === undefined ? {} : { confirmations }),
+    ...(opens === undefined ? {} : { opens }),
   };
 }
+
+/** A web address that Windows hands to the browser the user chose for its scheme. */
+const inTheBrowser = (scheme: 'http' | 'https'): HandedOver => ({ kind: 'address', scheme });
 
 function refuse(message: string): ToolPlan {
   return { ok: false, message };
@@ -129,6 +135,8 @@ const openWebsite = defineTool({
       'open-website',
       { url: site.url, host: site.host },
       request('app.open', `Open ${site.host} in the browser`, { detail: site.url }),
+      undefined,
+      inTheBrowser(site.url.startsWith('http:') ? 'http' : 'https'),
     );
   },
 });
@@ -143,6 +151,8 @@ const searchWeb = defineTool({
       'web-search',
       { engine: engine ?? 'bing', query },
       request('app.open', `Search the web for "${query}"`),
+      undefined,
+      inTheBrowser('https'),
     ),
 });
 
@@ -151,7 +161,13 @@ const playYoutube = defineTool({
   description: 'Search YouTube for something: opens the results in the default browser.',
   args: z.object({ query: line(200) }).strict(),
   plan: ({ query }) =>
-    plan('youtube', { query }, request('app.open', `Search YouTube for "${query}"`)),
+    plan(
+      'youtube',
+      { query },
+      request('app.open', `Search YouTube for "${query}"`),
+      undefined,
+      inTheBrowser('https'),
+    ),
 });
 
 const openWindowsSettings = defineTool({

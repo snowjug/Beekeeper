@@ -707,6 +707,47 @@ describe('programs that start other programs', () => {
   });
 });
 
+describe('a step that hands something to the program that Windows chooses', () => {
+  const open = (target: ActionTarget) => ({ kind: 'app.open' as const, target });
+
+  it('is held to the rules for the program it will open in: never refuses it, as it does an app that is named', () => {
+    const rules = [{ app: 'chrome', access: 'never' as const }];
+    for (const autonomy of AUTONOMY_LEVELS) {
+      expect(run(open({ app: 'chrome' }), { autonomy, appRules: rules }), autonomy).toMatchObject({
+        verdict: 'deny',
+        code: 'app-blocked',
+      });
+    }
+  });
+
+  it('asks first when the program is one the user wants to be asked about, though the level would let it run', () => {
+    const result = run(open({ app: 'chrome' }), {
+      autonomy: 'ask-risky',
+      appRules: [{ app: 'chrome', access: 'ask' }],
+    });
+    expect(result).toMatchObject({ verdict: 'ask', code: 'app-ask' });
+  });
+
+  it('asks when the program is not known, though the level would let it run: no rule can be held to it', () => {
+    const result = run(open({ appUnknown: true }), { autonomy: 'ask-risky' });
+    expect(result).toMatchObject({ verdict: 'ask', code: 'app-unknown', risk: 'low' });
+    expect(result.warnings).toHaveLength(1);
+    expect(run(open({}), { autonomy: 'ask-risky' })).toMatchObject({
+      verdict: 'allow',
+      code: 'low-risk',
+    });
+    // It only ever adds a question: a mode that refuses the step as such still does.
+    expect(run(open({ appUnknown: true }), { readOnly: true })).toMatchObject({
+      verdict: 'deny',
+      code: 'read-only',
+    });
+    expect(run(open({ appUnknown: true }), { autonomy: 'suggest' })).toMatchObject({
+      verdict: 'deny',
+      code: 'suggest-only',
+    });
+  });
+});
+
 describe('password fields', () => {
   it('refuses to type or press keys into one', () => {
     for (const kind of ['input.type', 'input.key'] as const) {

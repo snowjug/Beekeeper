@@ -464,6 +464,18 @@ Esc and the `stop` command both end up in one registry of everything that runs f
 8. Under **Try it** choose "Open an app (low)" and type `Task Manager` (the words a person says, not `taskmgr`) in
    "Program it touches". The answer must read **Refused**: "This app is on the never-touch list." Do the same with
    `Command Prompt` and `Git Bash`. Then add a "Never touch" rule for `code` and try `VS Code`: **Refused** as well.
+9. A web address, a search, a file and a mail draft open in the program that Windows chose for them, and the rules hold
+   for that program. Find out what your default browser is called (the name of its file without `.exe`, for example
+   `chrome` or `msedge`), add a "Never touch" rule for it, pick "Ask for risky steps" and, in a task, say `open
+github.com`. Nothing opens, and the task says the step is not allowed ("This app is on the never-touch list").
+   Change the rule to "Ask first": the task asks before it opens the page. Remove the rule: the page opens after the
+   usual question or on its own, as the level says. Repeat with a `.pdf` or `.docx` that `find_files` returned and the
+   program that is set for that kind of file, and with `write an e-mail to ...` and your mail program. Where the
+   program that Windows uses is a Store app or one that Windows cannot name (the check cannot be done with a rule), the
+   task asks before it opens the thing, at every level: "Beekeeper could not tell which app Windows opens this in".
+   This relies on AssocQueryStringW naming the program of a web address by the choice you made in Settings > Apps >
+   Default apps, which has never been run on Windows: if it names another program than your default browser, note
+   which.
 
 ### GU-06: Exclude sensitive applications from screen capture
 

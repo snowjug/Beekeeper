@@ -120,6 +120,10 @@ function setup(options: {
     logger,
     newId,
     now: () => NOW,
+    // The programs the user chose are known: what a step is held to is what it is about, and not an app it cannot name.
+    handlers: {
+      programFor: (what) => Promise.resolve(what.kind === 'file' ? 'winword' : 'outlook'),
+    },
   });
 
   const requests: ChatRequest[] = [];

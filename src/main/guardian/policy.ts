@@ -300,6 +300,17 @@ export function decide(input: PolicyInput, ctx: PolicyContext): Decision {
     });
   }
 
+  // A step that hands something to a program that Windows chose, when Beekeeper could not tell which one: no rule for
+  // apps can be held to a program that is not known, so it asks, whatever the level and the rules say.
+  if (outcome.verdict === 'allow' && target?.appUnknown === true) {
+    outcome = decision('ask', 'app-unknown', risk, {
+      warnings: [
+        ...warnings,
+        'Beekeeper could not tell which app this opens in, so your rules for apps could not be checked.',
+      ],
+    });
+  }
+
   if (outcome.verdict === 'allow' && ctx.tainted) {
     return decision('ask', 'tainted', risk, { warnings });
   }

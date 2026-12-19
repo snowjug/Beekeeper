@@ -508,6 +508,29 @@ describe('the steps Guardian is asked about', () => {
         .gate?.summary,
     ).toBe('Start a 10 minutes timer for tea');
   });
+
+  it('say which kind of address Windows will hand over, for the tools that open one in the default browser', () => {
+    const opens = (tool: string, args: unknown) =>
+      planOf({ tool, args, command: '', kind: null }).opens;
+    expect(opens('open_website', { address: 'github.com' })).toEqual({
+      kind: 'address',
+      scheme: 'https',
+    });
+    expect(opens('open_website', { address: 'http://example.org/a' })).toEqual({
+      kind: 'address',
+      scheme: 'http',
+    });
+    expect(opens('search_web', { query: 'pizza' })).toEqual({ kind: 'address', scheme: 'https' });
+    expect(opens('play_youtube', { query: 'cats' })).toEqual({ kind: 'address', scheme: 'https' });
+  });
+
+  it('say nothing of the kind for the tools that open an app that they name, or nothing', () => {
+    const opens = (tool: string, args: unknown) =>
+      planOf({ tool, args, command: '', kind: null }).opens;
+    expect(opens('open_app', { name: 'notepad' })).toBeUndefined();
+    expect(opens('open_windows_settings', { page: 'wifi' })).toBeUndefined();
+    expect(opens('get_time', {})).toBeUndefined();
+  });
 });
 
 describe('the arguments a model sends', () => {

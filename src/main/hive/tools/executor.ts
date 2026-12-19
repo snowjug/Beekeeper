@@ -18,8 +18,9 @@ import type {
 } from '../../commands/types';
 import type { GateRequest, GateRun, GuardTask } from '../../guardian/gate';
 import { observationOf } from './observation';
+import type { HandlerPort } from './ports';
 import type { Toolbox } from './toolbox';
-import { describeArgsProblem } from './types';
+import { describeArgsProblem, type ToolPlan } from './types';
 
 export type StepStatus = 'done' | 'refused' | 'denied' | 'declined' | 'stopped' | 'failed';
 
@@ -45,6 +46,11 @@ export interface ExecutorDeps {
   logger: Logger;
   newId: () => string;
   now?: () => Date;
+  /**
+   * Which program Windows starts for what a step hands over (a web address, a file, a mail draft). Without it no
+   * such step can say which program it is about, and each of them is asked about.
+   */
+  handlers?: HandlerPort;
 }
 
 export type ToolRunner = (call: ToolCall, task: GuardTask) => Promise<StepOutcome>;
@@ -102,6 +108,31 @@ function notRun(
     case 'stopped':
       return outcome(tool, 'stopped', `${summary}: stopped`, 'The user stopped the task.');
   }
+}
+
+/**
+ * What Guardian is asked about a step. A step that hands something to Windows, to be opened in the program that the user
+ * chose for it, is about that program: it is added to the step, so that the rules for apps hold for it as they do for an
+ * app that is named. A program that cannot be told is said to be unknown and never left out: a step that the rules
+ * cannot be held to must not look like one that has none.
+ */
+async function gateOf(
+  planned: Extract<ToolPlan, { ok: true }>,
+  handlers: HandlerPort | undefined,
+): Promise<GateRequest | null> {
+  const { gate, opens } = planned;
+  if (gate === null || opens === undefined) return gate;
+  let program: string | null = null;
+  try {
+    program = (await handlers?.programFor(opens)) ?? null;
+  } catch {
+    // A question to Windows that fails is an answer that is not known.
+  }
+  const target = {
+    ...gate.target,
+    ...(program === null ? { appUnknown: true } : { app: program }),
+  };
+  return { ...gate, target };
 }
 
 export function createToolRunner(deps: ExecutorDeps): ToolRunner {
@@ -178,10 +209,11 @@ export function createToolRunner(deps: ExecutorDeps): ToolRunner {
       return runIntent({ command: module, slots: planned.slots, score: 1, input: NO_INPUT }, ctx);
     };
 
-    const summary = planned.gate?.summary ?? `${name}`;
+    const gate = await gateOf(planned, deps.handlers);
+    const summary = gate?.summary ?? `${name}`;
     let result: CommandResult;
-    if (planned.gate !== null) {
-      const ran = await task.run(planned.gate, work);
+    if (gate !== null) {
+      const ran = await task.run(gate, work);
       if (ran.status === 'failed') {
         return outcome(
           name,
@@ -219,15 +251,15 @@ export function createToolRunner(deps: ExecutorDeps): ToolRunner {
         status = 'refused';
         continue;
       }
-      const gate: GateRequest = {
+      const question: GateRequest = {
         kind,
         summary: request.title,
         ...(request.detail === undefined ? {} : { detail: request.detail }),
         // The question is about the same app as the step it came from.
-        ...(planned.gate?.target === undefined ? {} : { target: planned.gate.target }),
+        ...(gate?.target === undefined ? {} : { target: gate.target }),
       };
       lastSummary = request.title;
-      const ran = await task.run(gate, () => request.run());
+      const ran = await task.run(question, () => request.run());
       if (ran.status === 'done') {
         lines.push(`Done: ${request.title}.`);
       } else if (ran.status === 'failed') {

@@ -44,6 +44,19 @@ export interface MailPort {
   compose(draft: MailDraft): Promise<boolean>;
 }
 
+/** What a step hands to Windows, to be opened in the program that the user chose for it. */
+export type HandedOver =
+  { kind: 'address'; scheme: 'http' | 'https' | 'mailto' } | { kind: 'file'; path: string };
+
+export interface HandlerPort {
+  /**
+   * The program that Windows starts for it, named as the rules for apps name programs (the file without its folder and
+   * ".exe", lower case), or null when that cannot be told: it never guesses, and a program that only hands the thing on
+   * to another one is no answer. Never rejects.
+   */
+  programFor(what: HandedOver): Promise<string | null>;
+}
+
 export interface UserQuestions {
   /**
    * Asks the user something in the bar and returns what they typed, or null when they dismissed the question or

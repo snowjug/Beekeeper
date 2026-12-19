@@ -210,6 +210,11 @@ export const ActionTargetSchema = z
     seen: z.string().max(400).optional(),
     /** Nothing could be read at the place of the step (an icon, an empty field, or the words of the picture could not be read). */
     unread: z.boolean().optional(),
+    /**
+     * The step hands something to the program that Windows has chosen for it (a web address, a file, a mail draft), and
+     * Beekeeper could not tell which program that is: no rule for apps can be held to it.
+     */
+    appUnknown: z.boolean().optional(),
     /** The control is a password field. */
     passwordField: z.boolean().optional(),
     /** The window is one of Beekeeper's own (the bar, a question, the settings): no step is ever done in it. */
@@ -260,6 +265,8 @@ export const DECISION_MESSAGES = {
   'capability-ask': 'Beekeeper asks permission before it looks at or uses this.',
   'unread-target':
     'Beekeeper could not read what is at that place on the screen, so it asks you before it presses it.',
+  'app-unknown':
+    'Beekeeper could not tell which app Windows opens this in, so it cannot check your rules for apps and asks you first.',
   // deny
   stopped: 'You stopped Beekeeper, so this step was dropped.',
   'unknown-kind': 'That is not something Beekeeper can do.',

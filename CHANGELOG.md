@@ -67,7 +67,9 @@ All notable changes to Beekeeper are documented here. The format follows
   name in your Documents, Desktop, Downloads and Pictures folders (names only), open a document, picture, sound or video
   it found (never a program or a script) and write an e-mail draft in your mail app. It never sends anything: the
   draft is yours to read and send. When it needs something only you know it asks, in the bar. Every step goes through
-  Guardian: it asks you first at the default level, read-only mode and the apps you never want touched apply, text it
+  Guardian: it asks you first at the default level, read-only mode and the apps you never want touched apply (also to
+  the program that Windows opens a web address, a file or a draft in: if your browser is "Never touch", a task does not
+  open a page in it, and where Windows cannot say which program it is the step asks), text it
   reads that looks like instructions to it raises every later step to a click and shows a warning on the task, and Esc
   stops everything. A task stops by itself after 24 steps or 10 minutes of work (both can be changed), and only one
   runs at a time. Questions and chat keep being answered in words, as before, and the whole feature is off until you

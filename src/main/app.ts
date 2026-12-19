@@ -87,6 +87,7 @@ import { createTimersService, openTimersStore } from './services/timers';
 import { createWeatherService } from './services/weather';
 import { createSystemApi } from './system';
 import { programsOf } from './system/appPrograms';
+import { createLazyHandlerPort } from './system/handlers';
 import { createLazyWindowProbe } from './system/windowProbe';
 import { readTaskbarTheme, TrayController } from './tray';
 import { TrayStateMachine } from './trayState';
@@ -627,6 +628,9 @@ export function bootstrap(mainDir: string): AppContext {
       openPath: async (path) => (await shell.openPath(path)) === '',
     }),
     mail: createMailPort({ openExternal: (url) => shell.openExternal(url) }),
+    // A web address, a file or a mail draft that a task opens is opened by the program the user chose for it, and the
+    // rules for apps are held to that program: Windows is asked which one it is before Guardian is.
+    handlers: createLazyHandlerPort(),
     drive: {
       desktop: screenEngine,
       // Which window is where, as Windows tells it: a step is asked about as the window it lands in, and Beekeeper's own

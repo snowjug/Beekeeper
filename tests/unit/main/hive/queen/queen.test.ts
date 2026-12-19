@@ -17,7 +17,7 @@ import { EmergencyStop } from '@main/guardian/stop';
 import { DesktopError, type DesktopPort, type ObserveOptions } from '@main/hive/drive/ports';
 import { createQueen, type QueenDeps } from '@main/hive/queen/queen';
 import { PLAN_OPTIONS } from '@main/hive/queen/planner';
-import type { FoundFile, MailDraft } from '@main/hive/tools/ports';
+import type { FoundFile, HandedOver, HandlerPort, MailDraft } from '@main/hive/tools/ports';
 import {
   createFakeLogger,
   createFakeServices,
@@ -72,6 +72,7 @@ function setup(
     isPrivate?: boolean;
     drive?: QueenDeps['drive'];
     services?: ReturnType<typeof createFakeServices>;
+    handlers?: HandlerPort;
   } = {},
 ) {
   const settings = SettingsSchema.parse({
@@ -142,6 +143,7 @@ function setup(
     newId: () => `id-${(counter += 1)}`,
     now: () => NOW,
     ...(options.drive === undefined ? {} : { drive: options.drive }),
+    ...(options.handlers === undefined ? {} : { handlers: options.handlers }),
   });
   return { queen, requests, optionsSeen, isAvailable, find, open, compose, approvals, settings };
 }
@@ -1544,5 +1546,80 @@ describe('the Queen at work', () => {
     expect(queen.port.start('find x').ok).toBe(true);
     expect(queen.port.start('find y')).toMatchObject({ ok: false, reason: 'busy' });
     await queen.manager.idle();
+  });
+});
+
+describe('the Queen and the program that Windows opens a thing in', () => {
+  const REQUEST = 'open github, the report and write to Priya';
+  const DRAFT = { to: 'priya@example.com', subject: 'Q3 report', body: 'Hi Priya, here it is.' };
+  const script: readonly (readonly RunEvent[])[] = [
+    [call('open_website', { address: 'github.com' }, 'a'), done],
+    [call('open_file', { path: REPORT.path }, 'b'), done],
+    [call('compose_email', DRAFT, 'c'), done],
+    [text('Done.'), done],
+  ];
+  const chosen = (what: HandedOver): string =>
+    what.kind === 'file' ? 'winword' : what.scheme === 'mailto' ? 'outlook' : 'chrome';
+
+  it('never opens a web address, a file or a draft in a program that is never touched, whatever the level', async () => {
+    const services = createFakeServices(allCommands);
+    const { queen, open, compose, approvals } = setup({
+      services,
+      guardian: {
+        autonomy: 'ask-risky',
+        appRules: [
+          { app: 'chrome', access: 'never' },
+          { app: 'winword', access: 'never' },
+          { app: 'outlook', access: 'never' },
+        ],
+      },
+      handlers: { programFor: (what) => Promise.resolve(chosen(what)) },
+      turns: script,
+    });
+    queen.port.start(REQUEST);
+    await queen.manager.idle();
+
+    expect(services.ui.openExternal).not.toHaveBeenCalled();
+    expect(open).not.toHaveBeenCalled();
+    expect(compose).not.toHaveBeenCalled();
+    expect(approvals.asked).toHaveLength(0);
+    expect(queen.manager.list()[0]?.steps).toMatchObject([
+      { state: 'denied' },
+      { state: 'denied' },
+      { state: 'denied' },
+    ]);
+  });
+
+  it('opens what it is allowed to, and only that, when one program is never touched and the others are not', async () => {
+    const services = createFakeServices(allCommands);
+    const { queen, open, compose } = setup({
+      services,
+      guardian: { autonomy: 'ask', appRules: [{ app: 'winword', access: 'never' }] },
+      handlers: { programFor: (what) => Promise.resolve(chosen(what)) },
+      turns: script,
+    });
+    queen.port.start(REQUEST);
+    await queen.manager.idle();
+
+    expect(services.ui.openExternal).toHaveBeenCalledTimes(1);
+    expect(open).not.toHaveBeenCalled();
+    expect(compose).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks about every one of them when Windows cannot say which program it is, at the level that lets small steps run', async () => {
+    const services = createFakeServices(allCommands);
+    const { queen, open, compose, approvals } = setup({
+      services,
+      guardian: { autonomy: 'ask-risky' },
+      handlers: { programFor: () => Promise.resolve(null) },
+      turns: script,
+    });
+    queen.port.start(REQUEST);
+    await queen.manager.idle();
+
+    expect(approvals.asked).toHaveLength(3);
+    expect(services.ui.openExternal).toHaveBeenCalledTimes(1);
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(compose).toHaveBeenCalledTimes(1);
   });
 });
