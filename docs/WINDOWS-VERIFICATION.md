@@ -619,11 +619,17 @@ cloud model is optional (step 7): it needs a key of any OpenAI-compatible servic
    sent to a place it was not entered for. Put the first address back and enter the key again. Changing only the path
    (`/v1` to `/v2`), or the case of the host, keeps the key. The same happens to the Azure key when the Azure
    **Endpoint** points at another host. The **Endpoint** field refuses an address with a user name (for example
-   `https://contoso.openai.azure.com@example.org`), a `?` or a `#`, and plain http.
+   `https://contoso.openai.azure.com@example.org`), a `?` or a `#`, and plain http. Also check what only the program
+   can enforce: with `AZURE_OPENAI_ENDPOINT` and `AZURE_OPENAI_KEY` set in `%APPDATA%\Beekeeper\.env` (and no endpoint in
+   Settings), Azure works; type another endpoint in Settings and the Azure card is not usable any more (the key of the
+   environment is not sent to it); clear the field and it works again. Enter a key in Settings with the endpoint of the
+   environment in effect, close Beekeeper, change `AZURE_OPENAI_ENDPOINT` in the `.env` file and start it again: the
+   key is not used for the new endpoint, and `secrets.json` shows only the address that it is bound to, never the key.
 9. Press **Remove model** on each card, then **Yes, remove the model**. The cards disappear, "No models added yet"
    is back, and the key of the cloud model is gone (add the model again: **API key** is empty).
 10. Close Settings, open `%APPDATA%\Beekeeper\settings.json` in Notepad: it holds no key, only the addresses and model
-    names of the models that are left. `%APPDATA%\Beekeeper\secrets.json` is unreadable text.
+    names of the models that are left. `%APPDATA%\Beekeeper\secrets.json` holds the keys as unreadable text and, for each
+    key that goes to an address, the origin (host) that it is bound to, which is readable and holds no secret.
 
 ### AI-04: Automatic model selection based on task requirements
 

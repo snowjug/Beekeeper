@@ -35,8 +35,9 @@ All notable changes to Beekeeper are documented here. The format follows
   OpenAI-compatible cloud service: give it a name, an address, a model name and, for a cloud service, your own key.
   Each model has a "Test connection" button, what it is best for (quick answers, in between, careful thinking),
   switches for tools and pictures, an optional price per million tokens and a "Remove model" button that also deletes
-  its key. A key stays with the address it was entered for: change a model's address (or the Azure endpoint) to another
-  host and its key is deleted, so it is never sent where it was not entered. A new model starts turned off, and the card says in plain words whether questions stay on this PC or go to
+  its key. A key stays with the address it is first used for: change a model's address (or the Azure endpoint) to another
+  host and its key is deleted, so it is never sent where it was not entered, and the Azure key of the environment
+  (`AZURE_OPENAI_KEY`) is used only with the endpoint of the environment (`AZURE_OPENAI_ENDPOINT`). A new model starts turned off, and the card says in plain words whether questions stay on this PC or go to
   the cloud and what is still missing. A model on this PC gets two minutes to load before its first word, and when it
   does not answer the message says to start it instead of blaming the internet.
 - **Choosing between models (Settings > AI).** Once a model is set up, "Choosing a model" lets you pick quick answers

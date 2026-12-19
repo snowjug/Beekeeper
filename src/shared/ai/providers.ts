@@ -98,3 +98,16 @@ export function safeBaseUrl(value: string): string | null {
   if (!secure && !onThisPc) return null;
   return url.href.replace(/\/+$/, '');
 }
+
+/**
+ * Where an address leads: its scheme, host and port, and no path ("https://a.example/v1" and "https://A.example:443"
+ * are one place). Null for an address that cannot lead anywhere.
+ */
+export function originOfAddress(address: string): string | null {
+  try {
+    const { origin } = new URL(address.trim());
+    return origin === 'null' ? null : origin;
+  } catch {
+    return null;
+  }
+}

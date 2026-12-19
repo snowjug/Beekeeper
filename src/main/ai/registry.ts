@@ -5,6 +5,7 @@
  */
 import {
   isLoopbackUrl,
+  originOfAddress,
   safeBaseUrl,
   type ModelCapability,
   type ProviderInfo,
@@ -105,7 +106,14 @@ export function createRegistry(deps: RegistryDeps): Registry {
           endpoint: config.endpoint,
           deployment: config.deployment,
           apiVersion: config.apiVersion,
-          apiKey: () => resolveAzureConfig(deps.settings(), deps.keys, deps.env)?.apiKey ?? null,
+          // The key is for the address in use now: a request that was prepared for another address is not given it.
+          apiKey: () => {
+            const now = resolveAzureConfig(deps.settings(), deps.keys, deps.env);
+            return now !== null &&
+              originOfAddress(now.endpoint) === originOfAddress(config.endpoint)
+              ? now.apiKey
+              : null;
+          },
           tier: settings.ai.azureTier,
           capabilities: info.capabilities,
           price: settings.ai.azurePrice,
@@ -121,7 +129,16 @@ export function createRegistry(deps: RegistryDeps): Registry {
         label: provider.label,
         baseUrl: provider.baseUrl,
         model: provider.model,
-        apiKey: () => deps.keys.get(llmKeyName(provider.id)),
+        apiKey: () => {
+          const now = deps
+            .settings()
+            .ai.llmProviders.find((candidate) => candidate.id === provider.id);
+          // The key is for the address in use now: a request that was prepared for another address is not given it.
+          return now !== undefined &&
+            originOfAddress(now.baseUrl) === originOfAddress(provider.baseUrl)
+            ? deps.keys.get(llmKeyName(provider.id))
+            : null;
+        },
         tier: provider.tier,
         capabilities: capabilitiesOf(provider),
         price: provider.price,

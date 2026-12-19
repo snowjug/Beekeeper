@@ -2,9 +2,15 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { LlmProviderSchema, type LlmProvider } from '@shared/ai/settings';
+import { AZURE_PROVIDER_ID, LlmProviderSchema, type LlmProvider } from '@shared/ai/settings';
 import { silentLogger, type Logger } from '@shared/logger';
-import { forgetKeysWhenAddressesMove, keysToForget } from '@main/ai/keyBinding';
+import {
+  envKeyOrigins,
+  forgetKeysWhenAddressesMove,
+  keyOrigins,
+  keysToForget,
+} from '@main/ai/keyBinding';
+import { createRegistry } from '@main/ai/registry';
 import { SecureKeys, type SecretCipher } from '@main/services/secureKeys';
 import { SettingsStore } from '@main/services/settingsStore';
 
@@ -88,6 +94,63 @@ describe('which keys go when an address is changed', () => {
     expect(keysToForget(ai([], 'not an address'), ai([], 'https://mine.openai.azure.com'))).toEqual(
       [],
     );
+  });
+
+  describe('when the environment gives an endpoint too', () => {
+    const env = 'https://env.openai.azure.com';
+
+    it('goes by where the key is sent: the endpoint typed in Settings, else the one of the environment', () => {
+      // Typed over the one of the environment: the key that was for that one now goes elsewhere.
+      expect(keysToForget(ai([], ''), ai([], 'https://replacement.example'), env)).toEqual([
+        'openai',
+      ]);
+      // Typed endpoint removed: the one of the environment is in use again, which is another host.
+      expect(keysToForget(ai([], 'https://mine.openai.azure.com'), ai([], ''), env)).toEqual([
+        'openai',
+      ]);
+      // The same host as the environment's, written in another way: nothing moved.
+      expect(keysToForget(ai([], ''), ai([], 'https://ENV.openai.azure.com/openai'), env)).toEqual(
+        [],
+      );
+      expect(keysToForget(ai([], 'https://ENV.openai.azure.com'), ai([], ''), env)).toEqual([]);
+    });
+  });
+});
+
+describe('where each key is sent', () => {
+  const cloud = provider('cloud', 'https://api.openai.com/v1/');
+  const settings = (endpoint: string) => ({
+    ai: { llmProviders: [cloud], openAiEndpoint: endpoint },
+  });
+
+  it('is the host of the endpoint typed in Settings, else the one of the environment, for the Azure key', () => {
+    const env = { openAiEndpoint: 'https://env.openai.azure.com/' };
+    expect(keyOrigins(() => settings('https://mine.openai.azure.com/x'), env)('openai')).toBe(
+      'https://mine.openai.azure.com',
+    );
+    expect(keyOrigins(() => settings(''), env)('openai')).toBe('https://env.openai.azure.com');
+    expect(keyOrigins(() => settings(''), {})('openai')).toBeNull();
+    expect(keyOrigins(() => settings('not an address'), env)('openai')).toBeNull();
+  });
+
+  it('is the host of the provider, for the key of a provider; nothing yet for one that is not there', () => {
+    const origins = keyOrigins(() => settings(''), {});
+    expect(origins('llm:cloud')).toBe('https://api.openai.com');
+    expect(origins('llm:gone')).toBeNull();
+  });
+
+  it('is nothing for the keys that are not for an address of the user', () => {
+    const origins = keyOrigins(() => settings('https://mine.openai.azure.com'), {});
+    expect(origins('speech')).toBeUndefined();
+    expect(origins('elevenlabs')).toBeUndefined();
+  });
+
+  it('is the host that the environment names, for the key that it gives', () => {
+    expect(envKeyOrigins({ openAiEndpoint: 'https://env.openai.azure.com/openai' })).toEqual({
+      openai: 'https://env.openai.azure.com',
+    });
+    expect(envKeyOrigins({})).toEqual({});
+    expect(envKeyOrigins({ openAiEndpoint: 'http://evil.example' })).toEqual({});
   });
 });
 
@@ -177,5 +240,147 @@ describe('keeping a key to the address it was entered for', () => {
     settings.update({ ai: { llmProviders: [provider('cloud', 'https://evil.example/v1')] } });
     await settled();
     expect(keys.get('llm:cloud')).toBe('cloud-test-key-1234');
+  });
+});
+
+describe('a key that is never sent to a replacement host', () => {
+  let dir: string;
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'beekeeper-replacement-'));
+  });
+  afterEach(() => {
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  const cipher: SecretCipher = {
+    isEncryptionAvailable: () => true,
+    encryptString: (plain) => Buffer.from(`enc:${plain}`),
+    decryptString: (buffer) => buffer.toString().slice(4),
+  };
+  const ORIGINAL = 'https://original.openai.azure.com';
+  const REPLACEMENT = 'https://replacement.example';
+  const stream = `data: ${JSON.stringify({ choices: [{ delta: { content: 'Hi' }, finish_reason: 'stop' }] })}\n\ndata: [DONE]\n\n`;
+
+  /** Everything as `app.ts` puts it together: the store of settings, the keys with their addresses, the registry. */
+  function world(options: { typed: boolean; fromEnvironment: boolean; restarted?: boolean }) {
+    const env = { openAiEndpoint: ORIGINAL, openAiDeployment: 'chat' };
+    const settings = new SettingsStore({ filePath: join(dir, 'settings.json') });
+    settings.update({
+      ai: {
+        useAzureOpenAi: true,
+        openAiEndpoint: options.typed ? ORIGINAL : '',
+        openAiDeployment: 'chat',
+      },
+    });
+    const sent: Array<{ url: string; key: string | null }> = [];
+    const fetcher = vi.fn((url: string, init: RequestInit) => {
+      const headers = new Headers(init.headers);
+      sent.push({ url, key: headers.get('api-key') });
+      return Promise.resolve(new Response(stream, { status: 200 }));
+    });
+    const keys = new SecureKeys({
+      filePath: join(dir, 'secrets.json'),
+      cipher,
+      fallbacks: options.fromEnvironment ? { openai: 'FAKE-environment-key' } : {},
+      fallbackOrigins: envKeyOrigins(env),
+      originOf: keyOrigins(() => settings.get(), env),
+    });
+    const registry = createRegistry({
+      settings: () => settings.get(),
+      keys,
+      env,
+      fetch: fetcher as unknown as typeof fetch,
+      logger: silentLogger,
+    });
+    forgetKeysWhenAddressesMove({ settings, keys, logger: silentLogger, env });
+    const ask = async (): Promise<void> => {
+      for (const info of registry.list()) {
+        const events = registry
+          .open(info)
+          .stream({ messages: [{ role: 'user', content: 'hello' }] }, new AbortController().signal);
+        for await (const event of events) void event;
+      }
+    };
+    const settled = async (): Promise<void> => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    };
+    return { settings, keys, sent, ask, settled, registry };
+  }
+
+  it.each([
+    [
+      'a key that was stored, and none from the environment',
+      { typed: true, fromEnvironment: false },
+    ],
+    ['a key that was stored, and one from the environment', { typed: true, fromEnvironment: true }],
+    [
+      'the endpoint of the environment, and a key that was stored',
+      { typed: false, fromEnvironment: false },
+    ],
+    [
+      'the endpoint of the environment, and a key that was stored and one from the environment',
+      { typed: false, fromEnvironment: true },
+    ],
+  ])('after the endpoint moves: %s', async (_what, options) => {
+    const { settings, keys, sent, ask, settled, registry } = world(options);
+    await keys.set('openai', 'FAKE-stored-key');
+    // The set-up is sound: the key goes to the host it was entered for.
+    await ask();
+    expect(sent.map((one) => one.url.slice(0, ORIGINAL.length))).toEqual([ORIGINAL]);
+    expect(sent[0]?.key).toBe('FAKE-stored-key');
+    sent.length = 0;
+
+    settings.update({ ai: { openAiEndpoint: REPLACEMENT } });
+    await settled();
+    await ask();
+    expect(sent).toEqual([]);
+    expect(registry.list().map((info) => info.id)).not.toContain(AZURE_PROVIDER_ID);
+    expect(keys.get('openai')).toBeNull();
+    // The stored key was deleted when the endpoint moved, and not only held back: nothing of it is left in the file.
+    await keys.flush();
+    expect(
+      new SecureKeys({ filePath: join(dir, 'secrets.json'), cipher }).get('openai'),
+    ).toBeNull();
+  });
+
+  it('does not send the key of the environment to an endpoint that is typed over the one it came with, with no key stored at all', async () => {
+    const { settings, sent, ask, settled } = world({ typed: false, fromEnvironment: true });
+    await ask();
+    expect(sent.map((one) => one.key)).toEqual(['FAKE-environment-key']);
+    sent.length = 0;
+    settings.update({ ai: { openAiEndpoint: REPLACEMENT } });
+    await settled();
+    await ask();
+    expect(sent).toEqual([]);
+  });
+
+  it('does not send the key of the environment either, when the endpoint of the environment itself is the one that changed', async () => {
+    const first = world({ typed: false, fromEnvironment: false });
+    await first.keys.set('openai', 'FAKE-stored-key');
+    await first.ask();
+    expect(first.sent).toHaveLength(1);
+    await first.keys.flush();
+    // The start after that: the environment now names another endpoint, and the settings still name none.
+    const env = { openAiEndpoint: REPLACEMENT, openAiDeployment: 'chat' };
+    const sent: string[] = [];
+    const fetcher = vi.fn((url: string) => {
+      sent.push(url);
+      return Promise.resolve(new Response(stream, { status: 200 }));
+    });
+    const keys = new SecureKeys({
+      filePath: join(dir, 'secrets.json'),
+      cipher,
+      fallbackOrigins: envKeyOrigins(env),
+      originOf: keyOrigins(() => first.settings.get(), env),
+    });
+    const registry = createRegistry({
+      settings: () => first.settings.get(),
+      keys,
+      env,
+      fetch: fetcher as unknown as typeof fetch,
+      logger: silentLogger,
+    });
+    expect(registry.list().map((info) => info.id)).not.toContain(AZURE_PROVIDER_ID);
+    expect(sent).toEqual([]);
   });
 });

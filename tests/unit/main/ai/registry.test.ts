@@ -260,6 +260,36 @@ describe('opening a provider', () => {
     });
   });
 
+  it('gives no key to a request that was prepared for an Azure endpoint that is no longer the one in use', async () => {
+    const { registry, configure, fetchMock } = setup(AZURE_AI, { openai: 'azure-key' });
+    const info = registry.list()[0];
+    if (info === undefined) throw new Error('Azure should be listed');
+    const provider = registry.open(info);
+    configure({ ...AZURE_AI, openAiEndpoint: 'https://replacement.example' });
+    await expect(read(provider)).rejects.toThrow(AiError);
+    expect(fetchMock).not.toHaveBeenCalled();
+    // The same place written another way is the same place: the key goes where it always went.
+    configure({ ...AZURE_AI, openAiEndpoint: 'https://CONTOSO.openai.azure.com/openai' });
+    expect(await read(provider)).toContainEqual({ type: 'text', delta: 'Hi' });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('gives no key to a request that was prepared for an address of a provider that has since moved', async () => {
+    const { registry, configure, fetchMock } = setup(
+      { llmProviders: [OPENAI] },
+      { 'llm:openai': 'sk-own-key' },
+    );
+    const info = registry.list()[0];
+    if (info === undefined) throw new Error('OpenAI should be listed');
+    const provider = registry.open(info);
+    configure({ llmProviders: [{ ...OPENAI, baseUrl: 'https://evil.example/v1' }] });
+    await expect(read(provider)).rejects.toThrow(AiError);
+    expect(fetchMock).not.toHaveBeenCalled();
+    configure({ llmProviders: [{ ...OPENAI, baseUrl: 'https://api.openai.com/v2' }] });
+    await read(provider);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
   it('fails to set up when the provider has gone since it was listed', () => {
     const { registry, configure } = setup({ llmProviders: [OPENAI] }, { 'llm:openai': 'k' });
     const info = registry.list()[0];

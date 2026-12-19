@@ -26,7 +26,7 @@ import { APP_ORIGIN } from '@shared/windows';
 import { AiService } from './ai/aiService';
 import { AzureOpenAiClient } from './ai/azureOpenAi';
 import { createChatRunner } from './ai/chatRunner';
-import { forgetKeysWhenAddressesMove } from './ai/keyBinding';
+import { envKeyOrigins, forgetKeysWhenAddressesMove, keyOrigins } from './ai/keyBinding';
 import { createRegistry } from './ai/registry';
 import { UsageMeter } from './ai/usageMeter';
 import { buildSettingsView } from './settingsView';
@@ -196,6 +196,10 @@ export function bootstrap(mainDir: string): AppContext {
       ...(azureEnv.speechKey ? { speech: azureEnv.speechKey } : {}),
       ...(azureEnv.openAiKey ? { openai: azureEnv.openAiKey } : {}),
     },
+    // A key goes to one address: the key of the environment to the endpoint that the environment gives with it, and a
+    // key that was entered to the address it was first used for. Where each is sent is read from the settings at every use.
+    fallbackOrigins: envKeyOrigins(azureEnv),
+    originOf: keyOrigins(() => settings.get(), azureEnv),
     logger,
   });
   const settingsView = () => buildSettingsView(settings.get(), keys);
@@ -694,7 +698,7 @@ export function bootstrap(mainDir: string): AppContext {
 
   // ---- live settings ------------------------------------------------------------------------------
   // A key goes only to the address it was entered for: when an address moves to another host, its key is deleted.
-  forgetKeysWhenAddressesMove({ settings, keys, logger });
+  forgetKeysWhenAddressesMove({ settings, keys, env: azureEnv, logger });
   const applyLoginItem = (enabled: boolean): void => {
     if (!app.isPackaged || portable) return;
     app.setLoginItemSettings({ openAtLogin: enabled, args: ['--hidden'] });

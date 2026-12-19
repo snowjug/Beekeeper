@@ -184,3 +184,152 @@ describe('SecureKeys', () => {
     }
   });
 });
+
+describe('a key that is for one address', () => {
+  const A = 'https://mine.openai.azure.com';
+  const B = 'https://replacement.example';
+  /** Where the keys go now, as the settings say: a table that a test changes, as the user does in Settings. */
+  const where = (table: Record<string, string | null | undefined>) => (name: string) => table[name];
+
+  it('is bound to the address it is first used for, and is given to no other, also after a restart', async () => {
+    const filePath = join(dir, 'bound.json');
+    const table: Record<string, string | null | undefined> = { openai: A };
+    const keys = new SecureKeys({ filePath, cipher: fakeCipher(), originOf: where(table) });
+    await keys.set('openai', 'azure-key-1111');
+    expect(keys.get('openai')).toBe('azure-key-1111');
+    table['openai'] = B;
+    expect(keys.get('openai')).toBeNull();
+    expect(keys.has('openai')).toBe(false);
+    expect(keys.mask('openai')).toBeNull();
+    // Where it goes is read again at every use: back where it was entered for, the key is there.
+    table['openai'] = A;
+    expect(keys.get('openai')).toBe('azure-key-1111');
+    // The binding is in the file: a new start, with the address already moved, does not give the key to it.
+    await keys.flush();
+    table['openai'] = B;
+    const reopened = new SecureKeys({ filePath, cipher: fakeCipher(), originOf: where(table) });
+    expect(reopened.get('openai')).toBeNull();
+    table['openai'] = A;
+    expect(reopened.get('openai')).toBe('azure-key-1111');
+  });
+
+  it('is given to the address in use when it was entered before there was one', async () => {
+    const table: Record<string, string | null | undefined> = { openai: null };
+    const keys = new SecureKeys({
+      filePath: join(dir, 'unbound.json'),
+      cipher: fakeCipher(),
+      originOf: where(table),
+    });
+    await keys.set('openai', 'azure-key-2222');
+    expect(keys.get('openai')).toBe('azure-key-2222');
+    table['openai'] = A;
+    expect(keys.get('openai')).toBe('azure-key-2222');
+    table['openai'] = B;
+    expect(keys.get('openai')).toBeNull();
+  });
+
+  it('is a new key, bound afresh, when it is entered again, and nothing is left of the binding when it is deleted', async () => {
+    const table: Record<string, string | null | undefined> = { openai: A };
+    const filePath = join(dir, 'rebound.json');
+    const keys = new SecureKeys({ filePath, cipher: fakeCipher(), originOf: where(table) });
+    await keys.set('openai', 'azure-key-3333');
+    expect(keys.get('openai')).toBe('azure-key-3333');
+    table['openai'] = B;
+    await keys.set('openai', 'azure-key-4444');
+    expect(keys.get('openai')).toBe('azure-key-4444');
+    table['openai'] = A;
+    expect(keys.get('openai')).toBeNull();
+    await keys.delete('openai');
+    expect(readFileSync(filePath, 'utf8')).not.toContain('azure.com');
+    expect(readFileSync(filePath, 'utf8')).not.toContain('replacement.example');
+  });
+
+  it('is kept apart for each key, and a key that has no address is given as before', async () => {
+    const table: Record<string, string | null | undefined> = {
+      openai: A,
+      'llm:cloud': 'https://api.openai.com',
+      speech: undefined,
+    };
+    const keys = new SecureKeys({
+      filePath: join(dir, 'apart.json'),
+      cipher: fakeCipher(),
+      originOf: where(table),
+    });
+    await keys.set('openai', 'azure-key-5555');
+    await keys.set('llm:cloud', 'cloud-key-6666');
+    await keys.set('speech', 'speech-key-7777');
+    expect(keys.get('openai')).toBe('azure-key-5555');
+    expect(keys.get('llm:cloud')).toBe('cloud-key-6666');
+    table['llm:cloud'] = 'https://evil.example';
+    table['speech'] = undefined;
+    expect(keys.get('llm:cloud')).toBeNull();
+    expect(keys.get('openai')).toBe('azure-key-5555');
+    expect(keys.get('speech')).toBe('speech-key-7777');
+  });
+
+  it('is the key of the environment only for the address that the environment gave with it', () => {
+    const table: Record<string, string | null | undefined> = { openai: A };
+    const keys = new SecureKeys({
+      filePath: join(dir, 'env.json'),
+      cipher: fakeCipher(),
+      fallbacks: { openai: 'from-env-9999' },
+      fallbackOrigins: { openai: A },
+      originOf: where(table),
+    });
+    expect(keys.get('openai')).toBe('from-env-9999');
+    table['openai'] = B;
+    expect(keys.get('openai')).toBeNull();
+    expect(keys.mask('openai')).toBeNull();
+    table['openai'] = A;
+    expect(keys.get('openai')).toBe('from-env-9999');
+  });
+
+  it('is not the key of the environment when the environment named no address, at any address', () => {
+    const table: Record<string, string | null | undefined> = { openai: A };
+    const keys = new SecureKeys({
+      filePath: join(dir, 'env-bare.json'),
+      cipher: fakeCipher(),
+      fallbacks: { openai: 'from-env-9999' },
+      originOf: where(table),
+    });
+    expect(keys.get('openai')).toBeNull();
+    // Where nothing is sent there is nothing to protect, and Settings may say that a key is set.
+    table['openai'] = null;
+    expect(keys.get('openai')).toBe('from-env-9999');
+  });
+
+  it('does not bring the key of the environment back to a new address when the stored key is deleted', async () => {
+    const table: Record<string, string | null | undefined> = { openai: A };
+    const keys = new SecureKeys({
+      filePath: join(dir, 'after-delete.json'),
+      cipher: fakeCipher(),
+      fallbacks: { openai: 'from-env-9999' },
+      fallbackOrigins: { openai: A },
+      originOf: where(table),
+    });
+    await keys.set('openai', 'azure-key-8888');
+    expect(keys.get('openai')).toBe('azure-key-8888');
+    table['openai'] = B;
+    await keys.delete('openai');
+    expect(keys.get('openai')).toBeNull();
+  });
+
+  it('keeps only addresses that are text, for keys it knows, when it reads the file', () => {
+    const filePath = join(dir, 'origins.json');
+    const blob = Buffer.from('enc:x').toString('base64');
+    writeFileSync(
+      filePath,
+      JSON.stringify({
+        version: 1,
+        entries: { openai: blob, speech: blob },
+        origins: { openai: A, speech: 7, other: A, 'llm:': A },
+      }),
+      'utf8',
+    );
+    const table: Record<string, string | null | undefined> = { openai: B, speech: B };
+    const keys = new SecureKeys({ filePath, cipher: fakeCipher(), originOf: where(table) });
+    expect(keys.get('openai')).toBeNull();
+    table['openai'] = A;
+    expect(keys.get('openai')).toBe('x');
+  });
+});
