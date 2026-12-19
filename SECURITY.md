@@ -321,8 +321,9 @@ architecture is built around "renderers cannot do anything the main process has 
   the words of one end cannot cover a change at the other. What can still change is what changes while the picture is
   read, which is a matter of a second or two.
   What is typed, pressed or pasted in File Explorer (its address bar starts programs, as does Enter on a file) or in the
-  Start menu and search, and every click or drag in the Start menu and search, always asks, whatever the rules and the
-  level say; File Explorer clicks are not asked about for this reason, so allowing it lets a task open the files there.
+  Start menu and search, and every click or drag in File Explorer, the Start menu and search, always asks, whatever the
+  rules and the level say: a double-click on a file in File Explorer runs it, and the same program is the desktop and the
+  taskbar, so allowing File Explorer does not let a task click there on its own.
   A label or a window title is read as a person reads it (hidden characters are dropped, full-width letters become
   ordinary ones) before it is matched against the words that make a step ask, such as Send, Delete or Sign in; letters
   of another alphabet that only look like Latin ones are not recognised. A title is kept to 300 characters: a window

@@ -140,7 +140,8 @@ All notable changes to Beekeeper are documented here. The format follows
   is only its word for it: the words at the place of a click or a drag are read on this PC too, so that a button that
   reads Send or Delete asks whatever the task calls it, a place that reads Paste needs the clipboard permission, and a
   place where nothing can be read (an icon, an empty field) always asks. What is typed, pressed or pasted in File Explorer
-  or the Start menu, and every click in the Start menu and search, always asks too, since they start programs. A task
+  or the Start menu, and every click or drag in File Explorer, the Start menu and search, always asks too, since they start
+  programs (a double-click on a file in File Explorer runs it). A task
   that works the screen says so on its card
   ("Using your screen. Press Esc twice to stop it.") for as long as it goes on.
 
@@ -317,6 +318,16 @@ All notable changes to Beekeeper are documented here. The format follows
   "Unavailable" and offers "Try again", and an engine that is on the PC can still be removed), and the lines of a task card
   that say what you asked and what the task does now break a very long file name instead of running past the side of the
   bar.
+- A step on the screen that ended in doubt (the engine did not answer, it was stopped, the screen was switched off or
+  read-only mode came on while it was under way) is told to the model as one that may have been done, so that it looks
+  before it tries again, and the task is checked before it may end well, as after a step that worked. A step that the
+  engine did and whose result could not be seen (you took over, or a look failed) is told as done, with what could not be
+  seen, and no longer as failed, so that it is not done twice.
+- Reading a window no longer reads another one when the window that has the keys is one of yours that the list of windows
+  does not have (it took the keys after the list was made): the read is dropped as one of a window that changed.
+- Cancelling the download of the screen engine in the moment that it is unpacked, checked or put in place now ends the
+  install and leaves nothing of it (before, the engine was installed and the card said it was ready); a cancel that comes
+  after the install is done finds it done.
 
 ## [1.1.1] - 2026-11-11
 
