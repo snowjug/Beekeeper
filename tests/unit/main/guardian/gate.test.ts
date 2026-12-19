@@ -936,6 +936,60 @@ describe('permission to look', () => {
       });
       expect(approvals.asked).toHaveLength(0);
     });
+
+    describe('when the clipboard is switched from allowed to asked while the question about the step is open', () => {
+      const plain: GateRequest = {
+        kind: 'clipboard.paste',
+        summary: 'Press ctrl+v',
+        target: { app: 'notepad', title: 'Notes' },
+      };
+
+      it('is asked again, with the permission going with it, though what the step is asked for is the same, and runs when that is answered yes', async () => {
+        const { guardian, approvals, change } = setup({ clipboardAccess: 'allow' });
+        approvals.onAsk = (asked) => {
+          if (approvals.asked.length === 1) change({ clipboardAccess: 'ask' });
+          asked.answer('approved');
+        };
+        const task = guardian.beginTask({ taskId: 'a', actor: 'queen' });
+        const execute = vi.fn(() => Promise.resolve(1));
+
+        expect(await task.run(plain, execute)).toMatchObject({
+          status: 'done',
+          approvedBy: 'user',
+        });
+        expect(approvals.asked).toHaveLength(2);
+        expect(approvals.asked[0]?.prompt.detail).not.toContain('use what is on your clipboard');
+        expect(approvals.asked[1]?.prompt.detail).toContain('use what is on your clipboard');
+        expect(execute).toHaveBeenCalledTimes(1);
+      });
+
+      it('does not run the step when the question that the permission comes with is declined, and gives no permission', async () => {
+        const { guardian, approvals, change } = setup({ clipboardAccess: 'allow' });
+        approvals.onAsk = (asked) => {
+          if (approvals.asked.length === 1) change({ clipboardAccess: 'ask' });
+          asked.answer(approvals.asked.length === 1 ? 'approved' : 'declined');
+        };
+        const task = guardian.beginTask({ taskId: 'a', actor: 'queen' });
+        const execute = vi.fn(() => Promise.resolve(1));
+
+        expect(await task.run(plain, execute)).toMatchObject({ status: 'declined' });
+        expect(execute).not.toHaveBeenCalled();
+        // Nothing was given: the next paste is asked about, with the permission, again.
+        approvals.onAsk = (asked) => {
+          asked.answer('declined');
+        };
+        expect((await task.authorize(plain)).status).toBe('declined');
+        expect(approvals.asked[2]?.prompt.detail).toContain('use what is on your clipboard');
+      });
+
+      it('is not asked again for the permission that the first question already asked for and was answered yes', async () => {
+        const { guardian, approvals } = setup({ clipboardAccess: 'ask' });
+        approvals.autoAnswer = 'approved';
+        const task = guardian.beginTask({ taskId: 'a', actor: 'queen' });
+        expect(await task.run(plain, () => Promise.resolve(1))).toMatchObject({ status: 'done' });
+        expect(approvals.asked).toHaveLength(1);
+      });
+    });
   });
 });
 

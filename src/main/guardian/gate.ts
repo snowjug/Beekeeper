@@ -191,12 +191,15 @@ function synthetic(code: DecisionCode, risk: Decision['risk'] = 'forbidden'): De
 
 /**
  * Whether the question that was answered said everything that the step is asked about now: the same reason first, and
- * nothing said now (orders that were read, a place that could not be read) that the question did not say. A yes to a
- * question is an answer to what it said, and to nothing else.
+ * nothing said now (orders that were read, a place that could not be read) and no permission asked for now (the clipboard
+ * was switched from allowed to asked) that the question did not say. A yes to a question is an answer to what it said, and
+ * to nothing else.
  */
 function saidEverything(asked: Decision, now: Decision): boolean {
   return (
-    now.code === asked.code && now.warnings.every((warning) => asked.warnings.includes(warning))
+    now.code === asked.code &&
+    now.warnings.every((warning) => asked.warnings.includes(warning)) &&
+    (now.capability === undefined || now.capability === asked.capability)
   );
 }
 
