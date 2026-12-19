@@ -159,9 +159,23 @@ export class DeskDiveEngine implements DesktopPort {
     // A box is placed in the pixels of a screen that was seen. It is never seen for this: a picture of the screen is
     // taken by a look, which the user allowed and which is checked again at every step. Without one, the box is refused.
     const wire = toWireShapes(shapes, this.bounds);
-    await this.call('overlay_annotate', { shapes: [] }, signal, this.timeouts.actMs);
-    if (wire.length > 0) {
-      await this.call('overlay_annotate', { shapes: wire }, signal, this.timeouts.actMs);
+    await this.annotate([], signal);
+    if (wire.length > 0) await this.annotate(wire, signal);
+  }
+
+  /**
+   * One call of the overlay. A program that answers that it could not do it (a result that says it is an error, which is
+   * no failure of the call) has neither cleared nor drawn: it is a refusal, since whoever asked takes the marks to be as
+   * it said, and reads the screen, or acts on it, on that.
+   */
+  private async annotate(
+    shapes: Array<Record<string, unknown>>,
+    signal: AbortSignal,
+  ): Promise<void> {
+    const result = await this.call('overlay_annotate', { shapes }, signal, this.timeouts.actMs);
+    if (result.isError === true) {
+      this.deps.logger.warn('DeskDive answered that it could not change the marks');
+      throw failure('rejected');
     }
   }
 

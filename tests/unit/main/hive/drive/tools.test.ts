@@ -2450,6 +2450,15 @@ describe('showing where the next step lands', () => {
     expect(desktop.observed.filter((options) => options?.small !== true)).toHaveLength(1);
   });
 
+  it('does the same when the program answered that it could not take the mark away, which is a refusal', async () => {
+    const { run, task, desktop } = await ready();
+    desktop.clearError = new DesktopError('rejected', 'raw');
+    const outcome = await run(task, 'click', { x: 0.5, y: 0.5, what: 'Open' });
+    expect(outcome.status).toBe('failed');
+    expect(desktop.acts).toEqual([]);
+    expect(desktop.observed.filter((options) => options?.small !== true)).toHaveLength(1);
+  });
+
   it('does not read the ends of a drag through a mark that could not be taken away either', async () => {
     const { run, task, desktop } = await ready();
     desktop.clearError = new DesktopError('crashed', 'raw');

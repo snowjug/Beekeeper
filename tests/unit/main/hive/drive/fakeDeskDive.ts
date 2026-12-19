@@ -37,6 +37,8 @@ export class FakeDeskDive {
   nextRefusal: { code: number; message: string } | null = null;
   /** How session_stop is answered: as the program does, or in a way that does not confirm that it stopped. */
   stopAnswer: 'confirmed' | 'nothing' | 'error' | 'still-running' = 'confirmed';
+  /** How the next overlay_annotate calls are answered, one each; it is done when nothing is left to say otherwise. */
+  readonly overlayAnswers: Array<'executed' | 'error'> = [];
   /** Tools that never answer. */
   readonly silent = new Set<string>();
   readonly calls: Call[] = [];
@@ -186,6 +188,14 @@ export class FakeDeskDive {
       }
       case 'overlay_annotate':
         if (this.blocked(proc, id)) return;
+        if (this.overlayAnswers.shift() === 'error') {
+          // A tool that could not do what it was asked answers with a result that says so, and not with a protocol error.
+          proc.reply(
+            id,
+            this.result({ status: 'failed', reason: 'The overlay is not available' }, true),
+          );
+          return;
+        }
         proc.reply(id, this.result({ status: 'executed', observation_id: this.observations }));
         return;
       default:

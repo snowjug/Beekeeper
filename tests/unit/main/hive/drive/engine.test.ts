@@ -718,6 +718,25 @@ describe('marks on the screen', () => {
     expect(deskdive.called('overlay_annotate').map((call) => call.args)).toEqual([{ shapes: [] }]);
   });
 
+  it.each([
+    ['the marks cannot be cleared', [], ['error']],
+    [
+      'the new mark cannot be drawn, after the old ones were cleared',
+      SHAPES,
+      ['executed', 'error'],
+    ],
+  ] as const)(
+    'is refused when the program answers that it could not do it, and not taken for done: %s',
+    async (_what, shapes, answers) => {
+      const { engine, deskdive, signal } = setup();
+      await engine.observe(signal);
+      deskdive.overlayAnswers.push(...answers);
+      expect(await codeOf(engine.show(shapes, signal))).toBe('rejected');
+      // The program is still the one that was asked, and is asked again as ever once it answers as it does.
+      await expect(engine.show([], signal)).resolves.toBeUndefined();
+    },
+  );
+
   it('does not look at the screen to place a box: a look is for the user to allow, so the box is refused until the screen has been seen', async () => {
     const { engine, deskdive, signal } = setup();
     await engine.show([{ type: 'circle', at: ORIGIN, radiusPx: 10 }], signal);
