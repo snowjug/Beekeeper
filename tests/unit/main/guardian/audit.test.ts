@@ -773,25 +773,141 @@ describe('the record of where the log begins and ends', () => {
     expect(open().status().healthy).toBe(true);
   });
 
-  it('does not take an entry whose record could not be written for a log that was cut off, and catches up when it is opened', () => {
-    const logger = loggerOf();
-    const { log, storage, open } = setup({ logger });
+  it('takes an entry that was written when the log stopped, and whose record was not, for what it is, and catches up when it is opened', () => {
+    const { log, storage, clock } = setup();
     add(log);
     add(log);
-    storage.failNextAnchorWrite = true;
+    let files = new Map<string, string>();
+    let record: string | null = null;
+    storage.beforeWriteAnchor = () => {
+      files = new Map(storage.files);
+      record = storage.anchor;
+    };
     const third = add(log);
-    expect(third.seq).toBe(3);
-    expect(logger.warn).toHaveBeenCalledTimes(1);
-    expect(written(storage)).toMatchObject({ tail: { seq: 2 } });
-    // The log is longer than the record says, and the record is the one that is behind.
-    expect(log.verify()).toMatchObject({ ok: true, lastSeq: 3 });
 
-    const reopened = open();
-    expect(reopened.status().healthy).toBe(true);
-    expect(reopened.status().lastSeq).toBe(3);
-    expect(written(storage)).toMatchObject({ tail: mark(third) });
-    cutOffTheEnd(storage);
-    expect(open().verify()).toMatchObject({ ok: false, problem: 'truncated' });
+    // What the stop left: three entries, and a record of two. No step ran on the third: the stop came before add returned.
+    const found = new MemoryAuditStorage();
+    for (const [name, text] of files) found.files.set(name, text);
+    found.anchor = record;
+    expect(written(found)).toMatchObject({ tail: { seq: 2 } });
+    clock.tick();
+    const reopened = new AuditLog({ storage: found, now: clock.now });
+    expect(reopened.status()).toMatchObject({ healthy: true, lastSeq: 3 });
+    expect(reopened.verify()).toMatchObject({ ok: true, lastSeq: 3 });
+    expect(written(found)).toMatchObject({ tail: mark(third) });
+    cutOffTheEnd(found);
+    expect(new AuditLog({ storage: found, now: clock.now }).verify()).toMatchObject({
+      ok: false,
+      problem: 'truncated',
+    });
+  });
+
+  describe('when the record cannot be written', () => {
+    it('does not keep the entry that the record could not name: it is taken back, nothing is chained to it, and the next entry goes on from the one before', () => {
+      const logger = loggerOf();
+      const { log, storage } = setup({ logger });
+      const first = add(log);
+      const second = add(log);
+      storage.failNextAnchorWrite = true;
+
+      expect(() => add(log)).toThrow(AuditWriteError);
+      expect(logger.warn).toHaveBeenCalledTimes(1);
+      expect(storage.lines(FILE)).toHaveLength(2);
+      expect(written(storage)).toEqual({ v: 1, head: mark(first), tail: mark(second) });
+      expect(log.verify()).toMatchObject({ ok: true, entries: 2, lastSeq: 2 });
+      expect(log.status()).toMatchObject({ healthy: true, entries: 2, lastSeq: 2 });
+
+      const third = add(log);
+      expect(third).toMatchObject({ seq: 3, prev: second.hash });
+      expect(written(storage)).toEqual({ v: 1, head: mark(first), tail: mark(third) });
+      expect(log.verify()).toMatchObject({ ok: true, entries: 3, lastSeq: 3 });
+    });
+
+    it('takes back the first entry of a new file as well, and begins the file again with the next', () => {
+      const { log, storage } = small();
+      add(log);
+      add(log);
+      storage.failNextAnchorWrite = true;
+      expect(() => add(log)).toThrow(AuditWriteError);
+      expect(storage.lines(FILE)).toHaveLength(2);
+      expect(storage.read('audit-000002.jsonl')).toBe('');
+
+      expect(add(log).seq).toBe(3);
+      expect(storage.lines('audit-000002.jsonl')).toHaveLength(1);
+      expect(log.verify()).toMatchObject({ ok: true, entries: 3, files: 2 });
+    });
+
+    it('refuses every entry for as long as it cannot, and writes again as soon as it can', () => {
+      const { log, storage } = setup();
+      add(log);
+      storage.failAnchorWrites = true;
+      for (let index = 0; index < 3; index += 1) {
+        expect(() => add(log)).toThrow(AuditWriteError);
+      }
+      expect(storage.lines(FILE)).toHaveLength(1);
+
+      storage.failAnchorWrites = false;
+      expect(add(log).seq).toBe(2);
+      expect(log.verify()).toMatchObject({ ok: true, entries: 2 });
+    });
+
+    it('writes nothing more while what it could not name cannot be taken back, and takes it back as soon as it can', () => {
+      const { log, storage } = setup();
+      add(log);
+      storage.failNextAnchorWrite = true;
+      storage.truncateFails = true;
+      expect(() => add(log)).toThrow(AuditWriteError);
+      expect(storage.lines(FILE)).toHaveLength(2);
+
+      expect(() => add(log)).toThrow(AuditWriteError);
+      expect(storage.lines(FILE)).toHaveLength(2);
+
+      storage.truncateFails = false;
+      expect(add(log).seq).toBe(2);
+      expect(storage.lines(FILE)).toHaveLength(2);
+      expect(log.verify()).toMatchObject({ ok: true, entries: 2 });
+    });
+
+    it('writes nothing for the first entry of a log, and says so', () => {
+      const logger = loggerOf();
+      const { log, storage } = setup({ logger });
+      storage.failNextAnchorWrite = true;
+      expect(() => add(log)).toThrow(AuditWriteError);
+      expect(logger.warn).toHaveBeenCalledTimes(1);
+      expect(storage.read(FILE)).toBe('');
+      expect(storage.anchor).toBeNull();
+      expect(log.verify()).toMatchObject({ ok: true, entries: 0 });
+
+      const first = add(log);
+      expect(first).toMatchObject({ seq: 1 });
+      expect(written(storage)).toEqual({ v: 1, head: mark(first), tail: mark(first) });
+    });
+
+    it.each([1, 2, 3])(
+      'leaves no entry that a step could have run on and that can be cut off without a trace, though the record cannot be written after the first %i entries',
+      (recorded) => {
+        const { log, storage, open } = setup();
+        const acknowledged: AuditEntry[] = [];
+        for (let index = 1; index <= 5; index += 1) {
+          storage.failAnchorWrites = index > recorded;
+          try {
+            acknowledged.push(add(log));
+          } catch (error) {
+            expect(error).toBeInstanceOf(AuditWriteError);
+          }
+        }
+        storage.failAnchorWrites = false;
+        expect(acknowledged.length).toBeGreaterThanOrEqual(recorded);
+
+        // The log is cut off while Beekeeper is closed: the newest entry that add returned, and everything after it.
+        const newest = acknowledged.at(-1)?.seq ?? 0;
+        const kept = storage
+          .lines(FILE)
+          .filter((line) => (JSON.parse(line) as AuditEntry).seq < newest);
+        storage.setLines(FILE, kept);
+        expect(open().verify()).toMatchObject({ ok: false });
+      },
+    );
   });
 
   describe.each([
@@ -859,18 +975,6 @@ describe('the record of where the log begins and ends', () => {
     expect(storage.anchor).toBeNull();
     expect(reopened.recent(5)).toHaveLength(1);
     expect(reopened.verify()).toMatchObject({ ok: false, problem: 'bad-line' });
-  });
-
-  it('does not fail an entry when the record cannot be written, and says so', () => {
-    const logger = loggerOf();
-    const { log, storage } = setup({ logger });
-    storage.failNextAnchorWrite = true;
-    expect(add(log).seq).toBe(1);
-    expect(logger.warn).toHaveBeenCalledTimes(1);
-    expect(log.verify()).toMatchObject({ ok: true, entries: 1 });
-    // What the log wrote itself is still what the end is held to while it runs.
-    storage.setLines(FILE, []);
-    expect(log.verify()).toMatchObject({ ok: false, problem: 'truncated' });
   });
 
   describe('when the oldest file goes', () => {
@@ -1170,16 +1274,17 @@ describe('the folder on disk', () => {
     expect(() => storage.removeAnchor()).not.toThrow();
   });
 
-  it('opens and writes a log when the record can be neither read nor written, and says so', () => {
+  it('opens a log whose record can be neither read nor written, says so, and writes no entry that the record could not name', () => {
     const dir = join(folder(), 'audit');
     // A folder where the file of the record would be: it can be neither read nor replaced.
     mkdirSync(join(dir, 'audit-anchor.json'), { recursive: true });
     const logger = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() };
     const log = new AuditLog({ storage: createFolderAuditStorage(dir), now: () => START, logger });
     expect(logger.warn).toHaveBeenCalledTimes(1);
-    expect(log.append({ type: 'system', note: 'one' }).seq).toBe(1);
+    expect(() => log.append({ type: 'system', note: 'one' })).toThrow(AuditWriteError);
     expect(logger.warn).toHaveBeenCalledTimes(2);
-    expect(log.verify()).toMatchObject({ ok: true, entries: 1 });
+    expect(log.verify()).toMatchObject({ ok: true, entries: 0 });
+    expect(readFileSync(join(dir, 'audit-000001.jsonl'), 'utf8')).toBe('');
     expect(readdirSync(dir).sort()).toEqual(['audit-000001.jsonl', 'audit-anchor.json']);
   });
 });

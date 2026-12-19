@@ -57,14 +57,20 @@ export class MemoryAuditStorage implements AuditStorage {
   anchor: string | null = null;
   /** The next write of that record fails (it is a file of its own, and a disk that is full fails it too). */
   failNextAnchorWrite = false;
+  /** Every write of that record fails, for as long as this is on (a file that is read-only, or one that something else holds). */
+  failAnchorWrites = false;
   /** Called before each file is removed, with the record as it is then: what a stop in between would leave. */
   beforeRemove: ((name: string) => void) | null = null;
+  /** Called before the record is written, with the files as they are then: what a stop in between would leave. */
+  beforeWriteAnchor: (() => void) | null = null;
 
   readAnchor(): string | null {
     return this.anchor;
   }
 
   writeAnchor(text: string): void {
+    this.beforeWriteAnchor?.();
+    if (this.failAnchorWrites) throw new Error('EPERM: operation not permitted, rename');
     if (this.failNextAnchorWrite) {
       this.failNextAnchorWrite = false;
       throw new Error('ENOSPC: no space left on device');

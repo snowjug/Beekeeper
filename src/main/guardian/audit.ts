@@ -37,7 +37,10 @@ export interface AuditStorage {
    * entries taken off either end while Beekeeper was closed are found: null when there is none.
    */
   readAnchor(): string | null;
-  /** Replaces it as a whole: what is read afterwards is the old record or the new one, never a part of either. */
+  /**
+   * Replaces it as a whole: what is read afterwards is the old record or the new one, never a part of either, and the old
+   * one when this throws (the log then takes the entry that the new one was to name back).
+   */
   writeAnchor(text: string): void;
   removeAnchor(): void;
 }
@@ -274,7 +277,10 @@ export class AuditLog implements AuditSink {
     this.open();
   }
 
-  /** Adds one entry. Throws AuditWriteError when it could not be stored (and nothing is chained). */
+  /**
+   * Adds one entry. Throws AuditWriteError when it could not be stored, or when the record of the ends could not be
+   * written to name it (and nothing is chained): a step that waited for the entry does not run.
+   */
   append(record: AuditRecord): AuditEntry {
     const body: Unhashed = {
       v: 1,
@@ -284,6 +290,7 @@ export class AuditLog implements AuditSink {
       prev: this.lastHash,
     };
     const entry: AuditEntry = { ...body, hash: entryHash(body) };
+    const mark: Mark = { seq: entry.seq, hash: entry.hash };
     const line = `${JSON.stringify(entry)}\n`;
     let file = '';
     let before = 0;
@@ -293,8 +300,11 @@ export class AuditLog implements AuditSink {
       before = this.storage.size(file);
       try {
         this.storage.append(file, line);
+        // The entry is on record once the record of the ends names it: until then a cut of the end would not be found.
+        this.remember(mark);
       } catch (error) {
-        // Whatever of the entry reached the file goes again: it is the half of a line, and the next one must not follow it.
+        // Whatever of the entry reached the file goes again: it is the half of a line, or a whole one that no record
+        // names, and the next one must not follow it.
         const kept = before;
         this.mend = () => this.storage.truncate(file, kept);
         this.tryToMend();
@@ -305,11 +315,9 @@ export class AuditLog implements AuditSink {
     }
     this.seq = entry.seq;
     this.lastHash = entry.hash;
-    const mark = { seq: entry.seq, hash: entry.hash };
     // An entry that is the first in its file is what the file begins with, if nothing is known of what it begins with yet: a
     // file that was emptied (by something else) keeps the start that it was made with, and the entries it lost stay missing.
     if (before === 0 && !this.starts.has(file)) this.starts.set(file, mark);
-    this.remember(mark);
     try {
       this.prune();
     } catch (error) {
@@ -319,18 +327,39 @@ export class AuditLog implements AuditSink {
     return entry;
   }
 
-  /** The newest entry is the end of the log; the first of it is also where it begins. */
+  /**
+   * The newest entry is the end of the log; the first of it is also where it begins. The record is what `verify()` holds
+   * the log to only once it is written. When it cannot be, this throws and the entry is not on record: an entry that a step
+   * ran on, and that the record does not name, could be cut off the end of the log without anything finding it.
+   */
   private remember(mark: Mark): void {
     if (!this.healthy) return;
-    this.anchor = { head: this.anchor?.head ?? mark, tail: mark };
-    this.keep();
+    const next: Anchor = { head: this.anchor?.head ?? mark, tail: mark };
+    try {
+      this.store(next);
+    } catch (error) {
+      this.logger.warn(
+        'The record of the ends of the Guardian audit log could not be written, so the entry that it was to name is taken back',
+        error,
+      );
+      throw error;
+    }
+    this.anchor = next;
   }
 
-  /** Writes the record. A record that cannot be written is the log's to tell, and never fails what is on record. */
+  private store(anchor: Anchor): void {
+    this.storage.writeAnchor(JSON.stringify({ v: 1, ...anchor }));
+  }
+
+  /**
+   * Writes the record as it is held, for what is not an entry that a step waits for (what a stop left undone, the files
+   * that are taken away). A record that cannot be written is the log's to tell, and fails nothing: the next entry writes it
+   * again, and where the log stopped in between is what the record is made to take for what it is.
+   */
   private keep(): void {
     if (this.anchor === null) return;
     try {
-      this.storage.writeAnchor(JSON.stringify({ v: 1, ...this.anchor }));
+      this.store(this.anchor);
     } catch (error) {
       this.logger.warn(
         'The record of the ends of the Guardian audit log could not be written',
