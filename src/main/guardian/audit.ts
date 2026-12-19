@@ -259,6 +259,7 @@ export class AuditLog implements AuditSink {
    * a file that may have been changed since.
    */
   private readonly starts = new Map<string, Mark>();
+  /** Whether the log has failed its check, when it was opened or when it was checked since: it stays failed until it is cleared. */
   private healthy = true;
   private problem: string | null = null;
   /**
@@ -384,8 +385,27 @@ export class AuditLog implements AuditSink {
     return found;
   }
 
-  /** Re-reads every file and checks each hash, link and sequence number. */
+  /**
+   * Re-reads every file and checks each hash, link and sequence number. A log that fails is failed from then on, until it
+   * is cleared: the record of its ends is not moved any more, so that the files that rotation takes away do not take what
+   * was found with them.
+   */
   verify(): AuditVerification {
+    const result = this.check();
+    // A last line that is waiting to be put right was not changed by anybody: it is not held against the log.
+    if (!result.ok && this.mend === null) this.fail(result);
+    return result;
+  }
+
+  /** The log failed its check: it says so once, and what was found first is what stays found. */
+  private fail(result: Extract<AuditVerification, { ok: false }>): void {
+    if (!this.healthy) return;
+    this.healthy = false;
+    this.problem = `${result.message} (${result.file}, line ${result.line})`;
+    this.logger.warn('The Guardian audit log failed its check', result.problem, result.file);
+  }
+
+  private check(): AuditVerification {
     const names = this.storage.list();
     const anchor = this.anchor;
     // The ends that are expected: the ones that were written down. A log that has none (it is empty, or it failed its check
@@ -502,12 +522,8 @@ export class AuditLog implements AuditSink {
     const tornOff = this.repairTheEnd();
     const stored = this.loadAnchor();
     this.anchor = stored;
-    const result = this.verify();
-    if (!result.ok) {
-      this.healthy = false;
-      this.problem = `${result.message} (${result.file}, line ${result.line})`;
-      this.logger.warn('The Guardian audit log failed its check', result.problem, result.file);
-    }
+    const result = this.check();
+    if (!result.ok) this.fail(result);
     const last = this.lastGoodEntry();
     if (last !== null) {
       this.seq = last.seq;

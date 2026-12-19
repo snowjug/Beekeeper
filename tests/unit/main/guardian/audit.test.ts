@@ -773,6 +773,84 @@ describe('the record of where the log begins and ends', () => {
     expect(open().status().healthy).toBe(true);
   });
 
+  describe('a log that a check has found failing while Beekeeper runs', () => {
+    it('stays failed when rotation takes the file that held the change away, and when it is opened again, until it is cleared', () => {
+      const { log, storage, open } = setup({ maxFileBytes: 1, maxFiles: 2 });
+      add(log);
+      add(log);
+      expect(log.verify().ok).toBe(true);
+      expect(log.status().healthy).toBe(true);
+      const [oldest] = storage.list() as [string];
+      storage.files.set(oldest, storage.read(oldest).replace('"x"', '"changed"'));
+      expect(log.verify()).toMatchObject({ ok: false, problem: 'hash-mismatch' });
+      const before = storage.anchor;
+
+      add(log);
+      expect(storage.list()).not.toContain(oldest);
+      expect(log.verify().ok).toBe(false);
+      expect(log.status().healthy).toBe(false);
+      expect(storage.anchor).toBe(before);
+
+      const reopened = open();
+      expect(reopened.status().healthy).toBe(false);
+      expect(reopened.verify().ok).toBe(false);
+
+      reopened.clear();
+      expect(reopened.verify().ok).toBe(true);
+      expect(reopened.status().healthy).toBe(true);
+      expect(open().status().healthy).toBe(true);
+    });
+
+    it('does not move the record for the entries that follow, as for a log that failed when it was opened', () => {
+      const { log, storage, clock } = setup();
+      fill(log, clock, 4);
+      const before = storage.anchor;
+      cutOffTheEnd(storage);
+      expect(log.verify()).toMatchObject({ ok: false, problem: 'truncated' });
+
+      clock.tick();
+      add(log);
+      expect(storage.anchor).toBe(before);
+      expect(log.verify().ok).toBe(false);
+    });
+
+    it('says so once, and keeps the first thing that was found', () => {
+      const logger = loggerOf();
+      const { log, storage, clock } = setup({ logger });
+      fill(log, clock, 4);
+      const lines = storage.lines(FILE);
+      storage.setLines(FILE, [
+        lines[0] ?? '',
+        (lines[1] ?? '').replace('"verdict":"ask"', '"verdict":"allow"'),
+        ...lines.slice(2),
+      ]);
+      expect(log.verify()).toMatchObject({ ok: false, problem: 'hash-mismatch' });
+      storage.setLines(FILE, lines.slice(0, 2));
+      expect(log.verify()).toMatchObject({ ok: false, problem: 'truncated' });
+      expect(log.verify().ok).toBe(false);
+
+      expect(logger.warn).toHaveBeenCalledTimes(1);
+      expect(log.status().problem).toContain('changed after it was written');
+    });
+
+    it('does not hold a last line that is waiting to be put right against the log, and goes on writing the record', () => {
+      const { log, storage } = setup();
+      add(log);
+      storage.tearNextAppend = true;
+      storage.truncateFails = true;
+      expect(() => add(log)).toThrow(AuditWriteError);
+      expect(log.verify()).toMatchObject({ ok: false, problem: 'bad-line' });
+      expect(log.status().healthy).toBe(true);
+
+      storage.truncateFails = false;
+      const second = add(log);
+      expect(second.seq).toBe(2);
+      expect(log.verify()).toMatchObject({ ok: true, entries: 2 });
+      expect(log.status().healthy).toBe(true);
+      expect(written(storage)).toMatchObject({ tail: mark(second) });
+    });
+  });
+
   it('takes an entry that was written when the log stopped, and whose record was not, for what it is, and catches up when it is opened', () => {
     const { log, storage, clock } = setup();
     add(log);

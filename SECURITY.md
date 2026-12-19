@@ -126,14 +126,16 @@ architecture is built around "renderers cannot do anything the main process has 
   closed, without `verify()` pointing at it. For that the log keeps a small file of its own beside it
   (`audit-anchor.json`): the entry that the retained log begins with and the newest entry that it wrote. The start moves
   only when the limit on the number of files lets the oldest go, and is written down before that file goes, so that a
-  stop in between is not taken for entries that were cut off. A log that has failed its check stays failed, and its
-  record is not moved, until it is cleared. An entry counts as written only once that file names it: when the file cannot
-  be written (it is read-only, another program holds it, the disk is full) the entry is taken back, as a write that fails
-  halfway is, and the step that waited for it does not run, so that no step runs on an entry that could be cut off the
-  end of the log without `verify()` finding it. (A stop between the entry and the file leaves the file one entry behind:
-  no step ran on that entry, and the log brings the file up to date when it is opened.) That file is not a seal: whoever
-  can change it as well as the log can make a shorter log look whole, and a record that is missing is made again from
-  what is there, with a note in the log saying that entries cut off its ends before then cannot be told.
+  stop in between is not taken for entries that were cut off. A log that has failed its check (when it was opened, or
+  when you pressed Check) stays failed, and its record is not moved, not even when the limit on the number of files takes
+  away the file that held what was found, until it is cleared. An entry counts as written only once that file names it:
+  when the file cannot be written (it is read-only, another program holds it, the disk is full) the entry is taken back,
+  as a write that fails halfway is, and the step that waited for it does not run, so that no step runs on an entry that
+  could be cut off the end of the log without `verify()` finding it. (A stop between the entry and the file leaves the
+  file one entry behind: no step ran on that entry, and the log brings the file up to date when it is opened.) That file
+  is not a seal: whoever can change it as well as the log can make a shorter log look whole, and a record that is missing
+  is made again from what is there, with a note in the log saying that entries cut off its ends before then cannot be
+  told.
   A write that fails halfway (a full disk) is taken back at once, and the half of an entry that a crash leaves at the end
   of a file is taken off when the log is opened, with a note in the log saying so; while that cannot be done nothing is
   written, so no step runs on a log whose next entry could not be read.
