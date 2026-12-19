@@ -812,6 +812,67 @@ describe('a change of the request', () => {
     });
   });
 
+  it('does not run the second step that the model planned together with the first, when the request is changed while the first waits: the model plans again with the change', async () => {
+    const { manager, requests, runTool, begin, heldAt, views } = setup({
+      turns: [
+        [
+          call('open_app', { value: 'draft to Priya' }, 'first'),
+          call('open_app', { value: 'draft to Priya, again' }, 'stale'),
+          done,
+        ],
+        [text('Sent to Sam.'), done],
+      ],
+    });
+    const id = begin('mail the report to Priya');
+    await tick();
+    expect(manager.amend(id, 'send it to Sam instead')).toBe(true);
+
+    heldAt(0).release();
+    await manager.idle();
+
+    // The second step was planned for Priya: it never reached the gate, and the model was asked again.
+    expect(runTool).toHaveBeenCalledTimes(1);
+    expect(requests).toHaveLength(2);
+    const second = requests[1]?.messages ?? [];
+    expect(
+      second.find((message) => message.role === 'tool' && message.toolCallId === 'stale'),
+    ).toMatchObject({ content: expect.stringContaining('changed the request') as string });
+    expect(second.at(-1)).toEqual({
+      role: 'user',
+      content: 'The user changed the request: send it to Sam instead',
+    });
+    expect(lastView(views)).toMatchObject({ state: 'succeeded', answer: 'Sent to Sam.' });
+  });
+
+  it('does not end the task on an answer that was given while the request was changed: the change is read, and the model answers again', async () => {
+    let release: (events: readonly RunEvent[]) => void = () => undefined;
+    const { manager, requests, begin, views } = setup({
+      turns: [
+        () =>
+          new Promise<readonly RunEvent[]>((resolve) => {
+            release = resolve;
+          }),
+        [text('Sent to Sam, as you said.'), done],
+      ],
+    });
+    const id = begin('mail the report to Priya');
+    await tick();
+    // The model is composing its final answer when the user changes the request.
+    expect(manager.amend(id, 'send it to Sam instead')).toBe(true);
+    release([text('Sent to Priya.'), done]);
+    await manager.idle();
+
+    expect(requests).toHaveLength(2);
+    expect(requests[1]?.messages.at(-1)).toEqual({
+      role: 'user',
+      content: 'The user changed the request: send it to Sam instead',
+    });
+    expect(lastView(views)).toMatchObject({
+      state: 'succeeded',
+      answer: 'Sent to Sam, as you said.',
+    });
+  });
+
   it('is cut to a sensible length, and refused when blank, for a task that is over, or past the limit', async () => {
     const { manager, requests, begin, heldAt } = setup({
       turns: [
