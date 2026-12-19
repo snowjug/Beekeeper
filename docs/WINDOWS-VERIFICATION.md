@@ -52,7 +52,10 @@ checks of that, which no test could run: (1) in a Command Prompt run `start "" n
 tell a program that did not start, so note it); (2) uninstall Paint (Settings > Apps > Installed apps) and say
 `open Paint`: the card must not say "Opening Paint" while nothing opens, it opens the entry of the Start menu with that
 name, or says `I couldn't find "Paint"`. A card "Starting ... failed: Windows could not start it" is how a start that
-Windows refused is told (the code that `cmd` ended with is in the log).
+Windows refused is told (the code that `cmd` ended with is in the log). That a stop ends a `cmd` that is still going,
+so that what it was still to start is not started, cannot be hit by hand (`cmd` usually ends in well under a second): the
+unit tests hold a launcher that never ends. If you do catch it, with Esc right after "open paint", the card says
+**Stopped** and Paint does not open: note it.
 
 The stop time: start a long task (number 5) and press Esc twice. With a screen recording at 60 frames per second, count
 the frames from the second press to the last movement of the pointer or the last typed letter. Do it five times and note

@@ -90,7 +90,9 @@ architecture is built around "renderers cannot do anything the main process has 
   task's result is dropped. A step that is already running does not finish what it began: every call that changes
   something or starts something (opening an app, the volume, a note, a timer) looks at the signal again first, so a
   lookup that comes back after the stop starts nothing, and the launcher of programs looks once more just before it
-  starts one, and the closing of programs looks again before it asks a window to close and before it ends each program,
+  starts one, and a launcher (`cmd`) that is still waited for when the stop comes is ended, so that what it was still to
+  start is not started (a program that it already handed to Windows is another process and stays),
+  and the closing of programs looks again before it asks a window to close and before it ends each program,
   and the helper that asks the windows to close, and the one that ends a program by force, are themselves ended by the
   stop, also while PowerShell is still starting and has not asked any window yet. So is the helper or the program of every other call that changes something (the Recycle
   Bin, the theme, the volume, the brightness, sleep, shutdown, restart and the lock). What you say or type yourself is no

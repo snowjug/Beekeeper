@@ -677,6 +677,44 @@ describe('launchApp', () => {
       await api.launchApp(spotify?.app as InstalledApp, new AbortController().signal);
       expect(spawnDetached).toHaveBeenCalledWith(PATHS.explorer, [`${MENU}\\Spotify.lnk`]);
     });
+
+    it('gives the signal to the launcher that is waited for, so that a stop ends it, and to nothing that is not waited for', async () => {
+      const { api, spawnDetached } = setup();
+      const stop = new AbortController();
+      const [notepad] = await api.findApps('notepad');
+      await api.launchApp(notepad?.app as InstalledApp, stop.signal);
+      const [file, , options] = spawnDetached.mock.lastCall ?? [];
+      expect(file).toBe(PATHS.cmd);
+      expect(options).toMatchObject({ hidden: true, signal: stop.signal });
+      expect(options?.launcherWaitMs).toBeGreaterThan(0);
+
+      const [settings] = await api.findApps('settings');
+      await api.launchApp(settings?.app as InstalledApp, stop.signal);
+      expect(spawnDetached).toHaveBeenLastCalledWith(PATHS.explorer, ['ms-settings:']);
+    });
+
+    it('says that it was the stop, and not that the program failed, when the stop ends a launcher that is still pending', async () => {
+      // Like the real one, the launcher is ended by the stop, and the call rejects with the reason of the stop.
+      const spawnDetached = vi.fn<SpawnDetachedFn>(
+        (_file, _args, options) =>
+          new Promise<void>((_resolve, reject) => {
+            options?.signal?.addEventListener(
+              'abort',
+              () => reject(options.signal?.reason as Error),
+              { once: true },
+            );
+          }),
+      );
+      const { api } = setup({ spawnDetached });
+      const [notepad] = await api.findApps('notepad');
+      const stop = new AbortController();
+      const reason = new Error('stopped');
+      const launching = api.launchApp(notepad?.app as InstalledApp, stop.signal);
+      const outcome = expect(launching).rejects.toBe(reason);
+      await vi.waitFor(() => expect(spawnDetached).toHaveBeenCalledTimes(1));
+      stop.abort(reason);
+      await outcome;
+    });
   });
 });
 

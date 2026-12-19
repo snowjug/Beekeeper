@@ -38,6 +38,12 @@ export interface SpawnDetachedOptions {
    * at: Explorer ends with 1 when it worked.
    */
   launcherWaitMs?: number;
+  /**
+   * A stop that comes while a launcher is still pending (see `launcherWaitMs`) ends the launcher, and not the program that
+   * it already handed to Windows: the call rejects with the reason of the stop, and what the launcher was still to do is
+   * not done. A signal that was aborted before the call starts nothing.
+   */
+  signal?: AbortSignal;
 }
 
 /** Starts a program that outlives Beekeeper's interest in it; resolves once it has started. */
@@ -71,29 +77,59 @@ export const defaultExecFile: ExecFileFn = async (file, args, options = {}) => {
 
 export const defaultSpawnDetached: SpawnDetachedFn = (file, args, options = {}) =>
   new Promise<void>((resolve, reject) => {
+    const { signal, launcherWaitMs } = options;
+    // Thrown in the executor, it rejects the call with the reason of the stop, and nothing is started.
+    signal?.throwIfAborted();
     const child = spawn(file, [...args], {
       detached: true,
       stdio: 'ignore',
       windowsHide: options.hidden === true,
     });
-    const started = (): void => {
-      child.unref();
-      resolve();
+    let giveUp: NodeJS.Timeout | undefined;
+    let over = false;
+    const listening = new AbortController();
+    /** The call is over, one way or the other: nothing is waited for or listened to any more. */
+    const finish = (outcome: () => void): void => {
+      if (over) return;
+      over = true;
+      clearTimeout(giveUp);
+      listening.abort();
+      outcome();
     };
-    child.on('error', reject);
-    const { launcherWaitMs } = options;
+    const started = (): void =>
+      finish(() => {
+        child.unref();
+        resolve();
+      });
+    // Only the launcher is ended: what it already handed to Windows is another process, and is no concern of a stop.
+    signal?.addEventListener(
+      'abort',
+      () =>
+        finish(() => {
+          child.kill();
+          // The reason is handed on as it is, so that the caller can tell its own stop.
+          reject(signal.reason as Error);
+        }),
+      { signal: listening.signal, once: true },
+    );
+    child.on('error', (error) => {
+      finish(() => {
+        reject(error);
+      });
+    });
     if (launcherWaitMs === undefined) {
       child.once('spawn', started);
       return;
     }
-    let giveUp: NodeJS.Timeout | undefined;
     child.once('spawn', () => {
-      giveUp = setTimeout(started, launcherWaitMs);
+      if (!over) giveUp = setTimeout(started, launcherWaitMs);
     });
     child.once('exit', (code) => {
-      clearTimeout(giveUp);
       if (code === 0) started();
-      else reject(new LauncherFailed(code));
+      else
+        finish(() => {
+          reject(new LauncherFailed(code));
+        });
     });
   });
 

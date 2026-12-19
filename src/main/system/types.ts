@@ -129,9 +129,10 @@ export interface SystemApi {
   findApps(query: string, limit?: number): Promise<AppMatch[]>;
   /**
    * Launches an app previously returned by findApps. Arbitrary paths are never launched. A `signal` that aborts
-   * before the program is started stops the call, which then rejects with the reason and starts nothing. `lastLook` is
-   * the caller's last look, asked right before the program is started (after what was checked of it): it throws to say
-   * no, and the call then rejects with what it threw, and starts nothing.
+   * before the program is started stops the call, which then rejects with the reason and starts nothing; one that aborts
+   * while the launcher that hands the program to Windows is still waited for ends that launcher, with the same result.
+   * `lastLook` is the caller's last look, asked right before the program is started (after what was checked of it): it
+   * throws to say no, and the call then rejects with what it threw, and starts nothing.
    */
   launchApp(app: InstalledApp, signal?: AbortSignal, lastLook?: LastLook): Promise<void>;
   /**

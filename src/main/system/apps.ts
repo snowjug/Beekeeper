@@ -196,6 +196,8 @@ export function createAppsApi(options: AppsApiOptions): AppsApi {
           await start(signal, lastLook, paths.cmd, ['/d', '/c', 'start', '', app.target], {
             hidden: true,
             launcherWaitMs: LAUNCHER_WAIT_MS,
+            // A stop ends the launcher while it is waited for: what it was still to start is then not started.
+            ...(signal === undefined ? {} : { signal }),
           });
         }
     }

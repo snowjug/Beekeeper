@@ -1,4 +1,9 @@
-import { describe, expect, it } from 'vitest';
+import { existsSync } from 'node:fs';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { getEventListeners } from 'node:events';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { describe, expect, it, vi } from 'vitest';
 import {
   assertWindows,
   defaultExecFile,
@@ -176,6 +181,75 @@ describe('defaultSpawnDetached', () => {
           launcherWaitMs: 10_000,
         }),
       ).rejects.toMatchObject({ code: 'ENOENT' });
+    });
+
+    describe('when it is stopped', () => {
+      /** A folder of the test's own, where a launcher that is a node program leaves marks of what it did. */
+      async function withMarks(body: (marks: { started: string; late: string }) => Promise<void>) {
+        const dir = await mkdtemp(join(tmpdir(), 'beekeeper-launcher-'));
+        try {
+          await body({ started: join(dir, 'started'), late: join(dir, 'late') });
+        } finally {
+          await rm(dir, { recursive: true, force: true });
+        }
+      }
+      /** A launcher that says it is going, waits for a while, and only then does what it was to do. */
+      const slowLauncher = (marks: { started: string; late: string }): string =>
+        `const fs = require('fs'); fs.writeFileSync(${JSON.stringify(marks.started)}, ''); ` +
+        `setTimeout(() => fs.writeFileSync(${JSON.stringify(marks.late)}, ''), 1200);`;
+
+      it('ends the launcher that is still pending, rejects with the reason at once, and what it was still to do is never done', async () => {
+        await withMarks(async (marks) => {
+          const stop = new AbortController();
+          const reason = new Error('stopped');
+          const running = defaultSpawnDetached(node, ['-e', slowLauncher(marks)], {
+            launcherWaitMs: 20_000,
+            signal: stop.signal,
+          });
+          const outcome = expect(running).rejects.toBe(reason);
+          // The launcher is going: it has said so, and has not done what it was to do.
+          await vi.waitFor(() => expect(existsSync(marks.started)).toBe(true), { timeout: 10_000 });
+          stop.abort(reason);
+          await outcome;
+          // Longer than the launcher's own wait: had it been left to go on, what it was still to do would be there now.
+          await new Promise<void>((resolve) => setTimeout(resolve, 2000));
+          expect(existsSync(marks.late)).toBe(false);
+        });
+      }, 30_000);
+
+      it('starts nothing when the stop came before the call', async () => {
+        await withMarks(async (marks) => {
+          const stop = new AbortController();
+          const reason = new Error('stopped');
+          stop.abort(reason);
+          await expect(
+            defaultSpawnDetached(node, ['-e', slowLauncher(marks)], {
+              launcherWaitMs: 20_000,
+              signal: stop.signal,
+            }),
+          ).rejects.toBe(reason);
+          await new Promise<void>((resolve) => setTimeout(resolve, 600));
+          expect(existsSync(marks.started)).toBe(false);
+        });
+      });
+
+      it('leaves nothing listening to the stop once the launcher has ended, and what it started is not touched by a stop that comes later', async () => {
+        const stop = new AbortController();
+        await expect(
+          defaultSpawnDetached(node, ['-e', ''], { launcherWaitMs: 20_000, signal: stop.signal }),
+        ).resolves.toBeUndefined();
+        expect(getEventListeners(stop.signal, 'abort')).toHaveLength(0);
+        stop.abort(new Error('stopped later'));
+
+        const watched = new AbortController();
+        await expect(
+          defaultSpawnDetached(node, ['-e', 'setTimeout(() => {}, 3000)'], {
+            launcherWaitMs: 300,
+            signal: watched.signal,
+          }),
+        ).resolves.toBeUndefined();
+        expect(getEventListeners(watched.signal, 'abort')).toHaveLength(0);
+      });
     });
   });
 });
