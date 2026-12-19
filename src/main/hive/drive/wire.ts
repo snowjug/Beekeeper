@@ -324,8 +324,16 @@ export function parseObservation(result: ToolResult): { view: ScreenView; bounds
   };
 }
 
-const StatusSchema = z.object({ state: z.string() });
+const StatusSchema = z.object({ state: z.string(), generation_id: z.unknown().optional() });
 const ActSchema = z.object({ status: z.string() });
+const EnvelopeSchema = z.object({
+  envelope: z.object({ generation_id: z.unknown().optional() }).optional(),
+});
+
+/** A generation as the program counts them: a whole number from 0 up. Anything else is not one. */
+function asGeneration(said: unknown): number | null {
+  return typeof said === 'number' && Number.isSafeInteger(said) && said >= 0 ? said : null;
+}
 
 function dataOf(result: ToolResult): unknown {
   if (result.structuredContent !== undefined) return result.structuredContent;
@@ -355,10 +363,42 @@ export function engineStateOf(name: string): EngineState {
   }
 }
 
-export function parseSessionState(result: ToolResult): EngineState {
+/** What the program says of its session: the state it is in, and which generation of the session that is. */
+export interface SessionStatus {
+  state: EngineState;
+  /**
+   * Grows by one at every stop, takeover and double Escape (and at nothing else: going on does not change it), so that
+   * a stop of the engine's own is told from somebody else's by it. Null when the program does not say, or says what is
+   * not a count: it cannot then be told, and nothing is concluded from it.
+   */
+  generation: number | null;
+}
+
+export function parseSessionStatus(result: ToolResult): SessionStatus {
   const status = StatusSchema.safeParse(dataOf(result));
   if (!status.success) throw broken('The state of the screen engine was not understood.');
-  return engineStateOf(status.data.state);
+  return {
+    state: engineStateOf(status.data.state),
+    generation: asGeneration(status.data.generation_id),
+  };
+}
+
+/** The generation of the session that a look was taken in, when the program says it; null when it does not. */
+export function generationOfObservation(result: ToolResult): number | null {
+  const text = result.content.find((part) => part.type === 'text')?.text;
+  if (text === undefined) return null;
+  let described: unknown;
+  try {
+    described = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  const meta = EnvelopeSchema.safeParse(described);
+  return meta.success ? asGeneration(meta.data.envelope?.generation_id) : null;
+}
+
+export function parseSessionState(result: ToolResult): EngineState {
+  return parseSessionStatus(result).state;
 }
 
 export type ActOutcome = 'executed' | 'held';

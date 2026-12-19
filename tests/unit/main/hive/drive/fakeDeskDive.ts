@@ -25,6 +25,18 @@ type Speaker = Pick<FakeSidecar, 'reply' | 'fail'>;
  */
 export class FakeDeskDive {
   state: FakeState = 'ready';
+  /**
+   * Grows at every interrupt of the session (a stop, a takeover, a double Escape) and never at a resume: the real
+   * program does the same (`interrupt` in its control module), and Beekeeper tells its own stop from the user's by it.
+   */
+  generation = 1;
+  /** The program does not say which generation it is in (another version of it, or a reply that is not as it should be). */
+  omitGeneration = false;
+  /**
+   * As the real program does: a status that is asked while a step runs is answered only when that step is over, which a stop
+   * (or a takeover) brings about, and then with the state that the session is in by then.
+   */
+  statusWaitsForStep = false;
   name = 'deskdive';
   version = '0.3.0';
   png = TINY_PNG;
@@ -46,11 +58,17 @@ export class FakeDeskDive {
   readonly silent = new Set<string>();
   /** Tools whose answers are kept back (the program has done what was asked, the reply is on its way) until `releaseHeld()`. */
   readonly hold = new Set<string>();
+  /** Tools that the program has been sent and has not got to yet: they are done, and answered, at `releaseDeferred()`. */
+  readonly defer = new Set<string>();
   readonly calls: Call[] = [];
   initializes = 0;
   initialized = 0;
   private observations = 0;
   private held: Array<() => void> = [];
+  private deferred: Array<() => void> = [];
+  /** A step that the program was given and does not answer is running until something interrupts the session. */
+  private stepRunning = false;
+  private waitingStatus: Array<() => void> = [];
 
   attach(proc: FakeSidecar): void {
     proc.onMessage = (message) => this.handle(proc, message);
@@ -65,12 +83,34 @@ export class FakeDeskDive {
     for (const send of this.held.splice(0)) send();
   }
 
+  /** The program gets to what it was sent while it was busy: it is done now, and answered. */
+  releaseDeferred(): void {
+    for (const run of this.deferred.splice(0)) run();
+  }
+
+  /** The user touches the mouse or the keyboard while a step is running: the program pauses itself. */
+  userTakesOver(): void {
+    this.interrupt('paused');
+  }
+
+  /** The user presses Escape twice: the program stops itself, in whatever state it was. */
+  userStops(): void {
+    this.interrupt('terminated');
+  }
+
+  private interrupt(state: FakeState): void {
+    this.state = state;
+    this.generation += 1;
+    this.stepRunning = false;
+    for (const answer of this.waitingStatus.splice(0)) answer();
+  }
+
   private status() {
     return {
       state: this.state,
       session_id: 'session-1',
-      generation_id: 1,
-      scene_revision: 0,
+      generation_id: this.omitGeneration ? undefined : this.generation,
+      scene_revision: this.generation - 1,
       observation_id: this.observations === 0 ? null : this.observations,
       next_seq: this.calls.length + 1,
       review_id: this.state === 'reviewing' ? 3 : null,
@@ -101,7 +141,16 @@ export class FakeDeskDive {
     };
     const tool = params.name ?? '';
     this.calls.push({ tool, args: params.arguments ?? {} });
+    if (tool === 'desktop_act' && this.silent.has(tool)) this.stepRunning = true;
+    if (tool === 'session_status' && this.statusWaitsForStep && this.stepRunning) {
+      this.waitingStatus.push(() => this.answer(proc, id, tool));
+      return;
+    }
     if (this.silent.has(tool)) return;
+    if (this.defer.has(tool)) {
+      this.deferred.push(() => this.answer(proc, id, tool));
+      return;
+    }
     if (this.hold.has(tool)) {
       this.answer(
         {
@@ -141,7 +190,7 @@ export class FakeDeskDive {
             proc.reply(id, this.result(this.status()));
             return;
           case 'confirmed':
-            this.state = 'terminated';
+            this.interrupt('terminated');
             proc.reply(id, this.result(this.status()));
             return;
         }
@@ -161,7 +210,11 @@ export class FakeDeskDive {
         this.observations += 1;
         const meta = {
           observation_id: this.observations,
-          envelope: { session_id: 'session-1', command_id: `mcp-${this.observations}` },
+          envelope: {
+            session_id: 'session-1',
+            generation_id: this.omitGeneration ? undefined : this.generation,
+            command_id: `mcp-${this.observations}`,
+          },
           bounds: this.bounds,
           monitors: [{ id: 'screen', bounds: this.bounds, scale_factor: 1, primary: true }],
           active_window: this.activeWindow,

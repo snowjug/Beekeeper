@@ -18,7 +18,9 @@ import {
 import { countHidden } from '@shared/guardian/text';
 import { DesktopError } from '@main/hive/drive/ports';
 import {
+  generationOfObservation,
   parseObservation,
+  parseSessionStatus,
   toWireAction,
   toWireShapes,
   type Rect,
@@ -92,6 +94,52 @@ function unionOf(rects: readonly Rect[]): Rect {
   const bottom = Math.max(...rects.map((r) => r.y + r.height));
   return { x: left, y: top, width: right - left, height: bottom - top };
 }
+
+describe('the state of the session, whatever the engine says', () => {
+  const NAMES = ['ready', 'listening', 'running', 'paused', 'editing', 'reviewing', 'terminated'];
+
+  property(
+    'is a state and a generation that is a whole number or nothing, and anything else is a failure of the engine',
+    (random) => {
+      const status = {
+        state: random.chance(0.85) ? random.pick(NAMES) : json(random),
+        generation_id: random.chance(0.3) ? json(random) : random.int(-5, 1000),
+      };
+      const text = random.chance(0.1) ? random.text(0, 30) : JSON.stringify(status);
+      try {
+        const read = parseSessionStatus(asResult(text));
+        expect(['ready', 'running', 'reviewing', 'paused', 'stopped']).toContain(read.state);
+        // What it says of the generation is read as it was said, or not at all: a number that is no count is no news.
+        const said = (JSON.parse(text) as { generation_id?: unknown }).generation_id;
+        const count = typeof said === 'number' && Number.isSafeInteger(said) && said >= 0;
+        expect(read.generation).toBe(count ? said : null);
+      } catch (error) {
+        expect(error).toBeInstanceOf(DesktopError);
+        expect((error as DesktopError).code).toBe('crashed');
+      }
+    },
+  );
+
+  property(
+    'reads the generation that a look was taken in as it was said, or not at all, and never fails',
+    (random) => {
+      const said = random.chance(0.3) ? json(random) : random.int(-5, 1000);
+      const envelope = random.chance(0.8) ? { generation_id: said } : json(random);
+      const text = random.chance(0.1) ? random.text(0, 30) : JSON.stringify({ envelope });
+      const read = generationOfObservation(asResult(text));
+      let expected: number | null = null;
+      try {
+        const parsed = JSON.parse(text) as { envelope?: { generation_id?: unknown } } | null;
+        const found = parsed?.envelope?.generation_id;
+        const count = typeof found === 'number' && Number.isSafeInteger(found) && found >= 0;
+        expected = count ? found : null;
+      } catch {
+        expected = null;
+      }
+      expect(read).toBe(expected);
+    },
+  );
+});
 
 describe('a look at the screen, whatever the engine says', () => {
   property(

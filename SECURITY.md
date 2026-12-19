@@ -348,7 +348,12 @@ architecture is built around "renderers cannot do anything the main process has 
   it does not confirm in so many words ends it, as does a stop while it is still starting, a call that was waiting to
   be sent when the stop came (a resume, a step, a look) is never sent after it, a task that is cancelled while a step is under way, or a step that is late or that read-only mode ends, stops that step in the
   program and then lets the session go on (a stop that Beekeeper asked for itself is never taken for yours: Escape twice
-  is the emergency stop, and a stop that you asked for is never undone by it), a step that the program holds for your confirmation is dropped when the task is over (also when the program
+  is the emergency stop, and a stop that you asked for is never undone by it: the program counts a generation more at every
+  stop, takeover and double Escape, and Beekeeper lets the session go on only when its own stop was exactly one of them,
+  counted against what the program last said, since the program answers a question about itself only when the step that
+  runs is over; so a takeover or a double Escape that comes while the stop is being applied leaves the session stopped, and
+  one that comes between the stop and the resume is put back by a second stop, and both are told to the watch for a
+  takeover at once, as a stop, which stops everything), a step that the program holds for your confirmation is dropped when the task is over (also when the program
   does not say what it holds, and before the next task asks anything of the program: it waits for that, so that it never meets the step and never leaves it confirmable), a program that
   keeps crashing is left alone, switching the screen engine off in Settings ends the program at once and nothing starts
   it again, not even a look that was under way, removing it waits until the program is gone before its file is deleted

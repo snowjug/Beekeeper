@@ -799,6 +799,195 @@ describe('a stop that the engine asks for itself', () => {
     expect(deskdive.state).toBe('terminated');
   });
 
+  it.each([
+    ['the user took over', 'userTakesOver'],
+    ['the user pressed Escape twice', 'userStops'],
+  ] as const)(
+    'does not let go on a session when %s while its own stop was still being applied: that is not undone, and it is told',
+    async (_what, touch) => {
+      const { engine, deskdive, cancel, failed, signal } = await givenUp();
+      // The program has said what state it is in (ready) and has not got to the stop yet.
+      deskdive.defer.add('session_stop');
+      cancel.abort();
+      await failed;
+      await vi.waitFor(() => expect(deskdive.called('session_stop')).toHaveLength(1));
+      deskdive[touch]();
+      deskdive.releaseDeferred();
+      // Its stop was the second thing that stopped the session and not the first, which is told by the generation.
+      await vi.waitFor(async () => expect(await engine.peek(signal)).toBe('stopped'));
+      expect(deskdive.called('session_resume')).toHaveLength(0);
+      expect(deskdive.state).toBe('terminated');
+    },
+  );
+
+  it('puts back a stop of the user that its own resume would have undone, and lets nothing that waited for it into the session', async () => {
+    const { engine, deskdive, cancel, failed, signal } = await givenUp();
+    deskdive.defer.add('session_resume');
+    cancel.abort();
+    await failed;
+    // Its own stop is over (the program is stopped, one generation on) and the program was asked to go on.
+    await vi.waitFor(() => expect(deskdive.called('session_resume')).toHaveLength(1));
+    // Asked meanwhile, so it waits for the engine's own stop to be over.
+    const looking = codeOf(engine.observe(signal));
+    await settle();
+    // The user presses Escape twice before the program gets to the resume, which then undoes that.
+    deskdive.userStops();
+    deskdive.releaseDeferred();
+    expect(await looking).toBe('stopped');
+    expect(deskdive.called('session_stop')).toHaveLength(2);
+    expect(deskdive.state).toBe('terminated');
+    await expect(engine.peek(signal)).resolves.toBe('stopped');
+    // Nothing of its own lets it go on again: only a Resume of the user does.
+    deskdive.defer.clear();
+    await expect(engine.resume(signal)).resolves.toBeUndefined();
+    expect(deskdive.state).toBe('ready');
+  });
+
+  it('tells a takeover at once, though its own stop is under way: the stop that is its own never causes one', async () => {
+    const { engine, deskdive, cancel, failed, signal } = await givenUp();
+    deskdive.defer.add('session_stop');
+    cancel.abort();
+    await failed;
+    await vi.waitFor(() => expect(deskdive.called('session_stop')).toHaveLength(1));
+    deskdive.userTakesOver();
+    await expect(engine.peek(signal)).resolves.toBe('paused');
+    deskdive.releaseDeferred();
+    await settle();
+  });
+
+  it('tells a stop of the user at once, though its own stop is under way, and says nothing of the stop that is its own', async () => {
+    const { engine, deskdive, cancel, failed, signal } = await givenUp();
+    deskdive.hold.add('session_stop');
+    cancel.abort();
+    await failed;
+    await vi.waitFor(() => expect(deskdive.called('session_stop')).toHaveLength(1));
+    // The program has stopped for the engine (one generation on) and its answer is on the way.
+    await expect(engine.peek(signal)).resolves.toBeNull();
+    // Another stop is not its own.
+    deskdive.userStops();
+    await expect(engine.peek(signal)).resolves.toBe('stopped');
+    deskdive.releaseHeld();
+    // Its resume cannot undo the stop of the user either: the program is stopped again when the resume has been applied.
+    await vi.waitFor(() => expect(deskdive.called('session_stop')).toHaveLength(2));
+    expect(deskdive.state).toBe('terminated');
+  });
+
+  it('does not let go on a session when the program does not say which generation it is in: its own stop cannot be told from another', async () => {
+    const { engine, deskdive, cancel, failed, signal } = await givenUp();
+    deskdive.omitGeneration = true;
+    cancel.abort();
+    expect(await failed).toBe('stopped');
+    await vi.waitFor(async () => expect(await engine.peek(signal)).toBe('stopped'));
+    expect(deskdive.called('session_resume')).toHaveLength(0);
+  });
+
+  it('leaves the resume to the user when the user stopped and resumed again while its own stop was under way: it is not done twice', async () => {
+    const { engine, deskdive, cancel, failed, signal } = await givenUp();
+    deskdive.hold.add('session_stop');
+    cancel.abort();
+    await failed;
+    await vi.waitFor(() => expect(deskdive.called('session_stop')).toHaveLength(1));
+    const user = engine.stop();
+    await vi.waitFor(() => expect(deskdive.called('session_stop')).toHaveLength(2));
+    // The Resume of the user waits for the stop of the engine itself to be over.
+    const resuming = engine.resume(signal);
+    deskdive.releaseHeld();
+    await user;
+    await resuming;
+    expect(deskdive.called('session_resume')).toHaveLength(1);
+    expect(deskdive.state).toBe('ready');
+  });
+
+  it('lets the session go on though the program answers what state it is in only once the step is over, which its own stop brings about', async () => {
+    const { engine, deskdive, cancel, failed, signal } = await givenUp();
+    deskdive.statusWaitsForStep = true;
+    cancel.abort();
+    expect(await failed).toBe('stopped');
+    await vi.waitFor(() => expect(deskdive.called('session_resume')).toHaveLength(1));
+    await expect(engine.observe(signal)).resolves.toBeDefined();
+    expect(deskdive.state).toBe('ready');
+  });
+
+  it('does not let go on a session that was stopped and went on again, without the engine being told, while the step ran: that is a stop more than its own', async () => {
+    const { engine, deskdive, cancel, failed, signal } = await givenUp();
+    deskdive.statusWaitsForStep = true;
+    // The user stopped the program and went on again from its own bar: a generation on, and going on.
+    deskdive.generation += 1;
+    cancel.abort();
+    expect(await failed).toBe('stopped');
+    await vi.waitFor(async () => expect(await engine.peek(signal)).toBe('stopped'));
+    expect(deskdive.called('session_resume')).toHaveLength(0);
+  });
+
+  it('does not let go on a session that the engine was told was taken over, though the program answers late', async () => {
+    const { engine, deskdive, cancel, failed, signal } = await givenUp();
+    // The user took over, and the watch for that heard it.
+    deskdive.state = 'paused';
+    deskdive.generation += 1;
+    await expect(engine.peek(signal)).resolves.toBe('paused');
+    deskdive.statusWaitsForStep = true;
+    cancel.abort();
+    expect(await failed).toBe('stopped');
+    await vi.waitFor(async () => expect(await engine.peek(signal)).toBe('stopped'));
+    expect(deskdive.called('session_resume')).toHaveLength(0);
+  });
+
+  it('counts its own stop against what a look told of the session as well', async () => {
+    const { engine, deskdive, signal } = setup();
+    await engine.observe(signal);
+    deskdive.silent.add('desktop_act');
+    deskdive.statusWaitsForStep = true;
+    const cancel = new AbortController();
+    const failed = codeOf(engine.act(CLICK, cancel.signal));
+    await settle();
+    cancel.abort();
+    expect(await failed).toBe('stopped');
+    await vi.waitFor(() => expect(deskdive.called('session_resume')).toHaveLength(1));
+  });
+
+  it('goes on counting from what the watch heard: a takeover that was told and let go on again is no reason to leave the session stopped', async () => {
+    const { engine, deskdive, cancel, failed, signal } = await givenUp();
+    // The user took over and went on from the program's own bar: a generation on, and going on again. The watch heard it.
+    deskdive.generation += 1;
+    await expect(engine.peek(signal)).resolves.toBe('ready');
+    deskdive.statusWaitsForStep = true;
+    cancel.abort();
+    expect(await failed).toBe('stopped');
+    await vi.waitFor(() => expect(deskdive.called('session_resume')).toHaveLength(1));
+  });
+
+  it('counts a second stop of its own against what the program said after the first, though it answers late', async () => {
+    const { engine, deskdive, cancel, failed } = await givenUp();
+    deskdive.statusWaitsForStep = true;
+    cancel.abort();
+    await failed;
+    await vi.waitFor(() => expect(deskdive.called('session_resume')).toHaveLength(1));
+    // Given up while the first stop is still going on again: it waits for that to be over.
+    const second = new AbortController();
+    const secondFailed = codeOf(engine.act(CLICK, second.signal));
+    await settle();
+    second.abort();
+    await secondFailed;
+    await vi.waitFor(() => expect(deskdive.called('session_resume')).toHaveLength(2));
+    expect(deskdive.state).toBe('ready');
+  });
+
+  it('does not let go on a session that holds a step for the user to confirm, though the program answers late', async () => {
+    const { engine, deskdive, signal } = setup();
+    await engine.state(signal);
+    deskdive.nextAct = 'reviewing';
+    await expect(engine.act(CLICK, signal)).resolves.toBe('held');
+    deskdive.silent.add('desktop_act');
+    deskdive.statusWaitsForStep = true;
+    const cancel = new AbortController();
+    const failed = codeOf(engine.act(CLICK, cancel.signal));
+    await settle();
+    cancel.abort();
+    expect(await failed).toBe('stopped');
+    await vi.waitFor(async () => expect(await engine.peek(signal)).toBe('stopped'));
+    expect(deskdive.called('session_resume')).toHaveLength(0);
+  });
+
   it.each(['terminated', 'paused', 'reviewing'] as const)(
     'does not let go on a session that was %s already when the step was given up: that was not its own doing',
     async (state) => {

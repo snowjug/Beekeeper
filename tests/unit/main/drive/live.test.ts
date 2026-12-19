@@ -255,6 +255,24 @@ describe.skipIf(!available)('the real DeskDive, on a display of its own', () => 
     expect(started).toHaveLength(1);
   });
 
+  it('lets the session go on after a step was given up: its own stop is one stop that the program counts once, and no stop of anybody else', async () => {
+    const { launcher } = recordingLauncher(display);
+    const engine = engineFor(launcher);
+    await engine.state(signal);
+    const cancel = new AbortController();
+    const running = engine.act({ type: 'wait', milliseconds: 4000 }, cancel.signal).then(
+      () => 'finished' as const,
+      (error: unknown) => (error instanceof DesktopError ? error.code : 'unexpected'),
+    );
+    await sleep(300);
+    cancel.abort();
+    expect(await running).toBe('stopped');
+    // What is asked next waits for the engine's own stop to be over. A program that counted the stop other than as one,
+    // or that was not in the state that it said, would have been left stopped, and the look would be refused.
+    await expect(engine.observe(signal)).resolves.toMatchObject({ width: SCREEN.width });
+    await expect(engine.peek(signal)).resolves.toMatch(/ready|running/);
+  });
+
   it('draws marks and clears them, a box in the pixels of the screen', async () => {
     const { launcher } = recordingLauncher(display);
     const engine = engineFor(launcher);

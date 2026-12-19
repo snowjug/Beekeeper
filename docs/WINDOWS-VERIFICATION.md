@@ -418,8 +418,11 @@ on its own line`) and move the mouse while it types. The task stops moving the p
    read "Stopped. Nothing more was done.", the audit log has no line for an emergency stop, and the model can still look
    at the screen. Switch read-only mode off and press Escape twice while a task types: now it is the emergency stop, and
    the audit log has the line. This relies on DeskDive taking a `session_resume` after a `session_stop`, which the fake
-   used by the unit tests does but the real program has not been seen to do on Windows: if the task is stopped as if you
-   had pressed Escape, say so.
+   used by the unit tests does and the real program does on Linux (checked against the pinned 0.3.0, also with a step
+   running: `tests/unit/main/drive/live.test.ts`), but has not been seen to do on Windows: if the task is stopped as if
+   you had pressed Escape, say so. The same holds for the count that tells the engine's own stop from yours (the
+   program's `generation_id` grows by one at every stop, takeover and double Escape, and not at a resume): it was read
+   in the program's source and measured on Linux, and not on Windows.
 7. A stop that reaches only the program is written down. Let a screen task finish, and within the minute before
    `deskdive.exe` goes press **Stop** in Settings > Guardian (or Esc): the toast does not say "Nothing was running", and
    the audit log has a line "cancelled screen-engine 1". Press it again once the program is gone: no new line.

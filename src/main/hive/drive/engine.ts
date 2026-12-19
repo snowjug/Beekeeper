@@ -14,13 +14,16 @@ import type { SidecarLauncher, SidecarProcess } from './sidecar';
 import { waitUnless } from './waiting';
 import {
   blockedFailure,
+  generationOfObservation,
   parseActOutcome,
   parseObservation,
   parseSessionState,
+  parseSessionStatus,
   parseToolResult,
   toWireAction,
   toWireShapes,
   type Rect,
+  type SessionStatus,
   type ToolResult,
 } from './wire';
 
@@ -93,6 +96,28 @@ function failure(code: DesktopError['code']): DesktopError {
   return new DesktopError(code, WORDS[code]);
 }
 
+/** What the program last said of its session, and which program it was: the state, and the generation that it was in. */
+interface Heard {
+  client: RpcClient;
+  state: EngineState;
+  generation: number;
+}
+
+/** What a stop of the engine's own came to: the program that was stopped, and what is known of its session around the stop. */
+interface Stopped {
+  client: RpcClient;
+  /**
+   * What the program said of its session when it was asked at the same moment as the stop. It answers a question about
+   * itself while a step is running only when that step is over, which the stop brings about: it may say what the session
+   * was after the stop and not before it.
+   */
+  before: SessionStatus | null;
+  /** What the program said it was in once it had stopped. */
+  after: SessionStatus;
+  /** What the program had said last, before the stop was asked. */
+  known: Heard | null;
+}
+
 export class DeskDiveEngine implements DesktopPort {
   private client: RpcClient | null = null;
   private starting: Promise<RpcClient> | null = null;
@@ -116,6 +141,18 @@ export class DeskDiveEngine implements DesktopPort {
    * letting the session go on. What the program says of itself while it is under way is not the user's doing.
    */
   private ownStopping: Promise<void> | null = null;
+  /**
+   * The generation that the program is in while the stop that the engine asked for itself is being applied, and once it
+   * has been: the one that the program last said, and one more, until the program says what its own stop made it. A stop,
+   * a takeover or a double Escape of somebody else leaves it in another generation, which is how the engine's own stop is
+   * told from theirs. Null when it is not known: no stop of its own is under way, or nothing was heard of the session.
+   */
+  private ownGeneration: number | null = null;
+  /**
+   * What the program last said of its session, and which program it was. A stop of the engine's own is counted against
+   * it, since the program does not always answer a question about itself while a step is running.
+   */
+  private heard: Heard | null = null;
   /** Whoever asked for a stop wants the session to stay stopped until somebody resumes it: the engine's own never lets it go on. */
   private stoppedOnPurpose = false;
 
@@ -160,7 +197,11 @@ export class DeskDiveEngine implements DesktopPort {
       const result = await this.call('desktop_act', { action: wire }, signal, this.timeouts.actMs, {
         stopIfGivenUp: true,
       });
-      return this.parse(() => parseActOutcome(result)) === 'held' ? 'held' : 'done';
+      const outcome = this.parse(() => parseActOutcome(result));
+      // The program holds the step for the user to confirm: that is the state it is in, and it is not one to go on from.
+      if (outcome === 'held' && this.heard !== null)
+        this.heard = { ...this.heard, state: 'reviewing' };
+      return outcome === 'held' ? 'held' : 'done';
     } catch (error) {
       // A step that is late may still happen: nothing may be left running that nobody waits for.
       if (error instanceof DesktopError && error.code === 'timeout') this.stopOwn();
@@ -206,13 +247,49 @@ export class DeskDiveEngine implements DesktopPort {
         { name: 'session_status', arguments: {} },
         { signal, timeoutMs: this.timeouts.observeMs },
       );
-      const state = parseSessionState(parseToolResult(raw));
-      // A stop that the engine asked for itself is under way: the program is stopped for a moment, and that is not the
-      // user's doing, so it is not told as news.
-      return this.ownStopping === null ? state : null;
+      const status = parseSessionStatus(parseToolResult(raw));
+      if (this.ownStopping !== null) return this.whileStopping(status);
+      this.hear(client, status.state, status.generation);
+      return status.state;
     } catch {
       // A probe that fails is not news: the next real call finds out what is wrong, and counts it.
       return null;
+    }
+  }
+
+  /**
+   * What a probe is told while a stop of the engine's own is under way. The program is stopped for a moment then, and that
+   * is not the user's doing, so it is not news. But a takeover is never the engine's own doing, and a stop that leaves the
+   * program in another generation than the engine's own stop does is somebody else's: both are told at once, since a
+   * double Escape is the emergency stop and is not held back until the engine is done.
+   */
+  private whileStopping(status: SessionStatus): EngineState | null {
+    if (status.state === 'paused') return 'paused';
+    if (status.state !== 'stopped') return null;
+    const own = this.ownGeneration;
+    return own !== null && status.generation !== null && status.generation !== own
+      ? 'stopped'
+      : null;
+  }
+
+  /** Takes note of what the program said of its session. What it said without a generation cannot be counted against. */
+  private hear(client: RpcClient, state: EngineState, generation: number | null): void {
+    this.heard = generation === null ? null : { client, state, generation };
+  }
+
+  /** What a reply tells of the session: the generation of the look, or the state and generation of a reply about the session. */
+  private listen(client: RpcClient, tool: string, result: ToolResult): void {
+    if (tool === 'desktop_observe') {
+      // A look is not taken in a session that is paused or stopped: it was going on when the look was taken.
+      this.hear(client, 'ready', generationOfObservation(result));
+      return;
+    }
+    if (tool !== 'session_status' && tool !== 'session_resume') return;
+    try {
+      const status = parseSessionStatus(result);
+      this.hear(client, status.state, status.generation);
+    } catch {
+      // What is not understood is not heard: the call that asked for it reads it as well, and fails.
     }
   }
 
@@ -236,13 +313,11 @@ export class DeskDiveEngine implements DesktopPort {
   }
 
   /**
-   * The stop itself. Says which program it stopped, and the state that the session was in when it was asked (`probe`:
-   * that is asked at the same moment and answered first, without keeping the stop waiting), or null when nothing was
+   * The stop itself. Says which program it stopped, and what is known of its session around the stop (`probe`: the state
+   * and generation are also asked, at the same moment, without keeping the stop waiting), or null when nothing was
    * stopped: nothing ran, or the program was ended instead.
    */
-  private async halt(
-    probe: boolean,
-  ): Promise<{ client: RpcClient; before: EngineState | null } | null> {
+  private async halt(probe: boolean): Promise<Stopped | null> {
     // A program that is still shaking hands is not let to become the program of anybody: the stop is for it as well.
     if (this.beginning !== null) {
       this.letGoOfAll();
@@ -250,7 +325,10 @@ export class DeskDiveEngine implements DesktopPort {
     }
     const client = this.client;
     if (client === null || client.closed) return null;
-    const before = probe ? this.stateOf(client) : Promise.resolve(null);
+    // What the program said last is taken before the stop goes: a question asked now may be answered only once it is over.
+    const known = this.heard?.client === client ? this.heard : null;
+    if (probe) this.ownGeneration = known === null ? null : known.generation + 1;
+    const before = probe ? this.askedOfItself(client) : Promise.resolve(null);
     try {
       const raw = await client.request(
         'tools/call',
@@ -258,10 +336,11 @@ export class DeskDiveEngine implements DesktopPort {
         { timeoutMs: this.timeouts.stopMs },
       );
       const answer = parseToolResult(raw);
-      if (answer.isError === true || parseSessionState(answer) !== 'stopped') {
+      const after = answer.isError === true ? null : parseSessionStatus(answer);
+      if (after === null || after.state !== 'stopped') {
         throw new Error('The program did not say that the session was over.');
       }
-      return { client, before: await before };
+      return { client, before: await before, after, known };
     } catch (error) {
       this.deps.logger.warn('DeskDive did not confirm the stop, so it was ended', describe(error));
       this.drop(client);
@@ -269,33 +348,60 @@ export class DeskDiveEngine implements DesktopPort {
     }
   }
 
-  /** The state of the session as the program says it, asked at once; null when it does not say. */
-  private stateOf(client: RpcClient): Promise<EngineState | null> {
+  /**
+   * The state and generation of the session as the program says it, asked at once, for the stop of the engine's own to be
+   * judged by; null when it does not say.
+   */
+  private askedOfItself(client: RpcClient): Promise<SessionStatus | null> {
     return client
       .request(
         'tools/call',
         { name: 'session_status', arguments: {} },
         { timeoutMs: this.timeouts.stopMs },
       )
-      .then((raw) => parseSessionState(parseToolResult(raw)))
+      .then((raw) => parseSessionStatus(parseToolResult(raw)))
       .catch(() => null);
+  }
+
+  /**
+   * Whether the stop that the engine asked for was the only thing that stopped the session. The program counts a
+   * generation more at every stop, takeover and double Escape, so a session that was going on and is one generation on
+   * was stopped by nobody else. What the generation was before the stop is what the program said when it was asked, if it
+   * answered before the stop was applied, or else (it answers only when the step that is running is over, which the stop
+   * brings about, and then says what the stop made of the session) what it said last before that.
+   */
+  private stoppedAlone({ before, after, known }: Stopped): boolean {
+    if (after.generation === null) return false;
+    if (before !== null && before.generation !== null && before.generation < after.generation) {
+      return (
+        (before.state === 'ready' || before.state === 'running') &&
+        after.generation === before.generation + 1
+      );
+    }
+    return (
+      known !== null &&
+      (known.state === 'ready' || known.state === 'running') &&
+      after.generation === known.generation + 1
+    );
   }
 
   /**
    * A stop that is the engine's own doing: a step that was given up, or one that was late. The session is let go on as
    * soon as the program has confirmed it, so that nothing that reads the state of the program afterwards takes the stop
-   * for the user's, which would stop everything, and so that the task can go on. Not when the session was not going on
-   * when it was stopped (the user stopped it or took over, and the engine has not been told yet), and not when somebody
-   * asked for a stop meanwhile: the stop of a user is never undone by this one.
+   * for the user's, which would stop everything, and so that the task can go on. But only a session that this stop alone
+   * stopped (see `stoppedAlone`). Whatever else came between (the user took over, or pressed Escape twice, while the stop
+   * was being applied) is theirs, and is not undone: the session stays stopped, and the watch for a takeover tells it.
    */
   private stopOwn(): void {
+    // A stop that somebody asks for after this moment is not undone by this one, though they resumed again meanwhile.
+    const asked = this.stops;
     // It does not count as a stop for what is asked meanwhile: that waits for it (see `call`) and goes on after it, and is
     // superseded only by a stop that somebody asked for.
     const run = async (): Promise<void> => {
       const stopped = await this.halt(true);
-      if (stopped === null) return;
-      if (stopped.before === 'ready' || stopped.before === 'running')
-        await this.goOn(stopped.client);
+      if (stopped !== null && this.stoppedAlone(stopped)) {
+        await this.goOn(stopped.client, stopped.after, asked);
+      }
     };
     const mine: Promise<void> = (
       this.ownStopping === null ? run() : this.ownStopping.then(run)
@@ -305,15 +411,28 @@ export class DeskDiveEngine implements DesktopPort {
     this.ownStopping = mine;
   }
 
-  private async goOn(client: RpcClient): Promise<void> {
-    if (this.stoppedOnPurpose) return;
+  private async goOn(client: RpcClient, stopped: SessionStatus, asked: number): Promise<void> {
+    // Looked at as the request goes, with nothing in between: a stop that was asked for after the engine's own was decided
+    // on is the user's, and is not undone by it even if they went on again themselves.
+    if (this.stoppedOnPurpose || this.stops !== asked) return;
     try {
       const raw = await client.request(
         'tools/call',
         { name: 'session_resume', arguments: {} },
         { timeoutMs: this.timeouts.stopMs },
       );
-      if (parseToolResult(raw).isError === true) throw new Error('The program did not go on.');
+      const answer = parseToolResult(raw);
+      if (answer.isError === true) throw new Error('The program did not go on.');
+      const status = parseSessionStatus(answer);
+      this.hear(client, status.state, status.generation);
+      // Going on changes no generation. A different one was brought by a stop or a double Escape of the user that came
+      // after the engine's stop was confirmed, and the program has gone on over it: it is put back.
+      if (status.generation !== stopped.generation) {
+        this.deps.logger.warn(
+          'The screen engine was stopped by somebody else while it went on again, so it was stopped again',
+        );
+        await this.halt(false);
+      }
     } catch (error) {
       // A program that cannot be let go on is not left stopped for whoever reads its state to take for the user's doing:
       // it is ended, and a new one is started at the next look.
@@ -432,7 +551,9 @@ export class DeskDiveEngine implements DesktopPort {
         { name: tool, arguments: args },
         { signal, timeoutMs },
       );
-      return this.parse(() => parseToolResult(raw));
+      const result = this.parse(() => parseToolResult(raw));
+      this.listen(client, tool, result);
+      return result;
     } catch (error) {
       const failed = this.failureOf(error, client);
       // The task gave up on a step that is under way (it was cancelled): the program has the step, and a reply that

@@ -192,6 +192,15 @@ All notable changes to Beekeeper are documented here. The format follows
   undone by it: neither one that you asked for, nor your Escape twice in the program a moment before. What was asked
   of the engine (a resume, a step, a look) before a stop of yours is not sent after it either, however long it waited
   for the engine's own stop to be over.
+- A takeover, or Escape twice, that came while Beekeeper stopped a step of its own on the screen was forgotten: the
+  engine's resume afterwards undid it. The program counts a generation more at every stop, takeover and double Escape
+  (and at no resume), and the engine now lets the session go on only when its own stop was exactly one of them, counted
+  against what the program said last. The real program answers a question about itself only when the step that runs is
+  over, so what it was asked as the stop went was of no use; against the real program a step that was given up left the
+  session stopped, and the next look was taken for an Escape of yours. A takeover or a stop of yours that comes while the
+  engine's stop is being applied is now told at once and left as it is, one that its resume would have undone is put back
+  by a second stop, and when you stopped and went on again yourself while the engine's stop was under way, the engine
+  does not go on a second time.
 - Entries cut off the start or the end of the audit log while Beekeeper was closed are now found when it starts again.
   Before, the shorter log looked intact after the restart, since it took what was left for the whole log. The log now keeps
   a small file of its own beside it (`audit-anchor.json`: the entry the log begins with, and the newest one it wrote);
