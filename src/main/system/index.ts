@@ -41,6 +41,8 @@ export interface SystemApiOptions {
   selfPid?: number;
   /** Where a shortcut leads (the path of its target), or null when that cannot be told; see `createAppsApi`. */
   readShortcut?: (path: string) => string | null;
+  /** The program that Windows opens a file in, as the user set it; see `createAppsApi`. */
+  programForFile?: (path: string) => Promise<string | null>;
 }
 
 export interface SystemApiRuntime extends SystemApi {
@@ -97,6 +99,7 @@ export function createSystemApi(options: SystemApiOptions): SystemApiRuntime {
       sleep,
       selfPid: options.selfPid ?? process.pid,
       ...(options.readShortcut === undefined ? {} : { readShortcut: options.readShortcut }),
+      ...(options.programForFile === undefined ? {} : { programForFile: options.programForFile }),
     }),
     ...createAudioApi(runner),
     ...createDisplayApi(runner),

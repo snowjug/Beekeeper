@@ -280,6 +280,9 @@ export function bootstrap(mainDir: string): AppContext {
       assistant.resume();
     }
   };
+  // Which program Windows opens a file or an address in, as the user chose it. A web address, a file or a mail draft that
+  // a task opens is held to the rules for apps by that program, and so is what a shortcut of the Start menu leads to.
+  const handlers = createLazyHandlerPort({ files: diskFileSystem });
   const system = createSystemApi({
     resourcesDir: paths.resourcesDir,
     picturesDir: paths.picturesDir,
@@ -294,6 +297,8 @@ export function bootstrap(mainDir: string): AppContext {
         return null;
       }
     },
+    // A shortcut to a file that is not a program opens it in the program that Windows is set to open that file with.
+    programForFile: (path) => handlers.programFor({ kind: 'file', path }),
   });
 
   // ---- optional cloud features, OCR and Circle to Search --------------------------------------------
@@ -643,7 +648,7 @@ export function bootstrap(mainDir: string): AppContext {
     mail: createMailPort({ openExternal: (url) => shell.openExternal(url) }),
     // A web address, a file or a mail draft that a task opens is opened by the program the user chose for it, and the
     // rules for apps are held to that program: Windows is asked which one it is before Guardian is.
-    handlers: createLazyHandlerPort({ files: diskFileSystem }),
+    handlers,
     drive: {
       desktop: screenEngine,
       // Which window is where, as Windows tells it: a step is asked about as the window it lands in, and Beekeeper's own

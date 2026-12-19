@@ -41,6 +41,8 @@ interface Options {
   logger?: Logger;
   /** Where a shortcut leads, as Windows says it: the path of its target, or null for one that cannot be read. */
   readShortcut?: (path: string) => string | null;
+  /** The program that Windows opens a file in, as it says for that kind of file; null when that cannot be told. */
+  programForFile?: (path: string) => Promise<string | null>;
 }
 
 function setup(options: Options = {}) {
@@ -81,6 +83,7 @@ function setup(options: Options = {}) {
     sleep: options.sleep ?? (() => Promise.resolve()),
     selfPid: SELF,
     ...(options.readShortcut === undefined ? {} : { readShortcut: options.readShortcut }),
+    ...(options.programForFile === undefined ? {} : { programForFile: options.programForFile }),
   });
   return { api, calls, execCalls, spawnDetached, fs };
 }
@@ -179,16 +182,84 @@ describe('the program that a shortcut leads to', () => {
     });
   });
 
-  it('is the program that runs a script, for a shortcut to one', async () => {
+  it('is the command interpreter for a shortcut to a batch file, which is run by it whatever is set for other files', async () => {
     for (const [target, program] of [
       ['C:\\tools\\dev.bat', 'cmd'],
       ['C:\\tools\\dev.CMD', 'cmd'],
-      ['C:\\tools\\snap.msc', 'mmc'],
-      ['C:\\tools\\run.vbs', 'wscript'],
     ] as const) {
       const { api } = setup({ files: [NEUTRAL], readShortcut: () => target });
       expect((await api.findApps('neutral tools'))[0]?.app, target).toMatchObject({ program });
     }
+  });
+
+  it('is the program that Windows opens the file with, as Windows says it for that kind of file: the usual one is not taken', async () => {
+    const asked: string[] = [];
+    // The user chose an editor for the files of JavaScript, and left the other scripts to the scripting host.
+    const programForFile = (path: string): Promise<string | null> => {
+      asked.push(path);
+      return Promise.resolve(path.endsWith('.js') ? 'code' : 'wscript');
+    };
+    for (const [target, program] of [
+      ['C:\\tools\\run.js', 'code'],
+      ['C:\\tools\\run.vbs', 'wscript'],
+    ] as const) {
+      const { api } = setup({ files: [NEUTRAL], readShortcut: () => target, programForFile });
+      expect((await api.findApps('neutral tools'))[0]?.app, target).toMatchObject({ program });
+    }
+    expect(asked).toEqual(['C:\\tools\\run.js', 'C:\\tools\\run.vbs']);
+  });
+
+  it.each([
+    ['Windows cannot tell which program opens it', { programForFile: () => Promise.resolve(null) }],
+    ['Windows cannot be asked', {}],
+    [
+      'asking Windows fails',
+      { programForFile: () => Promise.reject(new Error('the call failed')) },
+    ],
+  ])('is not told for a script when %s: it is not known', async (_what, asking) => {
+    const { api } = setup({ files: [NEUTRAL], readShortcut: () => 'C:\\tools\\run.js', ...asking });
+    expect((await api.findApps('neutral tools'))[0]?.app).toMatchObject({ program: null });
+  });
+
+  it('is not asked of Windows for a program or a batch file, which the file itself says, nor for a folder, nor for what is no path', async () => {
+    const programForFile = vi.fn(() => Promise.resolve('code'));
+    for (const [target, program] of [
+      ['C:\\tools\\dev.exe', 'dev'],
+      ['C:\\tools\\dev.bat', 'cmd'],
+      // Explorer opens a folder, and a folder is called "three.js" as often as a file is.
+      ['C:\\proj\\three.js', null],
+      ['https://example.com/run.js', null],
+      ['shell:AppsFolder\\Some.App_1!App.js', null],
+    ] as const) {
+      const { api } = setup({
+        files: [NEUTRAL, 'C:\\proj\\three.js\\index.html'],
+        readShortcut: () => target,
+        programForFile,
+      });
+      expect((await api.findApps('neutral tools'))[0]?.app, target).toMatchObject({ program });
+    }
+    expect(programForFile).not.toHaveBeenCalled();
+  });
+
+  it('is asked of Windows again when the shortcut is opened: a script that opens in another program by then is not opened', async () => {
+    const chosen = { program: 'wscript' };
+    const { api, spawnDetached } = setup({
+      files: [NEUTRAL],
+      readShortcut: () => 'C:\\tools\\run.js',
+      programForFile: () => Promise.resolve(chosen.program),
+    });
+    const [match] = await api.findApps('neutral tools');
+    expect(match?.app.program).toBe('wscript');
+
+    await api.launchApp(match?.app as InstalledApp);
+    expect(spawnDetached).toHaveBeenCalledTimes(1);
+
+    // The user chose an editor for these files after the shortcut was looked at and before it was opened.
+    chosen.program = 'code';
+    await expect(api.launchApp(match?.app as InstalledApp)).rejects.toMatchObject({
+      code: 'failed',
+    });
+    expect(spawnDetached).toHaveBeenCalledTimes(1);
   });
 
   it('is not looked for when shortcuts cannot be read, and not for an app that is not a shortcut', async () => {

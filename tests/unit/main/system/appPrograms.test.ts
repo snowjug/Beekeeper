@@ -10,9 +10,6 @@ describe('the program that a shortcut starts', () => {
     ['C:\\Windows\\explorer.exe', 'explorer'],
     ['C:\\scripts\\build.bat', 'cmd'],
     ['C:\\scripts\\BUILD.CMD', 'cmd'],
-    ['C:\\Windows\\System32\\devmgmt.msc', 'mmc'],
-    ['C:\\scripts\\clean.vbs', 'wscript'],
-    ['C:\\scripts\\clean.js', 'wscript'],
     ['  C:\\Windows\\System32\\notepad.exe  ', 'notepad'],
     ['\\\\server\\share\\tool.exe', 'tool'],
   ])('is the program %s -> %s', (target, program) => {
@@ -28,6 +25,11 @@ describe('the program that a shortcut starts', () => {
     'C:\\Users\\me\\other.lnk',
     'https://example.com',
     'shell:AppsFolder\\Some.App_1!App',
+    // These open in the program that the user chose for that kind of file, which can be an editor: it is asked of Windows.
+    'C:\\scripts\\clean.vbs',
+    'C:\\scripts\\clean.js',
+    'C:\\scripts\\clean.wsf',
+    'C:\\Windows\\System32\\devmgmt.msc',
   ])('is not told for %j: what opens it depends on Windows', (target) => {
     expect(programOfShortcutTarget(target)).toBeNull();
   });
@@ -37,7 +39,6 @@ describe('the program that a shortcut starts', () => {
       isBuiltinBlockedApp(programOfShortcutTarget('C:\\Windows\\System32\\cmd.exe') ?? ''),
     ).toBe(true);
     expect(isBuiltinBlockedApp(programOfShortcutTarget('C:\\x\\run.bat') ?? '')).toBe(true);
-    expect(isBuiltinBlockedApp(programOfShortcutTarget('C:\\x\\snap.msc') ?? '')).toBe(true);
   });
 });
 

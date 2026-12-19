@@ -538,10 +538,14 @@ is open`: the task says that the step is not allowed ("This app is on the never-
     `C:\Windows\System32\cmd.exe`, pick "Ask for risky steps" with **Plan tasks** on, and say
     `open notes helper and then tell me what is open`: the step is not allowed ("This app is on the never-touch list")
     and no Command Prompt opens. Point the shortcut at `notepad.exe` instead: Notepad opens, after the usual question or
-    on its own as the level says. A shortcut that leads to a folder, or to a document, asks before it opens at every
-    level ("Beekeeper could not tell which app Windows opens this in"). This relies on Windows telling where a shortcut
-    leads (`readShortcutLink` of Electron), which has never been run on Windows: if a shortcut to a program is asked
-    about when it should not be, note which.
+    on its own as the level says. A shortcut that leads to a folder asks before it opens at every level ("Beekeeper could
+    not tell which app Windows opens this in"). A shortcut that leads to a script is held to the program that Windows
+    opens that kind of file with: point a shortcut at a `.js` file, set Visual Studio Code (or any editor) as the program
+    for `.js` files in Settings > Apps > Default apps, put `code` on "Never touch", and say `open` and the name of the
+    shortcut: it is refused as the editor is, and it is not taken for the Windows Script Host. Set the program for `.js`
+    files back and it is held to that one. This relies on Windows telling where a shortcut leads (`readShortcutLink` of
+    Electron) and AssocQueryStringW naming the program of a kind of file, neither of which has been run on Windows: if a
+    shortcut to a program is asked about when it should not be, or the editor is not named, note which.
 
 ### GU-06: Exclude sensitive applications from screen capture
 

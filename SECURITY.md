@@ -141,9 +141,13 @@ architecture is built around "renderers cannot do anything the main process has 
   page of that name is still held to the rules for the browser). A page of the Windows Settings app is held to the rules for that app (the program
   SystemSettings) by its name, since the program that hands its address on is not the one that shows it. A shortcut of
   the Start menu is called what it likes, so it is held to the program that it leads to (as Windows tells it, read from
-  the shortcut: the Developer Command Prompt is the Command Prompt whatever it is named, and a script is run by its
-  interpreter) as well as to its name; one that cannot be read, or leads to a folder or a document, asks at every level,
-  and is opened only while it still leads to the program that was checked. Where Windows cannot say (a program that only hands the thing on to another one, such as a Store app, or a
+  the shortcut: the Developer Command Prompt is the Command Prompt whatever it is named) as well as to its name. A
+  program is what it is, and a batch file is run by the command interpreter; any other file (a script, a console, a
+  document) is opened in the program that Windows is set to open that kind of file with, which is asked of Windows
+  and never taken to be the one that is usual for it, since the program for the files of JavaScript may be an editor
+  that you never want touched. A shortcut that cannot be read, or leads to a folder or to a file that Windows cannot
+  name a program for, asks at every level, and is opened only while it still leads to the program that was checked,
+  which is asked again just before it is opened. Where Windows cannot say (a program that only hands the thing on to another one, such as a Store app, or a
   question that fails), the step asks whatever the level and the rules say. These rules and the level are for the steps
   of a task: what you say or type yourself and a command understands ("open Notepad", "open github.com") is your own
   order and runs as it always did, held only by read-only mode and by the confirmations that the commands themselves

@@ -42,6 +42,12 @@ export interface AppsApiOptions {
    * programs that shortcuts start are not looked into (an app is then given no `program`).
    */
   readShortcut?: (path: string) => string | null;
+  /**
+   * The program that Windows opens a file in, as the user set it for that kind of file (named as the rules for apps name
+   * programs), or null when that cannot be told. A shortcut that leads to a file that is not a program is held to that
+   * program, and without it that shortcut is one whose program is not known.
+   */
+  programForFile?: (path: string) => Promise<string | null>;
 }
 
 /** Scores from this value on are trusted without waiting for the slow packaged-app list. */
@@ -53,6 +59,8 @@ const KILL_TIMEOUT_MS = 10_000;
 const MAX_QUERY_LENGTH = 100;
 /** taskkill exit code for "the process was not found". */
 const TASKKILL_NOT_FOUND = 128;
+/** A path on a drive ("C:\tools\run.js") or on a share ("\\server\share\run.js"). */
+const ABSOLUTE_PATH = /^(?:[a-z]:[\\/]|\\\\)/i;
 
 function parseRemainingPids(reply: unknown): Set<number> {
   if (!isRecord(reply) || !Array.isArray(reply.remaining)) {
@@ -70,7 +78,8 @@ function isProcessGone(error: unknown): boolean {
 }
 
 export function createAppsApi(options: AppsApiOptions): AppsApi {
-  const { runner, exec, spawnDetached, fs, paths, logger, selfPid, readShortcut } = options;
+  const { runner, exec, spawnDetached, fs, paths, logger, selfPid, readShortcut, programForFile } =
+    options;
   const uwpWaitMs = options.uwpWaitMs ?? DEFAULT_UWP_WAIT_MS;
   const index = new AppIndex({
     runner,
@@ -82,24 +91,51 @@ export function createAppsApi(options: AppsApiOptions): AppsApi {
     ttlMs: options.ttlMs,
   });
 
-  /**
-   * The program that a shortcut starts, from where it leads and not from what it is called; null when that is not known
-   * (it cannot be read, or leads to something that is not a program).
-   */
-  function programOfShortcut(path: string): string | null {
-    if (readShortcut === undefined) return null;
+  /** True for a folder, which Explorer opens whatever its name ends in ("three.js"): no program is set for it. */
+  async function isFolder(path: string): Promise<boolean> {
     try {
-      const target = readShortcut(path);
-      return target === null ? null : programOfShortcutTarget(target);
+      await fs.readdir(path);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * The program that Windows opens a file in, asked of Windows for the kind of file and never taken to be the one that is
+   * usual for it: the user may have chosen an editor for the files of JavaScript. Null when that cannot be told.
+   */
+  async function programOfFile(target: string): Promise<string | null> {
+    // A file is told by a path: an address, or a place of the shell, is not one, and Windows is not asked about it.
+    if (programForFile === undefined || !ABSOLUTE_PATH.test(target)) return null;
+    try {
+      return (await isFolder(target)) ? null : await programForFile(target);
     } catch {
       return null;
     }
   }
 
+  /**
+   * The program that a shortcut starts, from where it leads and not from what it is called; null when that is not known
+   * (it cannot be read, or leads to something that Windows cannot say a program for). A program, or a batch file, says it
+   * itself; any other file opens in the program that Windows is set to open it with.
+   */
+  async function programOfShortcut(path: string): Promise<string | null> {
+    if (readShortcut === undefined) return null;
+    let target: string | null;
+    try {
+      target = readShortcut(path);
+    } catch {
+      return null;
+    }
+    if (target === null) return null;
+    return programOfShortcutTarget(target) ?? (await programOfFile(target));
+  }
+
   /** What `findApps` gives for a match: a shortcut is given the program that it starts. */
-  function withProgram(match: AppMatch): AppMatch {
+  async function withProgram(match: AppMatch): Promise<AppMatch> {
     if (readShortcut === undefined || match.app.kind !== 'shortcut') return match;
-    return { ...match, app: { ...match.app, program: programOfShortcut(match.app.target) } };
+    return { ...match, app: { ...match.app, program: await programOfShortcut(match.app.target) } };
   }
 
   /** The last look before a program is started: a stop that came while the program was looked for is in time. */
@@ -118,11 +154,11 @@ export function createAppsApi(options: AppsApiOptions): AppsApi {
           throw new SystemError('not-found', `The shortcut for ${app.name} no longer exists.`);
         }
         // What was checked is what is started: a shortcut that leads to another program than it did when it was looked
-        // at (it was changed meanwhile) is not opened.
+        // at (it was changed meanwhile, or so was the program that Windows opens its file with) is not opened.
         if (
           readShortcut !== undefined &&
           app.program !== undefined &&
-          programOfShortcut(app.target) !== app.program
+          (await programOfShortcut(app.target)) !== app.program
         ) {
           throw new SystemError(
             'failed',
@@ -210,7 +246,7 @@ export function createAppsApi(options: AppsApiOptions): AppsApi {
         await index.waitForUwp(uwpWaitMs);
         matches = rankApps(text, await index.snapshot(), limit);
       }
-      return matches.map(withProgram);
+      return Promise.all(matches.map(withProgram));
     },
 
     async launchApp(app, signal) {
