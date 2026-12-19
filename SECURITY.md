@@ -224,7 +224,8 @@ architecture is built around "renderers cannot do anything the main process has 
   A task has no command that takes a picture of the whole screen (that one would not look at which windows are in it): it
   sees the screen only through those tools, which show no picture while a window that is never touched is on the screen
   (in front, beside the one in front, partly covered by others, or an overlay of it that lets clicks through, which is
-  drawn all the same) or while Windows cannot say which windows are there:
+  drawn all the same) or while Windows cannot say which windows are there (a window that is drawn and that Windows
+  will not measure, or whose process it will not name, is one that the list would leave out: no list is told then):
   the windows are asked about before the picture is taken and again after it, a window on a monitor that the picture
   does not show does not count, and the picture that comes back after a step is dropped on the same grounds.
   The words on every picture that reaches the model (that of a look, and the one that comes back after a step) are

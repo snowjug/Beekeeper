@@ -37,6 +37,8 @@ interface FakeWindow {
   clickThrough?: boolean;
   /** The extended style of the window, when the test wants to say exactly which. */
   exStyle?: number;
+  /** Neither of the calls that give the rectangle of the window answers. */
+  unmeasurable?: boolean;
   /** The window of the store that is inside this frame. */
   core?: number;
 }
@@ -102,6 +104,7 @@ function fake(screen: FakeScreen) {
     isWindowVisible: (handle) => (byHandle(handle)?.visible === false ? 0 : 1),
     isIconic: (handle) => (byHandle(handle)?.minimised === true ? 1 : 0),
     getWindowRect: (handle, rect) => {
+      if (byHandle(handle)?.unmeasurable === true) return 0;
       const value = byHandle(handle)?.rect ?? RECT;
       rect.writeInt32LE(value.left, 0);
       rect.writeInt32LE(value.top, 4);
@@ -352,11 +355,28 @@ describe('the windows that can be seen', () => {
     ['minimised', { minimised: true }],
     ['on another desktop (cloaked)', { cloaked: true }],
     ['without any size', { rect: { left: 5, top: 5, right: 5, bottom: 900 } }],
+    ['hidden, and not to be measured either', { visible: false, unmeasurable: true }],
   ] as const)('leave out a window that is %s', async (_what, change) => {
     const gone: FakeWindow = { handle: 50, pid: 100, title: 'Gone', ...change };
     const { probe } = probeOf({ stack: [gone, NOTEPAD], images: IMAGES });
     const windows = await probe.visible(signal);
     expect(windows?.map((window) => window.id)).toEqual(['10']);
+  });
+
+  it('are not told at all when a window that is drawn cannot be measured or told whose it is: the list would leave it out', async () => {
+    const vault: FakeWindow = { handle: 70, pid: 200, title: 'Vault' };
+    for (const broken of [
+      { ...vault, unmeasurable: true },
+      { ...vault, pid: 0 },
+    ]) {
+      const world = probeOf({ stack: [NOTEPAD, broken], images: IMAGES });
+      expect(await world.probe.visible(signal)).toBeNull();
+    }
+    // The same window, measured and owned, is in the list: it is the failed question that makes the list one not to trust.
+    const windows = await probeOf({ stack: [NOTEPAD, vault], images: IMAGES }).probe.visible(
+      signal,
+    );
+    expect(windows?.map((window) => window.id)).toEqual(['10', '70']);
   });
 
   it('keep a window that lets every click through, marked as such: it is drawn on the screen, and a picture shows it', async () => {

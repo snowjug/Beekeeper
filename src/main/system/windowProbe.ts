@@ -163,7 +163,11 @@ export function createWindowProbe(win32: Win32Probe, options: WindowProbeOptions
     return pid.readUInt32LE(0);
   };
 
-  const boundsOf = (handle: number): ProbedWindow['bounds'] | null => {
+  /**
+   * Where a window is: the frame that is drawn, which holds no border that is not seen; null when Windows would not say,
+   * and `'none'` when it was measured and holds no pixel (nothing of it is on the screen).
+   */
+  const boundsOf = (handle: number): ProbedWindow['bounds'] | 'none' | null => {
     // The frame that is drawn, when Windows says it: the rectangle of a window also holds borders that are not seen.
     let rect: Buffer | null = Buffer.alloc(16);
     if (win32.dwmGetWindowAttribute(handle, DWMWA_EXTENDED_FRAME_BOUNDS, rect, 16) !== 0) {
@@ -175,7 +179,7 @@ export function createWindowProbe(win32: Win32Probe, options: WindowProbeOptions
     const top = rect.readInt32LE(4);
     const width = rect.readInt32LE(8) - left;
     const height = rect.readInt32LE(12) - top;
-    return width > 0 && height > 0 ? { x: left, y: top, width, height } : null;
+    return width > 0 && height > 0 ? { x: left, y: top, width, height } : 'none';
   };
 
   /**
@@ -192,8 +196,14 @@ export function createWindowProbe(win32: Win32Probe, options: WindowProbeOptions
     };
   };
 
-  /** What is known of one top-level window; null when it cannot be told who owns it. */
-  const describe = (handle: number, known: Map<number, string | null>): ProbedWindow | null => {
+  /**
+   * What is known of one top-level window: null when it cannot be told who owns it or where it is, and `'none'` for one
+   * that holds no pixel.
+   */
+  const inspect = (
+    handle: number,
+    known: Map<number, string | null>,
+  ): ProbedWindow | 'none' | null => {
     let pid = processOf(handle);
     if (pid === 0) return null;
     let image = imageOf(pid, known);
@@ -207,7 +217,7 @@ export function createWindowProbe(win32: Win32Probe, options: WindowProbeOptions
       }
     }
     const bounds = boundsOf(handle);
-    if (bounds === null) return null;
+    if (bounds === null || bounds === 'none') return bounds;
     const own =
       pid === options.selfPid ||
       (image !== null &&
@@ -234,6 +244,12 @@ export function createWindowProbe(win32: Win32Probe, options: WindowProbeOptions
   const topLevel = (handle: number): number => {
     const root = win32.getAncestor(handle, GA_ROOT);
     return root === 0 ? handle : root;
+  };
+
+  /** One window that is asked about by itself: it has to be there to be told, so one that holds no pixel is not. */
+  const describe = (handle: number, known: Map<number, string | null>): ProbedWindow | null => {
+    const window = inspect(handle, known);
+    return window === 'none' ? null : window;
   };
 
   /** Whether a window is drawn on the screen: not hidden, not minimised, not on another desktop. */
@@ -265,8 +281,11 @@ export function createWindowProbe(win32: Win32Probe, options: WindowProbeOptions
         let handle = win32.getTopWindow(0);
         for (let walked = 0; handle !== 0 && walked < MAX_WINDOWS; walked += 1) {
           if (shown(handle)) {
-            const window = describe(handle, known);
-            if (window !== null) found.push(window);
+            const window = inspect(handle, known);
+            // A window that is drawn and cannot be told is left out of the list, though a picture shows it all the same:
+            // that is not a list to trust.
+            if (window === null) return Promise.resolve(null);
+            if (window !== 'none') found.push(window);
           }
           handle = win32.getWindow(handle, GW_HWNDNEXT);
         }
