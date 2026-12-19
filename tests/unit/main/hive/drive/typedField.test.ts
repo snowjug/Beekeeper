@@ -452,10 +452,98 @@ describe('a selection in a field', () => {
     }
   });
 
-  it('is replaced by what was typed, which is then the next piece of the run: it is not asked about again', () => {
+  it('is replaced by what was typed, and what it took away cannot be told: all typing and deletion after it is asked about', () => {
     const field = colonText(SHIFT_RIGHT, type('a'));
-    expect(field.untracked(type('b'))).toBe(false);
+    // What was typed is followed as an insertion that leaves the colon in place, but the colon may be gone: what the
+    // field holds is not what is followed, and no piece typed next is proved harmless by it.
+    expect(field.untracked(type('b'))).toBe(true);
+    expect(field.untracked(erase('back'))).toBe(true);
+    expect(field.untracked(erase('forward'))).toBe(true);
+    // Only the text is no longer known: a move of the cursor is no edit of it, and goes on being followed.
     expect(field.untracked(move('left'))).toBe(false);
+    field.apply(move('left'));
+    expect(field.untracked(type('c'))).toBe(true);
+  });
+
+  it.each([
+    ['a cut', [SELECT(['ctrl', 'x'])]],
+    ['a paste', [SELECT(['ctrl', 'v'])]],
+    ['Enter', [SELECT(['enter'])]],
+    ['Tab', [SELECT(['tab'])]],
+    ['a symbol typed with Shift', [SELECT(['shift', '1'])]],
+  ] as Array<[string, FieldEdit[]]>)(
+    'is replaced or taken away by %s as well: what is typed or deleted after that is asked about',
+    (_how, steps) => {
+      const field = colonText(SHIFT_RIGHT, ...steps);
+      expect(field.untracked(type('b'))).toBe(true);
+      expect(field.untracked(erase('back'))).toBe(true);
+    },
+  );
+
+  it.each(['back', 'forward'] as const)(
+    'is taken away by a deletion in the %s direction as well, and the text after it is asked about',
+    (direction) => {
+      // Several colons, so that the deletion of one of them makes no key: only the question stands in the way of it.
+      const field = new TypedField();
+      const colons = Array.from({ length: 4 }, () => SHIFT_RIGHT);
+      const start = [type(`sk-::::${FILLER}`), move('home'), move('right'), move('right')];
+      expect(run(field, [...start, move('right'), ...colons, erase(direction)])).toEqual({
+        stoppedAt: null,
+      });
+      expect(field.untracked(type('b'))).toBe(true);
+      expect(field.untracked(erase('back'))).toBe(true);
+      // The question is answered yes, and the next one is asked all the same: what is typed does not make the text
+      // followed again.
+      field.apply(type('b'));
+      expect(field.untracked(type('c'))).toBe(true);
+      expect(field.untracked(erase('back'))).toBe(true);
+    },
+  );
+
+  it('is not replaced or taken away by Enter, Tab or a cut when nothing is selected: typing goes on as it was followed', () => {
+    for (const keys of [['enter'], ['tab'], ['ctrl', 'x'], ['shift', 'delete'], ['shift', '1']]) {
+      const field = colonText(SELECT(keys));
+      expect(field.untracked(type('a')), keys.join('+')).toBe(false);
+      expect(field.untracked(erase('back')), keys.join('+')).toBe(false);
+    }
+  });
+
+  it('may be typed over, or cut, by a step that is not known to have been done: that is not followed either', () => {
+    const typed = colonText(SHIFT_RIGHT);
+    typed.applyUncertain(type('a'));
+    // The question that the typing after it asks is answered yes: what is typed then is not proved harmless either.
+    typed.apply(type('b'));
+    expect(typed.untracked(type('c'))).toBe(true);
+
+    const cut = colonText(SHIFT_RIGHT);
+    cut.applyUncertain(SELECT(['ctrl', 'x']));
+    cut.apply(move('left'));
+    expect(cut.untracked(erase('back'))).toBe(true);
+  });
+
+  it.each([[['ctrl', 'backspace']], [['ctrl', 'delete']], [['shift', 'backspace']]])(
+    'is not the only text that may be taken away: after %j, which deletes a word that is not told, all typing and deletion is asked about',
+    (keys) => {
+      const field = colonText(SELECT(keys));
+      expect(field.untracked(type('a'))).toBe(true);
+      expect(field.untracked(erase('back'))).toBe(true);
+      // With nothing typed there is nothing that it could take away.
+      const empty = new TypedField();
+      empty.apply(SELECT(keys));
+      expect(empty.untracked(type('a'))).toBe(false);
+    },
+  );
+
+  it('is put in by a paste, which brings text that is not followed: typing after it is asked about, even when nothing was typed before it', () => {
+    const empty = new TypedField();
+    empty.apply(SELECT(['ctrl', 'v']));
+    expect(empty.untracked(type('a'))).toBe(true);
+    expect(empty.untracked(erase('back'))).toBe(true);
+    expect(colonText(SELECT(['ctrl', 'v'])).untracked(type('a'))).toBe(true);
+    // And so after a control that says Paste, which the tools tell the field by the same kind of step.
+    const clicked = new TypedField();
+    clicked.apply({ kind: 'lost', deletes: 'selection', inserts: 'unknown' });
+    expect(clicked.untracked(type('a'))).toBe(true);
   });
 
   it('is not asked about when nothing was typed that it could be made of', () => {
@@ -463,6 +551,12 @@ describe('a selection in a field', () => {
     field.apply(SHIFT_RIGHT);
     expect(field.untracked(type('a'))).toBe(false);
     expect(field.untracked(erase('back'))).toBe(false);
+  });
+
+  it('is not what takes text away when nothing was typed to take: select all, type over it, and the typing goes on as followed', () => {
+    const field = new TypedField();
+    expect(run(field, [SELECT(['ctrl', 'a']), type('abc')])).toEqual({ stoppedAt: null });
+    expect(field.untracked(type('d'))).toBe(false);
   });
 
   it('is left as it is by a chord that does not touch the text, and is not made by it', () => {
@@ -592,16 +686,19 @@ describe('what a chord does to a field', () => {
     expect(editOfChord(keys)).toEqual({ kind: 'lost', selection: 'keep' });
   });
 
-  it.each([
-    [['enter']],
-    [['tab']],
-    [['ctrl', 'x']],
-    [['ctrl', 'v']],
-    [['shift', 'delete']],
-    [['shift', '1']],
-  ])('takes away what is selected, whatever else it does, for %j', (keys) => {
-    expect(editOfChord(keys)).toEqual({ kind: 'lost', deletes: 'selection' });
-  });
+  it.each([[['enter']], [['tab']], [['ctrl', 'x']], [['shift', 'delete']], [['shift', '1']]])(
+    'takes away what is selected, whatever else it does, for %j',
+    (keys) => {
+      expect(editOfChord(keys)).toEqual({ kind: 'lost', deletes: 'selection' });
+    },
+  );
+
+  it.each([[['ctrl', 'v']], [['ctrl', 'shift', 'v']], [['ctrl', 'alt', 'v']]])(
+    'takes away what is selected and puts in what is on the clipboard, which is not told, for %j',
+    (keys) => {
+      expect(editOfChord(keys)).toEqual({ kind: 'lost', deletes: 'selection', inserts: 'unknown' });
+    },
+  );
 
   it.each([[['ctrl', 'backspace']], [['ctrl', 'delete']], [['shift', 'backspace']]])(
     'takes away text that cannot be told for %j',

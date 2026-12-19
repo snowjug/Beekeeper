@@ -47,7 +47,7 @@ import {
   type ScreenTextPort,
 } from './ports';
 import { readPlaces, type PlaceReading } from './placeText';
-import { editOfChord, MAX_FIELD_CHARS, TypedField, type FieldEdit } from './typedField';
+import { editOfChord, MAX_FIELD_CHARS, PASTE, TypedField, type FieldEdit } from './typedField';
 import { sendsByKeys, sendsByTyping } from './sending';
 import {
   overlaps,
@@ -966,18 +966,6 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
         // A window whose program is not known cannot be judged by any rule: it is not worked (Beekeeper's own windows
         // are: Guardian refuses those by name).
         if (window.app === null && !window.own) return { ok: false, message: UNKNOWN_PROGRAM };
-        // A secret may be typed in pieces, each of them harmless: a step is held against the field that all of what was
-        // typed makes, with its cursor. It is only checked here; the field takes it once the engine has done it, so that
-        // one that is declined, denied, refused or never done leaves no trace.
-        let untracked = false;
-        if (step.edit !== undefined) {
-          const field = looks.fieldOf(ctx.taskId);
-          const problem = field.check(step.edit);
-          if (problem === 'secret') return { ok: false, message: SECRET_IN_PIECES };
-          if (problem === 'too-much') return { ok: false, message: TOO_MUCH_TYPED };
-          // Where the text can no longer be followed a person is asked, whatever the level and the rule for the program.
-          untracked = field.untracked(step.edit);
-        }
         // What a model calls a control is only its word for it. What is written at the place is read by Beekeeper
         // itself: a "Continue" that is really a "Send", or a "Paste", is judged as that, and a place that nothing could
         // be read at is one that is not known, and is asked about.
@@ -1001,6 +989,21 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
             ? 'clipboard.paste'
             : step.kind;
         const summary = sends ? `${step.summary} (sends a message)` : step.summary;
+        // A paste puts in what is on the clipboard, which the field cannot tell, whether it is a chord or a control that
+        // says Paste.
+        const edit = kind === 'clipboard.paste' && step.edit !== undefined ? PASTE : step.edit;
+        // A secret may be typed in pieces, each of them harmless: a step is held against the field that all of what was
+        // typed makes, with its cursor. It is only checked here; the field takes it once the engine has done it, so that
+        // one that is declined, denied, refused or never done leaves no trace.
+        let untracked = false;
+        if (edit !== undefined) {
+          const field = looks.fieldOf(ctx.taskId);
+          const problem = field.check(edit);
+          if (problem === 'secret') return { ok: false, message: SECRET_IN_PIECES };
+          if (problem === 'too-much') return { ok: false, message: TOO_MUCH_TYPED };
+          // Where the text can no longer be followed a person is asked, whatever the level and the rule for the program.
+          untracked = field.untracked(edit);
+        }
         const target = targetOf(window, step.label, window.own, read, untracked);
         const detail = [
           step.detail,
@@ -1017,7 +1020,7 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
           landing: window,
           points: step.points ?? [],
           bounds: look.view.bounds ?? null,
-          ...(step.edit === undefined ? {} : { edit: step.edit }),
+          ...(edit === undefined ? {} : { edit }),
           ...(places === undefined ? {} : { places }),
           done: step.done,
           mark: step.summary,

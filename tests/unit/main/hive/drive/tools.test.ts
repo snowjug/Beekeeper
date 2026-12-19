@@ -1549,6 +1549,18 @@ describe('pasting what is on the clipboard', () => {
     expect(desktop.acts).toEqual([{ type: 'key', keys: ['ctrl', 'v'] }]);
   });
 
+  it('asks about the typing that comes after a paste, since what the clipboard put in is not followed', async () => {
+    const { run, task, approvals } = await ready({ clipboardAccess: 'allow' });
+    expect((await run(task, 'press_keys', { keys: ['ctrl', 'v'] })).status).toBe('done');
+    expect(approvals.asked).toEqual([]);
+    expect((await run(task, 'type_text', { text: 'abc' })).status).toBe('done');
+    expect((await run(task, 'type_text', { text: 'def' })).status).toBe('done');
+    expect(approvals.asked.map((asked) => asked.prompt.title)).toEqual([
+      'Type "abc"',
+      'Type "def"',
+    ]);
+  });
+
   it('does not make a question of the keys that are not a paste', async () => {
     const { run, task, approvals, desktop } = await ready({});
     const outcome = await run(task, 'press_keys', { keys: ['ctrl', 's'] });
@@ -1682,6 +1694,17 @@ describe('what is at the place of a click, as against what the model calls it', 
       expect(outcome.status).toBe('done');
       expect(approvals.asked).toEqual([]);
       expect(desktop.acts).toHaveLength(1);
+    });
+
+    it('asks about the typing that comes after it, since what the clipboard put in is not followed', async () => {
+      const { run, task, approvals } = await ready(
+        readingOf(wordAt('Paste', 500, 352)),
+        allowedClipboard,
+      );
+      expect((await run(task, 'click', { ...here, what: 'menu item' })).status).toBe('done');
+      expect(approvals.asked).toEqual([]);
+      expect((await run(task, 'type_text', { text: 'abc' })).status).toBe('done');
+      expect(approvals.asked.map((asked) => asked.prompt.title)).toEqual(['Type "abc"']);
     });
   });
 
@@ -2830,6 +2853,52 @@ describe('each way of working the screen', () => {
         expect(world.approvals.asked).toHaveLength(1);
         expect(world.approvals.asked[0]?.prompt.title).toBe('Type "a"');
         expect(world.desktop.acts).toHaveLength(6);
+      });
+
+      it('goes on asking about every typing after a selection was typed over, since the field no longer holds what was followed', async () => {
+        const world = await looked({ ...changing(), guardian: allowed });
+        for (const [tool, args] of [
+          ['type_text', { text: `sk-:${FILLER}` }],
+          ['press_keys', { keys: ['home'] }],
+          ['press_keys', { keys: ['right'] }],
+          ['press_keys', { keys: ['right'] }],
+          ['press_keys', { keys: ['right'] }],
+          ['press_keys', { keys: ['shift', 'right'] }],
+        ] as const) {
+          expect((await world.run(world.task, tool, args)).status).toBe('done');
+        }
+        expect(world.approvals.asked).toHaveLength(0);
+        // The user says yes to typing over the selection: that is asked about, and done.
+        expect((await world.run(world.task, 'type_text', { text: 'a' })).status).toBe('done');
+        expect(world.approvals.asked.map((asked) => asked.prompt.title)).toEqual(['Type "a"']);
+        // The colon may be gone, and what comes next is not held against a text that still has it: it asks.
+        world.approvals.asked.length = 0;
+        expect((await world.run(world.task, 'type_text', { text: 'b' })).status).toBe('done');
+        expect((await world.run(world.task, 'type_text', { text: 'c' })).status).toBe('done');
+        expect(world.approvals.asked.map((asked) => asked.prompt.title)).toEqual([
+          'Type "b"',
+          'Type "c"',
+        ]);
+      });
+
+      it('goes on asking about every typing after a word was deleted, which may be what kept a key from being one', async () => {
+        const world = await looked({ ...changing(), guardian: allowed });
+        expect((await world.run(world.task, 'type_text', { text: `sk-:${FILLER}` })).status).toBe(
+          'done',
+        );
+        expect(
+          (await world.run(world.task, 'press_keys', { keys: ['ctrl', 'backspace'] })).status,
+        ).toBe('done');
+        expect(world.approvals.asked.map((asked) => asked.prompt.title)).toEqual([
+          'Press ctrl+backspace',
+        ]);
+        world.approvals.asked.length = 0;
+        expect((await world.run(world.task, 'type_text', { text: 'b' })).status).toBe('done');
+        expect((await world.run(world.task, 'type_text', { text: 'c' })).status).toBe('done');
+        expect(world.approvals.asked.map((asked) => asked.prompt.title)).toEqual([
+          'Type "b"',
+          'Type "c"',
+        ]);
       });
 
       it('asks before a Backspace that may take several colons away at once', async () => {

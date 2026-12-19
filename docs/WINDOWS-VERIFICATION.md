@@ -266,7 +266,9 @@ written in the document into the box, then the rest`: the first part is typed, t
     something may be selected: type `sk-:` followed by 24 letters, press Home, Right three times and Shift+Right (the
     colon is selected), then type `a`: Windows replaces the colon and the text is a key, so the typing asks before it is
     done (say no); the same after a double click or a drag over the text, and for a Backspace when several colons are
-    selected. A step that DeskDive
+    selected. Say yes to the `a` instead and type `b`: it asks as well, and so does every typing after it, since the
+    colon may be gone from the text and what is typed is no longer held against it; the same after a Ctrl+Backspace, a
+    Ctrl+V (with the clipboard allowed) or a click on a control that says Paste. A step that DeskDive
     holds for your confirmation, or that does not answer in time, is not taken to have been done: after a held Home,
     the next piece is not typed on the idea that the cursor is still where it was.
 19. A control that changes between the look and the click is not clicked on the old words. Save a web page with a

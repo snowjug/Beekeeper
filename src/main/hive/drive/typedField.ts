@@ -9,7 +9,9 @@
  * A click, or a key that changes the field or the cursor in a way that cannot be followed (Enter, Tab, Up, Control and
  * Alt chords, a selection), loses the cursor: the next piece may then go anywhere in what was typed, so it is tried at
  * every place, and also with whatever separates the pieces left out. Nothing is refused for being lost: only a piece
- * that would make a secret is.
+ * that would make a secret is. Where what the field holds can no longer be told from what is followed (a selection
+ * typed over or taken away, a word deleted, a paste), no piece is proved harmless by it, and every typing and deletion
+ * after that is one that a person is asked about.
  *
  * Pure: a step is `check`ed, which changes nothing, and `apply`ed only when it is about to be done, so that a step
  * that is declined, denied or never done leaves no trace.
@@ -26,9 +28,15 @@ export type FieldEdit =
    * Something that may change what is in the field, or where the cursor is, in a way that cannot be followed. It may
    * make a selection ('make': Shift and the arrows, a drag, a double click) or leave one as it is ('keep': a chord that
    * does not touch the text), and any other collapses one. It may take away what is selected, or text that cannot be told
-   * (`deletes`: 'selection' only takes something away when there is a selection).
+   * (`deletes`: 'selection' only takes something away when there is a selection), or put in text that is not told (a
+   * paste).
    */
-  | { kind: 'lost'; selection?: 'make' | 'keep'; deletes?: 'selection' | 'unknown' };
+  | {
+      kind: 'lost';
+      selection?: 'make' | 'keep';
+      deletes?: 'selection' | 'unknown';
+      inserts?: 'unknown';
+    };
 
 /** Why a step is not allowed: it would make something that looks like a secret, or there is more text than is followed. */
 export type FieldProblem = 'secret' | 'too-much';
@@ -96,6 +104,14 @@ export class TypedField {
    * and it cannot be checked against what the field would hold, so a person is asked.
    */
   private selecting = false;
+  /**
+   * Whether the text that is followed may no longer be the text that the field holds, in a way that cannot be told: a
+   * selection was typed over or taken away, a word was deleted, or something was pasted. A key may then be in the field
+   * though no piece that was typed makes one (what kept it from being one is gone, or a start of it came with the
+   * clipboard), so what is followed proves no piece harmless: all typing and deletion after it asks, for the rest of the
+   * task. Nothing makes the text followed again, not even what is typed.
+   */
+  private blind = false;
 
   /** Whether the step may be done; null if so. Changes nothing. */
   check(edit: FieldEdit): FieldProblem | null {
@@ -118,6 +134,7 @@ export class TypedField {
    * nothing.
    */
   untracked(edit: FieldEdit): boolean {
+    if (this.blind && (edit.kind === 'type' || edit.kind === 'erase')) return true;
     if (this.text.length > 0) {
       const takesAway = edit.kind === 'lost' && edit.deletes !== undefined;
       if (this.selecting && (edit.kind === 'type' || edit.kind === 'erase' || takesAway))
@@ -133,6 +150,7 @@ export class TypedField {
   apply(edit: FieldEdit): void {
     switch (edit.kind) {
       case 'type':
+        this.takeSelection();
         this.selecting = false;
         if (this.caret === null) {
           this.runStart ??= this.text.length;
@@ -148,10 +166,12 @@ export class TypedField {
         this.move(edit.to);
         return;
       case 'erase':
+        this.takeSelection();
         this.selecting = false;
         this.erase(edit.direction);
         return;
       case 'lost':
+        this.noteUnknownText(edit);
         this.moveWithoutKnowing();
         if (edit.selection === 'make') this.selecting = true;
         else if (edit.selection === undefined) this.selecting = false;
@@ -166,12 +186,14 @@ export class TypedField {
   applyUncertain(edit: FieldEdit): void {
     switch (edit.kind) {
       case 'type':
+        this.takeSelection();
         if (this.caret !== null) this.loseCaret();
         this.text += edit.text;
         this.lostEdits += 1;
         this.runStart = null;
         return;
       case 'erase':
+        this.takeSelection();
         if (this.caret !== null) this.loseCaret();
         this.lostEdits += 1;
         this.runStart = null;
@@ -180,11 +202,28 @@ export class TypedField {
         this.moveWithoutKnowing();
         return;
       case 'lost':
+        this.noteUnknownText(edit);
         this.moveWithoutKnowing();
         // Whether a selection was made or collapsed is not known either: one that may be there stays.
         if (edit.selection === 'make') this.selecting = true;
         return;
     }
+  }
+
+  /** What is typed or deleted where something may be selected takes it away, and what it was is not known. */
+  private takeSelection(): void {
+    if (this.selecting && this.text.length > 0) this.blind = true;
+  }
+
+  /**
+   * A step that is no typing or deletion may take away text that was followed (a word, or a selection that is there), or
+   * put in text that is not (a paste): either way the text that is followed is no longer the field's.
+   */
+  private noteUnknownText(edit: Extract<FieldEdit, { kind: 'lost' }>): void {
+    const takesAway =
+      this.text.length > 0 &&
+      (edit.deletes === 'unknown' || (edit.deletes === 'selection' && this.selecting));
+    if (takesAway || edit.inserts !== undefined) this.blind = true;
   }
 
   /** The cursor is not known from here on: nothing has been typed or deleted since. */
@@ -277,6 +316,9 @@ export class TypedField {
 /** A step that moves the cursor without knowing where to: it collapses what is selected and changes no text. */
 const LOST_PLAIN: FieldEdit = { kind: 'lost' };
 
+/** A paste: it takes away what is selected and puts in what is on the clipboard, which the field cannot tell. */
+export const PASTE: FieldEdit = { kind: 'lost', deletes: 'selection', inserts: 'unknown' };
+
 /**
  * What a chord does to a field: the text it types, a move of the cursor or an erasure that can be followed, a change
  * that cannot (Enter, Tab, the arrows up and down, a selection, any chord with Control or Alt), or nothing when only
@@ -292,12 +334,11 @@ export function editOfChord(keys: readonly string[]): FieldEdit | undefined {
     if (plain === 'end') return { kind: 'move', to: 'bottom' };
   }
   if (names.has('ctrl') || names.has('alt')) {
-    // Cut and paste take away what is selected, a chord that deletes a word takes away text that cannot be told, a chord
-    // that moves by words only collapses a selection, and Ctrl+A or one with Shift makes one. Any other leaves what is
-    // selected as it is.
-    if (!names.has('alt') && (plain === 'x' || plain === 'v')) {
-      return { kind: 'lost', deletes: 'selection' };
-    }
+    // Cut takes away what is selected, and a paste takes it away and puts in what is on the clipboard, which is not told. A
+    // chord that deletes a word takes away text that cannot be told, a chord that moves by words only collapses a
+    // selection, and Ctrl+A or one with Shift makes one. Any other leaves what is selected as it is.
+    if (names.has('ctrl') && plain === 'v') return PASTE;
+    if (!names.has('alt') && plain === 'x') return { kind: 'lost', deletes: 'selection' };
     if (!names.has('alt') && (plain === 'backspace' || plain === 'delete')) {
       return { kind: 'lost', deletes: 'unknown' };
     }
