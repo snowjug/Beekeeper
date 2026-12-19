@@ -189,6 +189,17 @@ function synthetic(code: DecisionCode, risk: Decision['risk'] = 'forbidden'): De
   return { verdict: 'deny', code, message: DECISION_MESSAGES[code], risk, warnings: [] };
 }
 
+/**
+ * Whether the question that was answered said everything that the step is asked about now: the same reason first, and
+ * nothing said now (orders that were read, a place that could not be read) that the question did not say. A yes to a
+ * question is an answer to what it said, and to nothing else.
+ */
+function saidEverything(asked: Decision, now: Decision): boolean {
+  return (
+    now.code === asked.code && now.warnings.every((warning) => asked.warnings.includes(warning))
+  );
+}
+
 function promptFor(action: ActionRequest, decision: Decision): ApprovalPrompt {
   // A look that needs a permission is a question about the permission. A step that needs one and asks anyway (a paste
   // that is risky on its own) is a question about the step, which says that the permission goes with it.
@@ -449,7 +460,7 @@ class Task implements GuardTask {
       // The settings may have changed while the question was open: a hard no still wins.
       const again = this.decide(action);
       if (again.verdict === 'deny') return this.refused(again);
-      if (again.verdict === 'allow' || again.code === decision.code) return answered;
+      if (again.verdict === 'allow' || saidEverything(decision, again)) return answered;
       // The step is decided again, and what it is asked for is written down as the first decision was.
       const audited = this.record({
         type: 'decision',

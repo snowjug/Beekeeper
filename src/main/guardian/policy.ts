@@ -342,14 +342,12 @@ export function decide(input: PolicyInput, ctx: PolicyContext): Decision {
   }
 
   const needsGrant = needs !== undefined && needsMode === 'ask' && !ctx.granted?.has(needs);
-  if (outcome.verdict !== 'allow') {
-    // One question for the step and the permission: a step that asked anyway keeps its reason and gains the permission.
-    return needsGrant ? { ...outcome, capability: needs } : outcome;
-  }
 
-  // Why a step that would run on its own is asked about instead. All of them are said in the one question, and a question
-  // about one is no answer to another: the click that allows the clipboard is not the answer to the orders that were read.
-  // The first of them leads, in the order in which they have always been put first; what was read leads when something was.
+  // Why a step is asked about besides what the level, the rule and the risk say: the reason that a step that would run on
+  // its own is asked about instead, and what else there is to say for a step that asks anyway. All of them are said in the
+  // one question, and a question about one is no answer to another: the click that allows the clipboard is not the answer
+  // to the orders that were read. The first of them leads, in the order in which they have always been put first; what was
+  // read leads when something was.
   const reasons: { code: DecisionCode; warning?: string }[] = [];
   // A press at a place where nothing could be read is a press of something that is not known: a model's word for it
   // is not a reason to let it run on its own. It asks, whatever the level and the rule for the app say.
@@ -379,6 +377,22 @@ export function decide(input: PolicyInput, ctx: PolicyContext): Decision {
     });
   }
   if (ctx.tainted) reasons.push({ code: 'tainted' });
+
+  if (outcome.verdict !== 'allow') {
+    // One question for the step, the permission and what else there is to say: a step that asked anyway keeps its reason
+    // and gains the permission, and the orders that were read lead what is said besides, then what could not be read,
+    // then what the step itself looks like. Without it the card of the default level, or of a step that always asks, would
+    // not say that the task had read orders, and a click on it would be taken for a click on a question that said so.
+    const said = [
+      ...(ctx.tainted ? [DECISION_MESSAGES.tainted] : []),
+      ...reasons.flatMap((reason) => reason.warning ?? []),
+    ];
+    return {
+      ...outcome,
+      warnings: [...said, ...outcome.warnings],
+      ...(needsGrant ? { capability: needs } : {}),
+    };
+  }
 
   if (reasons.length === 0 && !needsGrant) return outcome;
   const lead = reasons.find((reason) => reason.code === 'tainted') ?? reasons[0];

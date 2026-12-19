@@ -137,9 +137,12 @@ architecture is built around "renderers cannot do anything the main process has 
   happens. Every call is then put to the gate like any other step: policy, your answer, the audit log, the emergency
   stop. What a tool returns is wrapped as data inside a block with a random boundary the text cannot forge, scanned for
   signs of injection on normalised text, and a flagged result raises every later step of the task to a click and shows
-  a warning on the task card; a step that needs a permission as well (a paste uses the clipboard) is asked about once, with
-  both said in the one question, and a question that was open while your settings changed is asked again for a reason that
-  is new, so that a click on one question is never taken for the answer to another. The commands that ask you themselves (power, the Recycle Bin, force close) have that
+  a warning on the task card (also on the card of a step that asks anyway, at the level "Ask every time", for a rule that
+  says ask, or for a step that always needs a click: what was read leads what the card says); a step that needs a
+  permission as well (a paste uses the clipboard) is asked about once, with
+  both said in the one question, and a question that was open while your settings changed, or while the task read
+  orders, is asked again for a reason that is new, so that a click on one question is never taken for the answer to
+  another. The commands that ask you themselves (power, the Recycle Bin, force close) have that
   question put to the gate instead, so there is never a second, hidden way to run them. Read-only mode is held again
   at every call of a step that changes something, and as the last thing before the effect itself: a step that was
   allowed while the mode was off, and is still looking for the app, listing the windows, looking at the file or showing

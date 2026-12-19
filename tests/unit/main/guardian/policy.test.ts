@@ -17,6 +17,7 @@ import {
   type ActionTarget,
   type AppRule,
   type AutonomyLevel,
+  type DecisionCode,
   type GuardianSettings,
 } from '@shared/guardian/policy';
 import { checkPath, decide, type PolicyContext, type PolicyInput } from '@main/guardian/policy';
@@ -348,6 +349,84 @@ describe('a step that is asked about for several reasons', () => {
       verdict: 'ask',
       code: 'tainted',
       warnings: [],
+    });
+  });
+
+  describe('when the step is asked about anyway, by the level, a rule or the risk', () => {
+    const TAINT = DECISION_MESSAGES.tainted;
+    const UNREAD = 'could not read what is at that place';
+    const UNKNOWN = 'could not tell which app';
+    const asking: [string, Partial<GuardianSettings>, string, DecisionCode][] = [
+      ['the default level', { autonomy: 'ask' }, 'notepad', 'ask-every-time'],
+      [
+        'a rule that says ask',
+        { autonomy: 'allow-list', appRules: [{ app: 'notepad', access: 'ask' }] },
+        'notepad',
+        'app-ask',
+      ],
+      ['the level that asks for risky steps', { autonomy: 'ask-risky' }, 'wordpad', 'risky-step'],
+      [
+        'an app that is not on the allow-list',
+        { autonomy: 'allow-list' },
+        'wordpad',
+        'not-allow-listed',
+      ],
+    ];
+
+    it.each(asking)(
+      'tells what was read of orders in the question, with the reason that it was asked for left as it was: %s',
+      (_why, level, app, code) => {
+        const plain = run(click({ app, label: 'OK' }), level);
+        expect(plain).toMatchObject({ verdict: 'ask', code });
+        expect(plain.warnings).not.toContain(TAINT);
+
+        const read = run(click({ app, label: 'OK' }), level, { tainted: true });
+        expect(read).toMatchObject({ verdict: 'ask', code, message: DECISION_MESSAGES[code] });
+        expect(read.warnings).toEqual([TAINT, ...plain.warnings]);
+      },
+    );
+
+    it('tells it for a step that is asked about for its risk, which no level lets through', () => {
+      const target = { path: 'C:\\Users\\me\\Documents\\a.txt' };
+      const plain = run({ kind: 'file.delete', target }, { autonomy: 'allow-list' });
+      expect(plain).toMatchObject({ verdict: 'ask', code: 'always-ask' });
+      const read = run(
+        { kind: 'file.delete', target },
+        { autonomy: 'allow-list' },
+        { tainted: true },
+      );
+      expect(read).toMatchObject({ verdict: 'ask', code: 'always-ask', risk: plain.risk });
+      expect(read.warnings).toEqual([TAINT, ...plain.warnings]);
+    });
+
+    it('tells what could not be read, and the app that is not known, in the same question, after the orders', () => {
+      const target = { app: 'notepad', label: 'OK', unread: true, appUnknown: true };
+      const asked = run(click(target), { autonomy: 'ask' });
+      expect(asked).toMatchObject({ verdict: 'ask', code: 'ask-every-time' });
+      expect(asked.warnings).toHaveLength(2);
+      expect(asked.warnings[0]).toContain(UNREAD);
+      expect(asked.warnings[1]).toContain(UNKNOWN);
+
+      const read = run(click(target), { autonomy: 'ask' }, { tainted: true });
+      expect(read.code).toBe('ask-every-time');
+      expect(read.warnings).toEqual([TAINT, ...asked.warnings]);
+    });
+
+    it('keeps what the risk of the step says after what else there is to say', () => {
+      const delete_ = { app: 'notepad', label: 'Delete', unread: true };
+      const plain = run(click(delete_), { autonomy: 'ask' });
+      expect(plain.code).toBe('always-ask');
+      const read = run(click(delete_), { autonomy: 'ask' }, { tainted: true });
+      // The orders first, what could not be read next, and the warning about the label last.
+      expect(read.warnings[0]).toBe(TAINT);
+      expect(read.warnings[1]).toContain(UNREAD);
+      expect(read.warnings.slice(2)).toEqual(plain.warnings.filter((w) => !w.includes(UNREAD)));
+    });
+
+    it('says nothing of the orders for a look that asks for permission: it changes nothing', () => {
+      const look = run({ kind: 'screen.capture' }, { screenAccess: 'ask' }, { tainted: true });
+      expect(look).toMatchObject({ verdict: 'ask', code: 'capability-ask' });
+      expect(look.warnings).toEqual([]);
     });
   });
 });
