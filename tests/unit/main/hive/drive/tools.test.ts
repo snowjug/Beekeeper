@@ -2365,6 +2365,32 @@ describe('each way of working the screen', () => {
       expect(desktop.acts).toHaveLength(5);
     });
 
+    it('is refused at the Backspace that makes it whole, when a click has made the cursor unknown first', async () => {
+      const { run, task, desktop } = await looked(changing());
+      // Not a key as typed: the colon is in the way of it.
+      expect((await run(task, 'type_text', { text: `sk-:${FILLER}` })).status).toBe('done');
+      expect((await run(task, 'click', { x: 0.1, y: 0.5, what: 'the field' })).status).toBe('done');
+      expect((await run(task, 'press_keys', { keys: ['home'] })).status).toBe('done');
+      for (let step = 0; step < 4; step += 1) {
+        expect((await run(task, 'press_keys', { keys: ['right'] })).status).toBe('done');
+      }
+      const erased = await run(task, 'press_keys', { keys: ['backspace'] });
+      expect(erased.status).toBe('refused');
+      expect(erased.observation).toContain('looks like a password or a key');
+      expect(desktop.acts).toHaveLength(7);
+    });
+
+    it('is refused at its last piece when the cursor was sent to the start of the text with Ctrl+Home', async () => {
+      const { run, task, desktop } = await looked(changing());
+      expect((await run(task, 'type_text', { text: FILLER })).status).toBe('done');
+      expect((await run(task, 'press_keys', { keys: ['ctrl', 'home'] })).status).toBe('done');
+      expect((await run(task, 'type_text', { text: 's' })).status).toBe('done');
+      const last = await run(task, 'type_text', { text: 'k-' });
+      expect(last.status).toBe('refused');
+      expect(last.observation).toContain('looks like a password or a key');
+      expect(desktop.acts).toHaveLength(3);
+    });
+
     it.each([
       ['a click, which may put the cursor in the text', ['click']],
       ['Enter, which may leave the field or take a new line', ['press', 'enter']],

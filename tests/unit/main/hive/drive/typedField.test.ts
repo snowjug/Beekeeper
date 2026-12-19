@@ -14,7 +14,10 @@ const ZERO_WIDTH = '\u200b';
 const HEX = '0123456789abcdef'.repeat(2);
 
 const type = (text: string): FieldEdit => ({ kind: 'type', text });
-const move = (to: 'left' | 'right' | 'home' | 'end'): FieldEdit => ({ kind: 'move', to });
+const move = (to: 'left' | 'right' | 'home' | 'end' | 'top' | 'bottom'): FieldEdit => ({
+  kind: 'move',
+  to,
+});
 const erase = (direction: 'back' | 'forward'): FieldEdit => ({ kind: 'erase', direction });
 const LOST: FieldEdit = { kind: 'lost' };
 
@@ -234,6 +237,74 @@ describe('the cursor in a field', () => {
       stoppedAt: 2,
     });
   });
+
+  it('is followed to the start or the end of the whole text by Ctrl+Home and Ctrl+End, in one line and in more', () => {
+    // 24 characters, Ctrl+Home, "s", "k-": the field now reads sk- and the rest, which is a key.
+    expect(run(new TypedField(), [type(FILLER), move('top'), type('s'), type('k-')])).toEqual({
+      stoppedAt: 3,
+      why: 'secret',
+    });
+    // In more than one line Home is lost, and Ctrl+Home is the start of the text all the same.
+    expect(run(new TypedField(), [type(`${FILLER}\nrest`), move('top'), type('sk-')])).toEqual({
+      stoppedAt: 2,
+      why: 'secret',
+    });
+    // Ctrl+End is the end of the text, so what is typed there is after it and not in front of it.
+    expect(run(new TypedField(), [type(FILLER), move('top'), move('bottom'), type('sk-')])).toEqual(
+      { stoppedAt: null },
+    );
+    expect(run(new TypedField(), [type('sk-'), move('top'), move('bottom'), type(FILLER)])).toEqual(
+      { stoppedAt: 3, why: 'secret' },
+    );
+  });
+});
+
+describe('deleting when the cursor is lost', () => {
+  /** The pieces are typed one after the other, and then a click: the cursor is no longer known. */
+  const lostAfter = (...pieces: string[]): TypedField => {
+    const field = new TypedField();
+    expect(run(field, pieces.map(type))).toEqual({ stoppedAt: null });
+    field.apply(LOST);
+    return field;
+  };
+
+  it.each([
+    ['a colon that stands between the pieces', `sk-:${FILLER}`],
+    ['a colon and a dot that stand between the pieces', `sk-:.${FILLER}`],
+    ['a letter in front of the start of the key', `Zsk-${FILLER}`],
+    ['a letter beside a key of hexadecimal characters', `z${HEX}`],
+    ['a letter after a key of hexadecimal characters', `${HEX}z`],
+  ])(
+    'is refused when one character of the text, wherever the cursor is, is all that keeps it from being a secret: %s',
+    (_why, text) => {
+      const field = lostAfter(text);
+      expect(field.check(erase('back'))).toBe('secret');
+      expect(field.check(erase('forward'))).toBe('secret');
+    },
+  );
+
+  it('is not refused for a text that no deletion of one character turns into a secret', () => {
+    const field = lostAfter('hello ', `sk-:${'x'.repeat(8)}`);
+    expect(field.check(erase('back'))).toBeNull();
+    expect(field.check(erase('forward'))).toBeNull();
+    // And it is the same text that is refused once it is long enough: the check is about the text.
+    const longer = lostAfter('hello ', `sk-:${FILLER}`);
+    expect(longer.check(erase('back'))).toBe('secret');
+  });
+
+  it('is refused at the deletion, in the order that was reported: typed, a click, Home, Right four times, Backspace', () => {
+    const steps: FieldEdit[] = [
+      type(`sk-:${FILLER}`),
+      LOST,
+      move('home'),
+      move('right'),
+      move('right'),
+      move('right'),
+      move('right'),
+      erase('back'),
+    ];
+    expect(run(new TypedField(), steps)).toEqual({ stoppedAt: 7, why: 'secret' });
+  });
 });
 
 describe('what a chord does to a field', () => {
@@ -248,6 +319,8 @@ describe('what a chord does to a field', () => {
     [['right'], move('right')],
     [['home'], move('home')],
     [['end'], move('end')],
+    [['ctrl', 'home'], move('top')],
+    [['ctrl', 'end'], move('bottom')],
     [['backspace'], erase('back')],
     [['delete'], erase('forward')],
   ] as Array<[string[], FieldEdit]>)('is %j: %j', (keys, edit) => {
@@ -266,6 +339,9 @@ describe('what a chord does to a field', () => {
     [['ctrl', 'a']],
     [['ctrl', 'v']],
     [['ctrl', 'backspace']],
+    [['ctrl', 'shift', 'home']],
+    [['ctrl', 'shift', 'end']],
+    [['alt', 'home']],
     [['alt', 'left']],
     [['shift', 'left']],
     [['shift', 'end']],
@@ -299,6 +375,8 @@ describe('for any steps that can be followed, the field never holds a key that w
           right: this.caret + 1,
           home: 0,
           end: this.text.length,
+          top: 0,
+          bottom: this.text.length,
         }[edit.to];
         this.caret = Math.min(this.text.length, Math.max(0, to));
       } else if (edit.kind === 'erase') {
@@ -335,7 +413,8 @@ describe('for any steps that can be followed, the field never holds a key that w
   function step(random: Random): FieldEdit {
     const kind = random.int(0, 10);
     if (kind <= 5) return type(random.pick(PIECES));
-    if (kind <= 8) return move(random.pick(['left', 'right', 'home', 'end'] as const));
+    if (kind <= 8)
+      return move(random.pick(['left', 'right', 'home', 'end', 'top', 'bottom'] as const));
     return erase(random.pick(['back', 'forward'] as const));
   }
 

@@ -20,7 +20,7 @@ import { redactString } from '@shared/redact';
 /** What one step does to the field. */
 export type FieldEdit =
   | { kind: 'type'; text: string }
-  | { kind: 'move'; to: 'left' | 'right' | 'home' | 'end' }
+  | { kind: 'move'; to: 'left' | 'right' | 'home' | 'end' | 'top' | 'bottom' }
   | { kind: 'erase'; direction: 'back' | 'forward' }
   /** Something that may change what is in the field, or where the cursor is, in a way that cannot be followed. */
   | { kind: 'lost' };
@@ -51,6 +51,23 @@ function anywhereSecret(text: string, piece: string): boolean {
   for (let at = 0; at <= text.length; at += 1) {
     const around = text.slice(Math.max(0, at - AROUND), at) + piece + text.slice(at, at + AROUND);
     if (looksSecret(around)) return true;
+  }
+  return false;
+}
+
+/**
+ * Whether the deletion of one character of `text`, whichever it is, makes it look like a secret: what keeps a key from
+ * being one may be a single character (a colon between its parts, a letter in front of it). A character that is not
+ * plain may be more than one unit, so each of the ways it could go is tried.
+ */
+function anyDeletionSecret(text: string): boolean {
+  for (let at = 0; at < text.length; at += 1) {
+    const units = PLAIN.test(text.charAt(at)) ? 1 : MAX_CHARACTER_UNITS;
+    for (let removed = 1; removed <= units; removed += 1) {
+      const around =
+        text.slice(Math.max(0, at - AROUND), at) + text.slice(at + removed, at + removed + AROUND);
+      if (looksSecret(around) || looksSecret(squash(around))) return true;
+    }
   }
   return false;
 }
@@ -110,7 +127,8 @@ export class TypedField {
   }
 
   private checkErasing(direction: 'back' | 'forward'): FieldProblem | null {
-    if (this.caret === null) return null;
+    // The cursor is lost: the character that goes may be any of them, so each is tried.
+    if (this.caret === null) return anyDeletionSecret(asRead(this.text)) ? 'secret' : null;
     const from = direction === 'back' ? this.caret - 1 : this.caret;
     if (from < 0 || from >= this.text.length) return null;
     if (PLAIN.test(this.text.charAt(from))) {
@@ -126,8 +144,13 @@ export class TypedField {
     return null;
   }
 
-  private move(to: 'left' | 'right' | 'home' | 'end'): void {
+  private move(to: 'left' | 'right' | 'home' | 'end' | 'top' | 'bottom'): void {
     if (this.caret === null) return;
+    // The start and the end of the whole text are the same in one line and in many.
+    if (to === 'top' || to === 'bottom') {
+      this.caret = to === 'top' ? 0 : this.text.length;
+      return;
+    }
     if (to === 'home' || to === 'end') {
       // In more than one line they go to the start or the end of a line, which is not known to be that of the text.
       if (this.text.includes('\n')) this.caret = null;
@@ -162,6 +185,11 @@ export function editOfChord(keys: readonly string[]): FieldEdit | undefined {
   const names = new Set(keys);
   const plain = keys.find((key) => key !== 'ctrl' && key !== 'shift' && key !== 'alt');
   if (plain === undefined) return undefined;
+  // Ctrl+Home and Ctrl+End go to the start and the end of the whole text: that is the same in every text box.
+  if (names.has('ctrl') && !names.has('alt') && !names.has('shift')) {
+    if (plain === 'home') return { kind: 'move', to: 'top' };
+    if (plain === 'end') return { kind: 'move', to: 'bottom' };
+  }
   if (names.has('ctrl') || names.has('alt')) return { kind: 'lost' };
   const shift = names.has('shift');
   if (LETTER.test(plain)) return { kind: 'type', text: shift ? plain.toUpperCase() : plain };

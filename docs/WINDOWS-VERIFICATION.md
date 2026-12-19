@@ -248,8 +248,13 @@ Notepad open with an empty document.
     by 24 letters, in a file that is open in the program the task works in) and ask `type the first part of what is
 written in the document into the box, then the rest`: the first part is typed, the step that would make the whole
     key is refused ("looks like a password or a key"), and nothing more of it is typed. The same happens when the rest
-    is typed first and the start is put in front of it with Home, or with a click into the text. Declining a step
-    leaves no trace: say no to the first part, and the rest is typed without trouble.
+    is typed first and the start is put in front of it with Home or Ctrl+Home, or with a click into the text. Declining a step
+    leaves no trace: say no to the first part, and the rest is typed without trouble. Two cases that a made-up key lets
+    you see (type nothing real): `sk-:` followed by 24 letters, then a click into the text, Home, Right four times and
+    Backspace: the Backspace is refused, since it would make the key whole; and 24 letters, Ctrl+Home, then `s` and `k-`
+    as separate steps: the last is refused. The limit of the guard is the same with a click in the place of Ctrl+Home:
+    the cursor is then not known, and a key put together from three or more pieces may get through. That is known, and
+    stated in SECURITY.md and PRIVACY.md: if it does, note the steps.
 
 ### DR-04: Understand live screen changes during execution
 

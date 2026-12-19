@@ -85,7 +85,7 @@ All notable changes to Beekeeper are documented here. The format follows
   cannot be done with a command, a task can look at your screen (one picture, after you allowed it) and click, type, press
   keys and scroll in an app, one step at a time, checking after each step whether the screen changed. Each look and each
   step is asked of Guardian like any other; keys come from a short list (never the Windows key, and Alt+F4 and Delete
-  always ask; a paste needs the clipboard permission, which is off until you allow it), text that looks like a password or a key is never typed (not even in pieces over several steps), a task checks that the window in front is the one
+  always ask; a paste needs the clipboard permission, which is off until you allow it), text that looks like a password or a key is not typed, also when it is split over several steps (a key put together from three or more pieces after the cursor was moved by a click or a selection may not be recognised), a task checks that the window in front is the one
   you were asked about, and Esc stops the engine with everything else. Off until you switch it on, and it needs a model
   that can use tools and see pictures. Your language model gets the pictures, so with a model in the cloud they leave
   this PC; "Keep questions on this PC" keeps them here (see PRIVACY). After each step a task waits until the screen has
