@@ -142,6 +142,8 @@ const QUESTIONS: ReadonlySet<string> = new Set([
 
 /** "then", "and then", "after that": the sign of a request with more than one step. */
 const SEQUENCE = /\b(?:and then|then|after that|afterwards|after which|next)\b/;
+/** The same, without "next", which is also part of a name ("next song") and does not part one step from another. */
+const STEPS_APART = /\b(?:and then|then|after that|afterwards|after which)\b/g;
 
 /** Verbs that work an app on the screen with the mouse and the keyboard, as a person does. */
 const DESKTOP: ReadonlySet<string> = new Set([
@@ -231,4 +233,18 @@ export function wantsAction(text: string): boolean {
     SEQUENCE.test(text.toLowerCase()) &&
     words.some((word, at) => ACTIONS.has(word) || making(word) || isScreenStep(words, at))
   );
+}
+
+/**
+ * Whether a request says one thing and then another ("open Notepad then Word"): there are words on both sides of a
+ * "then". A command that fits such a request only as a whole, as an app called "notepad then word", is only guessing.
+ */
+export function inSeveralSteps(text: string): boolean {
+  const lower = text.toLowerCase();
+  for (const apart of lower.matchAll(STEPS_APART)) {
+    const before = wordsOf(lower.slice(0, apart.index));
+    const after = wordsOf(lower.slice(apart.index + apart[0].length));
+    if (before.length > 0 && after.length > 0) return true;
+  }
+  return false;
 }

@@ -11,7 +11,8 @@ import { isTaskFinished } from '@shared/hive/task';
 import type { ChatRequest } from '@main/ai/chat';
 import type { RunEvent } from '@main/ai/fallback';
 import type { RunOptions } from '@main/ai/chatRunner';
-import { allCommands } from '@main/commands';
+import { allCommands, createCommandEngine } from '@main/commands';
+import { AssistantService } from '@main/assistant/assistantService';
 import { AuditLog } from '@main/guardian/audit';
 import { Guardian } from '@main/guardian/gate';
 import { EmergencyStop } from '@main/guardian/stop';
@@ -19,6 +20,7 @@ import { DesktopError, type DesktopPort, type ObserveOptions } from '@main/hive/
 import { createQueen, type QueenDeps } from '@main/hive/queen/queen';
 import { PLAN_OPTIONS } from '@main/hive/queen/planner';
 import type { FoundFile, HandedOver, HandlerPort, MailDraft } from '@main/hive/tools/ports';
+import type { AppMatch, InstalledApp } from '@main/system/types';
 import {
   createFakeLogger,
   createFakeServices,
@@ -1718,5 +1720,61 @@ describe('the Queen and the program that Windows opens a thing in', () => {
     expect(services.ui.openExternal).toHaveBeenCalledTimes(1);
     expect(open).toHaveBeenCalledTimes(1);
     expect(compose).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('what is said to the assistant, and the Queen who takes it', () => {
+  const appNamed = (name: string): AppMatch => ({
+    app: { name, key: name, kind: 'shortcut', target: `C:\\Menu\\${name}.lnk` },
+    score: 1,
+  });
+
+  function assistantWith(
+    services: ReturnType<typeof createFakeServices>,
+    built: ReturnType<typeof setup>,
+  ) {
+    return new AssistantService({
+      engine: createCommandEngine({ modules: allCommands }),
+      getServices: () => services,
+      getSettings: () => built.settings,
+      logger: createFakeLogger(),
+      streamer: null,
+      queen: built.queen.port,
+      emitStream: vi.fn(),
+      now: () => NOW,
+      newId: () => 'card-1',
+    });
+  }
+
+  it('opens two apps as two steps of one task for "open Notepad then Word", and no app with the name "notepad then word" is looked for', async () => {
+    const launched: string[] = [];
+    const findApps = vi.fn((query: string) => Promise.resolve([appNamed(query)]));
+    const services = createFakeServices(allCommands, {
+      system: createFakeSystem({
+        findApps,
+        launchApp: vi.fn((found: InstalledApp) => {
+          launched.push(found.name);
+          return Promise.resolve();
+        }),
+      }),
+    });
+    const built = setup({
+      services,
+      turns: [
+        [call('open_app', { name: 'notepad' }, 'a'), done],
+        [call('open_app', { name: 'word' }, 'b'), done],
+        [text('Notepad and Word are open.'), done],
+      ],
+    });
+    const result = await assistantWith(services, built).submit('open Notepad then Word', 'text');
+    await built.queen.manager.idle();
+
+    expect(result.cards[0]).toMatchObject({ kind: 'task' });
+    expect(launched).toEqual(['notepad', 'word']);
+    expect(findApps).not.toHaveBeenCalledWith('notepad then word', expect.anything());
+    expect(built.queen.manager.list()[0]).toMatchObject({
+      state: 'succeeded',
+      steps: [{ state: 'done' }, { state: 'done' }],
+    });
   });
 });

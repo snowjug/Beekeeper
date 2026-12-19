@@ -384,6 +384,44 @@ describe('a request for the Queen', () => {
     expect(start).not.toHaveBeenCalled();
   });
 
+  it('gives her a request in several steps that a command only guesses at: "open Notepad then Word" is no app called "notepad then word"', async () => {
+    const { port, start } = queen();
+    const { service, effects } = setup({ queen: port });
+    const result = await service.submit('open Notepad then Word', 'text');
+
+    expect(start).toHaveBeenCalledWith('open Notepad then Word');
+    expect(result.cards).toEqual([taskCardOf(VIEW)]);
+    expect(effects).toEqual([]);
+    expect(service.getTurns()).toMatchObject([{ text: 'open Notepad then Word', commandId: null }]);
+  });
+
+  it('keeps the command when it is sure of what was said, "then" in it or not, and when she is not there to take the request', async () => {
+    const sure = queen();
+    const note = setup({ queen: sure.port });
+    await note.service.submit('take a note buy milk then eggs', 'text');
+    expect(note.effects).toContain('notes.add');
+    expect(sure.takes).not.toHaveBeenCalled();
+    expect(sure.start).not.toHaveBeenCalled();
+
+    const one = queen();
+    const single = setup({ queen: one.port });
+    await single.service.submit('open Frobnicator', 'text');
+    expect(single.effects).toContain('system.findApps');
+    expect(one.takes).not.toHaveBeenCalled();
+    expect(one.start).not.toHaveBeenCalled();
+
+    const idle = queen({ takes: false });
+    const guess = setup({ queen: idle.port });
+    await guess.service.submit('open Notepad then Word', 'text');
+    expect(idle.takes).toHaveBeenCalledWith('open Notepad then Word');
+    expect(guess.effects).toContain('system.findApps');
+    expect(idle.start).not.toHaveBeenCalled();
+
+    const alone = setup();
+    await alone.service.submit('open Notepad then Word', 'text');
+    expect(alone.effects).toContain('system.findApps');
+  });
+
   it('keeps the streamed answer, or the web search, when she does not take the request', async () => {
     const { port, takes, start } = queen({ takes: false });
     const { stream, streamer } = modelOnThisPc();

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { wantsAction } from '@shared/hive/intent';
+import { inSeveralSteps, wantsAction } from '@shared/hive/intent';
 
 describe('requests that ask for something to be done', () => {
   it.each([
@@ -123,5 +123,30 @@ describe('requests to work an app on the screen', () => {
     expect(wantsAction('first click OK and then press Enter')).toBe(true);
     expect(wantsAction('the OK button, then type hello')).toBe(true);
     expect(wantsAction('the press conference and then the news')).toBe(false);
+  });
+});
+
+describe('requests in several steps', () => {
+  it.each([
+    'open Notepad then Word',
+    'open notepad, then type hello',
+    'Open the report and then e-mail it to Priya',
+    'open github.com after that tell me what the page says',
+    'search for cats afterwards open the first result',
+    'open notepad. after which press Control S',
+  ])('is said of: %s', (text) => {
+    expect(inSeveralSteps(text)).toBe(true);
+  });
+
+  it.each([
+    'open notepad',
+    'take a note buy milk',
+    'play the next song',
+    'then open notepad',
+    'open notepad and then',
+    'and then',
+    'what happened back then',
+  ])('is not said of: %s', (text) => {
+    expect(inSeveralSteps(text)).toBe(false);
   });
 });
