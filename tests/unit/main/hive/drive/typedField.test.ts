@@ -60,13 +60,13 @@ describe('a secret that is typed in pieces', () => {
   it('is refused when a piece is put into the text that is there: the cursor is followed', () => {
     // "s-" and the rest, then Home, Right and "k": the field now reads sk- and the rest.
     expect(
-      run(new TypedField(), [type(`s-${FILLER}`), move('home'), move('right'), type('k')]),
+      run(new TypedField(), [type(`s-${FILLER}`), move('top'), move('right'), type('k')]),
     ).toEqual({ stoppedAt: 3, why: 'secret' });
     // The start of the key typed last, in front of the rest.
     expect(
       run(new TypedField(), [
         type(`k-${FILLER}`),
-        move('home'),
+        move('top'),
         move('right'),
         move('left'),
         type('s'),
@@ -76,7 +76,7 @@ describe('a secret that is typed in pieces', () => {
     expect(
       run(new TypedField(), [
         type(`sk${FILLER}`),
-        move('home'),
+        move('top'),
         move('right'),
         move('right'),
         type('-'),
@@ -408,6 +408,132 @@ describe('a step that can no longer be followed', () => {
     field.check(erase('back'));
     expect(field.untracked(type('y'))).toBe(false);
   });
+
+  it('is every typing after a piece that begins a second run: where it stands in relation to the first is not known', () => {
+    // The first run after the cursor was lost is one that is tried at every place of what was typed before it. A second
+    // one is put somewhere in relation to the first, and the text that is followed cannot say where, so once the person
+    // has been asked about its first piece, what comes next is asked about as well, for the rest of the task.
+    const field = new TypedField();
+    const wordLeft = editOfChord(['ctrl', 'left']) ?? LOST;
+    run(field, [
+      type('password'),
+      type('Bearer '),
+      wordLeft,
+      type('sk-'),
+      editOfChord(['f5']) ?? LOST,
+    ]);
+    expect(field.untracked(type('-'))).toBe(true);
+    field.apply(type('-'));
+    for (const edit of [type('0'), type('x'.repeat(8)), erase('back')]) {
+      expect(field.untracked(edit), JSON.stringify(edit)).toBe(true);
+    }
+    // One run is no cause: the pieces that follow one another go on from the last one.
+    const single = new TypedField();
+    run(single, [type('password'), LOST, type('sk-'), type('-'), type('0')]);
+    expect(single.untracked(type('x'))).toBe(false);
+  });
+});
+
+describe('a line break, and a symbol that is not told', () => {
+  const enter = editOfChord(['enter']) ?? LOST;
+
+  it('is followed as the text that it is: a key that only the letters against it keep from being one is whole after a break', () => {
+    // "0", sixteen letters, Enter, and then thirty-two hexadecimal characters: the break parts them from the letters.
+    const hex = '0123456789abcdef'.repeat(2);
+    expect(run(new TypedField(), [type(`0${'x'.repeat(16)}`), enter, type(hex)])).toEqual({
+      stoppedAt: 2,
+      why: 'secret',
+    });
+    // Without the break they are one word with the letters, and no key.
+    expect(run(new TypedField(), [type(`0${'x'.repeat(16)}`), type(hex)])).toEqual({
+      stoppedAt: null,
+    });
+  });
+
+  it('is refused as typing is when it would make a key out of what is there: the same piece, as a key', () => {
+    const hex = '0123456789abcdef'.repeat(2);
+    const tab = editOfChord(['tab']) ?? LOST;
+    expect(run(new TypedField(), [type(`z${hex}`), move('top'), move('right'), enter])).toEqual({
+      stoppedAt: 3,
+      why: 'secret',
+    });
+    expect(run(new TypedField(), [type(`z${hex}`), move('top'), move('right'), tab])).toEqual({
+      stoppedAt: 3,
+      why: 'secret',
+    });
+  });
+
+  it('is asked about when the text may be selected and what is typed replaces it, as typing is', () => {
+    const field = new TypedField();
+    run(field, [type('abc'), editOfChord(['shift', 'left']) ?? LOST]);
+    expect(field.untracked(enter)).toBe(true);
+  });
+
+  it('takes the cursor away: what is typed after it may be in front of what came before, in another field or on a line of its own', () => {
+    expect(run(new TypedField(), [type(FILLER), enter, type('sk-')])).toEqual({
+      stoppedAt: 2,
+      why: 'secret',
+    });
+    // And the same without the Enter in the way, where the cursor is followed and the piece is after the text.
+    expect(run(new TypedField(), [type(FILLER), type('sk-')])).toEqual({ stoppedAt: null });
+  });
+
+  it('puts the break in at a place that is not told when the cursor was not known: what is followed is no longer the field', () => {
+    const hex = '0123456789abcdef'.repeat(2);
+    const field = new TypedField();
+    run(field, [type('abc'), LOST, enter]);
+    expect(field.untracked(type('d'))).toBe(true);
+    expect(field.untracked(erase('back'))).toBe(true);
+    // A break at any place of what is followed that would make a key is refused, as a piece typed there would be.
+    const keyed = new TypedField();
+    run(keyed, [type(`z${hex}`), LOST]);
+    expect(keyed.check(enter)).toBe('secret');
+    // With nothing typed there is nothing that it could part.
+    const empty = new TypedField();
+    run(empty, [LOST, enter]);
+    expect(empty.untracked(type('d'))).toBe(false);
+  });
+
+  it('may or may not have gone in when the step is not known to have been done: what is followed may have one less', () => {
+    const field = new TypedField();
+    run(field, [type('abc')]);
+    field.applyUncertain(enter);
+    expect(field.untracked(type('d'))).toBe(true);
+  });
+
+  it('is asked about while what is followed is not the field, also for a step that only puts text in and takes none away', () => {
+    const only: FieldEdit = { kind: 'lost', inserts: 'unknown' };
+    const field = new TypedField();
+    field.apply(editOfChord(['ctrl', 'v']) ?? LOST);
+    expect(field.untracked(only)).toBe(true);
+    // While what is followed is the field's, there is nothing to take apart and nothing to ask.
+    expect(new TypedField().untracked(only)).toBe(false);
+  });
+
+  it('is a chord that a program answers with any change: asked about while there is text that it could take apart, and every typing after it', () => {
+    for (const keys of [
+      ['ctrl', 'space'],
+      ['ctrl', 'z'],
+      ['ctrl', 'k'],
+      ['alt', 'e'],
+    ]) {
+      const change = editOfChord(keys);
+      expect(change, keys.join('+')).toEqual({
+        kind: 'lost',
+        selection: 'keep',
+        deletes: 'unknown',
+        inserts: 'unknown',
+      });
+      if (change === undefined) continue;
+      const field = new TypedField();
+      expect(field.untracked(change), keys.join('+')).toBe(false);
+      run(field, [type('abc')]);
+      expect(field.untracked(change), keys.join('+')).toBe(true);
+      field.apply(change);
+      expect(field.untracked(type('d')), keys.join('+')).toBe(true);
+      expect(field.untracked(enter), keys.join('+')).toBe(true);
+    }
+  });
 });
 
 describe('a deletion that cannot be followed exactly', () => {
@@ -476,7 +602,7 @@ describe('a selection in a field', () => {
     const field = new TypedField();
     const start = [
       type(`sk-:${FILLER}`),
-      move('home'),
+      move('top'),
       move('right'),
       move('right'),
       move('right'),
@@ -500,7 +626,7 @@ describe('a selection in a field', () => {
     const colons = Array.from({ length: 4 }, () => SHIFT_RIGHT);
     const start = [
       type(`sk-::::${FILLER}`),
-      move('home'),
+      move('top'),
       move('right'),
       move('right'),
       move('right'),
@@ -560,7 +686,7 @@ describe('a selection in a field', () => {
     // "sk-:xxxx", the colon selected and typed over with "y": the field is "sk-yxxxx", still short of a key, and what is
     // followed still has the colon between "sk-" and the letters, so the twelve that come next are not a key to it.
     const field = new TypedField();
-    const start = [type('sk-:xxxx'), move('home'), move('right'), move('right'), move('right')];
+    const start = [type('sk-:xxxx'), move('top'), move('right'), move('right'), move('right')];
     expect(run(field, [...start, SHIFT_RIGHT, type('y')])).toEqual({ stoppedAt: null });
     const next = type('x'.repeat(12));
     expect(field.check(next)).toBeNull();
@@ -592,7 +718,7 @@ describe('a selection in a field', () => {
       // Several colons, so that the deletion of one of them makes no key: only the question stands in the way of it.
       const field = new TypedField();
       const colons = Array.from({ length: 4 }, () => SHIFT_RIGHT);
-      const start = [type(`sk-::::${FILLER}`), move('home'), move('right'), move('right')];
+      const start = [type(`sk-::::${FILLER}`), move('top'), move('right'), move('right')];
       expect(run(field, [...start, move('right'), ...colons, erase(direction)])).toEqual({
         stoppedAt: null,
       });
@@ -607,11 +733,17 @@ describe('a selection in a field', () => {
   );
 
   it('is not replaced or taken away by Enter, Tab or a cut when nothing is selected: typing goes on as it was followed', () => {
-    for (const keys of [['enter'], ['tab'], ['ctrl', 'x'], ['shift', 'delete'], ['shift', '1']]) {
+    for (const keys of [['enter'], ['tab'], ['ctrl', 'x'], ['shift', 'delete']]) {
       const field = colonText(SELECT(keys));
       expect(field.untracked(type('a')), keys.join('+')).toBe(false);
       expect(field.untracked(erase('back')), keys.join('+')).toBe(false);
     }
+  });
+
+  it('is not what makes the text followed again after a symbol that is not told was typed: it was put in, wherever the cursor is', () => {
+    const field = colonText(SELECT(['shift', '1']));
+    expect(field.untracked(type('a'))).toBe(true);
+    expect(field.untracked(erase('back'))).toBe(true);
   });
 
   it('may be typed over, or cut, by a step that is not known to have been done: that is not followed either', () => {
@@ -645,6 +777,8 @@ describe('a selection in a field', () => {
     empty.apply(SELECT(['ctrl', 'v']));
     expect(empty.untracked(type('a'))).toBe(true);
     expect(empty.untracked(erase('back'))).toBe(true);
+    // Whatever may change what the box holds asks, when what is followed is not what it holds: a cut too, with no text.
+    expect(empty.untracked(SELECT(['ctrl', 'x']))).toBe(true);
     expect(colonText(SELECT(['ctrl', 'v'])).untracked(type('a'))).toBe(true);
     // And so after a control that says Paste, which the tools tell the field by the same kind of step.
     const clicked = new TypedField();
@@ -671,11 +805,22 @@ describe('a selection in a field', () => {
     expect(colonText(save).untracked(type('a'))).toBe(false);
   });
 
-  it('is what a cut, a paste, Enter and Tab take away, and is asked about for them as for typing', () => {
-    for (const keys of [['ctrl', 'x'], ['ctrl', 'v'], ['enter'], ['tab'], ['shift', 'delete']]) {
+  it('is what a cut and a line break take away or replace, and is asked about for them as for typing', () => {
+    for (const keys of [['ctrl', 'x'], ['enter'], ['tab'], ['shift', 'delete']]) {
       const edit = SELECT(keys);
       expect(colonText(SHIFT_RIGHT).untracked(edit), keys.join('+')).toBe(true);
       expect(colonText().untracked(edit), keys.join('+')).toBe(false);
+    }
+  });
+
+  it('is put in by a paste or a symbol typed with Shift, which are text that is not told: asked about while there is text that it could part', () => {
+    for (const keys of [
+      ['ctrl', 'v'],
+      ['shift', '1'],
+    ]) {
+      const edit = SELECT(keys);
+      expect(colonText().untracked(edit), keys.join('+')).toBe(true);
+      expect(new TypedField().untracked(edit), keys.join('+')).toBe(false);
     }
   });
 
@@ -792,12 +937,34 @@ describe('what a chord does to a field', () => {
     expect(editOfChord(keys)).toEqual({ kind: 'lost', selection: 'keep' });
   });
 
-  it.each([[['enter']], [['tab']], [['ctrl', 'x']], [['shift', 'delete']], [['shift', '1']]])(
+  it.each([[['ctrl', 'x']], [['shift', 'delete']]])(
     'takes away what is selected, whatever else it does, for %j',
     (keys) => {
       expect(editOfChord(keys)).toEqual({ kind: 'lost', deletes: 'selection' });
     },
   );
+
+  it.each([[['enter']], [['shift', 'enter']]])(
+    'is a line break that goes in at the cursor, and takes the cursor away, for %j',
+    (keys) => {
+      expect(editOfChord(keys)).toEqual({ kind: 'lost', deletes: 'selection', breaks: '\n' });
+    },
+  );
+
+  it.each([[['tab']], [['shift', 'tab']]])(
+    'is a tab that goes in at the cursor, or the move to another field, and takes the cursor away, for %j',
+    (keys) => {
+      expect(editOfChord(keys)).toEqual({ kind: 'lost', deletes: 'selection', breaks: '\t' });
+    },
+  );
+
+  it('is a character that is not told, in place of what is selected, for a symbol typed with Shift', () => {
+    expect(editOfChord(['shift', '1'])).toEqual({
+      kind: 'lost',
+      deletes: 'selection',
+      inserts: 'unknown',
+    });
+  });
 
   it.each([[['ctrl', 'v']], [['ctrl', 'shift', 'v']], [['ctrl', 'alt', 'v']]])(
     'takes away what is selected and puts in what is on the clipboard, which is not told, for %j',

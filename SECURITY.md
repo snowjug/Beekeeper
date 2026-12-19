@@ -161,17 +161,23 @@ architecture is built around "renderers cannot do anything the main process has 
   Backspace and Delete, and each step is held against the field it would make, with invisible characters left out as a
   reader leaves them out. What a step typed or moved is taken into the field only when the engine says it did it: a
   step that is declined, denied or refused is not counted, and one that the engine only holds for you, or that ended in
-  doubt (no answer, a crash), may or may not have been done, so the cursor is not followed after it. A click, Home, End, Enter, Tab,
-  a shortcut or any key that cannot be followed loses the cursor, after which the pieces that are typed one step after
+  doubt (no answer, a crash), may or may not have been done, so the cursor is not followed after it. A click, Home, End, a
+  shortcut or any key that cannot be followed loses the cursor, after which the pieces that are typed one step after
   another are tried as one piece at every place of what was typed, also with what stands between the pieces deleted, and
   a deletion is tried for each character of what was typed (a colon, or a letter in front of a key, is all that can keep
-  it from being one). Where the text can no longer be followed (typing or deleting again after something was typed or
+  it from being one); Enter and Tab put the line break or the tab in at the cursor and take the cursor away, as a key
+  that may as well send a form or leave the field. Where the text can no
+  longer be followed (typing or deleting again after something was typed or
   deleted since the cursor was lost, or after a key moved it), the step asks, whatever the level and the rules say, as
   it cannot be held against what the field really holds; so it does where something may be selected (Shift with an
   arrow, Home or End, Ctrl+A, a drag, a double click), since typing then replaces all of what is selected and a deletion
-  takes all of it, and for a cut, a paste, Enter, Tab or a chord that deletes a word. When text that cannot be told was
-  typed over, cut, deleted by a chord for a word or pasted, or a character was deleted that was not known (where the
-  cursor was lost, or when the engine did not say that it was done), what the field holds is no longer what is followed (the colon
+  takes all of it, and for a cut, a paste, a symbol typed with Shift (a character that is not told), a chord that
+  deletes a word, and any other chord with Control or Alt that a program may answer as it likes (undo, redo, a line
+  deleted, a command of a menu). When text that cannot be told was
+  typed over, cut, deleted by a chord for a word or pasted, put in (a symbol, a chord that a program answers as it
+  likes), or a character was deleted that was not known (where the
+  cursor was lost, or when the engine did not say that it was done), or a second run of pieces began after the cursor
+  was lost (where it stands in relation to the first is not known), what the field holds is no longer what is followed (the colon
   that kept a key from being one may be gone, or the start of one came with the clipboard), so every typing and deletion
   after it asks as well, for the rest of that task, however the first question was answered; a task does not type more than 3,000 characters by itself. The
   limit: a secret put together after the cursor was lost by edits that you then allow one by one is as safe as your

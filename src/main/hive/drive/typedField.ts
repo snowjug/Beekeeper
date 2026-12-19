@@ -8,8 +8,9 @@
  * the line that is shown, which in a box that wraps is not a line of the text: they lose the cursor, as the arrows up
  * and down do.
  *
- * A click, or a key that changes the field or the cursor in a way that cannot be followed (Enter, Tab, Up, Control and
- * Alt chords, a selection), loses the cursor: the next piece may then go anywhere in what was typed, so it is tried at
+ * A click, or a key that changes the field or the cursor in a way that cannot be followed (Enter and Tab, which put a break
+ * in and take the cursor away, Up, Control and Alt chords, a selection), loses the cursor: the next piece may then go
+ * anywhere in what was typed, so it is tried at
  * every place, and also with whatever separates the pieces left out. Nothing is refused for being lost: only a piece
  * that would make a secret is. Where what the field holds can no longer be told from what is followed (a selection
  * typed over or taken away, a word deleted, a paste), no piece is proved harmless by it, and every typing and deletion
@@ -31,13 +32,15 @@ export type FieldEdit =
    * make a selection ('make': Shift and the arrows, a drag, a double click) or leave one as it is ('keep': a chord that
    * does not touch the text), and any other collapses one. It may take away what is selected, or text that cannot be told
    * (`deletes`: 'selection' only takes something away when there is a selection), or put in text that is not told (a
-   * paste).
+   * paste). `breaks` is the line break or the tab that it may put in at the cursor, as well as moving the cursor on to
+   * the next line or into another field: Enter and Tab.
    */
   | {
       kind: 'lost';
       selection?: 'make' | 'keep';
       deletes?: 'selection' | 'unknown';
       inserts?: 'unknown';
+      breaks?: '\n' | '\t';
     };
 
 /** Why a step is not allowed: it would make something that looks like a secret, or there is more text than is followed. */
@@ -124,9 +127,22 @@ export class TypedField {
       case 'erase':
         return this.checkErasing(edit.direction);
       case 'move':
-      case 'lost':
         return null;
+      case 'lost':
+        return edit.breaks === undefined ? null : this.checkBreak(edit.breaks);
     }
+  }
+
+  /**
+   * Whether a line break or a tab, put in where the cursor is (or at any place, when it is not known), would make what is
+   * followed look like a secret: what keeps a key from being one may be the letters that stand against it, and a break
+   * parts them.
+   */
+  private checkBreak(piece: '\n' | '\t'): FieldProblem | null {
+    if (this.selecting && this.text.length > 0) return null;
+    if (this.caret === null) return anywhereSecret(asRead(this.text), piece) ? 'secret' : null;
+    const made = this.text.slice(0, this.caret) + piece + this.text.slice(this.caret);
+    return looksSecret(asRead(made)) ? 'secret' : null;
   }
 
   /**
@@ -137,12 +153,19 @@ export class TypedField {
    * nothing.
    */
   untracked(edit: FieldEdit): boolean {
-    if (this.blind && (edit.kind === 'type' || edit.kind === 'erase')) return true;
+    // Where the text that is followed is not the field's, a step that may change the field's text (take something away,
+    // put something in) can make it a key, and nothing that is followed says whether it does.
+    const mayChangeText =
+      edit.kind === 'type' ||
+      edit.kind === 'erase' ||
+      (edit.kind === 'lost' && (edit.deletes !== undefined || edit.inserts !== undefined));
+    if (this.blind && mayChangeText) return true;
     if (this.text.length > 0) {
       const takesAway = edit.kind === 'lost' && edit.deletes !== undefined;
       if (this.selecting && (edit.kind === 'type' || edit.kind === 'erase' || takesAway))
         return true;
-      if (edit.kind === 'lost' && edit.deletes === 'unknown') return true;
+      if (edit.kind === 'lost' && (edit.deletes === 'unknown' || edit.inserts !== undefined))
+        return true;
     }
     if (this.caret !== null || this.lostEdits === 0) return false;
     if (edit.kind === 'erase') return true;
@@ -156,6 +179,9 @@ export class TypedField {
         this.takeSelection();
         this.selecting = false;
         if (this.caret === null) {
+          // A piece that begins a second run: where it goes in relation to the first is not known, and nothing that is
+          // followed says how the two stand in the box, so the text that is followed is no longer the box's.
+          if (this.runStart === null && this.lostEdits > 0) this.blind = true;
           this.runStart ??= this.text.length;
           this.text += edit.text;
           this.lostEdits += 1;
@@ -175,11 +201,26 @@ export class TypedField {
         return;
       case 'lost':
         this.noteUnknownText(edit);
+        if (edit.breaks !== undefined) this.putBreak(edit.breaks);
         this.moveWithoutKnowing();
         if (edit.selection === 'make') this.selecting = true;
         else if (edit.selection === undefined) this.selecting = false;
         return;
     }
+  }
+
+  /**
+   * Enter or Tab: a line break or a tab goes in at the cursor, when it is known and nothing is selected, and then the cursor
+   * is not known any more (it may be on the next line, or in another field). Where the cursor is not known the break goes
+   * in somewhere that is not told, and what is followed is no longer the field's.
+   */
+  private putBreak(piece: '\n' | '\t'): void {
+    if (this.selecting) return;
+    if (this.caret === null) {
+      if (this.text.length > 0) this.blind = true;
+      return;
+    }
+    this.text = this.text.slice(0, this.caret) + piece + this.text.slice(this.caret);
   }
 
   /**
@@ -208,6 +249,8 @@ export class TypedField {
         return;
       case 'lost':
         this.noteUnknownText(edit);
+        // The break may or may not have gone in, and where is not followed: what is followed may have one less.
+        if (edit.breaks !== undefined && this.text.length > 0) this.blind = true;
         this.moveWithoutKnowing();
         // Whether a selection was made or collapsed is not known either: one that may be there stays.
         if (edit.selection === 'make') this.selecting = true;
@@ -304,9 +347,11 @@ export class TypedField {
       // Something was deleted, and what it was cannot be told: the text keeps what it had (the character that went may be
       // the very one that kept a key from being one), so what is followed is no longer the field's, and what comes next
       // is not known to be where the last piece was.
-      if (this.text.length > 0) this.blind = true;
-      this.lostEdits += 1;
-      this.runStart = null;
+      if (this.text.length > 0) {
+        this.blind = true;
+        this.lostEdits += 1;
+        this.runStart = null;
+      }
       return;
     }
     const from = direction === 'back' ? this.caret - 1 : this.caret;
@@ -325,9 +370,49 @@ export class TypedField {
 
 /** A step that moves the cursor without knowing where to: it collapses what is selected and changes no text. */
 const LOST_PLAIN: FieldEdit = { kind: 'lost' };
+/** A step that leaves the text, and what is selected, as it was. */
+const KEEPS: FieldEdit = { kind: 'lost', selection: 'keep' };
+/** A step that selects, as far as it can be told. */
+const SELECTS: FieldEdit = { kind: 'lost', selection: 'make' };
+/** A cut, or a key that replaces what is selected with a character that is not told: it takes the selection away. */
+const TAKES_SELECTION: FieldEdit = { kind: 'lost', deletes: 'selection' };
+/** A chord that deletes a word, which cannot be told, or a line. */
+const TAKES_WORD: FieldEdit = { kind: 'lost', deletes: 'unknown' };
+/** Enter and Tab: a break in place of what is selected, at the cursor, and the cursor is then not known. */
+const ENTER: FieldEdit = { kind: 'lost', deletes: 'selection', breaks: '\n' };
+const TAB: FieldEdit = { kind: 'lost', deletes: 'selection', breaks: '\t' };
+/**
+ * A chord that the program may answer with any change to its text: undo and redo, a line or a word deleted, text put in,
+ * a command of a menu that an Alt chord opens. What the field holds is no longer what is followed, nothing can be said of
+ * the next piece, and the step itself is asked about when there is text that it could take apart.
+ */
+const UNKNOWN_CHANGE: FieldEdit = {
+  kind: 'lost',
+  selection: 'keep',
+  deletes: 'unknown',
+  inserts: 'unknown',
+};
+
+/** A symbol typed with Shift: a character that is not told, in place of what is selected. */
+const A_SYMBOL: FieldEdit = { kind: 'lost', deletes: 'selection', inserts: 'unknown' };
 
 /** A paste: it takes away what is selected and puts in what is on the clipboard, which the field cannot tell. */
 export const PASTE: FieldEdit = { kind: 'lost', deletes: 'selection', inserts: 'unknown' };
+
+/** The keys that move the cursor. */
+const MOVEMENT: ReadonlySet<string> = new Set([
+  'left',
+  'right',
+  'up',
+  'down',
+  'home',
+  'end',
+  'pageup',
+  'pagedown',
+]);
+/** The letters of a chord with Control that leave the text as it is: copy, save, print, find, new, open, the address bar. */
+const KEEPS_TEXT: ReadonlySet<string> = new Set(['c', 's', 'p', 'f', 'n', 'o', 'l']);
+const FUNCTION_KEY = /^f(?:[1-9]|1[0-2])$/;
 
 /**
  * What a chord does to a field: the text it types, a move of the cursor or an erasure that can be followed, a change
@@ -338,60 +423,56 @@ export function editOfChord(keys: readonly string[]): FieldEdit | undefined {
   const names = new Set(keys);
   const plain = keys.find((key) => key !== 'ctrl' && key !== 'shift' && key !== 'alt');
   if (plain === undefined) return undefined;
-  // Ctrl+Home and Ctrl+End go to the start and the end of the whole text: that is the same in every text box.
-  if (names.has('ctrl') && !names.has('alt') && !names.has('shift')) {
-    if (plain === 'home') return { kind: 'move', to: 'top' };
-    if (plain === 'end') return { kind: 'move', to: 'bottom' };
-  }
-  if (names.has('ctrl') || names.has('alt')) {
-    // Cut takes away what is selected, and a paste takes it away and puts in what is on the clipboard, which is not told. A
-    // chord that deletes a word takes away text that cannot be told, a chord that moves by words only collapses a
-    // selection, and Ctrl+A or one with Shift makes one. Any other leaves what is selected as it is.
-    if (names.has('ctrl') && plain === 'v') return PASTE;
-    if (!names.has('alt') && plain === 'x') return { kind: 'lost', deletes: 'selection' };
-    if (!names.has('alt') && (plain === 'backspace' || plain === 'delete')) {
-      return { kind: 'lost', deletes: 'unknown' };
-    }
-    if (names.has('shift') || (plain === 'a' && !names.has('alt'))) {
-      return { kind: 'lost', selection: 'make' };
-    }
-    if (!names.has('alt') && ['left', 'right', 'up', 'down'].includes(plain)) return LOST_PLAIN;
-    return { kind: 'lost', selection: 'keep' };
-  }
   const shift = names.has('shift');
-  if (LETTER.test(plain)) return { kind: 'type', text: shift ? plain.toUpperCase() : plain };
-  // A symbol that is typed with Shift is not known, and replaces what is selected as any typing does.
-  if (DIGIT.test(plain)) {
-    return shift ? { kind: 'lost', deletes: 'selection' } : { kind: 'type', text: plain };
-  }
-  if (plain === 'space') return { kind: 'type', text: ' ' };
-  if (shift) {
-    // Shift+Delete is a cut, Shift+Backspace is not told, and Shift with an arrow, Home or End selects.
-    if (plain === 'delete') return { kind: 'lost', deletes: 'selection' };
-    if (plain === 'backspace') return { kind: 'lost', deletes: 'unknown' };
-    return { kind: 'lost', selection: 'make' };
-  }
-  switch (plain) {
-    case 'left':
-    case 'right':
-    case 'home':
-    case 'end':
+  const ctrl = names.has('ctrl');
+  const alt = names.has('alt');
+  if (MOVEMENT.has(plain)) {
+    if (shift) return SELECTS;
+    // Ctrl+Home and Ctrl+End go to the start and the end of the whole text: that is the same in every text box.
+    if (ctrl && !alt && plain === 'home') return { kind: 'move', to: 'top' };
+    if (ctrl && !alt && plain === 'end') return { kind: 'move', to: 'bottom' };
+    // A chord with Alt moves in the history of a page or a list and leaves a selection as it is.
+    if (alt) return KEEPS;
+    if (!ctrl && (plain === 'left' || plain === 'right' || plain === 'home' || plain === 'end')) {
       return { kind: 'move', to: plain };
+    }
+    return LOST_PLAIN;
+  }
+  if (ctrl || alt) {
+    // A paste takes away what is selected and puts in what is on the clipboard, which is not told; a cut takes away what
+    // is selected; a chord that deletes a word takes away text that cannot be told; Ctrl+A selects. The tab key and
+    // the function keys switch to another window or page and leave the text as it is, and so do the few chords of
+    // Control that are known to (copy, save, print, find, new, open, the address bar). Any other chord is a command
+    // that the program may carry out as it likes: undo, redo, a line deleted, text put in, a menu.
+    if (ctrl && plain === 'v') return PASTE;
+    if (!alt && plain === 'x') return TAKES_SELECTION;
+    if (!alt && (plain === 'backspace' || plain === 'delete')) return TAKES_WORD;
+    if (!alt && !shift && plain === 'a') return SELECTS;
+    if (plain === 'tab' || plain === 'escape' || FUNCTION_KEY.test(plain)) return KEEPS;
+    if (!alt && !shift && KEEPS_TEXT.has(plain)) return KEEPS;
+    return UNKNOWN_CHANGE;
+  }
+  if (LETTER.test(plain)) return { kind: 'type', text: shift ? plain.toUpperCase() : plain };
+  // A symbol that is typed with Shift is a character that is not told (which one depends on the keyboard), put in place of
+  // what is selected as any typing is.
+  if (DIGIT.test(plain)) return shift ? A_SYMBOL : { kind: 'type', text: plain };
+  if (plain === 'space') return { kind: 'type', text: ' ' };
+  switch (plain) {
     case 'backspace':
-      return { kind: 'erase', direction: 'back' };
+      // Shift+Backspace is not told.
+      return shift ? TAKES_WORD : { kind: 'erase', direction: 'back' };
     case 'delete':
-      return { kind: 'erase', direction: 'forward' };
+      // Shift+Delete is a cut.
+      return shift ? TAKES_SELECTION : { kind: 'erase', direction: 'forward' };
     case 'enter':
+      // A line break, in place of what is selected, or the move to another field: it may put the break in at the cursor
+      // and it takes the cursor away.
+      return ENTER;
     case 'tab':
-      // Enter makes a new line in place of what is selected, and Tab a tab, or moves to another field.
-      return { kind: 'lost', deletes: 'selection' };
-    case 'up':
-    case 'down':
-    case 'pageup':
-    case 'pagedown':
-      return LOST_PLAIN;
+      // A tab, or the move to another field, for the same reasons.
+      return TAB;
     default:
       // Escape and the function keys do not touch the text, or a selection that is there.
-      return { kind: 'lost', selection: 'keep' };
+      return KEEPS;
   }
 }
