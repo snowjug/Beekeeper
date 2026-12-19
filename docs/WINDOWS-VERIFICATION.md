@@ -613,6 +613,11 @@ what these checks find out is whether it works, and for which programs. Write do
    must have said that the window could not be read and looked at the screen, and not made up what the page says.
 3. In a window that holds a long text, scroll so that half of it is out of view and ask `summarise this window`: the summary
    is of what is in view, and says that it is (the words that were scrolled away are not read).
+4. Pin a window on top of the others (the Calculator, with a tool that keeps a window always on top, or the "Always on top"
+   of PowerToys) and leave Notepad open behind it. Ask `summarise this window` from the bar: while the bar has the keys the
+   window that is read is the first one that is not pinned, here Notepad, so that the taskbar, a pinned widget or a video
+   in a corner is not taken for the window that you are working in. Write down which window was read. A pinned window that
+   has the keys itself (asked by voice, with the bar closed, while you are in it) is the one that is read.
 
 #### VI-10: Identify relevant application controls
 
