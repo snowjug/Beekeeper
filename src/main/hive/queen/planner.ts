@@ -234,7 +234,7 @@ export async function runPlan(
     steps,
     toolCalls,
   });
-  const endCheck = (how: 'done' | 'not done' | 'unchecked' | 'overtaken'): void => {
+  const endCheck = (how: 'done' | 'not done' | 'unchecked' | 'overtaken' | 'moved'): void => {
     if (check === null) return;
     emit({
       type: 'step-finished',
@@ -242,8 +242,10 @@ export async function runPlan(
       tool: 'check',
       outcome: {
         tool: 'check',
-        // A check that the request overtook is not a failure of the task, and is shown as one that stopped.
-        status: how === 'done' ? 'done' : how === 'overtaken' ? 'stopped' : 'failed',
+        // A check that the request overtook, or that the screen moved on from, is not a failure of the task: it is shown as
+        // one that stopped.
+        status:
+          how === 'done' ? 'done' : how === 'overtaken' || how === 'moved' ? 'stopped' : 'failed',
         summary:
           how === 'done'
             ? 'Checked the result'
@@ -251,7 +253,9 @@ export async function runPlan(
               ? 'Checked the result: not done'
               : how === 'overtaken'
                 ? 'The check was dropped: the request changed'
-                : 'Could not check the result',
+                : how === 'moved'
+                  ? 'The check was dropped: more was done while checking'
+                  : 'Could not check the result',
         observation: '',
         cards: [],
       },
@@ -391,13 +395,33 @@ export async function runPlan(
     if (calls.length === 0) {
       const said = turn.text.trim();
       if (check !== null) {
-        const { draft } = check;
+        const draft: string = check.draft;
         const verdict = readVerdict(said);
         if (verdict === null || (verdict.kind === 'done' && verdict.detail === '')) {
           endCheck('unchecked');
           return finish('succeeded', `${draft}\n\n(I could not check the result.)`);
         }
         if (verdict.kind === 'done') {
+          if (acted) {
+            // The checker worked the screen while it checked: what it looked at is not what is on the screen now, so its
+            // verdict is not the end. The result is checked again, if a check is left to make it with.
+            endCheck('moved');
+            if (checks >= MAX_CHECKS) {
+              return finish(
+                'failed',
+                'I did more while I was checking and could not check the result again, so I stopped. Look at the screen to see where it stands.',
+              );
+            }
+            checks += 1;
+            acted = false;
+            check = { draft, id: deps.newId() };
+            emit({ type: 'step-started', id: check.id, tool: 'check' });
+            messages.push(
+              { role: 'assistant', content: said },
+              { role: 'user', content: CHECK_REQUEST },
+            );
+            continue;
+          }
           endCheck('done');
           return finish('succeeded', `${draft}\n\nChecked: ${verdict.detail}`);
         }
@@ -512,7 +536,14 @@ export async function runPlan(
       emit({ type: 'step-finished', id: stepId, tool: call.name, outcome });
       messages.push({ role: 'tool', toolCallId: call.id, content: outcome.observation });
       shown.push(...(outcome.pictures ?? []));
-      if (outcome.status === 'done' && deps.checked?.has(call.name) === true) acted = true;
+      // Work that came after a check found something missing is checked again, whichever tool did it: the model may go
+      // about it another way than the one that was checked.
+      if (
+        outcome.status === 'done' &&
+        (deps.checked?.has(call.name) === true || missing !== null)
+      ) {
+        acted = true;
+      }
 
       if (outcome.status === 'stopped' || task.signal.aborted) return stopped();
       const repeats = failedCalls.get(signature)?.count ?? 0;

@@ -1366,6 +1366,80 @@ describe('a task that worked the screen is checked before it ends', () => {
     expect(requests).toHaveLength(2);
   });
 
+  it('does not take the verdict of a check for the end when the checker worked the screen while it checked: the result is checked again', async () => {
+    const { start, requests, events } = setup(
+      [
+        [call('open_app', {}, 'a'), done],
+        [text('I opened the report.'), done],
+        // The checker clicks something while it checks, and then says that all is well.
+        [call('open_app', {}, 'b'), done],
+        [text('CHECKED: it shows the report.'), done],
+        [text('CHECKED: the report is open, and nothing else changed.'), done],
+      ],
+      undefined,
+      undefined,
+      checked,
+    );
+    const result = await start();
+    expect(requests).toHaveLength(5);
+    expect(asksAgain(requests, 4)).toContain('CHECKED:');
+    expect(result).toMatchObject({
+      state: 'succeeded',
+      answer: 'I opened the report.\n\nChecked: the report is open, and nothing else changed.',
+    });
+    const ended = checkSteps(events);
+    expect(ended).toHaveLength(2);
+    expect(ended[0]).toMatchObject({ status: 'stopped' });
+    expect(ended[0]?.summary).toContain('more was done');
+    expect(ended[1]).toMatchObject({ status: 'done' });
+  });
+
+  it('fails when the checker worked the screen during the last check that it was allowed: the result cannot be checked again', async () => {
+    const { start, requests } = setup(
+      [
+        [call('open_app', {}, 'a'), done],
+        [text('Saved it.'), done],
+        [text('NOT DONE: the title still says Untitled.'), done],
+        [call('open_app', {}, 'b'), done],
+        [text('Fixed it.'), done],
+        [call('open_app', {}, 'c'), done],
+        [text('CHECKED: all is fine.'), done],
+      ],
+      undefined,
+      undefined,
+      checked,
+    );
+    const result = await start();
+    expect(requests).toHaveLength(7);
+    expect(result.state).toBe('failed');
+    expect(result.answer).toMatch(/did more while I was checking/);
+    expect(result.answer).not.toContain('all is fine');
+  });
+
+  it('checks again the work that came after a check found something missing, whatever tool did it', async () => {
+    const { start, requests } = setup(
+      [
+        [call('open_app', {}, 'a'), done],
+        [text('Draft.'), done],
+        [text('NOT DONE: no draft is open.'), done],
+        // The model goes about it another way, with a tool that is not one that changes the screen.
+        [call('calculate', {}, 'b'), done],
+        [text('The draft is now open.'), done],
+        [text('CHECKED: the draft is open.'), done],
+      ],
+      undefined,
+      undefined,
+      checked,
+    );
+    const result = await start();
+    expect(requests).toHaveLength(6);
+    expect(asksAgain(requests, 5)).toContain('CHECKED:');
+    expect(result).toMatchObject({
+      state: 'succeeded',
+      answer: 'The draft is now open.\n\nChecked: the draft is open.',
+    });
+  });
+
   it('goes on when the model says that it is not done, and ends well only after a new check', async () => {
     const { start, requests, run } = setup(
       [
