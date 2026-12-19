@@ -159,6 +159,11 @@ export function createFilePort(deps: FilePortDeps): FilePort {
       const real = await deps.fs.realpath(path);
       if (signal.aborted) return false;
       if (real === null || !isOpenablePath(real)) return false;
+      // The program that opens a file is the one for its kind, which the end of the name tells. What the user was asked
+      // about, and what the rules for programs were held to, is a file of the kind that the path says: a link that
+      // leads to a file of another kind (a name that ends in .txt for a PDF, or one that was pointed there since) is not
+      // opened, since it would open in another program than the one that was asked about.
+      if (win32.extname(real).toLowerCase() !== win32.extname(path).toLowerCase()) return false;
       const places = await protectedPlaces();
       if (signal.aborted || isProtectedBy(places, real)) return false;
       const folders = await searchRoots(places, signal);

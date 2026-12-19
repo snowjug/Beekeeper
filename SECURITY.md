@@ -113,7 +113,9 @@ architecture is built around "renderers cannot do anything the main process has 
   document folders and are checked twice, once as a plan and once by the port that opens the file after resolving every
   link: nothing outside them, nothing in a place Guardian protects (whatever name it is reached by: the protected
   places are compared by where they really lead, so a junction cannot give one a second name), never a program, a
-  script or a shortcut. A file is
+  script or a shortcut, and never through a link that leads to a file of another kind than its name says (a name that ends
+  in .txt for a PDF, or one that was pointed there while a question was open), since it would open in another program than
+  the one that the rules were held to. A file is
   not handed to Windows once the task was cancelled or stopped, whatever the check was still doing. An e-mail
   is only ever a draft in your mail app. A web address, a search, a file or a draft is opened by the program that
   Windows has chosen for it (your default browser, the program for that kind of file, your mail program), so Windows is

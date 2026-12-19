@@ -813,12 +813,18 @@ describe('a file that is reached through a link', () => {
   const LINK = `${DOCUMENTS}\\alias.txt`;
   const REPORT = `${DOCUMENTS}\\report.pdf`;
   const NOTES = `${DOCUMENTS}\\notes.txt`;
+  const MOVING = `${DOCUMENTS}\\moving.txt`;
 
-  /** A disk where alias.txt leads to report.pdf, and nothing else is a link. */
+  /** A disk where alias.txt leads to report.pdf, moving.txt to wherever `moving` says, and nothing else is a link. */
+  let moving = NOTES;
   const disk: FileSystemPort = {
     readdir: () => Promise.resolve([]),
     stat: () => Promise.resolve({ isFile: true, sizeBytes: 10, modifiedAt: 0 }),
-    realpath: (path) => Promise.resolve(path.toLowerCase() === LINK.toLowerCase() ? REPORT : path),
+    realpath: (path) => {
+      const lower = path.toLowerCase();
+      if (lower === LINK.toLowerCase()) return Promise.resolve(REPORT);
+      return Promise.resolve(lower === MOVING.toLowerCase() ? moving : path);
+    },
   };
   /** Windows opens a PDF in the viewer and any other kind of file in the editor. */
   const native: Win32Assoc = {
@@ -882,5 +888,37 @@ describe('a file that is reached through a link', () => {
     expect(outcome.status).toBe('done');
     expect(opened).toEqual([NOTES]);
     expect(decisions()).toEqual(['app.open allow autonomous']);
+  });
+
+  it('is not opened when the link is pointed at another kind of file while the question is open: the viewer is never touched', async () => {
+    moving = NOTES;
+    const { run, task, call, approvals, opened, decisions } = world({
+      autonomy: 'ask',
+      appRules: [{ app: 'acrord32', access: 'never' }],
+    });
+    // Windows is asked which program opens moving.txt while it leads to notes.txt: the editor, which may be asked about.
+    // The link is pointed at a PDF while the user decides, and the user says yes to the editor.
+    approvals.onAsk = (asked) => {
+      moving = REPORT;
+      asked.answer('approved');
+    };
+    await run(call('open_file', { path: MOVING }), task);
+    expect(decisions()).toEqual(['app.open ask ask-every-time']);
+    expect(approvals.asked).toHaveLength(1);
+    expect(opened).toEqual([]);
+    moving = NOTES;
+  });
+
+  it('is still opened when the link is pointed at another file of the same kind while the question is open', async () => {
+    moving = NOTES;
+    const { run, task, call, approvals, opened } = world({ autonomy: 'ask' });
+    approvals.onAsk = (asked) => {
+      moving = `${DOCUMENTS}\\other.txt`;
+      asked.answer('approved');
+    };
+    const outcome = await run(call('open_file', { path: MOVING }), task);
+    expect(outcome.status).toBe('done');
+    expect(opened).toEqual([`${DOCUMENTS}\\other.txt`]);
+    moving = NOTES;
   });
 });

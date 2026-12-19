@@ -501,7 +501,7 @@ github.com`. Nothing opens, and the task says the step is not allowed ("This app
    well, and a rule on `youtube` itself refuses it whatever the browser is. Repeat with a `.pdf` or `.docx` that `find_files` returned and the
    program that is set for that kind of file (with a rule "Never touch" for the viewer of PDFs, make a link in your
    Documents folder with `mklink alias.txt report.pdf`, which needs Developer Mode or an administrator, and say `open
-alias.txt` as a task: it is refused as the PDF is, since the file is judged by where the link leads), and with `write an e-mail to ...` and your mail program. Where the
+alias.txt` as a task: it is refused as the PDF is, since the file is judged by where the link leads; remove the rule and it is not opened either, since a link to another kind of file is not opened), and with `write an e-mail to ...` and your mail program. Where the
    program that Windows uses is a Store app or one that Windows cannot name (the check cannot be done with a rule), the
    task asks before it opens the thing, at every level: "Beekeeper could not tell which app Windows opens this in".
    This relies on AssocQueryStringW naming the program of a web address by the choice you made in Settings > Apps >

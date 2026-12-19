@@ -317,8 +317,34 @@ describe('opening a file', () => {
     expect(openPath).not.toHaveBeenCalled();
   });
 
+  it('does not open a link that leads to another kind of file than its name says: what the user is asked about is that kind', async () => {
+    const fake = withReport();
+    put(fake, `${DOCUMENTS}\\Work\\Notes.pdf`, doc(1));
+    put(fake, `${DOCUMENTS}\\alias.txt`, { kind: 'link', target: `${DOCUMENTS}\\Work\\Notes.pdf` });
+    const { port, openPath } = setup(fake);
+    expect(await port.open(`${DOCUMENTS}\\alias.txt`, never)).toBe(false);
+    expect(openPath).not.toHaveBeenCalled();
+    // The file itself, by its own name, is opened as ever.
+    expect(await port.open(`${DOCUMENTS}\\Work\\Notes.pdf`, never)).toBe(true);
+    expect(openPath).toHaveBeenCalledWith(`${DOCUMENTS}\\Work\\Notes.pdf`);
+  });
+
+  it('looks at where a link leads again when it opens it: one pointed at another kind of file meanwhile is not opened', async () => {
+    const fake = withReport();
+    put(fake, `${DOCUMENTS}\\Work\\Notes.txt`, doc(1));
+    put(fake, `${DOCUMENTS}\\Work\\Notes.pdf`, doc(1));
+    put(fake, `${DOCUMENTS}\\alias.txt`, { kind: 'link', target: `${DOCUMENTS}\\Work\\Notes.txt` });
+    const { port, openPath } = setup(fake);
+    expect(await port.open(`${DOCUMENTS}\\alias.txt`, never)).toBe(true);
+    expect(openPath).toHaveBeenLastCalledWith(`${DOCUMENTS}\\Work\\Notes.txt`);
+    // Pointed at a file of another kind while a question was open.
+    put(fake, `${DOCUMENTS}\\alias.txt`, { kind: 'link', target: `${DOCUMENTS}\\Work\\Notes.pdf` });
+    openPath.mockClear();
+    expect(await port.open(`${DOCUMENTS}\\alias.txt`, never)).toBe(false);
+    expect(openPath).not.toHaveBeenCalled();
+  });
+
   it.each([
-    ['a file outside the folders', 'D:\\Private\\plan.docx'],
     ['a program', `${DOCUMENTS}\\setup.exe`],
     ['a script', `${DOCUMENTS}\\run.ps1`],
     ['a file that is not there', `${DOCUMENTS}\\ghost.docx`],
@@ -326,6 +352,7 @@ describe('opening a file', () => {
     ['a path that is not a full path', 'Work\\Q3 Report.docx'],
     ['a path that climbs out', `${DOCUMENTS}\\Work\\..\\..\\Secret.docx`],
     ['a file in a protected place', `${OWN_DATA}\\settings.docx`],
+    ['a file outside the folders', 'D:\\Private\\plan.docx'],
   ])('does not open %s', async (_label, path) => {
     const fake = withReport();
     put(fake, 'D:\\Private\\plan.docx', doc(1));
