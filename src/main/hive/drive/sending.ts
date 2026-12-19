@@ -27,37 +27,47 @@ const MAIL_PROGRAMS: ReadonlySet<string> = new Set([
   'mail',
 ]);
 
-/** Programs whose job is to talk to people: Enter sends what was written. */
-const CHAT_PROGRAMS: ReadonlySet<string> = new Set([
-  'slack',
-  'teams',
-  'ms-teams',
-  'msteams',
-  'discord',
-  'telegram',
-  'whatsapp',
-  'whatsapp.root',
-  'signal',
-  'skype',
-  'lync',
-  'zoom',
-  'webex',
-  'element',
-  'mattermost',
-  'wechat',
-  'line',
-  'viber',
-  'messenger',
-  'chatgpt',
-  'copilot',
-]);
+/**
+ * The services for talking to people, and to a model, where Enter sends what was written: the programs that they run
+ * as, and the words that their page is called when a browser shows it ("Town Square - Mattermost"). One list for both,
+ * so that a service is told by its page as it is by its program. A word that is part of many titles ("line") is no
+ * title word.
+ */
+export const CHAT_SERVICES: ReadonlyArray<{
+  programs: readonly string[];
+  title: readonly string[];
+}> = [
+  { programs: ['slack'], title: ['slack'] },
+  { programs: ['teams', 'ms-teams', 'msteams'], title: ['teams'] },
+  { programs: ['discord'], title: ['discord'] },
+  { programs: ['telegram'], title: ['telegram'] },
+  { programs: ['whatsapp', 'whatsapp.root'], title: ['whatsapp'] },
+  { programs: ['signal'], title: ['signal'] },
+  { programs: ['skype', 'lync'], title: ['skype'] },
+  { programs: ['zoom'], title: ['zoom'] },
+  { programs: ['webex'], title: ['webex'] },
+  { programs: ['element'], title: ['element'] },
+  { programs: ['mattermost'], title: ['mattermost'] },
+  { programs: ['wechat'], title: ['wechat'] },
+  { programs: ['line'], title: [] },
+  { programs: ['viber'], title: ['viber'] },
+  { programs: ['messenger'], title: ['messenger'] },
+  { programs: ['chatgpt'], title: ['chatgpt'] },
+  { programs: ['copilot'], title: ['copilot'] },
+];
+
+const CHAT_PROGRAMS: ReadonlySet<string> = new Set(
+  CHAT_SERVICES.flatMap((service) => service.programs),
+);
 
 /** The words of a title that say the window is for mail (a page of a mail service, a composer). */
 const MAIL_TITLE =
   /(?:^|[^\p{L}])(?:e-?mail|mail|gmail|outlook|inbox|compose|new message)(?![\p{L}])/iu;
 /** The words of a title that say the window is for talking to people. */
-const CHAT_TITLE =
-  /(?:^|[^\p{L}])(?:chat|conversation|slack|teams|discord|whatsapp|telegram|signal|messenger|skype|zoom)(?![\p{L}])/iu;
+const CHAT_TITLE = new RegExp(
+  `(?:^|[^\\p{L}])(?:chat|conversation|${CHAT_SERVICES.flatMap((service) => service.title).join('|')})(?![\\p{L}])`,
+  'iu',
+);
 
 const programOf = (window: SendingWindow): string =>
   window.app === null ? '' : normalizeAppName(window.app);

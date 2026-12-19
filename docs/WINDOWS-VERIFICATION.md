@@ -198,7 +198,7 @@ Notepad open with an empty document.
    refused ("a key a task may press") and Alt+F4 asks with a warning colour ("closes the window"). Ask `press delete`:
    it asks with the same colour ("deletes"). Ask `press Control Enter` in a window of any program: it asks with that
    colour as well ("sends a message"), and so does `press Enter` in the window of a chat (Teams, Slack, a page titled
-   with Slack or WhatsApp) and `press Alt S` in your mail program, while `press Enter` in Notepad does not. Put a line
+   with Slack, WhatsApp, Mattermost, ChatGPT or Copilot) and `press Alt S` in your mail program, while `press Enter` in Notepad does not. Put a line
    of text on the clipboard (copy it somewhere), set the clipboard
    permission in Settings > Guardian to **Never** and ask `press Control V`: the step is refused and nothing is pasted.
    Set the permission to **Ask for each task** and ask again: with Guardian on "Ask every time" one card asks about the

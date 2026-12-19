@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { sendsByKeys, sendsByTyping } from '@main/hive/drive/sending';
+import { CHAT_SERVICES, sendsByKeys, sendsByTyping } from '@main/hive/drive/sending';
 
 const window = (app: string | null, title = 'Document') => ({ app, title });
 const NOTEPAD = window('notepad', 'Untitled - Notepad');
@@ -81,6 +81,31 @@ describe('Enter', () => {
   it('does not take a word for a part of another: a title without the words is no chat', () => {
     expect(sendsByKeys(['enter'], window('chrome', 'Chatham House report'))).toBe(false);
     expect(sendsByKeys(['enter'], window('chrome', 'Teamsters union'))).toBe(false);
+  });
+
+  it.each([
+    ['chatgpt', 'ChatGPT'],
+    ['copilot', 'Microsoft Copilot'],
+    ['mattermost', 'Town Square - Mattermost'],
+    ['webex', 'Webex Meetings'],
+    ['wechat', 'WeChat Web'],
+    ['viber', 'Viber for Web'],
+    ['element', 'Element | #general'],
+  ])('sends in a browser page of %s as it does in its own program: %s', (program, title) => {
+    expect(sendsByKeys(['enter'], window(program, title))).toBe(true);
+    expect(sendsByKeys(['enter'], window('chrome.exe', title))).toBe(true);
+    expect(sendsByTyping('hello\n', window('msedge', title))).toBe(true);
+  });
+
+  it('is told for every program of a service by the words that its page is called, whatever program shows it', () => {
+    for (const service of CHAT_SERVICES) {
+      for (const program of service.programs) {
+        expect(sendsByKeys(['enter'], window(program, 'x')), program).toBe(true);
+      }
+      for (const word of service.title) {
+        expect(sendsByKeys(['enter'], window('firefox', `${word} - home`)), word).toBe(true);
+      }
+    }
   });
 });
 

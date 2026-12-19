@@ -153,7 +153,8 @@ architecture is built around "renderers cannot do anything the main process has 
   Beekeeper's own, whose program Windows cannot name or that is never looked at); one that you went to meanwhile
   is left alone, and the step is not done), press only keys on a short list (never the Windows key; Alt+F4
   and Delete always ask, and so do the keys that send a message: Ctrl+Enter wherever it is pressed, Enter in a chat
-  program or a chat page, Alt+S and F9 in a mail program or page, and a line break typed in a chat; a paste, Ctrl+V or a control that says Paste, needs the clipboard permission as reading the
+  program or a chat page (one list of services, told by the program and by what the page is called: Slack, Teams,
+  WhatsApp, Mattermost, ChatGPT, Copilot and the like), Alt+S and F9 in a mail program or page, and a line break typed in a chat; a paste, Ctrl+V or a control that says Paste, needs the clipboard permission as reading the
   clipboard does, and is refused while it is off, which is how Beekeeper starts), refuse to type text that looks like a
   password or a key (also when it is typed in pieces over several steps, by text or by keys: what a task typed is
   followed as the text of a field with its cursor, through typing, Left, Right, Home, End, Ctrl+Home, Ctrl+End,

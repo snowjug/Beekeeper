@@ -3704,6 +3704,9 @@ describe('keys and text that send a message', () => {
     ],
     ['Enter in a chat program', 'ms-teams', 'Chat | Ana | Microsoft Teams', ['enter']],
     ['Enter in a page of a chat service', 'chrome', 'Slack | general', ['enter']],
+    ['Enter in a browser page of ChatGPT', 'chrome', 'ChatGPT', ['enter']],
+    ['Enter in a browser page of Copilot', 'msedge', 'Microsoft Copilot', ['enter']],
+    ['Enter in a browser page of Mattermost', 'chrome', 'Town Square - Mattermost', ['enter']],
   ])(
     'asks before %s, whatever the level and the rule for the program',
     async (_why, app, title, keys) => {
