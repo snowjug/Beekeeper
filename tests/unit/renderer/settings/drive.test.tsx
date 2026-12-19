@@ -54,6 +54,28 @@ describe('Using the screen: when the card is there', () => {
     h.stop();
   });
 
+  it('stays, with "Unavailable" and "Try again", while there is no model and its state cannot be read: the engine may be downloaded', async () => {
+    const user = userEvent.setup();
+    let reads = 0;
+    const { h } = await mount(withAi({}), {
+      handlers: {
+        'drive:status': () => {
+          reads += 1;
+          if (reads === 1) throw new Error('not there');
+          return makeEngine({ state: 'ready', receivedBytes: 5_742_948 });
+        },
+      },
+    });
+    // Without its card the failure cannot be read, and an engine that is on the PC cannot be removed.
+    const group = within(await screen.findByRole('group', { name: 'Using the screen' }));
+    expect(await group.findByText('Unavailable')).toBeInTheDocument();
+
+    await user.click(group.getByRole('button', { name: 'Try again' }));
+    expect(await group.findByRole('button', { name: 'Remove' })).toBeInTheDocument();
+    expect(group.queryByText('Unavailable')).toBeNull();
+    h.stop();
+  });
+
   it('is shown once a model was added, off, and says Guardian still decides and where pictures go', async () => {
     const { h } = await mount();
     const group = within(card());

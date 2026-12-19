@@ -14,7 +14,11 @@ import { SpendingCard } from './ai/SpendingCard';
 export function AiSection() {
   const { ai } = useView();
   const engine = useSettingsStore((store) => store.drive);
-  const shown = aiGroupsShown(ai, engine !== null && engine.state !== 'missing');
+  const engineError = useSettingsStore((store) => store.driveError);
+  // The screen engine may be on this PC: it is known to be, or its state could not be read, and then only its card
+  // says so and offers to try again.
+  const engineKept = engine === null ? engineError !== null : engine.state !== 'missing';
+  const shown = aiGroupsShown(ai, engineKept);
   return (
     <SectionPage section="ai">
       <InlineNotice icon="lock">

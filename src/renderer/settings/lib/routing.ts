@@ -66,7 +66,9 @@ export interface AiGroups {
 /**
  * With a model there are all of them. Without one, a group stays while it holds something that was set, so that
  * removing the last model never takes with it the way to switch "Keep questions on this PC" or the tasks off, to
- * change what was written for the answers, or to remove the screen engine that was downloaded.
+ * change what was written for the answers, or to remove the screen engine that was downloaded. `engineKept` is true
+ * when the engine is on this PC, and also when its state could not be read: it may be, and the card says so and
+ * offers to try again.
  */
 export function aiGroupsShown(
   ai: Pick<
