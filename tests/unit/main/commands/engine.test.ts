@@ -353,6 +353,41 @@ describe('runIntent', () => {
     expect(result).toEqual({ cards: [] });
   });
 
+  it('keeps what a command says of something that the stop could not undo, which is the one answer that is still wanted', async () => {
+    const controller = new AbortController();
+    const warning = {
+      cards: [
+        {
+          kind: 'status' as const,
+          id: 'card-1',
+          createdAt: NOW.getTime(),
+          tone: 'warning' as const,
+          icon: 'warning' as const,
+          title: 'A screenshot was left behind',
+        },
+      ],
+      failed: true,
+      keepWhenStopped: true,
+    };
+    const result = await runIntent(
+      intentFor(() => {
+        controller.abort();
+        return warning;
+      }),
+      runContext({ signal: controller.signal }),
+    );
+    expect(result).toEqual(warning);
+
+    // A command that is already stopped when it is asked to run still says nothing: it was never started.
+    const before = new AbortController();
+    before.abort();
+    const run = vi.fn(() => warning);
+    expect(await runIntent(intentFor(run), runContext({ signal: before.signal }))).toEqual({
+      cards: [],
+    });
+    expect(run).not.toHaveBeenCalled();
+  });
+
   it('stays quiet about errors that happen after an abort', async () => {
     const controller = new AbortController();
     const logger = createFakeLogger();

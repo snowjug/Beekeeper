@@ -99,7 +99,7 @@ architecture is built around "renderers cannot do anything the main process has 
   screenshot that is being taken saves nothing and opens nothing (one whose file was being written when the stop came
   is taken away again, and so is one whose writing then failed, and a file that fails to be written, stopped or not,
   leaves nothing of itself behind, and one that cannot be taken away (it is locked) is said, with where it is, after the
-  deletion was tried again for about a second, and tried once more at the next screenshot; a file that was already there is never touched; a task cannot take one: it sees the
+  deletion was tried again for about a second, and tried once more at the next screenshot, in the bar and in a notice of Windows when Esc has closed the bar; a file that was already there is never touched; a task cannot take one: it sees the
   screen only through
   the screen tools). "stop", which is itself a command and runs inside its own run, does not end that run, and taking
   over the screen is about the task that works it, so neither ends a command that is under way. What you agreed to with

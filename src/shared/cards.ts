@@ -345,6 +345,11 @@ export interface CommandResult {
    * injection: every change asks.
    */
   unscanned?: boolean;
+  /**
+   * This result is kept when the request was stopped, though a stopped request says nothing: it tells of something that
+   * the stop could not undo (a picture that is still on the disk), which the user must not be left without.
+   */
+  keepWhenStopped?: boolean;
 }
 
 /** One exchange kept in short-term memory (last 5) for follow-up questions. */

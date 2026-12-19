@@ -532,7 +532,9 @@ Esc and the `stop` command both end up in one registry of everything that runs f
     may be needed, since the capture is quick): the card says nothing, and `Pictures\Beekeeper` has no new file. To see
     what happens to a file that something else holds, repeat while a program keeps `Pictures\Beekeeper\*.png` open
     without sharing it for deletion (a scanner, or `powershell -c "[IO.File]::Open('<path>','Open','Read','None')"` on a
-    file that has just been saved): a card reads "A screenshot was left behind" with the path and **Show in folder**,
+    file that has just been saved): a Windows notice reads "A screenshot was left behind" with the path (Esc has closed
+    the bar, so the notice is where it is said; when the bar is still open, as after the Stop button, the card with
+    **Show in folder** says it too),
     and the file is gone after the next screenshot once the program has let go of it. This relies on Windows refusing
     the deletion with EBUSY or EPERM and on the second of those being tried again, which has not been run on Windows.
 

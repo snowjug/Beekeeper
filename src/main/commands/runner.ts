@@ -36,7 +36,8 @@ export async function runIntent(intent: ParsedIntent, ctx: RunContext): Promise<
   if (ctx.signal.aborted) return emptyResult();
   try {
     const result = await intent.command.run(intent.slots, ctx);
-    return ctx.signal.aborted ? emptyResult() : result;
+    // A stopped request says nothing, except of what the stop could not undo.
+    return ctx.signal.aborted && result.keepWhenStopped !== true ? emptyResult() : result;
   } catch (error) {
     if (ctx.signal.aborted) return emptyResult();
     try {

@@ -53,6 +53,8 @@ function setup(
     /** Replaces calls of the PC: how the apps are looked for, for one. */
     system?: Partial<SystemApi>;
     isPrivate?: () => boolean;
+    /** Where what a stop could not undo is told when the bar is gone. */
+    notify?: (notice: { title: string; body: string }) => void;
   } = {},
 ) {
   const historyAdd = vi.fn((entry: Omit<HistoryEntry, 'id'>) => ({ id: 'history-1', ...entry }));
@@ -90,6 +92,7 @@ function setup(
     ...(options.queen === undefined ? {} : { queen: options.queen }),
     emitStream,
     ...(options.isPrivate ? { isPrivate: options.isPrivate } : {}),
+    ...(options.notify === undefined ? {} : { notify: options.notify }),
     now: () => NOW,
     newId: () => `id-${(counter += 1)}`,
   });
@@ -364,6 +367,74 @@ describe('a command that waits for the PC when its request is replaced or stoppe
       { kind: 'status', tone: 'warning', icon: 'lock', title: 'Read-only mode is on' },
     ]);
     expect(result.speech).toBe("Read-only mode is on, so I can't do that.");
+  });
+
+  describe('a stop that comes as a screenshot is written', () => {
+    const PICTURES = 'C:\\Users\\me\\Pictures\\Beekeeper';
+
+    /** The real screenshot over a fake disk, stopped (as Esc does) the moment that the file is written. */
+    function stoppedWhileWritten(locked: boolean) {
+      const fs = createMemoryFs();
+      const screenshots = createScreenshotApi({
+        fs,
+        picturesDir: PICTURES,
+        now: () => NOW.getTime(),
+        capture: () => Promise.resolve({ png: Buffer.from([1, 2, 3]), width: 800, height: 600 }),
+      });
+      const holder: { service?: AssistantService } = {};
+      const write = fs.writeNewFile.bind(fs);
+      fs.writeNewFile = async (path, data) => {
+        await write(path, data);
+        holder.service?.cancelRun('esc');
+      };
+      if (locked) {
+        fs.remove = () =>
+          Promise.reject(Object.assign(new Error('locked by a scanner'), { code: 'EBUSY' }));
+      }
+      const notify = vi.fn();
+      const built = setup({
+        system: { takeScreenshot: (signal, look) => screenshots.takeScreenshot(signal, look) },
+        notify,
+      });
+      holder.service = built.service;
+      return { ...built, fs, notify };
+    }
+
+    it('says that the picture is left behind, in the answer and in a notice for the bar that Esc closed, when it could not be taken away', async () => {
+      const { service, fs, notify } = stoppedWhileWritten(true);
+      const result = await service.submit('take a screenshot', 'text');
+
+      expect(fs.files.size).toBe(1);
+      expect(result.cards).toMatchObject([
+        { kind: 'status', tone: 'warning', title: 'A screenshot was left behind' },
+      ]);
+      expect(notify).toHaveBeenCalledTimes(1);
+      expect(notify).toHaveBeenCalledWith({
+        title: 'A screenshot was left behind',
+        body: expect.stringContaining('Screenshot') as string,
+      });
+    });
+
+    it('says nothing, and notices nothing, when the picture was taken away again: a stopped request is quiet', async () => {
+      const { service, fs, notify } = stoppedWhileWritten(false);
+      const result = await service.submit('take a screenshot', 'text');
+      expect(fs.files.size).toBe(0);
+      expect(result.cards).toEqual([]);
+      expect(notify).not.toHaveBeenCalled();
+    });
+
+    it('says nothing, and notices nothing, for a request that was stopped and had nothing to say', async () => {
+      const { findApps, release } = slowLookup();
+      const notify = vi.fn();
+      const { service } = setup({ system: { findApps }, notify });
+      const running = service.submit('open notepad', 'text');
+      await flush();
+      service.cancelRun('esc');
+      release();
+      const result = await running;
+      expect(result.cards).toEqual([]);
+      expect(notify).not.toHaveBeenCalled();
+    });
   });
 });
 

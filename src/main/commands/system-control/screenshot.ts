@@ -20,6 +20,7 @@ function leftBehind(ctx: RunContext, path: string): CommandResult {
       }),
     ],
     failed: true,
+    keepWhenStopped: true,
   };
 }
 

@@ -46,6 +46,11 @@ export interface AssistantServiceDeps {
   emitStream: (event: StreamEvent) => void;
   /** A private session is on: nothing that is asked is saved. Default: never. */
   isPrivate?: () => boolean;
+  /**
+   * Where something is told that the bar can no longer show: what a stop could not undo (a picture that is still on the
+   * disk), when the request that was stopped has closed the bar. Default: nowhere.
+   */
+  notify?: (notice: { title: string; body: string }) => void;
   now?: () => Date;
   newId: () => string;
 }
@@ -212,6 +217,9 @@ export class AssistantService {
       // The command is over: a stop that comes now has nothing of it to end.
       if (this.underway === controller) this.underway = null;
     }
+    // What a stop could not undo is told even though the request that was stopped says nothing else (and Esc has closed the bar).
+    if (controller.signal.aborted && result.keepWhenStopped === true)
+      this.tellOfWhatWasLeft(result);
     // A call that changes something was refused because the mode was switched on while the command ran. When the command
     // had changed nothing before that, nothing was changed, and what it says of it (it could not do it) is not what is
     // true: what is said is the mode. When it had changed something (a picture was saved, and its preview was refused),
@@ -292,6 +300,20 @@ export class AssistantService {
     const kind = kindOfCommand(commandId, slots);
     if (kind === 'none' || (kind !== null && ACTION_CATALOG[kind].risk === 'observe')) return null;
     return this.readOnlyAnswer(context);
+  }
+
+  /**
+   * The first of the cards of a stopped request, which said what its stop could not undo, goes to where the bar can no
+   * longer be looked at: a notice. A notice that cannot be shown does not take the answer with it.
+   */
+  private tellOfWhatWasLeft(result: CommandResult): void {
+    const card = result.cards.find((candidate) => candidate.kind === 'status');
+    if (card?.kind !== 'status') return;
+    try {
+      this.deps.notify?.({ title: card.title, body: card.detail ?? '' });
+    } catch (error) {
+      this.deps.logger.warn('A notice of what a stop left behind could not be shown', error);
+    }
   }
 
   /** The mode is said besides what a command did, when it was switched on after the command had changed something. */

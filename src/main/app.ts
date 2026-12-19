@@ -430,6 +430,10 @@ export function bootstrap(mainDir: string): AppContext {
     },
     emitStream: (event) => windows.send('assistant', 'assistant:stream', event),
     isPrivate: () => privateSession.isOn(),
+    // What a stop could not undo (a picture that is still on the disk) is told in a notice when Esc has closed the bar.
+    notify: ({ title, body }) => {
+      if (Notification.isSupported()) new Notification({ title, body, silent: true }).show();
+    },
     newId: randomUUID,
   });
   stop.register({ id: STOP_OPERATIONS.streams, cancel: () => assistantService.cancelStreams() });
