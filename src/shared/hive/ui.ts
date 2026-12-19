@@ -17,6 +17,14 @@ export const MAX_UI_TITLE_CHARS = 300;
 /** The most nodes of a window's tree that are looked at while its controls are collected. */
 export const MAX_UI_VISITS = 3000;
 
+/**
+ * What the name of an edit box or a document says when the box holds a secret: the words of such a box are never read. The
+ * helper script holds this very list, and a test holds the two to each other. A name is matched as a person reads it, with
+ * what cannot be seen taken out and look-alike forms written plainly.
+ */
+export const SECRET_NAME =
+  /pass(word|code|phrase)|secret|\bpin\b|\bcvv\b|\bcvc\b|security code|card number|api key|token/i;
+
 /** A rectangle of the screen, in pixels of the whole desktop. */
 export interface UiRect {
   x: number;

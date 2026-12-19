@@ -81,6 +81,12 @@ $walker = [System.Windows.Automation.TreeWalker]::ControlViewWalker
 $secretName = [System.Text.RegularExpressions.Regex]::new(
   'pass(word|code|phrase)|secret|\bpin\b|\bcvv\b|\bcvc\b|security code|card number|api key|token',
   [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)
+# What cannot be seen when text is drawn, as Unicode defines it: the characters that are to be ignored (zero-width and direction
+# marks, variation selectors, the fillers of Hangul and Khmer, tags), the format characters and the control characters. They are
+# the very ones that the text hygiene of the caller takes out (a test holds the two to each other), written out by code point and
+# in UTF-16 (a character beyond the first plane is a pair of units), so that what is taken out does not depend on the tables of
+# the Windows that runs this.
+$unseen = [System.Text.RegularExpressions.Regex]::new('[\u0000-\u001F\u007F-\u009F\u00AD\u034F\u0600-\u0605\u061C\u06DD\u070F\u0890-\u0891\u08E2\u115F-\u1160\u17B4-\u17B5\u180B-\u180F\u200B-\u200F\u202A-\u202E\u2060-\u206F\u3164\uFE00-\uFE0F\uFEFF\uFFA0\uFFF0-\uFFFB]|\uD804[\uDCBD\uDCCD]|\uD80D[\uDC30-\uDC3F]|\uD82F[\uDCA0-\uDCA3]|\uD834[\uDD73-\uDD7A]|[\uDB40-\uDB43][\uDC00-\uDFFF]')
 # The kinds of control that can be on, selected or open: the others are not asked about their state.
 $stateKinds = @(
   'ControlType.Button', 'ControlType.CheckBox', 'ControlType.RadioButton', 'ControlType.MenuItem',
@@ -144,11 +150,12 @@ function Get-State {
   return ''
 }
 
-# The words that a document or an edit box SHOWS, or $null when it has none to give. The ranges that are in view are read,
-# not the whole document: what was scrolled away is not on the screen, and is not what the user is looking at. A box that
-# only gives its value (it does not say which part is in view) gives no more of it than fits in the box.
+# The words that a document or an edit box SHOWS, or $null when it has none to give. The ranges that are in view are read, not the
+# whole document: what was scrolled away is not on the screen, and is not what the user is looking at. A box that only gives its
+# value does not say which part of it is in view (one that was scrolled shows the end of it, and the start of its value is not on
+# the screen), so none of that value is read: that the box held words that were not read is told instead.
 function Read-Words {
-  param($Element, $Rect)
+  param($Element)
   try {
     $pattern = $null
     if ($Element.TryGetCurrentPattern([System.Windows.Automation.TextPattern]::Pattern, [ref]$pattern)) {
@@ -163,22 +170,22 @@ function Read-Words {
     }
     $pattern = $null
     if ($Element.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$pattern)) {
-      $value = [string]$pattern.Current.Value
-      $rows = [Math]::Max(1, [Math]::Floor($Rect.Height / 14))
-      $fits = [int][Math]::Max(20, [Math]::Floor($Rect.Width / 6) * $rows)
-      if ($value.Length -gt $fits) {
-        $script:valueCut = $true
-        return $value.Substring(0, $fits)
-      }
-      return $value
+      if (-not [string]::IsNullOrEmpty([string]$pattern.Current.Value)) { $script:wordsLeft = $true }
     }
-  } catch { }
+  } catch { $script:wordsLeft = $true }
   return $null
 }
 
-# Whether an edit box or a document holds a secret, by everything that names it, as a person reads the names: look-alike
-# forms made plain and the characters that cannot be seen taken out, over the whole name and not the part that is kept. What
-# cannot be asked is a box that is left alone.
+# A name as a person reads it: what cannot be seen taken out, look-alike forms (full-width letters, ligatures) written plainly, and
+# what writing them plainly brought up taken out once more.
+function Get-Plain {
+  param([string]$Text)
+  $shown = $unseen.Replace($Text, '')
+  return $unseen.Replace($shown.Normalize([System.Text.NormalizationForm]::FormKC), '')
+}
+
+# Whether an edit box or a document holds a secret, by everything that names it, as a person reads the names, over the whole name
+# and not the part that is kept. What cannot be asked is a box that is left alone.
 function Test-Secret {
   param($Info)
   try {
@@ -188,8 +195,7 @@ function Test-Secret {
     if ($null -ne $label) { $names += $label.Current.Name }
     foreach ($text in $names) {
       if ([string]::IsNullOrEmpty($text)) { continue }
-      $plain = ([string]$text).Normalize([System.Text.NormalizationForm]::FormKC) -replace '[\p{Cf}\p{Cc}]', ''
-      if ($secretName.IsMatch($plain)) { return $true }
+      if ($secretName.IsMatch((Get-Plain ([string]$text)))) { return $true }
     }
     return $false
   } catch { return $true }
@@ -261,9 +267,9 @@ while ($queue.Count -gt 0 -and -not $truncated) {
           $holdsWords = ($kind -eq 'ControlType.Edit') -or ($kind -eq 'ControlType.Document')
           if ($holdsWords -and -not (Test-Secret $info)) {
             if ($texts.Count -lt $textLimit) {
-              $script:valueCut = $false
-              $words = Read-Words $child $rect
-              if ($script:valueCut) { $textCut = $true }
+              $script:wordsLeft = $false
+              $words = Read-Words $child
+              if ($script:wordsLeft) { $textCut = $true }
               if ($null -ne $words -and $words.Length -gt 0) {
                 if ($words.Length -ge $charLimit) { $textCut = $true }
                 $texts.Add('{"control":' + (ConvertTo-JsonString $name) + ',"text":' +

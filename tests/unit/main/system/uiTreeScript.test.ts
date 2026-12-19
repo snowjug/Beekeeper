@@ -1,12 +1,15 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { isControlCodePoint, isInvisibleCodePoint } from '@shared/guardian/text';
+import { SECRET_NAME } from '@shared/hive/ui';
 import type { UiReadArgs } from '@main/hive/ui/reader';
 
 /**
- * What `ui-tree.ps1` does, held to what its caller relies on. It cannot be run here (there is no PowerShell and no Windows
- * UI Automation), so these are checks of its text; the same is tried against a window of a program on Windows in
- * docs/WINDOWS-VERIFICATION.md (VI-10).
+ * What `ui-tree.ps1` does, held to what its caller relies on. Windows UI Automation is not here, so most of these are checks of
+ * its text; the functions that decide what is read (the tell of a secret, a name as a person reads it, the words that a box
+ * gives) are also run by a real PowerShell where there is one (`uiTreeLogic.test.ts`). The script is tried against a window of
+ * a program on Windows in docs/WINDOWS-VERIFICATION.md (VI-10).
  */
 const SCRIPT = readFileSync(
   join(process.cwd(), 'resources', 'scripts', 'ui-tree.ps1'),
@@ -88,22 +91,81 @@ describe('ui-tree.ps1', () => {
     ]) {
       expect(body).toContain(source);
     }
-    // Look-alike forms made plain, and the characters that cannot be seen taken out, before the names are matched.
-    expect(body).toContain('.Normalize([System.Text.NormalizationForm]::FormKC)');
-    expect(body).toContain("-replace '[\\p{Cf}\\p{Cc}]', ''");
-    expect(body.indexOf('Normalize(')).toBeLessThan(body.indexOf('$secretName.IsMatch($plain)'));
+    // The names are matched as they read, and never as they are written.
+    expect(body).toContain('$secretName.IsMatch((Get-Plain ([string]$text)))');
+    expect(body).not.toContain('$secretName.IsMatch($text)');
     // A box that cannot be asked about is one that is not read.
     expect(body).toMatch(/\} catch \{ return \$true \}\s*\}$/);
     expect(CODE).not.toMatch(/Test-Secret \$name/);
   });
 
-  it('gives no more of a value than fits in the box, and says that there was more', () => {
+  it('writes a name as it reads: what cannot be seen is taken out, look-alike forms are made plain, and what that brought up is taken out again', () => {
+    const body = /function Get-Plain \{[\s\S]*?\n\}/.exec(CODE)?.[0] ?? '';
+    const first = body.indexOf('$unseen.Replace($Text,');
+    const made = body.indexOf('.Normalize([System.Text.NormalizationForm]::FormKC)');
+    const last = body.lastIndexOf('$unseen.Replace(');
+    expect(first).toBeGreaterThanOrEqual(0);
+    expect(made).toBeGreaterThan(first);
+    expect(last).toBeLessThan(made);
+    // The call that takes out what the normal forms brought up wraps the normalising one.
+    expect(body).toMatch(
+      /return \$unseen\.Replace\(\$[A-Za-z]+\.Normalize\(\[System\.Text\.NormalizationForm\]::FormKC\), ''\)/,
+    );
+  });
+
+  it('takes out exactly the characters that the text hygiene of the caller takes out: every code point of Unicode, by the pattern that the script holds', () => {
+    const pattern =
+      /\$unseen = \[System\.Text\.RegularExpressions\.Regex\]::new\('([^'\n]+)'\)/.exec(CODE)?.[1];
+    expect(pattern).toBeDefined();
+    // The same pattern, as a regular expression over UTF-16 units: what .NET reads of it, and nothing it adds.
+    const unseen = new RegExp(`^(?:${pattern ?? ''})$`);
+    const wrong: string[] = [];
+    for (let codePoint = 0; codePoint <= 0x10ffff; codePoint += 1) {
+      if (codePoint >= 0xd800 && codePoint <= 0xdfff) continue;
+      const expected = isInvisibleCodePoint(codePoint) || isControlCodePoint(codePoint);
+      if (unseen.test(String.fromCodePoint(codePoint)) !== expected) {
+        wrong.push(`U+${codePoint.toString(16).toUpperCase()}`);
+        if (wrong.length === 10) break;
+      }
+    }
+    expect(wrong).toEqual([]);
+    // A character that is half of a pair is not taken out by itself: the pair is, as one.
+    expect(unseen.test('\ud83d')).toBe(false);
+    expect(unseen.test('\udc00')).toBe(false);
+  }, 60_000);
+
+  it('holds the very words of the reader to tell a secret by: one list for both, so that neither can lag behind', () => {
+    const quoted =
+      /\$secretName = \[System\.Text\.RegularExpressions\.Regex\]::new\(\s*'([^'\n]+)'/.exec(
+        CODE,
+      )?.[1];
+    expect(quoted).toBe(SECRET_NAME.source);
+    expect(CODE).toMatch(/RegexOptions\]::IgnoreCase\)/);
+    expect(SECRET_NAME.flags).toBe('i');
+  });
+
+  it('never reads the value of a box that does not say which part of it is in view: a box that was scrolled shows the end of it', () => {
     const body = /function Read-Words \{[\s\S]*?\n\}/.exec(CODE)?.[0] ?? '';
-    expect(body).toContain('[Math]::Floor($Rect.Width / 6)');
-    expect(body).toContain('$script:valueCut = $true');
-    expect(body).toContain('$value.Substring(0, $fits)');
-    expect(CODE).toContain('if ($script:valueCut) { $textCut = $true }');
-    expect(CODE).toContain('Read-Words $child $rect');
+    // Only the ranges that are in view are returned, and a box that only gives its value gives none of it.
+    expect(body).toContain('GetVisibleRanges()');
+    expect(body).not.toContain('Substring');
+    expect(body).not.toContain('$fits');
+    expect(body).not.toContain('$Rect');
+    expect(body).not.toMatch(/return \$value\b/);
+    // What leaves it is what the ranges in view said, or nothing: no value is ever returned.
+    expect(body.match(/\breturn\b/g)).toHaveLength(2);
+    expect(body).toContain('return $builder.ToString()');
+    expect(body).toMatch(/return \$null\s*\}$/);
+    // The value is only asked whether there is one.
+    expect(body.match(/\.Current\.Value/g)).toHaveLength(1);
+    expect(body).toContain('[string]::IsNullOrEmpty([string]$pattern.Current.Value)');
+    // That words were left out is told, also when the ranges in view could not be read: the reader says that some words were not read.
+    expect(body.match(/\$script:wordsLeft = \$true/g)).toHaveLength(2);
+    expect(body).toMatch(/\} catch \{ \$script:wordsLeft = \$true \}/);
+    expect(CODE).toContain('if ($script:wordsLeft) { $textCut = $true }');
+    expect(CODE).toContain('Read-Words $child');
+    expect(CODE).not.toContain('Read-Words $child $rect');
+    expect(CODE).not.toContain('valueCut');
   });
 
   it('says what the title of the window was when it was done, and a window that is gone by then is not read', () => {

@@ -457,6 +457,36 @@ describe('what an app chose to call things', () => {
     expect(window.textCut).toBe(true);
   });
 
+  it('does not pass on the words of a box whose name says that it holds a secret, however the name is written, and says that words were left out', async () => {
+    const block = (control: string, text: string) => ({ control, text });
+    const { reader } = setup(
+      reply({
+        texts: [
+          block('P\ufe0fIN', '4821'),
+          block('Pass\u034fword', 'hunter2'),
+          block('Security\u3164 code', '123'),
+          block('\uff30\uff29\uff2e', '9911'),
+          block('API\udb40\udc20 key', 'sk-abc'),
+          block('Notes', 'visible words'),
+        ],
+      }),
+    );
+    const window = await reader.read(TARGET, SIGNAL);
+    expect(window.texts).toEqual([{ control: 'Notes', text: 'visible words' }]);
+    expect(window.textCut).toBe(true);
+    expect(window.concealed).toBe('');
+  });
+
+  it('keeps the words of a box whose name only looks like one that holds a secret', async () => {
+    const block = (control: string, text: string) => ({ control, text });
+    const { reader } = setup(
+      reply({ texts: [block('Spinning notes', 'round'), block('Pinned items', 'kept')] }),
+    );
+    const window = await reader.read(TARGET, SIGNAL);
+    expect(window.texts.map((text) => text.control)).toEqual(['Spinning notes', 'Pinned items']);
+    expect(window.textCut).toBe(false);
+  });
+
   it('takes an id that the program gave only if it is made of digits, dots and minus signs, and no state that it does not know', async () => {
     const { reader } = setup(
       reply({

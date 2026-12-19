@@ -6,7 +6,7 @@
  * trusted at all.
  */
 import { z } from 'zod';
-import { countHidden, singleLine, stripHidden } from '@shared/guardian/text';
+import { asRead, countHidden, singleLine, stripHidden } from '@shared/guardian/text';
 import type { Logger } from '@shared/logger';
 import {
   INTERACTIVE_KINDS,
@@ -18,6 +18,7 @@ import {
   MAX_UI_TEXTS,
   MAX_UI_TITLE_CHARS,
   MAX_UI_VISITS,
+  SECRET_NAME,
   UI_STATES,
   type UiControl,
   type UiRect,
@@ -248,6 +249,12 @@ function textsOf(reply: Reply, hidden: Concealed): { texts: UiText[]; cut: boole
   const texts: UiText[] = [];
   let left = reply.textCut;
   for (const entry of reply.texts) {
+    // The helper does not read a box that holds a secret. If one of its boxes is named like such a box all the same (a word
+    // of the name was hidden from it), its words are not passed on: the name is read as a person reads it.
+    if (SECRET_NAME.test(asRead(entry.control))) {
+      left = true;
+      continue;
+    }
     const text = cut(stripHidden(entry.text).trim(), MAX_UI_TEXT_CHARS);
     if (text === '') continue;
     if (texts.length === MAX_UI_TEXTS) {
