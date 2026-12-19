@@ -63,16 +63,17 @@ export interface RunContext {
   /** Aborted when the user says stop / presses Esc. */
   signal: AbortSignal;
   /**
-   * Given to a command whose step was allowed for the program that Windows opens a thing in (an address, a file, a mail
-   * draft), to be asked as the very last thing before the thing is handed to Windows: false says that the program is
-   * not the one that was allowed any more, and nothing is handed over. A run that has none has nothing to hold it to.
+   * The last word of a step that was allowed, to be asked as the very last thing before it hands something to Windows
+   * (an address, a file, a mail draft) or does something on the screen: false says that what was allowed does not hold
+   * any more (the program that Windows opens the thing in is another, or read-only mode was switched on), and nothing
+   * is done. A run that has none has nothing to hold it to.
    */
   beforeHandoff?: BeforeHandoff;
   /** Creates a unique card id. */
   newId(): string;
 }
 
-/** The last word before something is handed to Windows to be opened: false means that it is not to be. */
+/** The last word before something is handed to Windows to be opened, or done on the screen: false means that it is not to be. */
 export type BeforeHandoff = () => Promise<boolean>;
 
 export interface CommandModule<S = unknown> {

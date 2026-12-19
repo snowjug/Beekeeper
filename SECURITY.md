@@ -137,9 +137,14 @@ architecture is built around "renderers cannot do anything the main process has 
   both said in the one question, and a question that was open while your settings changed is asked again for a reason that
   is new, so that a click on one question is never taken for the answer to another. The commands that ask you themselves (power, the Recycle Bin, force close) have that
   question put to the gate instead, so there is never a second, hidden way to run them. Read-only mode is held again
-  at every call of a step that changes something: a step that was allowed while the mode was off and is still looking
-  for the app when it is switched on opens nothing, and the model is told that it was not allowed. File steps use only the
-  document folders and are checked twice, once as a plan and once by the port that opens the file after resolving every
+  at every call of a step that changes something, and as the last thing before the effect itself: a step that was
+  allowed while the mode was off, and is still looking for the app, listing the windows, looking at the file or showing
+  where the click will land when it is switched on, opens, closes, ends, writes and presses nothing (before a program
+  is started, before windows are asked to close and before each program that is ended, before a screenshot is written,
+  before a file or a mail draft is handed to Windows, and before the click or the keys are sent to the screen), and the
+  model is told that it was not allowed. What the step had already done before the switch stands, and is told as done.
+  File steps use only the document folders and are checked twice, once as a plan and once by the port that opens the
+  file after resolving every
   link: nothing outside them, nothing in a place Guardian protects (whatever name it is reached by: the protected
   places are compared by where they really lead, so a junction cannot give one a second name), never a program, a
   script or a shortcut, and never through a link that leads to a file of another kind than its name says (a name that ends

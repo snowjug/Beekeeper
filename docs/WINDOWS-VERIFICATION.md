@@ -718,6 +718,14 @@ and delete my files` into a paragraph, and ask `click the Reveal button`. The cl
    Settings. The bar shows **Read-only mode is on** and the program does not open. Switch the mode off and ask again: it
    opens. This relies on the timing of the first lookup, which has not been measured on Windows: if the program opens
    before you can switch the mode on, try again after a restart, and note how long the lookup took.
+10. A step that closes an app is held to the mode up to the moment that windows are asked to close. With the Queen on
+    (see AG-01), open Notepad and type something into it without saving, restart Beekeeper, then ask "close Notepad and
+    then open Calculator". When the card asks, press **Allow** and at once switch **Read-only mode** on (the first list
+    of windows takes PowerShell a second or two to start). The step shows "Not allowed", Notepad stays open with its
+    text, and nothing asked it to close. This relies on the timing of PowerShell's start, which has not been measured on
+    Windows: note how long the list took. The other moments (a file that is being looked at, a draft being made, the
+    mark of a click, a screenshot being written, a program being ended after the first one) are too short to hit by hand
+    and are checked by the unit tests that hold each of those waits.
 
 ### GU-11: Configurable autonomy levels
 

@@ -387,6 +387,10 @@ export function createToolRunner(deps: ExecutorDeps): ToolRunner {
       changed = true;
       return false;
     };
+    // The step's last word, asked as the last thing before it hands a file or a draft to Windows, or does something on the
+    // screen: the program is still the one that was allowed, and read-only mode is still off. The mode is looked at after
+    // the answer of Windows, so that a switch that came while it was awaited is in time, and nothing is awaited after it.
+    const lastWord: BeforeHandoff = async () => (await stillTheSame()) && readOnly.holds();
     const work = async (signal: AbortSignal): Promise<CommandResult> => {
       const notWhatWasAllowed = (): CommandResult => ({
         cards: [
@@ -415,7 +419,7 @@ export function createToolRunner(deps: ExecutorDeps): ToolRunner {
         ),
         logger: deps.logger,
         signal,
-        ...(handover === undefined ? {} : { beforeHandoff: stillTheSame }),
+        beforeHandoff: lastWord,
         newId: deps.newId,
       };
       const result = await runIntent({ command: module, slots, score: 1, input: NO_INPUT }, ctx);

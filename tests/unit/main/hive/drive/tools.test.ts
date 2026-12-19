@@ -184,6 +184,8 @@ function setup(
     answers?: (prompt: AskedPrompt) => 'approved' | 'declined';
     /** The probe of the windows; absent: one window, the one in front of the fake screen. Null: there is none. */
     windows?: FakeWindows | null;
+    /** Whether read-only mode is on right now: Guardian is asked, and so is the last word of each step. */
+    readOnly?: () => boolean;
     /** Where the words of a picture are: absent, every place is read; null, they could not be read; 'absent', the port cannot tell. */
     reading?: FakeScreenTextOptions['reading'] | 'absent';
     /** The reading of the words as a whole, in place of the fake one: for a test that runs the real one. */
@@ -196,7 +198,11 @@ function setup(
     asked.answer(answer(asked));
   };
   const guardian = new Guardian({
-    settings: () => GuardianSchema.parse(options.guardian ?? {}),
+    settings: () =>
+      GuardianSchema.parse({
+        ...options.guardian,
+        ...(options.readOnly === undefined ? {} : { readOnly: options.readOnly() }),
+      }),
     audit: new AuditLog({ storage: new MemoryAuditStorage(), now: () => NOW.getTime() }),
     stop: new EmergencyStop(),
     approvals,
@@ -257,7 +263,7 @@ function setup(
       weatherLocation: { mode: 'auto', city: '' },
       aiConfigured: false,
     }),
-    readOnly: () => false,
+    readOnly: options.readOnly ?? (() => false),
     turns: () => [],
     logger: createFakeLogger(),
     newId: () => `id-${(counter += 1)}`,
@@ -1485,6 +1491,73 @@ describe('when the user switches the screen off in the middle of a task', () => 
     expect(outcome.status).toBe('done');
     expect(desktop.acts).toHaveLength(1);
     expect(pixels(outcome)).toEqual(['two']);
+  });
+});
+
+describe('when read-only mode is switched on in the middle of a step that works the screen', () => {
+  const save = { x: 0.3, y: 0.4, what: 'the Save button' };
+  const NOT_ALLOWED = 'Not allowed: Read-only mode is on. Nothing was changed.';
+
+  async function afterTheFirstLook() {
+    const mode = { readOnly: false };
+    const made = setup({ readOnly: () => mode.readOnly });
+    const task = made.begin();
+    await made.run(task, 'look_at_screen');
+    made.approvals.asked.length = 0;
+    return { ...made, task, mode };
+  }
+
+  it('does nothing when it is switched on while the mark shows where the step will land, and the step is told as not allowed', async () => {
+    const { run, task, desktop, mode, sleep } = await afterTheFirstLook();
+    sleep.mockImplementation((milliseconds: number) => {
+      if (milliseconds === MARK_MS) mode.readOnly = true;
+      return Promise.resolve();
+    });
+    const outcome = await run(task, 'click', save);
+    expect(desktop.acts).toEqual([]);
+    expect(outcome.status).toBe('denied');
+    expect(outcome.observation).toBe(NOT_ALLOWED);
+    expect(outcome.pictures).toBeUndefined();
+  });
+
+  it('does nothing when it is switched on while the screen is looked at again just before the step', async () => {
+    const { run, task, desktop, mode } = await afterTheFirstLook();
+    desktop.whileObserving = () => {
+      mode.readOnly = true;
+    };
+    const outcome = await run(task, 'click', save);
+    expect(desktop.acts).toEqual([]);
+    expect(outcome.status).toBe('denied');
+    expect(outcome.observation).toBe(NOT_ALLOWED);
+  });
+
+  it('does nothing for a step that types, which shows no mark to take away', async () => {
+    const { run, task, desktop, mode } = await afterTheFirstLook();
+    desktop.whileObserving = () => {
+      mode.readOnly = true;
+    };
+    const typed = await run(task, 'type_text', { text: 'hello' });
+    expect(typed.status).toBe('denied');
+    expect(typed.observation).toBe(NOT_ALLOWED);
+    expect(desktop.acts).toEqual([]);
+  });
+
+  it('takes the mark away that showed where a scroll would land, when the mode is switched on and the scroll is not done', async () => {
+    const { run, task, desktop, mode } = await afterTheFirstLook();
+    desktop.whileShowing = () => {
+      mode.readOnly = true;
+    };
+    const scrolled = await run(task, 'scroll', { x: 0.5, y: 0.5, amount: 3, what: 'the list' });
+    expect(scrolled.status).toBe('denied');
+    expect(desktop.acts).toEqual([]);
+    expect(desktop.log.filter((entry) => entry.startsWith('show'))).toEqual(['show:2', 'show:0']);
+  });
+
+  it('does the step as always while the mode stays off', async () => {
+    const { run, task, desktop } = await afterTheFirstLook();
+    const outcome = await run(task, 'click', save);
+    expect(outcome.status).toBe('done');
+    expect(desktop.acts).toHaveLength(1);
   });
 });
 

@@ -1493,6 +1493,59 @@ describe('a step that closes an app, held to the programs that closing it would 
     expect(ended()).toEqual(['50']);
   });
 
+  /** Lists the windows at once until the call that `holdFrom` names; that one, and the ones after it, wait to be let go. */
+  function slowlyListed(
+    windows: readonly { pid: number; name: string; title: string }[],
+    holdFrom = 2,
+  ) {
+    const releases: Array<() => void> = [];
+    const listed = { count: 0 };
+    const list = (): unknown => {
+      listed.count += 1;
+      if (listed.count < holdFrom) return windows;
+      return new Promise<unknown>((resolve) => {
+        releases.push(() => resolve(windows));
+      });
+    };
+    return { list, releases };
+  }
+
+  it('closes nothing, and ends nothing, when read-only mode is switched on while the windows are listed again after the question: the step is told as not allowed', async () => {
+    const { list, releases } = slowlyListed([{ pid: 50, name: 'notepad', title: 'a - Notepad' }]);
+    const { system, closed, ended } = realApps(list);
+    const { run, task, call, approvals, state } = setup({ autonomy: 'ask-risky' }, { system });
+    approvals.autoAnswer = 'approved';
+    const running = run(call('close_app', { name: 'notepad' }), task);
+    await vi.waitFor(() => expect(releases).toHaveLength(1));
+    state.settings.readOnly = true;
+    releases[0]?.();
+    const outcome = await running;
+    expect(outcome.status).toBe('denied');
+    expect(outcome.observation).toBe('Not allowed: Read-only mode is on. Nothing was changed.');
+    expect(closed()).toEqual([]);
+    expect(ended()).toEqual([]);
+  });
+
+  it('ends nothing when read-only mode is switched on while the windows are listed again for the force close, which the user agreed to: the step did not work', async () => {
+    // The check that the step is held to and the polite close list the windows at once; the force close waits for them.
+    const { list, releases } = slowlyListed(
+      [{ pid: 50, name: 'notepad', title: 'a - Notepad' }],
+      3,
+    );
+    const { system, closed, ended } = realApps(list, [50]);
+    const { run, task, call, approvals, state } = setup({ autonomy: 'ask-risky' }, { system });
+    approvals.autoAnswer = 'approved';
+    const running = run(call('close_app', { name: 'notepad' }), task);
+    await vi.waitFor(() => expect(releases).toHaveLength(1));
+    // The windows were asked politely and are still there: that stands, and the force close is what is held.
+    expect(closed()).toEqual(['50:notepad']);
+    state.settings.readOnly = true;
+    releases[0]?.();
+    const outcome = await running;
+    expect(outcome.status).toBe('failed');
+    expect(ended()).toEqual([]);
+  });
+
   it('asks and closes nothing when the windows cannot be listed for the check: what would be closed is not known', async () => {
     const { system, closed } = realApps(() => {
       throw new Error('the list is not there');
@@ -2007,7 +2060,10 @@ describe('a file that is reached through a link', () => {
     },
   };
 
-  const world = (guardianSettings: Partial<GuardianSettings>) => {
+  const world = (
+    guardianSettings: Partial<GuardianSettings>,
+    options: { handlers?: HandlerPort } = {},
+  ) => {
     touched.length = 0;
     editor = 'C:\\Windows\\notepad.exe';
     mailer = 'C:\\Apps\\Mail\\outlook.exe';
@@ -2044,7 +2100,7 @@ describe('a file that is reached through a link', () => {
     const built = setup(guardianSettings, {
       toolbox: new Toolbox([...COMMAND_TOOLS, ...fileTools.tools]),
       modules: [...allCommands, ...fileTools.modules],
-      handlers: createHandlerPort(native),
+      handlers: options.handlers ?? createHandlerPort(native),
     });
     return { ...built, opened, composed };
   };
@@ -2167,6 +2223,82 @@ describe('a file that is reached through a link', () => {
     expect(outcome.status).toBe('failed');
     expect(outcome.observation).toContain('Nothing was opened');
     expect(composed).toEqual([]);
+  });
+
+  it('is not opened when read-only mode is switched on while the file is looked at again after the question: the last look is just before it is opened, and the step is told as not allowed', async () => {
+    const { run, task, call, approvals, opened, state } = world({ autonomy: 'ask' });
+    approvals.autoAnswer = 'approved';
+    let release: () => void = () => undefined;
+    waits.stat = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const running = run(call('open_file', { path: NOTES }), task);
+    await vi.waitFor(() => expect(reached.stat).toBe(true));
+    state.settings.readOnly = true;
+    release();
+    const outcome = await running;
+    expect(outcome.status).toBe('denied');
+    expect(outcome.observation).toBe('Not allowed: Read-only mode is on. Nothing was changed.');
+    expect(opened).toEqual([]);
+  });
+
+  it('writes no draft when read-only mode is switched on while the draft is being made after the question', async () => {
+    const { run, task, call, approvals, composed, state } = world({ autonomy: 'ask' });
+    approvals.autoAnswer = 'approved';
+    let release: () => void = () => undefined;
+    waits.compose = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const running = run(
+      call('compose_email', { to: 'priya@example.com', subject: 'Report', body: 'Hello' }),
+      task,
+    );
+    await vi.waitFor(() => expect(reached.compose).toBe(true));
+    state.settings.readOnly = true;
+    release();
+    const outcome = await running;
+    expect(outcome.status).toBe('denied');
+    expect(outcome.observation).toBe('Not allowed: Read-only mode is on. Nothing was changed.');
+    expect(composed).toEqual([]);
+  });
+
+  it('is not opened when read-only mode is switched on while Windows is asked, as the very last thing, which program opens the file: the mode is looked at after that answer', async () => {
+    const releases: Array<() => void> = [];
+    let asked = 0;
+    const handlers: HandlerPort = {
+      programFor: () => {
+        asked += 1;
+        // The question of the step's check and the one before the file is looked at come back at once; the last one waits.
+        if (asked < 3) return Promise.resolve('notepad');
+        return new Promise<string | null>((resolve) => {
+          releases.push(() => resolve('notepad'));
+        });
+      },
+    };
+    const { run, task, call, approvals, opened, state } = world({ autonomy: 'ask' }, { handlers });
+    approvals.autoAnswer = 'approved';
+    const running = run(call('open_file', { path: NOTES }), task);
+    await vi.waitFor(() => expect(releases).toHaveLength(1));
+    state.settings.readOnly = true;
+    releases[0]?.();
+    const outcome = await running;
+    expect(outcome.status).toBe('denied');
+    expect(outcome.observation).toBe('Not allowed: Read-only mode is on. Nothing was changed.');
+    expect(opened).toEqual([]);
+  });
+
+  it('opens the file as always when read-only mode stays off while it is looked at again after the question', async () => {
+    const { run, task, call, approvals, opened } = world({ autonomy: 'ask' });
+    approvals.autoAnswer = 'approved';
+    let release: () => void = () => undefined;
+    waits.stat = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const running = run(call('open_file', { path: NOTES }), task);
+    await vi.waitFor(() => expect(reached.stat).toBe(true));
+    release();
+    expect((await running).status).toBe('done');
+    expect(opened).toEqual([NOTES]);
   });
 
   it('still opens a file that is no link in the program for its own kind', async () => {

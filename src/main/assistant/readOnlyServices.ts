@@ -184,6 +184,12 @@ export interface ReadOnlyWatch {
    * make the command one that changed nothing.
    */
   changed(): boolean;
+  /**
+   * The last word of a step that changes something by a way of its own (a file or a draft handed to Windows, a press on
+   * the screen), asked as the last thing before it does: false when the mode is on, which is counted as a refusal. The
+   * services guard each of their calls themselves; this is for what they do not hold.
+   */
+  holds(): boolean;
 }
 
 /** `guardForReadOnly`, with a note of the calls that changed something and of those that were refused. */
@@ -207,5 +213,10 @@ export function watchReadOnly(services: CommandServices, isReadOnly: () => boole
     }),
     refused: () => refused,
     changed: () => passed > 0,
+    holds: () => {
+      if (!isReadOnly()) return true;
+      refused = true;
+      return false;
+    },
   };
 }

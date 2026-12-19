@@ -135,6 +135,23 @@ describe('what the services saw of read-only mode while a command ran', () => {
     expect(watch.changed()).toBe(true);
     expect(watch.refused()).toBe(true);
   });
+
+  it('lets a step that is no call of the services (a file, a draft, a press on the screen) hold while the mode is off, and that is no change that the watch saw', () => {
+    const { watch } = watched(false);
+    expect(watch.holds()).toBe(true);
+    expect(watch.refused()).toBe(false);
+    expect(watch.changed()).toBe(false);
+  });
+
+  it('tells such a step that it does not hold once the mode is on, as a refusal and no change, however often it is asked', () => {
+    const { state, watch } = watched(false);
+    expect(watch.holds()).toBe(true);
+    state.readOnly = true;
+    expect(watch.holds()).toBe(false);
+    expect(watch.holds()).toBe(false);
+    expect(watch.refused()).toBe(true);
+    expect(watch.changed()).toBe(false);
+  });
 });
 
 describe('the last look that a screenshot is given, since the mode can be switched on while the screen is captured', () => {

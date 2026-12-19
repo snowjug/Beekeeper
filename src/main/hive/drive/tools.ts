@@ -543,6 +543,8 @@ const CONTROL_CHANGED =
   'What is at that place changed since you looked, so nothing was done. Look at the screen again.';
 const OFF_LIMITS_BESIDE_NOW =
   'A window that Beekeeper never looks at is on the screen now, so nothing was done. Ask the user to close it or move it out of the way, then look again.';
+/** What a task is told when the last word of a step was no: the mode that holds Beekeeper back from changes was switched on. */
+const NOT_NOW = 'Read-only mode was switched on, so nothing was done.';
 
 /** Every word that sends, deletes, pays or installs, wherever it stands in what is said. */
 const RISKY_WORDS = new RegExp(RISKY_LABEL.source, `${RISKY_LABEL.flags.replace('g', '')}g`);
@@ -1554,6 +1556,14 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
           looks.lose(taskId, moved);
           looks.miss(taskId);
           return failure(ctx, moved);
+        }
+        // The caller's last word, with nothing awaited between it and the step: read-only mode may have been switched on
+        // since Guardian allowed the step (the screen was looked at, the user was shown where it would land). What the
+        // task saw is still true, so it is not given up.
+        if (ctx.beforeHandoff !== undefined && !(await ctx.beforeHandoff())) {
+          await clearMarks(marked, ctx.signal);
+          marked = false;
+          return failure(ctx, NOT_NOW);
         }
         acting = true;
         const result = await desktop.act(action, ctx.signal);
