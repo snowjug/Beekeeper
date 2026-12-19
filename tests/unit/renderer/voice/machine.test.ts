@@ -1,0 +1,601 @@
+/**
+ * The voice machine, in two ways: the flows that people go through, one by one, and a model of the runner (a microphone
+ * that arrives when it likes, a recognizer and an answer that are late, a speech that is stopped, a Guardian question
+ * that opens in the middle of it all) that walks the machine through thousands of random events and checks, after
+ * each, what must always hold.
+ */
+import { describe, expect, it } from 'vitest';
+import {
+  idleVoice,
+  indicatorOf,
+  voiceStep,
+  type VoiceConfig,
+  type VoiceEffect,
+  type VoiceEvent,
+  type VoiceState,
+  type VoiceStep,
+} from '@renderer/assistant/voice/machine';
+import { property, Random } from '../../support/property';
+
+const CONFIG: VoiceConfig = { followUpMs: 5_000, conversationMs: 60_000 };
+
+/** Several events, one after the other: the state at the end and every effect on the way. */
+function run(events: readonly VoiceEvent[], from: VoiceState = idleVoice(), config = CONFIG) {
+  let state = from;
+  const effects: VoiceEffect[] = [];
+  for (const event of events) {
+    const step = voiceStep(state, event, config);
+    state = step.state;
+    effects.push(...step.effects);
+  }
+  return { state, effects };
+}
+
+const kinds = (effects: readonly VoiceEffect[]): string[] => effects.map((effect) => effect.type);
+
+describe('one request by voice', () => {
+  it('goes from the press to the answer: the microphone is asked for, read, closed, and the words are submitted once', () => {
+    let step = voiceStep(idleVoice(), { type: 'activate', mode: 'one-shot', now: 0 }, CONFIG);
+    expect(step.effects).toEqual([{ type: 'openMic', epoch: 1 }]);
+    expect(indicatorOf(step.state)).toBe('opening');
+
+    step = voiceStep(step.state, { type: 'micOpened', epoch: 1 }, CONFIG);
+    expect(indicatorOf(step.state)).toBe('listening');
+
+    step = voiceStep(step.state, { type: 'captureEnded', epoch: 1, hadSpeech: true }, CONFIG);
+    expect(step.effects).toEqual([{ type: 'closeMic' }]);
+    expect(step.state).toMatchObject({ capture: 'closed', turn: 'recognizing' });
+    expect(indicatorOf(step.state)).toBe('off');
+
+    step = voiceStep(step.state, { type: 'heard', epoch: 1, text: '  open notepad ' }, CONFIG);
+    expect(step.effects).toEqual([{ type: 'submit', epoch: 1, text: 'open notepad' }]);
+    expect(step.state.turn).toBe('answering');
+
+    step = voiceStep(step.state, { type: 'answered', epoch: 1, spoken: true, now: 10 }, CONFIG);
+    expect(step.effects).toEqual([{ type: 'speak', epoch: 1 }]);
+
+    step = voiceStep(step.state, { type: 'spoken', epoch: 1, now: 20 }, CONFIG);
+    expect(step.state).toEqual({ ...idleVoice(), epoch: 1 });
+    expect(step.effects).toEqual([]);
+  });
+
+  it('never opens the microphone again after the answer, whether it was spoken or not', () => {
+    const start: VoiceEvent[] = [
+      { type: 'activate', mode: 'one-shot', now: 0 },
+      { type: 'micOpened', epoch: 1 },
+      { type: 'captureEnded', epoch: 1, hadSpeech: true },
+      { type: 'heard', epoch: 1, text: 'hello' },
+    ];
+    const silent = run([...start, { type: 'answered', epoch: 1, spoken: false, now: 5 }]);
+    expect(silent.state).toMatchObject({ mode: 'idle', capture: 'closed', turn: 'none' });
+    expect(kinds(silent.effects)).toEqual(['openMic', 'closeMic', 'submit']);
+
+    const aloud = run([
+      ...start,
+      { type: 'answered', epoch: 1, spoken: true, now: 5 },
+      { type: 'spoken', epoch: 1, now: 9 },
+    ]);
+    expect(aloud.state).toMatchObject({ mode: 'idle', capture: 'closed', turn: 'none' });
+    expect(kinds(aloud.effects)).toEqual(['openMic', 'closeMic', 'submit', 'speak']);
+  });
+
+  it('says that nothing was heard, and goes quiet, when the capture ends without speech or the words come back empty', () => {
+    const open: VoiceEvent[] = [
+      { type: 'activate', mode: 'one-shot', now: 0 },
+      { type: 'micOpened', epoch: 1 },
+    ];
+    const none = run([...open, { type: 'captureEnded', epoch: 1, hadSpeech: false }]);
+    expect(none.state.mode).toBe('idle');
+    expect(none.effects).toContainEqual({ type: 'notice', kind: 'nothing-heard' });
+    expect(none.effects).toContainEqual({ type: 'closeMic' });
+
+    const empty = run([
+      ...open,
+      { type: 'captureEnded', epoch: 1, hadSpeech: true },
+      { type: 'heard', epoch: 1, text: ' \n ' },
+    ]);
+    expect(empty.state.mode).toBe('idle');
+    expect(empty.effects).toContainEqual({ type: 'notice', kind: 'nothing-heard' });
+    expect(kinds(empty.effects)).not.toContain('submit');
+  });
+
+  it('says that the microphone did not open, and does not read what it never had', () => {
+    const failed = run([
+      { type: 'activate', mode: 'one-shot', now: 0 },
+      { type: 'micFailed', epoch: 1 },
+    ]);
+    expect(failed.state).toMatchObject({ mode: 'idle', capture: 'closed' });
+    expect(failed.effects).toContainEqual({ type: 'notice', kind: 'mic-failed' });
+  });
+});
+
+describe('a stop', () => {
+  const answering: VoiceEvent[] = [
+    { type: 'activate', mode: 'one-shot', now: 0 },
+    { type: 'micOpened', epoch: 1 },
+    { type: 'captureEnded', epoch: 1, hadSpeech: true },
+  ];
+
+  it('during the reading of the words submits nothing, whenever the recognizer comes back', () => {
+    const { state, effects } = run([
+      ...answering,
+      { type: 'stop' },
+      { type: 'heard', epoch: 1, text: 'delete everything' },
+    ]);
+    expect(state).toMatchObject({ mode: 'idle', turn: 'none' });
+    expect(kinds(effects)).not.toContain('submit');
+  });
+
+  it('during the answer plays nothing when the answer comes late', () => {
+    const { state, effects } = run([
+      ...answering,
+      { type: 'heard', epoch: 1, text: 'hello' },
+      { type: 'stop' },
+      { type: 'answered', epoch: 1, spoken: true, now: 3 },
+    ]);
+    expect(state.mode).toBe('idle');
+    expect(kinds(effects)).not.toContain('speak');
+  });
+
+  it('during the speech stops it, and what its end says afterwards changes nothing', () => {
+    const { state, effects } = run([
+      ...answering,
+      { type: 'heard', epoch: 1, text: 'hello' },
+      { type: 'answered', epoch: 1, spoken: true, now: 3 },
+      { type: 'stop' },
+      { type: 'spoken', epoch: 1, now: 4 },
+    ]);
+    expect(effects).toContainEqual({ type: 'stopSpeaking' });
+    expect(state).toMatchObject({ mode: 'idle', capture: 'closed', turn: 'none' });
+  });
+
+  it('while the microphone is being asked for closes it, and lets go of it unread when it arrives', () => {
+    const asked = run([{ type: 'activate', mode: 'one-shot', now: 0 }, { type: 'stop' }]);
+    expect(asked.effects).toContainEqual({ type: 'closeMic' });
+    const arrived = voiceStep(asked.state, { type: 'micOpened', epoch: 1 }, CONFIG);
+    expect(arrived.effects).toEqual([{ type: 'releaseLateMic' }]);
+    expect(arrived.state).toBe(asked.state);
+  });
+
+  it('is not undone by the microphone of the capture before it, when the user asks to talk again at once', () => {
+    const { state, effects } = run([
+      { type: 'activate', mode: 'one-shot', now: 0 },
+      { type: 'stop' },
+      { type: 'activate', mode: 'one-shot', now: 1 },
+      { type: 'micOpened', epoch: 1 },
+    ]);
+    expect(effects.at(-1)).toEqual({ type: 'releaseLateMic' });
+    expect(state).toMatchObject({ capture: 'opening', epoch: 3 });
+  });
+});
+
+describe('a question of Guardian', () => {
+  it('is not to be answered by voice: it ends what is under way, drops what is heard, and a new request waits for the question', () => {
+    const open = run([
+      { type: 'activate', mode: 'one-shot', now: 0 },
+      { type: 'micOpened', epoch: 1 },
+      { type: 'captureEnded', epoch: 1, hadSpeech: true },
+      { type: 'gate', open: true },
+      { type: 'heard', epoch: 1, text: 'yes, allow it' },
+    ]);
+    expect(open.state).toMatchObject({ mode: 'idle', gated: true, turn: 'none' });
+    expect(kinds(open.effects)).not.toContain('submit');
+    expect(open.effects).toContainEqual({ type: 'notice', kind: 'look-at-screen' });
+
+    const refused = voiceStep(open.state, { type: 'activate', mode: 'one-shot', now: 5 }, CONFIG);
+    expect(refused.effects).toEqual([{ type: 'notice', kind: 'look-at-screen' }]);
+    expect(refused.state).toBe(open.state);
+
+    const answered = run(
+      [
+        { type: 'gate', open: false },
+        { type: 'activate', mode: 'one-shot', now: 6 },
+      ],
+      open.state,
+    );
+    expect(answered.state).toMatchObject({ gated: false, mode: 'one-shot', capture: 'opening' });
+  });
+});
+
+describe('a conversation', () => {
+  const first: VoiceEvent[] = [
+    { type: 'activate', mode: 'conversation', now: 1_000 },
+    { type: 'micOpened', epoch: 1 },
+    { type: 'speechStarted', epoch: 1 },
+    { type: 'captureEnded', epoch: 1, hadSpeech: true },
+    { type: 'heard', epoch: 1, text: 'what time is it' },
+    { type: 'answered', epoch: 1, spoken: true, now: 3_000 },
+  ];
+
+  it('listens for the next request when the answer has been spoken, for a time of its own, and the microphone has an epoch of its own', () => {
+    const { state, effects } = run([...first, { type: 'spoken', epoch: 1, now: 4_000 }]);
+    expect(state).toMatchObject({
+      mode: 'conversation',
+      capture: 'opening',
+      epoch: 2,
+      followUpUntil: 9_000,
+    });
+    expect(effects.at(-1)).toEqual({ type: 'openMic', epoch: 2 });
+    // What the first capture still has to say is not for this one.
+    const late = voiceStep(state, { type: 'heard', epoch: 1, text: 'old news' }, CONFIG);
+    expect(late.state).toBe(state);
+    expect(late.effects).toEqual([]);
+  });
+
+  it('ends when nobody speaks in the time that it waits, with a notice, and the microphone is closed', () => {
+    const waiting = run([
+      ...first,
+      { type: 'spoken', epoch: 1, now: 4_000 },
+      { type: 'micOpened', epoch: 2 },
+    ]);
+    expect(voiceStep(waiting.state, { type: 'tick', now: 8_999 }, CONFIG).effects).toEqual([]);
+    const lapsed = voiceStep(waiting.state, { type: 'tick', now: 9_000 }, CONFIG);
+    expect(lapsed.state).toMatchObject({ mode: 'idle', capture: 'closed' });
+    expect(lapsed.effects).toEqual([
+      { type: 'closeMic' },
+      { type: 'notice', kind: 'conversation-ended' },
+    ]);
+  });
+
+  it('says that the conversation is over, and not that nothing was heard, when the end of the wait for the next request comes with no speech', () => {
+    const waiting = run([
+      ...first,
+      { type: 'spoken', epoch: 1, now: 4_000 },
+      { type: 'micOpened', epoch: 2 },
+    ]);
+    const over = voiceStep(
+      waiting.state,
+      { type: 'captureEnded', epoch: 2, hadSpeech: false },
+      CONFIG,
+    );
+    expect(over.state.mode).toBe('idle');
+    expect(over.effects).toEqual([
+      { type: 'closeMic' },
+      { type: 'notice', kind: 'conversation-ended' },
+    ]);
+  });
+
+  it('does not run out in the middle of what the user says: speaking stops the wait for them', () => {
+    const waiting = run([
+      ...first,
+      { type: 'spoken', epoch: 1, now: 4_000 },
+      { type: 'micOpened', epoch: 2 },
+    ]);
+    const speaking = voiceStep(waiting.state, { type: 'speechStarted', epoch: 2 }, CONFIG);
+    expect(speaking.state.followUpUntil).toBeNull();
+    expect(voiceStep(speaking.state, { type: 'tick', now: 20_000 }, CONFIG).effects).toEqual([]);
+  });
+
+  it('is over at the time that was fixed when it began, whatever is said in it: each wait is cut at that time, and none begins after it', () => {
+    // 60 s from 1 s: it is over at 61 s. A request answered at 59 s waits for 2 s only.
+    const late = run([...first, { type: 'spoken', epoch: 1, now: 59_000 }]);
+    expect(late.state.followUpUntil).toBe(61_000);
+    // The answer of the next one is over after the end: the conversation ends, and the microphone is not opened.
+    const ending = run(
+      [
+        { type: 'micOpened', epoch: 2 },
+        { type: 'speechStarted', epoch: 2 },
+        { type: 'captureEnded', epoch: 2, hadSpeech: true },
+        { type: 'heard', epoch: 2, text: 'and another thing' },
+        { type: 'answered', epoch: 2, spoken: true, now: 60_000 },
+        { type: 'spoken', epoch: 2, now: 62_000 },
+      ],
+      late.state,
+    );
+    expect(ending.state).toMatchObject({ mode: 'idle', capture: 'closed' });
+    expect(kinds(ending.effects)).not.toContain('openMic');
+    expect(ending.effects.at(-1)).toEqual({ type: 'notice', kind: 'conversation-ended' });
+  });
+
+  it('is not cut in the middle of an answer that is given after the end: it ends when the answer has been played', () => {
+    const waiting = run([
+      ...first,
+      { type: 'spoken', epoch: 1, now: 4_000 },
+      { type: 'micOpened', epoch: 2 },
+      { type: 'speechStarted', epoch: 2 },
+      { type: 'captureEnded', epoch: 2, hadSpeech: true },
+      { type: 'heard', epoch: 2, text: 'again' },
+      { type: 'answered', epoch: 2, spoken: true, now: 50_000 },
+    ]);
+    expect(voiceStep(waiting.state, { type: 'tick', now: 70_000 }, CONFIG)).toEqual({
+      state: waiting.state,
+      effects: [],
+    });
+  });
+});
+
+/** What the runner is, for the walk: it opens, closes, speaks and submits as the machine says, and nothing else. */
+class World {
+  state = idleVoice();
+  now = 0;
+  /** The epochs of the microphones that are being asked for. */
+  pending: number[] = [];
+  /** The microphones that are open, with the epoch that each was asked for. */
+  open: number[] = [];
+  /** The speech that is played, by the epoch of its answer. */
+  speaking: number | null = null;
+  readonly submits: Array<{ epoch: number; text: string; gated: boolean }> = [];
+  readonly opens: number[] = [];
+  readonly seen = {
+    listening: 0,
+    recognizing: 0,
+    answering: 0,
+    speaking: 0,
+    conversation: 0,
+    gated: 0,
+    lateMics: 0,
+    staleIgnored: 0,
+    capped: 0,
+    ended: 0,
+  };
+  /** The end that each conversation was given when it began. */
+  private cap: number | null = null;
+  private oneShotOpens = 0;
+
+  constructor(readonly config: VoiceConfig) {}
+
+  send(event: VoiceEvent): VoiceStep {
+    const before = this.state;
+    const step = voiceStep(before, event, this.config);
+    this.state = step.state;
+    this.carryOut(event, step.effects);
+    this.check(before, event, step);
+    return step;
+  }
+
+  private carryOut(event: VoiceEvent, effects: readonly VoiceEffect[]): void {
+    // The microphone that this very event brought is the one that `releaseLateMic` lets go of.
+    const arrived = event.type === 'micOpened' ? event.epoch : null;
+    if (arrived !== null) this.open.push(arrived);
+    for (const effect of effects) {
+      switch (effect.type) {
+        case 'openMic':
+          this.pending.push(effect.epoch);
+          this.opens.push(effect.epoch);
+          break;
+        case 'closeMic':
+          this.open = [];
+          break;
+        case 'releaseLateMic':
+          this.open.pop();
+          this.seen.lateMics += 1;
+          break;
+        case 'submit':
+          this.submits.push({ epoch: effect.epoch, text: effect.text, gated: this.state.gated });
+          break;
+        case 'speak':
+          this.speaking = effect.epoch;
+          break;
+        case 'stopSpeaking':
+          this.speaking = null;
+          break;
+        case 'notice':
+          break;
+      }
+    }
+  }
+
+  private check(before: VoiceState, event: VoiceEvent, step: VoiceStep): void {
+    const { state, effects } = step;
+    const at = `after ${JSON.stringify(event)} from ${JSON.stringify(before)}: ${JSON.stringify(effects)}`;
+    const fail = (what: string): never => {
+      throw new Error(`${what}, ${at}, now ${JSON.stringify(state)}`);
+    };
+
+    if (state.epoch < before.epoch) fail('the epoch went back');
+    if (event.type === 'stop') {
+      if (state.epoch <= before.epoch) fail('a stop did not move the epoch');
+      if (state.mode !== 'idle') fail('a stop left a mode');
+      if (this.open.length > 0 || this.speaking !== null)
+        fail('a stop left the microphone or the speech on');
+    }
+    if (state.mode === 'idle') {
+      if (state.capture !== 'closed' || state.turn !== 'none')
+        fail('nothing is going on, but a capture or a turn is');
+      if (state.followUpUntil !== null || state.endsAt !== null)
+        fail('nothing is going on, but a time is kept');
+    }
+    if (state.gated && state.mode !== 'idle')
+      fail('a Guardian question is open and voice is going on');
+    if (state.gated && (this.open.length > 0 || this.speaking !== null)) {
+      fail('a Guardian question is open and the microphone or the speech is on');
+    }
+    // The microphone that is open is the one that is listened to, and none else.
+    if (this.open.length !== (state.capture === 'listening' ? 1 : 0))
+      fail('the microphones that are open are not those of the state');
+    // The speech that is played is the one of the turn that speaks, in its epoch.
+    if ((this.speaking !== null) !== (state.turn === 'speaking'))
+      fail('the speech and the turn do not agree');
+    if (this.speaking !== null && this.speaking !== state.epoch)
+      fail('the speech is of another epoch');
+    if (state.followUpUntil !== null && state.capture === 'closed')
+      fail('a wait is kept for a microphone that is closed');
+    if (
+      state.followUpUntil !== null &&
+      state.endsAt !== null &&
+      state.followUpUntil > state.endsAt
+    ) {
+      fail('a wait goes past the end of the conversation');
+    }
+
+    for (const effect of effects) {
+      if (effect.type === 'submit') {
+        if (effect.epoch !== state.epoch) fail('a submit of another epoch');
+        if (effect.text !== effect.text.trim() || effect.text === '')
+          fail('a submit of words that are empty or not trimmed');
+        if (state.gated) fail('a submit while a Guardian question is open');
+        if (this.submits.filter((submit) => submit.epoch === effect.epoch).length > 1)
+          fail('two submits for one capture');
+      }
+      if (effect.type === 'speak' && effect.epoch !== state.epoch)
+        fail('a speech of another epoch');
+      if (effect.type === 'openMic') {
+        if (effect.epoch !== state.epoch || state.capture !== 'opening')
+          fail('a microphone asked for without a capture that opens');
+        if (state.mode === 'conversation' && (state.endsAt === null || this.now >= state.endsAt)) {
+          fail('the microphone of a conversation was asked for after its end');
+        }
+      }
+    }
+
+    // A conversation keeps the end that it was given when it began.
+    if (event.type === 'activate' && before.mode === 'idle' && state.mode === 'conversation') {
+      this.cap = state.endsAt;
+      if (state.endsAt !== event.now + this.config.conversationMs)
+        fail('a conversation was given another end');
+    }
+    if (state.mode === 'conversation' && state.endsAt !== this.cap)
+      fail('the end of the conversation moved');
+    if (state.mode === 'one-shot') {
+      if (event.type === 'activate' && before.mode === 'idle') this.oneShotOpens = 0;
+      this.oneShotOpens += effects.filter((effect) => effect.type === 'openMic').length;
+      if (this.oneShotOpens > 1) fail('a request by voice opened the microphone twice');
+    }
+    if (
+      event.type === 'tick' &&
+      state.mode === 'conversation' &&
+      state.endsAt !== null &&
+      event.now >= state.endsAt &&
+      state.capture !== 'closed'
+    ) {
+      fail('the microphone stayed open past the end of the conversation');
+    }
+
+    // What came for an epoch that is over changes nothing.
+    const stale = 'epoch' in event && event.epoch !== before.epoch;
+    if (stale) {
+      if (state !== before) fail('an event of an epoch that is over changed the state');
+      const allowed = event.type === 'micOpened' ? ['releaseLateMic'] : [];
+      if (effects.some((effect) => !allowed.includes(effect.type)))
+        fail('an event of an epoch that is over did something');
+      this.seen.staleIgnored += 1;
+    }
+
+    if (state.capture === 'listening') this.seen.listening += 1;
+    if (state.turn === 'recognizing') this.seen.recognizing += 1;
+    if (state.turn === 'answering') this.seen.answering += 1;
+    if (state.turn === 'speaking') this.seen.speaking += 1;
+    if (state.mode === 'conversation') this.seen.conversation += 1;
+    if (state.gated) this.seen.gated += 1;
+    if (before.mode !== 'idle' && state.mode === 'idle') this.seen.ended += 1;
+    if (event.type === 'tick' && before.capture !== 'closed' && state.capture === 'closed')
+      this.seen.capped += 1;
+  }
+}
+
+const TEXTS = ['open notepad', '  hello  ', '', ' \n ', 'yes, allow it', 'what time is it', 'stop'];
+
+/** An event that the runner could send in this state, or one that is late or wrong: the epoch is the current one, or an old one. */
+function nextEvent(world: World, random: Random): VoiceEvent {
+  const { state } = world;
+  const epoch = random.chance(0.8) ? state.epoch : random.int(0, state.epoch + 1);
+  const natural = random.chance(0.65);
+  if (natural) {
+    if (state.capture === 'opening') {
+      const asked = world.pending.length > 0 ? random.pick(world.pending) : state.epoch;
+      return random.chance(0.85)
+        ? { type: 'micOpened', epoch: asked }
+        : { type: 'micFailed', epoch: asked };
+    }
+    if (state.capture === 'listening') {
+      return random.chance(0.4)
+        ? { type: 'speechStarted', epoch }
+        : { type: 'captureEnded', epoch, hadSpeech: random.chance(0.8) };
+    }
+    if (state.turn === 'recognizing') return { type: 'heard', epoch, text: random.pick(TEXTS) };
+    if (state.turn === 'answering')
+      return { type: 'answered', epoch, spoken: random.chance(0.6), now: world.now };
+    if (state.turn === 'speaking') return { type: 'spoken', epoch, now: world.now };
+    if (state.mode === 'idle') {
+      return {
+        type: 'activate',
+        mode: random.chance(0.5) ? 'conversation' : 'one-shot',
+        now: world.now,
+      };
+    }
+  }
+  switch (random.int(0, 11)) {
+    case 0:
+      return {
+        type: 'activate',
+        mode: random.chance(0.5) ? 'conversation' : 'one-shot',
+        now: world.now,
+      };
+    case 1:
+      return {
+        type: 'micOpened',
+        epoch: world.pending.length > 0 && random.chance(0.8) ? random.pick(world.pending) : epoch,
+      };
+    case 2:
+      return {
+        type: 'micFailed',
+        epoch: world.pending.length > 0 && random.chance(0.8) ? random.pick(world.pending) : epoch,
+      };
+    case 3:
+      return { type: 'speechStarted', epoch };
+    case 4:
+      return { type: 'captureEnded', epoch, hadSpeech: random.chance(0.5) };
+    case 5:
+      return { type: 'heard', epoch, text: random.pick(TEXTS) };
+    case 6:
+      return { type: 'answered', epoch, spoken: random.chance(0.5), now: world.now };
+    case 7:
+      return { type: 'spoken', epoch, now: world.now };
+    case 8:
+      return { type: 'gate', open: random.chance(0.5) };
+    case 9:
+      return { type: 'stop' };
+    default:
+      return { type: 'tick', now: world.now };
+  }
+}
+
+/** One walk of `steps` events with the time moving on between them: slowly, or in jumps that pass a conversation by. */
+function walk(random: Random, steps: number): World {
+  const world = new World(CONFIG);
+  for (let step = 0; step < steps; step += 1) {
+    world.now += random.chance(0.9) ? random.int(0, 2_000) : random.int(5_000, 90_000);
+    const event = nextEvent(world, random);
+    // A microphone that arrives is no longer on its way.
+    if (event.type === 'micOpened' || event.type === 'micFailed') {
+      const index = world.pending.indexOf(event.epoch);
+      if (index >= 0) world.pending.splice(index, 1);
+    }
+    // A speech that ends is no longer played.
+    if (event.type === 'spoken' && world.speaking === event.epoch) world.speaking = null;
+    world.send(event);
+  }
+  return world;
+}
+
+describe('every walk through the machine', () => {
+  property(
+    'keeps what must always hold: one microphone for one capture, nothing heard after a stop or during a Guardian question, one submit for one capture, a conversation that ends when it was meant to',
+    (random) => {
+      walk(random, 120);
+    },
+    { runs: 300 },
+  );
+
+  it('reaches every part of the machine, so that what it checks is checked on something', () => {
+    const total = {
+      listening: 0,
+      recognizing: 0,
+      answering: 0,
+      speaking: 0,
+      conversation: 0,
+      gated: 0,
+      lateMics: 0,
+      staleIgnored: 0,
+      capped: 0,
+      ended: 0,
+    };
+    for (let seed = 1; seed <= 200; seed += 1) {
+      const world = walk(new Random(seed), 120);
+      for (const key of Object.keys(total) as Array<keyof typeof total>)
+        total[key] += world.seen[key];
+    }
+    for (const [part, count] of Object.entries(total))
+      expect([part, count > 0]).toEqual([part, true]);
+  });
+});
