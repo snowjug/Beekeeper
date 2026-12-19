@@ -123,7 +123,7 @@ export const powerCommand = defineCommand<PowerSlots>({
       confirmLabel: copy.label,
       danger: true,
       countdownSeconds: COUNTDOWN_SECONDS,
-      run: () => system.power(action),
+      run: (signal) => system.power(action, signal),
     });
     return { cards: [card], speech: copy.speech, pin: true };
   },

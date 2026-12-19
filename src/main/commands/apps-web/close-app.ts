@@ -161,8 +161,8 @@ export const closeAppCommand = defineCommand<CloseAppSlots>({
       detail: 'It may be asking you to save your work. Force closing loses any unsaved changes.',
       confirmLabel: 'Force close',
       danger: true,
-      run: async () => {
-        await system.closeApp(query, { force: true, ...checked });
+      run: async (signal) => {
+        await system.closeApp(query, { force: true, ...checked, signal });
       },
     });
     return { cards: [card], speech: `${name} didn't close. Force close it?`, pin: true };

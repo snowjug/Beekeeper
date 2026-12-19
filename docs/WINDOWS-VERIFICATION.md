@@ -493,6 +493,14 @@ Esc and the `stop` command both end up in one registry of everything that runs f
    Notepad does not open (if the lookup was too quick to catch, repeat after a restart) and the last audit line says
    `commands 1`. Type `open notepad` again, wait for Notepad and press `Esc`: no line is added. The word `stop`, typed
    or said, still gets its answer in the bar: it does not end its own run.
+10. An action that you confirmed and that is already running is ended too. Fill the Recycle Bin with a few thousand small
+    files (so that emptying it takes a while), press `Ctrl+Shift+Space`, type `empty the recycle bin`, press Enter and
+    **Empty Recycle Bin**, and at once press `Esc`: the helper that empties it is ended (the Recycle Bin is not empty
+    afterwards), the card in the bar says "It was stopped before it was done" and the audit file has a stop line that
+    says `confirmations 1`. The same for **Force close** of a program that does not close (give `taskkill` a moment
+    by closing it from a program that asks to save first) and for the countdown of shutdown or restart (cancel it during
+    the countdown, as before). This relies on `Clear-RecycleBin` and `taskkill` ending when their process is ended,
+    which has never been run on Windows: if the Recycle Bin is emptied anyway, note how long the helper took.
 
 ### GU-05: Application-specific access permissions
 

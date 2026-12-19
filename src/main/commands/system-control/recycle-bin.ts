@@ -54,7 +54,7 @@ export const recycleBinCommand = defineCommand<NoSlots>({
       detail: "Everything in it is deleted for good. This can't be undone.",
       confirmLabel: 'Empty Recycle Bin',
       danger: true,
-      run: () => system.emptyRecycleBin(),
+      run: (signal) => system.emptyRecycleBin(signal),
     });
     return { cards: [card], speech: "Empty the Recycle Bin? This can't be undone.", pin: true };
   },

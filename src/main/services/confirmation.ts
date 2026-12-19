@@ -66,12 +66,17 @@ const FAILURE_PHRASES: Readonly<Record<ConfirmAction, string>> = {
 
 type Phase = 'pending' | 'counting' | 'running' | 'settled';
 
+/** What the card says of an action that was ended by the stop while it ran: how far it got is not known. */
+const STOPPED_WHILE_RUNNING = 'It was stopped before it was done.';
+
 interface Entry {
   confirmId: string;
   request: ConfirmRequest;
   phase: Phase;
   /** Expiry timer while pending, countdown timer while counting. */
   timer: unknown;
+  /** Ends the action while it runs: the stop aborts it, and the action was given its signal. */
+  stopper?: AbortController;
   /** What the first confirm() call received; later calls get the same answer. */
   first?: Promise<ConfirmOutcome>;
   final?: ConfirmOutcome;
@@ -186,6 +191,27 @@ export class ConfirmationServiceImpl implements ConfirmationService {
     return cancelled;
   }
 
+  /**
+   * Ends what is running: the action of a confirmation that was agreed to is told to stop by its signal (the helper that
+   * ends a program, empties the Recycle Bin or puts the PC to sleep is ended with it), and its card says that it was stopped.
+   * Returns how many were ended.
+   */
+  endRunning(): number {
+    let ended = 0;
+    for (const entry of this.entries.values()) {
+      if (entry.phase !== 'running' || entry.stopper === undefined) continue;
+      if (entry.stopper.signal.aborted) continue;
+      entry.stopper.abort(new Error(STOPPED_WHILE_RUNNING));
+      ended += 1;
+    }
+    return ended;
+  }
+
+  /** What Esc, "stop" and the Stop buttons do: what has not run is cancelled and what is running is ended. */
+  stopAll(): number {
+    return this.cancelAll() + this.endRunning();
+  }
+
   /** Cancels what has not run yet and was asked for `action` only; returns how many were cancelled. */
   cancelAction(action: ConfirmAction): number {
     let cancelled = 0;
@@ -271,6 +297,7 @@ export class ConfirmationServiceImpl implements ConfirmationService {
     }
     entry.phase = 'running';
     let outcome: ConfirmOutcome;
+    let stopped = false;
     // Looked at right before the action runs, so that what was agreed to before the mode was turned on is not done after.
     const held = this.heldBy(entry);
     if (held !== null) {
@@ -279,13 +306,22 @@ export class ConfirmationServiceImpl implements ConfirmationService {
         message: failureMessage(entry.request.action, new Error(held)),
       };
     } else {
+      const stopper = new AbortController();
+      entry.stopper = stopper;
       try {
-        await entry.request.run();
+        await entry.request.run(stopper.signal);
         outcome = { status: 'executed' };
       } catch (error) {
-        this.logger.error('Confirmed action failed', entry.request.action, error);
-        outcome = { status: 'failed', message: failureMessage(entry.request.action, error) };
+        if (stopper.signal.aborted) {
+          // The stop ended it: that is what the card says, and no failure of the action to apologise for.
+          stopped = true;
+          outcome = { status: 'failed', message: STOPPED_WHILE_RUNNING };
+        } else {
+          this.logger.error('Confirmed action failed', entry.request.action, error);
+          outcome = { status: 'failed', message: failureMessage(entry.request.action, error) };
+        }
       }
+      delete entry.stopper;
     }
     entry.phase = 'settled';
     entry.final = outcome;
@@ -293,7 +329,7 @@ export class ConfirmationServiceImpl implements ConfirmationService {
     this.notify({
       confirmId: entry.confirmId,
       action: entry.request.action,
-      status: outcome.status === 'failed' ? 'failed' : 'executed',
+      status: stopped ? 'cancelled' : outcome.status === 'failed' ? 'failed' : 'executed',
       ...(outcome.status === 'failed' ? { message: outcome.message } : {}),
     });
     return outcome;

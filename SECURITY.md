@@ -100,8 +100,11 @@ architecture is built around "renderers cannot do anything the main process has 
   is taken away again; a task cannot take one: it sees the screen only through
   the screen tools). "stop", which is itself a command and runs inside its own run, does not end that run, and taking
   over the screen is about the task that works it, so neither ends a command that is under way. What you agreed to with
-  a confirmation (the click, or the end of its countdown) is not a command that is under way and is not ended by the
-  stop of a command; the stop cancels the confirmations that are still waiting.
+  a confirmation (the click, or the end of its countdown) is not a command that is under way, so the stop of a command
+  does not reach it; the emergency stop does: Esc, "stop" and the Stop buttons cancel the confirmations that are still
+  waiting or counting down, and end the helper of one that is already running (the force close, the Recycle Bin, the
+  power call are given a signal of their own for that), after which its card says that it was stopped before it was
+  done: how far it got is not known, and a Recycle Bin that was half emptied stays so.
   The lookups that a step is checked against before Guardian is asked (which apps there are, which program Windows
   opens an address with) are not waited for either: a stop ends the step at once and what they find afterwards is dropped.
   Every stop that reached something is recorded in a hash-chained audit log

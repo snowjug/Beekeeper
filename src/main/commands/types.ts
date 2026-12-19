@@ -195,8 +195,8 @@ export interface ConfirmRequest {
   danger: boolean;
   /** When set the confirmed action runs after this many seconds unless cancelled. */
   countdownSeconds?: number;
-  /** Executed once the user confirmed (and the countdown elapsed, if any). */
-  run: () => Promise<void>;
+  /** Executed once the user confirmed (and the countdown elapsed, if any). It is told to stop by the signal: Esc and the stop end it. */
+  run: (signal: AbortSignal) => Promise<void>;
   /** Called when the request ends without running: the user cancelled it or it expired. */
   onCancel?: (reason: 'cancelled' | 'expired') => void;
 }

@@ -194,7 +194,9 @@ describe('recycle bin run', () => {
     expect(result.pin).toBe(true);
     expect(result.speech).toContain('Empty the Recycle Bin?');
 
-    await request?.run();
-    expect(harness.system.emptyRecycleBin).toHaveBeenCalledTimes(1);
+    // The signal is the one that the confirmation service ends with its stop while the Recycle Bin is being emptied.
+    const stop = new AbortController();
+    await request?.run(stop.signal);
+    expect(harness.system.emptyRecycleBin).toHaveBeenCalledExactlyOnceWith(stop.signal);
   });
 });

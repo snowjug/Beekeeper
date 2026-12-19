@@ -464,7 +464,7 @@ export function createToolRunner(deps: ExecutorDeps): ToolRunner {
         ...(gate?.target === undefined ? {} : { target: gate.target }),
       };
       lastSummary = request.title;
-      const ran = await task.run(question, () => request.run());
+      const ran = await task.run(question, (signal) => request.run(signal));
       if (ran.status === 'done') {
         lines.push(`Done: ${request.title}.`);
       } else if (ran.status === 'failed') {

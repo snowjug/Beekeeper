@@ -298,6 +298,86 @@ describe('confirm with a countdown', () => {
     expect(run).toHaveBeenCalledTimes(1);
   });
 
+  describe('the stop, once the action is running', () => {
+    /** An action that works until it is told to stop, as the helper of a program that is being ended does. */
+    function working() {
+      const seen: AbortSignal[] = [];
+      const run = vi.fn((signal: AbortSignal) => {
+        seen.push(signal);
+        return new Promise<void>((_resolve, reject) => {
+          signal.addEventListener('abort', () => reject(signal.reason as Error), { once: true });
+        });
+      });
+      return { run, seen };
+    }
+
+    it('ends the action with a signal that it was given, says that it was stopped, and not that it failed', async () => {
+      const { service, settled } = setup();
+      const { run, seen } = working();
+      const card = service.request(build({ run }).request);
+      const confirming = service.confirm(card.confirmId);
+      await flush();
+      expect(seen).toHaveLength(1);
+      expect(seen[0]?.aborted).toBe(false);
+
+      expect(service.endRunning()).toBe(1);
+      expect(seen[0]?.aborted).toBe(true);
+      await expect(confirming).resolves.toEqual({
+        status: 'failed',
+        message: 'It was stopped before it was done.',
+      });
+      expect(settled).toEqual([
+        {
+          confirmId: card.confirmId,
+          action: 'empty-recycle-bin',
+          status: 'cancelled',
+          message: 'It was stopped before it was done.',
+        },
+      ]);
+      // What was stopped is not done again by a second click, and a second stop finds nothing to end.
+      await expect(service.confirm(card.confirmId)).resolves.toMatchObject({ status: 'failed' });
+      expect(run).toHaveBeenCalledTimes(1);
+      expect(service.endRunning()).toBe(0);
+    });
+
+    it('ends only what is running: what waits for a click or counts down is cancelled by stopAll, and what is done is left alone', async () => {
+      const { service, clock } = setup();
+      const finished = service.request(build().request);
+      await service.confirm(finished.confirmId);
+      const { run } = working();
+      const running = service.request(build({ run }).request);
+      void service.confirm(running.confirmId);
+      await flush();
+      const waiting = service.request(build().request);
+      const counting = service.request(build({ action: 'shutdown', countdownSeconds: 10 }).request);
+      await service.confirm(counting.confirmId);
+      clock.advance(1_000);
+
+      expect(service.endRunning()).toBe(1);
+      expect(service.pendingCount()).toBe(2);
+      // Everything at once, as the stop does it: what was waiting or counting is cancelled, what ran is ended.
+      expect(service.stopAll()).toBe(2);
+      expect(service.pendingCount()).toBe(0);
+      expect(service.cancel(waiting.confirmId)).toBe(false);
+    });
+
+    it('gives a signal to an action that nobody stops, which stays quiet until the end', async () => {
+      const { service } = setup();
+      const seen: boolean[] = [];
+      const card = service.request(
+        build({
+          run: (signal: AbortSignal) => {
+            seen.push(signal.aborted);
+            return Promise.resolve();
+          },
+        }).request,
+      );
+      await expect(service.confirm(card.confirmId)).resolves.toEqual({ status: 'executed' });
+      expect(seen).toEqual([false]);
+      expect(service.endRunning()).toBe(0);
+    });
+  });
+
   it('reports a failing action after the countdown', async () => {
     const { service, clock, settled } = setup();
     const { request, run } = shutdown();

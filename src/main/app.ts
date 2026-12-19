@@ -253,8 +253,9 @@ export function bootstrap(mainDir: string): AppContext {
       });
     },
   });
-  // Esc, "stop" and the Stop buttons end a pending confirmation, a streamed answer and speech together.
-  stop.register({ id: STOP_OPERATIONS.confirmations, cancel: () => confirmations.cancelAll() });
+  // Esc, "stop" and the Stop buttons end a pending confirmation, a streamed answer and speech together, and the action of a
+  // confirmation that is already running (the force close, the Recycle Bin, the power call): its helper is ended with them.
+  stop.register({ id: STOP_OPERATIONS.confirmations, cancel: () => confirmations.stopAll() });
   stop.register({
     id: STOP_OPERATIONS.speech,
     cancel: () => {
