@@ -1584,12 +1584,15 @@ describe('the Queen at work', () => {
     await queen.manager.idle();
 
     expect(find).toHaveBeenCalledTimes(1);
-    expect(open).toHaveBeenCalledWith(REPORT.path, expect.any(AbortSignal));
-    expect(compose).toHaveBeenCalledWith({
-      to: 'priya@example.com',
-      subject: 'Q3 report',
-      body: 'Hi Priya, here it is.',
-    });
+    expect(open).toHaveBeenCalledWith(REPORT.path, expect.any(AbortSignal), expect.any(Function));
+    expect(compose).toHaveBeenCalledWith(
+      {
+        to: 'priya@example.com',
+        subject: 'Q3 report',
+        body: 'Hi Priya, here it is.',
+      },
+      expect.any(Function),
+    );
     // Every step was put to the user: reading files, opening one, writing the draft.
     expect(approvals.asked.length).toBeGreaterThanOrEqual(3);
     const [view] = queen.manager.list();

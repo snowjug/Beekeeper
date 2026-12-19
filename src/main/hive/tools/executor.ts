@@ -13,6 +13,7 @@ import { APP_LOOKUP_LIMIT, decideLaunch } from '../../commands/apps-web/open-app
 import { runIntent } from '../../commands/runner';
 import type {
   AnyCommandModule,
+  BeforeHandoff,
   CommandServices,
   CommandSettings,
   ConfirmRequest,
@@ -366,39 +367,52 @@ export function createToolRunner(deps: ExecutorDeps): ToolRunner {
       );
     }
     const { gate, slots, handover } = prepared;
+    // What was allowed is the thing opened in the program that Windows had chosen for it when Guardian was asked. The user
+    // may have been deciding for a while, and the command awaits more (the apps are looked for again, the file is looked
+    // at): Windows is asked again before the command starts and as the last thing before it hands anything over, and
+    // nothing is handed over if it chose another program since.
+    let changed = false;
+    const stillTheSame: BeforeHandoff = async () => {
+      if (handover === undefined) return true;
+      if ((await programOf(deps.handlers, handover.opens)) === handover.program) return true;
+      changed = true;
+      return false;
+    };
     const work = async (signal: AbortSignal): Promise<CommandResult> => {
-      // The user may have been deciding for a while: what was allowed is the thing opened in the program that Windows
-      // had chosen for it then, so Windows is asked again, and nothing is handed over if it chose another since.
-      if (
-        handover !== undefined &&
-        (await programOf(deps.handlers, handover.opens)) !== handover.program
-      ) {
-        return {
-          cards: [
-            {
-              kind: 'status',
-              id: deps.newId(),
-              createdAt: now().getTime(),
-              tone: 'warning',
-              icon: 'warning',
-              title: 'Windows chose another program for this since it was checked',
-              detail:
-                'Nothing was opened, as the program that was allowed is not the one that would have opened it. Ask again to have it checked again.',
-            },
-          ],
-          failed: true,
-        };
-      }
+      const notWhatWasAllowed = (): CommandResult => ({
+        cards: [
+          {
+            kind: 'status',
+            id: deps.newId(),
+            createdAt: now().getTime(),
+            tone: 'warning',
+            icon: 'warning',
+            title: 'Windows chose another program for this since it was checked',
+            detail:
+              'Nothing was opened, as the program that was allowed is not the one that would have opened it. Ask again to have it checked again.',
+          },
+        ],
+        failed: true,
+      });
+      if (!(await stillTheSame())) return notWhatWasAllowed();
       const ctx: RunContext = {
         now: now(),
         turns: deps.turns(),
         settings: deps.settings(),
-        services: guardServices(services, signal),
+        services: guardServices(
+          services,
+          signal,
+          handover === undefined ? undefined : stillTheSame,
+        ),
         logger: deps.logger,
         signal,
+        ...(handover === undefined ? {} : { beforeHandoff: stillTheSame }),
         newId: deps.newId,
       };
-      return runIntent({ command: module, slots, score: 1, input: NO_INPUT }, ctx);
+      const result = await runIntent({ command: module, slots, score: 1, input: NO_INPUT }, ctx);
+      // The command says that it could not open it (a page that did not open, a file that was not): when that is because
+      // the program had changed, it is that which is said, and not that the browser could not be started.
+      return changed ? notWhatWasAllowed() : result;
     };
 
     const summary = gate?.summary ?? `${name}`;

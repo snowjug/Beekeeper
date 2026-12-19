@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { allCommands } from '@main/commands';
+import type { BeforeHandoff } from '@main/commands/types';
 import { createFileTools, isOpenablePath, OPENABLE_EXTENSIONS } from '@main/hive/tools/fileTools';
 import type { FoundFile, MailDraft } from '@main/hive/tools/ports';
 import { COMMAND_TOOLS } from '@main/hive/tools/commandTools';
@@ -30,8 +31,12 @@ function setup() {
     Promise.resolve([REPORT, OLD_REPORT].slice(0, limit)),
   );
   const roots = vi.fn((): readonly string[] => ROOTS);
-  const open = vi.fn((_path: string, _signal: AbortSignal) => Promise.resolve(true));
-  const compose = vi.fn((_draft: MailDraft) => Promise.resolve(true));
+  const open = vi.fn((_path: string, _signal: AbortSignal, _beforeHandoff?: BeforeHandoff) =>
+    Promise.resolve(true),
+  );
+  const compose = vi.fn((_draft: MailDraft, _beforeHandoff?: BeforeHandoff) =>
+    Promise.resolve(true),
+  );
   const built = createFileTools({ files: { roots, find, open }, mail: { compose } });
   const tool = (name: string): HiveTool => {
     const found = built.tools.find((candidate) => candidate.name === name);
@@ -242,6 +247,13 @@ describe('open_file', () => {
     }
   });
 
+  it('gives the port the last word before the file is opened, when the run has one', async () => {
+    const { module, open } = setup();
+    const beforeHandoff = (): Promise<boolean> => Promise.resolve(true);
+    await module('open-file').run({ path: REPORT.path }, { ...runContext(), beforeHandoff });
+    expect(open.mock.calls[0]?.[2]).toBe(beforeHandoff);
+  });
+
   it('tells what happened, both ways', async () => {
     const { module, open } = setup();
     const ctx = runContext();
@@ -309,6 +321,16 @@ describe('compose_email', () => {
       ok: false,
       message: 'That draft is too long. Make the body shorter.',
     });
+  });
+
+  it('gives the port the last word before the draft is opened, when the run has one', async () => {
+    const { module, compose } = setup();
+    const beforeHandoff = (): Promise<boolean> => Promise.resolve(true);
+    await module('compose-email').run(draft, { ...runContext(), beforeHandoff });
+    expect(compose.mock.calls[0]?.[1]).toBe(beforeHandoff);
+    // A run that has none gives the port nothing: the call is what it always was.
+    await module('compose-email').run(draft, runContext());
+    expect(compose).toHaveBeenLastCalledWith(draft);
   });
 
   it('opens the draft, never sends, and tells the user to look it over', async () => {

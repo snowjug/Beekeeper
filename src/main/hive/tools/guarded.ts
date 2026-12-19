@@ -4,7 +4,7 @@
  * for) and then goes on. So a call that changes something on this PC, or starts something, looks at the signal first
  * and does nothing once it has been given: whatever a stopped step finds when its wait is over, it changes nothing.
  */
-import type { CommandServices } from '../../commands/types';
+import type { BeforeHandoff, CommandServices } from '../../commands/types';
 
 /** What is an object with keys: the options of a call, which a model never wrote but a command may have left out. */
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -84,6 +84,7 @@ function guard<T extends object>(
   target: T,
   calls: { readonly async: readonly string[]; readonly sync: readonly string[] },
   signal: AbortSignal,
+  lastWords: Readonly<Record<string, BeforeHandoff>> = {},
 ): T {
   const asynchronous: ReadonlySet<string> = new Set(calls.async);
   const synchronous: ReadonlySet<string> = new Set(calls.sync);
@@ -94,6 +95,17 @@ function guard<T extends object>(
       const later = asynchronous.has(key);
       if (!later && !synchronous.has(key)) return value;
       const call = value as (...args: unknown[]) => unknown;
+      const lastWord = Object.hasOwn(lastWords, key) ? lastWords[key] : undefined;
+      if (later && lastWord !== undefined) {
+        // The step's own last word, asked as the last thing before the call: a no does not make the call, and says that
+        // nothing was done as the call does (false). A stop that came while it was awaited is in time still.
+        return async (...args: unknown[]): Promise<unknown> => {
+          if (signal.aborted) throw stopOf(signal);
+          if (!(await lastWord())) return false;
+          if (signal.aborted) throw stopOf(signal);
+          return call.apply(object, args);
+        };
+      }
       return (...args: unknown[]): unknown => {
         if (signal.aborted) {
           if (later) return Promise.reject(stopOf(signal));
@@ -106,11 +118,24 @@ function guard<T extends object>(
   });
 }
 
-export function guardServices(services: CommandServices, signal: AbortSignal): CommandServices {
+/**
+ * `beforeHandoff` is the last word of a step that was allowed for the program that Windows opens something in: it is
+ * asked as the last thing before an address is handed to Windows, and a no hands nothing over.
+ */
+export function guardServices(
+  services: CommandServices,
+  signal: AbortSignal,
+  beforeHandoff?: BeforeHandoff,
+): CommandServices {
   return {
     ...services,
     system: guard(services.system, GUARDED_CALLS.system, signal),
-    ui: guard(services.ui, GUARDED_CALLS.ui, signal),
+    ui: guard(
+      services.ui,
+      GUARDED_CALLS.ui,
+      signal,
+      beforeHandoff === undefined ? {} : { openExternal: beforeHandoff },
+    ),
     notes: guard(services.notes, GUARDED_CALLS.notes, signal),
     timers: guard(services.timers, GUARDED_CALLS.timers, signal),
   };

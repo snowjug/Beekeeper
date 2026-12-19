@@ -7,7 +7,7 @@ import { z } from 'zod';
 import type { CommandResult, TextCard } from '@shared/cards';
 import { buildMailDraftUrl, isValidEmailAddress } from '@shared/webLinks';
 import { statusCard } from '../../commands/lib/status';
-import type { AnyCommandModule, RunContext } from '../../commands/types';
+import type { AnyCommandModule, BeforeHandoff, RunContext } from '../../commands/types';
 import type { GateRequest } from '../../guardian/gate';
 import type { FilePort, FoundFile, MailPort } from './ports';
 import { line, paragraph } from './text';
@@ -55,6 +55,11 @@ export function isOpenablePath(path: string): boolean {
 
 function baseName(path: string): string {
   return path.split(/[\\/]/).at(-1) ?? path;
+}
+
+/** What a port is given as its last argument: the last word of the run before the thing is handed over, if it has one. */
+function lastWord(ctx: RunContext): [BeforeHandoff] | [] {
+  return ctx.beforeHandoff === undefined ? [] : [ctx.beforeHandoff];
 }
 
 function request(
@@ -221,7 +226,7 @@ export function createFileTools(ports: { files: FilePort; mail: MailPort }): Fil
     }),
     hidden('open-file', 102, 'Open a file', async (slots, ctx): Promise<CommandResult> => {
       const { path } = slots as { path: string };
-      const opened = await files.open(path, ctx.signal);
+      const opened = await files.open(path, ctx.signal, ...lastWord(ctx));
       return {
         cards: [
           opened
@@ -238,7 +243,7 @@ export function createFileTools(ports: { files: FilePort; mail: MailPort }): Fil
     }),
     hidden('compose-email', 103, 'Write an e-mail', async (slots, ctx): Promise<CommandResult> => {
       const draft = slots as { to: string; subject: string; body: string };
-      const opened = await mail.compose(draft);
+      const opened = await mail.compose(draft, ...lastWord(ctx));
       return {
         cards: [
           opened

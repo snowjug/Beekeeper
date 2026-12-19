@@ -249,8 +249,12 @@ describe('"Open the report, then e-mail it to Priya"', () => {
     // What was done is exactly what was allowed.
     expect(world.find).toHaveBeenCalledTimes(1);
     expect(world.find.mock.calls[0]?.[0]).toBe('Q3 report');
-    expect(world.open).toHaveBeenCalledExactlyOnceWith(REPORT.path, expect.any(AbortSignal));
-    expect(world.compose).toHaveBeenCalledExactlyOnceWith(DRAFT);
+    expect(world.open).toHaveBeenCalledExactlyOnceWith(
+      REPORT.path,
+      expect.any(AbortSignal),
+      expect.any(Function),
+    );
+    expect(world.compose).toHaveBeenCalledExactlyOnceWith(DRAFT, expect.any(Function));
     expect(world.asked).toEqual(['What is Priya’s e-mail address?']);
 
     // The audit log says the same, and its chain is whole.

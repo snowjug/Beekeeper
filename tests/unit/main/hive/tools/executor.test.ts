@@ -1579,8 +1579,8 @@ describe('a step that Windows hands to the program that the user chose', () => {
       approvals.autoAnswer = 'approved';
       const outcome = await run(call(tool, args), task);
       expect(outcome.status).toBe('done');
-      // Asked before the question, and again just before the address is handed to Windows.
-      expect(asked).toEqual([HTTPS, HTTPS]);
+      // Asked before the question, when the step starts, and once more as the last thing before the address is handed over.
+      expect(asked).toEqual([HTTPS, HTTPS, HTTPS]);
       expect(services.ui.openExternal).toHaveBeenCalledTimes(1);
     },
   );
@@ -1653,8 +1653,8 @@ describe('a step that Windows hands to the program that the user chose', () => {
     await run(call('open_app', { name: 'Notepad' }), task);
     expect(asked).toEqual([]);
     await run(call('open_website', { address: 'github.com' }), task);
-    // Before Guardian is asked, and again just before the address is handed to Windows.
-    expect(asked).toEqual([HTTPS, HTTPS]);
+    // Before Guardian is asked, when the step starts, and once more as the last thing before the address is handed over.
+    expect(asked).toEqual([HTTPS, HTTPS, HTTPS]);
   });
 });
 
@@ -1688,6 +1688,34 @@ describe('an app that is named, which may be a site that Windows hands to the br
       expect(decisions()).toEqual(['app.open deny app-blocked']);
     },
   );
+
+  it('is not opened when Windows chose another program while the apps were looked for again after the question: the last look is just before the page is opened', async () => {
+    let handler: string | null = 'firefox';
+    const port: HandlerPort = { programFor: () => Promise.resolve(handler) };
+    let lookups = 0;
+    let release: () => void = () => undefined;
+    const findApps = (): Promise<AppMatch[]> => {
+      lookups += 1;
+      // The first look is the check before the question, the second is the command's own, after it: a cold start takes seconds.
+      if (lookups === 1) return Promise.resolve([]);
+      return new Promise<AppMatch[]>((resolve) => {
+        release = () => resolve([]);
+      });
+    };
+    const { run, task, call, approvals, services } = setup(
+      { autonomy: 'ask', appRules: [{ app: 'chrome', access: 'never' }] },
+      { handlers: port, findApps },
+    );
+    approvals.autoAnswer = 'approved';
+    const running = run(call('open_app', { name: 'YouTube' }), task);
+    await vi.waitFor(() => expect(lookups).toBe(2));
+    handler = 'chrome';
+    release();
+    const outcome = await running;
+    expect(outcome.status).toBe('failed');
+    expect(outcome.observation).toContain('Nothing was opened');
+    expect(services.ui.openExternal).not.toHaveBeenCalled();
+  });
 
   it('is held to the rules for the app that is named as well: the name may be an app that is installed', async () => {
     const { port } = answering('chrome');
@@ -1772,7 +1800,7 @@ describe('an app that is named, which may be a site that Windows hands to the br
     await run(call('open_app', { name: 'Notepad' }), task);
     expect(asked).toEqual([]);
     await run(call('open_app', { name: 'the YouTube website' }), task);
-    expect(asked).toEqual([HTTPS, HTTPS]);
+    expect(asked).toEqual([HTTPS, HTTPS, HTTPS]);
   });
 });
 
@@ -1789,9 +1817,21 @@ describe('a file that is reached through a link', () => {
   /** A disk where alias.txt leads to report.pdf, moving.txt to wherever `moving` says, and nothing else is a link. */
   let moving = NOTES;
   const touched: string[] = [];
+  /** A step of the world that takes time, under the control of the test: the file is looked at, the draft is made. */
+  const waits: { stat: Promise<void> | null; compose: Promise<void> | null } = {
+    stat: null,
+    compose: null,
+  };
+  const reached = { stat: false, compose: false };
   const disk: FileSystemPort = {
     readdir: () => Promise.resolve([]),
-    stat: () => Promise.resolve({ isFile: true, sizeBytes: 10, modifiedAt: 0 }),
+    stat: async () => {
+      if (waits.stat !== null) {
+        reached.stat = true;
+        await waits.stat;
+      }
+      return { isFile: true, sizeBytes: 10, modifiedAt: 0 };
+    },
     realpath: (path) => {
       touched.push(path);
       const lower = path.toLowerCase();
@@ -1818,6 +1858,10 @@ describe('a file that is reached through a link', () => {
     touched.length = 0;
     editor = 'C:\\Windows\\notepad.exe';
     mailer = 'C:\\Apps\\Mail\\outlook.exe';
+    waits.stat = null;
+    waits.compose = null;
+    reached.stat = false;
+    reached.compose = false;
     const opened: string[] = [];
     const composed: string[] = [];
     const fileTools = createFileTools({
@@ -1831,9 +1875,15 @@ describe('a file that is reached through a link', () => {
         },
       }),
       mail: {
-        compose: (draft) => {
+        // Like the port of the PC: the draft is made, and the last word is asked just before it is handed over.
+        compose: async (draft, beforeHandoff) => {
+          if (waits.compose !== null) {
+            reached.compose = true;
+            await waits.compose;
+          }
+          if (beforeHandoff !== undefined && !(await beforeHandoff())) return false;
           composed.push(draft.to);
-          return Promise.resolve(true);
+          return true;
         },
       },
     });
@@ -1920,6 +1970,49 @@ describe('a file that is reached through a link', () => {
     );
     expect(written.status).toBe('done');
     expect(again.composed).toEqual(['priya@example.com']);
+  });
+
+  it('is not opened when Windows chose another program for its kind while the file was looked at again after the question: the last look is just before it is opened', async () => {
+    const { run, task, call, approvals, opened } = world({
+      autonomy: 'ask',
+      appRules: [{ app: 'acrord32', access: 'never' }],
+    });
+    approvals.autoAnswer = 'approved';
+    let release: () => void = () => undefined;
+    waits.stat = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const running = run(call('open_file', { path: NOTES }), task);
+    await vi.waitFor(() => expect(reached.stat).toBe(true));
+    editor = 'C:\\Apps\\AcroRd32.exe';
+    release();
+    const outcome = await running;
+    expect(outcome.status).toBe('failed');
+    expect(outcome.observation).toContain('Nothing was opened');
+    expect(opened).toEqual([]);
+  });
+
+  it('writes no draft when Windows chose another mail program while the draft was being made after the question', async () => {
+    const { run, task, call, approvals, composed } = world({
+      autonomy: 'ask',
+      appRules: [{ app: 'thunderbird', access: 'never' }],
+    });
+    approvals.autoAnswer = 'approved';
+    let release: () => void = () => undefined;
+    waits.compose = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const running = run(
+      call('compose_email', { to: 'priya@example.com', subject: 'Report', body: 'Hello' }),
+      task,
+    );
+    await vi.waitFor(() => expect(reached.compose).toBe(true));
+    mailer = 'C:\\Apps\\Thunderbird.exe';
+    release();
+    const outcome = await running;
+    expect(outcome.status).toBe('failed');
+    expect(outcome.observation).toContain('Nothing was opened');
+    expect(composed).toEqual([]);
   });
 
   it('still opens a file that is no link in the program for its own kind', async () => {

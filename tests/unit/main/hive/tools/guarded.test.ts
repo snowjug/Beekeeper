@@ -1,4 +1,4 @@
-import { describe, expect, it, type Mock } from 'vitest';
+import { describe, expect, it, vi, type Mock } from 'vitest';
 import { allCommands } from '@main/commands';
 import type { CommandServices } from '@main/commands/types';
 import { GUARDED_CALLS, guardServices } from '@main/hive/tools/guarded';
@@ -78,6 +78,33 @@ describe('the services of a step that can be stopped', () => {
       expect(spy.mock.calls[0]).toEqual(expected[call] ?? ['a', 'b']);
     },
   );
+
+  it('asks the last word before an address is handed to Windows, when the step has one: nothing is opened when it says no, and nothing else is asked about', async () => {
+    const services = createFakeServices(allCommands);
+    const running = new AbortController();
+    const answers = [false, true];
+    const asked = vi.fn(() => Promise.resolve(answers.shift() ?? true));
+    const guarded = guardServices(services, running.signal, asked);
+    expect(await guarded.ui.openExternal('https://example.com/')).toBe(false);
+    expect(spyOf(services, 'ui', 'openExternal')).not.toHaveBeenCalled();
+    expect(await guarded.ui.openExternal('https://example.com/')).toBe(true);
+    expect(spyOf(services, 'ui', 'openExternal')).toHaveBeenCalledTimes(1);
+    expect(asked).toHaveBeenCalledTimes(2);
+    await guarded.system.setVolume(30);
+    guarded.ui.copyToClipboard('x');
+    expect(asked).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not open an address when the stop came while the last word was awaited', async () => {
+    const services = createFakeServices(allCommands);
+    const running = new AbortController();
+    const guarded = guardServices(services, running.signal, () => {
+      running.abort(new Error('stopped'));
+      return Promise.resolve(true);
+    });
+    await expect(guarded.ui.openExternal('https://example.com/')).rejects.toThrow('stopped');
+    expect(spyOf(services, 'ui', 'openExternal')).not.toHaveBeenCalled();
+  });
 
   it('adds the signal to the options of closeApp, whatever else they say', async () => {
     const services = createFakeServices(allCommands);

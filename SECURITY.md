@@ -140,8 +140,10 @@ architecture is built around "renderers cannot do anything the main process has 
   else: the disk is not looked at before you are asked, since a link or a junction may lead to a share, and following it
   would make Windows contact that server and send what it knows of you; a link called .txt that leads to a PDF is held
   to the rules for the program for .txt, and is then not opened, since it leads to a file of another kind), and asked
-  again just before the thing is handed over, since a question can wait for minutes: if Windows has chosen another
-  program since (the default browser was changed while the card was open), nothing is opened and the step did not work.
+  again as the last thing before the thing is handed over, after whatever the command still has to look at (the apps are
+  looked for again, the file is looked at, the draft is made), since a question can wait for minutes: if Windows has
+  chosen another program since (the default browser was changed while the card was open), nothing is opened and the
+  step did not work.
   Your rules for apps ("Never touch", "Ask first") are held to that
   program as they are to an app that is named: a browser or a viewer that you never want touched is not used to open
   anything, and the name of a well-known site given as an app ("youtube") is held to the rules for the browser as well

@@ -153,7 +153,7 @@ export function createFilePort(deps: FilePortDeps): FilePort {
       return matches.sort((a, b) => b.modifiedAt - a.modifiedAt).slice(0, limit);
     },
 
-    open: async (path, signal) => {
+    open: async (path, signal, beforeHandoff) => {
       if (!win32.isAbsolute(path)) return false;
       // What counts is where the path really leads, whatever links it goes through.
       const real = await deps.fs.realpath(path);
@@ -170,8 +170,12 @@ export function createFilePort(deps: FilePortDeps): FilePort {
       if (signal.aborted) return false;
       if (!folders.some((folder) => inside(folder.real, real))) return false;
       const info = await deps.fs.stat(real);
-      // The last look, with nothing awaited between it and the call: a stop that came meanwhile is still in time.
       if (signal.aborted || info === null || !info.isFile) return false;
+      // The caller's last word, after everything that was awaited here: what was allowed may have changed while the file
+      // was looked at (the program that Windows opens this kind of file in, for one).
+      if (beforeHandoff !== undefined && !(await beforeHandoff())) return false;
+      // The last look, with nothing awaited between it and the call: a stop that came meanwhile is still in time.
+      if (signal.aborted) return false;
       return deps.openPath(real);
     },
   };
@@ -185,10 +189,12 @@ export interface MailPortDeps {
 /** A draft in the mail app of the user: the address, subject and text are written for them, and nothing is sent. */
 export function createMailPort(deps: MailPortDeps): MailPort {
   return {
-    compose: async (draft) => {
+    compose: async (draft, beforeHandoff) => {
       const url = buildMailDraftUrl(draft);
       if (url === null) return false;
       try {
+        // The caller's last word, as the last thing before the draft is handed over.
+        if (beforeHandoff !== undefined && !(await beforeHandoff())) return false;
         await deps.openExternal(url);
         return true;
       } catch {

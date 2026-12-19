@@ -370,6 +370,47 @@ describe('opening a file', () => {
     expect(await port.open(REPORT, never)).toBe(false);
   });
 
+  it('asks the caller for the last word after the file was looked at, and opens nothing when the answer is no', async () => {
+    const fake = withReport();
+    const { port, openPath } = setup(fake);
+    const looked: string[] = [];
+    const statOf = fake.stat.bind(fake);
+    fake.stat = async (path: string) => {
+      looked.push(`stat ${path}`);
+      return statOf(path);
+    };
+    const asked = vi.fn(() => {
+      looked.push('asked');
+      return Promise.resolve(false);
+    });
+    expect(await port.open(REPORT, never, asked)).toBe(false);
+    expect(openPath).not.toHaveBeenCalled();
+    // The answer comes after everything that the port awaits itself: it is the last thing before the file is handed over.
+    expect(looked.at(-1)).toBe('asked');
+
+    const yes = vi.fn(() => Promise.resolve(true));
+    expect(await port.open(REPORT, never, yes)).toBe(true);
+    expect(yes).toHaveBeenCalledTimes(1);
+    expect(openPath).toHaveBeenCalledWith(REPORT);
+  });
+
+  it('does not ask for a file that would not be opened anyway, and opens nothing when the stop comes while it is asked', async () => {
+    const fake = withReport();
+    put(fake, 'D:\\Private\\plan.docx', doc(1));
+    const { port, openPath } = setup(fake);
+    const asked = vi.fn(() => Promise.resolve(true));
+    expect(await port.open('D:\\Private\\plan.docx', never, asked)).toBe(false);
+    expect(asked).not.toHaveBeenCalled();
+
+    const stop = new AbortController();
+    const stopping = (): Promise<boolean> => {
+      stop.abort(new Error('stopped'));
+      return Promise.resolve(true);
+    };
+    expect(await port.open(REPORT, stop.signal, stopping)).toBe(false);
+    expect(openPath).not.toHaveBeenCalled();
+  });
+
   interface Stage {
     name: string;
     call: 'realpath' | 'stat';
@@ -502,5 +543,18 @@ describe('writing a mail draft', () => {
   it('says so when no mail app took it', async () => {
     const port = createMailPort({ openExternal: () => Promise.reject(new Error('no handler')) });
     expect(await port.compose(DRAFT)).toBe(false);
+  });
+
+  it('asks the caller for the last word before the draft is handed over, and opens nothing when the answer is no', async () => {
+    const openExternal = vi.fn((_url: string) => Promise.resolve());
+    const port = createMailPort({ openExternal });
+    expect(await port.compose(DRAFT, () => Promise.resolve(false))).toBe(false);
+    expect(openExternal).not.toHaveBeenCalled();
+    expect(await port.compose(DRAFT, () => Promise.resolve(true))).toBe(true);
+    expect(openExternal).toHaveBeenCalledTimes(1);
+    // A draft that cannot be a link is not asked about.
+    const asked = vi.fn(() => Promise.resolve(true));
+    expect(await port.compose({ ...DRAFT, to: 'not an address' }, asked)).toBe(false);
+    expect(asked).not.toHaveBeenCalled();
   });
 });
