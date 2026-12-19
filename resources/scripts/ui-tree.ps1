@@ -79,8 +79,8 @@ $maxNameChars = 300
 $deadline = [DateTime]::UtcNow.AddSeconds(7)
 $walker = [System.Windows.Automation.TreeWalker]::ControlViewWalker
 $secretName = [System.Text.RegularExpressions.Regex]::new(
-  'pass(word|code|phrase)|secret|\bpin\b|\bcvv\b|\bcvc\b|security code|card number|api key|token',
-  [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)
+  'pass[\s_.-]*(word|code|phrase)|secret|(?<![a-z])(pin|cvv|cvc)(?![a-z])|security[\s_.-]*code|card[\s_.-]*number|api[\s_.-]*key|token',
+  [System.Text.RegularExpressions.RegexOptions]::IgnoreCase -bor [System.Text.RegularExpressions.RegexOptions]::CultureInvariant)
 # What cannot be seen when text is drawn, as Unicode defines it: the characters that are to be ignored (zero-width and direction
 # marks, variation selectors, the fillers of Hangul and Khmer, tags), the format characters and the control characters. They are
 # the very ones that the text hygiene of the caller takes out (a test holds the two to each other), written out by code point and
@@ -176,12 +176,24 @@ function Read-Words {
   return $null
 }
 
-# A name as a person reads it: what cannot be seen taken out, look-alike forms (full-width letters, ligatures) written plainly, and
-# what writing them plainly brought up taken out once more.
+# A name as a person reads it: what cannot be seen taken out, look-alike forms (full-width letters, ligatures) written plainly,
+# what writing them plainly brought up taken out once more, and the dotted capital I and the dotless i of Turkish written as the
+# letters of a list of words (no normal form does that).
 function Get-Plain {
   param([string]$Text)
   $shown = $unseen.Replace($Text, '')
-  return $unseen.Replace($shown.Normalize([System.Text.NormalizationForm]::FormKC), '')
+  $plain = $unseen.Replace($shown.Normalize([System.Text.NormalizationForm]::FormKC), '')
+  return $plain.Replace([string][char]0x0130, 'I').Replace([string][char]0x0131, 'i')
+}
+
+# Everything that names an edit box or a document: what it is called, the id that the program gives it, its help text and the name
+# of the label that it is bound to.
+function Get-Names {
+  param($Info)
+  $names = @($Info.Name, $Info.AutomationId, $Info.HelpText)
+  $label = $Info.LabeledBy
+  if ($null -ne $label) { $names += $label.Current.Name }
+  return $names
 }
 
 # Whether an edit box or a document holds a secret, by everything that names it, as a person reads the names, over the whole name
@@ -190,10 +202,7 @@ function Test-Secret {
   param($Info)
   try {
     if ($Info.IsPassword) { return $true }
-    $names = @($Info.Name, $Info.AutomationId, $Info.HelpText)
-    $label = $Info.LabeledBy
-    if ($null -ne $label) { $names += $label.Current.Name }
-    foreach ($text in $names) {
+    foreach ($text in (Get-Names $Info)) {
       if ([string]::IsNullOrEmpty($text)) { continue }
       if ($secretName.IsMatch((Get-Plain ([string]$text)))) { return $true }
     }
@@ -272,7 +281,10 @@ while ($queue.Count -gt 0 -and -not $truncated) {
               if ($script:wordsLeft) { $textCut = $true }
               if ($null -ne $words -and $words.Length -gt 0) {
                 if ($words.Length -ge $charLimit) { $textCut = $true }
-                $texts.Add('{"control":' + (ConvertTo-JsonString $name) + ',"text":' +
+                # What names the box goes with its words, so that the caller can judge once more whether it holds a secret.
+                $named = (@(Get-Names $info | Where-Object { -not [string]::IsNullOrEmpty($_) } |
+                  ForEach-Object { ConvertTo-JsonString (Cut-Text ([string]$_) $maxNameChars) })) -join ','
+                $texts.Add('{"control":' + (ConvertTo-JsonString $name) + ',"named":[' + $named + '],"text":' +
                   (ConvertTo-JsonString (Cut-Text $words $charLimit)) + '}')
               }
             } else {

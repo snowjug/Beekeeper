@@ -6,7 +6,7 @@
  * trusted at all.
  */
 import { z } from 'zod';
-import { asRead, countHidden, singleLine, stripHidden } from '@shared/guardian/text';
+import { countHidden, singleLine, stripHidden } from '@shared/guardian/text';
 import type { Logger } from '@shared/logger';
 import {
   INTERACTIVE_KINDS,
@@ -18,7 +18,7 @@ import {
   MAX_UI_TEXTS,
   MAX_UI_TITLE_CHARS,
   MAX_UI_VISITS,
-  SECRET_NAME,
+  namesSecret,
   UI_STATES,
   type UiControl,
   type UiRect,
@@ -133,7 +133,18 @@ const ReplySchema = z.object({
     )
     .max(MAX_ENTRIES),
   texts: z
-    .array(z.object({ control: z.string().default(''), text: z.string() }))
+    .array(
+      z.object({
+        control: z.string().default(''),
+        /**
+         * Everything that names the box (what it is called, its id, its help text, its label), as the helper read it when it
+         * judged whether the box holds a secret: the helper is not the only one to judge, so that a mistake of one of the two
+         * does not hand a secret to a model.
+         */
+        named: z.array(z.string()).max(8).default([]),
+        text: z.string(),
+      }),
+    )
     .max(MAX_ENTRIES)
     .default([]),
   truncated: z.boolean().default(false),
@@ -250,8 +261,9 @@ function textsOf(reply: Reply, hidden: Concealed): { texts: UiText[]; cut: boole
   let left = reply.textCut;
   for (const entry of reply.texts) {
     // The helper does not read a box that holds a secret. If one of its boxes is named like such a box all the same (a word
-    // of the name was hidden from it), its words are not passed on: the name is read as a person reads it.
-    if (SECRET_NAME.test(asRead(entry.control))) {
+    // of the name was hidden from it, or its matching went wrong), its words are not passed on: every name that the helper
+    // looked at is read as a person reads it.
+    if ([entry.control, ...entry.named].some(namesSecret)) {
       left = true;
       continue;
     }

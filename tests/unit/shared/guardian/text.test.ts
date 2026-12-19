@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { countHidden, isInvisibleCodePoint, singleLine, stripHidden } from '@shared/guardian/text';
+import {
+  asRead,
+  countHidden,
+  isInvisibleCodePoint,
+  singleLine,
+  stripHidden,
+} from '@shared/guardian/text';
 
 describe('hidden characters', () => {
   it.each([
@@ -71,6 +77,26 @@ describe('hidden characters', () => {
     expect(isInvisibleCodePoint(0x110000)).toBe(false);
     expect(isInvisibleCodePoint(1.5)).toBe(false);
     expect(isInvisibleCodePoint(Number.NaN)).toBe(false);
+  });
+});
+
+describe('asRead', () => {
+  it('takes out what is not seen and writes look-alike forms plainly', () => {
+    expect(asRead('P\u200bI\u034fN')).toBe('PIN');
+    expect(asRead('\uff30\uff29\uff2e')).toBe('PIN');
+    expect(asRead('\ufb01nd')).toBe('find');
+  });
+
+  it('writes the dotted capital I and the dotless i of Turkish as the letters that a list of words is made of', () => {
+    expect(asRead('P\u0130N')).toBe('PIN');
+    expect(asRead('p\u0131n')).toBe('pin');
+    // A capital I and a dot above it, as two characters, are put together by the normal form into the dotted capital I.
+    expect(asRead('PI\u0307N')).toBe('PIN');
+    expect(asRead('SECUR\u0130TY \u0131')).toBe('SECURITY i');
+  });
+
+  it('leaves the other letters of Turkish as they are', () => {
+    expect(asRead('\u015e\u00e7\u011f\u00f6\u00fc')).toBe('\u015e\u00e7\u011f\u00f6\u00fc');
   });
 });
 

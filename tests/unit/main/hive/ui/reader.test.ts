@@ -477,6 +477,44 @@ describe('what an app chose to call things', () => {
     expect(window.concealed).toBe('');
   });
 
+  it('does not pass on the words of a box whose name has the words of a secret a line, a tab or a run of spaces apart, or a Turkish capital I', async () => {
+    const block = (control: string, text: string) => ({ control, text });
+    const { reader } = setup(
+      reply({
+        texts: [
+          block('API\nkey', 'visible-sensitive-value'),
+          block('API\tkey', 'visible-sensitive-value'),
+          block('API  key', 'visible-sensitive-value'),
+          block('Security\r\ncode', '123'),
+          block('Card  number', '4111'),
+          block('P\u0130N', '4821'),
+          block('Notes', 'visible words'),
+        ],
+      }),
+    );
+    const window = await reader.read(TARGET, SIGNAL);
+    expect(window.texts).toEqual([{ control: 'Notes', text: 'visible words' }]);
+    expect(window.textCut).toBe(true);
+    expect(JSON.stringify(window)).not.toContain('visible-sensitive-value');
+  });
+
+  it('does not pass on the words of a box that something else than its name says holds a secret: its id, its help or its label, as the helper names them', async () => {
+    const block = (control: string, named: string[], text: string) => ({ control, named, text });
+    const { reader } = setup(
+      reply({
+        texts: [
+          block('Field', ['Field', 'txt_pin', '', ''], '4821'),
+          block('Field', ['Field', '', 'Your API key', ''], 'sk-abc'),
+          block('Field', ['Field', '', '', 'Security\ncode'], '123'),
+          block('Notes', ['Notes', 'notesBox', 'Free text', 'Your notes'], 'visible words'),
+        ],
+      }),
+    );
+    const window = await reader.read(TARGET, SIGNAL);
+    expect(window.texts).toEqual([{ control: 'Notes', text: 'visible words' }]);
+    expect(window.textCut).toBe(true);
+  });
+
   it('keeps the words of a box whose name only looks like one that holds a secret', async () => {
     const block = (control: string, text: string) => ({ control, text });
     const { reader } = setup(

@@ -3,6 +3,7 @@
  * text in its documents and edit boxes. Plain data, made by the main process from what a helper script reports.
  * Everything in it is text that an app or a web page chose, so it is data for a model and never an instruction.
  */
+import { asRead } from '../guardian/text';
 
 /** The most controls of a window that are read, and the longest name of one. */
 export const MAX_UI_CONTROLS = 250;
@@ -20,10 +21,17 @@ export const MAX_UI_VISITS = 3000;
 /**
  * What the name of an edit box or a document says when the box holds a secret: the words of such a box are never read. The
  * helper script holds this very list, and a test holds the two to each other. A name is matched as a person reads it, with
- * what cannot be seen taken out and look-alike forms written plainly.
+ * what cannot be seen taken out and look-alike forms written plainly (see `namesSecret`). The words of a name of two words
+ * may be a line, a tab, a run of spaces, a dash, a dot or an underscore apart, or not apart at all (an id is often written
+ * "apiKey"), and a short word like "pin" is only a word if no letter comes before or after it.
  */
 export const SECRET_NAME =
-  /pass(word|code|phrase)|secret|\bpin\b|\bcvv\b|\bcvc\b|security code|card number|api key|token/i;
+  /pass[\s_.-]*(word|code|phrase)|secret|(?<![a-z])(pin|cvv|cvc)(?![a-z])|security[\s_.-]*code|card[\s_.-]*number|api[\s_.-]*key|token/i;
+
+/** Whether a name (of a box, its id, its help text or its label) says that the box holds a secret, as a person reads it. */
+export function namesSecret(name: string): boolean {
+  return SECRET_NAME.test(asRead(name));
+}
 
 /** A rectangle of the screen, in pixels of the whole desktop. */
 export interface UiRect {

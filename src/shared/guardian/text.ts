@@ -10,6 +10,7 @@
 const HIDDEN = /[\p{Default_Ignorable_Code_Point}\p{Cf}\p{Cc}]/gu;
 const INVISIBLE = /^[\p{Default_Ignorable_Code_Point}\p{Cf}]$/u;
 const WHITESPACE = new Set(['\n', '\r', '\t']);
+const TURKISH_I = /[\u0130\u0131]/g;
 
 /** Characters that render as nothing or that reorder the text around them. */
 export function isInvisibleCodePoint(codePoint: number): boolean {
@@ -42,12 +43,15 @@ export function stripHidden(text: string): string {
 
 /**
  * The text as a person reads it: hidden characters gone and look-alike forms (full-width letters, ligatures) written
- * plainly. What is matched against a word list (a button that pastes or sends, a window that asks for a password, a
- * secret) is matched on this, so that a word cannot be made to slip past by a character that is not seen. Look-alike
- * letters of other alphabets are not made plain by it.
+ * plainly, and so are the dotted capital I and the dotless i of Turkish (no normal form makes them the letters that a
+ * list of words is made of). What is matched against a word list (a button that pastes or sends, a window that asks for
+ * a password, a secret) is matched on this, so that a word cannot be made to slip past by a character that is not seen.
+ * Look-alike letters of other alphabets are not made plain by it.
  */
 export function asRead(text: string): string {
-  return stripHidden(text).normalize('NFKC');
+  return stripHidden(text)
+    .normalize('NFKC')
+    .replace(TURKISH_I, (letter) => (letter === '\u0130' ? 'I' : 'i'));
 }
 
 /** One short line: hidden characters gone, whitespace collapsed, cut to `max` with an ellipsis. */

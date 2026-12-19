@@ -75,13 +75,19 @@ describe('ui-tree.ps1', () => {
   it('never reads the words of a password box, or of a box whose name says that it holds a secret', () => {
     expect(CODE).toMatch(/if \(\$holdsWords -and -not \(Test-Secret \$info\)\)/);
     expect(CODE).toContain('if ($Info.IsPassword) { return $true }');
-    for (const word of ['pass(word|code|phrase)', 'secret', '\\bcvv\\b', 'card number', 'token']) {
+    for (const word of [
+      'pass[\\s_.-]*(word|code|phrase)',
+      'secret',
+      '(?<![a-z])(pin|cvv|cvc)(?![a-z])',
+      'card[\\s_.-]*number',
+      'token',
+    ]) {
       expect(CODE).toContain(word);
     }
   });
 
   it('tells a secret by everything that names the box, as a person reads it, and leaves alone a box that cannot be asked', () => {
-    const body = /function Test-Secret \{[\s\S]*?\n\}/.exec(CODE)?.[0] ?? '';
+    const names = /function Get-Names \{[\s\S]*?\n\}/.exec(CODE)?.[0] ?? '';
     // Whatever the box is called, labelled or described by, over the whole name and not the part that is kept.
     for (const source of [
       '$Info.Name',
@@ -89,14 +95,23 @@ describe('ui-tree.ps1', () => {
       '$Info.HelpText',
       '$Info.LabeledBy',
     ]) {
-      expect(body).toContain(source);
+      expect(names).toContain(source);
     }
+    const body = /function Test-Secret \{[\s\S]*?\n\}/.exec(CODE)?.[0] ?? '';
+    expect(body).toContain('foreach ($text in (Get-Names $Info))');
     // The names are matched as they read, and never as they are written.
     expect(body).toContain('$secretName.IsMatch((Get-Plain ([string]$text)))');
     expect(body).not.toContain('$secretName.IsMatch($text)');
     // A box that cannot be asked about is one that is not read.
     expect(body).toMatch(/\} catch \{ return \$true \}\s*\}$/);
     expect(CODE).not.toMatch(/Test-Secret \$name/);
+  });
+
+  it('gives the names that it judged by with the words of each box, so that the caller can judge once more', () => {
+    expect(CODE).toContain(`',"named":[' + $named + '],"text":'`);
+    expect(CODE).toMatch(/\$named = \(@\(Get-Names \$info \|/);
+    // They are the very names that Test-Secret asks, and each is cut to the length of a name.
+    expect(CODE).toContain('ConvertTo-JsonString (Cut-Text ([string]$_) $maxNameChars)');
   });
 
   it('writes a name as it reads: what cannot be seen is taken out, look-alike forms are made plain, and what that brought up is taken out again', () => {
@@ -109,7 +124,11 @@ describe('ui-tree.ps1', () => {
     expect(last).toBeLessThan(made);
     // The call that takes out what the normal forms brought up wraps the normalising one.
     expect(body).toMatch(
-      /return \$unseen\.Replace\(\$[A-Za-z]+\.Normalize\(\[System\.Text\.NormalizationForm\]::FormKC\), ''\)/,
+      /\$plain = \$unseen\.Replace\(\$[A-Za-z]+\.Normalize\(\[System\.Text\.NormalizationForm\]::FormKC\), ''\)/,
+    );
+    // The dotted capital I and the dotless i of Turkish are written as I and i, once everything else is plain.
+    expect(body).toMatch(
+      /return \$plain\.Replace\(\[string\]\[char\]0x0130, 'I'\)\.Replace\(\[string\]\[char\]0x0131, 'i'\)/,
     );
   });
 
@@ -140,8 +159,19 @@ describe('ui-tree.ps1', () => {
         CODE,
       )?.[1];
     expect(quoted).toBe(SECRET_NAME.source);
-    expect(CODE).toMatch(/RegexOptions\]::IgnoreCase\)/);
     expect(SECRET_NAME.flags).toBe('i');
+  });
+
+  it('matches without regard to case and to the culture of the PC: on one of Turkish settings the capital of i is not I', () => {
+    const made = /\$secretName = [\s\S]*?\)$/m.exec(CODE)?.[0] ?? '';
+    expect(made).toContain(
+      '[System.Text.RegularExpressions.RegexOptions]::IgnoreCase -bor [System.Text.RegularExpressions.RegexOptions]::CultureInvariant',
+    );
+    // No pattern of the script is made to match without regard to case by the culture of the PC.
+    const options = [...CODE.matchAll(/RegexOptions\]::IgnoreCase\b[^)\n]*/g)].map((one) => one[0]);
+    expect(options.length).toBeGreaterThan(0);
+    for (const one of options) expect(one).toContain('CultureInvariant');
+    expect(CODE).not.toMatch(/\.To(Lower|Upper)\(\)/);
   });
 
   it('never reads the value of a box that does not say which part of it is in view: a box that was scrolled shows the end of it', () => {
