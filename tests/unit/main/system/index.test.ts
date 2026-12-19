@@ -75,6 +75,63 @@ describe('createSystemApi', () => {
     ]);
   });
 
+  it('reads a window through UI Automation with the helper script, the arguments that it is given and its own limit of time', async () => {
+    const reply = { controls: [] };
+    const { exec, calls } = fakeExec(() => ({ stdout: successReply(reply), stderr: '' }));
+    const { api } = create({ exec });
+    const signal = new AbortController().signal;
+    const got = await api.readWindowTree(
+      {
+        WindowHandle: 4242,
+        ProcessId: 77,
+        MaxControls: 250,
+        MaxTexts: 3,
+        MaxTextChars: 4000,
+        MaxVisits: 3000,
+      },
+      signal,
+    );
+    expect(got).toEqual(reply);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.args).toEqual(
+      expect.arrayContaining([
+        '-File',
+        `${RESOURCES}\\scripts\\ui-tree.ps1`,
+        '-WindowHandle',
+        '4242',
+        '-ProcessId',
+        '77',
+        '-MaxVisits',
+        '3000',
+      ]),
+    );
+    // Not the 15 seconds of the other helpers: a window is read in a few, and a reader that waits longer is a stuck one.
+    expect(calls[0]?.options?.timeout).toBe(12_000);
+    expect(calls[0]?.options?.signal).toBe(signal);
+  });
+
+  it('starts nothing to read a window for a task that was stopped already', async () => {
+    const { exec, calls } = fakeExec();
+    const { api } = create({ exec });
+    const stop = new AbortController();
+    const reason = new Error('stopped');
+    stop.abort(reason);
+    await expect(
+      api.readWindowTree(
+        {
+          WindowHandle: 1,
+          ProcessId: 2,
+          MaxControls: 1,
+          MaxTexts: 1,
+          MaxTextChars: 1,
+          MaxVisits: 1,
+        },
+        stop.signal,
+      ),
+    ).rejects.toBe(reason);
+    expect(calls).toHaveLength(0);
+  });
+
   it('lets the caller choose the cache folder', async () => {
     const { api, calls } = create({ cacheDir: 'D:\\cache' });
     await api.getVolume();

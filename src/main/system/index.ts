@@ -12,7 +12,7 @@ import {
   type ExecFileFn,
   type SpawnDetachedFn,
 } from './exec';
-import { createPowerShellRunner } from './powershell';
+import { createPowerShellRunner, type ScriptArgs } from './powershell';
 import { createScreenshotApi, type CapturedScreen } from './screenshots';
 import { createShellApi } from './shell';
 import { createSystemInfoApi, nodeHost, type HostInfo } from './sysinfo';
@@ -51,7 +51,16 @@ export interface SystemApiRuntime extends SystemApi {
    * so the first "open <app>" is instant; resolves with the number of indexed apps.
    */
   refreshApps(): Promise<number>;
+  /**
+   * Runs the helper that reads a window through UI Automation and resolves with what it reported. The window reader of the
+   * Queen's tools names the window and checks the reply: nothing here knows what a window is. A window is read in a few
+   * seconds, so the helper has a limit of its own, and the signal ends it wherever it is.
+   */
+  readWindowTree(args: ScriptArgs, signal: AbortSignal): Promise<unknown>;
 }
+
+/** The longest that reading a window may take: a helper that takes longer is stuck, and the task goes on without it. */
+const READ_WINDOW_TIMEOUT_MS = 12_000;
 
 function defaultSleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -106,6 +115,8 @@ export function createSystemApi(options: SystemApiOptions): SystemApiRuntime {
     ...createBatteryApi(runner),
     ...createSystemInfoApi({ host: options.host ?? nodeHost, env, platform, sleep }),
     ...createShellApi({ runner, exec, spawnDetached, paths, platform, logger }),
+    readWindowTree: (args, signal) =>
+      runner.run('ui-tree', args, { signal, timeoutMs: READ_WINDOW_TIMEOUT_MS }),
     ...createScreenshotApi({
       capture: options.capture,
       picturesDir: options.picturesDir,
