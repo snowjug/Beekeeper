@@ -67,6 +67,8 @@ const COVERED =
 const MARK_NOT_PLACED =
   'The mark could not be placed. Look at the screen again with look_at_screen, then mark the control again.';
 const READ_AGAIN = 'That read is not kept any more (the last three are). Read the window again.';
+const NOT_COMPARED =
+  'The wait ended before the window could be read again, so it is not known whether anything changed. Read the window with read_window to see it as it is now.';
 
 export interface UiToolsHost {
   reader: WindowReader;
@@ -154,13 +156,20 @@ export function createUiTools(host: UiToolsHost): UiTools {
     return reads;
   };
 
-  /** The window that the user is working in: the first that is not Beekeeper's own or a bar or mark that lies over it. */
+  /**
+   * The window that the user is working in: the one that has the keys when it is a window of the user's (it may lie over the
+   * others, as a pinned calculator does), and otherwise the first that is not Beekeeper's own, a mark that lets every click
+   * through, or a bar that lies over the rest. While a window of Beekeeper's own has the keys (a question that is open), what
+   * the user was working in is not known, and the first window that does not lie over the others is the one.
+   */
   async function frontWindow(signal: AbortSignal): Promise<Front> {
     const visible = await host.windows.visible(signal);
     if (visible === null) return { ok: false, message: NO_WINDOW };
-    const front = visible.find(
-      (window) => !window.own && window.topmost !== true && window.clickThrough !== true,
-    );
+    const usable = visible.filter((window) => !window.own && window.clickThrough !== true);
+    const keys = await host.windows.foreground(signal);
+    const front =
+      (keys === null ? undefined : usable.find((window) => window.id === keys.id)) ??
+      usable.find((window) => window.topmost !== true);
     return front === undefined
       ? { ok: false, message: NOTHING_IN_FRONT }
       : { ok: true, window: front };
@@ -469,6 +478,8 @@ export function createUiTools(host: UiToolsHost): UiTools {
           let settled: Changes | null = null;
           let weak: string[] = [];
           let other = false;
+          /** How many reads were compared with the one that the wait began from: none, and nothing is known of a change. */
+          let compared = 0;
           /** The end of the wait came while a read was under way. */
           let cutOff = false;
           try {
@@ -486,6 +497,7 @@ export function createUiTools(host: UiToolsHost): UiTools {
               }
               if (got.read.concealed !== '') hidden.push(got.read.concealed);
               const changes = changesBetween(base.window, got.read);
+              compared += 1;
               weak = changes.weak;
               if (changes.strong.length === 0) {
                 pending = null;
@@ -518,6 +530,9 @@ export function createUiTools(host: UiToolsHost): UiTools {
               ...lines.map((one) => `- ${one}`),
               'Read the window again with read_window to see it as it is now.',
             ].join('\n');
+          } else if (compared === 0) {
+            // No read was ever compared (the first did not answer before the end): that is no evidence of no change.
+            said = NOT_COMPARED;
           } else {
             said = [
               `Nothing changed in the window in ${elapsed} ${elapsed === 1 ? 'second' : 'seconds'}.`,

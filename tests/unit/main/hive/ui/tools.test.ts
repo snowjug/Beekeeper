@@ -401,6 +401,28 @@ describe('reading the window in front', () => {
     expect(reader.calls[0]?.target.id).toBe(notepad.id);
   });
 
+  it('reads a window that is always on top when it is the one that has the keys, and not the one behind it', async () => {
+    const bar = win('beekeeper', 'Beekeeper', SCREEN_BOUNDS, { own: true, topmost: true });
+    const taskbar = win('explorer', 'Taskbar', SCREEN_BOUNDS, { topmost: true });
+    const pinned = win('calc', 'Calculator', SCREEN_BOUNDS, { topmost: true });
+    const notepad = win('notepad', 'Untitled - Notepad');
+    const windows = new FakeWindows([bar, taskbar, pinned, notepad]);
+    windows.front = pinned;
+    const { run, task, reader } = await started({ windows });
+    expect((await run(task, 'read_window')).status).toBe('done');
+    expect(reader.calls[0]?.target.id).toBe(pinned.id);
+  });
+
+  it('does not take a mark that lets every click through for the window of the user, though it says that it has the keys', async () => {
+    const mark = win('deskdive', 'mark', SCREEN_BOUNDS, { clickThrough: true, topmost: true });
+    const notepad = win('notepad', 'Untitled - Notepad');
+    const windows = new FakeWindows([mark, notepad]);
+    windows.front = mark;
+    const { run, task, reader } = await started({ windows });
+    expect((await run(task, 'read_window')).status).toBe('done');
+    expect(reader.calls[0]?.target.id).toBe(notepad.id);
+  });
+
   it.each([
     [
       'there is no window of the user',
@@ -725,6 +747,7 @@ describe('pointing at a control', () => {
         { topmost: true },
       );
       windows.windows = [popup, notepad];
+      windows.front = notepad;
       const outcome = await run(task, 'highlight_control', { control: 'r1.1' });
       expect(outcome.status).toBe('failed');
       expect(outcome.observation).toContain('Something else is over that control');
@@ -874,7 +897,7 @@ describe('waiting for a change', () => {
     expect(clock.now - begun).toBeGreaterThanOrEqual(SECONDS * 1000 - POLL_MS);
   });
 
-  it('is over at the end of the time it was asked for, though a read is under way, and that is no failure', async () => {
+  it('says that it could not tell, and not that nothing changed, when the end of the time came before the window was read again once', async () => {
     const { run, task, reader, deadlines } = await watching([same]);
     reader.hangs = true;
     const running = run(task, 'wait_for_change', { seconds: 2 });
@@ -883,9 +906,25 @@ describe('waiting for a change', () => {
     expect(deadlines[0]?.milliseconds).toBe(2000);
     deadlines[0]?.end();
     const outcome = await running;
+    // The end of the wait is no failure, and a read that did not answer is no evidence that nothing changed.
     expect(outcome.status).toBe('done');
-    expect(outcome.observation).toContain('Nothing changed');
-    expect(outcome.observation).toContain('in 1 second.');
+    expect(outcome.observation).not.toContain('Nothing changed');
+    expect(outcome.observation).toContain('not known whether anything changed');
+    expect(outcome.observation).toContain('read_window');
+  });
+
+  it('says that nothing changed when the reads before the one that was under way at the end showed no change', async () => {
+    const { run, task, reader, deadlines } = await watching([same]);
+    reader.whileReading = (call) => {
+      if (call === 2) reader.hangs = true;
+    };
+    const running = run(task, 'wait_for_change', { seconds: 10 });
+    await vi.waitFor(() => expect(reader.calls).toHaveLength(2));
+    deadlines[0]?.end();
+    const outcome = await running;
+    expect(outcome.status).toBe('done');
+    expect(outcome.observation).toContain('Nothing changed in the window');
+    expect(outcome.observation).not.toContain('not known');
   });
 
   describe('when a read is under way as the time ends, what the reads before it showed is held to the rules as they are then', () => {

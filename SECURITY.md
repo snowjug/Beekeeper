@@ -387,8 +387,10 @@ architecture is built around "renderers cannot do anything the main process has 
   disabled or have the keyboard focus) and, when the task asks, the words in view in its documents and edit boxes. It is
   handed to the model as data: every name and title in quotes, one control to a line, scanned for instructions like any
   other text from the screen (what a name or a text was before the characters that cannot be seen were taken out is scanned
-  too, and shown to nobody). The window is the first of the user's that is not one of Beekeeper's own, a bar that lies over
-  it or a mark (never "the next one", and not the one that has the keys, which the question about using the screen takes): the
+  too, and shown to nobody). The window is the one that has the keys when it is one of the user's (it may be always on top, as
+  a pinned calculator is), and otherwise the first of the user's that is not one of Beekeeper's own, a bar that lies over the
+  others or a mark (never "the next one"; while a window of Beekeeper's own has the keys, which the question about using the
+  screen takes, what the user was working in is not known, and it is the first that does not lie over the others): the
   helper is told it by its handle and its process, both are checked in the reply, together with where the window is, and a
   reply whose title is another when the reading was over is not used. Nothing is read of a window of a password manager or
   of a program that is never touched, and not even its name is told (nor of a window of a program that Windows will not
@@ -408,7 +410,8 @@ architecture is built around "renderers cannot do anything the main process has 
   that is on top where the control is must be the window that was read (a pop-up over it stops the mark), and the task must
   have looked at the screen, as for any box. The reading goes through PowerShell with a limit of 12 seconds and the signal of
   the task, so a stop ends it, it presses, types, fills in and moves nothing, a wait is a wake-up and no proof (a change is
-  told only when two reads in a row show the same change, in full), and a task may make at most 60 reads and 30 waits.
+  told only when two reads in a row show the same change, in full; a wait that ended before one read could be compared says
+  that it is not known whether anything changed, and never that nothing did), and a task may make at most 60 reads and 30 waits.
   Limits: UI Automation does not see into every program (one that runs with more rights, a game, a program that draws its
   own controls, a page that a browser has not opened to it): the reply says so, and a picture is the way then; the list of
   secret words is English, and look-alike letters of other alphabets (a Cyrillic "a" in "password") are not made plain by it; a
