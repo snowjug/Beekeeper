@@ -1,5 +1,5 @@
 import { displayNameFor, matchAliases, queryVariants } from '../../system/appAliases';
-import type { CloseAppResult } from '../../system/types';
+import type { CloseAppResult, ProcessIdentity } from '../../system/types';
 import { matchLeadingVerb, stripArticles } from '../text';
 import { defineCommand } from '../types';
 import { failureResult, statusCard } from './cards';
@@ -7,6 +7,11 @@ import { failureResult, statusCard } from './cards';
 export interface CloseAppSlots {
   /** The app name as spoken, without articles ("vs code"). */
   query: string;
+  /**
+   * The processes that a task was asked about before this runs, which are the ones that may be closed, and no others:
+   * the name may come to mean another process by the time it is closed. Absent for what the user says or types.
+   */
+  only?: readonly ProcessIdentity[];
 }
 
 const CLOSE_VERBS = [
@@ -120,14 +125,15 @@ export const closeAppCommand = defineCommand<CloseAppSlots>({
     return { slots: { query }, score };
   },
 
-  async run({ query }, ctx) {
+  async run({ query, only }, ctx) {
     const { system, confirm } = ctx.services;
     const name = displayNameFor(query);
+    const checked = only === undefined ? {} : { only };
 
     let result: CloseAppResult;
     try {
       // The windows are asked to close for this request: one that is replaced or stopped meanwhile closes nothing.
-      result = await system.closeApp(query, { signal: ctx.signal });
+      result = await system.closeApp(query, { signal: ctx.signal, ...checked });
     } catch (error) {
       return failureResult(ctx, `close ${name}`, error);
     }
@@ -156,7 +162,7 @@ export const closeAppCommand = defineCommand<CloseAppSlots>({
       confirmLabel: 'Force close',
       danger: true,
       run: async () => {
-        await system.closeApp(query, { force: true });
+        await system.closeApp(query, { force: true, ...checked });
       },
     });
     return { cards: [card], speech: `${name} didn't close. Force close it?`, pin: true };

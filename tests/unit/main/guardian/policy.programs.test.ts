@@ -1,0 +1,97 @@
+import { describe, expect, it } from 'vitest';
+import { ActionTargetSchema, GuardianSchema, type GuardianSettings } from '@shared/guardian/policy';
+import { decide, type PolicyContext, type PolicyInput } from '@main/guardian/policy';
+import { programsOf } from '@main/system/appPrograms';
+
+function run(
+  input: PolicyInput,
+  settings: Partial<GuardianSettings> = {},
+  context: Omit<PolicyContext, 'settings' | 'programsOf'> = {},
+) {
+  return decide(input, { settings: GuardianSchema.parse(settings), programsOf, ...context });
+}
+
+/** A step that is asked for by one name and affects the programs that were found for it. */
+const closing = (programs: string[], app = 'neutral editor'): PolicyInput => ({
+  kind: 'app.close',
+  target: { app, programs },
+});
+const clicking = (programs: string[], app = 'notepad'): PolicyInput => ({
+  kind: 'input.click',
+  target: { app, programs },
+});
+
+describe('a step that affects programs other than the one that it was asked for by name', () => {
+  it.each(['keepass', 'bitwarden', 'windowsterminal', 'cmd'])(
+    'is refused when one of them is %s, which is never touched, whatever name it was asked for in',
+    (program) => {
+      for (const autonomy of ['suggest', 'ask', 'ask-risky', 'allow-list'] as const) {
+        const result = run(closing(['notepad', program]), { autonomy });
+        expect(result, `${autonomy} ${program}`).toMatchObject({
+          verdict: 'deny',
+          code: 'app-blocked',
+        });
+      }
+    },
+  );
+
+  it('is refused when the user said never for one of them', () => {
+    const settings: Partial<GuardianSettings> = { appRules: [{ app: 'chrome', access: 'never' }] };
+    expect(run(closing(['notepad', 'chrome']), settings)).toMatchObject({
+      verdict: 'deny',
+      code: 'app-blocked',
+    });
+    // The same step without that program is held to the rest only.
+    expect(run(closing(['notepad']), settings).verdict).not.toBe('deny');
+  });
+
+  it('asks when the user wants to be asked about one of them, though the others are allowed and the level would let it go on', () => {
+    const settings: Partial<GuardianSettings> = {
+      autonomy: 'allow-list',
+      appRules: [
+        { app: 'notepad', access: 'allow' },
+        { app: 'chrome', access: 'ask' },
+      ],
+    };
+    expect(run(clicking(['chrome']), settings)).toMatchObject({ verdict: 'ask', code: 'app-ask' });
+    expect(run(clicking([]), settings)).toMatchObject({ verdict: 'allow', code: 'autonomous' });
+  });
+
+  it('is held to the rules for every one of them: a program that is allowed does not make another so', () => {
+    const settings: Partial<GuardianSettings> = {
+      autonomy: 'allow-list',
+      appRules: [{ app: 'notepad', access: 'allow' }],
+    };
+    expect(run(clicking([]), settings)).toMatchObject({ verdict: 'allow', code: 'autonomous' });
+    expect(run(clicking(['notepad']), settings)).toMatchObject({ verdict: 'allow' });
+    expect(run(clicking(['paint']), settings)).toMatchObject({
+      verdict: 'ask',
+      code: 'not-allow-listed',
+    });
+  });
+
+  it('knows a program by the other names that it goes by, as the name of the app is known', () => {
+    // "Task Manager" is "taskmgr" to Windows: a program that was found as one is the other.
+    expect(run(closing(['taskmgr']))).toMatchObject({ verdict: 'deny', code: 'app-blocked' });
+  });
+});
+
+describe('the programs of a step as the schema takes them', () => {
+  it('are a short list of names', () => {
+    expect(
+      ActionTargetSchema.safeParse({ app: 'x', programs: ['notepad', 'chrome'] }).success,
+    ).toBe(true);
+    expect(
+      ActionTargetSchema.safeParse({ programs: Array.from({ length: 20 }, () => 'a') }).success,
+    ).toBe(true);
+  });
+
+  it.each([
+    ['too many', { programs: Array.from({ length: 21 }, () => 'a') }],
+    ['a name that is too long', { programs: ['x'.repeat(261)] }],
+    ['an empty name', { programs: [''] }],
+    ['something that is no list', { programs: 'notepad' }],
+  ])('are refused: %s', (_what, target) => {
+    expect(ActionTargetSchema.safeParse(target).success).toBe(false);
+  });
+});

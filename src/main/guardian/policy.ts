@@ -216,8 +216,9 @@ interface StepProgram {
 
 /**
  * The programs a step is about: the app that it names, in the window that it names, the program that Windows hands its
- * address or file to, and the program that a shortcut it starts leads to. The others have no window yet, so no title can
- * be known for them.
+ * address or file to, the program that a shortcut it starts leads to, and every program that a name that only comes close
+ * to them was found to mean (the processes that closing an app by a name would close). The others have no window yet, so
+ * no title can be known for them.
  */
 function programsOfStep(target: ActionTarget | undefined, ctx: PolicyContext): StepProgram[] {
   const programs: StepProgram[] = [];
@@ -234,6 +235,9 @@ function programsOfStep(target: ActionTarget | undefined, ctx: PolicyContext): S
   }
   if (target?.program !== undefined) {
     programs.push({ app: target.program, also: ctx.programsOf?.(target.program) ?? [] });
+  }
+  for (const program of target?.programs ?? []) {
+    programs.push({ app: program, also: ctx.programsOf?.(program) ?? [] });
   }
   return programs;
 }

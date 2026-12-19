@@ -201,6 +201,9 @@ export function isOffLimits(
   );
 }
 
+/** The most programs that one step is asked about at once: more than that is refused and never cut short. */
+export const MAX_TARGET_PROGRAMS = 20;
+
 /** What the tool says it is about to touch. Every field is data from the tool, never a command. */
 export const ActionTargetSchema = z
   .object({
@@ -223,6 +226,12 @@ export const ActionTargetSchema = z
      * (a shortcut may be called what it likes): the rules for apps hold for it as well as for the names.
      */
     program: z.string().max(260).optional(),
+    /**
+     * Every program that the step affects when it is asked for by a name that only comes close to them (closing an app by
+     * the name that was said, which may be the prefix of a password manager or the end of the title of a window of a
+     * shell): the rules for apps, and the list of programs that are never touched, hold for each of them.
+     */
+    programs: z.array(z.string().min(1).max(260)).max(MAX_TARGET_PROGRAMS).optional(),
     /** File or folder the action reads or changes. */
     path: z.string().max(1024).optional(),
     /** Visible text of the control being used ("Send", "Delete"), as the tool says it: a model's own words. */

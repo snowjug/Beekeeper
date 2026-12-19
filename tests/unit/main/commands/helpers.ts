@@ -98,6 +98,7 @@ export function createFakeSystem(overrides: Partial<SystemApi> = {}): SystemApi 
   return {
     findApps: vi.fn(() => Promise.resolve([])),
     launchApp: vi.fn(() => Promise.resolve()),
+    findOpenApps: vi.fn(() => Promise.resolve({ processes: [] })),
     closeApp: vi.fn(() => Promise.resolve({ status: 'closed' as const, processes: [] })),
     openSettingsPage: vi.fn(() => Promise.resolve()),
     lockWorkstation: vi.fn(() => Promise.resolve()),

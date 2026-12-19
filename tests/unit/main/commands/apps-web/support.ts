@@ -31,6 +31,7 @@ export type SystemMocks = { [K in keyof SystemApi]: Mock<SystemApi[K]> };
 const SYSTEM_METHODS: ReadonlyArray<keyof SystemApi> = [
   'findApps',
   'launchApp',
+  'findOpenApps',
   'closeApp',
   'openSettingsPage',
   'lockWorkstation',

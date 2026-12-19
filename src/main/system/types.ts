@@ -55,6 +55,18 @@ export interface CloseAppResult {
   processes: RunningProcess[];
 }
 
+/** A process as it is told from another: its id alone is not enough, since an id is used again for another program. */
+export interface ProcessIdentity {
+  pid: number;
+  /** Process image name without extension, as in `RunningProcess`. */
+  name: string;
+}
+
+export interface OpenApps {
+  /** The running processes that closing the name would close; empty when none runs, or the only one is part of Windows. */
+  processes: RunningProcess[];
+}
+
 export type SettingsPage = 'wifi' | 'bluetooth' | 'display' | 'sound';
 
 export interface VolumeState {
@@ -97,13 +109,21 @@ export interface SystemApi {
    */
   launchApp(app: InstalledApp, signal?: AbortSignal): Promise<void>;
   /**
+   * The running processes that `closeApp(query)` would close, found as it finds them (the same windows and the same
+   * choice) and closing nothing. A task is held to the rules for these programs, and not for the name that was said: a
+   * name that comes close to a password manager, or that ends the title of a window of a shell, is a request to close
+   * that program. A `signal` that aborts stops the call.
+   */
+  findOpenApps(query: string, signal?: AbortSignal): Promise<OpenApps>;
+  /**
    * Gracefully closes windows of apps matching `query`. With `force`, kills what remains. A `signal` that aborts
    * before a window is asked to close, or before a program is ended, stops the call: it rejects with the reason and
-   * closes or ends nothing more.
+   * closes or ends nothing more. With `only`, nothing is closed or ended that is not one of those processes (the same
+   * id and the same name): when the name has come to mean another one by now, nothing is closed and the call rejects.
    */
   closeApp(
     query: string,
-    options?: { force?: boolean; signal?: AbortSignal },
+    options?: { force?: boolean; signal?: AbortSignal; only?: readonly ProcessIdentity[] },
   ): Promise<CloseAppResult>;
 
   // --- shell ----------------------------------------------------------------

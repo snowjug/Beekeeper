@@ -38,6 +38,7 @@ function plan(
   confirmations?: Extract<ToolPlan, { ok: true }>['confirmations'],
   opens?: HandedOver,
   launches?: string,
+  closes?: string,
 ): ToolPlan {
   return {
     ok: true,
@@ -47,6 +48,7 @@ function plan(
     ...(confirmations === undefined ? {} : { confirmations }),
     ...(opens === undefined ? {} : { opens }),
     ...(launches === undefined ? {} : { launches }),
+    ...(closes === undefined ? {} : { closes }),
   };
 }
 
@@ -116,13 +118,19 @@ const closeApp = defineTool({
   description:
     'Close an app by its name. It asks the app to close; if the app does not close (it may be asking to save work) Beekeeper asks the user whether to force it.',
   args: z.object({ name: appName }).strict(),
-  plan: ({ name }) =>
-    plan(
+  plan: ({ name }) => {
+    const query = name.toLowerCase().replace(/\s+/g, ' ');
+    return plan(
       'close-app',
-      { query: name.toLowerCase().replace(/\s+/g, ' ') },
+      { query },
       request('app.close', `Close ${name}`, { target: { app: name } }),
       { 'force-close': 'app.forceClose' },
-    ),
+      undefined,
+      undefined,
+      // What is closed is the processes that the name comes to, and it is those that Guardian is asked about.
+      query,
+    );
+  },
 });
 
 const openWebsite = defineTool({

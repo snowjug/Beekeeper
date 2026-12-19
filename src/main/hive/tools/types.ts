@@ -42,6 +42,13 @@ export type ToolPlan =
        * as the command will, adds its program to the step, and lets the command open that app and no other.
        */
       launches?: string;
+      /**
+       * The name of an app that the command closes, by the processes that the name comes to (a prefix of the name of a
+       * password manager, or the end of the title of a window of a shell, is a request to close that program): those
+       * programs, and not the name that was said, are what Guardian's rules for apps are held to. The executor finds
+       * them as the command will, adds them to the step, and lets the command close those processes and no others.
+       */
+      closes?: string;
     }
   | { ok: false; message: string };
 

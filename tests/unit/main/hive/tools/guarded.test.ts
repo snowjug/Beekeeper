@@ -136,7 +136,14 @@ describe('the services of a step that can be stopped', () => {
 
   it('leave no call of the services without an answer, guarded or read: a new call has to be classified', () => {
     const reads: Record<Guarded, string[]> = {
-      system: ['findApps', 'getVolume', 'getBrightness', 'getBattery', 'getSystemInfo'],
+      system: [
+        'findApps',
+        'findOpenApps',
+        'getVolume',
+        'getBrightness',
+        'getBattery',
+        'getSystemInfo',
+      ],
       ui: ['stopSpeaking', 'cancelPending', 'getLastAnswerText'],
       notes: ['list'],
       timers: ['list', 'onFire'],

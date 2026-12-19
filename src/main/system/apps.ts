@@ -14,10 +14,12 @@ import {
   type AppMatch,
   type CloseAppResult,
   type InstalledApp,
+  type ProcessIdentity,
+  type RunningProcess,
   type SystemApi,
 } from './types';
 
-export type AppsApi = Pick<SystemApi, 'findApps' | 'launchApp' | 'closeApp'> & {
+export type AppsApi = Pick<SystemApi, 'findApps' | 'launchApp' | 'findOpenApps' | 'closeApp'> & {
   /** Rescans the Start menu in the background-friendly way; resolves with the number of indexed apps. */
   refreshApps(): Promise<number>;
 };
@@ -79,6 +81,10 @@ function parseRemainingPids(reply: unknown): Set<number> {
 function isProcessGone(error: unknown): boolean {
   return isRecord(error) && error.code === TASKKILL_NOT_FOUND;
 }
+
+/** What a process is told by from another: the id alone is not enough, an id is used again by another program. */
+const identityOf = (process: ProcessIdentity): string =>
+  `${process.pid}:${process.name.toLowerCase()}`;
 
 export function createAppsApi(options: AppsApiOptions): AppsApi {
   const { runner, exec, spawnDetached, fs, paths, logger, selfPid, readShortcut, programForFile } =
@@ -185,6 +191,25 @@ export function createAppsApi(options: AppsApiOptions): AppsApi {
     }
   }
 
+  /** The name of an app to close, or an error when there is none or it is too long to be one. */
+  function closableName(query: string): string {
+    const text = query.trim();
+    if (text === '' || text.length > MAX_QUERY_LENGTH) {
+      throw new SystemError('invalid-argument', 'Tell me which app to close.');
+    }
+    return text;
+  }
+
+  /** The windows that are open. They are listed while the task could have been stopped: nothing is done after a stop. */
+  async function openWindows(signal: AbortSignal | undefined): Promise<RunningProcess[]> {
+    signal?.throwIfAborted();
+    const windows = parseWindowList(
+      await runner.run('windows', {}, signal === undefined ? {} : { signal }),
+    );
+    signal?.throwIfAborted();
+    return windows;
+  }
+
   async function gracefulClose(
     matches: CloseAppResult['processes'],
     signal?: AbortSignal,
@@ -267,20 +292,15 @@ export function createAppsApi(options: AppsApiOptions): AppsApi {
       }
     },
 
+    async findOpenApps(query, signal) {
+      const text = closableName(query);
+      const windows = await openWindows(signal);
+      return { processes: matchProcesses(text, windows, selfPid).matches };
+    },
+
     async closeApp(query, closeOptions = {}) {
-      const text = query.trim();
-      if (text === '' || text.length > MAX_QUERY_LENGTH) {
-        throw new SystemError('invalid-argument', 'Tell me which app to close.');
-      }
-      const windows = parseWindowList(
-        await runner.run(
-          'windows',
-          {},
-          closeOptions.signal === undefined ? {} : { signal: closeOptions.signal },
-        ),
-      );
-      // The windows were listed while the task could have been stopped: nothing is closed or ended after that.
-      closeOptions.signal?.throwIfAborted();
+      const text = closableName(query);
+      const windows = await openWindows(closeOptions.signal);
       const { matches, protectedName } = matchProcesses(text, windows, selfPid);
       if (matches.length === 0) {
         if (protectedName !== null) {
@@ -290,6 +310,17 @@ export function createAppsApi(options: AppsApiOptions): AppsApi {
           );
         }
         return { status: 'not-running', processes: [] };
+      }
+      // What was checked is what is closed: the name may come to mean another process between the check and the closing
+      // (a window of another program that carries the same title, an id that another program has taken over).
+      if (closeOptions.only !== undefined) {
+        const checked = new Set(closeOptions.only.map(identityOf));
+        if (matches.some((match) => !checked.has(identityOf(match)))) {
+          throw new SystemError(
+            'failed',
+            'Something else than what was checked would have been closed, so nothing was closed.',
+          );
+        }
       }
       return closeOptions.force === true
         ? forceClose(text, matches, closeOptions.signal)

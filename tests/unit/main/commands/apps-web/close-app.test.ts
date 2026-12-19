@@ -139,6 +139,24 @@ describe('close-app run', () => {
     expect(closeApp).toHaveBeenLastCalledWith('notepad', { force: true });
   });
 
+  it('closes only what was checked when it is told what that was, politely and when the user forces it', async () => {
+    const closeApp = vi.fn((_query: string, options?: { force?: boolean }) =>
+      Promise.resolve<CloseAppResult>(
+        options?.force === true
+          ? { status: 'closed', processes: [process('notepad')] }
+          : { status: 'needs-force', processes: [process('notepad')] },
+      ),
+    );
+    const harness = createHarness({ system: { closeApp } });
+    const only = [{ pid: 100, name: 'notepad' }];
+    await runCommand(closeAppCommand, { query: 'notepad', only }, harness);
+    expect(closeApp).toHaveBeenCalledWith('notepad', { signal: harness.ctx.signal, only });
+
+    // What the user forces is what was checked: no other process is ended by it.
+    await harness.confirmations[0]?.run();
+    expect(closeApp).toHaveBeenLastCalledWith('notepad', { force: true, only });
+  });
+
   it('explains protected processes and other failures without throwing', async () => {
     const protectedProcess = createHarness({
       system: {

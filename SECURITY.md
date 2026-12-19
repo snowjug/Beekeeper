@@ -144,7 +144,14 @@ architecture is built around "renderers cannot do anything the main process has 
   it, before Guardian is asked, and that app and no other is opened, whatever has changed since (not another app, and
   not the web page of the same name either, which is the browser's and was not asked about; a list of apps that cannot
   be had makes the step ask, and then no app is opened for the name, whatever the answer was, since none was checked: the
-  page of that name is still held to the rules for the browser). A page of the Windows Settings app is held to the rules for that app (the program
+  page of that name is still held to the rules for the browser). An app that is closed by a name is held to the programs
+  that the name comes to, and not to the name: a name that is the start of the name of a password manager, or that ends
+  the title of a window of a shell, is a request to close that program, so the windows are listed and matched as the
+  closing will match them before Guardian is asked, every program that would be closed is held to your rules and to the
+  list of programs that are never touched (the question to force the app is about the same programs), and the closing,
+  politely or by force, ends those processes (the same id and the same name) and no others: when the name has come to mean
+  another process by then, nothing is closed. A list of windows that cannot be had makes the step ask, and then nothing
+  is closed. A page of the Windows Settings app is held to the rules for that app (the program
   SystemSettings) by its name, since the program that hands its address on is not the one that shows it. A shortcut of
   the Start menu is called what it likes, so it is held to the program that it leads to (as Windows tells it, read from
   the shortcut: the Developer Command Prompt is the Command Prompt whatever it is named) as well as to its name. A

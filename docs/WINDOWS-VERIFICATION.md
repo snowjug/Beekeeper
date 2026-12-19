@@ -554,6 +554,13 @@ is open`: the task says that the step is not allowed ("This app is on the never-
     files back and it is held to that one. This relies on Windows telling where a shortcut leads (`readShortcutLink` of
     Electron) and AssocQueryStringW naming the program of a kind of file, neither of which has been run on Windows: if a
     shortcut to a program is asked about when it should not be, or the editor is not named, note which.
+11. Closing an app is held to the programs that the name comes to. With KeePass (or Bitwarden) running and Guardian on
+    "Ask for risky steps" with **Plan tasks** on, say `close keepa and then tell me what is open` (the start of its name,
+    five letters): the step is not allowed ("This app is on the never-touch list") and KeePass stays open, though the
+    name `keepa` is no program. Put `notepad` on "Never touch" under App access and say `close notepa and then tell me
+what is open` with Notepad running: it is refused as Notepad is. Take `notepad` off the list, say it again and
+    answer yes: Notepad closes. This relies on the helper that lists the windows (`windows.ps1`), which has never been
+    run on Windows: if a name closes a program that the question did not name, note which.
 
 ### GU-06: Exclude sensitive applications from screen capture
 

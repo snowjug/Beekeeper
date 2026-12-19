@@ -10,6 +10,9 @@ import {
   type TimerRecord,
 } from '@main/commands/types';
 import { SystemError, type AppMatch, type SystemApi } from '@main/system/types';
+import { createAppsApi } from '@main/system/apps';
+import { resolveSystemPaths } from '@main/system/exec';
+import { silentLogger } from '@shared/logger';
 import { rankApps } from '@main/system/appRanking';
 import { builtinApps } from '@main/system/builtinApps';
 import { programsOf } from '@main/system/appPrograms';
@@ -26,6 +29,7 @@ import { defineTool } from '@main/hive/tools/types';
 import { createHandlerPort, type Win32Assoc } from '@main/system/handlers';
 import { FakeApprovals } from '../../guardian/fakeApprovals';
 import { MemoryAuditStorage } from '../../guardian/support';
+import { createMemoryFs, fakeExec, fakeRunner } from '../../system/support';
 import {
   createFakeLogger,
   createFakeServices,
@@ -54,6 +58,8 @@ function setup(
     handlers?: HandlerPort;
     /** How the apps of the PC are looked for; absent: there are none. */
     findApps?: SystemApi['findApps'];
+    /** Replaces other calls of the PC (the closing of apps, for one). */
+    system?: Partial<SystemApi>;
   } = {},
 ) {
   const storage = new MemoryAuditStorage();
@@ -107,6 +113,7 @@ function setup(
       power: spies.power,
       emptyRecycleBin: spies.emptyRecycleBin,
       ...(options.findApps === undefined ? {} : { findApps: options.findApps }),
+      ...options.system,
     }),
     timers: { ...base.timers, startTimer: spies.startTimer, schedule: spies.schedule },
     notes: { ...base.notes, clear: spies.notesClear, list: spies.notesList },
@@ -1197,6 +1204,128 @@ describe('an app that was checked, and the page that has the same name', () => {
     expect(outcome.status).toBe('failed');
     expect(spies.launchApp).not.toHaveBeenCalled();
     expect(services.ui.openExternal).not.toHaveBeenCalled();
+  });
+});
+
+describe('a step that closes an app, held to the programs that closing it would close', () => {
+  /** The real way of closing apps (listing the windows, choosing by name or title, asking them to close), over fake windows. */
+  function realApps(windows: () => unknown, remaining: number[] = []) {
+    const { runner, calls } = fakeRunner(({ script }) =>
+      script === 'windows' ? windows() : { remaining },
+    );
+    const { exec, calls: execCalls } = fakeExec();
+    const apps = createAppsApi({
+      runner,
+      exec,
+      spawnDetached: () => Promise.resolve(),
+      fs: createMemoryFs(),
+      env: { SystemRoot: 'C:\\Windows' },
+      paths: resolveSystemPaths({ SystemRoot: 'C:\\Windows' }),
+      logger: silentLogger,
+      now: () => 0,
+      sleep: () => Promise.resolve(),
+      selfPid: 9999,
+    });
+    const closed = (): string[] =>
+      calls
+        .filter((call) => call.script === 'close-windows')
+        .map((call) => String(call.args.Targets));
+    return {
+      system: { findOpenApps: apps.findOpenApps, closeApp: apps.closeApp },
+      closed,
+      ended: () => execCalls.map((call) => call.args[1]),
+    };
+  }
+
+  it.each([
+    ['windowsterminal', 'Neutral Editor', 'Docs - Neutral Editor'],
+    ['bitwarden', 'Neutral Editor', 'Docs - Neutral Editor'],
+    ['KeePass', 'keepa', 'Database - KeePass'],
+  ])(
+    'does not close %s, which is never touched, for the name "%s", though no program is called that',
+    async (name, asked, title) => {
+      const { system, closed, ended } = realApps(() => [{ pid: 1234, name, title }]);
+      const { run, task, call, approvals, spies } = setup({ autonomy: 'ask-risky' }, { system });
+      approvals.autoAnswer = 'approved';
+      const outcome = await run(call('close_app', { name: asked }), task);
+      expect(outcome.status).toBe('denied');
+      expect(outcome.observation).toContain('never-touch list');
+      expect(approvals.asked).toHaveLength(0);
+      expect(closed()).toEqual([]);
+      expect(ended()).toEqual([]);
+      expect(spies.closeApp).not.toHaveBeenCalled();
+    },
+  );
+
+  it('does not close a program that the user never wants touched, for a prefix of its name', async () => {
+    // A program that no table of names knows: only the process that is found says what the name comes to.
+    const { system, closed } = realApps(() => [
+      { pid: 50, name: 'notepad', title: 'Untitled - Notepad' },
+      { pid: 60, name: 'zzzprog', title: 'Something' },
+    ]);
+    const { run, task, call, approvals } = setup(
+      { autonomy: 'ask-risky', appRules: [{ app: 'zzzprog', access: 'never' }] },
+      { system, programsOf },
+    );
+    approvals.autoAnswer = 'approved';
+    const outcome = await run(call('close_app', { name: 'zzzpr' }), task);
+    expect(outcome.status).toBe('denied');
+    expect(closed()).toEqual([]);
+    expect(approvals.asked).toHaveLength(0);
+  });
+
+  it('asks about every program that would be closed, and closes those and no others after the click', async () => {
+    const { system, closed } = realApps(() => [{ pid: 50, name: 'notepad', title: 'a - Notepad' }]);
+    const { run, task, call, approvals } = setup({ autonomy: 'ask-risky' }, { system });
+    approvals.autoAnswer = 'approved';
+    const outcome = await run(call('close_app', { name: 'notepad' }), task);
+    expect(outcome.status).toBe('done');
+    expect(approvals.asked).toHaveLength(1);
+    expect(closed()).toEqual(['50:notepad']);
+  });
+
+  it.each(['politely', 'by force'])(
+    'closes nothing, %s, when another program comes to carry the title while the question is open',
+    async (how) => {
+      const windows = [{ pid: 1, name: 'neutral', title: 'Docs - Neutral Editor' }];
+      const { system, closed, ended } = realApps(() => windows, how === 'by force' ? [1] : []);
+      const { run, task, call, approvals } = setup({ autonomy: 'ask-risky' }, { system });
+      approvals.onAsk = (asked) => {
+        // The question was asked about the one program that carried that title.
+        windows.push({ pid: 2, name: 'bitwarden', title: 'Docs - Neutral Editor' });
+        asked.answer('approved');
+      };
+      const outcome = await run(call('close_app', { name: 'Neutral Editor' }), task);
+      expect(outcome.status).toBe('failed');
+      expect(closed()).toEqual([]);
+      expect(ended()).toEqual([]);
+    },
+  );
+
+  it('asks again before it forces the app, about the same programs, and ends those and no others', async () => {
+    const { system, closed, ended } = realApps(
+      () => [{ pid: 50, name: 'notepad', title: 'a - Notepad' }],
+      [50],
+    );
+    const { run, task, call, approvals } = setup({ autonomy: 'ask-risky' }, { system });
+    approvals.autoAnswer = 'approved';
+    const outcome = await run(call('close_app', { name: 'notepad' }), task);
+    expect(outcome.status).toBe('done');
+    expect(approvals.asked).toHaveLength(2);
+    expect(closed()).toEqual(['50:notepad']);
+    expect(ended()).toEqual(['50']);
+  });
+
+  it('asks and closes nothing when the windows cannot be listed for the check: what would be closed is not known', async () => {
+    const { system, closed } = realApps(() => {
+      throw new Error('the list is not there');
+    });
+    const { run, task, call, approvals } = setup({ autonomy: 'ask-risky' }, { system });
+    approvals.autoAnswer = 'approved';
+    const outcome = await run(call('close_app', { name: 'notepad' }), task);
+    expect(approvals.asked).toHaveLength(1);
+    expect(outcome.status).toBe('failed');
+    expect(closed()).toEqual([]);
   });
 });
 

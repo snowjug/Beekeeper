@@ -6,6 +6,7 @@
  * untrusted block that Guardian has scanned for injection.
  */
 import type { Card, CommandResult, ConfirmCard, ConversationTurn, Picture } from '@shared/cards';
+import { MAX_TARGET_PROGRAMS } from '@shared/guardian/policy';
 import type { Logger } from '@shared/logger';
 import type { ToolCall } from '../../ai/chat';
 import { APP_LOOKUP_LIMIT, decideLaunch } from '../../commands/apps-web/open-app';
@@ -160,21 +161,75 @@ async function launchOf(query: string, system: CommandServices['system']): Promi
   }
 }
 
+/** A process that a step was asked about, as it is told from another: its id and its name. */
+interface CheckedProcess {
+  pid: number;
+  name: string;
+}
+
+/**
+ * What closing a name comes to: the processes that it would close (found as the command finds them), or that this cannot
+ * be told. A name that comes close to a password manager, or that ends the title of a window of a shell, is a request to
+ * close that program, and the program is what the rules are about.
+ */
+type Closing =
+  { kind: 'processes'; processes: CheckedProcess[]; programs: string[] } | { kind: 'unknown' };
+
+async function closingOf(query: string, system: CommandServices['system']): Promise<Closing> {
+  try {
+    const { processes } = await system.findOpenApps(query);
+    const programs = [...new Set(processes.map((process) => process.name.toLowerCase()))];
+    // More programs than a step can be asked about at once are never cut short: that is a list that cannot be told.
+    if (programs.length > MAX_TARGET_PROGRAMS) return { kind: 'unknown' };
+    return {
+      kind: 'processes',
+      processes: processes.map(({ pid, name }) => ({ pid, name })),
+      programs,
+    };
+  } catch {
+    // A list of windows that cannot be had is an answer that is not known.
+    return { kind: 'unknown' };
+  }
+}
+
 /**
  * What Guardian is asked about a step, and what the command is told to do. A step that hands something to Windows, to
  * be opened in the program that the user chose for it, is about that program: it is added to the step, so that the rules
  * for apps hold for it as they do for an app that is named. So is a step that starts the app that a name comes closest
  * to (the program that opens is what the rules are about, and "command" opens the Command Prompt), and the command is told
- * to open that app and no other. A program that cannot be told is said to be unknown and never left out: a step that the
- * rules cannot be held to must not look like one that has none.
+ * to open that app and no other; and a step that closes an app by a name is about every process that the name comes to,
+ * which the command is told to close and no others. A program that cannot be told is said to be unknown and never left
+ * out: a step that the rules cannot be held to must not look like one that has none.
  */
 async function gateOf(
   planned: Extract<ToolPlan, { ok: true }>,
   handlers: HandlerPort | undefined,
   system: CommandServices['system'],
 ): Promise<{ gate: GateRequest | null; slots: unknown }> {
-  const { gate, opens, launches } = planned;
+  const { gate, opens, launches, closes } = planned;
   if (gate === null) return { gate, slots: planned.slots };
+  if (closes !== undefined) {
+    const closing = await closingOf(closes, system);
+    return {
+      gate: {
+        ...gate,
+        target: {
+          ...gate.target,
+          ...(closing.kind === 'unknown'
+            ? { appUnknown: true }
+            : closing.programs.length === 0
+              ? {}
+              : { programs: closing.programs }),
+        },
+      },
+      // What was not found, or could not be looked for, is nothing that was checked: no process is closed for the name
+      // unless it was.
+      slots: {
+        ...(planned.slots as object),
+        only: closing.kind === 'processes' ? closing.processes : [],
+      },
+    };
+  }
   const launch = launches === undefined ? undefined : await launchOf(launches, system);
   const slots =
     launch === undefined

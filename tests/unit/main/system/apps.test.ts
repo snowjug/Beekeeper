@@ -30,6 +30,8 @@ interface Options {
   files?: readonly string[];
   uwp?: unknown;
   windows?: unknown;
+  /** The windows as they are at the moment each helper call is made, when they change meanwhile. */
+  windowsNow?: () => unknown;
   closeReply?: unknown;
   /** What the helper that closes windows does when it is started: the call is given, and its answer is waited for. */
   closeWindows?: (call: RunnerCall) => unknown;
@@ -58,7 +60,7 @@ function setup(options: Options = {}) {
           options.uwp ?? [{ name: 'Photos', appId: 'Microsoft.Windows.Photos_8wekyb3d8bbwe!App' }]
         );
       case 'windows':
-        return options.windows ?? WINDOWS;
+        return options.windowsNow?.() ?? options.windows ?? WINDOWS;
       case 'close-windows':
         return options.closeWindows?.(call) ?? options.closeReply ?? { remaining: [] };
       default:
@@ -523,6 +525,144 @@ describe('closeApp', () => {
         message: "File Explorer is part of Windows, so it can't be force closed.",
       });
       expect(execCalls).toEqual([]);
+    });
+  });
+
+  describe('the programs that it would close, found before anything is closed', () => {
+    it('lists the processes that closeApp would close, and closes and ends nothing', async () => {
+      const { api, calls, execCalls } = setup();
+      const found = await api.findOpenApps('notepad');
+      expect(found.processes).toEqual([WINDOWS[0]]);
+      expect(calls.some((call) => call.script === 'close-windows')).toBe(false);
+      expect(execCalls).toEqual([]);
+    });
+
+    it.each([
+      ['a prefix of the name of a password manager', 'keepa', 'KeePass', 'Database - KeePass'],
+      [
+        'the end of the title of a window of a shell',
+        'Neutral Editor',
+        'windowsterminal',
+        'Docs - Neutral Editor',
+      ],
+      [
+        'the end of the title of a window of a password manager',
+        'Neutral Editor',
+        'bitwarden',
+        'Docs - Neutral Editor',
+      ],
+    ])(
+      'finds the process behind %s, which is the one that would be closed',
+      async (_what, query, name, title) => {
+        const { api } = setup({ windows: [{ pid: 1234, name, title }] });
+        const found = await api.findOpenApps(query);
+        expect(found.processes).toEqual([{ pid: 1234, name, title }]);
+      },
+    );
+
+    it('lists nothing for an app that is not running, and for one that is part of Windows', async () => {
+      const { api } = setup();
+      expect((await api.findOpenApps('spotify')).processes).toEqual([]);
+      expect((await api.findOpenApps('svchost')).processes).toEqual([]);
+    });
+
+    it('refuses a name that is empty or too long, as closing does', async () => {
+      const { api } = setup();
+      await expect(api.findOpenApps('  ')).rejects.toMatchObject({ code: 'invalid-argument' });
+      await expect(api.findOpenApps('x'.repeat(101))).rejects.toMatchObject({
+        code: 'invalid-argument',
+      });
+    });
+
+    it('ends the lookup when the stop comes first', async () => {
+      const { api, calls } = setup();
+      const stop = new AbortController();
+      stop.abort(new Error('stopped'));
+      await expect(api.findOpenApps('notepad', stop.signal)).rejects.toThrow('stopped');
+      expect(calls).toEqual([]);
+    });
+  });
+
+  describe('closing only what was checked', () => {
+    const checked = (...programs: Array<[number, string]>) =>
+      programs.map(([pid, name]) => ({ pid, name }));
+
+    it('closes what was checked, politely and by force', async () => {
+      const { api, calls, execCalls } = setup();
+      const only = checked([100, 'notepad']);
+      expect(await api.closeApp('notepad', { only })).toMatchObject({ status: 'closed' });
+      expect(
+        calls.filter((call) => call.script === 'close-windows').map((call) => call.args),
+      ).toEqual([{ Targets: '100:notepad', WaitMs: 3000 }]);
+      expect(await api.closeApp('notepad', { only, force: true })).toMatchObject({
+        status: 'closed',
+      });
+      expect(execCalls.map((call) => call.args[1])).toEqual(['100']);
+    });
+
+    it.each(['politely', 'by force'])(
+      'closes nothing, %s, when another program would be closed than the ones that were checked',
+      async (how) => {
+        const asked = { count: 0 };
+        // Between the check and the closing a window of another program comes to carry the same title.
+        const { api, calls, execCalls } = setup({
+          windowsNow: () => {
+            asked.count += 1;
+            return asked.count === 1
+              ? [{ pid: 1, name: 'neutral', title: 'Docs - Neutral Editor' }]
+              : [
+                  { pid: 1, name: 'neutral', title: 'Docs - Neutral Editor' },
+                  { pid: 2, name: 'bitwarden', title: 'Docs - Neutral Editor' },
+                ];
+          },
+        });
+        const found = await api.findOpenApps('Neutral Editor');
+        expect(found.processes.map((process) => process.name)).toEqual(['neutral']);
+        await expect(
+          api.closeApp('Neutral Editor', {
+            only: checked([1, 'neutral']),
+            ...(how === 'by force' ? { force: true } : {}),
+          }),
+        ).rejects.toMatchObject({ code: 'failed' });
+        expect(calls.some((call) => call.script === 'close-windows')).toBe(false);
+        expect(execCalls).toEqual([]);
+      },
+    );
+
+    it('closes nothing when the pid that was checked belongs to another program by now: a pid is no identity without its name', async () => {
+      const { api, calls, execCalls } = setup({
+        windows: [{ pid: 100, name: 'bitwarden', title: 'Untitled - Notepad' }],
+      });
+      await expect(
+        api.closeApp('Notepad', { only: checked([100, 'notepad']), force: true }),
+      ).rejects.toMatchObject({ code: 'failed' });
+      expect(calls.some((call) => call.script === 'close-windows')).toBe(false);
+      expect(execCalls).toEqual([]);
+    });
+
+    it('closes what is left when some of what was checked is gone, and says so when all of it is', async () => {
+      const { api, calls } = setup();
+      const only = checked([100, 'notepad'], [777, 'notepad']);
+      expect(await api.closeApp('notepad', { only })).toMatchObject({ status: 'closed' });
+      expect(calls.find((call) => call.script === 'close-windows')?.args).toMatchObject({
+        Targets: '100:notepad',
+      });
+      const none = setup({ windows: [] });
+      expect(await none.api.closeApp('notepad', { only })).toEqual({
+        status: 'not-running',
+        processes: [],
+      });
+    });
+
+    it('closes nothing that was not checked when nothing was: an empty list is a check that found nothing', async () => {
+      const { api, calls } = setup();
+      await expect(api.closeApp('notepad', { only: [] })).rejects.toMatchObject({ code: 'failed' });
+      expect(calls.some((call) => call.script === 'close-windows')).toBe(false);
+    });
+
+    it('closes as it always did when nothing was said of what was checked: the order of the user', async () => {
+      const { api } = setup();
+      expect(await api.closeApp('notepad')).toMatchObject({ status: 'closed' });
     });
   });
 

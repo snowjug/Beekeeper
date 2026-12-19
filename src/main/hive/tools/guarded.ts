@@ -5,7 +5,10 @@
  * and does nothing once it has been given: whatever a stopped step finds when its wait is over, it changes nothing.
  */
 import type { CommandServices } from '../../commands/types';
-import { isRecord } from '../../system/guards';
+
+/** What is an object with keys: the options of a call, which a model never wrote but a command may have left out. */
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
 
 /**
  * The calls of each service that change something or start something. The reads (a list, a time, a forecast) go on.
