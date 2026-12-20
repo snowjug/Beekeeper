@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Logger } from '@shared/logger';
+import { createEscapeKey } from '@main/dictation/escapeKey';
 
 const shortcuts = vi.hoisted(() => {
   const callbacks = new Map<string, () => void>();
@@ -126,9 +127,63 @@ describe('HotkeyManager', () => {
     manager.registerAll();
     shortcuts.callbacks.clear();
     const status = manager.refresh();
-    expect(shortcuts.unregisterAll).toHaveBeenCalled();
     expect(status.assistant.registered && status.circle.registered).toBe(true);
     expect(shortcuts.callbacks.size).toBe(4);
+  });
+
+  // c-win 143854 F2: the registry of Electron is the whole app's. The Esc that cancels a dictation is registered in it by the dictation,
+  // and a refresh that took every shortcut away took that one too, while the dictation still held it as armed.
+  describe('sharing the registry of Electron with the other owners of a shortcut', () => {
+    const OWN = ['Alt+Shift+C', 'Alt+Shift+D', 'Alt+Shift+S', 'Control+Shift+Space'];
+    const escapeKey = () =>
+      createEscapeKey({ register: shortcuts.register, unregister: shortcuts.unregister }, logger);
+
+    it('keeps the Esc of a dictation that is under way when it registers its own again after an unlock', () => {
+      const { manager } = setup();
+      manager.registerAll();
+      const onPress = vi.fn();
+      const escape = escapeKey();
+      expect(escape.arm(onPress)).toBe(true);
+
+      manager.refresh();
+
+      shortcuts.callbacks.get('Escape')?.();
+      expect(onPress).toHaveBeenCalledTimes(1);
+      escape.disarm();
+      expect(shortcuts.callbacks.has('Escape')).toBe(false);
+    });
+
+    it('registers its own shortcuts again, each with its action, also one that the system dropped meanwhile', () => {
+      const { manager, trigger } = setup();
+      manager.registerAll();
+      shortcuts.callbacks.delete('Alt+Shift+C');
+
+      const status = manager.refresh();
+
+      expect(Object.values(status).every((entry) => entry.registered)).toBe(true);
+      expect([...shortcuts.callbacks.keys()].sort()).toEqual(OWN);
+      shortcuts.callbacks.get('Alt+Shift+C')?.();
+      expect(trigger).toHaveBeenCalledWith('circle');
+    });
+
+    it('lets go of its own shortcuts on dispose, and of no other', () => {
+      const { manager } = setup();
+      manager.registerAll();
+      escapeKey().arm(vi.fn());
+
+      manager.dispose();
+
+      expect([...shortcuts.callbacks.keys()]).toEqual(['Escape']);
+    });
+
+    it('does not ask Electron to let go of every shortcut of the app', () => {
+      const { manager } = setup();
+      manager.registerAll();
+      manager.refresh();
+      manager.dispose();
+
+      expect(shortcuts.unregisterAll).not.toHaveBeenCalled();
+    });
   });
 
   describe('changing a shortcut', () => {

@@ -65,8 +65,7 @@ export class HotkeyManager {
 
   /** Re-registers everything (resume from sleep, session unlock, display changes). */
   refresh(): HotkeyStatus {
-    globalShortcut.unregisterAll();
-    this.entries.clear();
+    this.release();
     return this.registerAll();
   }
 
@@ -114,7 +113,15 @@ export class HotkeyManager {
   }
 
   dispose(): void {
-    globalShortcut.unregisterAll();
+    this.release();
+  }
+
+  /**
+   * Lets go of the shortcuts that this manager registered, and of no other: the registry of Electron is the whole app's, and the Esc that
+   * cancels a dictation, for one, is registered in it by the dictation.
+   */
+  private release(): void {
+    for (const id of IDS) this.unregister(id);
     this.entries.clear();
   }
 
