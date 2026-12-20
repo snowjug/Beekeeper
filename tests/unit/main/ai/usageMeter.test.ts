@@ -1320,6 +1320,60 @@ describe('a count the provider gives only in part, or wrongly', () => {
   });
 });
 
+describe('many requests that each cost less than a microdollar', () => {
+  // A token of this model costs a ten-millionth of a dollar: what it costs is not lost to the rounding of a request.
+  const CHEAP = info('cheap', { price: { inputPerMillion: 0.1, outputPerMillion: 0.1 } });
+  const LIMIT = 0.001;
+  const recordMany = (meter: UsageMeter, times: number): void => {
+    for (let at = 0; at < times; at += 1) meter.record(CHEAP, { inputTokens: 1, outputTokens: 0 });
+  };
+  const thrownBy = (action: () => void): unknown => {
+    try {
+      action();
+    } catch (error) {
+      return error;
+    }
+    return undefined;
+  };
+
+  it('add up to what they cost, and a limit that they reach is reached, in this meter and in one that is made after a restart', () => {
+    const { meter, store, clock } = setup(LIMIT);
+    recordMany(meter, 10_000);
+    expect(meter.summary().total.costUsd).toBeCloseTo(0.001, 8);
+    expect(() => meter.assertAllowed(CHEAP)).toThrow(/spending limit/);
+    const restarted = new UsageMeter({ store, now: () => clock.time, limitUsd: () => LIMIT });
+    expect(thrownBy(() => restarted.assertAllowed(CHEAP))).toMatchObject({ kind: 'budget' });
+    expect(thrownBy(() => restarted.reserve(CHEAP, REQUEST))).toMatchObject({ kind: 'budget' });
+  });
+
+  it('are not yet the limit when they come to less than it', () => {
+    const { meter } = setup(LIMIT);
+    recordMany(meter, 9_999);
+    expect(() => meter.assertAllowed(CHEAP)).not.toThrow();
+  });
+
+  it('are what the file holds after a restart: what is written and read again is the same sum, and the limit stands', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'beekeeper-usage-'));
+    try {
+      const open = (): JsonStore<UsageFile> =>
+        new JsonStore({
+          filePath: join(dir, 'usage.json'),
+          defaults: emptyUsageFile,
+          parse: (raw) => UsageFileSchema.parse(raw),
+        });
+      const store = open();
+      recordMany(new UsageMeter({ store, now: () => DEC_18, limitUsd: () => LIMIT }), 10_000);
+      store.flushSync();
+      const again = new UsageMeter({ store: open(), now: () => DEC_18, limitUsd: () => LIMIT });
+      expect(again.summary().total.costUsd).toBe(0.001);
+      expect(again.summary().remainingUsd).toBe(0);
+      expect(thrownBy(() => again.assertAllowed(CHEAP))).toMatchObject({ kind: 'budget' });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
 describe('estimating what a request sends', () => {
   const tokens = (request: ChatRequest): number => estimateInputTokens(request);
 

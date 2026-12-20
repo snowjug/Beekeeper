@@ -17,12 +17,18 @@ const counts = (overrides: Partial<UsageCounts> = {}): UsageCounts => ({
 });
 
 describe('what is left under the limit', () => {
-  it('is the limit less what was spent, to a millionth of a dollar, and never below zero', () => {
+  it('is the limit less what was spent, to a picodollar, and never below zero', () => {
     expect(remainingUnderLimit(10, 0.5)).toBe(9.5);
     expect(remainingUnderLimit(0.3, 0.1 + 0.2)).toBe(0);
     expect(remainingUnderLimit(1, 0.7)).toBe(0.3);
     expect(remainingUnderLimit(5, 12)).toBe(0);
     expect(remainingUnderLimit(0, 0)).toBe(0);
+  });
+
+  it('is a sliver of a microdollar when that is what is left, and not nothing', () => {
+    const left = remainingUnderLimit(0.001, 0.0009999996);
+    expect(left).toBeGreaterThan(0);
+    expect(left).toBeCloseTo(4e-10, 12);
   });
 
   it('is nothing at all when there is no limit', () => {
@@ -64,6 +70,21 @@ describe('adding up usage', () => {
     for (let i = 0; i < 1000; i += 1) total = addUsage(total, counts({ costUsd: 0.0001 }));
     expect(total.costUsd).toBe(0.1);
   });
+
+  it('adds up many requests that each cost less than a microdollar to what they cost, to the last digit', () => {
+    let total = emptyUsage();
+    for (let i = 0; i < 10_000; i += 1) total = addUsage(total, counts({ costUsd: 1e-7 }));
+    expect(total.costUsd).toBe(0.001);
+  });
+
+  it.each([1e-7, 1e-8, 1e-9, 1e-10, 1e-11, 1e-12])(
+    'does not lose a request that costs %s dollars: a thousand of them come to a thousand times as much',
+    (each) => {
+      let total = emptyUsage();
+      for (let i = 0; i < 1000; i += 1) total = addUsage(total, counts({ costUsd: each }));
+      expect(total.costUsd).toBeCloseTo(1000 * each, 14);
+    },
+  );
 
   it('adds the providers of a month into one total, and an empty month into nothing', () => {
     expect(
@@ -134,6 +155,16 @@ describe('the usage file', () => {
     expect(UsageFileSchema.parse(file)).toEqual(file);
     const filled = { version: 1, months: { '2026-12': { 'azure-main': counts({ requests: 4 }) } } };
     expect(UsageFileSchema.parse(filled)).toEqual(filled);
+  });
+
+  it('keeps a cost to the digits that were counted, through the text of the file, and reads the fewer digits that an earlier build wrote', () => {
+    const filed = (costUsd: number) => ({
+      version: 1,
+      months: { '2026-12': { a: counts({ costUsd }) } },
+    });
+    for (const cost of [0.123456, 0.000000123456, 0.000000000123, 1e-12]) {
+      expect(UsageFileSchema.parse(JSON.parse(JSON.stringify(filed(cost))))).toEqual(filed(cost));
+    }
   });
 
   it.each([

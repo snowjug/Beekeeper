@@ -10,7 +10,10 @@ export const UsageCountsSchema = z.object({
   requests: z.number().int().min(0),
   inputTokens: z.number().int().min(0),
   outputTokens: z.number().int().min(0),
-  /** US dollars, estimated from the prices the user entered. */
+  /**
+   * US dollars, estimated from the prices the user entered, to a picodollar. A build that kept them to a millionth reads a file
+   * of this kind as it is: a number has no limit of digits here, and the version of the file is the same.
+   */
   costUsd: z.number().min(0),
   /** Requests whose cost could not be estimated because no price was entered. */
   unpricedRequests: z.number().int().min(0),
@@ -45,9 +48,17 @@ export function hasStoredUsage(file: UsageFile): boolean {
   return Object.values(file.months).some((providers) => Object.keys(providers).length > 0);
 }
 
-/** Dollars are kept to a millionth, so sums do not drift. */
+/** Dollars are kept to a picodollar, so that sums do not drift and a request that costs a fraction of a microdollar is counted. */
+const PICODOLLARS = 1_000_000_000_000;
+
+/**
+ * A sum of dollars made even, to a picodollar: many requests that each cost very little add up to what they cost (ten thousand of
+ * a ten-millionth of a dollar are a thousandth, and not a number a little below it, which a limit of a thousandth would not
+ * reach), and one loses less than half a picodollar of its cost to the rounding. What is shown is rounded again by whatever
+ * shows it.
+ */
 function roundUsd(value: number): number {
-  return Math.round(value * 1_000_000) / 1_000_000;
+  return Math.round(value * PICODOLLARS) / PICODOLLARS;
 }
 
 export function addUsage(a: UsageCounts, b: UsageCounts): UsageCounts {
