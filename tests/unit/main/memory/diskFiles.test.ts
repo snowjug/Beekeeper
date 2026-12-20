@@ -63,7 +63,8 @@ type Op =
   | 'close'
   | 'rename'
   | 'unlink'
-  | 'syncFolder';
+  | 'syncFolder'
+  | 'syncFile';
 
 const short = (path: string): string => (path === DIR ? '.' : basename(path));
 
@@ -186,6 +187,13 @@ class FakeFs implements DiskFs {
     return this.later(() => this.act('syncFolder', path, `syncFolder ${short(path)}`));
   }
 
+  syncFile(path: string): Promise<void> {
+    return this.later(() => {
+      this.act('syncFile', path, `syncFile ${short(path)}`);
+      if (!this.files.has(path)) throw errno('ENOENT');
+    });
+  }
+
   /** What a real call is: it is done when it is awaited, and its failure is a rejection and not a throw. */
   private async later<T>(action: () => T): Promise<T> {
     await Promise.resolve();
@@ -297,6 +305,29 @@ describe('createDiskMemoryFiles', () => {
       await files.write('memory.key', utf8('abc'));
       expect(fs.log).not.toContain('syncFolder .');
       expect(fs.content('memory.key')).toBe('abc');
+    });
+
+    // p5-code-review P0 #6: Windows has no way to flush a folder, and the rename that puts a file in place is a change of the name of the file in
+    // the log of the volume. Said "Forgotten" with the old file still the one that a power loss brings back is the worst of it, so the file that was
+    // put in place is flushed after the rename: Windows writes the log of the volume up to the rename, as it does for the data of the file.
+    it('flushes the file that it put in place on Windows, after the rename and before it says that it wrote, as it flushes the folder elsewhere', async () => {
+      const { fs, files } = make('win32');
+      await files.write('memory.bin', utf8('abc'));
+      expect(fs.log).toEqual([
+        'mkdir . 700',
+        `open ${temp('memory.bin')} wx 600`,
+        `writeFile ${temp('memory.bin')} 3`,
+        `sync ${temp('memory.bin')}`,
+        `close ${temp('memory.bin')}`,
+        `rename ${temp('memory.bin')} -> memory.bin`,
+        'syncFile memory.bin',
+      ]);
+    });
+
+    it('does not flush the file where the folder is flushed', async () => {
+      const { fs, files } = make();
+      await files.write('memory.bin', utf8('abc'));
+      expect(fs.log.filter((line) => line.startsWith('syncFile'))).toEqual([]);
     });
 
     it('makes the folder, and the folders above it, private to the user', async () => {
@@ -554,6 +585,53 @@ describe('createDiskMemoryFiles', () => {
         expect(await rejection(files.write('memory.bin', utf8('x')))).toMatchObject({ kind: 'io' });
         expect(fs.log).not.toContain('syncFolder .');
       });
+
+      it('says that it is not known whether it is kept, on Windows, when the file that was put in place cannot be flushed, and the file is in place', async () => {
+        const { fs, files } = make('win32');
+        fs.seed('memory.bin', 'the old');
+        fs.fail('syncFile', errno('EIO'));
+        const error = await rejection(files.write('memory.bin', utf8('the new')));
+        expect(error).toBeInstanceOf(MemoryWriteError);
+        expect(error).toMatchObject({ kind: 'unknown-outcome' });
+        expect((error as Error).message).toContain('EIO');
+        expect((error as Error).message).not.toMatch(/someone|Users/);
+        expect(fs.content('memory.bin')).toBe('the new');
+        expect(fs.names()).toEqual(['memory.bin']);
+      });
+
+      it('flushes the file again, on Windows, while a program has it open, with the waits that the rename has, and goes on when it is flushed', async () => {
+        const { fs, files, sleeps } = make('win32');
+        fs.fail('syncFile', errno('EBUSY'), { times: 2 });
+        await files.write('memory.bin', utf8('abc'));
+        expect(fs.log.filter((line) => line.startsWith('syncFile'))).toHaveLength(3);
+        expect(sleeps).toEqual([20, 40]);
+        expect(fs.content('memory.bin')).toBe('abc');
+      });
+
+      it('says that it is not known, on Windows, when the file stays open for the whole of the waits, and does not wait for any other failure', async () => {
+        const busy = make('win32');
+        busy.fs.fail('syncFile', errno('EBUSY'));
+        expect(await rejection(busy.files.write('memory.bin', utf8('x')))).toMatchObject({
+          kind: 'unknown-outcome',
+        });
+        expect(busy.fs.log.filter((line) => line.startsWith('syncFile'))).toHaveLength(8);
+        expect(busy.sleeps).toEqual([20, 40, 80, 160, 320, 320, 320]);
+
+        const other = make('win32');
+        other.fs.fail('syncFile', errno('ENOSPC'));
+        expect(await rejection(other.files.write('memory.bin', utf8('x')))).toMatchObject({
+          kind: 'unknown-outcome',
+        });
+        expect(other.fs.log.filter((line) => line.startsWith('syncFile'))).toHaveLength(1);
+        expect(other.sleeps).toEqual([]);
+      });
+
+      it('does not flush the file on Windows when it could not be put in place', async () => {
+        const { fs, files } = make('win32');
+        fs.fail('rename', errno('ENOSPC'));
+        expect(await rejection(files.write('memory.bin', utf8('x')))).toMatchObject({ kind: 'io' });
+        expect(fs.log.filter((line) => line.startsWith('syncFile'))).toEqual([]);
+      });
     });
   });
 
@@ -758,6 +836,15 @@ describe('createDiskMemoryFiles', () => {
       const dir = join(scratch, 'memory');
       mkdirSync(join(dir, 'memory.bin'), { recursive: true });
       expect(() => createDiskMemoryFiles(dir).read('memory.bin')).toThrow();
+    });
+
+    it('flushes a file that it put in place, as it does on Windows, with the real file system: the file is opened to be flushed and closed, and holds what was written', async () => {
+      const dir = join(scratch, 'memory');
+      const files = createDiskMemoryFiles(dir, { platform: 'win32' });
+      await files.write('memory.bin', utf8('one'));
+      await files.write('memory.bin', utf8('two'));
+      expect(asText(files.read('memory.bin'))).toBe('two');
+      expect(readdirSync(dir)).toEqual(['memory.bin']);
     });
 
     it('keeps a memory through a restart over the real files, and shows a file that was changed as damaged', async () => {

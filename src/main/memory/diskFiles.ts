@@ -31,6 +31,12 @@ export interface DiskFs {
   unlink(path: string): Promise<void>;
   /** Flushes a folder, so that what was put in place in it is kept when the power goes. */
   syncFolder(path: string): Promise<void>;
+  /**
+   * Flushes a file that was put in place, with its name. Where a folder cannot be opened to be flushed (Windows), this is what makes the volume
+   * write its log up to the rename, as the flush of the file makes it write the log up to the change of the file: without it a power loss soon
+   * after can bring back the file that was there before.
+   */
+  syncFile(path: string): Promise<void>;
 }
 
 export interface DiskDeps {
@@ -70,13 +76,23 @@ const realFs: DiskFs = {
       await folder.close();
     }
   },
+  syncFile: async (path) => {
+    const file = await open(path, 'r+');
+    try {
+      await file.sync();
+    } finally {
+      await file.close();
+    }
+  },
 };
 
 /**
  * The two files of the memory in a folder of the user-data folder. A write is made so that a reader sees the old file or the new one
  * and never a part: the bytes go to a temporary file of the same folder (which is flushed), and that file is renamed over the old one,
  * which is never deleted first. Windows refuses a rename while a program holds either file open (an antivirus, the indexer, a
- * backup), and lets go soon after: the rename is tried again a few times and then given up, with the temporary file removed.
+ * backup), and lets go soon after: the rename is tried again a few times and then given up, with the temporary file removed. When the
+ * file is in place it is the name that has to be kept as well as the bytes: the folder is flushed, and on Windows, which cannot open a
+ * folder, the file is flushed, which makes the volume write its log up to the rename; a flush that fails is an outcome that is not known.
  */
 class DiskMemoryFiles implements MemoryFiles {
   private readonly folder: string;
@@ -102,19 +118,25 @@ class DiskMemoryFiles implements MemoryFiles {
       this.folder,
       `${name}.${Buffer.from(this.deps.random(6)).toString('hex')}.tmp`,
     );
+    const target = join(this.folder, name);
     try {
       await this.deps.fs.mkdir(this.folder, { recursive: true, mode: FOLDER_MODE });
       await this.stage(temp, data);
-      await this.replace(temp, join(this.folder, name));
+      await this.replace(temp, target);
     } catch (error) {
       throw new MemoryWriteError(
         'io',
         `${name} could not be written (${codeOf(error) || 'no code'})`,
       );
     }
-    if (this.deps.platform === 'win32') return;
     try {
-      await this.deps.fs.syncFolder(this.folder);
+      // A folder is flushed so that the name of the file is kept; Windows cannot open one, and there the file is flushed, which makes the volume write
+      // its log up to the rename. Either way, what could not be flushed is not known to be kept.
+      if (this.deps.platform === 'win32') {
+        await this.whileBusy(() => this.deps.fs.syncFile(target));
+      } else {
+        await this.deps.fs.syncFolder(this.folder);
+      }
     } catch (error) {
       throw new MemoryWriteError(
         'unknown-outcome',
@@ -166,21 +188,27 @@ class DiskMemoryFiles implements MemoryFiles {
     }
   }
 
+  /** Does `operation`, and does it again while Windows says that a program has the file open, with the waits that grow; any other failure is the end. */
+  private async whileBusy<T>(operation: () => Promise<T>): Promise<T> {
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        return await operation();
+      } catch (error) {
+        const wait = RETRY_DELAYS_MS[attempt];
+        if (wait === undefined || !RETRYABLE.has(codeOf(error))) throw error;
+        await this.deps.sleep(wait);
+      }
+    }
+  }
+
   /** Puts the file in place over the old one, trying again while Windows says that a program has it open. */
   private async replace(temp: string, target: string): Promise<void> {
     const { fs } = this.deps;
-    for (let attempt = 0; ; attempt += 1) {
-      try {
-        await fs.rename(temp, target);
-        return;
-      } catch (error) {
-        const wait = RETRY_DELAYS_MS[attempt];
-        if (wait === undefined || !RETRYABLE.has(codeOf(error))) {
-          await fs.unlink(temp).catch(noop);
-          throw error;
-        }
-        await this.deps.sleep(wait);
-      }
+    try {
+      await this.whileBusy(() => fs.rename(temp, target));
+    } catch (error) {
+      await fs.unlink(temp).catch(noop);
+      throw error;
     }
   }
 }
