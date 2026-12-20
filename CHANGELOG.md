@@ -668,6 +668,13 @@ All notable changes to Beekeeper are documented here. The format follows
   and the conversation going, to its limit of ten minutes. The button of the microphone, and the hotkey when it is let go, end a
   capture also while the recognizer for a voice that cut an answer is being chosen; before, the press was lost, the microphone
   stayed open and what it heard after the press was recognised.
+- **Credentials in the quoted form of JSON are redacted.** `{"password":"..."}`, a name in quotes with a quote before the colon, was
+  not found by the redaction of the audit log and of the log file, so the value of a credential that a task was asked to save or
+  type went into the audit log with the instruction of the task. It is found now, and so are names with more in them
+  (`client_secret`, `refreshToken`, `DB_PASSWORD`, `user.password`), values in quotes that have spaces in them, JSON written
+  inside a string, and a quote that is not closed. The tokens that services give (GitHub, AWS, Slack and Google keys, a JSON Web
+  Token, a private key in PEM form) are redacted with no name beside them. A secret with neither a name nor such a shape is still
+  not found.
 - **A word of a secret name with a mark on a letter is told as that word.** `pássword`, `tøken`, `paßword`, and a mark of any
   kind (also the marks beyond the first plane of Unicode, such as the stems of the musical symbols, which PowerShell did not see
   as marks) inside "PIN", "password" or "API key" no longer hide the word, in the name, the id, the help text or the label of a

@@ -926,9 +926,11 @@ microphone and of the voice, so what only a real PC shows is here: whether the m
    (`explain how a car engine works in detail`): the speech stops after about a minute, and the rest is on the screen.
 4. After an answer say nothing for eight seconds: the microphone closes, the bar says "The conversation is over." and the
    speaker button is not pressed in any more.
-5. Say `stop` while the bar listens, in the eight seconds after an answer: the conversation is over and the bar closes. While an
-   answer is spoken the microphone is closed (unless **Interrupt by talking** is on, LV-02), so a `stop` that you say then is
-   not heard, which is why the field does not invite one: say it and write down that nothing happened. Stop an answer that is
+5. Say `stop` while the bar listens, in the eight seconds after an answer: the conversation is over and the bar closes. With
+   **Interrupt by talking** off (its default; it is on only if you switched it on in Settings > Voice with the natural voice, LV-02),
+   the microphone is closed while an answer is spoken, so a `stop` that you say then is
+   not heard, which is why the field does not invite one: say it and write down that nothing happened. (With it on, the
+   microphone stays open over the answer and a spoken `stop` is heard: that is checked in LV-02.) Stop an answer that is
    spoken with Esc and with the hotkey of the bar: the speech stops, the bar closes and the conversation is over. Press the
    speaker button again in the middle of a conversation: it ends, with no notice.
 6. Ask for something that asks a question first (`empty the recycle bin`): the conversation ends with "Please look at the
@@ -964,9 +966,11 @@ here: what is heard and said, how long it takes, and how it feels. Set-up as DR-
 
 **Asking what a task is doing**
 
-1. Start `open Notepad and type a short poem about bees` and leave Guardian's first question open. Say `what are you doing`.
-   You hear at once, with no wait for a model: "I am waiting for your permission. The question is on the screen." Allow still
-   works. Write down how long the answer took.
+1. Start `open Notepad and type a short poem about bees` and leave Guardian's first question open. A question of Guardian ends
+   the listening, and nothing is heard while it is open (a voice is never a way to approve anything: the microphone button says
+   "Please look at the screen."), so **type** `what are you doing` into the field and press Enter. You read, and hear, at once,
+   with no wait for a model: "I am waiting for your permission. The question is on the screen." Allow still works. Write down how
+   long the answer took.
 2. After Allow, say `how is it going`, `are you done` and `status`. You hear "I am working on it, step N." (N is the number
    that **Show steps** gives), and "I am using your screen." once the task has looked at it. The task is not stopped or changed.
 3. Say `what are you doing tomorrow` and `what is the status of the weather`: they go to a model or to the web, not to the task.

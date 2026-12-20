@@ -192,7 +192,10 @@ architecture is built around "renderers cannot do anything the main process has 
   Every stop that reached something is recorded in a hash-chained audit log
   (`%APPDATA%\Beekeeper\audit`, up to 5 files of 1 MB, secrets redacted even when they are written with hidden or
   full-width characters inside, with an accent or another mark on a letter, or with the dotted capital I or the dotless i of
-  Turkish for an i; hidden is whatever
+  Turkish for an i; a credential is found by its name (password, secret, token, API key and the like, with more in the name:
+  `client_secret`, `refreshToken`, `DB_PASSWORD`), also in the quoted form of JSON and YAML and in JSON written inside a string,
+  and by the shape of the tokens that services give (OpenAI, GitHub, AWS, Slack and Google keys, a JSON Web Token, a private key
+  in PEM form), but a secret that has neither a name nor such a shape is not found; hidden is whatever
   Unicode says is not drawn: zero-width and direction marks,
   variation selectors, fillers, tags, format and control characters). Changes of the Guardian settings are recorded
   there too. The log is tamper-evident, not
