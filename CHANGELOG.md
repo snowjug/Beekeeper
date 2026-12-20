@@ -896,6 +896,11 @@ All notable changes to Beekeeper are documented here. The format follows
   known whether tasks can use the screen; it still points to the Download button when the engine is missing.
 - **A long model name stays inside the card of a task.** "Planned by ..." broke only at a hyphen or a dot, so a name of a hundred
   letters came out wider than the card and was cut off at its end, the part that tells one model from another.
+- **Marking a control and waiting for a change notice a takeover that came and went while they worked.** Windows was asked what lies
+  over the control, the mark was drawn and the time of a wait ended, each with no look at the engine after it: a mark was drawn from
+  a read that came before you took over and gave the screen back, and a wait told what it had seen of a time that you took part of.
+  A mark is not drawn now, and a wait does not tell what it saw, when you took over and gave the screen back in between. A mark that
+  was drawn just before you took over stays until it goes away by itself, as every mark does.
 - **Ending the screen engine leaves its input open while taskkill works.** The input was closed first; a program that ends with its
   input could be gone before taskkill looked, taskkill answered "not there", and what the program had started was not ended.
 

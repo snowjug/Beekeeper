@@ -607,7 +607,7 @@ architecture is built around "renderers cannot do anything the main process has 
   the task ends and are never saved), never by where it is. Before a mark is drawn, the control is looked for again in a fresh
   read, by its id when it is still called what it was, or else as the only control of that kind with that name; the window
   that is on top where the control is must be the window that was read (a pop-up over it stops the mark), and the task must
-  have looked at the screen, as for any box. The reading goes through PowerShell with a limit of 12 seconds and the signal of
+  have looked at the screen, as for any box. The engine is asked whether you took over at every await that lies between the last look at that and what is done with what was read: right after the window that lies on top of the control was asked for, after the mark was drawn, and as the time of a wait ends; a mark is not drawn, and a wait does not tell what it saw, when you took over and gave the screen back during one of those (a mark that was drawn just before you took over stays until it goes away by itself, as every mark does). The reading goes through PowerShell with a limit of 12 seconds and the signal of
   the task, so a stop ends it, it presses, types, fills in and moves nothing, a wait is a wake-up and no proof (a change is
   told in full when two reads in a row show the same change, and a change that only one read showed, the last one before the
   end of the wait, is told as "seen once, at the end of the wait"; a wait that ended before one read could be compared says
