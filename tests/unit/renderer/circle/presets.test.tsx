@@ -11,19 +11,23 @@ import { CircleController } from '@renderer/circle/controller';
 import { ASK_PRESETS, type AskPreset } from '@renderer/circle/presets';
 import { ResultsSheet } from '@renderer/circle/ResultsSheet';
 import { useCircleStore } from '@renderer/circle/store';
+import { useToastStore } from '@renderer/components/Toast';
 
 const askSchema = invokeSchemas['circle:askAi'].input;
 
 type Listener = (payload: unknown) => void;
 
 /** A stand-in for the bridge of the overlay: it records what is asked of main and lets a test send what main sends. */
-function fakeBridge() {
+function fakeBridge(onAsk: (input: unknown) => Promise<unknown> = () => Promise.resolve(null)) {
   const asked: unknown[] = [];
   const listeners = new Map<string, Listener>();
   const bridge = {
     role: 'circle',
     invoke: (channel: string, input?: unknown): Promise<unknown> => {
-      if (channel === 'circle:askAi') asked.push(input);
+      if (channel === 'circle:askAi') {
+        asked.push(input);
+        return onAsk(input);
+      }
       if (channel === 'settings:get') return Promise.resolve(SettingsSchema.parse({}));
       if (channel === 'app:info') return Promise.resolve({ theme: 'light' });
       return Promise.resolve(null);
@@ -64,8 +68,8 @@ function sessionOf(aiAvailable: boolean): CircleSession {
 
 const stops: Array<() => void> = [];
 
-async function mount(aiAvailable = true) {
-  const fake = fakeBridge();
+async function mount(aiAvailable = true, onAsk?: (input: unknown) => Promise<unknown>) {
+  const fake = fakeBridge(onAsk);
   const controller = new CircleController(fake.bridge, speaker, useCircleStore);
   stops.push(await controller.start());
   const store = useCircleStore.getState();
@@ -466,5 +470,109 @@ describe('a question the user types, next to the one-tap questions', () => {
     });
     expect(useCircleStore.getState().ai.question).toBe('');
     expect(screen.queryByText(/\u201c/)).toBeNull();
+  });
+});
+
+/** A reply of main that a test refuses when it chooses. */
+function pending() {
+  let refuse: (reason: Error) => void = () => undefined;
+  const promise = new Promise<unknown>((_resolve, reject) => {
+    refuse = reject;
+  });
+  return { promise, refuse: (reason: Error): void => refuse(reason) };
+}
+
+/** What main says when the capture is gone: the question was refused before anything was started. */
+const EXPIRED = new Error('Circle to Search is not active.');
+
+describe('a question that main refuses', () => {
+  afterEach(() => {
+    act(() => useToastStore.getState().clear());
+  });
+
+  it('ends the answer with the reason, and lets the user ask again, instead of showing progress for ever', async () => {
+    let refuse = true;
+    const { user, asked } = await mount(true, () =>
+      refuse ? Promise.reject(EXPIRED) : Promise.resolve(null),
+    );
+    await user.click(buttonOf(FIRST));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'The question could not be sent. This capture has expired. Start Circle to Search again.',
+    );
+    expect(askRegion().querySelector('.animate-pulse')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull();
+    for (const preset of ASK_PRESETS) expect(buttonOf(preset)).toBeEnabled();
+    expect(useCircleStore.getState().ai).toMatchObject({
+      status: 'error',
+      streamId: null,
+      question: FIRST.label,
+    });
+
+    refuse = false;
+    await user.click(buttonOf(SECOND));
+    expect(asked).toHaveLength(2);
+    expect(useCircleStore.getState().ai.status).toBe('streaming');
+  });
+
+  it.each([
+    [new Error('Circle to Search is not active.'), /This capture has expired/],
+    [new Error('boom'), /The question could not be sent\. Please try again\./],
+  ])('says what went wrong in words the user can act on: %s', async (error, words) => {
+    const { user } = await mount(true, () => Promise.reject(error));
+    await user.click(buttonOf(FIRST));
+    expect(await screen.findByRole('alert')).toHaveTextContent(words);
+  });
+
+  it('still tells the user in a toast, as it did', async () => {
+    const { user } = await mount(true, () => Promise.reject(EXPIRED));
+    await user.click(buttonOf(FIRST));
+    await screen.findByRole('alert');
+    expect(useToastStore.getState().toasts).toMatchObject([
+      { title: 'Could not ask Azure OpenAI', tone: 'error' },
+    ]);
+  });
+
+  it('takes nothing for a part of the answer when it carries the id of a question that was refused', async () => {
+    const { user, send, asked } = await mount(true, () => Promise.reject(EXPIRED));
+    await user.click(buttonOf(FIRST));
+    await screen.findByRole('alert');
+
+    send({ streamId: streamIdOf(asked[0]), delta: 'A late word.' });
+    expect(useCircleStore.getState().ai).toMatchObject({ status: 'error', text: '' });
+    expect(screen.queryByText('A late word.')).toBeNull();
+  });
+
+  it('does not let the refusal of an older question end a newer one, nor tell the user of it', async () => {
+    const replies = [pending(), pending()];
+    let asks = 0;
+    const { user, send, asked } = await mount(true, () => {
+      asks += 1;
+      return replies[asks - 1]?.promise ?? Promise.resolve(null);
+    });
+    await user.click(buttonOf(FIRST));
+    await user.click(screen.getByRole('button', { name: 'Stop' }));
+    await user.click(buttonOf(SECOND));
+    expect(asked).toHaveLength(2);
+
+    replies[0]?.refuse(EXPIRED);
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(useCircleStore.getState().ai).toMatchObject({
+      status: 'streaming',
+      streamId: streamIdOf(asked[1]),
+      question: SECOND.label,
+    });
+    expect(screen.queryByRole('alert')).toBeNull();
+    for (const preset of ASK_PRESETS) expect(buttonOf(preset)).toBeDisabled();
+    expect(useToastStore.getState().toasts).toHaveLength(0);
+
+    send({ streamId: streamIdOf(asked[1]), delta: 'A red kettle.' });
+    expect(screen.getByText('A red kettle.')).toBeInTheDocument();
+
+    replies[1]?.refuse(EXPIRED);
+    expect(await screen.findByRole('alert')).toHaveTextContent('The question could not be sent.');
+    expect(useCircleStore.getState().ai.status).toBe('error');
   });
 });

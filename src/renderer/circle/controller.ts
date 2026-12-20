@@ -402,13 +402,31 @@ export class CircleController {
         message: '',
         notice: '',
       });
-      await this.bridge.invoke('circle:askAi', {
-        sessionId,
-        rect,
-        streamId,
-        ...(question.trim() ? { question: question.trim() } : {}),
-      });
+      try {
+        await this.bridge.invoke('circle:askAi', {
+          sessionId,
+          rect,
+          streamId,
+          ...(question.trim() ? { question: question.trim() } : {}),
+        });
+      } catch (error) {
+        // Another question has replaced this one on screen, or the overlay was reset: nothing to end, nothing to tell.
+        if (!this.refuseAi(streamId, error)) return;
+        throw error;
+      }
     });
+  }
+
+  /** Main refused the question before it started anything: its answer ends here, and its id is no longer one. */
+  private refuseAi(streamId: string, error: unknown): boolean {
+    const state = this.store.getState();
+    if (state.ai.streamId !== streamId) return false;
+    state.setAi({
+      status: 'error',
+      streamId: null,
+      message: `The question could not be sent. ${this.describe(error)}`,
+    });
+    return true;
   }
 
   stopAi(): void {
