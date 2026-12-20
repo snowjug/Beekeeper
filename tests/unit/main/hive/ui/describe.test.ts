@@ -783,6 +783,148 @@ describe('what changed between two reads of a window', () => {
       expect(changes.strong).toEqual([]);
     });
 
+    describe('and two controls are called the same, with no id to tell them by (c-cor 101305 F2)', () => {
+      type Seen = readonly [state: string, unread?: true, enabled?: false];
+      /** Check boxes that are called the same, one under the other, each as it was read: its state, or that it could not be read. */
+      const twins = (...seen: Seen[]): UiWindow =>
+        windowOf(
+          seen.map(([state, unread, enabled], at) =>
+            control(
+              'Item',
+              'check box',
+              { y: 10 + at * 40 },
+              {
+                state: unread === true ? '' : (state as UiControl['state']),
+                ...(unread === true ? { stateUnread: true } : {}),
+                ...(enabled === false ? { enabled: false } : {}),
+              },
+            ),
+          ),
+          { failed: seen.some(([, unread]) => unread === true) },
+        );
+
+      it('does not say that one of them switched when the one that was read as on could not be read the second time, and the one that could not be read the first time is off: the two that could not be read are not each other', () => {
+        const changes = changesBetween(twins(['on'], ['', true]), twins(['', true], ['off']));
+        expect(changes.strong).toEqual([]);
+        expect(changes.fingerprint).toBe('');
+        expect(changes.weak).toContain(STATES_UNKNOWN);
+      });
+
+      it('does not say that one of them switched when a state could not be read in only one of the reads', () => {
+        const changes = changesBetween(twins(['on'], ['off']), twins(['on'], ['', true]));
+        expect(changes.strong).toEqual([]);
+        expect(changes.weak).toContain(STATES_UNKNOWN);
+      });
+
+      it('does not say that one of them switched when the two that could not be read are the second and the third of three', () => {
+        const changes = changesBetween(
+          twins(['on'], ['on'], ['', true]),
+          twins(['on'], ['', true], ['off']),
+        );
+        expect(changes.strong).toEqual([]);
+        expect(changes.weak).toContain(STATES_UNKNOWN);
+      });
+
+      it('pairs them by whether they are enabled when a state could not be read, so that a disabled one is not taken for one that is enabled', () => {
+        const crossed = changesBetween(
+          twins(['on'], ['', true, false]),
+          twins(['', true, false], ['off']),
+        );
+        expect(crossed.strong).toEqual([]);
+        expect(crossed.weak).toContain(STATES_UNKNOWN);
+      });
+
+      it('pairs them by whether they are enabled and not by the state that was read, so that no control is told to have become disabled or enabled when each of the two flags is still there', () => {
+        const changes = changesBetween(
+          twins(['off'], ['on', undefined, false]),
+          twins(['off', undefined, false], ['', true]),
+        );
+        expect(changes.strong).toEqual([]);
+        expect(changes.weak).toContain(STATES_UNKNOWN);
+      });
+
+      it('still says that one of them was disabled when a state could not be read', () => {
+        const changes = changesBetween(
+          twins(['on'], ['', true]),
+          twins(['', true], ['off', undefined, false]),
+        );
+        expect(changes.strong).toEqual(['check box "Item" is disabled now.']);
+      });
+
+      it('still says that one of them switched when every state was read, and tells a control that is not one of them as before', () => {
+        expect(changesBetween(twins(['on'], ['on']), twins(['on'], ['off'])).strong).toEqual([
+          'check box "Item" is now off.',
+        ]);
+        const earlier = windowOf([
+          control('Item', 'check box', { y: 10 }, { state: 'on' }),
+          control('Item', 'check box', { y: 50 }, { state: '', stateUnread: true }),
+          control('Dark mode', 'check box', { y: 90 }, { state: 'off' }),
+        ]);
+        const later = windowOf(
+          [
+            control('Item', 'check box', { y: 10 }, { state: '', stateUnread: true }),
+            control('Item', 'check box', { y: 50 }, { state: 'off' }),
+            control('Dark mode', 'check box', { y: 90 }, { state: 'on' }),
+          ],
+          { failed: true },
+        );
+        // The twins that could not be told apart are not told as changed, and a control of another name is.
+        expect(changesBetween(earlier, later).strong).toEqual(['check box "Dark mode" is now on.']);
+      });
+
+      /** List items that are called the same, which have no state when they are not selected: the state that is read as none is no state that could not be read. */
+      const items = (...seen: Array<'selected' | 'none' | 'unread'>): UiWindow =>
+        windowOf(
+          seen.map((one, at) =>
+            control(
+              'Item',
+              'list item',
+              { y: 10 + at * 40 },
+              one === 'unread'
+                ? { state: '', stateUnread: true }
+                : { state: one === 'selected' ? 'selected' : '' },
+            ),
+          ),
+          { failed: seen.includes('unread') },
+        );
+
+      it('does not say that one of them is not selected any more when the one that was read as selected could not be read the second time, and another could not be told from it', () => {
+        const changes = changesBetween(items('selected', 'none'), items('unread', 'none'));
+        expect(changes.strong).toEqual([]);
+        expect(changes.weak).toContain(STATES_UNKNOWN);
+      });
+
+      it('does not say that one of them is now selected when the one that was not read the first time is the one that is selected', () => {
+        const changes = changesBetween(items('unread', 'none'), items('selected', 'none'));
+        expect(changes.strong).toEqual([]);
+        expect(changes.weak).toContain(STATES_UNKNOWN);
+      });
+
+      it('does not compare two that were read when another of the group could not be read: which of them is which is not known', () => {
+        const changes = changesBetween(
+          twins(['on'], ['', true], ['off']),
+          twins(['off'], ['', true], ['off']),
+        );
+        expect(changes.strong).toEqual([]);
+        expect(changes.weak).toContain(STATES_UNKNOWN);
+      });
+
+      it('does not compare two that were read and are paired as what is left, though one was disabled and is enabled now, and says that it is enabled', () => {
+        const changes = changesBetween(
+          twins(['on'], ['off', undefined, false], ['', true]),
+          twins(['on'], ['', true], ['on']),
+        );
+        expect(changes.strong).toEqual(['check box "Item" is enabled now.']);
+        expect(changes.weak).toContain(STATES_UNKNOWN);
+      });
+
+      it('takes a state that was read as none for a state, and says that an item is not selected any more when every state was read', () => {
+        expect(changesBetween(items('selected', 'none'), items('none', 'none')).strong).toEqual([
+          'list item "Item" is not selected any more.',
+        ]);
+      });
+    });
+
     it('still says that the control was disabled, and what switched in another, though a state could not be read', () => {
       const earlier = windowOf([
         control('Item', 'check box', { y: 10 }, { id: '1.1', state: 'on' }),

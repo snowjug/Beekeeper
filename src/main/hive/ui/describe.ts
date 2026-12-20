@@ -370,7 +370,7 @@ type Pair = readonly [before: number, after: number];
 function pairUp(
   before: readonly UiControl[],
   after: readonly UiControl[],
-): { pairs: Pair[]; gone: number[]; added: number[] } {
+): { pairs: Pair[]; gone: number[]; added: number[]; undecided: Set<number> } {
   const pairs: Pair[] = [];
   const takenBefore = new Set<number>();
   const takenAfter = new Set<number>();
@@ -413,28 +413,49 @@ function pairUp(
   });
   const gone: number[] = [];
   const added: number[] = [];
+  /** The controls of the earlier read that are paired with one of a group whose states cannot be compared (see below). */
+  const undecided = new Set<number>();
   for (const [key, wasAll] of groupsBefore) {
     const nowAll = [...(groupsAfter.get(key) ?? [])];
     const left: number[] = [];
+    // Controls that are called the same, and have no id to tell them by, are told apart by what they are as they were read. One
+    // of them whose state could not be read is none of the others whose state was read, and no other of them that could not be
+    // read either (which of them is which is not known): the group is told apart by whether its controls are enabled alone, and
+    // no state of it is compared, or two that could not be read would be taken for each other and the two that were read left to
+    // be taken for one control that changed.
+    const unread = [...wasAll.map((at) => before[at]), ...nowAll.map((at) => after[at])].some(
+      (control) => control?.stateUnread === true,
+    );
+    const alike = unread
+      ? (control: UiControl): string => (control.enabled ? '' : 'disabled')
+      : signature;
     // Controls that are just as they were cancel each other, so that the ones that differ are paired with each other.
     for (const was of wasAll) {
       const same = nowAll.findIndex(
-        (now) => signature(after[now] as UiControl) === signature(before[was] as UiControl),
+        (now) => alike(after[now] as UiControl) === alike(before[was] as UiControl),
       );
-      if (same < 0) left.push(was);
-      else pairs.push([was, nowAll.splice(same, 1)[0] as number]);
+      if (same < 0) {
+        left.push(was);
+      } else {
+        pairs.push([was, nowAll.splice(same, 1)[0] as number]);
+        if (unread) undecided.add(was);
+      }
     }
     left.forEach((was, order) => {
       const now = nowAll[order];
-      if (now === undefined) gone.push(was);
-      else pairs.push([was, now]);
+      if (now === undefined) {
+        gone.push(was);
+      } else {
+        pairs.push([was, now]);
+        if (unread) undecided.add(was);
+      }
     });
     groupsAfter.set(key, nowAll.slice(left.length));
   }
   for (const rest of groupsAfter.values()) added.push(...rest);
   gone.sort((a, b) => a - b);
   added.sort((a, b) => a - b);
-  return { pairs, gone, added };
+  return { pairs, gone, added, undecided };
 }
 
 const moved = (earlier: UiRect, later: UiRect): boolean =>
@@ -507,7 +528,7 @@ export function changesBetween(before: UiWindow, after: UiWindow): Changes {
     strong.push(`The title changed to ${quote(after.title, MAX_UI_TITLE_CHARS)}.`);
   }
 
-  const { pairs, gone, added } = pairUp(before.controls, after.controls);
+  const { pairs, gone, added, undecided } = pairUp(before.controls, after.controls);
   pairs.sort((left, right) => left[0] - right[0]);
   const partner = new Map<number, number>(pairs);
   let movedCount = 0;
@@ -528,9 +549,11 @@ export function changesBetween(before: UiWindow, after: UiWindow): Changes {
     } else if (named === 'unknown') {
       namesUnknown = true;
     }
-    if (earlier.stateUnread === true || later.stateUnread === true) {
+    if (earlier.stateUnread === true || later.stateUnread === true || undecided.has(was)) {
       // A state that could not be read is no state that is none: what the control was, or is, is not known, and that is not told
-      // as a change (a check box that was on is not "not on any more" because its state could not be asked for).
+      // as a change (a check box that was on is not "not on any more" because its state could not be asked for). The same for a
+      // control that is called like another and was paired with one of them by where it comes, when a state in the group could not
+      // be read: which of them is which is not known.
       statesUnknown = true;
     } else if (earlier.state !== later.state) {
       strong.push(
