@@ -1217,13 +1217,14 @@ describe('a page of the Windows Settings app', () => {
 
 describe('a shortcut that is called one thing and runs another', () => {
   /** A shortcut of the Start menu: it has a name of its own and leads to a program, which is what is started. */
-  const shortcut = (name: string, program: string | null): AppMatch => ({
+  const shortcut = (name: string, program: string | null, opaque = false): AppMatch => ({
     app: {
       name,
       key: name.toLowerCase(),
       kind: 'shortcut',
       target: `C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs\\${name}.lnk`,
       program,
+      ...(opaque ? { opaque: true } : {}),
     },
     score: 0.99,
   });
@@ -1287,6 +1288,68 @@ describe('a shortcut that is called one thing and runs another', () => {
     expect(outcome.status).toBe('done');
     expect(approvals.asked).toHaveLength(0);
     expect(spies.launchApp.mock.calls[0]?.[0]).toMatchObject({ name: 'Studio', program: 'devenv' });
+  });
+
+  describe('that leads to a program that starts what it is told', () => {
+    const allowed = [
+      { app: 'Studio', access: 'allow' },
+      { app: 'explorer', access: 'allow' },
+    ] as const;
+
+    it.each(['ask-risky', 'allow-list'] as const)(
+      'is asked about, whatever the rules allow by its name and by the program: %s',
+      async (autonomy) => {
+        const { run, task, call, approvals, spies, decisions } = setup(
+          { autonomy, appRules: [...allowed] },
+          { programsOf, findApps: asked([shortcut('Studio', 'explorer', true)]) },
+        );
+        approvals.autoAnswer = 'declined';
+        const outcome = await run(call('open_app', { name: 'studio' }), task);
+        expect(outcome.status).toBe('declined');
+        expect(approvals.asked).toHaveLength(1);
+        expect(spies.launchApp).not.toHaveBeenCalled();
+        expect(decisions()).toEqual(['app.open ask app-unknown']);
+      },
+    );
+
+    it('is opened after the user said yes, and that shortcut only', async () => {
+      const { run, task, call, approvals, spies } = setup(
+        { autonomy: 'ask-risky' },
+        { programsOf, findApps: asked([shortcut('Studio', 'explorer', true)]) },
+      );
+      approvals.autoAnswer = 'approved';
+      const outcome = await run(call('open_app', { name: 'studio' }), task);
+      expect(outcome.status).toBe('done');
+      expect(approvals.asked).toHaveLength(1);
+      expect(spies.launchApp.mock.calls[0]?.[0]).toMatchObject({ name: 'Studio', opaque: true });
+    });
+
+    it('is still held to what the rules say of that program: never is never, and nothing is asked', async () => {
+      const { run, task, call, approvals, spies, decisions } = setup(
+        { autonomy: 'ask-risky', appRules: [{ app: 'explorer', access: 'never' }] },
+        { programsOf, findApps: asked([shortcut('Studio', 'explorer', true)]) },
+      );
+      approvals.autoAnswer = 'approved';
+      const outcome = await run(call('open_app', { name: 'studio' }), task);
+      expect(outcome.status).toBe('denied');
+      expect(approvals.asked).toHaveLength(0);
+      expect(spies.launchApp).not.toHaveBeenCalled();
+      expect(decisions()).toEqual(['app.open deny app-blocked']);
+    });
+
+    it('is not opened when it was an ordinary shortcut at the check and starts what it is told when it opens', async () => {
+      const { run, task, call, approvals, spies } = setup(
+        { autonomy: 'ask-risky' },
+        {
+          programsOf,
+          findApps: asked([shortcut('Studio', 'explorer')], [shortcut('Studio', 'explorer', true)]),
+        },
+      );
+      approvals.autoAnswer = 'approved';
+      const outcome = await run(call('open_app', { name: 'studio' }), task);
+      expect(outcome.status).toBe('failed');
+      expect(spies.launchApp).not.toHaveBeenCalled();
+    });
   });
 
   it('is not opened when the shortcut leads to another program by the time it opens, though the one that was checked was an ordinary one', async () => {
@@ -1444,8 +1507,15 @@ describe('where a shortcut leads, which is looked at before the user is asked', 
 });
 
 describe('an app that was checked, and the page that has the same name', () => {
+  // An ordinary program that is started by a shortcut: the packaged apps are asked about, which is not what is tried here.
   const found = (name: string): AppMatch => ({
-    app: { name, key: name.toLowerCase(), kind: 'uwp', target: `${name}.App_1!App` },
+    app: {
+      name,
+      key: name.toLowerCase(),
+      kind: 'shortcut',
+      target: `C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs\\${name}.lnk`,
+      program: name.toLowerCase(),
+    },
     score: 1,
   });
   /** A list of apps that gives one answer for each time that it is asked, and the last one after that. */
@@ -1549,6 +1619,81 @@ describe('an app that was checked, and the page that has the same name', () => {
     expect(outcome.status).toBe('failed');
     expect(spies.launchApp).not.toHaveBeenCalled();
     expect(services.ui.openExternal).not.toHaveBeenCalled();
+  });
+});
+
+describe('a packaged app, whose program is not told', () => {
+  // A packaged app is started by the name Windows gives it, and the program behind that name is not what Beekeeper
+  // reads: a shell of a Linux distribution is one, and it is called after the distribution.
+  const packaged = (name: string, target = `${name}.App_1!App`): AppMatch => ({
+    app: { name, key: name.toLowerCase(), kind: 'uwp', target },
+    score: 1,
+  });
+  const asked = (...answers: AppMatch[][]): SystemApi['findApps'] => {
+    let at = 0;
+    return () => {
+      const answer = answers[Math.min(at, answers.length - 1)] ?? [];
+      at += 1;
+      return Promise.resolve(answer);
+    };
+  };
+
+  it.each(['ask-risky', 'allow-list'] as const)(
+    'is asked about, whatever the rules allow by its name: %s',
+    async (autonomy) => {
+      const { run, task, call, approvals, spies, decisions } = setup(
+        { autonomy, appRules: [{ app: 'Ubuntu', access: 'allow' }] },
+        { programsOf, findApps: asked([packaged('Ubuntu')]) },
+      );
+      approvals.autoAnswer = 'declined';
+      const outcome = await run(call('open_app', { name: 'ubuntu' }), task);
+      expect(outcome.status).toBe('declined');
+      expect(approvals.asked).toHaveLength(1);
+      expect(spies.launchApp).not.toHaveBeenCalled();
+      expect(decisions()).toEqual(['app.open ask app-unknown']);
+    },
+  );
+
+  it('is opened after the user said yes, and that app only', async () => {
+    const { run, task, call, approvals, spies } = setup(
+      { autonomy: 'ask-risky' },
+      { programsOf, findApps: asked([packaged('Ubuntu')]) },
+    );
+    approvals.autoAnswer = 'approved';
+    const outcome = await run(call('open_app', { name: 'ubuntu' }), task);
+    expect(outcome.status).toBe('done');
+    expect(approvals.asked).toHaveLength(1);
+    expect(spies.launchApp.mock.calls[0]?.[0]).toMatchObject({ name: 'Ubuntu', kind: 'uwp' });
+  });
+
+  it('is still held to what the rules say of its name: never is never, and nothing is asked', async () => {
+    const { run, task, call, approvals, spies, decisions } = setup(
+      { autonomy: 'ask-risky', appRules: [{ app: 'Ubuntu', access: 'never' }] },
+      { programsOf, findApps: asked([packaged('Ubuntu')]) },
+    );
+    approvals.autoAnswer = 'approved';
+    const outcome = await run(call('open_app', { name: 'ubuntu' }), task);
+    expect(outcome.status).toBe('denied');
+    expect(approvals.asked).toHaveLength(0);
+    expect(spies.launchApp).not.toHaveBeenCalled();
+    expect(decisions()).toEqual(['app.open deny app-blocked']);
+  });
+
+  it('is not opened when another app of the same name is the one that would open: what was asked about is the app, not its name', async () => {
+    const { run, task, call, approvals, spies } = setup(
+      { autonomy: 'ask-risky' },
+      {
+        programsOf,
+        findApps: asked(
+          [packaged('Ubuntu', 'Canonical.Ubuntu_1!App')],
+          [packaged('Ubuntu', 'Other.Ubuntu_1!App')],
+        ),
+      },
+    );
+    approvals.autoAnswer = 'approved';
+    const outcome = await run(call('open_app', { name: 'ubuntu' }), task);
+    expect(outcome.status).toBe('failed');
+    expect(spies.launchApp).not.toHaveBeenCalled();
   });
 });
 

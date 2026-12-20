@@ -146,11 +146,19 @@ function untilStopped<T>(
 }
 
 /**
- * What a command will start for a name: the app, none, or that it cannot be told. A shortcut also says the program that
- * it leads to, which is what is started whatever the shortcut is called (null: that cannot be told).
+ * What a command will start for a name: the app, none, or that it cannot be told. A shortcut also says the program that it
+ * leads to, which is what is started whatever the shortcut is called (null: that cannot be told), and whether that program
+ * starts whatever its arguments say. A packaged app starts a program that is not read (null as well).
  */
 type Launch =
-  | { kind: 'app'; name: string; key: string; program?: string | null }
+  | {
+      kind: 'app';
+      name: string;
+      key: string;
+      target: string;
+      program?: string | null;
+      opaque?: boolean;
+    }
   | { kind: 'none' }
   | { kind: 'unknown' };
 
@@ -164,7 +172,12 @@ async function launchOf(query: string, system: CommandServices['system']): Promi
       kind: 'app',
       name: app.name,
       key: app.key,
-      ...(app.kind === 'shortcut' ? { program: app.program ?? null } : {}),
+      target: app.target,
+      ...(app.kind === 'shortcut'
+        ? { program: app.program ?? null, opaque: app.opaque === true }
+        : app.kind === 'uwp'
+          ? { program: null }
+          : {}),
     };
   } catch {
     // A list of apps that cannot be had is an answer that is not known.
@@ -267,20 +280,27 @@ async function gateOf(
           ...(planned.slots as object),
           // An app that could not be looked for is no app that was checked: none is opened for the name unless it was.
           expect: launch.kind === 'app' ? launch.key : null,
-          // A shortcut is opened only while it leads to the program that was checked.
+          // What was checked is that app (the shortcut file, the packaged app), and not another one of the same name.
+          ...(launch.kind === 'app' ? { expectTarget: launch.target } : {}),
+          // A shortcut is opened only while it leads to the program that was checked, and starts what it is told only if
+          // it did.
           ...(launch.kind === 'app' && launch.program !== undefined
-            ? { expectProgram: launch.program }
+            ? { expectProgram: launch.program, expectOpaque: launch.opaque === true }
             : {}),
         };
   if (launch?.kind === 'app') {
     // A shortcut is called what it likes, so it is held to the program that it leads to as well as to its name; one whose
-    // program cannot be told is asked about, as any program that cannot be told is.
+    // program cannot be told is asked about, as any program that cannot be told is. So is one that leads to a program that
+    // starts whatever its arguments say (the arguments are not read), which is still held to the rules for that program,
+    // and so is a packaged app, whose program is not read.
     const leads =
       launch.program === undefined
         ? {}
         : launch.program === null
           ? { appUnknown: true }
-          : { program: launch.program };
+          : launch.opaque === true
+            ? { program: launch.program, appUnknown: true }
+            : { program: launch.program };
     return {
       gate: { ...gate, target: { ...gate.target, handler: launch.name, ...leads } },
       slots,

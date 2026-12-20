@@ -1,6 +1,22 @@
 import { describe, expect, it } from 'vitest';
 import { BUILTIN_BLOCKED_APPS, isBuiltinBlockedApp } from '@shared/guardian/policy';
-import { programOfShortcutTarget, programsOf } from '@main/system/appPrograms';
+import { programOfShortcutTarget, programsOf, startsWhatItIsTold } from '@main/system/appPrograms';
+
+describe('a program that starts what it is told', () => {
+  it.each(['explorer', 'rundll32', 'wscript', 'msiexec'])(
+    'is %s: a shortcut to it starts what is in its arguments',
+    (program) => {
+      expect(startsWhatItIsTold(program)).toBe(true);
+    },
+  );
+
+  it.each(['notepad', 'code', 'cmd', ''])(
+    'is not %s: it starts itself (or is a shell, which is never touched at all)',
+    (program) => {
+      expect(startsWhatItIsTold(program)).toBe(false);
+    },
+  );
+});
 
 describe('the program that a shortcut starts', () => {
   it.each([

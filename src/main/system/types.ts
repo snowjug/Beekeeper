@@ -49,6 +49,11 @@ export interface InstalledApp {
    * program the name tells.
    */
   program?: string | null;
+  /**
+   * For a shortcut: true when the program that it starts takes what to start from its arguments (File Explorer itself, a
+   * script host), which are not read, so what it starts is not told by where it leads. Absent otherwise.
+   */
+  opaque?: boolean;
 }
 
 export interface AppMatch {

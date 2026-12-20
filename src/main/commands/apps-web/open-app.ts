@@ -19,10 +19,18 @@ export interface OpenAppSlots {
    */
   expect?: string | null;
   /**
-   * With `expect`, for a shortcut: the program that it led to when it was checked (null: that could not be told). A shortcut
-   * that leads to another one now is not opened. Absent for an app that is not a shortcut.
+   * With `expect`, for a shortcut or a packaged app: the program that it led to when it was checked (null: that could not be
+   * told, and a packaged app is always so). A shortcut that leads to another one now is not opened. Absent for an app that is
+   * neither.
    */
   expectProgram?: string | null;
+  /** With `expectProgram`: whether the program started whatever its arguments say. A shortcut that does now is not opened. */
+  expectOpaque?: boolean;
+  /**
+   * With `expect`: where the app that was checked is (its shortcut file, its packaged name), which is not told by its name:
+   * another app of the same name is not opened.
+   */
+  expectTarget?: string;
 }
 
 const OPEN_VERBS = ['open', 'launch', 'start', 'run', 'fire up', 'boot up', 'bring up', 'load'];
@@ -122,7 +130,7 @@ export const openAppCommand = defineCommand<OpenAppSlots>({
     return query.split(' ').length > MAX_AMBIGUOUS_WORDS ? null : { slots: { query }, score: 0.52 };
   },
 
-  async run({ query, expect, expectProgram }, ctx) {
+  async run({ query, expect, expectProgram, expectOpaque, expectTarget }, ctx) {
     const { system } = ctx.services;
     let matches: AppMatch[] = [];
     let lookupError: unknown;
@@ -141,7 +149,13 @@ export const openAppCommand = defineCommand<OpenAppSlots>({
         // An app that was checked before it was opened is the only one that is: another one has come to the top since,
         // or the shortcut that was checked leads to another program now.
         if (expect !== undefined && expect !== decision.match.app.key) return notTheOneChecked(ctx);
+        if (expectTarget !== undefined && expectTarget !== decision.match.app.target) {
+          return notTheOneChecked(ctx);
+        }
         if (expectProgram !== undefined && expectProgram !== (decision.match.app.program ?? null)) {
+          return notTheOneChecked(ctx);
+        }
+        if (expectOpaque !== undefined && expectOpaque !== (decision.match.app.opaque === true)) {
           return notTheOneChecked(ctx);
         }
         return launch(ctx, decision.match);

@@ -249,6 +249,47 @@ describe('the program that a shortcut leads to', () => {
     expect(spawnDetached).not.toHaveBeenCalled();
   });
 
+  it('is marked when it leads to a program that starts what it is told (Explorer, a script host): what it starts is in its arguments, which are not read', async () => {
+    for (const target of [
+      'C:\\Windows\\explorer.exe',
+      'C:\\Windows\\System32\\rundll32.exe',
+      'C:\\Windows\\System32\\WScript.EXE',
+    ]) {
+      const { api } = setup({ files: [NEUTRAL, target], readShortcut: () => target });
+      expect((await api.findApps('neutral tools'))[0]?.app, target).toMatchObject({
+        opaque: true,
+      });
+    }
+  });
+
+  it('is not marked when it leads to a program that starts only itself, or to a folder, which Explorer opens', async () => {
+    for (const [target, inside] of [
+      ['C:\\Work\\notepad.exe', 'C:\\Work\\notepad.exe'],
+      ['C:\\Users\\me\\Documents', 'C:\\Users\\me\\Documents\\a.docx'],
+    ] as const) {
+      const { api } = setup({ files: [NEUTRAL, inside], readShortcut: () => target });
+      expect((await api.findApps('neutral tools'))[0]?.app, target).not.toHaveProperty('opaque');
+    }
+  });
+
+  it('is not opened when it led to a folder at the check and leads to Explorer itself now: that starts what it is told', async () => {
+    const { api, fs, spawnDetached } = setup({
+      files: [NEUTRAL, 'C:\\Windows\\explorer.exe\\readme.txt'],
+      readShortcut: () => 'C:\\Windows\\explorer.exe',
+    });
+    const [match] = await api.findApps('neutral tools');
+    expect(match?.app).toMatchObject({ program: 'explorer' });
+    expect(match?.app).not.toHaveProperty('opaque');
+
+    fs.dirs.delete('c:\\windows\\explorer.exe');
+    fs.files.delete('c:\\windows\\explorer.exe\\readme.txt');
+    await fs.writeNewFile('C:\\Windows\\explorer.exe', new Uint8Array());
+    await expect(api.launchApp(match?.app as InstalledApp)).rejects.toMatchObject({
+      code: 'failed',
+    });
+    expect(spawnDetached).not.toHaveBeenCalled();
+  });
+
   it('is the command interpreter for a shortcut to a batch file, which is run by it whatever is set for other files', async () => {
     for (const [target, program] of [
       ['C:\\tools\\dev.bat', 'cmd'],

@@ -3,7 +3,7 @@ import type { Logger } from '@shared/logger';
 import { displayNameFor } from './appAliases';
 import { AppIndex } from './appIndex';
 import { rankApps } from './appRanking';
-import { programOfShortcutTarget } from './appPrograms';
+import { programOfShortcutTarget, startsWhatItIsTold } from './appPrograms';
 import { isUriTarget, locateBuiltin } from './builtinApps';
 import { toSystemError, type ExecFileFn, type SpawnDetachedFn, type SystemPaths } from './exec';
 import { isRecord } from './guards';
@@ -130,27 +130,35 @@ export function createAppsApi(options: AppsApiOptions): AppsApi {
    * it with. Null when that is not known: the shortcut cannot be read, or leads to something that is not looked at (a
    * share, a link, which may lead to a share, a path that leads nowhere, an address: nothing is looked at through them
    * before anyone was asked) or to something that Windows cannot say a program for. A program that is not known is asked
-   * about, never allowed on the word of a name.
+   * about, never allowed on the word of a name. A program that starts whatever its arguments say (Explorer itself, a script
+   * host) is the program that it is, and is told apart as `opaque`: the arguments of a shortcut are not read, so what it
+   * starts is not known either.
    */
-  async function programOfShortcut(path: string): Promise<string | null> {
-    if (readShortcut === undefined) return null;
+  async function leadOfShortcut(
+    path: string,
+  ): Promise<{ program: string | null; opaque: boolean }> {
+    const notKnown = { program: null, opaque: false };
+    if (readShortcut === undefined) return notKnown;
     let target: string | null;
     try {
       target = readShortcut(path);
     } catch {
-      return null;
+      return notKnown;
     }
-    if (target === null) return null;
+    if (target === null) return notKnown;
     const kind = await plainKind(fs, target);
-    if (kind === 'folder') return 'explorer';
-    if (kind !== 'file') return null;
-    return programOfShortcutTarget(target) ?? (await programOfFile(target));
+    if (kind === 'folder') return { program: 'explorer', opaque: false };
+    if (kind !== 'file') return notKnown;
+    const program = programOfShortcutTarget(target);
+    if (program !== null) return { program, opaque: startsWhatItIsTold(program) };
+    return { program: await programOfFile(target), opaque: false };
   }
 
   /** What `findApps` gives for a match: a shortcut is given the program that it starts. */
   async function withProgram(match: AppMatch): Promise<AppMatch> {
     if (readShortcut === undefined || match.app.kind !== 'shortcut') return match;
-    return { ...match, app: { ...match.app, program: await programOfShortcut(match.app.target) } };
+    const { program, opaque } = await leadOfShortcut(match.app.target);
+    return { ...match, app: { ...match.app, program, ...(opaque ? { opaque: true } : {}) } };
   }
 
   /**
@@ -178,16 +186,16 @@ export function createAppsApi(options: AppsApiOptions): AppsApi {
           throw new SystemError('not-found', `The shortcut for ${app.name} no longer exists.`);
         }
         // What was checked is what is started: a shortcut that leads to another program than it did when it was looked
-        // at (it was changed meanwhile, or so was the program that Windows opens its file with) is not opened.
-        if (
-          readShortcut !== undefined &&
-          app.program !== undefined &&
-          (await programOfShortcut(app.target)) !== app.program
-        ) {
-          throw new SystemError(
-            'failed',
-            `The shortcut for ${app.name} leads somewhere else than it did, so it was not opened.`,
-          );
+        // at (it was changed meanwhile, or so was the program that Windows opens its file with), or that starts what it
+        // is told when it did not, is not opened.
+        if (readShortcut !== undefined && app.program !== undefined) {
+          const lead = await leadOfShortcut(app.target);
+          if (lead.program !== app.program || lead.opaque !== (app.opaque === true)) {
+            throw new SystemError(
+              'failed',
+              `The shortcut for ${app.name} leads somewhere else than it did, so it was not opened.`,
+            );
+          }
         }
         await start(signal, lastLook, paths.explorer, [app.target]);
         return;

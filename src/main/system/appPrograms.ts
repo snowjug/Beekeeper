@@ -47,6 +47,36 @@ export function programOfShortcutTarget(target: string): string | null {
   return INTERPRETERS[ending] ?? null;
 }
 
+/**
+ * Programs that start whatever their arguments say: File Explorer opens a program as it opens a folder, `rundll32` runs
+ * a function of a library, a script host a script, `msiexec` an installer. A shortcut to one of them starts what is in
+ * the arguments of the shortcut, which are not read, so what it starts is not told by where it leads. The shells are not
+ * here: the list of programs that are never touched holds them as they are.
+ */
+const STARTS_WHAT_IT_IS_TOLD: ReadonlySet<string> = new Set([
+  'explorer',
+  'rundll32',
+  'regsvr32',
+  'mshta',
+  'wscript',
+  'cscript',
+  'msiexec',
+  'forfiles',
+  'pcalua',
+  'runas',
+  'schtasks',
+  'wmic',
+  'msbuild',
+  'installutil',
+  'cmstp',
+  'control',
+]);
+
+/** Whether a program, named as `programOfShortcutTarget` names it, starts whatever its arguments say. */
+export function startsWhatItIsTold(program: string): boolean {
+  return STARTS_WHAT_IT_IS_TOLD.has(program);
+}
+
 export function programsOf(app: string): string[] {
   const variants = queryVariants(app);
   const found = new Set<string>();
