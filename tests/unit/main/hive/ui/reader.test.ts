@@ -909,6 +909,53 @@ describe('what an app chose to call things', () => {
       },
     );
 
+    // c-cor 110645 F1: the helper rounds the left edge and the width of a place each by itself, so a child that fills its parent can
+    // come out up to two pixels past an edge of the parent by the rounding alone. Inside is allowed that much, and no more.
+    it.each([
+      ['right', 2, true],
+      ['right', 3, false],
+      ['bottom', 2, true],
+      ['bottom', 3, false],
+      ['left', 2, true],
+      ['left', 3, false],
+      ['top', 2, true],
+      ['top', 3, false],
+    ] as const)(
+      'counts a control and a box of words that go past the %s edge of the box by %i px as inside it: %s',
+      async (edge, past, dropped) => {
+        const where = {
+          x: PAGE.x - (edge === 'left' ? past : 0),
+          y: PAGE.y - (edge === 'top' ? past : 0),
+          width: PAGE.width + (edge === 'left' || edge === 'right' ? past : 0),
+          height: PAGE.height + (edge === 'top' || edge === 'bottom' ? past : 0),
+        };
+        const { reader } = setup(
+          reply({
+            controls: [page, inside('Child button', 'Button', where)],
+            texts: [words('Child words', 'child words', where)],
+          }),
+        );
+        const window = await reader.read(TARGET, SIGNAL);
+        expect(window.controls.map((one) => one.name)).toEqual(dropped ? [] : ['Child button']);
+        expect(window.texts.map((one) => one.control)).toEqual(dropped ? [] : ['Child words']);
+      },
+    );
+
+    it('leaves out a child that fills the box, as the helper rounds the two (a box at 10.4 wide 100.4 is 10 and 100, a child at 10.6 wide 100.2 is 11 and 100)', async () => {
+      const parent = { x: 10, y: 10, width: 100, height: 40 };
+      const { reader } = setup(
+        reply({
+          controls: [
+            control(NAMED, 'Document', parent, { id: '9.1' }),
+            inside('Value', 'Text', { x: 11, y: 10, width: 100, height: 40 }),
+          ],
+        }),
+      );
+      const window = await reader.read(TARGET, SIGNAL);
+      expect(window.controls).toEqual([]);
+      expect(JSON.stringify(window)).not.toContain('Value');
+    });
+
     it('leaves nothing out, and says nothing of it, when no name says that a box holds a secret', async () => {
       const { reader } = setup(
         reply({

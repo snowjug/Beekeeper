@@ -189,12 +189,18 @@ const usable = (rect: UiRect): boolean =>
   Math.abs(rect.x) <= MAX_EXTENT_PX * 5 &&
   Math.abs(rect.y) <= MAX_EXTENT_PX * 5;
 
-/** Whether a place lies wholly inside another, the borders included (the same place is inside). */
+/**
+ * How far a place may go past another and still lie inside it. The helper rounds the left edge and the width of a place each by
+ * itself, so a child that fills its parent can come out up to two pixels past an edge of the parent by the rounding alone.
+ */
+const INSIDE_SLACK_PX = 2;
+
+/** Whether a place lies wholly inside another, the borders included, and the rounding of the edges allowed for (the same place is inside). */
 const within = (inner: UiRect, outer: UiRect): boolean =>
-  inner.x >= outer.x &&
-  inner.y >= outer.y &&
-  inner.x + inner.width <= outer.x + outer.width &&
-  inner.y + inner.height <= outer.y + outer.height;
+  inner.x >= outer.x - INSIDE_SLACK_PX &&
+  inner.y >= outer.y - INSIDE_SLACK_PX &&
+  inner.x + inner.width <= outer.x + outer.width + INSIDE_SLACK_PX &&
+  inner.y + inner.height <= outer.y + outer.height + INSIDE_SLACK_PX;
 
 /** What a control is, in plain words, as it is told. */
 const kindOf = (entry: { kind: string }): string =>
