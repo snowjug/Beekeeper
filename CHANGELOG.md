@@ -240,8 +240,9 @@ All notable changes to Beekeeper are documented here. The format follows
   screen off or the window turned into one that is never looked at.
 - Reading a window, second pass: the pattern that tells a box that holds a secret no longer depends on the language settings
   of the PC (on Turkish settings "PIN", "API KEY" and "SECURITY CODE" were not told, and the words of such a box were read),
-  and it tells the names that are spelled with a line break, a tab, several spaces, a dash, a dot or an underscore between the
-  words, or in camel case or joined (`api key`, `API\nkey`, `api_key`, `apiKey`, `txtPin`, `PINCode`, `pincode`,
+  and it tells the names whose words are apart by any run of what is no letter and no digit (a line break, a tab, spaces, a dash
+  of any of the dozens that Unicode has, a dot, an underscore, a slash: no list of them is kept, as a list that lacks one lets a
+  secret through), or in camel case or joined (`api key`, `API\nkey`, `api_key`, `apiKey`, `txtPin`, `PINCode`, `pincode`,
   `cardNumber`), and the dotted capital I of Turkish ("PİN"). The helper sends the names that it went by with the words of
   each box, and the reader matches all of them once more. The window that has the keys is judged as the last look at it
   shows it (a title that changed while the list of windows was being asked for was judged by its old value), and a mark is
@@ -908,6 +909,31 @@ All notable changes to Beekeeper are documented here. The format follows
   had ended goes to the next program that starts, so the number of a program you had marked as never to be looked at could be judged
   as a program that is looked at, and what the read had of it stayed in the read. A process that started after the read began is
   left out of that read, with the notice that part of the window was left out.
+- **A credential whose name is two words with a space between them is redacted.** `Set API key: ...`, `private key: ...`,
+  `subscription key: ...` and `secret key: ...` went into the audit log, with the instruction of the task, as they were written: the
+  words of a name were joined by a dash, an underscore or nothing, and a person writes a space. They may now be apart by any run of what
+  is no letter and no digit, up to eight characters (a space, a tab, a line break, a dot, a slash, any of the dozens of dashes of Unicode,
+  but no equals sign and no colon: those stand between a name and its value), and `signing key`, `encryption key`, `master key`,
+  `auth key`, `account key`, `shared key`, `license key`, `product key`, `client key` and `consumer key` are names of credentials too.
+  Not covered: a name that is split over the levels of a structure (`api:` and, under it, `key:`).
+- **A password that is short, or that has a backslash in it, is redacted whole.** `password=4937` and the end of
+  `password=FakePrefix\PrivateSuffix` went into the audit log: a value that was not in quotes was taken only if it had six characters, and
+  it ended at its first backslash. A password (`password`, `passwd`, `passphrase`) has no least length now, and one that is not in quotes is
+  taken to the space after it, whatever it has in it (a backslash, a comma, a semicolon, an ampersand, a quote, a bracket; a comma or a
+  semicolon at its end is not a part of it), so that what is next to it with no space (`&user=bob` in an address) is hidden with it. The
+  value of any other name (a key, a token, a secret) still has six characters at the least and ends at a space, a quote, a comma, a
+  semicolon or an ampersand, but takes a backslash for a part of itself unless the backslash stands before a quote.
+- **A secret that is longer than what was read of it is redacted whole.** A value in quotes was read for its closing quote as far as
+  100,000 characters and ended there, a private key of more than 12,000 characters was taken as far as the 12,000th, and a quote that
+  stands behind more than eight backslashes (JSON in four strings) was not read as a quote: what was left went into the audit log, where
+  the cut to 200 characters could bring it into view. A value in quotes goes to its closing quote at any length and at any depth of
+  strings in strings (when its quote is not closed, to the end of its line), and a private key to the end of its block, or to the end of
+  the text when its end was cut off. The armour of a PGP key whose header has a version in it is redacted too, closed or not (a
+  report of it that could not be reproduced is kept as a test).
+- **The name of a credential has no length that ends the reading of it.** A name was read for forty characters before its word and forty
+  after it, and a name that was longer was no name (`aaaa...password=...` with sixty letters before the word, or `password` with sixty
+  characters after it): the value went into the log. The run of the characters that a name is made of is read as far as it goes, in a time
+  that grows with the length of the text and not with its square.
 
 ## [1.1.1] - 2026-11-11
 

@@ -225,17 +225,25 @@ architecture is built around "renderers cannot do anything the main process has 
   (`%APPDATA%\Beekeeper\audit`, up to 5 files of 1 MB, secrets redacted even when they are written with hidden or
   full-width characters inside, with an accent or another mark on a letter, or with the dotted capital I or the dotless i of
   Turkish for an i; a credential is found by its name (password, secret, token, API key and the like, with more in the name:
-  `client_secret`, `refreshToken`, `DB_PASSWORD`), also in the quoted form of JSON and YAML and in JSON written inside a string,
+  `client_secret`, `refreshToken`, `DB_PASSWORD`; the name may be of any length, and the two words of a name such as API key, private
+  key or secret key may be apart by a space or by any run of what is no letter and no digit, up to eight characters, with no equals
+  sign and no colon in it), also in the quoted form of JSON and YAML and in JSON written inside a string,
   and by the shape of the tokens that services give (OpenAI, GitHub, AWS, Slack and Google keys, a JSON Web Token, a private key
-  in PEM form: the whole block, also when a name is written beside it (`private_key=`), when its line breaks are written as `\n`
+  in PEM form: the whole block however long it is, also when a name is written beside it (`private_key=`), when its line breaks are written as `\n`
   and when it has the headers of an encrypted key, and the armour of a PGP private key; a block whose end was cut off, as a text
-  that is cut to a length before it is kept leaves it, is taken as far as 12,000 characters whatever its armour holds), also when
+  that is cut to a length before it is kept leaves it, is taken to the end of the text whatever its armour holds), also when
   the name of a credential is written with `\uXXXX` escapes (up to three levels of them; a quote, a backslash or a line break that
   an escape writes is read as the character of the string that it is, and never ends a value that the text before it hid), and a
   value in quotes is taken as a quoted
   string is read, all of it, with an escaped or a doubled quote inside it (`'alpha''bravo'` of YAML), over up to 20 line breaks and
-  however long it is, but a secret that has neither a name nor such a shape is not found, nor is a name written with another form of
-  escape (`\x70`, `&#x70;`, `%70`) or with an escape at the inner level of a string in a string (`p\\u0061ssword`); hidden is whatever
+  however long it is, and in a string in a string at any depth (a quote that is not closed is taken to the end of its line); a value
+  that is not in quotes is taken to the space after it when it is a password (`password`, `passwd`, `passphrase`: of any length, with
+  a comma, a semicolon, an ampersand, a quote, a bracket or a backslash in it, and what goes with it that is no password is hidden
+  too), and when it is the value of another name it has six characters at the least and ends at a space, a quote, a comma, a semicolon
+  or an ampersand (a backslash is a part of it unless it stands before a quote); but a secret that has neither a name nor such a shape
+  is not found, nor is a name written with another form of
+  escape (`\x70`, `&#x70;`, `%70`) or with an escape at the inner level of a string in a string (`p\\u0061ssword`), nor a name that is split
+  over the levels of a structure (`api:` and, under it, `key:`); hidden is whatever
   Unicode says is not drawn: zero-width and direction marks,
   variation selectors, fillers, tags, format and control characters). Changes of the Guardian settings are recorded
   there too. The log is tamper-evident, not
