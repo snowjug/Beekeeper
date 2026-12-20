@@ -33,6 +33,11 @@ const PAGE_DEPS: WakeWorkerDeps = {
     new WakeRecognition(models, modelUrl, grammar, handlers),
 };
 
+/** What a listening is made of: another microphone, model or phrase is another listening. */
+function signatureOf(config: WorkerConfig): string {
+  return JSON.stringify([config.micDeviceId, config.modelUrl, config.phrases]);
+}
+
 /**
  * The hidden wake-word listener: microphone -> energy gate -> Vosk with a grammar made of the configured phrase. It
  * runs only while the main process says it should (setting on, model ready, not paused) and reports
@@ -52,8 +57,10 @@ export class WakeWorker {
   private applying = false;
   private again = false;
   /**
-   * Counts the stops. Every reconfiguration, pause and stop ends with one, and what a listening says or reports after
-   * that carries the number it started with, so it is known to be late and is dropped.
+   * Counts the stops. What was wanted and is not any more (another configuration, a pause, the wake word turned off) is
+   * stopped as that arrives, and not when the reconciliation gets to it, which waits for a start that is under way and its
+   * microphone; so is every stop. What a listening says or reports after that carries the number it started with, so it is
+   * known to be late and is dropped, and a microphone that opens for a start that was stopped is let go of.
    */
   private version = 0;
 
@@ -63,18 +70,29 @@ export class WakeWorker {
   ) {}
 
   setConfig(config: WorkerConfig): void {
+    const before = this.target();
     this.config = config;
+    if (this.target() !== before) this.stop();
     void this.apply();
   }
 
   setPaused(paused: boolean): void {
+    const before = this.target();
     this.paused = paused;
+    if (this.target() !== before) this.stop();
     void this.apply();
   }
 
   dispose(): void {
     this.stop();
     this.models.release();
+  }
+
+  /** What the worker is to listen with now (the microphone, the model and the phrases), or null when it is not to listen. */
+  private target(): string | null {
+    const { config } = this;
+    if (!config?.enabled || !config.modelUrl || this.paused) return null;
+    return signatureOf(config);
   }
 
   /** Reconciles what is running with what the latest config/pause state wants (serialised). */
@@ -107,7 +125,7 @@ export class WakeWorker {
       await this.report({ state: 'paused' });
       return;
     }
-    const signature = JSON.stringify([config.micDeviceId, config.modelUrl, config.phrases]);
+    const signature = signatureOf(config);
     if (this.mic && this.runningWith === signature) return;
     this.stop();
     await this.start(config, signature);
@@ -124,6 +142,8 @@ export class WakeWorker {
     try {
       const modelUrl = config.modelUrl;
       if (!modelUrl) return;
+      // What was wanted may have been taken away while the main process was told that it loads: no microphone is asked for.
+      if (version !== this.version) return;
       this.models.cancelRelease();
       const mic = await this.deps.openMic(config.micDeviceId);
       if (version !== this.version) {

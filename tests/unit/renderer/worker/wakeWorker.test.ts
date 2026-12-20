@@ -104,6 +104,7 @@ function setup(
   };
   return {
     worker,
+    invoke,
     openMic,
     mics,
     listenings,
@@ -331,6 +332,116 @@ describe('WakeWorker: what arrives late is dropped', () => {
     opening.fail(new MicError('denied', 'blocked'));
     await settle();
     expect(states()).toEqual([{ state: 'loading' }]);
+  });
+});
+
+describe('WakeWorker: what is wanted changes while it starts', () => {
+  /** What the main process is told of "armed" is not answered: nothing that waits for the answer has let anything go. */
+  function armedIsNotAnswered(invoke: ReturnType<typeof setup>['invoke']) {
+    const answered = deferred<undefined>();
+    invoke.mockImplementation((channel, payload) =>
+      channel === 'voice:workerStatus' && (payload as WorkerStatus).state === 'armed'
+        ? answered.promise
+        : Promise.resolve(undefined),
+    );
+    return answered;
+  }
+
+  it.each([
+    ['a pause arrived', (worker: WakeWorker) => worker.setPaused(true), 'paused'],
+    [
+      'the wake word was turned off',
+      (worker: WakeWorker) => worker.setConfig(config({ enabled: false })),
+      'off',
+    ],
+  ] as const)(
+    'lets go of a microphone that opens after %s, as it opens, and does not arm',
+    async (_what, change, state) => {
+      const { worker, invoke, openMic, listenings, states } = setup();
+      const opening = deferred<MicSession>();
+      openMic.mockImplementationOnce(() => opening.promise);
+      armedIsNotAnswered(invoke);
+      worker.setConfig(config());
+      await settle();
+      change(worker);
+      await settle();
+
+      const late = createFakeMic();
+      opening.settle(late.session);
+      await settle();
+      expect(late.stop).toHaveBeenCalledOnce();
+      expect(listenings).toHaveLength(0);
+      expect(states()).toEqual([{ state: 'loading' }, { state }]);
+    },
+  );
+
+  it('does not listen for a phrase that was replaced while the microphone opened, and listens for the new one', async () => {
+    const { worker, openMic, mics, listenings, listening, states } = setup();
+    const opening = deferred<MicSession>();
+    openMic.mockImplementationOnce(() => opening.promise);
+    worker.setConfig(config({ phrases: ['hey jarvis'] }));
+    await settle();
+    worker.setConfig(config({ phrases: ['hey nova'] }));
+    await settle();
+
+    const late = createFakeMic();
+    opening.settle(late.session);
+    await settle();
+    expect(late.stop).toHaveBeenCalledOnce();
+    expect(mics).toHaveLength(1);
+    expect(listenings).toHaveLength(1);
+    expect(listening().grammar).toEqual(['hey nova', '[unk]']);
+    expect(states()).toEqual([{ state: 'loading' }, { state: 'loading' }, { state: 'armed' }]);
+  });
+
+  it('does not ask for the microphone when a pause arrives while it is told that the wake word loads', async () => {
+    const { worker, invoke, openMic, states } = setup();
+    const told = deferred<undefined>();
+    invoke.mockImplementationOnce(() => told.promise);
+    worker.setConfig(config());
+    await settle();
+    worker.setPaused(true);
+    told.settle(undefined);
+    await settle();
+    expect(openMic).not.toHaveBeenCalled();
+    expect(states()).toEqual([{ state: 'loading' }, { state: 'paused' }]);
+  });
+
+  it('lets go of the microphone as a pause arrives, and does not wait for what the main process is told', async () => {
+    const { worker, invoke, mic, listening, states } = setup();
+    const answered = armedIsNotAnswered(invoke);
+    worker.setConfig(config());
+    await settle();
+    expect(states()).toEqual([{ state: 'loading' }, { state: 'armed' }]);
+
+    worker.setPaused(true);
+    expect(mic().stop).toHaveBeenCalledOnce();
+    expect(listening().closed).toBe(1);
+
+    answered.settle(undefined);
+    await settle();
+    expect(states().at(-1)).toEqual({ state: 'paused' });
+    expect(mic().stop).toHaveBeenCalledOnce();
+  });
+
+  it('lets go of the microphone that was asked for before a pause that is over again when it opens, and listens with the one that it asks for then', async () => {
+    const { worker, openMic, mics, mic, listenings, states } = setup();
+    const opening = deferred<MicSession>();
+    openMic.mockImplementationOnce(() => opening.promise);
+    worker.setConfig(config());
+    await settle();
+    worker.setPaused(true);
+    worker.setPaused(false);
+    await settle();
+
+    const late = createFakeMic();
+    opening.settle(late.session);
+    await settle();
+    expect(late.stop).toHaveBeenCalledOnce();
+    expect(mics).toHaveLength(1);
+    expect(mic(0).stop).not.toHaveBeenCalled();
+    expect(listenings).toHaveLength(1);
+    expect(states().at(-1)).toEqual({ state: 'armed' });
   });
 });
 
