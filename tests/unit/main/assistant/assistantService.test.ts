@@ -9,8 +9,11 @@ import {
   summarizeCards,
   toCommandSettings,
   type AnswerStreamer,
+  type MemoryPort,
   type QueenPort,
 } from '@main/assistant/assistantService';
+import type { MemoryAnswer } from '@main/memory/assistant';
+import type { MemoryRequest } from '@main/memory/grammar';
 import type { StartResult } from '@main/hive/queen/manager';
 import { builtinApps } from '@main/system/builtinApps';
 import { createScreenshotApi } from '@main/system/screenshots';
@@ -58,6 +61,8 @@ function setup(
     tasks?: () => TaskStatus | null;
     /** Where what a stop could not undo is told when the bar is gone. */
     notify?: (notice: { title: string; body: string }) => void;
+    /** The memory, which is asked first of what is said to it. */
+    memory?: MemoryPort | null;
   } = {},
 ) {
   const historyAdd = vi.fn((entry: Omit<HistoryEntry, 'id'>) => ({ id: 'history-1', ...entry }));
@@ -97,6 +102,7 @@ function setup(
     emitStream,
     ...(options.isPrivate ? { isPrivate: options.isPrivate } : {}),
     ...(options.notify === undefined ? {} : { notify: options.notify }),
+    ...(options.memory === undefined ? {} : { memory: options.memory }),
     now: () => NOW,
     newId: () => `id-${(counter += 1)}`,
   });
@@ -1104,6 +1110,161 @@ describe('"Keep questions on this PC"', () => {
     const result = await service.submit('search the web for purple monkeys', 'text');
     expect(result.cards[0]?.kind).toBe('search');
     expect(services.ui.openExternal).toHaveBeenCalledOnce();
+  });
+});
+
+/** What the memory answers to a thing that it was asked to remember: a card that holds the words, and a spoken line that does not. */
+const REMEMBERED: MemoryAnswer = {
+  cards: [
+    {
+      kind: 'status',
+      id: 'memory-card',
+      createdAt: 1,
+      tone: 'success',
+      icon: 'check',
+      title: 'Remembered',
+      detail: 'my cat is Mo',
+    },
+  ],
+  speech: 'Remembered.',
+};
+
+describe('requests to the memory', () => {
+  const flush = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
+
+  /** A service whose memory answers as it is told to, and whose every other way of answering is something that a test can see used. */
+  function withMemory(
+    answer: (request: MemoryRequest, at: Date) => Promise<MemoryAnswer | null> = () =>
+      Promise.resolve(REMEMBERED),
+    options: Parameters<typeof setup>[0] = {},
+  ) {
+    const asked = vi.fn(answer);
+    const stream = vi.fn(() => Promise.resolve());
+    const streamer = { isConfigured: () => true, modelName: () => 'llama3.2', stream };
+    const takes = vi.fn((_text: string) => true);
+    const start = vi.fn((_text: string): StartResult => ({
+      ok: false,
+      reason: 'busy',
+      message: 'busy',
+    }));
+    const world = setup({
+      memory: { answer: asked },
+      streamer,
+      queen: { takes, start },
+      ...options,
+    });
+    return { ...world, asked, stream, takes, start };
+  }
+
+  it('answers with what the memory says, as the answer of the request', async () => {
+    const { service, asked } = withMemory();
+    const result = await service.submit('remember that my cat is Mo', 'text');
+    expect(result).toEqual({
+      turnId: 'id-1',
+      cards: REMEMBERED.cards,
+      speech: 'Remembered.',
+      locale: 'en',
+    });
+    expect(asked).toHaveBeenCalledOnce();
+    expect(asked).toHaveBeenCalledWith({ type: 'remember', text: 'my cat is Mo' }, NOW);
+  });
+
+  it('passes it to no command, no task, no model and no search of the web', async () => {
+    const { service, services, effects, stream, takes, start } = withMemory();
+    await service.submit('remember that my cat is Mo', 'text');
+    expect(effects).toEqual([]);
+    expect(stream).not.toHaveBeenCalled();
+    expect(takes).not.toHaveBeenCalled();
+    expect(start).not.toHaveBeenCalled();
+    expect(services.ui.openExternal).not.toHaveBeenCalled();
+  });
+
+  it('writes it in no history, no turn and no "copy that", and not in the log', async () => {
+    const { service, historyAdd, logger } = withMemory();
+    await service.submit('calculate 15% of 2400', 'text');
+    historyAdd.mockClear();
+    const before = service.getLastAnswerText();
+    await service.submit('remember that my cat is Mo', 'voice');
+    await service.submit('what do you remember', 'text');
+    expect(historyAdd).not.toHaveBeenCalled();
+    expect(service.getTurns()).toHaveLength(1);
+    expect(service.getLastAnswerText()).toBe(before);
+    expect(loggedText(logger)).not.toContain('my cat is Mo');
+  });
+
+  it('writes it in no history, not even when a private session is on or ends meanwhile', async () => {
+    let privateOn = true;
+    const { service, historyAdd } = withMemory(undefined, { isPrivate: () => privateOn });
+    await service.submit('remember that my cat is Mo', 'text');
+    privateOn = false;
+    await service.submit('remember that my dog is Bo', 'text');
+    expect(historyAdd).not.toHaveBeenCalled();
+  });
+
+  it('asks the memory about what is said to it, and about nothing else', async () => {
+    const { service, asked } = withMemory();
+    for (const words of ['calculate 15% of 2400', 'what time is it', 'open notepad', 'stop']) {
+      await service.submit(words, 'text');
+    }
+    expect(asked).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['remember that my cat is Mo', { type: 'remember', text: 'my cat is Mo' }],
+    ['what do you remember', { type: 'show' }],
+    ['forget number 2', { type: 'forget-number', number: 2 }],
+    ['remember I prefer Edge', { type: 'not-understood', why: 'unsupported' }],
+  ])('asks the memory for %j with what it makes of it', async (words, request) => {
+    const { service, asked } = withMemory();
+    await service.submit(words, 'text');
+    expect(asked).toHaveBeenCalledWith(request, NOW);
+  });
+
+  it('goes on as it did when the memory says that it is not its to answer: "forget that" is still the stop of the bar', async () => {
+    const { service, services, asked } = withMemory(() => Promise.resolve(null));
+    const result = await service.submit('forget that', 'text');
+    expect(asked).toHaveBeenCalledOnce();
+    expect(services.ui.cancelPending).toHaveBeenCalled();
+    expect(result.cards[0]).not.toMatchObject({ title: 'Remembered' });
+    expect(service.getTurns()).toHaveLength(1);
+  });
+
+  it('is not in the way when there is no memory: the words go on as they did', async () => {
+    const { service, services } = setup({ memory: null });
+    const result = await service.submit('remember that my cat is Mo', 'text');
+    expect(result.cards[0]).toMatchObject({ kind: 'search' });
+    expect(services.ui.openExternal).toHaveBeenCalledOnce();
+  });
+
+  it('is not in the way when the service was made with no memory at all', async () => {
+    const { service } = setup();
+    const result = await service.submit('calculate 15% of 2400', 'text');
+    expect(result.cards[0]).toMatchObject({ kind: 'calc' });
+  });
+
+  it('ends the request that was under way, as every request does: it opens nothing for it', async () => {
+    const notepad = builtinApps().find((candidate) => candidate.name === 'Notepad');
+    if (notepad === undefined) throw new Error('Notepad is not in the catalogue');
+    let release: () => void = () => undefined;
+    const pending = new Promise<AppMatch[]>((resolve) => {
+      release = () => resolve([{ app: notepad, score: 1 }]);
+    });
+    const { service, effects } = withMemory(undefined, { system: { findApps: () => pending } });
+    const first = service.submit('open notepad', 'text');
+    await flush();
+    await service.submit('remember that my cat is Mo', 'text');
+    release();
+    const result = await first;
+    expect(effects).not.toContain('system.launchApp');
+    expect(result.cards).toEqual([]);
+  });
+
+  it('is answered for a request of the memory that came as a chip, a voice or the Circle, as for a typed one', async () => {
+    const { service, asked } = withMemory();
+    for (const source of ['voice', 'chip', 'circle'] as const) {
+      await service.submit('what do you remember', source);
+    }
+    expect(asked).toHaveBeenCalledTimes(3);
   });
 });
 

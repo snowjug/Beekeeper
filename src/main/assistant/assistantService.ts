@@ -12,6 +12,8 @@ import type { CommandServices, CommandSettings, RunContext } from '../commands/t
 import { StopError, type StopSource } from '../guardian/stop';
 import { kindOfCommand } from '../hive/tools/effects';
 import type { StartResult } from '../hive/queen/manager';
+import type { MemoryAnswer } from '../memory/assistant';
+import { parseMemoryRequest, type MemoryRequest } from '../memory/grammar';
 import { watchReadOnly } from './readOnlyServices';
 
 /** Streams an AI answer into an AnswerCard (implemented by the Azure OpenAI service). */
@@ -35,6 +37,14 @@ export interface QueenPort {
   start: (text: string) => StartResult;
 }
 
+/**
+ * The memory, as the assistant sees it: what is said to it is answered by it, or it says that the words are not its to answer (a "forget that"
+ * when nothing of the memory was shown is what the user says to dismiss the bar), and they go on to the commands as they did.
+ */
+export interface MemoryPort {
+  answer: (request: MemoryRequest, at: Date) => Promise<MemoryAnswer | null>;
+}
+
 export interface AssistantServiceDeps {
   engine: CommandEngine;
   /** Late-bound: the UI bridge needs this service (cancel streams), so it is created afterwards. */
@@ -44,6 +54,12 @@ export interface AssistantServiceDeps {
   streamer: AnswerStreamer | null;
   /** The planner of tasks. A request no command matches goes to her when she takes it. */
   queen?: QueenPort | null;
+  /**
+   * The memory. What is said to it ("remember that ...", "forget that", "what do you remember") is answered by it before anything else: the
+   * words that are to be remembered, or forgotten, are written in no history, no turn, no log, and go to no command, no task, no model and
+   * no search of the web.
+   */
+  memory?: MemoryPort | null;
   emitStream: (event: StreamEvent) => void;
   /** A private session is on: nothing that is asked is saved. Default: never. */
   isPrivate?: () => boolean;
@@ -202,6 +218,9 @@ export class AssistantService {
     this.abort?.abort();
     const controller = new AbortController();
     this.abort = controller;
+    // What is said to the memory is answered by it, before the commands, the history and the model are asked anything.
+    const fromMemory = await this.answerFromMemory(text, now);
+    if (fromMemory !== null) return fromMemory;
     // What this request is part of is decided when it is made, not when it comes back: a command may take a while.
     const privateAtStart = this.deps.isPrivate?.() ?? false;
     const generation = this.generation;
@@ -290,6 +309,26 @@ export class AssistantService {
       ...(result.autoCloseMs !== undefined ? { autoCloseMs: result.autoCloseMs } : {}),
       ...(result.pin ? { pin: true } : {}),
       ...(result.closeNow ? { closeNow: true } : {}),
+    };
+  }
+
+  /**
+   * The answer of the memory to words that are said to it, or null when they are not for it (they are no request to the memory, or it says that
+   * they are not its to answer) and the request goes on. What it answers is not a turn: it is kept in no history and in no "copy that", and
+   * the words are in no log, so a thing that was to be remembered, or forgotten, is on the card of the bar and in the memory, and nowhere else.
+   */
+  private async answerFromMemory(text: string, at: Date): Promise<SubmitResult | null> {
+    const memory = this.deps.memory;
+    if (memory === undefined || memory === null) return null;
+    const request = parseMemoryRequest(text);
+    if (request === null) return null;
+    const answered = await memory.answer(request, at);
+    if (answered === null) return null;
+    return {
+      turnId: this.deps.newId(),
+      cards: answered.cards,
+      speech: answered.speech,
+      locale: 'en',
     };
   }
 
