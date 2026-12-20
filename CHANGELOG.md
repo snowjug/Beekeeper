@@ -149,7 +149,11 @@ All notable changes to Beekeeper are documented here. The format follows
   window probe, the helper scripts under Windows PowerShell 5.1, the reader of windows, on a small window of its own),
   prints PASS, FAIL, SKIPPED or MANUAL for every row of `docs/WINDOWS-VERIFICATION.md` and writes
   `windows-verification-report.md`; on another platform it says so and does nothing, and `-- --coverage` lists the rows
-  that have an automated check. A PASS says nothing of the manual steps of a row.
+  that have an automated check. A PASS says nothing of the manual steps of a row. The steps that a person makes are listed in
+  the report too (`MANUAL`, with the steps and what is expected), and are not counted as passed or failed. Eleven checks run
+  the files of the memory (`memory.key`, `memory.bin`) against the real file system of Windows: a file that another program
+  holds (as an antivirus or the indexer does), a replacement that Windows refuses for a moment, folders with letters outside
+  ASCII, and paths that go past 260 characters.
 - A guided task now shows what it says while it works: the instruction of a step ("Click Save, I will wait here") is on the
   task card under the status line while the task waits for you (the newest three things, kept only in memory and gone when
   the task ends; a screen reader says each new one once), and **Show steps** gives the line that tells what came of a mark
