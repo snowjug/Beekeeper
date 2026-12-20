@@ -1,6 +1,7 @@
-﻿import { act, render, screen, within } from '@testing-library/react';
+﻿import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { MotionGlobalConfig } from 'framer-motion';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Button, IconButton } from '@renderer/components/Button';
 import { Card } from '@renderer/components/Card';
 import { Chip } from '@renderer/components/Chip';
@@ -8,6 +9,7 @@ import { ErrorBoundary } from '@renderer/components/ErrorBoundary';
 import { Icon } from '@renderer/components/Icon';
 import { Orb } from '@renderer/components/Orb';
 import { ProgressRing } from '@renderer/components/ProgressRing';
+import { Sheet } from '@renderer/components/Sheet';
 import { showToast, ToastHost, useToastStore } from '@renderer/components/Toast';
 import { Toggle } from '@renderer/components/Toggle';
 
@@ -126,6 +128,79 @@ describe('Orb', () => {
   it('can be decorative', () => {
     render(<Orb state="thinking" decorative />);
     expect(screen.queryByRole('img')).toBeNull();
+  });
+});
+
+describe('Sheet', () => {
+  const realHeight = window.innerHeight;
+
+  beforeEach(() => {
+    MotionGlobalConfig.skipAnimations = true;
+    window.innerHeight = 800;
+  });
+
+  afterEach(() => {
+    MotionGlobalConfig.skipAnimations = false;
+    window.innerHeight = realHeight;
+  });
+
+  const renderSheet = () =>
+    render(
+      <Sheet open onClose={() => undefined} label="Results">
+        <button type="button">First control</button>
+      </Sheet>,
+    );
+
+  /** The part of the sheet that scrolls: the last thing in it, after the handle and the header. */
+  const scrollerOf = (): HTMLElement => {
+    const scroller = screen.getByRole('dialog', { name: 'Results' }).lastElementChild;
+    if (!(scroller instanceof HTMLElement)) throw new Error('The sheet has no scroller');
+    return scroller;
+  };
+
+  it('leaves the part of itself that is below the screen out of its scroller while it is collapsed, so that a control reached with Tab is scrolled into sight', async () => {
+    renderSheet();
+    // The sheet is 720 px high (90 % of 800 px) and 336 px of it (42 %) are in sight: 384 px are below the screen.
+    await waitFor(() => expect(scrollerOf().style.marginBottom).toBe('384px'));
+  });
+
+  it('gives the scroller all its height when the sheet is expanded, and takes the part below the screen out again when it is collapsed again', async () => {
+    const user = userEvent.setup();
+    renderSheet();
+    await user.click(screen.getByRole('button', { name: 'Expand results' }));
+    await waitFor(() => expect(scrollerOf().style.marginBottom).toBe('0px'));
+    await user.click(screen.getByRole('button', { name: 'Collapse results' }));
+    await waitFor(() => expect(scrollerOf().style.marginBottom).toBe('384px'));
+  });
+
+  it('follows the height of the window', async () => {
+    renderSheet();
+    await waitFor(() => expect(scrollerOf().style.marginBottom).toBe('384px'));
+    act(() => {
+      window.innerHeight = 600;
+      window.dispatchEvent(new Event('resize'));
+    });
+    // 540 px high, 252 px in sight.
+    await waitFor(() => expect(scrollerOf().style.marginBottom).toBe('288px'));
+  });
+
+  it('follows the sheet while it moves, so that the lower edge of the scroller stays at the bottom of the screen', async () => {
+    MotionGlobalConfig.skipAnimations = false;
+    const user = userEvent.setup();
+    renderSheet();
+    const dialog = screen.getByRole('dialog', { name: 'Results' });
+    await waitFor(() => expect(scrollerOf().style.marginBottom).toBe('384px'), { timeout: 5000 });
+
+    await user.click(screen.getByRole('button', { name: 'Expand results' }));
+    await waitFor(
+      () => {
+        const moved = Number(/translateY\((-?[\d.e-]+)px\)/.exec(dialog.style.transform)?.[1]);
+        expect(moved).toBeGreaterThan(0);
+        expect(moved).toBeLessThan(384);
+        expect(scrollerOf().style.marginBottom).toBe(`${moved}px`);
+      },
+      { timeout: 5000 },
+    );
   });
 });
 
