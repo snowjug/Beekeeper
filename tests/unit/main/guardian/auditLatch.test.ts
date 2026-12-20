@@ -29,6 +29,21 @@ function failed() {
   return { ...made, original };
 }
 
+/** An entry after the newest one of a file, as someone else would add it: the log did not write it. */
+function addedAfterTheNewest(storage: MemoryAuditStorage): void {
+  const last = JSON.parse(storage.lines(FILE).at(-1) ?? '') as AuditEntry;
+  const { hash: _hash, ...body } = {
+    ...last,
+    seq: last.seq + 1,
+    prev: last.hash,
+    note: 'added',
+  };
+  storage.files.set(
+    FILE,
+    `${storage.read(FILE)}${JSON.stringify({ ...body, hash: entryHash(body) })}\n`,
+  );
+}
+
 describe('a log that a check has found failing', () => {
   it('stays failed when the changed bytes are put back and the log is opened again', () => {
     const { storage, open, original } = failed();
@@ -173,6 +188,42 @@ describe('a log that a check has found failing', () => {
     log.append({ type: 'system', note: 'four' });
     expect(JSON.parse(storage.failure ?? 'null')).toMatchObject({ problem: 'hash-mismatch' });
     expect(open().status().healthy).toBe(false);
+  });
+
+  it('says what was found first when it is checked after it went on writing: its own later entries are not entries that someone else added', () => {
+    const { storage, log, original } = failed();
+    storage.files.set(FILE, original);
+    log.append({ type: 'system', note: 'four' });
+    log.append({ type: 'system', note: 'five' });
+    expect(log.verify()).toMatchObject({
+      ok: false,
+      problem: 'hash-mismatch',
+      file: FILE,
+      line: 2,
+    });
+    expect(log.status().problem).toContain('changed after it was written');
+  });
+
+  it('is held again, once it is cleared, to the entries that it wrote: what someone else adds after that is found', () => {
+    const { log, storage } = failed();
+    log.clear();
+    for (const note of ['b', 'c', 'd', 'e']) log.append({ type: 'system', note });
+    expect(log.verify().ok).toBe(true);
+    addedAfterTheNewest(storage);
+    expect(log.verify()).toMatchObject({ ok: false, problem: 'extra-entries' });
+  });
+
+  it('is held again, once a half of an entry that held it comes off, to the entries that it wrote: what someone else adds after that is found', () => {
+    const { storage, open } = setup();
+    storage.files.set(FILE, `${storage.read(FILE)}${HALF}`);
+    storage.truncateFails = true;
+    const held = open();
+    expect(held.status().healthy).toBe(false);
+    storage.truncateFails = false;
+    for (const note of ['four', 'five']) held.append({ type: 'system', note });
+    expect(held.verify().ok).toBe(true);
+    addedAfterTheNewest(storage);
+    expect(held.verify()).toMatchObject({ ok: false, problem: 'extra-entries' });
   });
 
   it('says so when it could not be written down, and is held while Beekeeper runs', () => {

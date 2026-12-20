@@ -318,6 +318,11 @@ export class AuditLog implements AuditSink {
   /** Whether `failure` is written down. */
   private failureWritten = true;
   /**
+   * The newest entry that was in the files when the log failed its check. Its record is not moved after that, so what it
+   * writes from then on lies beyond the record, and is its own: null while the log has not failed.
+   */
+  private failedAt: number | null = null;
+  /**
    * What puts the end of the newest file right, when the last write to it did not end: a write that failed halfway
    * leaves the half of an entry behind, and the next entry would run on after it, as one line that nothing can read. Until
    * it has been done, nothing is written (a step that is not on record does not run).
@@ -468,6 +473,7 @@ export class AuditLog implements AuditSink {
   private fail(result: Failed, lasting = true): void {
     if (!this.healthy) return;
     this.healthy = false;
+    this.failedAt = this.seq;
     this.problem = `${result.message} (${result.file}, line ${result.line})`;
     this.logger.warn('The Guardian audit log failed its check', result.problem, result.file);
     if (!lasting) return;
@@ -521,7 +527,8 @@ export class AuditLog implements AuditSink {
    * `unrecorded` is how many entries after the newest one that the log knew it had written are taken for what a stop
    * leaves: an entry that was written and whose record was not (the stop came between the two). While Beekeeper runs that
    * is none, since each entry is on record before the next is written; when the log is opened it is one, and more than
-   * that were not written by this log.
+   * that were not written by this log. What a log that has failed wrote after it failed lies beyond its record as well, and
+   * is its own.
    */
   private check(unrecorded = 0): AuditVerification {
     const names = this.storage.list();
@@ -566,8 +573,15 @@ export class AuditLog implements AuditSink {
         if (tail !== null && parsed.seq === tail.seq && parsed.hash !== tail.hash) {
           return fail('hash-mismatch');
         }
-        // Entries that follow it were not written by this log, but for the one that a stop can leave.
-        if (tail !== null && parsed.seq > tail.seq + unrecorded) return fail('extra-entries');
+        // Entries that follow it were not written by this log, but for the one that a stop can leave, and what it wrote itself
+        // after it failed.
+        if (
+          tail !== null &&
+          parsed.seq > tail.seq + unrecorded &&
+          (this.failedAt === null || parsed.seq <= this.failedAt)
+        ) {
+          return fail('extra-entries');
+        }
         previous = parsed;
         firstSeq ??= parsed.seq;
         entries += 1;
@@ -626,6 +640,7 @@ export class AuditLog implements AuditSink {
     // A new chain begins: its first entry is where it begins and where it ends.
     this.anchor = null;
     this.healthy = true;
+    this.failedAt = null;
     this.problem = null;
     this.failure = null;
     this.failureWritten = true;
@@ -675,6 +690,8 @@ export class AuditLog implements AuditSink {
       this.seq = last.seq;
       this.lastHash = last.hash;
     }
+    // Whatever is in the files when a log opens failed was not written by it.
+    if (!this.healthy) this.failedAt = this.seq;
     const first = this.firstEntry();
     if (result.ok && this.healthy) this.settle(stored, first, last);
     if (tornOff) {
@@ -700,6 +717,7 @@ export class AuditLog implements AuditSink {
     }
     this.held = false;
     this.healthy = true;
+    this.failedAt = null;
     this.problem = null;
     const stored = this.anchor;
     const result = this.check(1);
