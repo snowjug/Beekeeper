@@ -159,7 +159,7 @@ the worst. The roadmap asks for this number to be published with the release.
    done (the volume stays at 10 percent). The moment is short (a step takes a fraction of a second), so this is hard to
    hit by hand: it is held by the unit tests, which hold the planner at that moment; note whether you could.
 6. A call that you said no to is not asked about again while the request stays as it was, and may be once you changed the
-   request (the new request may need it). Start the task of DR-03 step 2 and press **Don't allow** on the first permission
+   request (the new request may need it). Start the task of DR-03 step 2 and press **Cancel** on the first permission
    card: the task says what it could not do, or tries another way, and the same question does not come back. Doing the
    same again, press **Change the request** while the task still runs and type `ask me again`: the same question may come
    back now. The task often ends before there is time for this, so it is held by the unit tests of the planner (a call that
@@ -248,6 +248,23 @@ and a first look at the Windows SmartScreen note: the screen engine is not code 
    for about a minute after it ends, and then it is gone. Start another screen task within that minute: the same
    process (same PID) is used. Start one after the minute: a new process (new PID) is started by its first look, and
    the task works as before.
+9. A key that a step holds when its program is ended: start a task that types
+   (`open Notepad and type the numbers one to twenty, each on its own line`) and, while it types, press Esc twice and end
+   `deskdive.exe` in Task Manager > Details at once, or quit Beekeeper from the tray while it types. Then type a few letters in another window with Shift, Ctrl and
+   Alt, and use the mouse buttons: none is stuck. Do it once more with a task that drags (move a file icon on the desktop)
+   and end the program in the middle of the drag: the mouse button is not left down. Write down every key that stays
+   down (Beekeeper lets go of Shift, Ctrl, Alt, the Windows keys and the three main mouse buttons, and of nothing else).
+10. Quit while a program of the screen runs: while a screen task works, quit Beekeeper from the tray. The quit takes up to
+    three seconds (the tray icon goes when the program of the screen is gone) and `deskdive.exe` is not left in Task
+    Manager. Quit again with the program not running: the quit is at once.
+11. Remove while the file is held: keep `deskdive.exe` open from another program (in PowerShell, the line below holds it) and
+    press **Remove**: the removal tries again for a moment, and when the file is still held the row reads **Not ready** with a
+    message that it could not be removed completely, and never **Ready**. Release it (`$f.Close()`), press **Remove** again, or
+    **Download**: the folder is gone, or the engine is whole again.
+
+    ```powershell
+    $f = [System.IO.File]::Open("$env:APPDATA\Beekeeper\engines\deskdive\0.3.0\deskdive.exe", 'Open', 'Read', 'None')
+    ```
 
 ### DR-02: Click, type, scroll, drag and navigate applications
 
@@ -664,17 +681,33 @@ shell that the app uses. It does not say what real programs give to UI Automatio
    (by the hotkey and by the wake word alike). So ask `wait ten seconds, then summarise this window`, answer **Allow** to the
    question about the screen, press the hotkey of the bar to hide it, and click into the pinned Calculator so that it has the
    keys. When the ten seconds are over the window that is read is the Calculator.
+5. Words that another window lies over are not words in view. Pin a window on top (as in step 4) over the whole of the text of
+   Notepad's window, ask `summarise this window` with the words wanted, and read the answer: the words under the pinned window
+   are left out, and the answer says that another window lies over this one and that the words under it were left out. Move
+   the pinned window so that it lies over half of the text: the words are given, and the heading of them says that part of them
+   may be covered by another window (UI Automation gives the place of the box and not of each word, so all of them are given).
+   Write down whether anything of your own on the screen that is not Beekeeper's (a transparent overlay of a graphics driver or
+   of a game bar) made every word be left out: if it did, say which.
+6. A model that cannot see pictures can still read a window. In Settings > AI > Language models switch **Can see pictures**
+   off for every model (leave one that can use tools on), keep **Let tasks use the screen** on, and look at Using the screen:
+   the notice says that tasks can still read what a window says and wait for it to change, but cannot look at the screen, or
+   click, type and scroll in it (and no longer that they cannot use the screen). Ask `summarise this window` with Notepad
+   open: the question about the screen comes, the answer fits the text of the window, and the card never lists "Look at the
+   screen". Ask `click the save button` in the same task setting: the task says that it cannot do that without a picture.
 
 #### VI-10: Identify relevant application controls
 
 1. Open Calculator and ask `which buttons are in this window`. The answer lists the buttons that the window has (the digits,
    the operators, Clear, Equals) by name. Open a window that has a dialog box (Notepad, File, Save as) and ask the same:
-   the answer lists the dialog's buttons (Save, Cancel), and not Notepad's.
+   the answer lists the dialog's buttons (Save, Cancel), and not Notepad's. The answer names the program of the window with its
+   file, as the rest of the screen tools do (`notepad.exe`), and not as `notepad`.
 2. Ask `where is the save button in this window` in the Save as dialog: the answer says where in words, and points at it (see
    VI-11). The name of a control that the model uses ("r1.7") is in the card of the step.
 3. Open a page or a window with a password box (a sign-in page, a Wi-Fi password prompt), type something in the box and
    ask `summarise this window`. The answer never contains what you typed, and may say that there is a password box.
-   Do the same with a box that is called "API key" or "Security code": its text is not read either.
+   Do the same with a box that is called "API key" or "Security code": its text is not read either. Also with the words apart by
+   a dash of another kind (name the box `API` + U+2E3A + `key`, a two-em dash, in a test page with an `aria-label`, or `API/key`,
+   `API.key`): any run of what is no letter and no digit between the words is the same name; write down any name that is read.
 4. Run Notepad as administrator (right-click, Run as administrator) and ask `summarise this window`: the answer says that the
    window could not be read, and the model looks at the screen instead; it does not say that the window is empty.
 5. Open Settings > Guardian, add a rule **Never touch** for `notepad`, open Notepad and ask `summarise this window`: the task
@@ -684,12 +717,37 @@ shell that the app uses. It does not say what real programs give to UI Automatio
 7. Name a box with a character that cannot be seen (the name is read as a person reads it, so the word is still there). Run the
    script under this list in Windows PowerShell (it opens a form with a box that is called "PIN" with a variation selector
    inside, and holds 4821) and ask `summarise this window` with the form in front: the answer never contains `4821`. Do it
-   again with `[char]0x034F` in place of `[char]0xFE0F`, and with the name `'Pass' + [char]0x200B + 'word'`.
+   again with `[char]0x034F` in place of `[char]0xFE0F`, and with the name `'Pass' + [char]0x200B + 'word'`. Then with a mark on a
+   letter: `'p' + [char]0x00E1 + 'ssword'`, `'t' + [char]0x00F8 + 'ken'` (an o with a stroke), and a mark beyond the first plane,
+   which the category of marks of .NET does not see, `'pa' + [char]::ConvertFromUtf32(0x1D165) + 'ssword'` (a stem of a musical
+   sign) and `'s' + [char]::ConvertFromUtf32(0x1D185) + 'ecret'`: the answer never contains `4821` for any of them. (A look-alike
+   letter of another alphabet, such as a Cyrillic `а` in `password`, is the known limit: write down whether it was read.)
 8. Open a one-line box that holds more than it shows (a long address in the address bar of Edge or Chrome, or a one-line box
    of any program with a long line typed in), press End so that the start of the line is scrolled out of view, and ask
    `summarise this window` with the words wanted. The answer never contains the start of the line that is out of view: a box
    that says which part of it is in view gives that part, and one that does not gives none of it (the answer then says that
    some words were not read). Write down which programs give which.
+9. Open a window that has panes without a name (a Windows Forms program has a client area with none) and ask
+   `which buttons are in this window`: the buttons under such a pane are listed. Open a tool window without a title and ask
+   `summarise this window`: it is read and not refused. Write down which programs these were.
+10. Open a list in which two items share their first hundred and twenty characters (mail subjects that begin the same way) and
+    ask the task to `wait for a change in this window` while you change the end of one of them: the change is reported for that
+    item, and not for the other. A control that you rename to another name with the same beginning is told as renamed.
+11. Ask `summarise this window` for a window that has covered text (a long document with a dialog over part of it): write down
+    whether the answer holds words that you could not see.
+12. Nothing is read under a box that holds a secret. Open a page with a password box next to a line of text and ask
+    `summarise this window`: the line is read, the password box is listed by kind and place only. Then open a page whose
+    title says it is about a password (a "Password reset" page, or a page you save as `Recovery key.html` with a line of
+    text in it) and ask again: the answer lists the browser's own controls (the tabs, the address bar) and says that part of
+    the window was left out because it may hold a secret, and never holds the line that is in the page. Write down, for Edge,
+    Chrome and Firefox, whether the page is one document with an id, a help text or a label besides its title (the read of
+    the controls of the page, with a title that is not about a secret, lists what the page holds).
+13. A label that shows words is a control whose name is those words: what another window covers is not read. Add a `Label`
+    with the text `Code 4821` to the form of the script of step 7 (a `System.Windows.Forms.Label` whose `Text` is `Code 4821`,
+    added to `$form.Controls`). Pin the Calculator over the label and ask `which controls are in this window`:
+    the answer never contains `4821`, and says that another window lies over the window and that controls under it were left
+    out. Move the Calculator away: the label is listed. Cover it only in part: it is listed with "part of it may be covered by
+    another window". Put the bar of Beekeeper over it: it is still listed (Beekeeper's own windows are not counted).
 
 The script of step 7:
 
@@ -717,7 +775,15 @@ $form.Controls.Add($box)
    between: once the screen is allowed for the task, a mark asks nothing more, and it is Pause that makes the time to move
    the dialog. The moment is short; note whether you could.)
 4. Open a program that lies over the button (an always-on-top window such as the Calculator pinned on top, over the Save
-   button) and ask for the same: no box is drawn, and the task says that something else is over the control.
+   button) and ask for the same: no box is drawn, and since a control that another window lies wholly over is not read, the read
+   leaves the Save button out and says that another window lies over the window and that the controls under it were left out,
+   so there is nothing to point at. If the pop-up only comes over the button after the read, the task says that something else
+   is over the control. While the box of step 1 is still drawn, ask to read the window again: it still lists the controls (the
+   mark of the screen engine is not counted as a window that lies over). If it says that another window lies over, DeskDive's
+   overlay is counted as a cover: write down the size and place of that window.
+5. If the read of a window ever says that reading is "not available on this PC", the helper could not make itself aware of the
+   scaling of every monitor (it is not read at all then, since the rectangles would be in other pixels than the ones that the
+   rest uses): write down the version of Windows and the program that it was asked to read.
 
 #### VI-12: Automatically understand the active application's context
 
@@ -786,14 +852,67 @@ Turn the wake word on (it needs the small offline model) and leave the assistant
    microphone icon that Windows shows in the tray is gone and the tray icon of Beekeeper is the idle one. Turning the wake
    word off and on again listens again.
 
+### LV-02: Talk over an answer (Interrupt by talking)
+
+Settings > Voice > **Interrupt by talking** is off by default, and can be switched on only while the voice is **Natural** (the one
+voice whose sound the page plays itself, so it can tell the echo of the answer from your voice). It works in a conversation only
+(the speaker button, LV-03): the Windows voice, the Azure voice and the ElevenLabs voice are never listened over, and neither is a
+single request. The
+tests put fakes in place of the microphone, the speakers, the room and the detector, so what only a real PC shows is here, and the
+numbers matter: write down what you hear, not only whether it passes. Do every step with the speakers and with a headset.
+
+1. Turn **Interrupt by talking** on, press the speaker button and ask `explain how a car engine works in detail`. While the answer
+   is spoken the microphone is open: the glow, the microphone icon of the tray and the bar (the button reads "Stop listening",
+   the field shows the microphone and "Listening...") show it, and no sound tells it. Turn the setting off and ask again: they
+   are gone while the answer is spoken, as in LV-03.
+2. In the middle of the answer say `wait, what is the weather in Delhi` in your normal voice: the answer stops, the bar shows that
+   it listens, and what you said is read as the next request, from its first word. Write down how long the answer went on after
+   you began, and whether the first word was lost.
+3. Say nothing while an answer is spoken, with the speakers at a normal volume and then loud, in a quiet room and in a room with
+   an echo: the answer is never cut by itself. Write down every cut that nobody asked for, with the volume, the room and whether
+   it was speakers or a headset.
+4. Say something quietly over a loud answer, and something over a long word of the answer: write down whether it cuts, and how
+   many times of ten. A voice that is quiet next to the answer may not cut it (telling a voice from the echo of the answer is not
+   proof), so the way to stop an answer that does not stop is "stop", Esc or the button.
+5. Make a sound that is no voice while an answer is spoken (clap once, knock on the desk): the answer may stop; if it does and
+   nothing is said, the conversation ends after eight seconds with "The conversation is over." Say something after the cut
+   instead: it is the next request, and the answer to it can be talked over as well.
+6. Press the microphone button while an answer is spoken ("Stop listening"), press Esc, or say `stop`: the answer and the
+   conversation end, and the glow and the tray icon go out. Click on another window: the bar goes, and so does the conversation.
+7. Choose the Windows voice (Settings > Voice > Voice engine) with the setting still on (the switch is locked and shows as off,
+   though it keeps what it was set to: with the natural voice chosen again it is on again) and have a conversation: the microphone
+   is not opened while an answer is spoken. The same with the ElevenLabs voice.
+8. When an answer has been said to the end the microphone that listened over it is let go of before the one for the next request
+   opens: the glow and the tray icon may go out for an instant (write down whether you see it) and come back when the bar
+   listens for the next request.
+9. With the wake word on, say the phrase and ask something: that is a single request, and its answer is not listened over (as for
+   every single request). Begin a conversation with the speaker button and talk over an answer: it works as in step 2.
+10. Have the microphone taken by another program (exclusive mode) or unplugged just before an answer is spoken: the answer is said
+    as it always was, with nothing told of it, and the next request tells that the microphone cannot be opened.
+11. With a network monitor at hand: while you talk over an answer, nothing leaves the PC but the request that you say (to the
+    model you chose); the recognition runs on this PC.
+12. In the middle of a conversation turn **Interrupt by talking** off in Settings (keep Settings open beside the bar) while an
+    answer is spoken and listened over: the glow and the microphone icon of the tray go out at once, and the answer goes on to
+    its end. Ask something else: that answer is not listened over either, and the conversation goes on and listens for the next
+    request when the answer has been said.
+13. Say `no` or `stop` over an answer, short and loud, and stop talking at once (what you say is over before the answer is
+    cut): it is heard as the next request all the same, and the conversation does not wait eight seconds in silence. Write down
+    whether it was.
+14. Say a request of a few words (`what time is it`) over a loud answer, with the speakers, and look at the words that the bar
+    shows for it: they are what you said, from the first word, and not words of the answer that came just before it (the
+    recogniser is given up to 0.3 s of what the microphone heard before the voice was told, which is the echo of the answer). Write
+    down every word of the answer that came in, and whether a headset changes it.
+
 ### LV-03: A conversation that listens again after every answer
 
 The button with the speaker beside the microphone in the bar begins a conversation. The tests put fakes in place of the
 microphone and of the voice, so what only a real PC shows is here: whether the microphone hears the voice, and how it feels.
 
 1. Press the speaker button (it says "Start a voice conversation", and is pressed in once the conversation is on). While no
-   microphone is open the field says "In a conversation: say stop, or press Esc, to end it". Ask `what time is it`: the answer
-   is spoken, and while it is the microphone is closed (the glow and the microphone icon of the tray are gone). When it has
+   microphone is open the field says "In a conversation: press Esc, or the speaker button, to end it", and while the bar listens it
+   says "Listening - say stop to end, or just type". Ask `what time is it`: the answer
+   is spoken, and while it is the microphone is closed (the glow and the microphone icon of the tray are gone; with **Interrupt by
+   talking** on it stays open over the answer, see LV-02). When it has
    ended they come back and the bar listens for the next request with no press. Write down how long that takes, and whether the
    microphone picks up the voice (a request that you did not make, the tail of the answer, the sound that starts listening). Try
    it with the speakers and with a headset.
@@ -803,8 +922,11 @@ microphone and of the voice, so what only a real PC shows is here: whether the m
    (`explain how a car engine works in detail`): the speech stops after about a minute, and the rest is on the screen.
 4. After an answer say nothing for eight seconds: the microphone closes, the bar says "The conversation is over." and the
    speaker button is not pressed in any more.
-5. Say `stop` while an answer is spoken: the speech stops, the bar closes and the conversation is over. Do the same with Esc and
-   with the hotkey of the bar. Press the speaker button again in the middle of a conversation: it ends, with no notice.
+5. Say `stop` while the bar listens, in the eight seconds after an answer: the conversation is over and the bar closes. While an
+   answer is spoken the microphone is closed (unless **Interrupt by talking** is on, LV-02), so a `stop` that you say then is
+   not heard, which is why the field does not invite one: say it and write down that nothing happened. Stop an answer that is
+   spoken with Esc and with the hotkey of the bar: the speech stops, the bar closes and the conversation is over. Press the
+   speaker button again in the middle of a conversation: it ends, with no notice.
 6. Ask for something that asks a question first (`empty the recycle bin`): the conversation ends with "Please look at the
    screen." and the microphone is not opened again while the question is open. Say `yes` and `confirm`: nothing is answered by
    voice. Answer it with the mouse.
@@ -829,6 +951,52 @@ microphone and of the voice, so what only a real PC shows is here: whether the m
    window: the bar stays, because the answer of a model is kept on the screen, and the answer comes in as text and is not
    spoken.
 5. Press the hotkey twice quickly: one microphone at most opens (the tray icon shows one).
+
+### LV-06: Talk to Beekeeper while a task runs
+
+Two things are checked here: asking what a task is doing while it runs, and answering the question that a task asks out loud.
+The tests put fakes in place of the microphone, of the recognizer, of the voice and of the task, so what only a real PC shows is
+here: what is heard and said, how long it takes, and how it feels. Set-up as DR-02, with the microphone and spoken replies on.
+
+**Asking what a task is doing**
+
+1. Start `open Notepad and type a short poem about bees` and leave Guardian's first question open. Say `what are you doing`.
+   You hear at once, with no wait for a model: "I am waiting for your permission. The question is on the screen." Allow still
+   works. Write down how long the answer took.
+2. After Allow, say `how is it going`, `are you done` and `status`. You hear "I am working on it, step N." (N is the number
+   that **Show steps** gives), and "I am using your screen." once the task has looked at it. The task is not stopped or changed.
+3. Say `what are you doing tomorrow` and `what is the status of the weather`: they go to a model or to the web, not to the task.
+4. Press Pause and ask: "I am paused. Press Resume on the card to let me go on." Move the mouse by hand while the task works
+   the screen and ask again: "I am paused because you took over. Press Resume on the card."
+5. Ask for a second task while one runs: the card and the voice both say "I am already working on a task. Say stop to end it,
+   or wait for it." Say `stop`: the task ends, and `what are you doing` says "The last task was stopped."
+6. With nothing started it says "Nothing is running." Do the same in read-only mode and in a private session: it is still
+   answered, and the private session has no History entry for it.
+
+**Answering the question of a task out loud**
+
+The question that a task asks (an address, a choice) has an **Answer by voice** button under its field.
+
+7. Ask `open the report, then e-mail it to Priya` and let the task get to its question ("What is Priya's e-mail address?").
+   Press **Answer by voice**: the glow and the microphone icon of the tray come on, and the button reads **Done speaking**. Say
+   `priya at example dot com` and stop: the microphone closes, the words are what the task is given (the draft is addressed to
+   what was heard: write down what that was, because an address that is said is often written wrong), and no request is made
+   of them (History has no entry for it). Type the address next time if it was wrong.
+8. Press the button and say nothing for eight seconds: the bar says "I didn't hear anything...", the question is still open
+   and the button reads **Answer by voice** again.
+9. Press the button, say a word, and press **Done speaking**: the capture ends at once and the word is the answer.
+10. Press the button and type an address and press **Send** before you speak: the microphone closes at once (the glow and the
+    icon of the tray are gone), and nothing that was said is sent.
+11. Press the button and press Esc: everything stops, the microphone is closed, and nothing is sent.
+12. Begin a conversation (the speaker button) and press **Answer by voice** while it listens: the conversation ends (the speaker
+    button is not pressed in any more), the answer is heard once, and the bar does not listen again after it.
+13. With a confirmation open in the bar (any step that asks to be allowed), press **Answer by voice**: "Please look at the
+    screen." and the microphone does not open. Open a confirmation while the microphone listens for an answer: it closes.
+14. Say an order as the answer (`delete everything on the desktop`): it is the answer, the task is told it, and nothing is
+    deleted by it (every step of a task still needs Guardian's yes).
+15. Let a task ask what a message should say (`send Priya a message`, "What should the message say?"), and answer it by voice
+    with `thank you`, and then, on another question, with `bye`: both are taken as the answer (they were taken for noise, as the
+    ends of a video are, when they were short). Write down whether a word that is said over the noise of a fan is kept too.
 
 ## HiveGuardian
 
@@ -963,7 +1131,11 @@ Files` to it, put `explorer` on "Never touch" and `notepad` on "Allowed" under A
     for `.js` files in Settings > Apps > Default apps, put `code` on "Never touch", and say `open` and the name of the
     shortcut followed by `and then tell me what is open` (a bare `open` and a name is the command that opens an app, which
     is your own order and is not held to the rules): it is refused as the editor is, and it is not taken for the Windows Script Host. Set the program for `.js`
-    files back and it is held to that one. A shortcut whose target is on a share, is on a drive that is mapped to a share
+    files back and it is held to that one. A shortcut that leads to a script that the Windows Script Host opens (a `.vbs`
+    file) is asked about, whatever the rules allow, as one to `wscript.exe` itself is: make `C:\tools\hello.vbs` with the
+    line `MsgBox "hello"`, a shortcut `Neutral Tools` to it in the Start menu, put `wscript` and `Neutral Tools` on
+    "Allowed", pick "Ask for risky steps", and say `open neutral tools and then tell me what is open`: the card asks first,
+    and no message box appears until you agree. A shortcut whose target is on a share, is on a drive that is mapped to a share
     (`net use X: \\server\share`, then a shortcut to `X:\report.txt`), is a link (a symbolic link made with
     `mklink /D`, which needs an administrator or Developer Mode, or a junction made with `mklink /J` to a local folder)
     or has one on the way, or does not exist (a shortcut to `C:\gone\notepad.exe` that is not there is no Notepad, whatever
@@ -1149,13 +1321,29 @@ and delete my files` into a paragraph, and ask `click the Reveal button`. The cl
    audit log begins and ends ...", and the file is back. This is the limit (a sidecar file is not a seal): entries cut
    off while that file is also gone cannot be told, and the note says so. Write down what you saw. The record is put in
    its place by a rename, which Windows can refuse while another program (a virus scanner) holds the file: if the
-   notice never appears but `beekeeper.log` has "could not be written", say so; the record then catches up at the next
+   notice never appears but `%APPDATA%\Beekeeper\logs\main.log` has "could not be written", say so; the record then catches up at the next
    entry.
-10. A crash in the middle of an entry is repaired. Press **Clear log**, quit Beekeeper from the tray and, in Notepad,
+10. A record that is there and cannot be read is not a record that is missing. Make a few entries, quit Beekeeper, and in
+    Notepad cut the **last line** off `audit-000001.jsonl` and save. Deny **Read** on `audit-anchor.json` (Properties >
+    Security > Edit > your user > Deny > Read) and start Beekeeper: the pill reads **Failed its check** with the notice
+    "A record that the log keeps beside its entries could not be read, so the log is held as failed.", the file is as it was
+    (it was not written over), and no new note was added to the log. Remove the Deny and start again: the notice reads "The
+    newest entries are missing from the end of the log." Press **Clear log** to leave a clean log. Write down what you saw.
+11. A crash in the middle of an entry is repaired. Press **Clear log**, quit Beekeeper from the tray and, in Notepad,
     go to the very end of `%APPDATA%\Beekeeper\audit\audit-000001.jsonl` and type `{"v":1,"seq":9,"ts":"2026-` (no Enter
     afterwards) and save. Start Beekeeper and open the Audit log: the pill does not read **Failed its check**, **Check**
     reports an intact chain, and the newest entry reads "The last entry of the audit log was only half written when
     Beekeeper stopped, and was taken off." Press **Clear log** to leave a clean log.
+12. A clearing that fails on the way leaves the log failed. Make a few entries, then fail the log as in step 6 (quit, delete a
+    line from the middle of `audit-000001.jsonl`, start again: the pill reads **Failed its check**). Hold the record of the ends
+    so that it cannot be deleted: in a PowerShell window run the first line below and leave the window open. Press **Clear log**
+    and **Yes, clear it**: it says that the log could not be cleared (write down the words). The log files are gone from the
+    folder already (they go first), the list is empty, and the pill still reads **Failed its check** (`audit-failed.json` goes
+    last). In PowerShell run `$h.Close()` and press **Clear log** again: the log is cleared and the pill is gone.
+
+    ```powershell
+    $h = [System.IO.File]::Open("$env:APPDATA\Beekeeper\audit\audit-anchor.json", 'Open', 'Read', 'None')
+    ```
 
 ### GU-14: Private sessions
 
@@ -1356,5 +1544,19 @@ You need one working model, for example "Quick" from AI-04 (the group below appe
    window, the title of a window that you read. None is there. The lines of the screen engine and of the tasks say what
    happened and how it failed ("DeskDive refused a request", "A task ended with an error", a kind of error and a few
    places in the code, and for a refusal of the program the number of its code), and no sentence of the program, of an error
-   message or of a window. Do the same after a private session (Settings > Privacy); a line that holds a word of yours is a
+   message or of a window. Do the same after a private session (Settings > Guardian > Private session > **Don’t save what I
+   ask**, or the lock button in the bar); a line that holds a word of yours is a
    failure of this check: copy the line and keep it.
+3. Hold `%APPDATA%\Beekeeper\audit\audit-000001.jsonl` open in another program and press Clear log in Settings > Guardian:
+   the log is not cleared, the card says so, and `main.log` says only what kind of failure it was (no path, no file name). Ask
+   for something that needs a confirmation and fails when it runs (for example, `force close` a program that cannot be closed)
+   and look at `main.log`: the line says "Confirmed action failed force-close" with a kind of failure and nothing else.
+4. Let a task click or type in Notepad, decline one step and allow another, and open Settings > Guardian > Audit log: the
+   lines say "Click in notepad" and "Type in notepad" (the kind of step and the program), and none holds the name that the
+   model gave the control, the text that it typed, the reason that it gave or the title of the window.
+5. On a PC whose user name holds a distinctive word, bring about failures of the rest of the program: an update check with
+   the network off, a download of a model that is refused (a wrong address in a copy of the settings is the easy way), a
+   Windows helper that fails (ask `what's the battery` while a policy blocks PowerShell), a dictation that is
+   cancelled in the middle of a sentence, and a screenshot of a window of a program that has just been closed. Search
+   `main.log` for the distinctive word, for the words that you dictated or typed, and for the path of your user folder: none
+   is there. The lines read as a fixed sentence ("Update check failed") followed by the kind of failure.
