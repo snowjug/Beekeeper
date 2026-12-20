@@ -45,8 +45,16 @@ architecture is built around "renderers cannot do anything the main process has 
   for validated `http(s)` URLs (and `mailto:` built from a validated address).
 - **Secrets.** Azure, ElevenLabs and the keys of the language models you add in Settings > AI (stored under
   `llm:<id>`) are stored with Electron `safeStorage` (Windows DPAPI), never reach a
-  renderer (the UI only sees a masked hint) and are redacted from logs. The Speech SDK gets a
+  renderer (the Settings window sees a masked hint of each, and every other window is told only whether a key is saved) and
+  are redacted from logs. The Speech SDK gets a
   short-lived token minted in the main process; ElevenLabs requests are made by the main process only.
+- **Each window is given only the part of the settings that its page reads.** The settings hold your standing instructions,
+  the addresses of the models, the allow-list of Guardian, the place of the weather and your folders, and only the Settings
+  window is given all of it. Every other window (the bar, Circle, Capture Studio, the first-run tour and the rest) is given
+  the fields that its page reads, and whether a key is saved, and nothing else. The main process makes that part for every
+  answer of `settings:get` and every `settings:changed`, from one list that says what each page reads, and the type of what a
+  page is given is made from the list, so that a page that reads another field does not compile. It was tested against fakes
+  of the windows and of the router.
 - **Model addresses are checked twice.** An address typed for a language model, and the Azure OpenAI endpoint, must be
   `https://` (a language model's address may be `http://` when it points at this PC: `localhost`, `127.x.x.x`, `::1`); it may not carry a user name (the host of such an address is
   the part after the "@", which is not the one that was typed first), a query or a fragment. The Azure key is attached
@@ -117,6 +125,23 @@ architecture is built around "renderers cannot do anything the main process has 
   eight seconds after an answer when nobody speaks, and the whole conversation ends after ten minutes, when the bar goes away, at
   any stop, when a request is typed, and when a question of Guardian is open. A question of Guardian is answered only with the
   mouse or the keyboard: what is said while one is open is not heard.
+- **Talking over an answer is a switch that is off.** Settings > Voice > Interrupt by talking, for a conversation and the natural
+  voice only, keeps the microphone open while an answer is spoken, with the same glow, tray icon and bar as any listening and
+  with no sound. What it hears is judged on this PC against what Beekeeper itself played (a short ring of that sound, kept in
+  memory for three seconds and never written; what was scheduled to play is held in memory only until the speech is over), by a detector that has no recogniser, no network and no storage: nothing it
+  hears is read, written or sent until it decides that a voice is over the answer, and then only what the microphone gave since
+  that voice began (kept in memory, 1.2 seconds at the most, the first 0.3 of them from just before the detector was sure of
+  the voice, and never written) goes to the
+  recogniser, as the start of the next request, which is a request like any other (it is Guardian that holds what it asks
+  for, and a voice is never a way to approve anything). The microphone that listens over an answer is let go of when the answer is
+  over, at any stop, when the conversation ends (ten minutes after it began, even while an answer is spoken), when a question of
+  Guardian opens, and when the detector or the sound that it needs cannot be had; a microphone that cannot be opened, a voice
+  that gives no sound to judge by (the voice of Windows, Azure; ElevenLabs is not tried) and a switch that is off open none, and
+  one that is turned off, or a voice that is changed, in the middle of a conversation lets go of the microphone that is open at
+  once. The checks that hold this
+  are against fakes of the microphone, the room and the detector, and the detector is judged by recordings that were made up for
+  it: how well it tells your voice from the echo of the answer in a real room is for a person to hear (docs/WINDOWS-VERIFICATION.md,
+  LV-02).
 - **The wake phrase is strict.** The phrase that wakes Beekeeper (Settings > Voice; "Hey Beekeeper" unless you choose
   another) is two to four words of letters, never with "stop" or "cancel" in it and never only everyday words. It wakes
   Beekeeper only when the recognizer gives it as a finished result, as whole words that follow one another: a word that only
@@ -124,6 +149,16 @@ architecture is built around "renderers cannot do anything the main process has 
   heard for a phrase that has been changed since does not open the bar, and choosing a phrase never turns the wake word on.
 - **An answer belongs to its question.** A question of the task planner has a number, and an answer says which question it
   is for: one that was meant for an earlier question (a second press, a late word) is not the answer to the next one.
+- **What Beekeeper says about a task unasked is fixed words.** The answer to "what are you doing" is chosen from where the task
+  stands (working, waiting for you, paused, held because you took over, ended) and the number of its steps; what you asked the
+  task to do, what a model wrote and what was read from the screen never reach it, so a page that tries to give orders cannot
+  make Beekeeper say them. The question is a whole phrase, not a word inside a longer one, so it does not take a question away
+  from the model; it changes nothing and asks no model.
+- **An answer by voice is heard once, for one question.** The **Answer by voice** button under a question listens for a single
+  capture, and what is heard is that answer and nothing else: not a request (so an order that is spoken then is not carried out,
+  and the answer is data for the task as typed words are), and not a yes to a confirmation, because a question of Guardian that
+  opens while it listens ends it. It is also ended, with nothing sent, by any stop and by the question going away (answered by
+  typing, the task ended, the bar cleared), and it goes to the question whose button was pressed, by its number.
 - **Dangerous actions need confirmation.** Shutdown, restart, sleep, empty recycle bin and force
   close always ask first; power actions add a 10 second cancel countdown.
 - **One emergency stop.** Esc and the `stop` command end everything that runs on your behalf
@@ -156,7 +191,8 @@ architecture is built around "renderers cannot do anything the main process has 
   opens an address with) are not waited for either: a stop ends the step at once and what they find afterwards is dropped.
   Every stop that reached something is recorded in a hash-chained audit log
   (`%APPDATA%\Beekeeper\audit`, up to 5 files of 1 MB, secrets redacted even when they are written with hidden or
-  full-width characters inside, or with the dotted capital I or the dotless i of Turkish for an i; hidden is whatever
+  full-width characters inside, with an accent or another mark on a letter, or with the dotted capital I or the dotless i of
+  Turkish for an i; hidden is whatever
   Unicode says is not drawn: zero-width and direction marks,
   variation selectors, fillers, tags, format and control characters). Changes of the Guardian settings are recorded
   there too. The log is tamper-evident, not
@@ -170,8 +206,11 @@ architecture is built around "renderers cannot do anything the main process has 
   its check (when it was opened, or when you pressed Check) stays failed, and its record is not moved, not even when the limit
   on the number of files takes away the file that held what was found, until it is cleared: what the check found first (kind,
   file, line) is also written to `audit-failed.json` beside the record, so the log is still failed when the changed bytes are
-  put back and when Beekeeper starts again, and Check says what was found. Only clearing removes it, and clearing does nothing
-  when it cannot. An entry counts as written only once that file names it:
+  put back and when Beekeeper starts again, and Check says what was found. Only clearing removes it. Clearing takes the log
+  files off first, then the record of the ends, and `audit-failed.json` last, and stops at the first that it cannot remove, so
+  that a clearing that fails on the way (a file that another program holds, no right to delete) may have taken part of the log
+  off already: the log stays failed, with what was found first, and clearing again, once what held it is gone, finishes it.
+  An entry counts as written only once that file names it:
   when the file cannot be written (it is read-only, another program holds it, the disk is full) the entry is taken back,
   as a write that fails halfway is, and the step that waited for it does not run, so that no step runs on an entry that
   could be cut off the end of the log without `verify()` finding it. (A stop between the entry and the file leaves the
@@ -279,7 +318,9 @@ architecture is built around "renderers cannot do anything the main process has 
   name ends in (a folder called notepad.exe is Explorer's and is held to your rules for Explorer, not to those for
   Notepad); any other file (a script, a console, a document) is opened in the program that Windows is set to open that
   kind of file with, which is asked of Windows and never taken to be the one that is usual for it, since the program
-  for the files of JavaScript may be an editor that you never want touched. A shortcut that cannot be read, or leads to
+  for the files of JavaScript may be an editor that you never want touched. When that program is a script host (Windows
+  names `wscript` or `cscript` for a `.vbs` or a `.wsf` file), the shortcut is asked about as one to the host itself is,
+  whatever the rules allow, since the host does what the file says. A shortcut that cannot be read, or leads to
   something that is not looked at (below) or to a file that Windows cannot name a program for, asks at every level, and
   is opened only while it still leads to what was checked, which is looked at again just before it is opened. An app whose
   program Beekeeper cannot read is asked about, whatever the rules allow: a packaged app, and a shortcut to a program that
@@ -435,7 +476,9 @@ architecture is built around "renderers cannot do anything the main process has 
   model,
   what the program says in its error messages, and what a step of a task fails with, are never written to the log, which
   stays on the disk also for a private session (a line says that the program refused a request and with which code, or
-  what kind of failure it was, and no word of what it was about; a test reads every call of a logger in the agent layer
+  what kind of failure it was, and no word of what it was about; a test reads every call of a logger in the main process
+  (`src/main`, but for the one file that is named in the test with its reason: the channel that a window reports its own
+  failure by, which carries the kind of the failure and no stack, and of which a second test reads every call of every window)
   and fails on one that is given an error or its words),
   and DeskDive keeps its own safety: your physical mouse or keyboard pauses it, a double
   Escape stops it, and a step it finds destructive waits for a Confirm on its own overlay that nothing in Beekeeper can
@@ -487,17 +530,34 @@ architecture is built around "renderers cannot do anything the main process has 
   of a program that is never touched, and not even its name is told (nor of a window of a program that Windows will not
   name); that is held before the window is read, after it with the window as it is by then and with the title that the read
   came back with, and at every poll of a wait, so a tab that is switched to one of those, or a screen that the user takes back,
-  while it is read means that nothing of what was read is used; a wait whose time ended while a read was under way is held to
+  while it is read means that nothing of what was read is used; the rules are held once more right after the engine was
+  asked whether you took over, which is the last thing that comes before a read is kept, so a screen that you took back, or a
+  rule that was added, while it was asked ends the read too; a wait whose time ended while a read was under way is held to
   these rules again, as they are then, before it tells what it saw, with the signal of the task. Password boxes and boxes
   that are named, labelled or described as one that holds a secret are not read: the whole name is matched as a person reads
   it (every character that Unicode says is to be ignored when text is drawn, and the format and control characters, taken
-  out, look-alike forms made plain, the dotted capital I and the dotless i of Turkish written as I and i; the words of a
-  name of two words may be a line, a tab, a run of spaces, a dash, a dot or an underscore apart, or not apart at all, and a
+  out, the marks that sit on a letter (an accent, a cedilla, a mark of any part of Unicode, also the ones beyond the first
+  plane that PowerShell does not count as marks without being told) taken off it, the letters that are a plain letter with a
+  stroke, a hook or a small capital written as the plain letter, look-alike forms made plain, the dotted capital I and the
+  dotless i of Turkish written as I and i; the words of a
+  name of two words may be apart by any run of what is no letter and no digit (a line, a tab, spaces, a dash of any of the
+  dozens of Unicode, a dot, an underscore, a slash: no list of them is kept, as a list that lacked one let a secret through),
+  or not apart at all, and a
   name in camel case is read with its words apart, so that `apiKey`, `txtPin` and `PINCode` are told; the pattern is made
   without regard to the language settings of the PC, since on Turkish settings the capital of i is not I; a box that cannot
   be asked about is left alone), and the helper sends the names that it went by with the words of each box, and the reader
   matches every one of them once more with the same words, so that a name that hid a word from the helper, or a mistake of
-  its matching, does not hand the words of a secret to a model. A box that only gives its whole value is not read at all,
+  its matching, does not hand the words of a secret to a model. Nothing is read under such a box either: an edit box or a
+  document that is a password box, is named, labelled or described as one, or of which that cannot be told, is listed by kind,
+  place and whether it is enabled, and nothing under it is walked, in view or not (a text that is its value, an edit box in
+  it, a document in it), and the read says that part of the window was left out, so a wait never says that nothing changed on
+  a read like that. What the helper walked on to read under such a box all the same (its list of names lags behind the reader's,
+  or its matching differs) is left out by where it lies: a control, or a box of words, that lies wholly inside the place of a box
+  that the reader judges to hold a secret is dropped, with the same word that part of the window was left out; a box of that kind
+  whose place cannot be told is one too, though nothing can then be dropped by it. What another window covers is not read: the words of a box, and the controls (a label's name is the words that it shows), that a window above the one that is read (a window that is pinned on top, a dialog; Beekeeper's own
+  windows are not counted) covers all over are left out with their names, and the read says so, so that a wait never says that nothing changed on it; a read that left controls out is treated as one that failed in part (no control is told as new or gone, and none is found again by its name alone); a box or a control that a
+  window lies over in part is given with a note that part of it may be covered, since UI Automation gives the place of a
+  control and not of each word of it. Which windows lie over is taken from the list of windows at the start and at the end of the read, with their places, and not from what is drawn: a transparent window that lets clicks through counts, a window of Beekeeper's own does not, and a window that lay over for less than a read may be missed. A box that only gives its whole value is not read at all,
   since it does not say which part of the value is in view
   (a box that was scrolled shows the end of it): the answer says that some words were not read. A control
   is named by the read that it was in and its place in it ("r3.12"; the last three reads of a task are kept in memory until
@@ -513,12 +573,44 @@ architecture is built around "renderers cannot do anything the main process has 
   every 0.7 seconds for 20 seconds at most, are not counted among the 60: the 30 waits and their time are what bound them).
   Limits: UI Automation does not see into every program (one that runs with more rights, a game, a program that draws its
   own controls, a page that a browser has not opened to it): the reply says so, and a picture is the way then; the list of
-  secret words is English, and look-alike letters of other alphabets (a Cyrillic "a" in "password") are not made plain by it; a
+  secret words is English, and look-alike letters of other alphabets (a Cyrillic "a" in "password"), figures put for letters
+  (`p4ssword`) and letters that are put apart (`p a s s w o r d`) are not made plain by it; a
+  page in a browser is one document called by the title of the page, so a page whose title says that it is about a password,
+  a token, a secret, a PIN, an API key or a recovery key is read as no content at all (the browser around it is read, and the
+  reply says what was left out), since a narrower rule would read a page called "Recovery key" that shows the key in a text of
+  its own; only edit boxes and documents are told from a box that holds a secret, so a secret that a program shows as a text in
+  any other container is not; a document that spans the whole window with a dialog over a part of it keeps all its words (those
+  under the dialog too), with the note, and a transparent overlay that is not Beekeeper's and lets clicks through (some graphics
+  overlays) is counted as a window that covers what it lies over, so that it can make every word of a window be left out; a
   title that changes and changes back within the time of one read is not noticed; the Windows side was not run (there is no
   PowerShell 5.1 or Windows where this was built: the helper is checked as text, its functions that decide what is read are
   run by PowerShell 7 against stand-ins for the controls where that is installed, and the reader is checked against fakes, see
   docs/WINDOWS-VERIFICATION.md); and
-  the tools are there only while the screen engine is switched on, though reading a window takes no picture.
+  the tools are there only while the screen engine is switched on, though reading a window takes no picture. A box whose name, id, help text or label cannot be read (the helper reads them through their getters, which fail when
+  they cannot read, where reading the property gives nothing) is not known to hold no secret, and only its kind, its place and
+  whether it is enabled are given of it. A program of the store that Windows shows in a frame is read from the window inside
+  the frame and from nothing else that the frame holds, and when Windows does not say which window has the keys no window is
+  read and none is guessed at. What a read or a wait saw while you took over the mouse or the keyboard, or stopped the screen,
+  is not used, kept or told (the engine says so at once, whatever the watch of the task has heard; a touch of the user who
+  does the steps themselves is no takeover, a stop is one), and a state or a title that cannot be read is neither a state
+  that is "mixed" nor a window that is gone.
+- **The screen engine is let go of in the right order, and what a step left pressed is let go of too.** Windows ends a program
+  at once and nothing of it runs after that, and a key or a mouse button that an injected event pressed down is not tied to
+  the program that pressed it: ending the program would leave it down. The program is asked to stop first (which lets go of
+  every key and button) and is ended when it has said that it did or after two seconds; one that was given a step and did
+  not say that it stopped has the modifier keys (Shift, Ctrl, Alt, the Windows keys) and the three main mouse buttons that
+  Windows says are down let go of by Beekeeper once it is gone, never before (letters, function keys and the extra mouse
+  buttons are not let go of, and a program that is still running could press them again). Quitting Beekeeper waits for that
+  for three seconds at the most, once, and goes on in the end whatever came of it. A late answer of a program that was let go
+  of is not taken for the session of the one that took its place. Removing the engine ends the tree of its program, tries
+  again for a file that is held and shows an error and not **Ready** when it cannot. It was tested against a fake program and
+  not against real hands: see the checks of the screen engine in `docs/WINDOWS-VERIFICATION.md`.
+- **The audit log keeps the kind of a step on the screen, not its words.** The question that a step on the screen asks you
+  holds what the model called the control, the text that it would type, why it used the screen and what the window is called,
+  so that you can decide; the audit log, which is a file on the disk, gets only what kind of step it was and the program it
+  was in ("Click in notepad"), and it gets that before you are asked, also for a step that you decline. The steps of the
+  commands keep what you asked for, which is yours, unless a private session is on. A task that read the screen can still copy
+  words that it saw there into the argument of a command (a reminder, a search): that is a known gap.
 - **Your instructions are only words.** The personality and the standing instructions of Settings > AI are added to
   the system message of a question as plain text, labelled as yours, after the rules Beekeeper sets itself; the
   question stays a separate message. They can change how an answer sounds. They cannot grant a permission, because what
