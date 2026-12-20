@@ -1835,8 +1835,51 @@ describe('waiting for a change', () => {
       const outcome = await run(task, 'wait_for_change', { seconds: SECONDS });
       expect(outcome.status).toBe('done');
       expect(outcome.observation).toContain('not known whether anything changed');
+      expect(outcome.observation).toContain('changed while it was read again');
       expect(outcome.observation).not.toContain('Nothing changed');
       expect(reader.calls).toHaveLength(Math.ceil((SECONDS * 1000) / POLL_MS));
+    });
+
+    it('does not say that nothing changed when the reads after the ones that showed no change were of a window that changed under them', async () => {
+      const { run, task, reader } = await watching([same, new UiReadError('changed')]);
+      const outcome = await run(task, 'wait_for_change', { seconds: SECONDS });
+      expect(outcome.status).toBe('done');
+      expect(outcome.observation).not.toContain('Nothing changed');
+      expect(outcome.observation).not.toContain('Something changed');
+      expect(outcome.observation).toContain('not known whether anything changed');
+      // The reads that failed are tried again within the time of the wait, and the wait is no longer than it was asked to be.
+      expect(reader.calls).toHaveLength(Math.ceil((SECONDS * 1000) / POLL_MS));
+    });
+
+    it('does not tell a change that was seen once as seen at the end of the wait when the reads after it were of a window that changed under them: whether it still holds is not known', async () => {
+      const { run, task } = await watching([switched, new UiReadError('changed')]);
+      const outcome = await run(task, 'wait_for_change', { seconds: SECONDS });
+      expect(outcome.status).toBe('done');
+      expect(outcome.observation).toContain('Something changed in the window');
+      expect(outcome.observation).toContain('button "Open" is disabled now.');
+      expect(outcome.observation).not.toContain('seen once, at the end of the wait');
+      expect(outcome.observation).toContain(
+        'seen once, and a look after it was of a window that changed while it was read',
+      );
+      expect(outcome.observation).toContain('not known whether it still holds');
+    });
+
+    it('tells a change as shown by two reads when a read of a window that changed under it came between them', async () => {
+      const { run, task } = await watching([switched, new UiReadError('changed'), switched]);
+      const outcome = await run(task, 'wait_for_change', { seconds: SECONDS });
+      expect(outcome.observation).toContain('Something changed in the window');
+      expect(outcome.observation).toContain('button "Open" is disabled now.');
+      expect(outcome.observation).not.toContain('seen once');
+    });
+
+    it('tells a change that the last read showed as seen once, at the end of the wait, though a look before it was of a window that changed under it', async () => {
+      const renamed = readOf([SAVE, OPEN], { title: 'Saved - Notepad' });
+      const { run, task } = await watching([switched, new UiReadError('changed'), renamed]);
+      const outcome = await run(task, 'wait_for_change', { seconds: 2 });
+      expect(outcome.observation).toContain('The title changed to "Saved - Notepad".');
+      expect(outcome.observation).toContain('seen once, at the end of the wait');
+      expect(outcome.observation).not.toContain('changed while it was read');
+      expect(outcome.observation).not.toContain('button "Open" is disabled now.');
     });
 
     it.each(['paused', 'stopped'] as const)(

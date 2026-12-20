@@ -83,6 +83,8 @@ const NOT_COMPARED =
   'The wait ended before the window could be read again, so it is not known whether anything changed. Read the window with read_window to see it as it is now.';
 const NOT_READABLE_WAIT =
   'The window cannot be read by name (its program does not say what it shows), so whether anything changed is not known. Use look_at_screen to see it instead.';
+const CHANGED_WAIT =
+  'The window changed while it was read again, so what was read is not used, and it is not known whether anything changed. Read the window with read_window to see it as it is now.';
 
 export interface UiToolsHost {
   reader: WindowReader;
@@ -649,6 +651,10 @@ export function createUiTools(host: UiToolsHost): UiTools {
           let notReadable = false;
           /** A look that could not read the window came after the change that was seen once: it is not known whether it holds. */
           let unreadAfterPending = false;
+          /** A read was of a window that changed under it (its title became another as it was read): it says nothing of the window. */
+          let unsteady = false;
+          /** A look like that came after the change that was seen once: it is not known whether it holds. */
+          let unsteadyAfterPending = false;
           /** The window, or the read that it was begun from, was only read in part. */
           let partial = false;
           /** What the reads of the wait called the window: held to the rules once more when the end of the wait cuts a read short. */
@@ -667,8 +673,13 @@ export function createUiTools(host: UiToolsHost): UiTools {
                 got = await readFront(signal, base.probed);
               } catch (error) {
                 // A window that changed under the read (its title became another) is read again, within the time of the wait:
-                // nothing of the read that was of both is used.
-                if (error instanceof UiReadError && error.code === 'changed') continue;
+                // nothing of the read that was of both is used, and, as for a read that could not read the window, it is no evidence
+                // that the window is as it was, nor that a change that was seen once still holds.
+                if (error instanceof UiReadError && error.code === 'changed') {
+                  unsteady = true;
+                  if (pending !== null) unsteadyAfterPending = true;
+                  continue;
+                }
                 throw error;
               }
               if (!got.ok) {
@@ -704,6 +715,7 @@ export function createUiTools(host: UiToolsHost): UiTools {
               } else {
                 pending = changes;
                 unreadAfterPending = false;
+                unsteadyAfterPending = false;
               }
             }
           } catch (error) {
@@ -726,9 +738,15 @@ export function createUiTools(host: UiToolsHost): UiTools {
             const lines = changes.strong;
             let seen = '';
             if (settled === null) {
-              seen = unreadAfterPending
-                ? ' (seen once, and a look after it could not read the window, so it is not known whether it still holds)'
-                : ' (seen once, at the end of the wait)';
+              if (unreadAfterPending) {
+                seen =
+                  ' (seen once, and a look after it could not read the window, so it is not known whether it still holds)';
+              } else if (unsteadyAfterPending) {
+                seen =
+                  ' (seen once, and a look after it was of a window that changed while it was read, so it is not known whether it still holds)';
+              } else {
+                seen = ' (seen once, at the end of the wait)';
+              }
             }
             said = [
               `Something changed in the window after ${elapsed} ${elapsed === 1 ? 'second' : 'seconds'}${seen}:`,
@@ -738,11 +756,14 @@ export function createUiTools(host: UiToolsHost): UiTools {
           } else if (compared === 0) {
             // No read was ever compared (the first did not answer before the end, or none could be read): that is no
             // evidence of no change.
-            said = notReadable ? NOT_READABLE_WAIT : NOT_COMPARED;
+            said = notReadable ? NOT_READABLE_WAIT : unsteady ? CHANGED_WAIT : NOT_COMPARED;
           } else if (notReadable) {
             // A look that could not read the window is no evidence that it is as it was, however the looks before it
             // compared: the window may have changed, or hold something that is not to be read, since.
             said = NOT_READABLE_WAIT;
+          } else if (unsteady) {
+            // The same for a look of a window that changed under it: what it showed is not used, and says nothing.
+            said = CHANGED_WAIT;
           } else if (partial) {
             said = `No change was seen in what was read in ${elapsed} ${elapsed === 1 ? 'second' : 'seconds'}, but not all of the window was read (it held more than was read, a step of reading it failed, or the words under another window were left out), so it is not known whether the rest changed.`;
           } else {
