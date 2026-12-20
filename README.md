@@ -245,15 +245,15 @@ configured you can also **ask about the selected image**. `Esc` cleans everythin
 
 ## 🔑 Hotkeys
 
-| Hotkey                        | What it does                                                                                              |
-| ----------------------------- | --------------------------------------------------------------------------------------------------------- |
-| `Ctrl` `Shift` `Space`        | Open the assistant bar and start listening (press again to close). With push-to-talk on, hold it to talk. |
-| `Alt` `Shift` `C`             | Circle to Search on the display under the mouse.                                                          |
-| `Alt` `Shift` `S`             | Capture Studio: screenshot of the display under the mouse with the glowing preview.                       |
-| `Alt` `Shift` `D`             | Dictation anywhere: speak and the text is typed into the focused app (press again to finish).             |
-| `Enter` · `Up` / `Down`       | Send the text · recall earlier requests.                                                                  |
-| `Esc`                         | Stop speaking / listening, close the bar, leave Circle to Search, Capture Studio or dictation.            |
-| Wake word **"Hey Beekeeper"** | Off by default. Turn it on in Settings > Voice (needs the light offline model).                           |
+| Hotkey                        | What it does                                                                                                                                              |
+| ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Ctrl` `Shift` `Space`        | Open the assistant bar and start listening (press again to close). With push-to-talk on, hold it to talk.                                                 |
+| `Alt` `Shift` `C`             | Circle to Search on the display under the mouse.                                                                                                          |
+| `Alt` `Shift` `S`             | Capture Studio: screenshot of the display under the mouse with the glowing preview.                                                                       |
+| `Alt` `Shift` `D`             | Dictation anywhere: speak and the text is typed into the focused app (press again to finish).                                                             |
+| `Enter` · `Up` / `Down`       | Send the text · recall earlier requests.                                                                                                                  |
+| `Esc`                         | Stop speaking / listening, close the bar, leave Circle to Search, Capture Studio or dictation.                                                            |
+| Wake word **"Hey Beekeeper"** | Off by default. Turn it on in Settings > Voice (needs the light offline model), where you can also choose your own phrase (two to four words of letters). |
 
 All four global hotkeys can be changed in **Settings > Hotkeys**. If another program already owns a combination, Beekeeper says
 so and suggests a free alternative.
@@ -375,13 +375,13 @@ Today Beekeeper can hear you, speak, read your screen and run 31 commands. **The
 
 <!-- snapshot:start -->
 
-**179 requirements** in 11 pillars: **41** shipped, **38** built, **32** with a foundation, **68** planned.
+**179 requirements** in 11 pillars: **41** shipped, **39** built, **31** with a foundation, **68** planned.
 
 | Pillar                       | ✅ Shipped | 🧪 Built | 🟡 Foundation | 🔜 Planned |   Total |
 | :--------------------------- | ---------: | -------: | ------------: | ---------: | ------: |
 | HiveDrive                    |          0 |       15 |             0 |          0 |      15 |
 | HiveVision                   |          4 |        7 |             2 |          0 |      13 |
-| HiveLive                     |          9 |        0 |             4 |          1 |      14 |
+| HiveLive                     |          9 |        1 |             3 |          1 |      14 |
 | HiveMemory                   |          0 |        0 |             4 |         10 |      14 |
 | HiveLearn                    |          0 |        0 |             1 |         15 |      16 |
 | HiveDoctor                   |          0 |        0 |             4 |         13 |      17 |
@@ -390,7 +390,7 @@ Today Beekeeper can hear you, speak, read your screen and run 31 commands. **The
 | HiveGuardian                 |          6 |        6 |             6 |          0 |      18 |
 | AI model flexibility         |          3 |        7 |             1 |          0 |      11 |
 | Desktop experience and UI/UX |         15 |        3 |             2 |          5 |      25 |
-| **All pillars**              |     **41** |   **38** |        **32** |     **68** | **179** |
+| **All pillars**              |     **41** |   **39** |        **31** |     **68** | **179** |
 
 <!-- snapshot:end -->
 

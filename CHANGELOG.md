@@ -155,6 +155,13 @@ All notable changes to Beekeeper are documented here. The format follows
   (`Marked button "Save" (r1.1)...`), of a wait ("Something changed..."), or of a step that did not work. Before, the words
   of the model were shown only as the final answer, so on the path where the task waits for you to do the step you were told
   nothing meanwhile.
+- **Your own wake phrase.** Settings > Voice > Wake phrase takes two to four words of letters (for example "okay hive"); empty
+  is still "Hey Beekeeper". A phrase with "stop" or "cancel" in it, or made only of everyday words, is refused with a line that
+  says why. The wake word acts only on a finished result of the recognizer that has the words of the phrase whole and one after
+  the other (so "Hey Beekeepers", "they beekeeper" and the words run together do not wake it, and a wake can come up to a second
+  after you stop speaking), a change of the phrase takes effect at once, a wake that was heard for the old phrase does not open
+  the bar, and choosing a phrase never turns the wake word on. It was tested against a fake recognizer and has not been heard by
+  the real model on Windows: see LV-01 in `docs/WINDOWS-VERIFICATION.md`.
 
 ### Changed
 
@@ -208,6 +215,51 @@ All notable changes to Beekeeper are documented here. The format follows
   answer to the next question that the task asked. The field of the question is also empty again for each new question,
   where what you had typed for the one before stayed in it, and the form takes one answer: after Send or Skip its field and
   buttons are still.
+- When the program of the screen engine had ended while a task was held, Resume starts a new one, and it now goes on only if
+  that program is free. A double Escape or a touch of the mouse that comes while it starts is yours: a double Escape stops the
+  task and a touch keeps it held, and neither is undone by the Resume that was pressed a moment before (before, a double
+  Escape on the new program could be taken for the pause that you had seen and be undone).
+- Reading a window, third pass: PowerShell tells a property that cannot be read as nothing, not as an error, so a node that
+  Windows could not read was passed over, or listed with an empty name or as if it were in view, and the read was said to be
+  whole. Every property that the walk reads is now checked for that, and a node that gave nothing is a read that failed: it is
+  not listed, what is under it is not read and the answer says that it is not whole (a window of which every node failed is
+  one that cannot be read, and not an empty one). A window whose own name, place or process cannot be read is one that cannot
+  be read, a title that cannot be read again is a window that is gone, and a box whose password flag or whose label cannot be
+  read is left alone (before, its words were read).
+- Esc now wins over a microphone that is still opening, a recognition that is still running, a voice that is still being
+  prepared and an answer that is still on its way. The microphone is let go of at once, also when it opens a moment after the
+  stop, a request that was being recognised is not sent, and an answer that arrives after the bar was closed (Esc, a click on
+  the backdrop, the hotkey) is not spoken, shown or acted on. A click away from the bar only hides it: the answer that is on
+  its way is still spoken.
+- Esc is the stop with History open too, at the first press. It used to go back to the cards first, so a task, a question
+  or speech went on until the second press, though Settings > Guardian says that Esc ends everything that runs for you at
+  once. It now closes the bar as an Escape in every view (History keeps its Back button for leaving it without closing).
+- The bar keeps twelve cards and no longer pushes out the card of a task that goes on or a question that waits: about twelve
+  steps used to push the card of the task out, with its Pause, Cancel and question, and the end of the task then had no card
+  to show. The oldest cards that nothing waits for go first. A bar that comes back to a task that goes on is pinned again,
+  so a click elsewhere does not hide its controls.
+- Long document paths and file names in answers, in the result of a task and in the permission card break at the edge of the
+  bar and can be read to the end (the end of a path was cut off, and could not be read before pressing Allow).
+- Logs: when Windows refused to end a program, or a PowerShell helper failed, the log line carried the whole failure, whose
+  message holds the command line (the name of the program or window you had asked about, and what the helper was asked). It
+  now holds the process id or the script name, how long it took, and the kind and code of the failure, and nothing more.
+- A model server can no longer fill the memory of the app, whose main process also runs the emergency stop: a line of an
+  answer may be 1,000,000 characters at most (past that the answer fails as a server error), the body of an error is read up
+  to 8 KB and the reply to the connection test of the Azure client up to 64 KB, and what a tool call keeps while it is put
+  together counts against the 2,000,000 characters of an answer. A cancel stops an answer where it is: what the server had
+  already sent is not handed over after it (more text, tool calls and the end of the answer were, and the card went on growing).
+- Language models: a model that has no price is said to have none ("it cannot be counted against the spending limit") and not
+  to be over the limit; the connection test of a model that ran out of time says that the model took too long (it may be
+  loading) and not that it was cancelled; Azure is opened with what it can do now, so a deployment that you marked as unable
+  to see pictures is not sent one even when it takes over from a model on this PC that failed; the note of a model that was
+  just added gives the order that the card allows (switch it on, then press Test connection); and with Keep questions on this
+  PC on and no model on this PC, the list says that questions that no command answers are not answered and not searched on the
+  web either (it said that they were searched).
+- A settings file that holds an Azure endpoint that an earlier version took (a portal address with `?api-version=...`) loses
+  that address alone, and no longer the whole AI section with the providers, the deployment, the spending limit and the
+  settings of the task planner.
+- Searching for files needs every word of the query, where only the first six were used (a longer name was searched with less
+  than was asked).
 - Guardian's list of programs that are never touched, and the "never touch" and "ask first" rules of Settings >
   Guardian, now also hold when a task names a program in other words than Windows does. Before, a task that asked to
   open "Task Manager", "Command Prompt", "Registry Editor", "Git Bash" or "Windows Terminal" was not recognised as

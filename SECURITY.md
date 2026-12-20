@@ -70,7 +70,13 @@ architecture is built around "renderers cannot do anything the main process has 
   when the server says so as an error in the stream) is a
   refusal, and an answer that ran out of room is said to be cut off: a tool call that was started in either is never
   run (a call with no arguments is not an empty call), and a task whose turn did not finish is not said to have gone
-  well.
+  well. A model server cannot fill the memory of the app, whose main process also runs the emergency stop: a line of an
+  answer may be 1,000,000 characters at most (past that the answer fails as a server error and the rest of the body is
+  given up), the body of an error is read up to 8 KB (the only thing looked at in it is the name of a filter) and the reply
+  to the connection test of the Azure client up to 64 KB, both through a reader that also stops asking the server for more,
+  and what a tool call keeps while it is put together (its id, its name and the call itself) counts against the 2,000,000
+  characters of an answer like its arguments. A cancel stops an answer where it is: what the server had already sent is not
+  handed over after it, and a cancel is a cancel even when a failure of the server was waiting behind it.
 - **Files.** The custom protocol serves only the bundled renderer, the voice model file and
   in-memory captures; path traversal is rejected. Paths received from the UI are checked against
   Beekeeper-owned folders; the Capture Studio only ever touches files it created itself.
@@ -87,6 +93,20 @@ architecture is built around "renderers cannot do anything the main process has 
   Beekeeper falls back to Electron's `desktopCapturer` / the Windows voice if they cannot load.
 - **Typing is guarded.** Dictation types only into the window that had the focus when it started: if the focus moved, or
   Windows refuses synthetic input (an elevated app), the text goes to the clipboard instead. Transcripts are never logged.
+- **A stop wins over what was still on its way, by voice too.** In the assistant bar a stop (Esc, a click on the backdrop,
+  the hotkey) closes the microphone in every state, also while it is still opening: a microphone that opens after the
+  stop is let go of at once and nothing is read from it. A request that was still being recognised is taken back and not
+  sent, and an answer that arrives after the bar was stopped is not spoken, shown or acted on. Every start and every stop
+  counts, and what comes back from an earlier count (a microphone, a recognised text, an answer, the end of a speech) is
+  dropped. The tests that hold this cover the order of the events with fakes; they do not stand in for the microphone or
+  the voice of a real PC.
+- **The wake phrase is strict.** The phrase that wakes Beekeeper (Settings > Voice; "Hey Beekeeper" unless you choose
+  another) is two to four words of letters, never with "stop" or "cancel" in it and never only everyday words. It wakes
+  Beekeeper only when the recognizer gives it as a finished result, as whole words that follow one another: a word that only
+  begins or ends like one of them, words that are run together and a result that is still changing do not. A wake that was
+  heard for a phrase that has been changed since does not open the bar, and choosing a phrase never turns the wake word on.
+- **An answer belongs to its question.** A question of the task planner has a number, and an answer says which question it
+  is for: one that was meant for an earlier question (a second press, a late word) is not the answer to the next one.
 - **Dangerous actions need confirmation.** Shutdown, restart, sleep, empty recycle bin and force
   close always ask first; power actions add a 10 second cancel countdown.
 - **One emergency stop.** Esc and the `stop` command end everything that runs on your behalf
@@ -388,7 +408,10 @@ architecture is built around "renderers cannot do anything the main process has 
   or taken over before a task began goes on for it once, from that very stop or takeover, which the user's new request
   is the word for: a second stop of theirs after the task began is another one, though the state is the same, and is not
   undone, and neither is one that comes while the program is asked to go on, which is put back. What the engine was in
-  is asked as the task begins, without starting it). A double Escape becomes
+  is asked as the task begins, without starting it). A Resume that has to start the program afresh (it ended while the task
+  was held) goes on only when the new program is free: one that is found stopped is your stop, which is carried out and not
+  undone, and one that is found paused or held keeps the task held; what the first look of the new program answers is never
+  taken for the pause that you saw. A double Escape becomes
   Beekeeper's own emergency stop,
   for everything. A real person's hands were not tried on a virtual display, so the pause itself is the program's own
   word until it is checked on Windows. Honest limits: the Windows build of DeskDive is not code signed, it runs with

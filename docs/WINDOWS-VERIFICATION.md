@@ -703,6 +703,38 @@ with Beekeeper.
    cannot tell. Write down how many steps were right.
 4. At a step press Esc twice: the task stops and the box goes away.
 
+## HiveLive
+
+These checks are about the voice loop of the assistant bar and the wake word. They need the Whisper or the offline model
+downloaded (Settings > Voice) and a microphone. The tests of the repository put fakes in place of the microphone and of the
+recognizer, so none of this was heard by a real one: write down what you hear, not only whether it passes.
+
+### LV-01: Custom "Hey Beekeeper" wake word
+
+Turn the wake word on (it needs the small offline model) and leave the assistant bar closed.
+
+1. With the built-in phrase, say "Hey Beekeeper" ten times in a quiet room and ten times with a radio or other people talking:
+   the bar opens and listens. Write down how many of each woke it. A wake now needs a result that the recognizer has
+   finished, so it may come up to a second after you stop speaking; write down whether that feels slow.
+2. In Settings > Voice > Wake phrase type `okay hive` and press Enter: the status says "Listening for “okay hive”" and
+   "Hey Beekeeper" no longer wakes it. Say the new phrase ten times and write down how many woke it. Try a phrase with a
+   name or a made-up word: the model may not know it, in which case it never wakes (nothing says so: write it down).
+3. Change the phrase while the wake word is armed: the old phrase stops waking at once and the new one works, with no restart.
+4. Say "Hey Beekeepers", "They Beekeeper" and the phrase run together as one word: none of them wakes it.
+5. Type `stop it`, `bee 2`, one word, five words and `hey okay` in the field: each is refused with a line that says why, and
+   nothing is saved. Empty the field: the built-in phrase is back. Choosing a phrase while the wake word is off never turns
+   it on.
+
+### LV-05: A stop wins over what is still on its way
+
+1. Press the hotkey and press Esc within a tenth of a second: the glow and the microphone icon of the tray go out and stay out.
+2. Speak a request and press Esc while the orb shows that it is thinking (a long request makes the time): nothing is sent, and
+   History has no entry for it.
+3. Ask something that takes a while (a question to a slow model), press Esc and wait: nothing is spoken afterwards, and no
+   card appears the next time the bar opens.
+4. Ask something that takes a while and click on another window: the bar goes away and the answer is still spoken.
+5. Press the hotkey twice quickly: one microphone at most opens (the tray icon shows one).
+
 ## HiveGuardian
 
 ### GU-02: Visible microphone and screen activity indicators

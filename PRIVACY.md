@@ -22,8 +22,9 @@ screen or your usage is collected, and Beekeeper never sends anything to the aut
 Your voice is processed **on this PC** by the on-device Whisper recognizer (or the small Vosk model if you chose it), and
 replies are spoken by the on-device voice. Audio is not recorded to disk, and neither recognised text from dictation nor
 the transcripts of your requests are logged. The microphone is only open while you are talking to Beekeeper or dictating,
-or - if you turn on the optional "Hey Beekeeper" wake word - while the tray shows the "armed" icon. The wake word listens
-locally and forwards audio to the recognizer only while someone is speaking. The speech models are loaded into memory
+or - if you turn on the optional wake word ("Hey Beekeeper", or the phrase you choose in Settings > Voice, which is kept in
+your settings on this PC and goes nowhere) - while the tray shows the "armed" icon. The wake word listens
+locally and forwards audio to the recognizer only while someone is speaking, and acts only on a finished result. The speech models are loaded into memory
 only while you use them and are released after three idle minutes.
 
 ## What can use the network
