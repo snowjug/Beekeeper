@@ -29,6 +29,19 @@ export async function theBarIsGivenNoKeyNoInstructionAndNoRule(
   });
 }
 
+export async function onlyTheSettingsWindowIsToldWhereTheDataOfTheUserIsKept(
+  bar: Bridge<'assistant'>,
+  settings: Bridge<'settings'>,
+): Promise<void> {
+  const told = await bar.invoke('app:info');
+  void told.version;
+  void told.theme;
+  // @ts-expect-error the folder of the data holds the name of the user: the bar is not told it
+  void told.userDataPath;
+  const whole = await settings.invoke('app:info');
+  void whole.userDataPath;
+}
+
 export async function theOnboardingWindowIsGivenItsVoiceAndItsHotkeys(
   onboarding: Bridge<'onboarding'>,
 ): Promise<void> {

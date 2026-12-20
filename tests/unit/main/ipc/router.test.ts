@@ -38,7 +38,7 @@ function setup(answer: () => unknown = () => view) {
     isTrustedSender: () => true,
     logger,
   });
-  for (const channel of [...SETTINGS_VIEW_INVOKES, 'app:info'] as const) {
+  for (const channel of [...SETTINGS_VIEW_INVOKES, 'app:info', 'app:log'] as const) {
     router.handle(channel, answer as never);
   }
   const ask = (role: WindowRole, channel: string, input?: unknown): Promise<unknown> => {
@@ -50,6 +50,58 @@ function setup(answer: () => unknown = () => view) {
   };
   return { ask, logger };
 }
+
+describe('what the router answers a window on app:info', () => {
+  const info = {
+    name: 'Beekeeper',
+    version: '1.0.0',
+    platform: 'win32',
+    electron: '40.0.0',
+    chrome: '140.0.0',
+    isPackaged: true,
+    isDev: false,
+    portable: false,
+    material: 'mica',
+    theme: 'dark',
+    role: 'worker',
+    osBuild: 26100,
+    userDataPath: 'C:\\Users\\sentinel-person\\AppData\\Roaming\\Beekeeper',
+  };
+  const withoutThePath = Object.fromEntries(
+    Object.entries(info).filter(([name]) => name !== 'userDataPath'),
+  );
+
+  it.each(WINDOW_ROLES.filter((role) => role !== 'settings'))(
+    'does not tell the %s window where the data of the user is kept, and tells it the rest',
+    async (role) => {
+      const { ask } = setup(() => info);
+      const answer = await ask(role, 'app:info');
+      expect(answer).toEqual(withoutThePath);
+      expect(answer).not.toHaveProperty('userDataPath');
+      expect(JSON.stringify(answer)).not.toContain('sentinel-person');
+    },
+  );
+
+  it('tells the settings window all of it: it shows where the data is kept and can copy the path', async () => {
+    const { ask } = setup(() => info);
+    expect(await ask('settings', 'app:info')).toEqual(info);
+  });
+
+  it('does not change what the handler returned', async () => {
+    const whole = { ...info };
+    const { ask } = setup(() => whole);
+    await ask('worker', 'app:info');
+    expect(whole).toEqual(info);
+  });
+
+  it('hands over nothing when a handler returns something that is not the information about the app, and says so in the log', async () => {
+    const { ask, logger } = setup(() => 'C:\\Users\\sentinel-person');
+    await expect(ask('worker', 'app:info')).rejects.toThrow(
+      'The information about the app was expected',
+    );
+    expect(loggedText(logger)).toContain('IPC handler failed: app:info');
+  });
+});
 
 describe('what the router answers a window on the channels of the settings', () => {
   it.each(READERS)(
@@ -102,9 +154,11 @@ describe('what the router answers a window on the channels of the settings', () 
   });
 
   it('does not touch what it answers on any other channel', async () => {
-    const info = { name: 'Beekeeper' };
-    const { ask } = setup(() => info);
-    await expect(ask('worker', 'app:info')).resolves.toBe(info);
+    const answered = { name: 'Beekeeper' };
+    const { ask } = setup(() => answered);
+    await expect(
+      ask('worker', 'app:log', { level: 'info', scope: 'test', message: 'm' }),
+    ).resolves.toBe(answered);
   });
 
   it('hands over nothing when a handler returns something that is not the whole view, and says so in the log', async () => {

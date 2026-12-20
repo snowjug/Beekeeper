@@ -53,8 +53,14 @@ export interface AppInfo {
   role: WindowRole;
   /** Windows build number, 0 when unknown. */
   osBuild: number;
+  /** The folder of the user's data: it holds their name, and no window but the settings window is told (see AppInfoFor). */
   userDataPath: string;
 }
+
+/** What a window is told of the app: everything, for the settings window, which shows where the data is kept; for any other, all but that. */
+export type AppInfoFor<R extends WindowRole> = R extends 'settings'
+  ? AppInfo
+  : Omit<AppInfo, 'userDataPath'>;
 
 export type HotkeyId = 'assistant' | 'circle' | 'capture' | 'dictation';
 

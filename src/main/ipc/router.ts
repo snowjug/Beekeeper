@@ -55,7 +55,7 @@ export class IpcRouter {
       }
 
       try {
-        // The settings are answered as far as the window is given them, whatever the handler returned.
+        // The settings, and what is told of the app, are answered as far as the window is given them, whatever the handler returned.
         return answerFor(
           channel,
           role,

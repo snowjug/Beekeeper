@@ -8,15 +8,18 @@ import type {
   SettingsViewEvent,
   SettingsViewInvoke,
 } from './schemas';
+import type { AppInfoFor } from './types';
 
 type InvokeArgs<C extends InvokeChannel> = [InvokeInput<C>] extends [void]
   ? []
   : [input: InvokeInput<C>];
 
-/** What a window is answered: the settings view comes as the part of it that the page of the window reads. */
+/** What a window is answered: the settings view comes as the part of it that the page of the window reads, and the app info without what only the settings window is told. */
 type AnswerFor<R extends WindowRole, C extends InvokeChannel> = C extends SettingsViewInvoke
   ? SettingsViewFor<R>
-  : InvokeOutput<C>;
+  : C extends 'app:info'
+    ? AppInfoFor<R>
+    : InvokeOutput<C>;
 
 type PayloadFor<R extends WindowRole, C extends EventChannelFor<R>> = C extends SettingsViewEvent
   ? SettingsViewFor<R>

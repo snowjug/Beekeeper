@@ -25,6 +25,7 @@ export function registerCoreHandlers(router: IpcRouter, ctx: AppContext): void {
   });
 
   // ---- app ----------------------------------------------------------------------------------
+  // The router leaves out of this what the window may not be told: userDataPath is for the settings window alone.
   router.handle('app:info', (_input, { role }) => ({
     name: 'Beekeeper',
     version: app.getVersion(),

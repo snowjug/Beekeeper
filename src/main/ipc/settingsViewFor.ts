@@ -11,8 +11,23 @@ function given(role: WindowRole, value: unknown): unknown {
   return viewFor(role, value);
 }
 
-/** What the window of `role` is answered on `channel`: what the handler returned, or its part of the settings view. */
+/**
+ * What is told of the app, as far as the window of `role` is given it: where the data of the user is kept holds their name,
+ * and only the settings window shows it. Anything but the information is refused to the others: nothing is handed over unchecked.
+ */
+function infoFor(role: WindowRole, value: unknown): unknown {
+  if (role === 'settings') return value;
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    throw new Error('The information about the app was expected');
+  }
+  const info: Record<string, unknown> = { ...value };
+  delete info['userDataPath'];
+  return info;
+}
+
+/** What the window of `role` is answered on `channel`: what the handler returned, or its part of the settings view or of the app info. */
 export function answerFor(channel: string, role: WindowRole, output: unknown): unknown {
+  if (channel === 'app:info') return infoFor(role, output);
   return INVOKES.includes(channel) ? given(role, output) : output;
 }
 
