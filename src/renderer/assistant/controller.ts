@@ -327,17 +327,26 @@ export class AssistantController {
       if (epoch !== this.stopEpoch) return NO_REPLY;
       const failed = this.store.getState();
       failed.setPending(false);
+      const card = statusCard(
+        'error',
+        'error',
+        'Something went wrong',
+        error instanceof Error ? error.message : undefined,
+      );
+      if (superseded()) {
+        // What the older request came to is on the screen, but it does not sound, show on the orb or quiet the capture that is
+        // open now, as an answer of it does not either.
+        failed.addCards([card]);
+        return NO_REPLY;
+      }
       failed.setOrb('error');
-      failed.addCards([
-        statusCard(
-          'error',
-          'error',
-          'Something went wrong',
-          error instanceof Error ? error.message : undefined,
-        ),
-      ]);
+      failed.addCards([card]);
       this.voice.playEarcon('error');
-      window.setTimeout(() => this.store.getState().setOrb('idle'), 900);
+      // Only the error is put out: whatever took the orb meanwhile (a capture that began) keeps it.
+      window.setTimeout(() => {
+        const now = this.store.getState();
+        if (now.orb === 'error') now.setOrb('idle');
+      }, 900);
       return NO_REPLY;
     }
   }

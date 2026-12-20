@@ -1142,6 +1142,83 @@ describe('the voice system with the controller of the bar: a request that was as
     expect(bar.inputsOf('assistant:close')).toHaveLength(0);
     stopController();
   });
+
+  /** The controller on a bar whose first request is held, and a second capture that is listening when the first comes to an end. */
+  async function replaced() {
+    const bed = await boot();
+    const answer = deferred<unknown>();
+    const bar = createBridge(
+      baseHandlers({
+        'assistant:submit': () => answer.promise,
+        'assistant:close': () => undefined,
+        'assistant:setSpeaking': () => undefined,
+      }),
+    );
+    const controller = new AssistantController(bar.bridge, bed.hooks);
+    const stopController = await controller.start();
+    bed.submit.mockImplementation((text, superseded) =>
+      controller.submit(text, 'voice', superseded),
+    );
+    const first = await bed.listen();
+    bed.utter(first);
+    recognition(0).decoded('open notepad');
+    await settle();
+    await bed.listen();
+    expect(ui()).toMatchObject({ listening: true, orb: 'listening' });
+    return { answer, stopController };
+  }
+
+  it('does not mark the capture that replaced a request as failed, make a sound or put its orb out nine tenths of a second later, when that request fails (c-cor 062026 F6)', async () => {
+    const { answer, stopController } = await replaced();
+    hoisted.earcon.mockClear();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      answer.reject(new Error('the model is down'));
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(ui()).toMatchObject({ listening: true, orb: 'listening' });
+      expect(earcons()).not.toContain('error');
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(ui()).toMatchObject({ listening: true, orb: 'listening' });
+      // What the older request came to is on the screen.
+      expect(JSON.stringify(store().cards)).toContain('the model is down');
+    } finally {
+      vi.useRealTimers();
+      stopController();
+    }
+  });
+
+  it('puts the orb of a request that failed out after nine tenths of a second, unless something took the orb meanwhile', async () => {
+    const bed = await boot();
+    const bar = createBridge(
+      baseHandlers({
+        'assistant:submit': () => Promise.reject(new Error('the model is down')),
+        'assistant:setSpeaking': () => undefined,
+      }),
+    );
+    const controller = new AssistantController(bar.bridge, bed.hooks);
+    const stopController = await controller.start();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      void controller.submit('open notepad', 'text');
+      await vi.advanceTimersByTimeAsync(0);
+      expect(ui().orb).toBe('error');
+      expect(earcons()).toContain('error');
+      await vi.advanceTimersByTimeAsync(900);
+      expect(ui().orb).toBe('idle');
+
+      // The same failure, and a capture that begins and takes the orb within the 900 ms: it keeps it.
+      void controller.submit('open notepad', 'text');
+      await vi.advanceTimersByTimeAsync(0);
+      expect(ui().orb).toBe('error');
+      store().setOrb('listening');
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(ui().orb).toBe('listening');
+    } finally {
+      vi.useRealTimers();
+      stopController();
+    }
+  });
 });
 
 describe('the voice system: a conversation', () => {
