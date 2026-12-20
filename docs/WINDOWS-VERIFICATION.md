@@ -601,6 +601,11 @@ tasks** and **Let tasks use the screen** on, the engine downloaded, Guardian on 
 can call tools. The helper script that reads a window (`ui-tree.ps1`) and the way it is run were never run on Windows;
 what these checks find out is whether it works, and for which programs. Write down every program that does not.
 
+`npm run verify:windows` already runs part of this by itself: the functions of the helper script and its whole walk over the
+tree (what it lists, where it stops, what it says it did not read: the rows `[VI-10] walking the tree of a window: ...`) in
+Windows PowerShell 5.1, over stand-ins for the nodes of UI Automation. That says whether the logic of the script holds in the
+shell that the app uses. It does not say what real programs give to UI Automation, which is what the steps below find out.
+
 #### VI-09: Summarize active windows and webpages
 
 1. Open Notepad with a few lines of text and ask `summarise this window`. The question about using the screen comes (and
