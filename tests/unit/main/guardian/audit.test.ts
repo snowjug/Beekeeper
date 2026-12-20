@@ -1076,7 +1076,9 @@ describe('the record of where the log begins and ends', () => {
       const reopened = open();
 
       expect(reopened.status().healthy).toBe(false);
-      expect(reopened.verify()).toMatchObject({ ok: false, problem: 'failed-before' });
+      expect(reopened.status().problem).toContain('could not be read');
+      expect(reopened.status().problem).not.toContain('failed a check');
+      expect(reopened.verify()).toMatchObject({ ok: false, problem: 'unreadable-record' });
       expect(logger.warn).toHaveBeenCalledTimes(1);
       expect(logger.warn).toHaveBeenCalledWith(
         expect.stringContaining('could not be read, so the log is held as failed'),
@@ -1501,7 +1503,7 @@ describe('the folder on disk', () => {
     // It goes on writing, beyond a record that is left alone, as a log that failed its check does.
     log.append({ type: 'system', note: 'one' });
     expect(logger.warn).toHaveBeenCalledTimes(1);
-    expect(log.verify()).toMatchObject({ ok: false, problem: 'failed-before' });
+    expect(log.verify()).toMatchObject({ ok: false, problem: 'unreadable-record' });
     expect(readFileSync(join(dir, 'audit-000001.jsonl'), 'utf8')).toContain('"one"');
     expect(readdirSync(dir).sort()).toEqual(['audit-000001.jsonl', 'audit-anchor.json']);
     expect(statSync(join(dir, 'audit-anchor.json')).isDirectory()).toBe(true);

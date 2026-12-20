@@ -54,7 +54,7 @@ export type AuditProblem =
   | 'truncated'
   | 'head-missing'
   | 'extra-entries'
-  | 'failed-before';
+  | 'unreadable-record';
 
 export type AuditVerification =
   | { ok: true; entries: number; files: number; firstSeq: number | null; lastSeq: number | null }
@@ -82,5 +82,6 @@ export const AUDIT_PROBLEM_MESSAGES: Readonly<Record<AuditProblem, string>> = {
   'head-missing':
     'The log does not begin where it did: its oldest entries were removed or replaced.',
   'extra-entries': 'Entries were added to the end of the log that it did not write.',
-  'failed-before': 'The log failed a check before, and has not been cleared since.',
+  'unreadable-record':
+    'A record that the log keeps beside its entries could not be read, so the log is held as failed.',
 };

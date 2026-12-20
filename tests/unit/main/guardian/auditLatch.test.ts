@@ -102,12 +102,16 @@ describe('a log that a check has found failing', () => {
   });
 
   it('is taken up from what was written down when the log is opened', () => {
-    const { storage, open } = setup();
+    const { storage, logger, open } = setup();
     storage.failure = JSON.stringify({ v: 1, problem: 'sequence-gap', file: FILE, line: 3 });
     const reopened = open();
     expect(reopened.status()).toMatchObject({ healthy: false });
     expect(reopened.status().problem).toContain('numbering jumps');
     expect(reopened.status().problem).toContain(`${FILE}, line 3`);
+    expect(logger.warn).toHaveBeenCalledWith(
+      'The Guardian audit log failed a check before, and has not been cleared since',
+      'sequence-gap',
+    );
   });
 
   it.each([
@@ -120,14 +124,25 @@ describe('a log that a check has found failing', () => {
       'has a file that is none of the log',
       JSON.stringify({ v: 1, problem: 'bad-line', file: '..\\x', line: 1 }),
     ],
-  ])('is taken for a failure too when what was written down %s', (_what, text) => {
-    const { storage, open } = setup();
-    storage.failure = text;
-    const reopened = open();
-    expect(reopened.status().healthy).toBe(false);
-    expect(reopened.status().problem).toContain('failed a check before');
-    expect(reopened.verify()).toMatchObject({ ok: false, problem: 'failed-before' });
-  });
+  ])(
+    'is held against the log too when what was written down %s, and is not said to be a check that failed',
+    (_what, text) => {
+      const { storage, logger, open } = setup();
+      storage.failure = text;
+      logger.warn.mockClear();
+
+      const reopened = open();
+
+      expect(reopened.status().healthy).toBe(false);
+      expect(reopened.status().problem).toContain('could not be read');
+      expect(reopened.status().problem).not.toContain('failed a check');
+      expect(reopened.verify()).toMatchObject({ ok: false, problem: 'unreadable-record' });
+      expect(logger.warn).toHaveBeenCalledTimes(1);
+      expect(logger.warn).toHaveBeenCalledWith(
+        'What the Guardian audit log found failing is not a record that it can read, so the log is held as failed until it is cleared',
+      );
+    },
+  );
 
   it('is held against the log when it cannot be read, though the files that were put back check out: what was found may be in it', () => {
     const { storage, logger, open, original } = failed();
@@ -138,8 +153,9 @@ describe('a log that a check has found failing', () => {
     const reopened = open();
 
     expect(reopened.status().healthy).toBe(false);
-    expect(reopened.status().problem).toContain('failed a check before');
-    expect(reopened.verify()).toMatchObject({ ok: false, problem: 'failed-before' });
+    expect(reopened.status().problem).toContain('could not be read');
+    expect(reopened.status().problem).not.toContain('failed a check');
+    expect(reopened.verify()).toMatchObject({ ok: false, problem: 'unreadable-record' });
     expect(logger.warn).toHaveBeenCalledTimes(1);
     expect(logger.warn).toHaveBeenCalledWith(
       expect.stringContaining('could not be read, so the log is held as failed'),

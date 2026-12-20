@@ -196,10 +196,10 @@ const PROBLEMS: ReadonlySet<string> = new Set(Object.keys(AUDIT_PROBLEM_MESSAGES
  */
 const UNREADABLE_RECORD: Failed = {
   ok: false,
-  problem: 'failed-before',
+  problem: 'unreadable-record',
   file: '',
   line: 0,
-  message: AUDIT_PROBLEM_MESSAGES['failed-before'],
+  message: AUDIT_PROBLEM_MESSAGES['unreadable-record'],
 };
 
 /** The failure as it was written; null when it is not one (a file that was changed by hand, or is of something else). */
@@ -523,7 +523,15 @@ export class AuditLog implements AuditSink {
       return;
     }
     if (text === null) return;
-    const failure = parseFailure(text) ?? UNREADABLE_RECORD;
+    const failure = parseFailure(text);
+    if (failure === null) {
+      // What is in the file is not known to be a failure, and the log does not say that one was found.
+      this.logger.warn(
+        'What the Guardian audit log found failing is not a record that it can read, so the log is held as failed until it is cleared',
+      );
+      this.holdAsFailed(UNREADABLE_RECORD);
+      return;
+    }
     const { problem } = failure;
     this.holdAsFailed(failure);
     this.logger.warn(
