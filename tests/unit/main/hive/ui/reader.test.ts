@@ -814,6 +814,26 @@ describe('what an app chose to call things', () => {
       ['', ''],
     ]);
   });
+
+  it('tells a control whose state the helper could not read, and one whose state it does not know, from a control that has none', async () => {
+    const { reader } = setup(
+      reply({
+        controls: [
+          { ...control('a', 'CheckBox', { x: 10, y: 10 }, { id: '1.1' }), stateUnread: true },
+          control('b', 'CheckBox', { x: 10, y: 50 }, { id: '1.2' }),
+          control('c', 'CheckBox', { x: 10, y: 90 }, { id: '1.3', state: 'perhaps' }),
+          control('d', 'CheckBox', { x: 10, y: 130 }, { id: '1.4', state: 'on' }),
+        ],
+      }),
+    );
+    const window = await reader.read(TARGET, SIGNAL);
+    expect(window.controls.map((one) => [one.name, one.state, one.stateUnread])).toEqual([
+      ['a', '', true],
+      ['b', '', undefined],
+      ['c', '', true],
+      ['d', 'on', undefined],
+    ]);
+  });
 });
 
 describe('when the helper does not deliver', () => {

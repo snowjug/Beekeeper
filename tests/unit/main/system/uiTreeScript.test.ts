@@ -335,6 +335,7 @@ describe('ui-tree.ps1', () => {
       'enabled',
       'focused',
       'state',
+      'stateUnread',
       'control',
       'text',
     ]) {

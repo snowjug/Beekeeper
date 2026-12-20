@@ -138,6 +138,8 @@ const ReplySchema = z.object({
         enabled: z.boolean().default(true),
         focused: z.boolean().default(false),
         state: z.string().default(''),
+        /** The helper could not read the state of the control: that is not a state that is none. */
+        stateUnread: z.boolean().default(false),
         /** The helper cut the name to what it keeps: what is left of it is no name to tell a control by. */
         nameCut: z.boolean().default(false),
       }),
@@ -279,6 +281,7 @@ function controlsOf(
     const whole = singleLine(entry.name, MAX_NAME_KEPT);
     // A button without a name is still a button; a pane or a picture without one says nothing.
     if (name === '' && !INTERACTIVE_KINDS.includes(kind)) continue;
+    const state = stateOf(entry.state);
     controls.push({
       id: entry.id.length <= MAX_UI_ID_CHARS && ID.test(entry.id) ? entry.id : '',
       name,
@@ -286,7 +289,9 @@ function controlsOf(
       rect,
       enabled: entry.enabled,
       focused: entry.focused,
-      state: stateOf(entry.state),
+      state,
+      // A state that the helper could not read, or that is not one that is known, is not the state of a control that has none.
+      ...(entry.stateUnread || (entry.state !== '' && state === '') ? { stateUnread: true } : {}),
       ...(whole === name ? {} : { fullName: whole }),
       ...(entry.nameCut ? { nameCut: true } : {}),
     });

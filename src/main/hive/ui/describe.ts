@@ -183,6 +183,7 @@ export interface WindowDescription {
 function flagsOf(control: UiControl): string {
   const flags = [
     ...(control.state === '' ? [] : [control.state]),
+    ...(control.stateUnread === true ? ['state not read'] : []),
     ...(control.enabled ? [] : ['disabled']),
     ...(control.focused ? ['focused'] : []),
   ];
@@ -441,6 +442,10 @@ export const NOT_WHOLE_WORDS =
 export const NAMES_TOO_LONG =
   'The names of some controls were too long to be read whole, so a control that was replaced by another that begins the same cannot be told.';
 
+/** What is said when the state of a control could not be read in one of two reads: what it was, or what it is, is not known. */
+export const STATES_UNKNOWN =
+  'The state of some controls could not be read, so a control that was switched, selected or opened or closed cannot be told.';
+
 /**
  * What is different in a window that was read twice. A control is told by what it is called, never by an id alone. A
  * window that could not be read says nothing (it has no controls to compare), and one that was read in part does not say
@@ -464,6 +469,7 @@ export function changesBetween(before: UiWindow, after: UiWindow): Changes {
   const wordsKnown = whole && !before.textCut && !after.textCut;
   let wordsUnknown = false;
   let namesUnknown = false;
+  let statesUnknown = false;
   const strong: string[] = [];
   const weak: string[] = [];
   /** What the lines leave out and a change is told by: the words that the words of a control changed to. */
@@ -498,7 +504,11 @@ export function changesBetween(before: UiWindow, after: UiWindow): Changes {
     } else if (named === 'unknown') {
       namesUnknown = true;
     }
-    if (earlier.state !== later.state) {
+    if (earlier.stateUnread === true || later.stateUnread === true) {
+      // A state that could not be read is no state that is none: what the control was, or is, is not known, and that is not told
+      // as a change (a check box that was on is not "not on any more" because its state could not be asked for).
+      statesUnknown = true;
+    } else if (earlier.state !== later.state) {
       strong.push(
         later.state === ''
           ? `${labelOf(later)} is not ${earlier.state} any more.`
@@ -555,6 +565,7 @@ export function changesBetween(before: UiWindow, after: UiWindow): Changes {
   }
   if (wordsUnknown) weak.push(NOT_WHOLE_WORDS);
   if (namesUnknown) weak.push(NAMES_TOO_LONG);
+  if (statesUnknown) weak.push(STATES_UNKNOWN);
 
   if (whole) {
     for (const at of gone) strong.push(`Gone: ${labelOf(before.controls[at] as UiControl)}.`);

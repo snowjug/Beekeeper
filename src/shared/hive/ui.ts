@@ -80,6 +80,12 @@ export interface UiControl {
   focused: boolean;
   state: UiState;
   /**
+   * The program was asked for the state of the control and did not give it (or gave one that is not known): `state` is empty,
+   * and that is not what a control that has none says. Two reads are compared by the state of a control only when it was read
+   * in both. Left out when the state was read.
+   */
+  stateUnread?: boolean;
+  /**
    * The whole of the name, as far as the helper kept it, when what is shown of it (`name`) is shorter: two controls whose
    * names differ only past the end of what is shown are told apart by this, and by nothing else. Left out when `name` is
    * the whole of it.

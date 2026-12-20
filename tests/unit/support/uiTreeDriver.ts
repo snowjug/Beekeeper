@@ -526,6 +526,11 @@ export interface WalkControl {
   enabled: boolean;
   focused: boolean;
   state: string;
+  /**
+   * The state could not be read (its getter failed): `state` is empty, and that is not the state of a control that has none. Two
+   * reads are compared by the state of a control only when it was read in both.
+   */
+  stateUnread: boolean;
   /** The name was cut to the length that the script keeps: what is left of it cannot tell controls apart. */
   nameCut: boolean;
 }
@@ -599,6 +604,7 @@ const GENERIC_BOX: Partial<WalkControl> = {
   enabled: true,
   focused: false,
   state: '',
+  stateUnread: false,
   nameCut: false,
 };
 /** The same for a document. */
@@ -752,22 +758,23 @@ export const WALK_CASES: readonly WalkCase[] = [
         'both',
       ],
       controls: [
-        { state: 'on', enabled: true, focused: false },
-        { state: 'off', enabled: false, focused: true },
-        { state: 'mixed' },
-        { state: 'selected' },
-        { state: '' },
-        { state: 'expanded' },
-        { state: 'collapsed' },
-        { state: '' },
-        { state: '' },
-        { state: '' },
-        { state: 'off' },
+        { state: 'on', enabled: true, focused: false, stateUnread: false },
+        { state: 'off', enabled: false, focused: true, stateUnread: false },
+        { state: 'mixed', stateUnread: false },
+        { state: 'selected', stateUnread: false },
+        { state: '', stateUnread: false },
+        { state: 'expanded', stateUnread: false },
+        { state: 'collapsed', stateUnread: false },
+        { state: '', stateUnread: false },
+        { state: '', stateUnread: false },
+        { state: '', stateUnread: false },
+        { state: 'off', stateUnread: false },
       ],
     },
   },
   // PowerShell gives $null, and no error, for a state that cannot be read: it is not a state that is mixed (or not selected, or
-  // neither open nor shut). The control is listed, with no state, and the read says that a step of it failed.
+  // neither open nor shut). The control is listed, with no state, and the reply says that the state could not be read (that is
+  // not a state that is none), and that a step of the read failed.
   ...(
     [
       ['a toggle', { id: 'Switch', kind: 'CheckBox', toggle: 'On' }],
@@ -777,12 +784,37 @@ export const WALK_CASES: readonly WalkCase[] = [
   ).map(([what, node]): WalkCase => ({
     key: `${what} whose state cannot be read is listed with no state, and the read is not whole: it is not a state that is mixed, or none`,
     nodes: [{ ...node, parent: 'root', stateFails: true }],
-    facts: { listed: [node.id], controls: [{ state: '' }], failed: true },
+    facts: {
+      listed: [node.id],
+      controls: [{ state: '', stateUnread: true }],
+      failed: true,
+    },
   })),
   {
     key: 'a control that cannot be asked for its patterns is listed with no state, and the read is not whole',
     nodes: [{ id: 'Press', parent: 'root', kind: 'Button', patternsThrow: true }],
-    facts: { listed: ['Press'], controls: [{ state: '' }], failed: true },
+    facts: {
+      listed: ['Press'],
+      controls: [{ state: '', stateUnread: true }],
+      failed: true,
+    },
+  },
+  {
+    key: 'only the control whose state cannot be read is told so: the one beside it, and one that has no state to read, are not',
+    nodes: [
+      { id: 'Switch', parent: 'root', kind: 'CheckBox', toggle: 'On', stateFails: true },
+      { id: 'Other', parent: 'root', kind: 'CheckBox', toggle: 'Off' },
+      { id: 'Press', parent: 'root', kind: 'Button' },
+    ],
+    facts: {
+      listed: ['Switch', 'Other', 'Press'],
+      controls: [
+        { state: '', stateUnread: true },
+        { state: 'off', stateUnread: false },
+        { state: '', stateUnread: false },
+      ],
+      failed: true,
+    },
   },
   {
     key: 'a control that cannot say its id is listed without one',

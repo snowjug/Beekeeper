@@ -17,6 +17,7 @@ import {
   NOT_WHOLE_WORDS,
   parseRef,
   relocate,
+  STATES_UNKNOWN,
   TEXT_BUDGET,
   LIST_BUDGET,
 } from '@main/hive/ui/describe';
@@ -603,6 +604,99 @@ describe('what changed between two reads of a window', () => {
     const after = copy();
     after.controls[1] = { ...before.controls[1]!, state: 'on' };
     expect(changesBetween(before, after).strong).toEqual(['check box "Dark mode" is now on.']);
+  });
+
+  describe('when the state of a control could not be read in one of the reads', () => {
+    /** A window of one control, which is a read that failed when the state of the control could not be read. */
+    const read = (kind: string, extra: Partial<UiControl>): UiWindow =>
+      windowOf([control('Item', kind, {}, { id: '1.1', ...extra })], {
+        failed: extra.stateUnread === true,
+      });
+    /** The same control read twice, with the state that it was read with and the state that it was read with after. */
+    const pair = (
+      kind: string,
+      was: Partial<UiControl>,
+      now: Partial<UiControl>,
+    ): [UiWindow, UiWindow] => [read(kind, was), read(kind, now)];
+    const KINDS = [
+      ['on', 'check box'],
+      ['selected', 'list item'],
+      ['expanded', 'tree item'],
+    ] as const;
+
+    it.each(KINDS)(
+      'does not say that a control is not %s any more when the later read could not read its state: that is not an empty state',
+      (state, kind) => {
+        const changes = changesBetween(...pair(kind, { state }, { state: '', stateUnread: true }));
+        expect(changes.strong).toEqual([]);
+        expect(changes.fingerprint).toBe('');
+        expect(changes.weak).toContain(STATES_UNKNOWN);
+      },
+    );
+
+    it.each(KINDS)(
+      'does not say that a control is now %s when the earlier read could not read its state either: it may have been so',
+      (state, kind) => {
+        const changes = changesBetween(...pair(kind, { state: '', stateUnread: true }, { state }));
+        expect(changes.strong).toEqual([]);
+        expect(changes.weak).toContain(STATES_UNKNOWN);
+      },
+    );
+
+    it('says nothing of the state when it could not be read in either of the reads', () => {
+      const changes = changesBetween(
+        ...pair('check box', { state: '', stateUnread: true }, { state: '', stateUnread: true }),
+      );
+      expect(changes.strong).toEqual([]);
+    });
+
+    it('still says that the control was disabled, and what switched in another, though a state could not be read', () => {
+      const earlier = windowOf([
+        control('Item', 'check box', { y: 10 }, { id: '1.1', state: 'on' }),
+        control('Dark mode', 'check box', { y: 50 }, { id: '1.2', state: 'off' }),
+      ]);
+      const later = windowOf(
+        [
+          control(
+            'Item',
+            'check box',
+            { y: 10 },
+            { id: '1.1', state: '', stateUnread: true, enabled: false },
+          ),
+          control('Dark mode', 'check box', { y: 50 }, { id: '1.2', state: 'on' }),
+        ],
+        { failed: true },
+      );
+      expect(changesBetween(earlier, later).strong).toEqual([
+        'check box "Item" is disabled now.',
+        'check box "Dark mode" is now on.',
+      ]);
+    });
+
+    it('still says that an item is not selected any more when both reads gave its state, the later one as none', () => {
+      const earlier = windowOf([
+        control('Item', 'list item', {}, { id: '1.1', state: 'selected' }),
+      ]);
+      const later = windowOf([control('Item', 'list item', {}, { id: '1.1', state: '' })]);
+      expect(changesBetween(earlier, later).strong).toEqual([
+        'list item "Item" is not selected any more.',
+      ]);
+    });
+
+    it('says in the line of a control that its state could not be read, and not that it has none', () => {
+      const text = describeWindow(
+        windowOf([
+          control('Save', 'check box', { y: 10 }, { state: '', stateUnread: true }),
+          control('Open', 'check box', { y: 50 }, { state: 'on', enabled: false }),
+          control('Print', 'check box', { y: 90 }),
+        ]),
+        1,
+        { text: false },
+      ).text.split('\n');
+      expect(text).toContain('r1.1 check box "Save" [state not read]');
+      expect(text).toContain('r1.2 check box "Open" [on, disabled]');
+      expect(text).toContain('r1.3 check box "Print"');
+    });
   });
 
   it('says what appeared and what went away', () => {

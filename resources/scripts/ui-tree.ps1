@@ -29,9 +29,12 @@ param(
 # controls, or than were visited, or the time ran out, or the depth that is gone to was reached with something under it): the
 # ones near the end of the list are missing. `failed` says that a step of the walk failed (a node that could not be read, a first
 # child or a next sibling that could not be asked for, a state that could not be read) or that something was left out on purpose
-# (see `withheld`): controls may be missing anywhere. `withheld` says that something under a box that holds a secret, or that
-# cannot be told from one that does, was left unread: it is told only for a box that has something under it (a password box has
-# nothing under it, and is no step that failed). What is left out is no limit that was reached, and does not count against any.
+# (see `withheld`): controls may be missing anywhere. `stateUnread` of a control says that its state could not be read: its `state`
+# is empty, which is not what a control that has none says (one that is not selected, or has nothing to switch or to open), and two
+# reads are compared by the state of a control only when it was read in both. `withheld` says that something under a box that holds
+# a secret, or that cannot be told from one that does, was left unread: it is told only for a box that has something under it (a
+# password box has nothing under it, and is no step that failed). What is left out is no limit that was reached, and does not count
+# against any.
 # `textCut` says that words were left out. `titleEnd` is the title of the window when the walk was over, and null when that
 # could not be read: the caller does not use such a read. `unreadable` says that Windows did not let this program read the
 # window at all (a program that runs with more rights is not read by one that does not). A property whose getter fails is told by
@@ -41,7 +44,7 @@ param(
 # something an app or a page chose: the caller treats it all as data.
 #
 #   data: {"window":{"handle","pid","title","titleEnd","app","x","y","width","height"},
-#          "controls":[{"id","name","kind","x","y","width","height","enabled","focused","state","nameCut"}],
+#          "controls":[{"id","name","kind","x","y","width","height","enabled","focused","state","stateUnread","nameCut"}],
 #          "texts":[{"control","named","text","x","y","width","height"}], "truncated":true|false, "failed":true|false,
 #          "withheld":true|false, "textCut":true|false, "unreadable":true|false}
 #
@@ -399,6 +402,7 @@ while (($queue.Count -gt 0 -or $later.Count -gt 0) -and -not $truncated) {
           $idText = ''
           $nameCut = $false
           $state = ''
+          $stateUnread = $false
           if ($secret) {
             $name = ''
           } else {
@@ -407,14 +411,19 @@ while (($queue.Count -gt 0 -or $later.Count -gt 0) -and -not $truncated) {
             $name = Cut-Text $name $maxNameChars
             if ($stateKinds -contains $kind) {
               $state = Get-State $child
-              # A state that cannot be read is no state: the control is listed without one, and the read says that a step failed.
-              if ($script:stateUnread) { $partial = $true }
+              # A state that cannot be read is no state, and is not a state that is none: the control is listed without one, it is
+              # told that its state could not be read, and the read says that a step failed.
+              if ($script:stateUnread) {
+                $partial = $true
+                $stateUnread = $true
+              }
             }
           }
           $controls.Add('{"id":' + (ConvertTo-JsonString $idText) + ',"name":' + (ConvertTo-JsonString $name) +
             ',"kind":' + (ConvertTo-JsonString $kind) + ',' + (Get-RectJson $rect) +
             ',"enabled":' + (ConvertTo-JsonBool $enabled) + ',"focused":' + (ConvertTo-JsonBool $focused) +
-            ',"state":' + (ConvertTo-JsonString $state) + ',"nameCut":' + (ConvertTo-JsonBool $nameCut) + '}')
+            ',"state":' + (ConvertTo-JsonString $state) + ',"stateUnread":' + (ConvertTo-JsonBool $stateUnread) +
+            ',"nameCut":' + (ConvertTo-JsonBool $nameCut) + '}')
           if ($holdsWords -and -not $secret) {
             if ($texts.Count -lt $textLimit) {
               $script:wordsLeft = $false

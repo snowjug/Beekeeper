@@ -1418,6 +1418,42 @@ describe('waiting for a change', () => {
       expect(outcome.observation).not.toContain('Gone:');
     });
 
+    describe('and the state of a check box could not be read in a read', () => {
+      const toggle = (state: UiControl['state'], extra: Partial<UiControl> = {}) =>
+        control('Save', 'check box', { id: '7.3', state, ...extra });
+      const unread = readOf([toggle('', { stateUnread: true })], { failed: true });
+
+      it('does not end a wait as changed when both later polls could not read the state: that is no state that is not on any more', async () => {
+        const { run, task } = await watching([unread, unread], {
+          baseline: readOf([toggle('on')]),
+        });
+        const outcome = await run(task, 'wait_for_change', { seconds: SECONDS });
+        expect(outcome.observation).not.toContain('Something changed');
+        expect(outcome.observation).not.toContain('not on any more');
+        expect(outcome.observation).not.toContain('Nothing changed');
+        expect(outcome.observation).toContain('not known whether the rest changed');
+      });
+
+      it('does not tell that it is now what a later read gave when the read that the wait began from could not read the state: it may have been so', async () => {
+        const { run, task } = await watching([readOf([toggle('on')])], {
+          baseline: unread,
+        });
+        const outcome = await run(task, 'wait_for_change', { seconds: SECONDS });
+        expect(outcome.observation).not.toContain('Something changed');
+        expect(outcome.observation).not.toContain('is now on');
+        expect(outcome.observation).not.toContain('Nothing changed');
+      });
+
+      it('still tells a state that two reads gave, though an earlier poll could not read it', async () => {
+        const { run, task } = await watching([unread, readOf([toggle('off')])], {
+          baseline: readOf([toggle('on')]),
+        });
+        const outcome = await run(task, 'wait_for_change', { seconds: SECONDS });
+        expect(outcome.observation).toContain('Something changed in the window');
+        expect(outcome.observation).toContain('check box "Save" is now off.');
+      });
+    });
+
     it('says that it is not known whether anything changed when the window cannot be read at all: no control is gone and nothing woke the task', async () => {
       const { run, task, reader } = await watching([readOf([], { unreadable: true })]);
       const outcome = await run(task, 'wait_for_change', { seconds: SECONDS });
