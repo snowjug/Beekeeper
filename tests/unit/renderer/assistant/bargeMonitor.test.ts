@@ -1,0 +1,244 @@
+import { describe, expect, it, vi } from 'vitest';
+import {
+  BargeMonitor,
+  switchable,
+  type BargeDetectorLike,
+  type BargeVerdict,
+  type ReferenceTap,
+} from '@renderer/assistant/voice/bargeMonitor';
+import type { MicSession } from '@renderer/lib/voice/mic';
+
+const FRAME_MS = 100;
+const DELAY_MS = 60;
+
+const frame = (value: number): Float32Array => new Float32Array(1600).fill(value);
+
+/** A detector that says what the test scripted, frame after frame, and records what it was given. */
+function scripted(verdicts: readonly (BargeVerdict | Error)[]) {
+  const given: Array<{ mic: Float32Array; reference: Float32Array | null }> = [];
+  let index = 0;
+  const arm = vi.fn<() => void>();
+  const reset = vi.fn<() => void>();
+  const detector: BargeDetectorLike = {
+    arm,
+    reset,
+    push: (mic, reference) => {
+      given.push({ mic, reference });
+      const verdict = verdicts[Math.min(index, verdicts.length - 1)] ?? 'quiet';
+      index += 1;
+      if (verdict instanceof Error) throw verdict;
+      return verdict;
+    },
+  };
+  return { detector, arm, reset, given };
+}
+
+function setup(verdicts: readonly (BargeVerdict | Error)[], options: { keepFrames?: number } = {}) {
+  const { detector, arm, reset, given } = scripted(verdicts);
+  const clock = { now: 10_000 };
+  const slices: Array<{ from: number; length: number }> = [];
+  const referenceFor = vi.fn((from: number, length: number): Float32Array | null => {
+    slices.push({ from, length });
+    return new Float32Array(1600).fill(0.5);
+  });
+  const clear = vi.fn<() => void>();
+  const ring: ReferenceTap = { slice: referenceFor, clear };
+  const onCut = vi.fn<(frames: Float32Array[]) => void>();
+  const onLost = vi.fn<() => void>();
+  const monitor = new BargeMonitor({
+    detector,
+    ring,
+    now: () => clock.now,
+    frameMs: FRAME_MS,
+    assumedDelayMs: DELAY_MS,
+    keepFrames: options.keepFrames ?? 6,
+    onCut,
+    onLost,
+  });
+  /** One frame of the microphone arrives, a frame length after the one before it. */
+  const feed = (value = 0.1): void => {
+    clock.now += FRAME_MS;
+    monitor.feed(frame(value));
+  };
+  return { monitor, detector, arm, reset, given, ring, clear, slices, clock, onCut, onLost, feed };
+}
+
+describe('the monitor of a voice over an answer', () => {
+  it('arms the detector once, and gives it each frame of the microphone with what was played in the span of that frame', () => {
+    const { arm, given, slices, feed } = setup(['quiet']);
+    expect(arm).toHaveBeenCalledTimes(1);
+
+    feed(0.1);
+    feed(0.2);
+
+    expect(given).toHaveLength(2);
+    expect(given[0]?.mic[0]).toBeCloseTo(0.1);
+    expect(given[1]?.mic[0]).toBeCloseTo(0.2);
+    expect(given[0]?.reference?.[0]).toBeCloseTo(0.5);
+    // The frame that arrived at 10,100 began at 10,000, and what was played that long ago is what it holds an echo of, the assumed delay earlier.
+    expect(slices[0]).toEqual({ from: 10_000 - DELAY_MS, length: FRAME_MS });
+    expect(slices[1]).toEqual({ from: 10_100 - DELAY_MS, length: FRAME_MS });
+  });
+
+  it('gives the detector no reference when nothing was played in the span of the frame', () => {
+    const { monitor, ring, given, clock, arm } = setup(['quiet']);
+    (ring.slice as ReturnType<typeof vi.fn>).mockReturnValueOnce(null);
+    clock.now += FRAME_MS;
+    monitor.feed(frame(0.1));
+    expect(given[0]?.reference).toBeNull();
+    expect(arm).toHaveBeenCalledTimes(1);
+  });
+
+  it('does nothing while it is quiet', () => {
+    const { feed, onCut, onLost, clear } = setup(['quiet']);
+    for (let count = 0; count < 20; count += 1) feed();
+    expect(onCut).not.toHaveBeenCalled();
+    expect(onLost).not.toHaveBeenCalled();
+    expect(clear).not.toHaveBeenCalled();
+  });
+
+  it('hands over the frames since the voice began, with the one that cut, once, and stops: the answer is cut, the played sound is forgotten, and no frame is read after it', () => {
+    const { feed, onCut, clear, reset, given } = setup(['quiet', 'candidate', 'candidate', 'cut']);
+    feed(0.01);
+    feed(0.02);
+    feed(0.03);
+    feed(0.04);
+
+    expect(onCut).toHaveBeenCalledTimes(1);
+    const frames = onCut.mock.calls[0]?.[0] ?? [];
+    // The frame before the voice began is not in it (it holds the echo of the answer); the two that looked like it, and the one that cut, are.
+    expect(frames.map((one) => Math.round((one[0] ?? 0) * 100))).toEqual([2, 3, 4]);
+    expect(clear).toHaveBeenCalledTimes(1);
+
+    feed(0.05);
+    expect(onCut).toHaveBeenCalledTimes(1);
+    expect(given).toHaveLength(4);
+    expect(reset).not.toHaveBeenCalled();
+  });
+
+  it('forgets the frames that looked like a voice when the next one is quiet: a click is no beginning of what the user says', () => {
+    const { feed, onCut } = setup(['candidate', 'quiet', 'candidate', 'cut']);
+    feed(0.01);
+    feed(0.02);
+    feed(0.03);
+    feed(0.04);
+    expect((onCut.mock.calls[0]?.[0] ?? []).map((one) => Math.round((one[0] ?? 0) * 100))).toEqual([
+      3, 4,
+    ]);
+  });
+
+  it('keeps no more frames than it was told to, the newest of them', () => {
+    const { feed, onCut } = setup(['candidate', 'candidate', 'candidate', 'candidate', 'cut'], {
+      keepFrames: 3,
+    });
+    for (const value of [0.01, 0.02, 0.03, 0.04, 0.05]) feed(value);
+    expect((onCut.mock.calls[0]?.[0] ?? []).map((one) => Math.round((one[0] ?? 0) * 100))).toEqual([
+      3, 4, 5,
+    ]);
+  });
+
+  it('hands over copies: the frame that the microphone gave is its own to reuse', () => {
+    const { monitor, onCut, clock } = setup(['candidate', 'cut']);
+    const mine = frame(0.02);
+    clock.now += FRAME_MS;
+    monitor.feed(mine);
+    clock.now += FRAME_MS;
+    monitor.feed(frame(0.03));
+    mine.fill(9);
+    expect(onCut.mock.calls[0]?.[0][0]?.[0]).toBeCloseTo(0.02);
+  });
+
+  it.each([['the detector fails', ['quiet', new Error('broken')] as const]])(
+    'gives the answer back to the loop when %s: it says that it can no longer hear a voice over it, once, and stops',
+    (_what, verdicts) => {
+      const { feed, onCut, onLost, given } = setup(verdicts);
+      feed();
+      feed();
+      feed();
+      expect(onLost).toHaveBeenCalledTimes(1);
+      expect(onCut).not.toHaveBeenCalled();
+      expect(given).toHaveLength(2);
+    },
+  );
+
+  it('gives the answer back to the loop when what was played cannot be asked for', () => {
+    const { monitor, ring, onLost, onCut, clock } = setup(['cut']);
+    (ring.slice as ReturnType<typeof vi.fn>).mockImplementation(() => {
+      throw new Error('no ring');
+    });
+    clock.now += FRAME_MS;
+    monitor.feed(frame(0.1));
+    expect(onLost).toHaveBeenCalledTimes(1);
+    expect(onCut).not.toHaveBeenCalled();
+  });
+
+  it('cuts all the same when what was played cannot be forgotten', () => {
+    const { monitor, clear, onCut, onLost, clock } = setup(['cut']);
+    clear.mockImplementation(() => {
+      throw new Error('no ring');
+    });
+    clock.now += FRAME_MS;
+    monitor.feed(frame(0.1));
+    expect(onCut).toHaveBeenCalledTimes(1);
+    expect(onLost).not.toHaveBeenCalled();
+  });
+
+  it('hands a frame of another length, or one that holds NaN, to the detector as it is, which judges it as silence, and does not fail', () => {
+    const { monitor, given, clock, onLost } = setup(['quiet']);
+    clock.now += FRAME_MS;
+    monitor.feed(new Float32Array(0));
+    monitor.feed(new Float32Array(1600).fill(Number.NaN));
+    // What a frame holds is the detector's to judge, and nothing here throws on it.
+    expect(given).toHaveLength(2);
+    expect(onLost).not.toHaveBeenCalled();
+  });
+});
+
+describe('a microphone that has one place for what it hears', () => {
+  /** A microphone like the real one: it keeps every listener that it is given, and has no way to forget one. */
+  function keepingMic() {
+    const listeners: Array<(samples: Float32Array, sampleRate: number) => void> = [];
+    const stop = vi.fn<() => void>();
+    const mic: MicSession = {
+      sampleRate: 16_000,
+      readLevel: () => 0.25,
+      onSamples: (listener) => {
+        listeners.push(listener);
+      },
+      stop,
+    };
+    const hear = (samples: Float32Array): void => {
+      for (const listener of listeners) listener(samples, 16_000);
+    };
+    return { mic, listeners, hear, stop };
+  }
+
+  it('is given to the microphone as one listener, and what is heard goes to the place that was set last, and to no other', () => {
+    const { mic, listeners, hear } = keepingMic();
+    const routed = switchable(mic);
+    const judge = vi.fn();
+    const capture = vi.fn();
+
+    routed.onSamples(judge);
+    hear(frame(0.1));
+    routed.onSamples(capture);
+    hear(frame(0.2));
+
+    expect(listeners).toHaveLength(1);
+    expect(judge).toHaveBeenCalledTimes(1);
+    expect(capture).toHaveBeenCalledTimes(1);
+    expect(capture.mock.calls[0]?.[0]).toEqual(frame(0.2));
+    expect(capture.mock.calls[0]?.[1]).toBe(16_000);
+  });
+
+  it('hears nothing for nobody before a place is set, and tells the rate, the level and the stop of the microphone as they are', () => {
+    const { mic, hear, stop } = keepingMic();
+    const routed = switchable(mic);
+
+    expect(() => hear(frame(0.1))).not.toThrow();
+    expect(routed.sampleRate).toBe(16_000);
+    expect(routed.readLevel()).toBe(0.25);
+    routed.stop();
+    expect(stop).toHaveBeenCalledTimes(1);
+  });
+});
