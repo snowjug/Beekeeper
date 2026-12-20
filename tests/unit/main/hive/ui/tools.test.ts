@@ -181,6 +181,8 @@ function setup(
     windows?: FakeWindows | null;
     mayLookAt?: (window: WindowInfo) => boolean;
     mayCapture?: () => boolean;
+    /** The user does the steps themselves (guided mode): their touch of the screen is no takeover. */
+    userDrives?: () => boolean;
   } = {},
 ) {
   const approvals = new FakeApprovals();
@@ -219,6 +221,7 @@ function setup(
     ...(windows === null ? {} : { windows }),
     ...(options.mayLookAt === undefined ? {} : { mayLookAt: options.mayLookAt }),
     ...(options.mayCapture === undefined ? {} : { mayCapture: options.mayCapture }),
+    ...(options.userDrives === undefined ? {} : { userDrives: options.userDrives }),
     ...(options.reader === null
       ? {}
       : {
@@ -1573,6 +1576,128 @@ describe('waiting for a change', () => {
       expect(outcome.status).toBe('done');
       expect(outcome.observation).toContain('Something changed');
     });
+  });
+});
+
+describe('when the screen is taken back, or a rule changes, while the engine is asked whether the user took over (c-sec 053351 F2)', () => {
+  /** What the engine answers once it is asked, though by then the screen has been taken back: it is asked, and the answer comes after. */
+  type Answer = EngineState | null | Error;
+  const revokingProbe = (
+    desktop: FakeDesktop,
+    revoke: () => void,
+    answer: Answer,
+    /** At which of the questions to the engine it happens: the first, or a later one (the poll that ends a wait). */
+    onAsk = 1,
+  ) => {
+    let asked = 0;
+    desktop.peek = () => {
+      asked += 1;
+      if (asked === onAsk) revoke();
+      return answer instanceof Error ? Promise.reject(answer) : Promise.resolve(answer);
+    };
+  };
+  /** The answers that say nothing of a takeover, each with the mode of the user that it needs. */
+  const SAYING_NOTHING = [
+    ['says that it is ready', 'ready', false],
+    ['is not running', null, false],
+    ['does not answer', new Error('no answer'), false],
+    ['says that it is paused, for a user who does the steps themselves', 'paused', true],
+  ] as const;
+
+  it.each(SAYING_NOTHING)(
+    'reads nothing and keeps nothing of a window when the screen is switched off while the engine %s',
+    async (_what, answer, guided) => {
+      const mode = { on: true };
+      const { run, task, desktop } = await started({
+        mayCapture: () => mode.on,
+        ...(guided ? { userDrives: () => true } : {}),
+      });
+      revokingProbe(desktop, () => (mode.on = false), answer);
+      const outcome = await run(task, 'read_window');
+      expect(outcome.status).toBe('failed');
+      expect(outcome.observation).toContain('switched off');
+      expect(outcome.observation).not.toContain('Save');
+      expect(outcome.observation).not.toContain('Open');
+      // Nothing of it was kept: with the screen back the next read is the first.
+      mode.on = true;
+      desktop.peek = () => Promise.resolve('ready');
+      expect((await run(task, 'read_window')).observation).toContain('r1.1 button "Save"');
+    },
+  );
+
+  it.each(SAYING_NOTHING)(
+    'reads nothing of a window that became one that is never looked at while the engine %s',
+    async (_what, answer, guided) => {
+      const mode = { allowed: true };
+      const { run, task, desktop } = await started({
+        mayLookAt: () => mode.allowed,
+        ...(guided ? { userDrives: () => true } : {}),
+      });
+      revokingProbe(desktop, () => (mode.allowed = false), answer);
+      const outcome = await run(task, 'read_window');
+      expect(outcome.status).toBe('failed');
+      expect(outcome.observation).not.toContain('Save');
+      mode.allowed = true;
+      desktop.peek = () => Promise.resolve('ready');
+      expect((await run(task, 'read_window')).observation).toContain('r1.1 button "Save"');
+    },
+  );
+
+  it.each(SAYING_NOTHING)(
+    'tells nothing of what a wait saw when the screen is switched off while the engine %s',
+    async (_what, answer, guided) => {
+      const mode = { on: true };
+      const same = readOf([SAVE, OPEN]);
+      const switched = readOf([SAVE, { ...OPEN, enabled: false }]);
+      const made = await started({
+        mayCapture: () => mode.on,
+        ...(guided ? { userDrives: () => true } : {}),
+      });
+      expect((await made.run(made.task, 'read_window')).status).toBe('done');
+      // The answers are counted from the first read: the polls show the change twice (the wait would end at the second one), and
+      // the screen is taken back while the engine is asked after that second poll.
+      made.reader.answers = [same, switched, switched, same];
+      revokingProbe(made.desktop, () => (mode.on = false), answer, 2);
+      const outcome = await made.run(made.task, 'wait_for_change', { seconds: 2 });
+      expect(outcome.status).toBe('failed');
+      expect(outcome.observation).toContain('switched off');
+      expect(outcome.observation).not.toContain('Something changed');
+      expect(outcome.observation).not.toContain('Open');
+    },
+  );
+
+  it('draws no mark when the screen is switched off while the engine is asked, and tells nothing of the window', async () => {
+    const mode = { on: true };
+    const { run, task, desktop } = await readyToPoint({ mayCapture: () => mode.on });
+    revokingProbe(desktop, () => (mode.on = false), 'ready');
+    const outcome = await run(task, 'highlight_control', { control: 'r1.1' });
+    expect(outcome.status).toBe('failed');
+    expect(outcome.observation).toContain('switched off');
+    expect(desktop.shown).toEqual([]);
+  });
+
+  it('reads nothing of a window whose title, as the read came back with it, a rule that was added meanwhile forbids', async () => {
+    const mode = { hidden: false };
+    const { run, task, desktop, reader } = await started({
+      mayLookAt: (window) => !(mode.hidden && window.title.includes('Plans')),
+    });
+    // The window of the probe is another name than the one that the read came back with: the rule names only the second.
+    reader.answers = [readOf([SAVE, OPEN], { title: 'Plans of the move - Notepad' })];
+    revokingProbe(desktop, () => (mode.hidden = true), 'ready');
+    const outcome = await run(task, 'read_window');
+    expect(outcome.status).toBe('failed');
+    expect(outcome.observation).not.toContain('Save');
+    mode.hidden = false;
+    desktop.peek = () => Promise.resolve('ready');
+    expect((await run(task, 'read_window')).observation).toContain('r1.1 button "Save"');
+  });
+
+  it('still reads, keeps and tells when nothing was taken back while the engine was asked', async () => {
+    const { run, task, desktop } = await started({ mayCapture: () => true });
+    revokingProbe(desktop, () => undefined, 'ready');
+    const outcome = await run(task, 'read_window');
+    expect(outcome.status).toBe('done');
+    expect(outcome.observation).toContain('r1.1 button "Save"');
   });
 });
 

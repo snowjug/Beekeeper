@@ -300,17 +300,32 @@ export function createUiTools(host: UiToolsHost): UiTools {
     const after = admit(second.window);
     if (!after.ok) return { ok: false, other: false, message: after.message };
     // What the window called itself in the read is held to the rules too, with the program that the probe named.
-    const named: WindowInfo = {
-      title: read.title,
-      app: second.window.app,
-      ...(second.window.titleCut === true || read.title.endsWith('\u2026')
-        ? { titleCut: true }
-        : {}),
-    };
-    if (!host.mayLookAt(named)) {
+    if (!host.mayLookAt(namedBy(read, second.window))) {
       return { ok: false, other: false, message: host.words.offLimits };
     }
     return { ok: true, window: second.window, read };
+  }
+
+  /** What a read called its window, with the program that the probe named: the rules are held to both. */
+  function namedBy(read: UiWindow, window: ProbedWindow): WindowInfo {
+    return {
+      title: read.title,
+      app: window.app,
+      ...(window.titleCut === true || read.title.endsWith('\u2026') ? { titleCut: true } : {}),
+    };
+  }
+
+  /**
+   * The rules once more, as they are now, for a read that was held to them already. Something is asked of the engine after a
+   * read (whether the user took over meanwhile), and the screen may be taken back, or a rule may change, while that is under
+   * way: nothing of the read is kept or handed on when that happened.
+   */
+  function stillAllowed(got: { window: ProbedWindow; read: UiWindow }): Verdict {
+    const verdict = admit(got.window);
+    if (!verdict.ok) return verdict;
+    return host.mayLookAt(namedBy(got.read, got.window))
+      ? { ok: true }
+      : { ok: false, message: host.words.offLimits };
   }
 
   /**
@@ -469,6 +484,9 @@ export function createUiTools(host: UiToolsHost): UiTools {
         // What was read while the user took the screen is not used, nor kept.
         const taken = await takenOver(ctx.signal, since);
         if (taken !== null) return takeoverFailure(taskId, ctx, taken);
+        // The screen may have been taken back while the engine was asked: the rules are held once more, right before the read is kept.
+        const allowed = stillAllowed(got);
+        if (!allowed.ok) return host.failure(ctx, allowed.message);
         const n = keep(taskId, got.read, got.window);
         const described = describeWindow(got.read, n, {
           text,
@@ -628,6 +646,9 @@ export function createUiTools(host: UiToolsHost): UiTools {
               // What was read while the user took the screen is not used: the wait is over, and is told so.
               const taken = await takenOver(ctx.signal, since);
               if (taken !== null) return takeoverFailure(taskId, ctx, taken);
+              // Nothing of what a poll read is used once the screen was taken back, or a rule changed, while the engine was asked.
+              const allowed = stillAllowed(got);
+              if (!allowed.ok) return host.failure(ctx, allowed.message);
               if (got.read.concealed !== '') hidden.push(got.read.concealed);
               // What could not be read says nothing of the window, however it differs from what was read: no evidence
               // of a change, and none that there was no change.
