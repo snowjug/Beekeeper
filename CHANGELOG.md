@@ -889,6 +889,13 @@ All notable changes to Beekeeper are documented here. The format follows
   that could not be saved now says so: "Beekeeper could not save that setting to your disk. It is changed for now, and it may go back
   when Beekeeper is started again." The setting stays as changed meanwhile, which is the safe side. Saving or deleting an API key
   that was not written fails with a message and is not shown as done.
+- **The screen card says what is true of the engine, and not only that it is not downloaded.** With **Let tasks use the screen** on,
+  it told you to download the engine whenever the engine was not known to be ready: while it was being downloaded or checked, after
+  a download that failed, and when its state could not be read (its row then offers only Try again). It now says that the engine is
+  being downloaded and checked, that it is not ready (the row below says why), or that its state could not be read, so that it is not
+  known whether tasks can use the screen; it still points to the Download button when the engine is missing.
+- **A long model name stays inside the card of a task.** "Planned by ..." broke only at a hyphen or a dot, so a name of a hundred
+  letters came out wider than the card and was cut off at its end, the part that tells one model from another.
 - **Ending the screen engine leaves its input open while taskkill works.** The input was closed first; a program that ends with its
   input could be gone before taskkill looked, taskkill answered "not there", and what the program had started was not ended.
 
