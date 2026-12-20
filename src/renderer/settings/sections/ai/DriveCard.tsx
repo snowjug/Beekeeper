@@ -22,7 +22,7 @@ export function DriveCard() {
   return (
     <SettingsGroup
       title="Using the screen"
-      footer="Every look at the screen and every click, key press or scroll goes through Guardian: with the default level Beekeeper asks you before each one, it never types text that looks like a password or a key, never touches a password manager or the apps you never want touched, and Esc stops everything. Pictures of your screen go to the language model that plans the task, so with a model in the cloud they leave this PC; “Keep questions on this PC” under Choosing a model keeps them here."
+      footer="Every look at the screen and every click, key press or scroll goes through Guardian. With the default settings a task asks you once for the screen and then looks at it for as long as it runs, and Beekeeper asks you before each click, key press or scroll; it never types text that looks like a password or a key, never touches a password manager or the apps you never want touched, and Esc stops everything. Pictures of your screen go to the language model that plans the task, so with a model in the cloud they leave this PC; “Keep questions on this PC” under Choosing a model keeps them here."
     >
       <ToggleRow
         label="Let tasks use the screen"

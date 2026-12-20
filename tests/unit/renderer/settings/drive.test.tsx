@@ -188,6 +188,18 @@ describe('Using the screen: when the card is there', () => {
     h.stop();
   });
 
+  it('tells which question is asked once and which before each step: the screen once for a task, a click, key press or scroll each time', async () => {
+    const { h } = await mount();
+    const footer = within(card()).getByText(/goes through Guardian/);
+    expect(footer).toHaveTextContent(
+      /a task asks you once for the screen and then looks at it for as long as it runs/,
+    );
+    expect(footer).toHaveTextContent(/asks you before each click, key press or scroll/);
+    // A look is not asked about each time: that is what the older words said.
+    expect(footer).not.toHaveTextContent(/asks you before each one/);
+    h.stop();
+  });
+
   it('names the group where "Keep questions on this PC" is, which is Choosing a model', async () => {
     const { h } = await mount();
     const footer = within(card()).getByText(/Pictures of your screen go to the language model/);
