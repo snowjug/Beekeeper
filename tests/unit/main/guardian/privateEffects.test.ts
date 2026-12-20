@@ -3,7 +3,7 @@ import type { AuditRecord } from '@shared/guardian/audit';
 import type { GuardianState } from '@shared/ipc/areas/guardian.contract';
 import { wirePrivateSession } from '@main/guardian/privateEffects';
 import { PrivateSession } from '@main/guardian/privateSession';
-import { createFakeLogger } from '../commands/helpers';
+import { createFakeLogger, loggedText } from '../commands/helpers';
 
 function setup(
   overrides: {
@@ -95,8 +95,9 @@ describe('what a private session sets in motion', () => {
     expect(publish).toHaveBeenCalledTimes(2);
     expect(logger.error).toHaveBeenCalledWith(
       'A private session change could not be written to the audit log',
-      expect.any(Error),
+      expect.stringMatching(/^Error(?: \||$)/),
     );
+    expect(loggedText(logger)).not.toContain('disk full');
   });
 
   it('still records and tells the windows when forgetting fails, and says so', () => {
@@ -111,8 +112,9 @@ describe('what a private session sets in motion', () => {
     expect(publish).toHaveBeenCalledTimes(2);
     expect(logger.error).toHaveBeenCalledWith(
       'The conversation could not be forgotten when the private session ended',
-      expect.any(Error),
+      expect.stringMatching(/^Error(?: \||$)/),
     );
+    expect(loggedText(logger)).not.toContain('no conversation');
   });
 
   it('still records when a window cannot be told', () => {
@@ -125,8 +127,9 @@ describe('what a private session sets in motion', () => {
     expect(append).toHaveBeenCalledTimes(1);
     expect(logger.error).toHaveBeenCalledWith(
       'A private session change could not be sent to the windows',
-      expect.any(Error),
+      expect.stringMatching(/^Error(?: \||$)/),
     );
+    expect(loggedText(logger)).not.toContain('window gone');
   });
 
   it('stops reacting once it is unplugged', () => {

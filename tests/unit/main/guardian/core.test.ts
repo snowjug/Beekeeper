@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createGuardianCore } from '@main/guardian';
+import { createFakeLogger, loggedText } from '../commands/helpers';
 
 const folders: string[] = [];
 afterEach(() => {
@@ -79,16 +80,18 @@ describe('the guardian core', () => {
     const base = scratch();
     const blocker = join(base, 'not-a-folder');
     writeFileSync(blocker, 'a file where the audit folder should be');
-    const log = logger();
+    const log = createFakeLogger();
     const core = createGuardianCore({ auditDir: join(blocker, 'audit'), logger: log });
     core.stop.register({ id: 'task:1', cancel: () => 1 });
 
     const result = core.stop.trigger('voice');
 
     expect(result.cancelled).toEqual({ 'task:1': 1 });
+    // Of the failure only its kind is written: its message holds the path of the folder.
     expect(log.error).toHaveBeenCalledWith(
       'The stop could not be written to the audit log',
-      expect.anything(),
+      expect.stringMatching(/^AuditWriteError(?: \||$)/),
     );
+    expect(loggedText(log)).not.toContain('not-a-folder');
   });
 });

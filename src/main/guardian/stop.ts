@@ -4,6 +4,7 @@
  * never asks a model, never waits for an operation to finish and never throws: a stop that depends on
  * the thing it stops is not a stop. Esc, "stop" and the Settings button all end up in `trigger`.
  */
+import { failureForLog } from '@shared/failure';
 import { silentLogger, type Logger } from '@shared/logger';
 
 export type StopSource = 'esc' | 'voice' | 'ui' | 'takeover' | 'shutdown';
@@ -125,12 +126,12 @@ export class EmergencyStop {
           cancelled[operation.id] = (cancelled[operation.id] ?? 0) + outcome;
         } else if (outcome instanceof Promise) {
           outcome.catch((error: unknown) => {
-            this.logger.warn(`Stopping "${operation.id}" failed later`, error);
+            this.logger.warn(`Stopping "${operation.id}" failed later`, failureForLog(error));
           });
         }
       } catch (error) {
         failed.push(operation.id);
-        this.logger.warn(`Stopping "${operation.id}" failed`, error);
+        this.logger.warn(`Stopping "${operation.id}" failed`, failureForLog(error));
       }
     }
     const result: StopResult = {
@@ -144,7 +145,7 @@ export class EmergencyStop {
       try {
         listener(result);
       } catch (error) {
-        this.logger.warn('A stop listener failed', error);
+        this.logger.warn('A stop listener failed', failureForLog(error));
       }
     }
     return result;

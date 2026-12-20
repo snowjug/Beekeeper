@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { EmergencyStop, StopError, type StopResult } from '@main/guardian/stop';
+import { createFakeLogger, loggedText } from '../commands/helpers';
 
 function fakeLogger() {
   return { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() };
@@ -204,5 +205,35 @@ describe('task scopes', () => {
     const waiting = Promise.race([neverAnswers, aborted]);
     stop.trigger('esc');
     await expect(waiting).rejects.toBeInstanceOf(StopError);
+  });
+});
+
+describe('what the stop writes to the log', () => {
+  // The words of a failure may be a file name or the name of a person: the log stays on the disk, so only what kind of
+  // failure it was is written, with the name of the operation that is the stop's own.
+  it('says which operation failed, and which listener, and no word of what the failure said', async () => {
+    const logger = createFakeLogger();
+    const stop = new EmergencyStop({ logger });
+    stop.register({
+      id: 'broken',
+      cancel: () => {
+        throw new Error('cannot close C:\\Users\\Priya\\divorce.docx');
+      },
+    });
+    stop.register({
+      id: 'late',
+      cancel: () => Promise.reject(new Error('the file divorce.docx is open')),
+    });
+    stop.onStop(() => {
+      throw new Error('listener of Priya');
+    });
+    stop.trigger('esc');
+    await new Promise((resolve) => setImmediate(resolve));
+    const written = loggedText(logger);
+    expect(written).toContain('Stopping "broken" failed');
+    expect(written).toContain('Stopping "late" failed later');
+    expect(written).toContain('A stop listener failed');
+    expect(written).not.toContain('divorce');
+    expect(written).not.toContain('Priya');
   });
 });

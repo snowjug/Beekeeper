@@ -6,6 +6,7 @@
  * drop or insert one entry without `verify()` pointing at it.
  */
 import { createHash } from 'node:crypto';
+import { failureForLog } from '@shared/failure';
 import {
   AUDIT_EVENT_TYPES,
   AUDIT_PROBLEM_MESSAGES,
@@ -378,7 +379,7 @@ export class AuditLog implements AuditSink {
       this.prune();
     } catch (error) {
       // The entry is on record: files that could not be taken away are tried again with the next one.
-      this.logger.warn('Old Guardian audit files could not be removed', error);
+      this.logger.warn('Old Guardian audit files could not be removed', failureForLog(error));
     }
     return entry;
   }
@@ -396,7 +397,7 @@ export class AuditLog implements AuditSink {
     } catch (error) {
       this.logger.warn(
         'The record of the ends of the Guardian audit log could not be written, so the entry that it was to name is taken back',
-        error,
+        failureForLog(error),
       );
       throw error;
     }
@@ -420,7 +421,7 @@ export class AuditLog implements AuditSink {
     } catch (error) {
       this.logger.warn(
         'The record of the ends of the Guardian audit log could not be written',
-        error,
+        failureForLog(error),
       );
     }
   }
@@ -483,7 +484,7 @@ export class AuditLog implements AuditSink {
     } catch (error) {
       this.logger.warn(
         'What the Guardian audit log found failing could not be written down, so it is only held until Beekeeper stops',
-        error,
+        failureForLog(error),
       );
     }
   }
@@ -494,7 +495,10 @@ export class AuditLog implements AuditSink {
     try {
       text = this.storage.readFailure();
     } catch (error) {
-      this.logger.warn('What the Guardian audit log found failing could not be read', error);
+      this.logger.warn(
+        'What the Guardian audit log found failing could not be read',
+        failureForLog(error),
+      );
       return;
     }
     if (text === null) return;
@@ -731,7 +735,10 @@ export class AuditLog implements AuditSink {
     try {
       text = this.storage.readAnchor();
     } catch (error) {
-      this.logger.warn('The record of the ends of the Guardian audit log could not be read', error);
+      this.logger.warn(
+        'The record of the ends of the Guardian audit log could not be read',
+        failureForLog(error),
+      );
       return null;
     }
     if (text === null) return null;
@@ -747,7 +754,10 @@ export class AuditLog implements AuditSink {
     try {
       this.append({ type: 'system', actor: 'guardian', note: text });
     } catch (error) {
-      this.logger.warn('A note could not be written to the Guardian audit log', error);
+      this.logger.warn(
+        'A note could not be written to the Guardian audit log',
+        failureForLog(error),
+      );
     }
   }
 
@@ -776,7 +786,10 @@ export class AuditLog implements AuditSink {
       this.mendTheEnd();
       return true;
     } catch (error) {
-      this.logger.warn('The end of a Guardian audit file could not be put right', error);
+      this.logger.warn(
+        'The end of a Guardian audit file could not be put right',
+        failureForLog(error),
+      );
       return false;
     }
   }

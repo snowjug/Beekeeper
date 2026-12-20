@@ -1,4 +1,5 @@
 /** What starting and ending a private session sets in motion. */
+import { failureForLog } from '@shared/failure';
 import type { AuditRecord } from '@shared/guardian/audit';
 import type { GuardianState } from '@shared/ipc/areas/guardian.contract';
 import type { Logger } from '@shared/logger';
@@ -29,7 +30,7 @@ export function wirePrivateSession(deps: PrivateEffectsDeps): () => void {
       } catch (error) {
         logger.error(
           'The conversation could not be forgotten when the private session ended',
-          error,
+          failureForLog(error),
         );
       }
     }
@@ -40,12 +41,18 @@ export function wirePrivateSession(deps: PrivateEffectsDeps): () => void {
         note: on ? 'Private session started' : 'Private session ended',
       });
     } catch (error) {
-      logger.error('A private session change could not be written to the audit log', error);
+      logger.error(
+        'A private session change could not be written to the audit log',
+        failureForLog(error),
+      );
     }
     try {
       deps.publish({ privateSession: on });
     } catch (error) {
-      logger.error('A private session change could not be sent to the windows', error);
+      logger.error(
+        'A private session change could not be sent to the windows',
+        failureForLog(error),
+      );
     }
   });
 }

@@ -1,4 +1,5 @@
 /** What changed in the Guardian settings, as one line for the audit log. */
+import { failureForLog } from '@shared/failure';
 import type { AuditRecord } from '@shared/guardian/audit';
 import {
   ACCESS_STRICTNESS,
@@ -97,7 +98,7 @@ export function auditGuardianSettings(deps: SettingsAuditDeps): () => void {
     } catch (error) {
       deps.logger.error(
         'A change of the Guardian settings could not be written to the audit log',
-        error,
+        failureForLog(error),
       );
     }
   });

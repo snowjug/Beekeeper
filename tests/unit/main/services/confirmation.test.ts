@@ -6,6 +6,7 @@ import {
   type ConfirmationServiceOptions,
   type ConfirmationSettledEvent,
 } from '@main/services/confirmation';
+import { createFakeLogger, loggedText } from '../commands/helpers';
 import { FakeClock } from '../commands/productivity/fakes';
 
 const START = Date.UTC(2026, 10, 10, 10, 0, 0);
@@ -762,5 +763,54 @@ describe('with real timers', () => {
     expect(service.cancel(card.confirmId)).toBe(true);
     await new Promise((resolve) => setTimeout(resolve, 350));
     expect(run).not.toHaveBeenCalled();
+  });
+});
+
+describe('what the confirmation service writes to the log', () => {
+  // The words of the failure of a confirmed command may be a file name or the name of an app: the log stays on the disk, so
+  // only what kind of failure it was is written, with the action, which is one of a few words of the code.
+  const SECRET = 'C:\\Users\\Priya\\Documents\\divorce-papers.docx';
+  const said = (written: string): void => {
+    expect(written).not.toContain('divorce');
+    expect(written).not.toContain('Priya');
+  };
+
+  it('writes that a confirmed action failed, and which, but no word of why', async () => {
+    const logger = createFakeLogger();
+    const { service } = setup({ logger });
+    const { request } = build({
+      action: 'force-close',
+      run: () => Promise.reject(new Error(`Could not close ${SECRET}`)),
+    });
+    await service.confirm(service.request(request).confirmId);
+    const written = loggedText(logger);
+    expect(written).toContain('Confirmed action failed');
+    expect(written).toContain('force-close');
+    said(written);
+  });
+
+  it('writes that the read-only check failed, that a cancel hook failed and that a listener failed, but no word of why', async () => {
+    const logger = createFakeLogger();
+    const { service } = setup({
+      logger,
+      readOnly: () => {
+        throw new Error(`the settings at ${SECRET} cannot be read`);
+      },
+      onSettled: () => {
+        throw new Error(`the window of ${SECRET} is closed`);
+      },
+    });
+    const hooked = build({
+      onCancel: () => {
+        throw new Error(`hook for ${SECRET}`);
+      },
+    });
+    service.cancel(service.request(hooked.request).confirmId);
+    await service.confirm(service.request(build().request).confirmId);
+    const written = loggedText(logger);
+    expect(written).toContain('Confirmation cancel hook failed');
+    expect(written).toContain('Confirmation read-only check failed');
+    expect(written).toContain('Confirmation listener failed');
+    said(written);
   });
 });

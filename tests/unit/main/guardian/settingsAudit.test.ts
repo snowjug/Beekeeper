@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import type { AuditRecord } from '@shared/guardian/audit';
 import { GuardianSchema, type GuardianSettings } from '@shared/guardian/policy';
 import {
@@ -6,6 +6,7 @@ import {
   describeGuardianChange,
   type GuardianSettingsSource,
 } from '@main/guardian/settingsAudit';
+import { createFakeLogger, loggedText } from '../commands/helpers';
 
 const defaults = GuardianSchema.parse({});
 
@@ -130,7 +131,7 @@ describe('auditing the Guardian settings', () => {
       },
     };
     const records: AuditRecord[] = [];
-    const logger = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() };
+    const logger = createFakeLogger();
     const stop = auditGuardianSettings({
       settings,
       audit: () => ({
@@ -176,6 +177,12 @@ describe('auditing the Guardian settings', () => {
     const { change, logger } = setup({ failing: true });
     expect(() => change(defaults, changed({ readOnly: true }))).not.toThrow();
     expect(logger.error).toHaveBeenCalledTimes(1);
+    // Of the failure only its kind is written.
+    expect(logger.error).toHaveBeenCalledWith(
+      'A change of the Guardian settings could not be written to the audit log',
+      expect.stringMatching(/^Error(?: \||$)/),
+    );
+    expect(loggedText(logger)).not.toContain('disk full');
   });
 
   it('stops listening when told to', () => {

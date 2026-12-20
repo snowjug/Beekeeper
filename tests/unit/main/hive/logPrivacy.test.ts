@@ -1,9 +1,10 @@
 /**
- * What the agent layer may write to the log. The log stays on the disk, also for a task of a private session, and what a
- * task is about is not in it (PRIVACY.md): the message of an error may carry it (a file name, a text that was typed, what a
- * program of the screen said), and so may its cause. So a call of a logger in `src/main/hive` hands it text that is written
- * in the code, and a failure only through `failureForLog`, which says what kind of failure it was and nothing else (or
- * `describeFailure`, whose words are Beekeeper's own).
+ * What the agent layer, the guardian, the confirmations and the assistant may write to the log. The log stays on the disk,
+ * also for a task of a private session, and what a task is about is not in it (PRIVACY.md): the message of an error may
+ * carry it (a file name, a text that was typed, what a program of the screen said, a path with a user name), and so may
+ * its cause. So a call of a logger in those places hands it text that is written in the code, and a failure only through
+ * `failureForLog`, which says what kind of failure it was and nothing else (or `describeFailure`, whose words are
+ * Beekeeper's own).
  *
  * The checker is tested on sample code first, so that a pass on the real tree means something.
  */
@@ -12,7 +13,15 @@ import { join, relative, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 const ROOT = resolve(__dirname, '..', '..', '..', '..');
-const FOLDER = 'src/main/hive';
+/** The folders and files whose calls of a logger are looked at. */
+const LOOKED_AT = [
+  'src/main/hive',
+  'src/main/guardian',
+  'src/main/assistant',
+  'src/main/services/confirmation.ts',
+];
+/** What is not looked at while another change is still making it right. */
+const LEFT_OUT = ['src/main/guardian/gate.ts'];
 
 /** What names a failure, or its words: handed to a logger as it is, any of them is written to the disk. */
 const FAILURE_WORDS = /\b(?:error|err|e|reason|cause|message|stack)\b/;
@@ -124,12 +133,17 @@ function leaks(source: string): string[] {
   return found;
 }
 
-function sourcesIn(folder: string): string[] {
-  return readdirSync(folder).flatMap((name) => {
-    const path = join(folder, name);
-    if (statSync(path).isDirectory()) return sourcesIn(path);
-    return path.endsWith('.ts') ? [path] : [];
-  });
+/** The `.ts` files at a path: the file itself, or those in the folder, however deep. */
+function sourcesIn(path: string): string[] {
+  if (!statSync(path).isDirectory()) return path.endsWith('.ts') ? [path] : [];
+  return readdirSync(path).flatMap((name) => sourcesIn(join(path, name)));
+}
+
+/** The files whose calls of a logger are looked at, as paths from the root of the repository. */
+function filesLookedAt(): string[] {
+  return LOOKED_AT.flatMap((path) => sourcesIn(join(ROOT, path)))
+    .map((file) => relative(ROOT, file).replaceAll('\\', '/'))
+    .filter((file) => !LEFT_OUT.includes(file));
 }
 
 describe('the checker of the calls of a logger', () => {
@@ -173,13 +187,25 @@ describe('the checker of the calls of a logger', () => {
   });
 });
 
-describe('the log of the agent layer', () => {
+describe('the log of the agent layer, the guardian, the confirmations and the assistant', () => {
   it('is given text that is written in the code, and failures only as what kind they were', () => {
-    const found = sourcesIn(join(ROOT, FOLDER)).flatMap((file) =>
-      leaks(readFileSync(file, 'utf8')).map(
-        (leak) => `${relative(ROOT, file).replaceAll('\\', '/')}:${leak}`,
-      ),
+    const found = filesLookedAt().flatMap((file) =>
+      leaks(readFileSync(join(ROOT, file), 'utf8')).map((leak) => `${file}:${leak}`),
     );
     expect(found).toEqual([]);
+  });
+
+  it('looks at every folder and file that it names, and at nothing that is left out', () => {
+    const files = filesLookedAt();
+    for (const named of [
+      'src/main/hive/queen/queen.ts',
+      'src/main/guardian/audit.ts',
+      'src/main/guardian/stop.ts',
+      'src/main/assistant/assistantService.ts',
+      'src/main/services/confirmation.ts',
+    ]) {
+      expect(files).toContain(named);
+    }
+    for (const left of LEFT_OUT) expect(files).not.toContain(left);
   });
 });

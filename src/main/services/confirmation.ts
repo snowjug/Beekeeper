@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { ConfirmAction, ConfirmCard, CountdownCard } from '@shared/cards';
+import { failureForLog } from '@shared/failure';
 import type { ConfirmResult } from '@shared/ipc/types';
 import { silentLogger, type Logger } from '@shared/logger';
 import type { ConfirmRequest, ConfirmationService } from '../commands/types';
@@ -282,7 +283,7 @@ export class ConfirmationServiceImpl implements ConfirmationService {
     try {
       return this.readOnly() ? READ_ONLY_REASON : null;
     } catch (error) {
-      this.logger.error('Confirmation read-only check failed', error);
+      this.logger.error('Confirmation read-only check failed', failureForLog(error));
       return READ_ONLY_REASON;
     }
   }
@@ -312,7 +313,7 @@ export class ConfirmationServiceImpl implements ConfirmationService {
           // The stop ended it: that is what the card says, and no failure of the action to apologise for.
           outcome = { status: 'stopped', message: STOPPED_WHILE_RUNNING };
         } else {
-          this.logger.error('Confirmed action failed', entry.request.action, error);
+          this.logger.error('Confirmed action failed', entry.request.action, failureForLog(error));
           outcome = { status: 'failed', message: failureMessage(entry.request.action, error) };
         }
       }
@@ -354,7 +355,7 @@ export class ConfirmationServiceImpl implements ConfirmationService {
     try {
       entry.request.onCancel?.(reason);
     } catch (error) {
-      this.logger.error('Confirmation cancel hook failed', error);
+      this.logger.error('Confirmation cancel hook failed', failureForLog(error));
     }
   }
 
@@ -372,7 +373,7 @@ export class ConfirmationServiceImpl implements ConfirmationService {
     try {
       this.onSettled(event);
     } catch (error) {
-      this.logger.error('Confirmation listener failed', error);
+      this.logger.error('Confirmation listener failed', failureForLog(error));
     }
   }
 }

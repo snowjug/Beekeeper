@@ -1,3 +1,4 @@
+import { failureForLog } from '@shared/failure';
 import type { Logger } from '@shared/logger';
 import { AuditLog } from './audit';
 import { createFolderAuditStorage } from './auditFiles';
@@ -42,7 +43,7 @@ export function createGuardianCore(deps: GuardianCoreDeps): GuardianCore {
         note: describeStop(result),
       });
     } catch (error) {
-      logger.error('The stop could not be written to the audit log', error);
+      logger.error('The stop could not be written to the audit log', failureForLog(error));
     }
   });
 

@@ -313,7 +313,10 @@ export class AssistantService {
     try {
       this.deps.notify?.({ title: card.title, body: card.detail ?? '' });
     } catch (error) {
-      this.deps.logger.warn('A notice of what a stop left behind could not be shown', error);
+      this.deps.logger.warn(
+        'A notice of what a stop left behind could not be shown',
+        failureForLog(error),
+      );
     }
   }
 
