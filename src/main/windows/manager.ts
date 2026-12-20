@@ -123,7 +123,10 @@ export class WindowManager {
     try {
       given = payloadFor(channel, role, payload);
     } catch (error) {
-      this.deps.logger.error(`Refused to send ${channel} to the ${role} window`, error);
+      this.deps.logger.error(
+        `Refused to send ${channel} to the ${role} window`,
+        failureForLog(error),
+      );
       return;
     }
     const deliver = (): void => {

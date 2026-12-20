@@ -72,6 +72,25 @@ describe('what the window manager writes to the log', () => {
     expect(loggedText(logger)).not.toMatch(/Priya|quietly|tango/);
   });
 
+  it('writes that a settings view was refused and what kind of failure it was, but not its words', () => {
+    const { manager, logger } = setup();
+    manager.ensure('assistant');
+    // Reading what is sent fails with words that hold a path.
+    const unreadable = {
+      get secrets(): never {
+        throw new RangeError(WORDS);
+      },
+    };
+
+    manager.send('assistant', 'settings:changed', unreadable as never);
+
+    expect(logger.error).toHaveBeenCalledWith(
+      'Refused to send settings:changed to the assistant window',
+      expect.stringMatching(/^RangeError(?: \||$)/),
+    );
+    expect(loggedText(logger)).not.toMatch(/Priya|quietly|tango/);
+  });
+
   it('writes why the process of a page is gone only as one of the reasons that Electron gives', () => {
     const { manager, logger } = setup();
     manager.ensure('worker');
