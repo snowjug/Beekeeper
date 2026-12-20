@@ -92,3 +92,12 @@ export async function theOnboardingWindowSendsOnlyTheFieldsThatItsPageChanges(
     guardian: { appRules: [] },
   });
 }
+
+export async function theWelcomeWindowCannotChangeTheShortcuts(
+  onboarding: Bridge<'onboarding'>,
+  settings: Bridge<'settings'>,
+): Promise<void> {
+  // @ts-expect-error hotkeys:set is a channel of Settings alone
+  await onboarding.invoke('hotkeys:set', { id: 'assistant', accelerator: 'Ctrl+Alt+K' });
+  await settings.invoke('hotkeys:set', { id: 'assistant', accelerator: 'Ctrl+Alt+K' });
+}

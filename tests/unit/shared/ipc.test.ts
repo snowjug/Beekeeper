@@ -65,6 +65,14 @@ describe('IPC contract', () => {
     expect(canReceive('assistant', 'nope')).toBe(false);
   });
 
+  it('lets the welcome window change its voice preferences and not the shortcuts: hotkeys:set is for Settings alone', () => {
+    expect(canInvoke('onboarding', 'settings:update')).toBe(true);
+    expect(canInvoke('onboarding', 'hotkeys:status')).toBe(true);
+    for (const role of WINDOW_ROLES) {
+      expect(canInvoke(role, 'hotkeys:set'), role).toBe(role === 'settings');
+    }
+  });
+
   it('only lets the settings windows change settings and keys', () => {
     for (const channel of [
       'settings:update',

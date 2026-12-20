@@ -49,7 +49,7 @@ export const INVOKE_CHANNELS = {
   'settings:get': SETTINGS_READERS,
   'settings:update': SETTINGS_UI,
   'hotkeys:status': ['assistant', 'settings', 'onboarding'],
-  'hotkeys:set': SETTINGS_UI,
+  'hotkeys:set': ['settings'],
 
   // windows
   'window:openSettings': ['assistant', 'circle', 'studio'],
