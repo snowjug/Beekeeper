@@ -1453,6 +1453,47 @@ describe('redactString, against a secret that is longer than what is read to fin
   });
 });
 
+// c-adv 191843 F4 (P0), the bounds of the names: a name was read for forty characters before its word and forty after it, and a name that was
+// longer was not a name, whatever stood after it. What is read for a name is the run of the characters that a name is made of, as long as it is.
+describe('redactString, against a name that is longer than what was read of a name', () => {
+  const VALUE = 'FakeCredentialForTest987654';
+
+  it.each([
+    ['sixty letters before the word', `${'a'.repeat(60)}password`],
+    ['sixty characters after the word', `password${'a'.repeat(60)}`],
+    [
+      'a hundred letters before the word and a hundred characters after it',
+      `${'a'.repeat(100)}password${'b_'.repeat(50)}`,
+    ],
+    ['a hundred thousand characters', `${'a'.repeat(50_000)}token${'b'.repeat(50_000)}`],
+    ['nothing but words of names', 'password'.repeat(50_000)],
+  ])('hides the value of a credential whose name has %s', (_what, name) => {
+    expect(redactString(`${name}=${VALUE} next`)).toBe(`${name}=[redacted] next`);
+  });
+
+  it('finds the name that begins inside the end of a name that has no value', () => {
+    expect(redactString(`tokenaccess key: ${VALUE}`)).toBe('tokenaccess key=[redacted]');
+  });
+
+  it('is not made slow by a long run of words of names, or by many names that have a long rest or a long space after them', () => {
+    for (const [text, hidden] of [
+      ['password'.repeat(50_000), false],
+      [`${'password'.repeat(50_000)}=${VALUE}`, true],
+      ['apikey'.repeat(100_000), false],
+      ['api key '.repeat(100_000), false],
+      ['token.'.repeat(100_000), false],
+      ['token '.repeat(100_000), false],
+      [`password${'a'.repeat(1_000_000)}`, false],
+      [`password${' '.repeat(1_000_000)}`, false],
+      [`password${' '.repeat(1_000)}`.repeat(1_000), false],
+    ] as const) {
+      const started = performance.now();
+      expect(redactString(text).includes('[redacted]'), text.slice(0, 24)).toBe(hidden);
+      expect(performance.now() - started, text.slice(0, 24)).toBeLessThan(4_000);
+    }
+  });
+});
+
 describe('redactValue', () => {
   it('redacts values under sensitive keys at any depth without mutating the input', () => {
     const input = {

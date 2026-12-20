@@ -32,22 +32,20 @@ const BEARER = /\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{12,}/gi;
 const WORD_GAP = '[^A-Za-z0-9=:]{0,8}';
 /**
  * The words that make the name of a credential. The name may have more in it before and after them (client_secret, refreshToken,
- * db.password, password_hash): `KEY_NAME` takes the whole name, up to forty characters of the kinds that a name is made of on
- * each side of the word (a bound, so that a long run of them is not read in time that grows with its square).
+ * db.password, password_hash): `findName` takes the whole run of the characters that a name is made of, as long as it is.
  */
 const CREDENTIAL_WORD =
   `(?:(?:subscription|api|access|private|secret|signing|encryption|master|auth|account|shared|license|product|client|consumer)${WORD_GAP}key|` +
   'secret|password|passwd|passphrase|token|credential)';
+const NAME_WORD = new RegExp(CREDENTIAL_WORD, 'gi');
+/** What goes on from a word of a name as the rest of it: the characters that a name is made of, as many as there are. */
+const NAME_REST = /[A-Za-z0-9_.-]*/y;
 /**
- * The name of a credential and what stands between it and its value: `name=`, `name: `, and the forms that JSON, YAML and a
- * program's own text give them (a name in quotes, `"password":`, also written with escaped quotes inside a string). Where its
- * value ends is told by `valueEnd`, which reads a quoted value as a quoted string is read.
+ * What stands between the name of a credential and its value: `=`, `: `, and the forms that JSON, YAML and a program's own text give them
+ * (a name in quotes, `"password":`, also written with escaped quotes inside a string, however many backslashes it has). Where its value ends
+ * is told by `valueEnd`, which reads a quoted value as a quoted string is read.
  */
-const KEY_NAME = new RegExp(
-  `(?<![A-Za-z0-9])([A-Za-z0-9_.-]{0,40}?${CREDENTIAL_WORD}[A-Za-z0-9_.-]{0,40})` +
-    `(?:\\\\*[${QUOTES}])?\\s*[=:]\\s*`,
-  'gi',
-);
+const NAME_END = new RegExp(`(?:\\\\*[${QUOTES}])?\\s*[=:]\\s*`, 'y');
 const OPENAI_STYLE = /\bsk-[A-Za-z0-9_-]{16,}\b/g;
 /**
  * A private key in PEM form (or the armour of a PGP one): the whole block when its end is there, however long it is, and, when the end was
@@ -184,18 +182,55 @@ function valueEnd(text: string, start: number, password: boolean): number {
   return end > first ? end : -1;
 }
 
+interface FoundName {
+  /** Where the word of the name begins (what stands before it in the name is left in the text as it is). */
+  index: number;
+  /** The word of the name and the rest of the name. */
+  name: string;
+  /** Where the value begins: after the name, its closing quote, the colon or the equals sign, and the white space. */
+  valueAt: number;
+}
+
+/**
+ * The first name of a credential at or after `from`: a word of one, the rest of the name (the characters that a name is made of, as long as
+ * the run of them is: no length bounds a name, and a name that is longer than what is read of it would be a name that is not read), and what
+ * stands between the name and its value. The words that stand in the rest of a name that was read have the same end of it, and so the same
+ * value or none: they are not read again, so that a long run of them (`passwordpassword...`) is not read in time that grows with its square.
+ */
+function findName(input: string, from: number): FoundName | null {
+  NAME_WORD.lastIndex = from;
+  let readFrom = -1;
+  let readTo = -1;
+  let valueAt = -1;
+  for (let word = NAME_WORD.exec(input); word !== null; word = NAME_WORD.exec(input)) {
+    const wordEnd = word.index + word[0].length;
+    if (wordEnd < readFrom || wordEnd > readTo) {
+      NAME_REST.lastIndex = wordEnd;
+      NAME_REST.test(input);
+      readFrom = wordEnd;
+      readTo = NAME_REST.lastIndex;
+      NAME_END.lastIndex = readTo;
+      valueAt = NAME_END.test(input) ? NAME_END.lastIndex : -1;
+    }
+    if (valueAt >= 0) return { index: word.index, name: input.slice(word.index, readTo), valueAt };
+  }
+  return null;
+}
+
 /** The credentials that are named, with what stands after the name, are replaced by the name and a mark. */
 function redactNamed(input: string): string {
-  KEY_NAME.lastIndex = 0;
   let output = '';
   let copied = 0;
-  for (let found = KEY_NAME.exec(input); found !== null; found = KEY_NAME.exec(input)) {
-    const name = found[1] ?? '';
-    const end = valueEnd(input, found.index + found[0].length, PASSWORD_NAME.test(name));
-    if (end < 0) continue;
-    output += `${input.slice(copied, found.index)}${name}=${REDACTED}`;
+  let from = 0;
+  for (let found = findName(input, from); found !== null; found = findName(input, from)) {
+    const end = valueEnd(input, found.valueAt, PASSWORD_NAME.test(found.name));
+    if (end < 0) {
+      from = found.valueAt;
+      continue;
+    }
+    output += `${input.slice(copied, found.index)}${found.name}=${REDACTED}`;
     copied = end;
-    KEY_NAME.lastIndex = end;
+    from = end;
   }
   return output + input.slice(copied);
 }
