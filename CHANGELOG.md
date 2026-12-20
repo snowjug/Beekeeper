@@ -110,7 +110,8 @@ All notable changes to Beekeeper are documented here. The format follows
   step is asked of Guardian like any other; keys come from a short list (never the Windows key, and Alt+F4 and Delete
   always ask, and so do the keys that send a message: Ctrl+Enter, Enter in a chat, Alt+S in mail; a paste needs the clipboard permission, which is off until you allow it), text that looks like a password or a key is not typed, also when it is split over several steps (where what was typed can no longer be followed, every further piece asks you first), a task checks that the window in front is the one
   you were asked about and that what is written at the place of a click has not become worse since you looked, and Esc stops the engine with everything else. Off until you switch it on, and it needs a model
-  that can use tools and see pictures. Your language model gets the pictures, so with a model in the cloud they leave
+  that can use tools and see pictures to look at the screen and to click, type or scroll in it (a model that can use tools but
+  not see pictures can still read what a window says and wait for it to change, as text, with no picture; Settings says so). Your language model gets the pictures, so with a model in the cloud they leave
   this PC; "Keep questions on this PC" keeps them here (see PRIVACY). After each step a task waits until the screen has
   stopped changing, then says whether the screen changed and which window is in front now, and the step in the task
   card says when it changed nothing. A step that did not work, found another window in front or ended in doubt makes the
@@ -159,9 +160,41 @@ All notable changes to Beekeeper are documented here. The format follows
   and listens again for the next request for up to eight seconds, until you say "stop", press Esc or the button, nobody speaks, a
   question of Guardian comes up, or ten minutes have passed. A command is answered in its own words, and in a conversation the
   answer of a model is spoken too, as its first sentences once it is whole (the code in it is not read out, and what is longer than
-  about a minute stays on the screen). The microphone is closed while Beekeeper speaks, so the voice is not heard back and you cannot
-  talk over it (that comes with the real-time voice). Typing a request, or a stop from anywhere, ends the conversation. Tested
+  about a minute stays on the screen). The microphone is closed while Beekeeper speaks, so the voice is not heard back (unless you turn on
+  Interrupt by talking, below). Typing a request, or a stop from anywhere, ends the conversation. Tested
   against fakes of the microphone and of the voice and not heard on a real PC: see LV-03 in `docs/WINDOWS-VERIFICATION.md`.
+- **Talk over an answer.** Settings > Voice > **Interrupt by talking** (off by default; it can be switched on only while the voice is
+  the natural one) lets you cut an answer in a conversation by speaking over it. While the answer is spoken the microphone is
+  open (the glow, the tray icon and the bar show it, and no sound tells it), and a detector that runs on this PC and has no
+  recogniser judges whether a voice is over the answer against what Beekeeper itself played; when it decides that there is, the
+  answer stops and the microphone goes on as the capture of your request, from the start of your sentence, with no sound over
+  your voice, and a voice that is over just after it cut the answer ("no", "stop") is heard all the same. A cut that was no voice
+  ends the conversation after eight seconds, like a wait that nobody answers; what you say after a cut is the next request, and
+  the answer to it can be talked over as well. It is for a conversation only, never for a single request, and the Windows voice,
+  Azure and ElevenLabs are never listened over (the first two give no sound to judge by, the third is not tried); the switch is
+  read again for each answer and whenever the settings change, so that turned off (or the voice changed) in the middle of a
+  conversation it lets go of the microphone that is open at once and opens none over the next answer; Esc,
+  "stop", the microphone button and the end of the conversation let the microphone go at once. Tested against fakes of the microphone, the
+  room and the detector, with made-up recordings for the detector, and not heard on a real PC: see LV-02 in
+  `docs/WINDOWS-VERIFICATION.md`.
+- **Ask what a task is doing while it runs.** Say or type "what are you doing", "how is it going", "are you done", "status" (or
+  "what is the status", "what are you up to", "how far along are you", "progress", "is it done", "are you finished", with an
+  optional "now" or "please") and Beekeeper answers at once, aloud and on a card, in fixed words: working on it (with the step
+  number, and whether it is using your screen), waiting for your answer or for your permission, paused or held because you took
+  over, finished, failed, stopped, or nothing is running. The words are made from where the task stands and from nothing else,
+  so what you asked the task to do, what a model wrote and what was read from the screen never reach them. It changes nothing,
+  asks no model, spends no tokens, and works in read-only mode and in a private session (where it is not written to the
+  history). Only these whole phrases count: "what are you doing tomorrow" is still a question for the model. A request for a
+  second task while one runs is now refused aloud as well as on the card, in words that say what to do: "I am already working
+  on a task. Say stop to end it, or wait for it."
+- **Answer a question of a task by voice.** The question that a task asks you (an address, a choice) has an **Answer by voice**
+  button under its field: it ends what the voice loop was doing (a request, a conversation), listens once, and gives what you say
+  to that question, as the words you typed would be given, and never as a new request. While it listens the button reads **Done
+  speaking**, and pressing it ends the capture. It ends by itself, and sends nothing, when the question goes (you typed the answer,
+  the task ended, the bar was cleared), at any stop, and when a question of Guardian opens; an answer is cut to the 500 letters that
+  the task takes. What you say is only ever an answer: a request spoken then is not carried out, and a yes is not a yes to a
+  confirmation. Tested against fakes of the microphone and the recognizer and not heard on a real PC: see LV-06 in
+  `docs/WINDOWS-VERIFICATION.md`.
 - **Your own wake phrase.** Settings > Voice > Wake phrase takes two to four words of letters (for example "okay hive"); empty
   is still "Hey Beekeeper". A phrase with "stop" or "cancel" in it, or made only of everyday words, is refused with a line that
   says why. The wake word acts only on a finished result of the recognizer that has the words of the phrase whole and one after
@@ -475,8 +508,10 @@ All notable changes to Beekeeper are documented here. The format follows
   cannot be written (a full disk) the file stays for a while and the next entry tries again; before, the file was taken and
   the next start found the log failed.
 - A failed audit log stays failed across a restart: what the check found first is kept in `audit-failed.json` beside the
-  record of the ends, and only Clear removes it (and Clear does nothing when it cannot remove it). Before, putting the
-  changed bytes back, or starting Beekeeper again, made the log look healthy.
+  record of the ends, and only Clear removes it. Clear takes the log files off first, then the record of the ends, and the
+  failure record last, so that a Clear that fails on the way (a file that another program holds, no right to delete) may have
+  taken part of the log off already; the log stays failed, and clearing again, once what held it is gone, finishes it. Before,
+  putting the changed bytes back, or starting Beekeeper again, made the log look healthy.
 - A file search asks about at most 300 matches, also inside one folder that holds more of them; before, one large folder
   went past the limit.
 - Settings > Guardian > Try it no longer shows what Guardian said under the old settings (or for the step as it was before
@@ -504,6 +539,156 @@ All notable changes to Beekeeper are documented here. The format follows
 - A link in a folder of documents that leads to a share on another PC (or one that cannot be read, or links that go round) is
   no longer resolved: resolving it made Windows contact that server and sign in to it before anything was checked, so a file
   in your documents could make your PC authenticate to a server of someone else.
+- **A key or a mouse button that a step of the screen engine holds is let go of when its program is ended.** Windows ends a
+  program at once and nothing of it runs after that, so a key (Shift, Ctrl, Alt, the Windows keys) or a mouse button that a
+  step had pressed down stayed down. The program is now asked to stop first (which lets go of every key and button) and is
+  ended when it has said that it did, or after two seconds; one that was given a step and did not say that it stopped has the
+  modifier keys and the three main mouse buttons that Windows says are down let go of by Beekeeper once it is gone (letters,
+  function keys and the extra mouse buttons are not), and quitting Beekeeper waits for this, for three seconds at the most,
+  once. Removing the engine ends what its program started (`taskkill /T`), tries again for a file that is held and never
+  leaves half of it as **Ready**. A late answer of a program that was let go of is not taken for the session of the one that
+  took its place, and a box that marks a control is drawn only in the pixels of a screen that the same program saw. None of
+  this was run on Windows: see the checks of the screen engine in `docs/WINDOWS-VERIFICATION.md`.
+- **Reading a window, third pass.** A box whose name, id, help text or label cannot be read is told as one that may hold a
+  secret (only its kind, its place and whether it is enabled are given); a program of the store that Windows shows in a frame
+  is read from the window inside the frame and from nothing else that the frame holds; when Windows does not say which window
+  has the keys no window is read and none is guessed at; a wait is woken by a window that takes the keys while a poll is
+  being read, and goes on within its time; what a read or a wait saw while the user took over the mouse or keyboard (the
+  engine says so at once) or stopped the screen is not used, kept or told, and the task is told of the takeover, while for a
+  user who does the steps themselves a touch is no takeover; a state or a title that cannot be read is no state that is
+  "mixed" and no window that is "gone"; a control that cannot be found again is not said to be gone when the window could not
+  be read or the read was cut short, and one that had a twin of the same kind and name is not found again by its name; two
+  controls whose names differ only past the end of what is shown are two; an unnamed pane or an untitled window is read as
+  one with an empty name and no longer dropped with everything under it; and the helper reads names through their getters,
+  which fail when they cannot read, where the property gives nothing.
+- **Steps on the screen.** A takeover while the words of the picture that a step ends with are read drops the picture and the
+  words (the step is told as done and not seen); a model that cannot be shown a picture is not offered the tools that bring
+  or need one (the one that points at a control draws on a picture, so it is one of them), and what `use_screen` says in
+  advance is true for every model; the question about a step says which window the step lands in and, for typed text,
+  whether its line breaks press Enter and its tabs press Tab, and shows the end of a long text as well as its start; a drag
+  that presses on a control that says Paste is a paste; a look at one monitor is not held back by a window that is never
+  looked at on another; and cancelling a task while the engine is asked something is not the user stopping the engine.
+- **The audit log says of a step on the screen only what kind of step it was and the program it was in** (for example
+  "Click in notepad"): not what a model called the control, the text it typed, why it used the screen, the window title or the
+  words read on the screen. Those are in the question that you are asked, and not in a file on the disk. The steps of the
+  commands still keep what you asked for, unless a private session is on. A Clear that stops on the way leaves a failed log
+  failed (the record of what was found is removed last), **Clear log** is available for a failed log that has no entries and
+  the screen reads the log again after a Clear that failed, a failure record that could not be written is tried again with
+  the next entry, and **Check** of a failed log says what it found first and not that its own later entries were added by
+  someone else.
+- **The log of the app says what kind of failure it was, never its words, in the whole of the main process.** A command, a
+  store, a download, a lookup, a window, an update, the screen reader, screen capture, dictation, the wake word, speech, a
+  language model, the guardian, the confirmations and the assistant now write to `main.log` the kind of failure (its name, its
+  code or HTTP status, and the first places it came from) and no longer its message, its path or its cause, which could hold
+  what you asked, typed, dictated or looked up, a file name, or a path with your user name. A test reads every call
+  of a logger in `src/main` and fails on one that is given an error or its words (it is shown to find them on sample code first).
+  A window tells the log the kind of its own failures in the same way (their name, their code and the place they came from),
+  and a test reads every call that a window makes of the channel that carries them; that channel has no place for a stack
+  (it begins with the message of the error), so one that a window is made to send is dropped before it reaches the log.
+  Nothing else about how the app works changed.
+- **The voice loop.** A request that you asked again by voice while it was being answered no longer closes the bar, speaks or
+  wipes the words of the capture that replaced it. The wake word does not wake while it is paused: a late "armed" of the
+  worker no longer undoes the pause of Battery Saver or of an open bar, and a wake that it hears then is not one. The
+  real-time session (not connected to a provider yet) does not tell a transcript to a listener after it told that the
+  session closed because of another listener, and a connection that throws when it is listened to or when it stops being
+  listened to is closed and cleared and not left live.
+- Security: each window is sent only the part of the settings that its page reads, made in the main process for every answer
+  and every `settings:changed` (see `SECURITY.md`).
+- **Reading a window: nothing is read under a box that holds a secret.** Reading a window no longer reads anything under a
+  password box, a box that is named, labelled or described as one, or one that cannot be told from one that does: such a box is
+  listed by kind, place and whether it is enabled, nothing under it is walked (a text that is its value, an edit box, a
+  document in it), in view or not, and the read says that part of the window was left out because it may hold a secret, so
+  a wait never says that nothing changed. What it costs: a page in a browser is one document called by its title, so a page
+  whose title says that it is about a password, a token, a secret, a PIN, an API key or a recovery key is read as no content
+  (the browser around it is read). The screen is now held to your rules once more after the engine was asked whether you took
+  over, so a screen that you took back, or a rule that you added, while it was asked ends the read. Tested against stand-ins
+  for the controls; not run on Windows: see VI-10 in `docs/WINDOWS-VERIFICATION.md`.
+- **Reading a window, fourth pass.** The words of a box that another window lies wholly over (a window that is pinned on top, a
+  dialog) are left out of a read and the read says so, so that a wait never says that nothing changed on it; a box that a window
+  lies over in part is given with a note that part of it may be covered (UI Automation gives the place of a box and not of each
+  word). A control is found by the whole of its name, as far as it was kept, and not only by what is shown of it, though only what
+  is shown is ever told. A window whose handle is a negative number can be read and given the keys; the program of a window that
+  was read is named with its `.exe` as everywhere else; and the helper reads a window only when it is aware of the scaling of
+  every monitor (before, it could read in pixels that were not the screen's), saying "not available on this PC" when it cannot be.
+  Tested against stand-ins for the controls and for the windows; not run on Windows: see VI-09, VI-10 and VI-11 in
+  `docs/WINDOWS-VERIFICATION.md`.
+- **A shortcut to a script that a script host opens is asked about.** A shortcut that leads to a file that Windows opens in the
+  Windows Script Host (a `.vbs` or a `.wsf` file) is asked about whatever the rules allow, as a shortcut to `wscript.exe`
+  itself already was: before, the program that Windows named was held to your rules like any other, and a script could run
+  with no question when you had allowed the host and the shortcut.
+- **The wait for the next request of a conversation is for the start of what you say.** A request that you began in the last
+  seconds of the wait (8 seconds after an answer) and went on past its end was cut off with "The conversation is over" in the
+  middle of the sentence; the wait now ends only when nobody has begun.
+- **The voice loop, second pass.** When the natural voice cannot make the first sentence of an answer, the voice of Windows that
+  takes over now says the whole answer before the microphone opens for the next request of a conversation (the microphone
+  opened at once, and could hear it as the next request). A request that you asked again while it was being answered and that
+  then fails no longer puts the new capture's orb out or plays the error sound; its card is shown. Answer by voice: after the
+  download of the recognition model that the button waited for, the capture goes on for the same question and is never a
+  request (and for nothing when you have answered it some other way meanwhile); an attempt that came to nothing (nobody
+  spoke, nothing was made out of it, the microphone failed) can be tried again with the same button; and a short "okay" or
+  "ok" is kept as an answer, where for a request it is still taken for noise when it is brief.
+- **The audit log is held as failed when what keeps it honest cannot be read.** The record of where the log ends
+  (`audit-anchor.json`) or of a failed check (`audit-failed.json`) that is there and cannot be read (a folder in its place, no
+  right to open it, a file that another program holds) was taken for a missing one, and a new record was made over it, so
+  that entries cut off from the end of the log meanwhile were forgotten. The log is now held as failed, nothing is written
+  over the record, entries are still written beyond it, and clearing ends it (a record that is missing is still made again,
+  with a note, as before). It says "A record that the log keeps beside its entries could not be read, so the log is held as
+  failed" and no longer that a check failed before, which could not be proved; and when a record cannot be written, what is
+  reported is why, and not why the clean-up after it failed.
+- **Ending the screen engine no longer ends its program alone while taskkill is at work on what it started.** On a PC under load
+  taskkill answered "not there" for a program that Beekeeper itself had ended after two seconds, and the quit went on while
+  what the program started could still run. taskkill (which ends itself after ten seconds) is now the only thing that ends the
+  program while it is at work. A program that ended by itself (a crash, a closed input) before taskkill walked what it started
+  can still leave it running: that is in the notes of the project, and it needs a job object to be closed.
+- **Reading a window, fifth pass.** A read is held to your rules with the title that it came back with, after every wait and
+  again before anything is drawn or handed on; titles are compared whole and not as they are shortened; a state that could not
+  be read is "not read" and never "none", and two reads are compared by the state of a control only when both gave one; a wait
+  goes on past a poll that read a changed window and never says "nothing changed", or that a change that was seen still holds,
+  after one; and a control is found again by its name only when both reads gave every control of the window.
+- **Smaller fixes.** The error orb of a newer failure is not put out by the timer of an older one. A file that was found not to be
+  the program of the screen engine is read again only when it has changed, and not at every window of a survey. The Welcome
+  window can no longer change a shortcut (the change of a hotkey is for Settings only). The spending limit counts what a
+  declined answer goes on to write, its refusal and everything after it, at about four characters to a token, and a count that
+  a provider gives is the one that is used. "Thank you", "thanks" and "bye" are kept as the answer to a question of a task when
+  there was speech enough to say them (0.2 s a word); they were taken for noise.
+- **Circle to Search.** Stopping an answer asks nothing new: Stop and Ask were one button, and the click on Stop could send the
+  form again, as a second question about the image to a model that is paid by use. A question that Beekeeper refuses (the
+  capture has expired) ends its answer with an error and no longer leaves it running with the quick questions disabled. The
+  collapsed sheet of results scrolls only the part that is in sight, so that a control that takes the focus by Tab is seen.
+- **Microphone.** When the microphone is opened and the step after it fails (an audio context that cannot be resumed, a capture
+  node that cannot be made), it is let go of at once and the error that failed is reported; before, it stayed on behind an error
+  with nothing that could stop it. Stopping a session lets the microphone go also when a step of the stop fails. A request that a
+  button sends (a command of a card, a suggestion, an entry of the history, an example) ends what the voice loop was doing, as a
+  typed request does: while a spoken answer was being listened over, such a request cut the answer and left the microphone open
+  and the conversation going, to its limit of ten minutes. The button of the microphone, and the hotkey when it is let go, end a
+  capture also while the recognizer for a voice that cut an answer is being chosen; before, the press was lost, the microphone
+  stayed open and what it heard after the press was recognised.
+- **A word of a secret name with a mark on a letter is told as that word.** `pássword`, `tøken`, `paßword`, and a mark of any
+  kind (also the marks beyond the first plane of Unicode, such as the stems of the musical symbols, which PowerShell did not see
+  as marks) inside "PIN", "password" or "API key" no longer hide the word, in the name, the id, the help text or the label of a
+  box, in the helper and in the reader. The marks are taken off the letters, and the letters made of a letter with a stroke, a
+  hook or a small capital are written as the letter, before a name is matched with the list of secret words. The same is done
+  where Guardian matches words: the labels that send, delete, pay, install or paste, the titles of sign-in, payment, mail and
+  chat windows, the rules of a window, the labels of what is pasted, a secret typed into a field, and the redaction of the
+  audit log and of the log file; a text that holds a secret of each kind (one told as it is written and one told only with the
+  accents off) has both redacted. What is shown, or compared as it is written, keeps its marks. Not covered, and said in
+  SECURITY.md: look-alike letters of another alphabet (a Cyrillic "a"), figures for letters (`p4ssword`), and letters put apart.
+- **Reading a window leaves out what lies inside a box that the reader judges to hold a secret**, even when the helper, whose
+  list or matching differed, had walked on under it: the controls and the words that lie inside the place of such a box are
+  dropped, the read says that something was left out on purpose (so a wait never says that nothing changed on it), and a box
+  whose place cannot be told counts for it all the same.
+- **Reading a window: a control that another window lies wholly over is no longer read.** Windows gives the words that a label
+  shows as the name of its control, so a code or a phrase that a pinned window hid from you could still reach the model through
+  the list of controls (with or without the words) and through what a wait told of what changed. It is now left out with its
+  name, and the answer says that another window lies over the window and that the controls under it were left out, so a control
+  that is not listed may still be there; one that is covered only in part is listed with a note. Beekeeper's own windows do not
+  count.
+- **Speech is said in the order in which it was asked for, and a sentence that cannot be played gives the speech to the voice
+  of Windows.** The sentences of an answer from ElevenLabs could be said out of order when the audio of a long one was decoded
+  after that of a short one that followed it, and a clip that could not be decoded let the sentences behind it go ahead of an earlier
+  one that was still being decoded. A clip that cannot be decoded no longer makes the speech be told over while the
+  others still play (a conversation opened the microphone over them), and a first sentence that cannot be played stops what was
+  queued after it, tells no end and lets the voice of Windows say the whole answer.
 
 ## [1.1.1] - 2026-11-11
 
