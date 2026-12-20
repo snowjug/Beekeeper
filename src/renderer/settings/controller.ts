@@ -22,8 +22,13 @@ export type SecretName = InvokeInput<'ai:test'>['service'];
 /** The name of any key in the key store: those, and the key of each language-model provider. */
 export type KeyName = InvokeInput<'ai:setKey'>['name'];
 
+/** What became of a change made with `save`: it was saved, or this is what the page tells the user. */
+export type SaveResult = { saved: true } | { saved: false; message: string };
+
 const SPEECH_UNAVAILABLE = 'On-device speech is not available right now.';
 const DRIVE_UNAVAILABLE = 'The state of the screen engine could not be read right now.';
+const NOT_SAVED =
+  'Beekeeper could not save that setting. Look at the switch for what it is now, and try again in a moment.';
 
 export function applyTheme(theme: 'light' | 'dark'): void {
   document.documentElement.dataset['theme'] = theme;
@@ -129,10 +134,7 @@ export class SettingsController {
     if (current === null) return false;
     if (isNoopPatch(current, patch)) return true;
 
-    const id = this.nextPatchId++;
-    this.store.setState((state) =>
-      this.withInflight(state.committed, [...state.inflight, { id, patch }]),
-    );
+    const id = this.begin(patch);
     const request = this.track(this.bridge.invoke('settings:update', patch));
     try {
       this.settle(id, await request);
@@ -147,6 +149,36 @@ export class SettingsController {
         tone: 'error',
       });
       return false;
+    }
+  }
+
+  /**
+   * Like `update`, for a switch that the main process applies at once and then writes to the disk, and refuses when the write fails
+   * (the memory, Guardian, privacy): that change holds until Beekeeper is started again, so a refusal is not a rollback. The window
+   * shows what the main process has (it is asked), and the words of the refusal are given back for the page to say next to the switch.
+   */
+  save(patch: SettingsPatch): Promise<SaveResult> {
+    return this.track(this.saving(patch));
+  }
+
+  private async saving(patch: SettingsPatch): Promise<SaveResult> {
+    const current = this.store.getState().view;
+    if (current === null || isNoopPatch(current, patch)) return { saved: true };
+
+    const id = this.begin(patch);
+    try {
+      this.settle(id, await this.bridge.invoke('settings:update', patch));
+      return { saved: true };
+    } catch (error) {
+      this.report('settings:update', error);
+      const message = friendlyError(error, NOT_SAVED);
+      try {
+        this.settle(id, await this.bridge.invoke('settings:get'));
+      } catch (readError) {
+        this.report('settings:get', readError);
+        this.settle(id);
+      }
+      return { saved: false, message };
     }
   }
 
@@ -410,6 +442,15 @@ export class SettingsController {
       view: reconcile(view, state.inflight),
     }));
     if (previous && !deepEqual(previous.hotkeys, view.hotkeys)) void this.refreshHotkeys();
+  }
+
+  /** Shows a change before the main process has answered; `settle` takes it back, or makes it the confirmed view. */
+  private begin(patch: SettingsPatch): number {
+    const id = this.nextPatchId++;
+    this.store.setState((state) =>
+      this.withInflight(state.committed, [...state.inflight, { id, patch }]),
+    );
+    return id;
   }
 
   private withInflight(
