@@ -37,9 +37,10 @@ const INDENTED = /^(?: {4}|\t)/;
 const LIST_ITEM = /^\s*(?:[-*+]|\d+[.)])\s+/;
 
 /**
- * Leaves out the blocks of code of a Markdown text, as Markdown has them: a fence of backticks or of tildes (ended by a fence
- * of the same kind that is at least as long, or by the end of the text: an answer that was cut off in the middle of its code is
- * still code), and a block that is indented by four spaces or a tab, which only begins after a blank line, and not in a list.
+ * Leaves out the blocks of code of a Markdown text, as Markdown has them: a fence of backticks or of tildes (ended by a fence of the
+ * same kind that is at least as long and has nothing but blanks after it, or by the end of the text: an answer that was cut off in the
+ * middle of its code is still code), and a block that is indented by four spaces or a tab, which only begins after a blank line, and
+ * not in a list.
  */
 function withoutCodeBlocks(text: string): string {
   const out: string[] = [];
@@ -51,12 +52,14 @@ function withoutCodeBlocks(text: string): string {
     if (fence !== null) {
       const closing = CODE_FENCE.exec(line);
       const run = closing?.[1] ?? '';
-      if (run.startsWith(fence.marker) && run.length >= fence.length) {
+      // A line that has a label or an info string after the fence is a line of the code, not the end of it.
+      if (
+        run.startsWith(fence.marker) &&
+        run.length >= fence.length &&
+        (closing?.[2] ?? '').trim() === ''
+      ) {
         fence = null;
-        // What goes on in the line of the closing fence is not code.
-        const rest = closing?.[2]?.trim() ?? '';
-        if (rest !== '') out.push(rest);
-        afterBlank = rest === '';
+        afterBlank = true;
       }
       continue;
     }

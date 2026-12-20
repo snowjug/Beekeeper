@@ -227,12 +227,28 @@ describe('cleanForSpeech: blocks of code', () => {
       'a block that is indented right after a fence',
       'Run this.\n```sh\nrm -rf x\n```\n    ls\nThen wait.',
     ],
-    [
-      'a fence that is closed on the line where the words go on',
-      'Run this.\n```sh\nrm -rf x\n``` Then wait.',
-    ],
   ])('leaves out %s, and says the words around it', (_what, markdown) => {
     expect(cleanForSpeech(markdown)).toBe(SAID);
+  });
+
+  // Phase-gate review of the fix of c-adv 101923 F2: as in CommonMark, only a fence that has nothing but blanks after it ends a block of
+  // code. A line that has a label or an info string after the fence is code too, and the fence that ends the block is the one after it.
+  it.each([
+    [
+      'a line of tildes that has a label',
+      'Run this.\n~~~sh\nrm -rf x\n~~~ sample label\nls\n~~~\nThen wait.',
+    ],
+    [
+      'a line of backticks that has an info string',
+      'Run this.\n```sh\nrm -rf x\n```js\nls\n```\nThen wait.',
+    ],
+    ['a fence that has only blanks after it', 'Run this.\n```sh\nrm -rf x\n```   \nThen wait.'],
+  ])('ends a block of code at the first fence that has nothing after it: %s', (_what, markdown) => {
+    expect(cleanForSpeech(markdown)).toBe(SAID);
+  });
+
+  it('takes the words after a fence for code: the block goes on to the end of the text when no fence ends it', () => {
+    expect(cleanForSpeech('Run this.\n```sh\nrm -rf x\n``` Then wait.')).toBe('Run this.');
   });
 
   it('still takes a fence of three backticks that is opened and closed in one line for code', () => {
@@ -250,7 +266,7 @@ describe('cleanForSpeech: blocks of code', () => {
 
   it('does not take a line for code because it is indented, when it goes on the line before it: a paragraph does not end for it', () => {
     expect(cleanForSpeech('Total:\n    42 items')).toBe('Total: 42 items');
-    expect(cleanForSpeech('Run this.\n```sh\nrm -rf x\n``` Then wait.\n    More.')).toBe(
+    expect(cleanForSpeech('Run this.\n```sh\nrm -rf x\n```\nThen wait.\n    More.')).toBe(
       'Run this. Then wait. More.',
     );
   });
