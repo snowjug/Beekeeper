@@ -2117,6 +2117,90 @@ describe('what is at the place of a click, as against what the model calls it', 
     );
   });
 
+  it.each([
+    ['a double click', { double: true }],
+    ['a right click', { button: 'right' }],
+  ] as const)(
+    'treats %s at a place that reads Paste as a paste too: off is off',
+    async (_gesture, gesture) => {
+      const { run, task, approvals, desktop } = await ready(readingOf(wordAt('Paste', 500, 352)));
+      const outcome = await run(task, 'click', { ...here, what: 'menu item', ...gesture });
+      expect(outcome.status).toBe('denied');
+      expect(approvals.asked).toEqual([]);
+      expect(desktop.acts).toEqual([]);
+    },
+  );
+
+  describe('a drag, which presses at one place and lets go at another', () => {
+    const from = placeAt(512, 360);
+    const to = placeAt(912, 560);
+    const slide = { fromX: from.x, fromY: from.y, toX: to.x, toY: to.y, what: 'the slider' };
+    const pressesOnPaste = readingOf(wordAt('Paste', 500, 352), wordAt('Maximum', 900, 552));
+    const letsGoOnPaste = readingOf(wordAt('Volume', 500, 352), wordAt('Paste', 900, 552));
+    const neither = readingOf(wordAt('Volume', 500, 352), wordAt('Maximum', 900, 552));
+    const ends = [
+      ['presses on a control that says Paste', pressesOnPaste],
+      ['lets go on a control that says Paste', letsGoOnPaste],
+    ] as const;
+
+    it.each(ends)(
+      'is a paste when it %s, whatever it is called: off is off, and nothing is sent to the engine',
+      async (_end, reading) => {
+        const { run, task, approvals, desktop } = await ready(reading);
+        const outcome = await run(task, 'drag', slide);
+        expect(outcome.status).toBe('denied');
+        expect(approvals.asked).toEqual([]);
+        expect(desktop.acts).toEqual([]);
+      },
+    );
+
+    it('is a paste when the model calls it one, though nothing on the screen says so', async () => {
+      const { run, task, approvals, desktop } = await ready(neither);
+      const outcome = await run(task, 'drag', { ...slide, what: 'Paste the copied text' });
+      expect(outcome.status).toBe('denied');
+      expect(approvals.asked).toEqual([]);
+      expect(desktop.acts).toEqual([]);
+    });
+
+    it.each(ends)(
+      'asks for the clipboard first when that is a question, for a drag that %s',
+      async (_end, reading) => {
+        const { run, task, approvals, desktop } = await ready(reading, { clipboardAccess: 'ask' });
+        approvals.onAsk = (asked) => asked.answer('declined');
+        const outcome = await run(task, 'drag', slide);
+        expect(outcome.status).toBe('declined');
+        expect(approvals.asked[0]?.prompt.title).toBe(
+          'Let Beekeeper read your clipboard for this task?',
+        );
+        expect(desktop.acts).toEqual([]);
+      },
+    );
+
+    it.each(ends)(
+      'is done on its own when the clipboard is allowed and the program too, and the typing that comes after a drag that %s is asked about',
+      async (_end, reading) => {
+        const { run, task, approvals, desktop } = await ready(reading, {
+          clipboardAccess: 'allow',
+        });
+        expect((await run(task, 'drag', slide)).status).toBe('done');
+        expect(approvals.asked).toEqual([]);
+        expect(desktop.acts).toHaveLength(1);
+        // What the clipboard put in is not followed by the field, as after a click that pastes.
+        expect((await run(task, 'type_text', { text: 'abc' })).status).toBe('done');
+        expect(approvals.asked.map((asked) => asked.prompt.title)).toEqual(['Type "abc"']);
+      },
+    );
+
+    it('is as it was between two ordinary controls: done on its own, and the typing after it is not asked about', async () => {
+      const { run, task, approvals, desktop } = await ready(neither);
+      expect((await run(task, 'drag', slide)).status).toBe('done');
+      expect(approvals.asked).toEqual([]);
+      expect(desktop.acts).toHaveLength(1);
+      expect((await run(task, 'type_text', { text: 'abc' })).status).toBe('done');
+      expect(approvals.asked).toEqual([]);
+    });
+  });
+
   describe('when the model calls the click Paste, which makes it a paste before anything is read', () => {
     const allowedClipboard = { clipboardAccess: 'allow' } as const;
 

@@ -208,7 +208,7 @@ const MAX_REASON_SHOWN_CHARS = 80;
 
 /**
  * A control that says it pastes puts the clipboard into the window as the keys do. What a model says is not all there
- * is to go by: the words that were read at the place of a click are held to it as well.
+ * is to go by: the words that were read at each place of a click or a drag are held to it as well.
  */
 const PASTE_LABEL = /\bpaste\b/i;
 
@@ -1110,11 +1110,14 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
         const sends =
           (step.action.type === 'key' && sendsByKeys(step.action.keys, window)) ||
           (step.action.type === 'type' && sendsByTyping(step.action.text, window));
-        const kind: ActionKind = sends
-          ? 'message.send'
-          : step.kind === 'input.click' && read !== undefined && PASTE_LABEL.test(asRead(read.seen))
-            ? 'clipboard.paste'
-            : step.kind;
+        // A control that says Paste puts the clipboard in when it is pressed, whatever presses it: a click, a double or a
+        // right click, or a drag that begins or ends on it. What it says is what Beekeeper reads at each place (each end of
+        // a drag by itself), and what the model calls the step.
+        const pastes =
+          pressing &&
+          (PASTE_LABEL.test(asRead(step.label ?? '')) ||
+            (places ?? []).some((place) => PASTE_LABEL.test(asRead(place.seen))));
+        const kind: ActionKind = sends ? 'message.send' : pastes ? 'clipboard.paste' : step.kind;
         const summary = sends ? `${step.summary} (sends a message)` : step.summary;
         // A paste puts in what is on the clipboard, which the field cannot tell, whether it is a chord or a control that
         // says Paste.
@@ -1245,7 +1248,7 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
       const side: MouseButton = button ?? 'left';
       return {
         action: { type: 'click', at: { x, y }, button: side, count: double === true ? 2 : 1 },
-        kind: PASTE_LABEL.test(asRead(label)) ? 'clipboard.paste' : 'input.click',
+        kind: 'input.click',
         summary: `${double === true ? 'Double-click' : side === 'right' ? 'Right-click' : 'Click'} ${shorten(label, 60)}`,
         detail: `At ${wherePoint({ x, y })}.`,
         label,
