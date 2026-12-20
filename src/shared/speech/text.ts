@@ -132,7 +132,9 @@ export function spokenAnswer(markdown: string, maxChars: number = SPOKEN_ANSWER_
   const clean = cleanForSpeech(markdown);
   if (clean.length <= maxChars) return clean;
   let said = '';
-  for (const sentence of splitSentences(clean)) {
+  // The sentences of the text, as they are and not as a voice is given them to synthesize (wrapped, and the short ones joined): what
+  // is said ends where a sentence ends.
+  for (const sentence of splitSentences(clean, clean.length, 0)) {
     const next = said === '' ? sentence : `${said} ${sentence}`;
     if (next.length > maxChars) break;
     said = next;

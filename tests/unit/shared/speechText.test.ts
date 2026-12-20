@@ -152,7 +152,9 @@ describe('spokenAnswer', () => {
     expect(said.length).toBeLessThanOrEqual(300);
     expect(said.length).toBeGreaterThan(200);
     expect(answer.startsWith(said)).toBe(true);
-    expect(said).toMatch(/ten\.$/);
+    // It ends where a sentence of the answer ends, whichever of its two kinds that is: the short ones are sentences of their own.
+    expect(said).toMatch(/(?:ten|Number \d+)\.$/);
+    expect(answer.charAt(said.length)).toBe(' ');
   });
 
   it('cuts a first sentence that is longer than the limit at a word, and never says nothing for an answer that has words', () => {
@@ -163,6 +165,18 @@ describe('spokenAnswer', () => {
   it('does not cut an answer that fits, though it has no sentence end and no space to wrap it at', () => {
     const one = 'x'.repeat(300);
     expect(spokenAnswer(one, 300)).toBe(one);
+  });
+
+  // c-adv 101923 F5: the sentences were those that the voice is given to synthesize: wrapped at 240 characters, and a short one joined
+  // to the next. A long sentence that does not fit was then cut in the middle, though the whole sentence before it fitted.
+  it('keeps only whole sentences when the first fits and the second, which has no end for 1,100 characters, does not', () => {
+    const first = 'This sentence is complete.';
+    const second = `${'A long continuation without punctuation '.repeat(30)}ends here.`;
+    expect(spokenAnswer(`${first} ${second}`, 900)).toBe(first);
+  });
+
+  it('counts a short sentence as a sentence of its own: it is said when the one after it does not fit', () => {
+    expect(spokenAnswer('Hi. Good morning to you all today.', 10)).toBe('Hi.');
   });
 
   // c-adv 101923 F2: only a closed fence of three backticks was code, so a code-only answer of another kind was read out.
