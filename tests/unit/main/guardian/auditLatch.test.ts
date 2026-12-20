@@ -129,13 +129,58 @@ describe('a log that a check has found failing', () => {
     expect(reopened.verify()).toMatchObject({ ok: false, problem: 'failed-before' });
   });
 
-  it('is not taken up when it cannot be read, and the log says so: a log is not failed for what could not be looked at', () => {
-    const { storage, logger, open } = setup();
-    storage.failure = JSON.stringify({ v: 1, problem: 'sequence-gap', file: FILE, line: 3 });
+  it('is held against the log when it cannot be read, though the files that were put back check out: what was found may be in it', () => {
+    const { storage, logger, open, original } = failed();
+    storage.files.set(FILE, original);
+    storage.failFailureReads = true;
+    logger.warn.mockClear();
+
+    const reopened = open();
+
+    expect(reopened.status().healthy).toBe(false);
+    expect(reopened.status().problem).toContain('failed a check before');
+    expect(reopened.verify()).toMatchObject({ ok: false, problem: 'failed-before' });
+    expect(logger.warn).toHaveBeenCalledTimes(1);
+    expect(logger.warn).toHaveBeenCalledWith(
+      expect.stringContaining('could not be read, so the log is held as failed'),
+      expect.any(String),
+    );
+  });
+
+  it('is held against a log that has none to read as well: that it could not be looked at is not that it was not there', () => {
+    const { storage, open } = setup();
+    storage.failFailureReads = true;
+    expect(open().status().healthy).toBe(false);
+  });
+
+  it('is not written over when it cannot be read: what it holds is not known, and it may be what was found', () => {
+    const { storage, open, original } = failed();
+    const kept = storage.failure;
+    storage.files.set(FILE, original);
+    storage.failFailureReads = true;
+
+    const reopened = open();
+    reopened.append({ type: 'system', note: 'after' });
+    expect(reopened.verify().ok).toBe(false);
+
+    storage.failFailureReads = false;
+    expect(storage.failure).toBe(kept);
+    expect(open().status().healthy).toBe(false);
+  });
+
+  it('ends only when the log is cleared, whatever could not be read, and is then gone for the next start', () => {
+    const { storage, open, original } = failed();
+    storage.files.set(FILE, original);
     storage.failFailureReads = true;
     const reopened = open();
+    expect(reopened.verify().ok).toBe(false);
+
+    reopened.clear();
+
+    storage.failFailureReads = false;
+    expect(storage.failure).toBeNull();
     expect(reopened.status().healthy).toBe(true);
-    expect(logger.warn).toHaveBeenCalledTimes(1);
+    expect(open().status().healthy).toBe(true);
   });
 
   it('does not make the record of the ends again, when it is missing, for a log that has failed', () => {

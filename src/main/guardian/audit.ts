@@ -185,7 +185,10 @@ type Failed = Extract<AuditVerification, { ok: false }>;
 
 const PROBLEMS: ReadonlySet<string> = new Set(Object.keys(AUDIT_PROBLEM_MESSAGES));
 
-/** What a record of a failure that cannot be read stands for: that the log failed a check, and nothing more is known. */
+/**
+ * What a record of a failure that cannot be understood, or cannot be read at all, stands for: that the log may have failed a
+ * check, which is held against it, and nothing more is known.
+ */
 const UNREADABLE_FAILURE: Failed = {
   ok: false,
   problem: 'failed-before',
@@ -497,31 +500,44 @@ export class AuditLog implements AuditSink {
     }
   }
 
-  /** A log that was found failing before is failed from the start: until it is cleared, whatever its files look like now. */
+  /**
+   * A log that was found failing before is failed from the start: until it is cleared, whatever its files look like now. So
+   * is one whose record cannot be read: a failure that was found may be in it, and files that were put back look right. That
+   * record is not written over (`failureWritten` stays as it is): what it holds is not known.
+   */
   private loadFailure(): void {
     let text: string | null;
     try {
       text = this.storage.readFailure();
     } catch (error) {
       this.logger.warn(
-        'What the Guardian audit log found failing could not be read',
+        'What the Guardian audit log found failing could not be read, so the log is held as failed until it is cleared',
         failureForLog(error),
       );
+      this.holdAsFailed(UNREADABLE_FAILURE);
       return;
     }
     if (text === null) return;
     const failure = parseFailure(text) ?? UNREADABLE_FAILURE;
     const { problem } = failure;
+    this.holdAsFailed(failure);
+    this.logger.warn(
+      'The Guardian audit log failed a check before, and has not been cleared since',
+      problem,
+    );
+  }
+
+  /**
+   * The log is failed from now on with this, which is not written down again: it is what the disk holds, or what could not
+   * be read from it.
+   */
+  private holdAsFailed(failure: Failed): void {
     this.healthy = false;
     this.failure = failure;
     this.problem =
       failure === UNREADABLE_FAILURE
         ? failure.message
         : `${failure.message} (${failure.file}, line ${failure.line})`;
-    this.logger.warn(
-      'The Guardian audit log failed a check before, and has not been cleared since',
-      problem,
-    );
   }
 
   /**
