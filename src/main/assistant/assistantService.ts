@@ -125,6 +125,8 @@ export class AssistantService {
   private underway: AbortController | null = null;
   /** Controller of the run that owns the AI stream that is currently being written. */
   private streamAbort: AbortController | null = null;
+  /** The run that owns the answer of each card whose stream has not ended: the stop button of a card ends the answer of that card. */
+  private readonly streamOwners = new Map<string, AbortController>();
   private activeStreams = 0;
 
   constructor(private readonly deps: AssistantServiceDeps) {}
@@ -151,8 +153,19 @@ export class AssistantService {
    * Aborts a streaming answer; returns how many streams were running. It never aborts the run that
    * is executing right now: "stop" / "never mind" calls this from inside its own run, and aborting
    * that run would drop its result (closing the bar).
+   * With no card it is the stop of the user (Esc, "stop", the hotkey, the tray): it ends the answer that is being written now.
+   * With a card it is the Stop button of that card, and it ends the answer of that card and no other: an older answer whose
+   * provider has not stopped yet is still on the bar with its button, and the newer one that replaced it is not its.
    */
-  cancelStreams(): number {
+  cancelStreams(cardId?: string): number {
+    if (cardId !== undefined) {
+      const owner = this.streamOwners.get(cardId);
+      if (owner === undefined) return 0;
+      this.streamOwners.delete(cardId);
+      owner.abort();
+      if (this.streamAbort === owner) this.streamAbort = null;
+      return 1;
+    }
     const running = this.activeStreams;
     this.streamAbort?.abort();
     this.streamAbort = null;
@@ -412,6 +425,7 @@ export class AssistantService {
       this.activeStreams += 1;
       const owner = this.abort;
       this.streamAbort = owner;
+      if (owner !== null) this.streamOwners.set(cardId, owner);
       void streamer
         .stream({ cardId, prompt: text, turns: this.turns }, context.signal, this.deps.emitStream)
         .catch((error: unknown) => {
@@ -420,6 +434,7 @@ export class AssistantService {
         })
         .finally(() => {
           this.activeStreams = Math.max(0, this.activeStreams - 1);
+          this.streamOwners.delete(cardId);
           if (this.streamAbort === owner) this.streamAbort = null;
         });
       return { cards: [card], pin: true };

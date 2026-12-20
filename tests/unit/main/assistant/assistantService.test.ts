@@ -608,6 +608,71 @@ describe('AI fallback streaming', () => {
     await service.submit('tell me something interesting', 'text');
     expect(service.cancelStreams()).toBe(1);
   });
+
+  // c-cor 121346 F5: the Stop button of a card names its card, and main ended the answer that was being written, whichever card it
+  // was: an older answer whose provider had not unwound yet was still on the bar with its button, and clicking it ended the newer one.
+  describe('the Stop button of an answer card', () => {
+    const idOf = (result: { cards: ReadonlyArray<{ id: string }> }): string => {
+      const id = result.cards[0]?.id;
+      if (id === undefined) throw new Error('the request was answered with no card');
+      return id;
+    };
+
+    /** Two answers one after the other; the provider of the first has not noticed that it was aborted when the second begins. */
+    async function overlapping() {
+      const signals: AbortSignal[] = [];
+      const unwind: Array<() => void> = [];
+      const { service } = setup({
+        streamer: streamer((_request, signal) => {
+          signals.push(signal);
+          return new Promise<void>((resolve) => {
+            unwind.push(resolve);
+          });
+        }),
+        ai: true,
+      });
+      const first = idOf(await service.submit('tell me something interesting', 'text'));
+      const second = idOf(await service.submit('and tell me something else', 'text'));
+      return { service, signals, unwind, first, second };
+    }
+
+    it('ends the answer of the card that it names, and not the newer one that replaced it, while the first has not stopped yet', async () => {
+      const { service, signals, first } = await overlapping();
+      // The new request began the end of the first answer, whose provider has not unwound.
+      expect(signals[0]?.aborted).toBe(true);
+      expect(signals[1]?.aborted).toBe(false);
+
+      expect(service.cancelStreams(first)).toBe(1);
+
+      expect(signals[1]?.aborted).toBe(false);
+    });
+
+    it('ends the newer answer when it is the card of that one', async () => {
+      const { service, signals, second } = await overlapping();
+
+      expect(service.cancelStreams(second)).toBe(1);
+
+      expect(signals[1]?.aborted).toBe(true);
+    });
+
+    it('ends nothing for a card whose answer is over, or that is not known', async () => {
+      const { service, signals, unwind, first } = await overlapping();
+      unwind[0]?.();
+      await new Promise((done) => setTimeout(done, 0));
+
+      expect(service.cancelStreams(first)).toBe(0);
+      expect(service.cancelStreams('no-such-card')).toBe(0);
+      expect(signals[1]?.aborted).toBe(false);
+    });
+
+    it('leaves the stop of the user as it was: with no card it ends the answer that is being written', async () => {
+      const { service, signals } = await overlapping();
+
+      service.cancelStreams();
+
+      expect(signals[1]?.aborted).toBe(true);
+    });
+  });
 });
 
 describe('a request for the Queen', () => {

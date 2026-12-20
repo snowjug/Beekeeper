@@ -157,8 +157,9 @@ export function registerCoreHandlers(router: IpcRouter, ctx: AppContext): void {
   router.handle('assistant:recall', ({ offset }) => ctx.history.recall(offset));
   router.handle('assistant:timers', () => ctx.timers.list());
   router.handle('assistant:cancelTimer', ({ id }) => ctx.timers.cancel(id));
-  router.handle('assistant:stopStream', () => {
-    ctx.assistantService.cancelStreams();
+  router.handle('assistant:stopStream', ({ cardId }) => {
+    // The Stop button of an answer card names its card: it ends that answer, and not a newer one that replaced it.
+    ctx.assistantService.cancelStreams(cardId);
   });
 
   router.handle('glow:set', ({ active }) => {
