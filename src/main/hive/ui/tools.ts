@@ -113,8 +113,12 @@ export interface UiToolsHost {
   working: (taskId: string) => void;
   /** Where the picture that the task last looked at was on the screen, in pixels; null when it has not looked. */
   frameOf: (taskId: string | undefined) => PixelRect | null;
-  /** A refusal because the user took over or stopped the engine is told at once. */
-  met: (taskId: string, error: unknown) => void;
+  /**
+   * A refusal because the user took over or stopped the engine is told at once. The signal is the one of the call that was
+   * refused: a request that ended because its task was cancelled ends in the same words as a stop and is nobody's doing, so
+   * one whose signal is aborted is not told.
+   */
+  met: (taskId: string, error: unknown, signal?: AbortSignal) => void;
   describeError: (error: unknown) => string;
   failure: (ctx: RunContext, text: string) => CommandResult;
   note: (ctx: RunContext, markdown: string) => TextCard;
@@ -265,7 +269,7 @@ export function createUiTools(host: UiToolsHost): UiTools {
     taken: 'paused' | 'stopped' | 'given back',
   ): CommandResult {
     if (taken === 'given back') return host.failure(ctx, TAKEN_OVER_AND_GIVEN_BACK);
-    host.met(taskId, new DesktopError(taken, TAKEN_OVER));
+    host.met(taskId, new DesktopError(taken, TAKEN_OVER), ctx.signal);
     return host.failure(ctx, TAKEN_OVER);
   }
 
@@ -346,7 +350,7 @@ export function createUiTools(host: UiToolsHost): UiTools {
   /** What went wrong, told to the model in words that never come from outside; a takeover is told at once. */
   function failed(ctx: RunContext, taskId: string, error: unknown): CommandResult {
     if (error instanceof UiReadError) return host.failure(ctx, error.message);
-    host.met(taskId, error);
+    host.met(taskId, error, ctx.signal);
     return host.failure(ctx, host.describeError(error));
   }
 
