@@ -46,6 +46,33 @@ describe('parseMemoryRequest: remembering', () => {
   });
 
   it.each([
+    ['remember that my name is Işık', 'my name is Işık'],
+    ['remember that my city is İzmir', 'my city is İzmir'],
+    ['Remember that the shop is called Kapı.', 'the shop is called Kapı'],
+    ['REMEMBER THAT MY CITY IS İSTANBUL', 'MY CITY IS İSTANBUL'],
+    ['remember: ışık is the name of my cat, please', 'ışık is the name of my cat'],
+  ])(
+    'keeps the letters of Turkish as they are written, and not as a word list reads them: %j',
+    (said, text) => {
+      expect(parseMemoryRequest(said)).toEqual({ type: 'remember', text });
+    },
+  );
+
+  it('still reads the words of the request with the dotted capital I of Turkish for an I, and the dotless i for an i', () => {
+    expect(parseMemoryRequest('KİNDLY remember that I like tea')).toEqual({
+      type: 'remember',
+      text: 'I like tea',
+    });
+    expect(parseMemoryRequest('LİST MY MEMORİES')).toEqual({ type: 'show' });
+  });
+
+  it('still refuses a credential that is written with the letters of Turkish, and says nothing of it', () => {
+    for (const said of ['remember that my pın is 4821', 'remember that my PİN is 4821']) {
+      expect(parseMemoryRequest(said)).toEqual({ type: 'not-understood', why: 'secret' });
+    }
+  });
+
+  it.each([
     'remember that',
     'remember that.',
     'Please remember that   ',

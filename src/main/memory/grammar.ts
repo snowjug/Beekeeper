@@ -8,7 +8,7 @@
  * "forget that", "forget number 2", "what do you remember". A request to forget is only taken in these exact words, since "forget it" and
  * "forget that" are also what the user says to dismiss the bar: the rest of them are left to the rest of the assistant.
  */
-import { asRead } from '@shared/guardian/text';
+import { asShown } from '@shared/guardian/text';
 import { namesSecret } from '@shared/hive/ui';
 import { redactString } from '@shared/redact';
 
@@ -60,12 +60,13 @@ const ANOTHER_REQUEST = new RegExp(
   'i',
 );
 
-function parseRemember(question: boolean, rest: string): MemoryRequest {
+function parseRemember(question: boolean, rest: string, restShown: string): MemoryRequest {
   const tail = REMEMBER_TAIL.exec(rest);
   if (tail === null) return refused('unsupported');
+  const payload = tail[1] ?? '';
   // A question mark at the end is the question that "can you" asked; anywhere else it is another request.
   const ends = question ? /[\s.!?…]+$/u : /[\s.!…]+$/u;
-  const said = (tail[1] ?? '')
+  const said = payload
     .replace(ends, '')
     .replace(/[\s,]*\bplease$/i, '')
     .replace(ends, '');
@@ -73,7 +74,12 @@ function parseRemember(question: boolean, rest: string): MemoryRequest {
   // A secret is told first: it is what must not be kept, and whatever else is wrong with the words comes second.
   if (namesSecret(said) || redactString(said) !== said) return refused('secret');
   if (SECOND_SENTENCE.test(said) || ANOTHER_REQUEST.test(said)) return refused('compound');
-  return { type: 'remember', text: said };
+  // What is kept is what the user said, as it is shown: the words were read with a Turkish I and i for the request, and a name is not rewritten by that.
+  // `said` is the start of the payload (only its end was cut), and the two forms are as long as each other.
+  return {
+    type: 'remember',
+    text: restShown.slice(rest.length - payload.length).slice(0, said.length),
+  };
 }
 
 const FORGET_THAT = new RegExp(
@@ -121,14 +127,25 @@ const SHOW = new RegExp(
   'i',
 );
 
+/** The dotted capital I and the dotless i of Turkish, which the words of a request are read with as I and i (as `asRead` reads them: this is its last step). */
+const TURKISH_I = /[\u0130\u0131]/g;
+const readAsLatin = (shown: string): string =>
+  shown.replace(TURKISH_I, (letter) => (letter === '\u0130' ? 'I' : 'i'));
+
 /** What the memory is asked to do by these words, or null when they are no request to it (and the rest of the assistant answers them). */
 export function parseMemoryRequest(text: string): MemoryRequest | null {
-  // Read as a person reads it: a letter that looks like another, or one that is not seen, does not make the request another.
-  const read = asRead(text)
+  // The words as they are shown (what is not seen is gone, a letter that is a form of another is written plainly), and as they are read for the request: a
+  // letter that looks like another, or a Turkish I, does not make the request another. The second is the first with letters put for letters, so that they are
+  // as long as each other and what follows a word is the same stretch of both: what is kept of the words is the first, since they are the user's.
+  const shown = asShown(text)
     .replace(/[^\S\r\n]+/g, ' ')
     .trim();
-  if (read === '') return null;
+  if (shown === '') return null;
+  const read = readAsLatin(shown);
   const remember = REMEMBER.exec(read);
-  if (remember !== null) return parseRemember(remember[1] !== undefined, remember[2] ?? '');
+  if (remember !== null) {
+    const rest = remember[2] ?? '';
+    return parseRemember(remember[1] !== undefined, rest, shown.slice(shown.length - rest.length));
+  }
   return parseForget(read) ?? (SHOW.test(read) ? { type: 'show' } : null);
 }
