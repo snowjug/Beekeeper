@@ -14,6 +14,10 @@ import {
 
 const perMs = RATE / 1000;
 
+// The tests of runs with a seed below end after 1,800,000 ms (30 minutes) at the latest. Each takes about a tenth of that on a PC that has
+// nothing else to do, but a run of the whole suite with coverage (which slows the arithmetic of these tests by a great deal) on a machine that
+// was busy with other work took 13 minutes for one of them, and a test that is ended by its time is no result.
+
 /** A clip whose samples are 1, 2, 3 ... `length`, so that a wrong place or a wrong length shows in the values. */
 function counting(length: number, from = 1): Float32Array {
   return Float32Array.from({ length }, (_unused, index) => from + index);
@@ -421,7 +425,7 @@ describe('BargeDetector: no reference, no cut', () => {
       return drive({ reference: played, mic }).verdicts.includes('cut');
     });
     expect(cuts).toEqual([]);
-  }, 600_000);
+  }, 1_800_000);
 
   it('does not cut on a frame whose reference cannot be used: nothing is judged for it', () => {
     const scn = scenario(53, {
@@ -505,7 +509,7 @@ describe('BargeDetector: the echo of the answer is never a cut', () => {
     // Measured: 15 frames in 30,000 looked like a voice (0.05 %), and 40 (0.13 %) when the delay of the frame before is
     // not kept while it explains nearly as much as the best. The bound leaves room for another machine's arithmetic.
     expect(candidates / frames).toBeLessThan(0.001);
-  }, 600_000);
+  }, 1_800_000);
 
   it('a volume change of three times, up or down, anywhere in a frame, is learnt and not taken for a voice', () => {
     const cuts = failing(100, 1000, (seed) => {
@@ -523,7 +527,7 @@ describe('BargeDetector: the echo of the answer is never a cut', () => {
     const ratio = louder.detector.learnt.echoGain / before.detector.learnt.echoGain;
     expect(ratio).toBeGreaterThan(2.7);
     expect(ratio).toBeLessThan(3.3);
-  }, 600_000);
+  }, 1_800_000);
 
   it('an echo whose volume is pumped by ten times every 20 to 60 ms, as an echo canceller does, is not a voice, and hardly looks like one', () => {
     let frames = 0;
@@ -537,7 +541,7 @@ describe('BargeDetector: the echo of the answer is never a cut', () => {
     expect(cuts).toEqual([]);
     // Measured: 0.3 % of the frames looked like a voice (18 % if each 20 ms did not have a gain of its own).
     expect(candidates / frames).toBeLessThan(0.02);
-  }, 600_000);
+  }, 1_800_000);
 
   it('an answer that is a chime, a pure tone in bursts, leaves an echo that is not a voice, though the fit of a tone is almost singular', () => {
     // 880 Hz for 200 ms of every 500 ms.
@@ -559,7 +563,7 @@ describe('BargeDetector: the echo of the answer is never a cut', () => {
     expect(cuts).toEqual([]);
     // Measured: none looked like a voice. Without the little that is added to the matrix that is fitted, 3 runs in 10 are cut.
     expect(candidates / frames).toBeLessThan(0.005);
-  }, 600_000);
+  }, 1_800_000);
 
   it('a room with a tail of 400 ms leaves an echo that is not a voice, though more of its frames look like one', () => {
     let frames = 0;
@@ -574,7 +578,7 @@ describe('BargeDetector: the echo of the answer is never a cut', () => {
     // Measured: 3.6 % of the frames looked like a voice, against 0.05 % in the rooms of the 300 runs (a tail of 20 ms):
     // a fit of 16 ms does not describe a tail like that. What a real room does is for a real PC to say.
     expect(candidates / frames).toBeLessThan(0.08);
-  }, 600_000);
+  }, 1_800_000);
 
   it('what is played being louder or weaker from one moment on is not a voice either', () => {
     const cuts = failing(100, 2000, (seed) => {
@@ -583,7 +587,7 @@ describe('BargeDetector: the echo of the answer is never a cut', () => {
       return drive(scenario(seed, { loudnessChange: { atMs, factor } })).verdicts.includes('cut');
     });
     expect(cuts).toEqual([]);
-  }, 600_000);
+  }, 1_800_000);
 
   it('a path of the echo that changes between two sentences (another delay) is followed at once', () => {
     const cuts = failing(60, 3000, (seed) => {
@@ -596,14 +600,14 @@ describe('BargeDetector: the echo of the answer is never a cut', () => {
       return drive(changed).verdicts.includes('cut');
     });
     expect(cuts).toEqual([]);
-  }, 600_000);
+  }, 1_800_000);
 
   it('a hum at -40 dBFS, with an echo that may be weaker than it, is not a voice', () => {
     const cuts = failing(40, 4000, (seed) =>
       drive(scenario(seed, { humRms: 0.01 })).verdicts.includes('cut'),
     );
     expect(cuts).toEqual([]);
-  }, 600_000);
+  }, 1_800_000);
 
   it('works at 48 kHz, where the worklet still gives 1,600 samples: a frame of 33 ms', () => {
     const echo = failing(6, 5000, (seed) =>
@@ -623,7 +627,7 @@ describe('BargeDetector: the echo of the answer is never a cut', () => {
       return !drive(voice, { rate: 48_000 }).verdicts.includes('cut');
     });
     expect(missed).toEqual([]);
-  }, 600_000);
+  }, 1_800_000);
 
   it('finds the delay of the echo after the one that the wiring took off', () => {
     const scn = scenario(21, { seconds: 4, phrasing: 'run', gain: 0.5, delayMs: 140 });
@@ -678,7 +682,7 @@ describe('BargeDetector: a voice over the answer is a cut, after it has held', (
     expect(share(at(0.5), 600)).toBeLessThan(0.1);
     expect(share(at(0.5), Number.MAX_VALUE)).toBeLessThan(0.5);
     expect(share(at(0.25), Number.MAX_VALUE)).toBe(0);
-  }, 600_000);
+  }, 1_800_000);
 
   it('is slower in an answer that has gaps in it: the pauses are not judged, since nothing is played in them', () => {
     const two = latencies(2, 100, 'words');
@@ -688,7 +692,7 @@ describe('BargeDetector: a voice over the answer is a cut, after it has held', (
     expect(share(two, 1500)).toBeGreaterThan(0.93);
     expect(share(one, 600)).toBeGreaterThan(0.2);
     expect(share(one, 1500)).toBeGreaterThan(0.85);
-  }, 600_000);
+  }, 1_800_000);
 
   it('calls the first frames that look like a voice a candidate, before it is a cut', () => {
     const scn = scenario(31, {
@@ -740,7 +744,7 @@ describe('BargeDetector: a noise is not a voice', () => {
       });
       expect(cuts).toEqual([]);
     },
-    600_000,
+    1_800_000,
   );
 
   it('does not cut for speech that goes on at 12 dB or 9 dB under the echo, as a television does that is switched on in the middle of an answer', () => {
@@ -752,7 +756,7 @@ describe('BargeDetector: a noise is not a voice', () => {
       });
       expect(cuts, `at ${level} times the echo`).toEqual([]);
     }
-  }, 600_000);
+  }, 1_800_000);
 });
 
 describe('BargeDetector: bounded, and it takes frames that are bad', () => {
@@ -795,7 +799,7 @@ describe('BargeDetector: bounded, and it takes frames that are bad', () => {
       globalThis.Float64Array = originals.f64;
     }
     expect(made).toEqual([]);
-  }, 600_000);
+  }, 1_800_000);
 
   it.each([
     ['too short', (frame: Float32Array) => frame.subarray(0, FRAME - 1)],
