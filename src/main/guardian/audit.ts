@@ -69,6 +69,8 @@ export class AuditWriteError extends Error {
 
 const DEFAULT_MAX_FILE_BYTES = 1024 * 1024;
 const DEFAULT_MAX_FILES = 5;
+const NO_RECORD_NOTE =
+  'There was no usable record of where the audit log begins and ends (it was made by an older version of Beekeeper, or it was taken away), so entries cut off its ends before now cannot be told. The record was made now.';
 const HEX_64 = /^[0-9a-f]{64}$/;
 const FILE_NAME = /^audit-(\d{6})\.jsonl$/;
 const VERDICTS: readonly unknown[] = ['allow', 'ask', 'deny'];
@@ -263,6 +265,11 @@ export class AuditLog implements AuditSink {
   private healthy = true;
   private problem: string | null = null;
   /**
+   * Whether the log is held as failed only because the end of a file was waiting to be put right when it was opened, which
+   * nobody changed: it is looked at again, and let go, as soon as that has been done.
+   */
+  private held = false;
+  /**
    * What puts the end of the newest file right, when the last write to it did not end: a write that failed halfway
    * leaves the half of an entry behind, and the next entry would run on after it, as one line that nothing can read. Until
    * it has been done, nothing is written (a step that is not on record does not run).
@@ -283,6 +290,7 @@ export class AuditLog implements AuditSink {
    * written to name it (and nothing is chained): a step that waited for the entry does not run.
    */
   append(record: AuditRecord): AuditEntry {
+    this.letGo();
     const body: Unhashed = {
       v: 1,
       seq: this.seq + 1,
@@ -405,7 +413,13 @@ export class AuditLog implements AuditSink {
     this.logger.warn('The Guardian audit log failed its check', result.problem, result.file);
   }
 
-  private check(): AuditVerification {
+  /**
+   * `unrecorded` is how many entries after the newest one that the log knew it had written are taken for what a stop
+   * leaves: an entry that was written and whose record was not (the stop came between the two). While Beekeeper runs that
+   * is none, since each entry is on record before the next is written; when the log is opened it is one, and more than
+   * that were not written by this log.
+   */
+  private check(unrecorded = 0): AuditVerification {
     const names = this.storage.list();
     const anchor = this.anchor;
     // The ends that are expected: the ones that were written down. A log that has none (it is empty, or it failed its check
@@ -448,13 +462,15 @@ export class AuditLog implements AuditSink {
         if (tail !== null && parsed.seq === tail.seq && parsed.hash !== tail.hash) {
           return fail('hash-mismatch');
         }
+        // Entries that follow it were not written by this log, but for the one that a stop can leave.
+        if (tail !== null && parsed.seq > tail.seq + unrecorded) return fail('extra-entries');
         previous = parsed;
         firstSeq ??= parsed.seq;
         entries += 1;
       }
     }
     // The log ends before the newest entry that it knew it had written: the end was cut off. A log that is longer is not
-    // that: an entry was written, and the record of it was not (the log stopped between the two).
+    // that: an entry was written, and the record of it was not (the log stopped between the two), or entries were added.
     if (tail !== null && (previous?.seq ?? 0) < tail.seq) {
       return {
         ok: false,
@@ -522,8 +538,10 @@ export class AuditLog implements AuditSink {
     const tornOff = this.repairTheEnd();
     const stored = this.loadAnchor();
     this.anchor = stored;
-    const result = this.check();
+    const result = this.check(1);
     if (!result.ok) this.fail(result);
+    // A last line that was waiting to be put right was not changed by anybody: the log is held for it, and no more.
+    this.held = !result.ok && this.mend !== null;
     const last = this.lastGoodEntry();
     if (last !== null) {
       this.seq = last.seq;
@@ -536,17 +554,40 @@ export class AuditLog implements AuditSink {
         'The last entry of the audit log was only half written when Beekeeper stopped, and was taken off.',
       );
     }
-    if (result.ok && stored === null && last !== null) {
-      this.note(
-        'There was no usable record of where the audit log begins and ends (it was made by an older version of Beekeeper, or it was taken away), so entries cut off its ends before now cannot be told. The record was made now.',
-      );
+    if (result.ok && stored === null && last !== null) this.note(NO_RECORD_NOTE);
+  }
+
+  /**
+   * A log that was held only because the end of a file was waiting to be put right is let go once that is done: it is
+   * checked again as when it is opened, and the record is brought up to what is there, before the entry that is being
+   * written, so that no entry follows a record that was left behind.
+   */
+  private letGo(): void {
+    if (!this.held) return;
+    try {
+      this.mendTheEnd();
+    } catch {
+      // It cannot be done yet: the entry is refused for it, as it was.
+      return;
     }
+    this.held = false;
+    this.healthy = true;
+    this.problem = null;
+    const stored = this.anchor;
+    const result = this.check(1);
+    if (!result.ok) {
+      this.fail(result);
+      return;
+    }
+    const last = this.lastGoodEntry();
+    this.settle(stored, this.firstEntry(), last);
+    if (stored === null && last !== null) this.note(NO_RECORD_NOTE);
   }
 
   /**
    * The log checked out against what was written down: what each file begins with is taken as known, and the record is
-   * brought up to what is there. That can only be what a stop left undone (an entry that was written and not yet noted, files
-   * that were being taken away), or the first record of a log that had none. A log that failed its check is left as it is:
+   * brought up to what is there. That can only be what a stop left undone (the one entry that was written and not yet noted,
+   * files that were being taken away), or the first record of a log that had none. A log that failed its check is left as it is:
    * the record is not moved, so that what was found stays found.
    */
   private settle(stored: Anchor | null, first: Mark | null, last: AuditEntry | null): void {

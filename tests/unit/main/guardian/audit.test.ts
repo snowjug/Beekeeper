@@ -659,6 +659,26 @@ describe('opening a log whose last write did not end', () => {
     expect(reopened.verify()).toMatchObject({ ok: true, entries: 3 });
   });
 
+  it('lets a log go that was held for such a half of an entry, when it can be taken off while the log runs', () => {
+    const { log, clock, storage, open } = setup();
+    fill(log, clock, 2);
+    storage.files.set(FILE, `${storage.read(FILE)}${HALF}`);
+    storage.truncateFails = true;
+    const held = open();
+    expect(held.status().healthy).toBe(false);
+
+    storage.truncateFails = false;
+    expect(held.append({ type: 'decision', verdict: 'allow' }).seq).toBe(3);
+    expect(held.append({ type: 'decision', verdict: 'allow' }).seq).toBe(4);
+    expect(held.status().healthy).toBe(true);
+    // The record goes on with the entries, as it does for a log that was never held: a log that is opened after this one
+    // is not found to hold entries that this one wrote and did not name.
+    expect(JSON.parse(storage.anchor ?? 'null')).toMatchObject({ tail: { seq: 4 } });
+    const again = open();
+    expect(again.status().healthy).toBe(true);
+    expect(again.verify()).toMatchObject({ ok: true, entries: 4 });
+  });
+
   it('leaves a line that has its end alone, however damaged it is: that is for the check to report', () => {
     const { log, clock, storage, open } = setup();
     fill(log, clock, 2);
@@ -745,6 +765,54 @@ describe('the record of where the log begins and ends', () => {
       const newest = storage.list().at(-1) ?? '';
       storage.setLines(newest, storage.lines(newest).slice(0, -1));
       expect(log.verify()).toMatchObject({ ok: false, problem: 'truncated' });
+    });
+  });
+
+  describe('finds what was added to the end of the log that it did not write', () => {
+    /** Entries chained after `last`, as whoever can write to the files could make them: each is right in itself. */
+    const forge = (storage: MemoryAuditStorage, last: AuditEntry, count: number): void => {
+      let previous = last;
+      for (let index = 0; index < count; index += 1) {
+        const { hash: _hash, ...body } = {
+          ...previous,
+          seq: previous.seq + 1,
+          prev: previous.hash,
+          note: `forged ${index}`,
+        };
+        previous = { ...body, hash: entryHash(body) };
+        storage.append(FILE, `${JSON.stringify(previous)}\n`);
+      }
+    };
+
+    it('two entries after the newest one are found when the log is opened', () => {
+      const { log, storage, open, clock } = setup();
+      fill(log, clock, 2);
+      forge(storage, add(log), 2);
+
+      const reopened = open();
+      expect(reopened.status().healthy).toBe(false);
+      expect(reopened.status().problem).toContain('added to the end of the log');
+    });
+
+    it('and are not taken up into the record, whatever follows: not by the check, nor by the next start', () => {
+      const { log, storage, open, clock } = setup();
+      fill(log, clock, 2);
+      forge(storage, add(log), 2);
+      const before = storage.anchor;
+
+      const reopened = open();
+      // What a stop leaves is one entry: more than that was not written by this log.
+      expect(reopened.verify()).toMatchObject({ ok: false, problem: 'extra-entries', line: 5 });
+      expect(storage.anchor).toBe(before);
+      expect(open().status().healthy).toBe(false);
+    });
+
+    it('one entry after the newest one is found while Beekeeper runs, since each entry is noted before the next is written', () => {
+      const { log, storage, clock } = setup();
+      fill(log, clock, 2);
+      forge(storage, add(log), 1);
+      expect(log.verify()).toMatchObject({ ok: false, problem: 'extra-entries', line: 4 });
+      expect(log.status().healthy).toBe(false);
     });
   });
 

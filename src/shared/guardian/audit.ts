@@ -52,7 +52,8 @@ export type AuditProblem =
   | 'hash-mismatch'
   | 'sequence-gap'
   | 'truncated'
-  | 'head-missing';
+  | 'head-missing'
+  | 'extra-entries';
 
 export type AuditVerification =
   | { ok: true; entries: number; files: number; firstSeq: number | null; lastSeq: number | null }
@@ -79,4 +80,5 @@ export const AUDIT_PROBLEM_MESSAGES: Readonly<Record<AuditProblem, string>> = {
   truncated: 'The newest entries are missing from the end of the log.',
   'head-missing':
     'The log does not begin where it did: its oldest entries were removed or replaced.',
+  'extra-entries': 'Entries were added to the end of the log that it did not write.',
 };
