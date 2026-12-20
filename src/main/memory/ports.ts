@@ -3,7 +3,7 @@
  * step. The real ones are made in `app.ts` over Electron's `safeStorage` (the key is sealed by Windows, for this user of Windows) and
  * over the files of the user-data folder.
  */
-import type { MemoryItem } from '@shared/memory/types';
+import type { MemoryItem, MemoryKind, MemoryResult, MemoryView } from '@shared/memory/types';
 
 /**
  * Seals and opens a text for this user of Windows. The real one is `safeStorage` (DPAPI) and works on text, so the key that it
@@ -64,4 +64,34 @@ export interface MemoryFileApi {
   commit(items: readonly MemoryItem[]): Promise<void>;
   /** Puts the files aside (never deletes them); the next `load` finds nothing. */
   startFresh(): void;
+}
+
+/**
+ * The memory as what answers the user (the bar) and what shows it (the page of the settings) see it. `MemoryStore` is the real one, over a
+ * `MemoryFileApi`; the answers of the assistant are tested against a fake. Every change is made whole under one lock, from reading the
+ * memory to putting the new file in place, and is answered only after that: a thing that was said to be forgotten is gone from the file.
+ */
+export interface MemoryStorePort {
+  /** Where the memory stands and what it holds (`items` is empty unless it is `ready`). It writes nothing, and counts no use. */
+  view(): MemoryView;
+  /**
+   * Keeps one thing that the user said. Refused with `off` (the switch is off), `private` (a private session), `locked`, `damaged`,
+   * `unavailable`, `full` (500 memories), `invalid` (the text is not one line of 300 characters at most, with nothing at its ends), or
+   * `write-failed`; `unknown-outcome` when the file may or may not have been replaced (look at the memory again).
+   */
+  remember(text: string, kind?: MemoryKind): Promise<MemoryResult<{ item: MemoryItem }>>;
+  /**
+   * Forgets one memory, named by its id and the version that was seen. `stale` when it was edited since, `not-found` when it is gone, and
+   * `private` in a private session. Not refused when the switch is off: the page may delete what the assistant no longer uses.
+   */
+  forget(id: string, version: number): Promise<MemoryResult>;
+  /** Forgets all of them in one write, which is the only way that is not done one by one. Same refusals as `forget`. */
+  forgetAll(): Promise<MemoryResult>;
+  /** For a memory that is locked or damaged: its files are put aside (never deleted) and it begins again. Refused in a private session. */
+  startFresh(): Promise<MemoryResult>;
+  /**
+   * Goes up at every forget, forget-all, start-fresh, and at every change of the switch or of the private session: what was begun under
+   * an older number (a recall that was being made, a write that was waiting) is dropped.
+   */
+  readonly generation: number;
 }
