@@ -222,8 +222,11 @@ export function createUiTools(host: UiToolsHost): UiTools {
       signal,
     );
     const second = await frontWindow(signal);
-    if (!second.ok || !sameWindow(second.window, first.window)) {
-      return { ok: false, other: false, message: CHANGED_WHILE_READ };
+    if (!second.ok) return { ok: false, other: false, message: CHANGED_WHILE_READ };
+    if (!sameWindow(second.window, first.window)) {
+      // Another window took the keys while this one was read (a dialog that opened): what was read is of both, and none of it is
+      // used. For a wait that is the change that it waits for: the window that it watches is not in front any more.
+      return { ok: false, other: expected !== undefined, message: CHANGED_WHILE_READ };
     }
     const after = admit(second.window);
     if (!after.ok) return { ok: false, other: false, message: after.message };
@@ -517,7 +520,15 @@ export function createUiTools(host: UiToolsHost): UiTools {
               poll += 1
             ) {
               await host.sleep(POLL_MS, signal);
-              const got = await readFront(signal, base.probed);
+              let got: Got;
+              try {
+                got = await readFront(signal, base.probed);
+              } catch (error) {
+                // A window that changed under the read (its title became another) is read again, within the time of the wait:
+                // nothing of the read that was of both is used.
+                if (error instanceof UiReadError && error.code === 'changed') continue;
+                throw error;
+              }
               if (!got.ok) {
                 if (!got.other) return host.failure(ctx, got.message);
                 other = true;

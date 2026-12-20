@@ -1345,4 +1345,40 @@ describe('waiting for a change', () => {
     expect(outcome.observation).toContain('as often as it may');
     expect(reader.calls).toHaveLength(0);
   });
+
+  describe('when something happens to the window while a poll is being read', () => {
+    it('tells another window in front, and uses nothing of the read, when a window took the keys during the poll: that is what the wait is for', async () => {
+      const dialog = win('dialog', 'Save As');
+      const { run, task, reader, windows, notepad } = await watching([switched]);
+      if (windows === null) throw new Error('no probe');
+      reader.whileReading = () => {
+        windows.windows = [dialog, notepad];
+        windows.front = dialog;
+      };
+      const outcome = await run(task, 'wait_for_change', { seconds: SECONDS });
+      expect(outcome.status).toBe('done');
+      expect(outcome.observation).toContain('Another window is in front now');
+      expect(outcome.observation).not.toContain('Something changed');
+      expect(outcome.observation).not.toContain('disabled');
+    });
+
+    it('retries a window whose title changed while it was read, within the time of the wait, and tells what the retry shows', async () => {
+      const renamed = readOf([SAVE, OPEN], { title: 'Saved - Notepad' });
+      const { run, task, reader } = await watching([new UiReadError('changed'), renamed]);
+      const outcome = await run(task, 'wait_for_change', { seconds: SECONDS });
+      expect(outcome.status).toBe('done');
+      expect(outcome.observation).toContain('Something changed in the window');
+      expect(outcome.observation).toContain('The title changed to "Saved - Notepad".');
+      expect(reader.calls.length).toBeGreaterThan(2);
+    });
+
+    it('says that it is not known whether anything changed when the window kept changing under every read', async () => {
+      const { run, task, reader } = await watching([new UiReadError('changed')]);
+      const outcome = await run(task, 'wait_for_change', { seconds: SECONDS });
+      expect(outcome.status).toBe('done');
+      expect(outcome.observation).toContain('not known whether anything changed');
+      expect(outcome.observation).not.toContain('Nothing changed');
+      expect(reader.calls).toHaveLength(Math.ceil((SECONDS * 1000) / POLL_MS));
+    });
+  });
 });
