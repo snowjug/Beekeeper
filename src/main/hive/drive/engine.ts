@@ -364,9 +364,14 @@ export class DeskDiveEngine implements DesktopPort {
    * means that the user did none of these between, whatever the state is. A program that is started later is another one.
    */
   interruptions(): string | null {
+    return this.interruption()?.mark ?? null;
+  }
+
+  /** The stop or takeover that the session is in (see `interruptions`), and the program whose session it is. */
+  private interruption(): { client: RpcClient; mark: string } | null {
     const heard = this.heard;
     if (heard === null || heard.client.closed || this.letGo.has(heard.client)) return null;
-    return this.markOf(heard.client, heard.generation);
+    return { client: heard.client, mark: this.markOf(heard.client, heard.generation) };
   }
 
   /** The mark of a generation that a program was in: which program it was (they are numbered as they are started), and it. */
@@ -412,12 +417,16 @@ export class DeskDiveEngine implements DesktopPort {
   }
 
   async resume(signal: AbortSignal, only?: string): Promise<void> {
+    // What is asked of one stop or takeover is for the session of the program that is in it, and for no other program's: it is
+    // sent to that program, and to none that takes its place.
+    let owner: RpcClient | undefined;
     if (only !== undefined) {
       // What was to be undone is the stop or takeover that was asked about, and no other: one that came since is the
       // user's, and is not sent over.
-      const now = this.interruptions();
+      const now = this.interruption();
       if (now === null) throw failure('unavailable');
-      if (now !== only) throw failure('stopped');
+      if (now.mark !== only) throw failure('stopped');
+      owner = now.client;
     }
     // The stop is to be undone: the engine's own may let the session go on again from now.
     this.stoppedOnPurpose = false;
@@ -428,7 +437,7 @@ export class DeskDiveEngine implements DesktopPort {
       {},
       signal,
       this.timeouts.observeMs,
-      { endIfGivenUp: true },
+      { endIfGivenUp: true, ...(owner === undefined ? {} : { boundTo: owner }) },
     );
     // The program that answered is not the one in use any more (it was let go of, or replaced, while the resume was on its
     // way): its session is not the one that is in use, and what it says of it is no news of that one. Nothing that follows
@@ -780,7 +789,7 @@ export class DeskDiveEngine implements DesktopPort {
     args: Record<string, unknown>,
     signal: AbortSignal,
     timeoutMs: number,
-    options: { stopIfGivenUp?: boolean; endIfGivenUp?: boolean } = {},
+    options: { stopIfGivenUp?: boolean; endIfGivenUp?: boolean; boundTo?: RpcClient } = {},
   ): Promise<Reply> {
     // What was asked for before a stop is not sent after it: a resume that waited for the engine's own stop to be over
     // and was asked before the user's stop came in the meantime is not sent either, so the counter is taken first.
@@ -789,6 +798,13 @@ export class DeskDiveEngine implements DesktopPort {
     // refused by a session that is stopped for a moment. Another one may follow the first: it waits until none is left.
     while (this.ownStopping !== null && !signal.aborted) {
       await waitUnless(this.ownStopping, signal);
+    }
+    // What is asked of the session of one program (`boundTo`) is not sent to another, which has a session of its own, and no
+    // other is started for it: the program may have ended, or been let go of, while this waited for its turn, and `ensure`
+    // would start one that is not the program that was asked about.
+    const { boundTo } = options;
+    if (boundTo !== undefined && (this.client !== boundTo || boundTo.closed)) {
+      throw failure('unavailable');
     }
     const client = await this.ensure(signal);
     // A stop came while this call waited for its turn (or for the program to start): it is not sent after the stop.

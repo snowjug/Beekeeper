@@ -1486,6 +1486,98 @@ describe('which stop or takeover the session is in', () => {
     });
   });
 
+  describe('going on, asked of a program that is let go of while the ask waits for its turn', () => {
+    const CLICK: DesktopAction = { type: 'click', at: ORIGIN, button: 'left', count: 1 };
+
+    /** How a going on ended: it went on, or with the words that it was refused in. */
+    const outcomeOf = (going: Promise<void>): Promise<string> =>
+      going.then(
+        () => 'went on',
+        (error: unknown) => (error instanceof DesktopError ? error.code : 'failed'),
+      );
+
+    /**
+     * The user took over, and the program is asked to go on from that, while the engine stops the program for itself (a step
+     * was given up and its program has to be stopped): what is asked waits for that stop to be over, and has not been sent. A
+     * program that takes the place of this one has a session of its own, which the takeover that was asked about is not in.
+     */
+    async function askedWhileTheEngineStopsItself(guarded = true) {
+      const made = setup();
+      await made.engine.state(made.signal);
+      const replacement = new FakeDeskDive();
+      made.launcher.replacements.push(replacement);
+      made.deskdive.silent.add('desktop_act');
+      const cancel = new AbortController();
+      const failed = codeOf(made.engine.act(CLICK, cancel.signal));
+      await settle();
+      made.deskdive.userTakesOver();
+      await expect(made.engine.peek(made.signal)).resolves.toBe('paused');
+      const mark = made.engine.interruptions();
+      if (mark === null) throw new Error('it was not told which takeover it is');
+      made.deskdive.hold.add('session_stop');
+      cancel.abort();
+      expect(await failed).toBe('stopped');
+      await vi.waitFor(() => expect(made.deskdive.called('session_stop')).toHaveLength(1));
+      const going = made.engine.resume(made.signal, guarded ? mark : undefined);
+      await settle();
+      expect(made.deskdive.called('session_resume')).toHaveLength(0);
+      return { ...made, replacement, going: outcomeOf(going), proc: made.launcher.last };
+    }
+
+    it('is refused as not available when the program that it was asked of ended meanwhile, and no program is started for it: the one that would take its place is not asked, nor stopped', async () => {
+      const { engine, launcher, replacement, going, proc, signal } =
+        await askedWhileTheEngineStopsItself();
+      proc.exit('The program ended.');
+      const outcome = await going;
+      expect(replacement.calls).toEqual([]);
+      expect(launcher.started).toHaveLength(1);
+      expect(outcome).toBe('unavailable');
+      // The next ask starts a program of its own, and it is not stopped.
+      await expect(engine.state(signal)).resolves.toBe('ready');
+      expect(launcher.started).toHaveLength(2);
+    });
+
+    it('is refused as not available when the program that it was asked of ended, and its stop was over, in the same moment: it is not the program in use because nobody has noticed yet', async () => {
+      const { engine, deskdive, launcher, replacement, going, proc, signal } =
+        await askedWhileTheEngineStopsItself();
+      // The program that was paused is not let go on by the engine's stop, so nothing has ended it by itself that the engine knows.
+      deskdive.releaseHeld();
+      proc.exit('The program ended.');
+      const outcome = await going;
+      expect(replacement.calls).toEqual([]);
+      expect(launcher.started).toHaveLength(1);
+      expect(outcome).toBe('unavailable');
+      await expect(engine.state(signal)).resolves.toBe('ready');
+    });
+
+    it('is refused as not available when the program that it was asked of was let go of meanwhile, though it is still there', async () => {
+      const { engine, deskdive, launcher, replacement, going, signal } =
+        await askedWhileTheEngineStopsItself();
+      // The program that is let go of is asked to stop, and does not get to that: it is still open when the wait is over.
+      deskdive.defer.add('session_stop');
+      engine.release();
+      await settle();
+      deskdive.releaseHeld();
+      const outcome = await going;
+      expect(replacement.calls).toEqual([]);
+      expect(launcher.started).toHaveLength(1);
+      expect(outcome).toBe('unavailable');
+      await expect(engine.state(signal)).resolves.toBe('ready');
+      deskdive.releaseDeferred();
+    });
+
+    it('goes to the program that took its place when it is not asked from a stop that is in one: whichever program is in use is asked to go on', async () => {
+      const { engine, launcher, replacement, going, proc } =
+        await askedWhileTheEngineStopsItself(false);
+      proc.exit('The program ended.');
+      expect(await going).toBe('went on');
+      expect(launcher.started).toHaveLength(2);
+      expect(replacement.called('session_resume')).toHaveLength(1);
+      expect(replacement.called('session_stop')).toHaveLength(0);
+      expect(engine.interruptions()).not.toBeNull();
+    });
+  });
+
   describe('going on again only from the stop that was asked about', () => {
     /** The user stops the session, and the engine hears of it: the stop that a task that begins now meets. */
     async function stoppedByTheUser() {
