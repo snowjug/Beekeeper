@@ -52,11 +52,31 @@ describe('the conversation button of the bar', () => {
     expect(button).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByRole('textbox', { name: 'Ask Beekeeper' })).toHaveAttribute(
       'placeholder',
-      'In a conversation: say stop, or press Esc, to end it',
+      'In a conversation: press Esc, or the speaker button, to end it',
     );
 
     fireEvent.click(button);
     expect(toggle).toHaveBeenCalledTimes(1);
+  });
+
+  it('invites a spoken stop only while a microphone is open to hear it: nothing listens while an answer is said or worked on', () => {
+    bar();
+    const placeholder = (): string | null =>
+      screen.getByRole('textbox', { name: 'Ask Beekeeper' }).getAttribute('placeholder');
+    act(() => useAssistantStore.getState().setConversation(true));
+
+    // The microphone is closed (the answer is spoken, or the next is waited for): a stop that is said is not heard.
+    expect(placeholder()).not.toMatch(/say stop/i);
+    act(() => useAssistantStore.getState().setPending(true));
+    expect(placeholder()).not.toMatch(/say stop/i);
+    act(() => useAssistantStore.getState().setPending(false));
+
+    act(() => useAssistantStore.getState().setListening(true));
+    expect(placeholder()).toBe('Listening - say stop to end, or just type');
+
+    // Outside a conversation the field says nothing of a stop, as it did not before.
+    act(() => useAssistantStore.getState().setConversation(false));
+    expect(placeholder()).toBe('Listening - or just type');
   });
 
   it('leaves the field to what is going on: the microphone that is open, and a request that is being worked on', () => {
@@ -72,7 +92,7 @@ describe('the conversation button of the bar', () => {
     act(() => useAssistantStore.getState().setListening(true));
     expect(screen.getByRole('textbox', { name: 'Ask Beekeeper' })).toHaveAttribute(
       'placeholder',
-      'Listening - or just type',
+      'Listening - say stop to end, or just type',
     );
   });
 });

@@ -96,11 +96,13 @@ export function InputBar({ levelRef, onToggleListening, onToggleConversation }: 
             onKeyDown={onKeyDown}
             placeholder={
               listening
-                ? 'Listening - or just type'
+                ? conversation
+                  ? 'Listening - say stop to end, or just type'
+                  : 'Listening - or just type'
                 : pending
                   ? 'Working on it...'
                   : conversation
-                    ? 'In a conversation: say stop, or press Esc, to end it'
+                    ? 'In a conversation: press Esc, or the speaker button, to end it'
                     : privateSession
                       ? 'Private session: nothing you ask is saved'
                       : 'Ask Beekeeper, or press the orb to talk'
