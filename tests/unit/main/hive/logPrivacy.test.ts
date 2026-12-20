@@ -21,7 +21,7 @@ const LOOKED_AT = ['src/main'];
  */
 const LEFT_OUT: Readonly<Record<string, string>> = {
   'src/main/ipc/handlers.ts':
-    'app:log writes what a window sends as it comes: the windows send kinds only, which tests/unit/renderer/appLogPrivacy.test.ts checks (it still leaves the assistant window out until that is mended)',
+    'app:log writes what a window sends as it comes: the windows send kinds only, which tests/unit/renderer/appLogPrivacy.test.ts checks, and the schema of the channel has no place for a stack',
 };
 
 /** What names a failure, or its words: handed to a logger as it is, any of them is written to the disk. */

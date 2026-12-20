@@ -161,6 +161,21 @@ describe('validateInvoke', () => {
     }
   });
 
+  it('has no place for a stack on app:log: what a window sends of an error is a kind, and a stack that it sends is dropped before it reaches the sink', () => {
+    const sent = {
+      level: 'error',
+      scope: 'assistant',
+      message: 'Error | at main.tsx:1',
+      stack: 'Error: opened C:\\Users\\Priya\\secret.docx\n    at main.tsx:1',
+    };
+    const result = validateInvoke('app:log', sent);
+    expect(result).toEqual({
+      ok: true,
+      data: { level: 'error', scope: 'assistant', message: 'Error | at main.tsx:1' },
+    });
+    expect(JSON.stringify(result)).not.toContain('Priya');
+  });
+
   it('validates card actions as a discriminated union', () => {
     const schema = invokeSchemas['assistant:cardAction'].input;
     expect(

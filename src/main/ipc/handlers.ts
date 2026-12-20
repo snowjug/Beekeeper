@@ -42,10 +42,11 @@ export function registerCoreHandlers(router: IpcRouter, ctx: AppContext): void {
     userDataPath: ctx.paths.userData,
   }));
 
-  router.handle('app:log', ({ level, scope, message, stack }) => {
+  // A window tells the log what kind of failure it had (`failureForLog`) or a text of its own code, and never a stack (it begins with
+  // the message of the error, which can hold a name, a word or a path): the schema has no place for one, so one that is sent is dropped.
+  router.handle('app:log', ({ level, scope, message }) => {
     const scoped = logger.scope(`renderer:${scope}`);
-    if (stack) scoped[level](message, stack);
-    else scoped[level](message);
+    scoped[level](message);
   });
 
   router.handle('app:openExternal', async ({ url }) => {

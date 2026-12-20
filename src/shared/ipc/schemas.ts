@@ -106,7 +106,6 @@ export const invokeSchemas = {
       level: z.enum(['debug', 'info', 'warn', 'error']),
       scope: z.string().max(40),
       message: z.string().max(4000),
-      stack: z.string().max(8000).optional(),
     }),
     output: z.void(),
   },

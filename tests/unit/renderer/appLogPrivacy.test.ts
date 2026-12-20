@@ -26,10 +26,7 @@ const LOOKED_AT = ['src/renderer'];
  * What is not looked at, and why. A file is left out only while it still sends a message or a stack as it is: the test below
  * fails when it does not, so that a file that was mended is taken off this list.
  */
-const LEFT_OUT: Readonly<Record<string, string>> = {
-  'src/renderer/assistant/main.tsx':
-    'the assistant window still sends the message and the stack of an error; its owner changes it with the rest of the window',
-};
+const LEFT_OUT: Readonly<Record<string, string>> = {};
 
 /** What names a failure, or its words: sent as it is, any of them is written to the disk. */
 const FAILURE_WORDS =
@@ -214,6 +211,7 @@ describe('what a window sends to the log', () => {
 
   it('looks at every window that sends, and at nothing that is left out', () => {
     const named: Readonly<Record<string, number>> = {
+      'src/renderer/assistant/main.tsx': 1,
       'src/renderer/circle/controller.ts': 1,
       'src/renderer/circle/main.tsx': 1,
       'src/renderer/dictation/main.tsx': 1,
