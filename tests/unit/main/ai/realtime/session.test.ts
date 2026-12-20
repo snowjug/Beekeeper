@@ -684,6 +684,73 @@ describe('revoking a session', () => {
   });
 });
 
+describe('telling the listeners of a session that ends in the middle of it', () => {
+  it('does not tell a transcript to a listener after the session closed because of another listener: it is told that it closed, and nothing after it', async () => {
+    const world = setup();
+    const connection = await openLive(world);
+    const first: string[] = [];
+    const last: string[] = [];
+    world.session.onEvent((event) => first.push(event.type));
+    world.session.onEvent((event) => {
+      if (event.type === 'transcript') world.session.revoke('hidden');
+    });
+    world.session.onEvent((event) => last.push(event.type));
+
+    connection.emit(words('late private words'));
+
+    expect(eventsOf(world, 'closed')).toHaveLength(1);
+    expect(first).toEqual(['transcript', 'closed']);
+    expect(last).toEqual(['closed']);
+  });
+
+  it('does not tell what the connection said after it was lost because of a listener, and tells the loss', async () => {
+    const world = setup();
+    const connection = await openLive(world);
+    const last: string[] = [];
+    world.session.onEvent((event) => {
+      if (event.type === 'transcript') {
+        // The transport breaks under what this listener sends: the session loses the connection, in the middle of the broadcast.
+        connection.failOn = 'audio';
+        world.session.sendAudio(chunk(20));
+      }
+    });
+    world.session.onEvent((event) => last.push(event.type));
+
+    connection.emit(words('words of the connection that is gone'));
+
+    expect(last).toEqual(['error', 'disconnected']);
+    expect(world.session.stats().state).toBe('lost');
+  });
+
+  it('does not tell that the connection was lost after it told that the session closed, when a listener closes the session on the news', async () => {
+    const world = setup();
+    const connection = await openLive(world);
+    const last: string[] = [];
+    world.session.onEvent((event) => {
+      if (event.type === 'disconnected') world.session.revoke('hidden');
+    });
+    world.session.onEvent((event) => last.push(event.type));
+
+    connection.emit({ type: 'closed' });
+
+    expect(last).toEqual(['closed']);
+  });
+
+  it('still tells that the connection was lost to the listeners that are left when a listener opens another connection at once', async () => {
+    const world = setup();
+    const connection = await openLive(world);
+    const last: string[] = [];
+    world.session.onEvent((event) => {
+      if (event.type === 'disconnected') void world.session.open();
+    });
+    world.session.onEvent((event) => last.push(event.type));
+
+    connection.emit({ type: 'closed' });
+
+    expect(last).toEqual(['disconnected']);
+  });
+});
+
 describe('interrupting an answer', () => {
   async function playing(options: Parameters<typeof setup>[0] = {}) {
     const world = setup(options);

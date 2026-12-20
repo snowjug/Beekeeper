@@ -782,7 +782,13 @@ class Session implements RealtimeSession {
   }
 
   private emit(event: RealtimeSessionEvent): void {
+    const epoch = this.epoch;
+    const news = event.type === 'error' || event.type === 'disconnected';
     for (const listener of [...this.listeners]) {
+      // A listener ended the session, or moved it to another connection: what was being told is of the one before. The
+      // listeners that were left have been told of the end already (a closed session says nothing after it was told closed),
+      // and the news that the connection was lost is still theirs while the session lives, not the words that it had.
+      if (this.epoch !== epoch && (this.state === 'closed' || !news)) return;
       try {
         listener(event);
       } catch (error) {
