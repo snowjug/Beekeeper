@@ -8,6 +8,7 @@ import { emptyUsageFile, UsageFileSchema, type UsageFile } from '@shared/ai/usag
 import type { ChatProvider, ChatRequest } from '@main/ai/chat';
 import { AiError } from '@main/ai/errors';
 import { describeFallback, streamWithFallback, type RunEvent } from '@main/ai/fallback';
+import { createWireProvider } from '@main/ai/openaiWire';
 import {
   estimateInputTokens,
   estimateTokens,
@@ -750,6 +751,81 @@ describe('counting a request that gave nothing to show for it', () => {
     const list = [provider(CLOUD), withheld(4000), { type: 'done', reason: 'length' } as const];
     await drain(meter.observe(events(list), REQUEST));
     expect(() => meter.assertAllowed(CLOUD)).toThrow(/spending limit/);
+  });
+});
+
+describe('an answer that was declined and went on being written', () => {
+  const frame = (delta: Record<string, unknown>, finish: string | null = null) => ({
+    choices: [{ index: 0, delta, finish_reason: finish }],
+  });
+  const call = (args: string) => ({
+    tool_calls: [{ index: 0, id: 'c', function: { name: 'open_app', arguments: args } }],
+  });
+
+  /** The frames of a server, read by the real wire provider and counted by the meter, as a run of a cloud model is. */
+  async function ran(frames: readonly unknown[], limit: number | null) {
+    const { meter } = setup(limit);
+    const provider = createWireProvider({
+      info: CLOUD,
+      url: 'http://unused.invalid/v1/chat/completions',
+      headers: () => ({}),
+      body: {},
+      fetch: () =>
+        Promise.resolve(
+          new Response(
+            frames.map((one) => `data: ${JSON.stringify(one)}\n\n`).join('') + 'data: [DONE]\n\n',
+            { status: 200 },
+          ),
+        ),
+    });
+    const tally = meter.tally(REQUEST);
+    const seen: RunEvent[] = [];
+    let failure: unknown;
+    try {
+      const run = streamWithFallback([CLOUD], REQUEST, new AbortController().signal, {
+        open: () => provider,
+        allow: (candidate) => tally.admit(candidate),
+      });
+      for await (const event of tally.observe(run)) seen.push(event);
+    } catch (error) {
+      failure = error;
+    }
+    return { meter, seen, failure };
+  }
+
+  // The request is 100 tokens, and what the answer wrote is 100 more: together they cost more than the limit allows.
+  it.each([
+    ['in the frame of the refusal', [frame({ content: 'x'.repeat(400), refusal: 'No' })]],
+    [
+      'in a frame after the refusal',
+      [frame({ refusal: 'No' }), frame({ content: 'x'.repeat(400) })],
+    ],
+    ['in pieces of the refusal', [frame({ refusal: 'No' }), frame({ refusal: 'x'.repeat(400) })]],
+    ['in a call after the refusal', [frame({ refusal: 'No' }), frame(call('x'.repeat(400)))]],
+  ])('counts what was written %s, and keeps the next cloud request out', async (_where, frames) => {
+    const { meter, seen, failure } = await ran([...frames, frame({}, 'content_filter')], 0.0005);
+    expect(failure).toBeInstanceOf(AiError);
+    expect(failure).toMatchObject({ kind: 'content-filter' });
+    expect(seen.some((event) => event.type === 'text' || event.type === 'tool-call')).toBe(false);
+    expect(meter.summary().total).toMatchObject({ requests: 1, inputTokens: 100 });
+    // A refusal is counted as words are: about four characters to a token, rounded up. It is an estimate.
+    expect(meter.summary().total.outputTokens).toBeGreaterThanOrEqual(100);
+    expect(() => meter.assertAllowed(CLOUD)).toThrow(/monthly spending limit/i);
+  });
+
+  it('counts what the provider reported and not the estimate, whatever was written after the refusal', async () => {
+    const reported = { choices: [], usage: { prompt_tokens: 50, completion_tokens: 3 } };
+    const { meter } = await ran(
+      [
+        frame({ refusal: 'No' }),
+        frame({ content: 'x'.repeat(4000) }),
+        reported,
+        frame({}, 'content_filter'),
+      ],
+      0.0005,
+    );
+    expect(meter.summary().total).toMatchObject({ requests: 1, inputTokens: 50, outputTokens: 3 });
+    expect(() => meter.assertAllowed(CLOUD)).not.toThrow();
   });
 });
 

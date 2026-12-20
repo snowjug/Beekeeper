@@ -485,6 +485,95 @@ describe('what the server says it used, next to a refusal', () => {
   });
 });
 
+describe('what an answer goes on to write after it was declined, and what a refusal is written in', () => {
+  const words = 'x'.repeat(400);
+  const refusalOf = (text: string) =>
+    event({ choices: [{ index: 0, delta: { refusal: text }, finish_reason: null }] });
+  const handedOver = (events: readonly ChatEvent[]): ChatEvent[] =>
+    events.filter(
+      (item) => item.type === 'text' || item.type === 'tool-call' || item.type === 'done',
+    );
+
+  it('counts the words of a refusal that comes in pieces, and hands over none of them', async () => {
+    const harness = setup(() =>
+      sseResponse([refusalOf('No'), refusalOf(words), finish('content_filter'), DONE]),
+    );
+    const { events, error } = await collect(harness);
+    expect(error).toMatchObject({ kind: 'content-filter' });
+    expect(events).toEqual([{ type: 'withheld', characters: 'No'.length + words.length }]);
+  });
+
+  it('counts the words of a refusal that comes beside the words of the answer', async () => {
+    const frame = event({ choices: [{ index: 0, delta: { content: words, refusal: 'No' } }] });
+    const harness = setup(() => sseResponse([frame, finish('content_filter'), DONE]));
+    const { events, error } = await collect(harness);
+    expect(error).toMatchObject({ kind: 'content-filter' });
+    expect(events).toEqual([{ type: 'withheld', characters: words.length + 'No'.length }]);
+  });
+
+  it('counts the words that come in a frame after the refusal, and hands over none of them', async () => {
+    const harness = setup(() =>
+      sseResponse([refusalOf('No'), delta(words), finish('content_filter'), DONE]),
+    );
+    const { events, error } = await collect(harness);
+    expect(error).toMatchObject({ kind: 'content-filter' });
+    expect(events).toEqual([{ type: 'withheld', characters: 'No'.length + words.length }]);
+  });
+
+  it('counts a call that comes after the refusal, in pieces, and hands over none of it', async () => {
+    const harness = setup(() =>
+      sseResponse([
+        refusalOf('No'),
+        toolDelta(0, { id: 'c', function: { name: 'open_app', arguments: '{"text":"' } }),
+        toolDelta(0, { function: { arguments: words } }),
+        finish('tool_calls'),
+        DONE,
+      ]),
+    );
+    const { events, error } = await collect(harness);
+    expect(error).toMatchObject({ kind: 'content-filter' });
+    expect(handedOver(events)).toEqual([]);
+    expect(events).toEqual([
+      {
+        type: 'withheld',
+        characters: 'No'.length + 'open_app'.length + '{"text":"'.length + words.length,
+      },
+    ]);
+  });
+
+  it('goes on counting only as far as an answer may go, and is still the refusal', async () => {
+    // Under the length that a line may have, and more than an answer may hold in all.
+    const big = 'x'.repeat(900_000);
+    const harness = setup(() =>
+      sseResponse([refusalOf('No'), delta(big), delta(big), delta(big), delta('never counted')]),
+    );
+    const { events, error } = await collect(harness);
+    expect(error).toMatchObject({ kind: 'content-filter' });
+    // Up to the frame that went over the bound, and not a word after it.
+    expect(events).toEqual([{ type: 'withheld', characters: 'No'.length + 3 * big.length }]);
+  });
+
+  it('still says what the server used, wherever it says so after the refusal', async () => {
+    const harness = setup(() =>
+      sseResponse([refusalOf('No'), delta(words), usageChunk(100, 3), DONE]),
+    );
+    const { events, error } = await collect(harness);
+    expect(error).toMatchObject({ kind: 'content-filter' });
+    expect(events).toEqual([
+      { type: 'usage', inputTokens: 100, outputTokens: 3 },
+      { type: 'withheld', characters: 'No'.length + words.length },
+    ]);
+  });
+
+  it('is no refusal, and no unreadable choice, when the refusal field holds something that is no words', async () => {
+    const frame = event({ choices: [{ index: 0, delta: { content: 'Hello', refusal: 5 } }] });
+    const harness = setup(() => sseResponse([frame, finish('stop'), DONE]));
+    const { events, error } = await collect(harness);
+    expect(error).toBeNull();
+    expect(events).toContainEqual({ type: 'text', delta: 'Hello' });
+  });
+});
+
 describe('a refusal, and what goes wrong after it', () => {
   const blocked = { error: { code: 'content_filter', message: 'blocked' } };
 
@@ -515,9 +604,10 @@ describe('a refusal, and what goes wrong after it', () => {
       sseResponse([event(blocked), usageChunk(100, 200), delta('more words'), DONE]),
     );
     const { events, error } = await collect(harness);
+    // The words that came after the refusal are not handed over; they were written all the same, and are counted.
     expect(events).toEqual([
       { type: 'usage', inputTokens: 100, outputTokens: 200 },
-      { type: 'withheld', characters: 0 },
+      { type: 'withheld', characters: 'more words'.length },
     ]);
     expect(error).toMatchObject({ kind: 'content-filter' });
   });

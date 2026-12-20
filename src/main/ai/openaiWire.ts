@@ -123,6 +123,9 @@ const ChoiceSchema = z.object({
   delta: z
     .object({
       content: z.string().nullish(),
+      // Read to count the words of a refusal, which are written and billed like any others (what makes a refusal is in
+      // `RefusalSchema`): anything in this place that is not words is nothing, and does not make the choice unreadable.
+      refusal: z.string().nullish().catch(undefined),
       tool_calls: z.array(ToolCallSchema).nullish(),
     })
     .nullish(),
@@ -217,7 +220,7 @@ class Assembler {
   private settled = false;
   private readonly handedOver = new Set<number>();
   private characters = 0;
-  /** What the frames that were declined had in their words: written and billed, and handed over to no one. */
+  /** What the answer wrote from its refusal on, and in the frame that declined it: written and billed, and handed over to no one. */
   private declinedChars = 0;
 
   constructor(private readonly label: string) {}
@@ -258,8 +261,12 @@ class Assembler {
       }
     }
 
-    // A refused answer is over: whatever the server goes on to say is not handed over, and no error of it is a failure.
-    if (this.filtered) return;
+    // A refused answer is over: whatever the server goes on to say is not handed over, and no error of it is a failure. What
+    // it goes on to write was written, and billed, all the same: how much of it is counted, and nothing else of it is told.
+    if (this.filtered) {
+      this.decline(readChoices(chunk.choices).list);
+      return;
+    }
 
     // Whether the frame says that the answer was declined is settled before anything else in it is looked at: its words and
     // its calls are not handed over, and an error that comes with the refusal is the refusal, which nobody else is asked to
@@ -295,13 +302,16 @@ class Assembler {
   }
 
   /**
-   * The answer was declined: what the frame wrote is counted as written and handed over to no one (no word of it, no call
-   * of it), and the answer is a refusal from here on.
+   * The answer was declined, or goes on after it was: what a frame wrote is counted as written and handed over to no one (no
+   * word of it, no refusal, no call of it), and the answer is a refusal from here on. What is counted is how much was
+   * written, up to the same bound as any answer: a server that goes on after a refusal does not go on for ever.
    */
   private decline(choices: readonly Choice[]): void {
     this.filtered = true;
     for (const choice of choices) {
-      this.declinedChars += choice.delta?.content?.length ?? 0;
+      const written = (choice.delta?.content?.length ?? 0) + (choice.delta?.refusal?.length ?? 0);
+      this.declinedChars += written;
+      this.count(written);
       for (const call of choice.delta?.tool_calls ?? []) this.addToolCall(call);
     }
   }
@@ -319,7 +329,8 @@ class Assembler {
   }
 
   /**
-   * Says how much the model wrote in calls that were never handed over: they were produced and billed all the same.
+   * Says how much the model wrote that was never handed over: calls that were cut off, and the words and the calls of an
+   * answer that was declined (its refusal, and what came after it, included). It was produced and billed all the same.
    * Nothing is said when there is nothing to say, except for a refusal, which is a request that was answered.
    */
   *withhold(): Generator<ChatEvent> {
