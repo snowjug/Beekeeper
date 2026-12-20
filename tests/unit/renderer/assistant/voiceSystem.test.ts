@@ -1767,6 +1767,52 @@ describe('the voice system: the answer to the question of a task', () => {
     expect(recognition(1).options).toEqual({ answering: false });
   });
 
+  describe('after an attempt that came to nothing (c-cor 062026 F3)', () => {
+    /** The button is pressed again for the same question: a second capture opens, and the bar says that it is for the question. */
+    const retry = async (bed: Bed, opened: number): Promise<void> => {
+      expect(store().answering).toBeNull();
+      const again = bed.hooks.listenForAnswer('t1', 3);
+      await settle();
+      expect(hoisted.openMic).toHaveBeenCalledTimes(opened + 1);
+      expect(store().answering).toEqual({ taskId: 't1', questionId: 3 });
+      bed.open(opened);
+      await again;
+    };
+
+    it('can be asked again when nobody spoke', async () => {
+      const bed = await boot();
+      await answerByVoice(bed);
+
+      bed.frames.run(82);
+      await settle();
+
+      expect(store().notice?.text).toBe("I didn't hear anything. Try again, or type your request.");
+      await retry(bed, 1);
+    });
+
+    it('can be asked again when nothing was made out of what was said', async () => {
+      const bed = await boot();
+      const mic = await answerByVoice(bed);
+
+      await say(bed, mic, 0, '');
+
+      expect(bed.answer).not.toHaveBeenCalled();
+      await retry(bed, 1);
+    });
+
+    it('can be asked again when the microphone could not be opened', async () => {
+      const bed = await boot();
+      store().upsertTask(QUESTION);
+      const started = bed.hooks.listenForAnswer('t1', 3);
+      await settle();
+      bed.opens[0]?.reject(new MicError('busy', 'in use'));
+      await started;
+      await settle();
+
+      await retry(bed, 1);
+    });
+  });
+
   it('gives it to the question even when the words are an order: they are that answer and nothing else', async () => {
     const bed = await boot();
     const mic = await answerByVoice(bed);

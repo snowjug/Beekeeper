@@ -533,8 +533,10 @@ export function createVoiceSystem({ bridge, submit, answer }: VoiceSystemDeps): 
   const dispatch = (event: VoiceEvent): void => {
     const step = voiceStep(loop, event);
     loop = step.state;
-    // A stop or a capture of its own moves the epoch: what was asked for with the one before is not for the next.
-    if (route !== null && route.epoch !== loop.epoch) setRoute(null);
+    // A stop or a capture of its own moves the epoch: what was asked for with the one before is not for the next. A capture that
+    // came to nothing (nobody spoke, nothing was made out of what was said, the microphone failed) ends the loop with the same
+    // epoch, and is over as well: the question may be answered by voice again.
+    if (route !== null && (route.epoch !== loop.epoch || loop.mode === 'idle')) setRoute(null);
     const conversing = loop.mode === 'conversation';
     if (store.getState().conversation !== conversing) store.getState().setConversation(conversing);
     for (const effect of step.effects) perform(effect);
