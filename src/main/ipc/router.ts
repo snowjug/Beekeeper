@@ -3,6 +3,7 @@ import type { Logger } from '@shared/logger';
 import { canInvoke, INVOKE_CHANNELS, type InvokeChannel } from '@shared/ipc/channels';
 import type { InvokeOutput, InvokeParsed } from '@shared/ipc/schemas';
 import type { WindowRole } from '@shared/windows';
+import { answerFor } from './settingsViewFor';
 import { validateInvoke } from './validate';
 
 export interface IpcContext {
@@ -53,7 +54,12 @@ export class IpcRouter {
       }
 
       try {
-        return await handler(validation.data, { role, sender: event.sender });
+        // The settings are answered as far as the window is given them, whatever the handler returned.
+        return answerFor(
+          channel,
+          role,
+          await handler(validation.data, { role, sender: event.sender }),
+        );
       } catch (error) {
         this.deps.logger.error(`IPC handler failed: ${channel}`, error);
         throw new Error(error instanceof Error ? error.message : 'Unexpected error');

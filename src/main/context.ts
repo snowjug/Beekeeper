@@ -57,6 +57,7 @@ export interface AppContext {
   audit: () => AuditLog;
   models: ModelManager;
   updates: UpdateController;
+  /** The whole settings view. The router and the window manager give each window the part of it that its page reads. */
   settingsView: () => SettingsView;
   quit: () => void;
 }

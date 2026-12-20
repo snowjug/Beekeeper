@@ -64,6 +64,7 @@ export function registerCoreHandlers(router: IpcRouter, ctx: AppContext): void {
   });
 
   // ---- settings & hotkeys -------------------------------------------------------------------
+  // The router answers each window with the part of the view that it is given (see settingsViewFor.ts).
   router.handle('settings:get', () => ctx.settingsView());
   router.handle('settings:update', (patch) => {
     ctx.settings.update(patch);

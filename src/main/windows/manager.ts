@@ -10,6 +10,7 @@ import { canReceive, type EventChannel } from '@shared/ipc/channels';
 import type { EventPayload } from '@shared/ipc/schemas';
 import type { Logger } from '@shared/logger';
 import { APP_ORIGIN, ROLE_PAGE, WINDOW_ROLES, type WindowRole } from '@shared/windows';
+import { payloadFor } from '../ipc/settingsViewFor';
 import type { AppPaths } from '../paths';
 import { backdropFor, parseWindowsBuild, type BackdropMaterial } from './material';
 
@@ -94,13 +95,23 @@ export class WindowManager {
     return win;
   }
 
-  /** Sends an event to one window (queued while its page is still loading). */
+  /**
+   * Sends an event to one window (queued while its page is still loading). The settings view goes as the part of it that the
+   * window is given, whoever sends it: this is the one place that every event passes.
+   */
   send<C extends EventChannel>(role: WindowRole, channel: C, payload: EventPayload<C>): void {
     if (!canReceive(role, channel)) return;
     const win = this.get(role);
     if (!win) return;
+    let given: unknown;
+    try {
+      given = payloadFor(channel, role, payload);
+    } catch (error) {
+      this.deps.logger.error(`Refused to send ${channel} to the ${role} window`, error);
+      return;
+    }
     const deliver = (): void => {
-      if (!win.isDestroyed()) win.webContents.send(channel, payload);
+      if (!win.isDestroyed()) win.webContents.send(channel, given);
     };
     if (this.loaded.has(role)) {
       deliver();
