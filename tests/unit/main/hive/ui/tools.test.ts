@@ -1482,6 +1482,30 @@ describe('waiting for a change', () => {
     expect(sleep.mock.calls.filter(([milliseconds]) => milliseconds === POLL_MS)).toHaveLength(2);
   });
 
+  it('tells a change when two reads in a row show it, though the program lists the boxes of words in another order each time (c-adv 213635 F5)', async () => {
+    const words = (control: string, text: string, y: number): UiText => ({
+      control,
+      text,
+      rect: { x: 10, y, width: 300, height: 20 },
+    });
+    const first = words('A', 'new A', 10);
+    const second = words('B', 'new B', 50);
+    const listed = (...texts: UiText[]) => readOf([SAVE, OPEN], { texts });
+    const polls = Math.ceil((SECONDS * 1000) / POLL_MS);
+    const { run, task, reader } = await watching(
+      Array.from({ length: polls + 1 }, (_, at) =>
+        at % 2 === 0 ? listed(first, second) : listed(second, first),
+      ),
+    );
+    const outcome = await run(task, 'wait_for_change', { seconds: SECONDS });
+    expect(outcome.status).toBe('done');
+    expect(outcome.observation).toContain('Something changed in the window');
+    expect(outcome.observation).toContain('There are words in "A" now.');
+    expect(outcome.observation).toContain('There are words in "B" now.');
+    expect(outcome.observation).not.toContain('seen once');
+    expect(reader.calls).toHaveLength(2);
+  });
+
   it('tells a change of the title that is past the end of what is shown of it, when two reads in a row show it, and does not say that nothing changed (c-cor 101305 F4)', async () => {
     const shown = `${'x'.repeat(MAX_UI_TITLE_CHARS - 1)}\u2026`;
     const titled = (ending: string) =>

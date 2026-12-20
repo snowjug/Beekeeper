@@ -690,6 +690,27 @@ function pairWords(
   };
 }
 
+/** A block of words as it is told: where it lies in the window and what it says. */
+interface Told {
+  place: UiRect;
+  words: string;
+}
+
+const compareText = (left: string, right: string): number =>
+  left < right ? -1 : left > right ? 1 : 0;
+
+/**
+ * The order that blocks of words are told in: from the top of the window and from its left, the larger first where two begin at
+ * one place, and then by what they say. A program lists its boxes in any order, and the same change is told in the same words, and by
+ * the same fingerprint, whatever order that is: a wait takes two reads to show one change when their fingerprints are the same.
+ */
+const inWindowOrder = (left: Told, right: Told): number =>
+  left.place.y - right.place.y ||
+  left.place.x - right.place.x ||
+  right.place.width - left.place.width ||
+  right.place.height - left.place.height ||
+  compareText(left.words, right.words);
+
 /** What a window that was read twice is told to have, when one of the two reads did not give the whole window. */
 export const NOT_WHOLE =
   'Not every control of the window was read, so controls that came or went cannot be told.';
@@ -713,7 +734,9 @@ export const STATES_UNKNOWN =
  * not read (a limit was reached, or a step failed). The same holds for the words: a block of them that is only in one of
  * the reads is told as gone or new only when neither read left words out or was cut or failed. Controls and blocks of words
  * that are called the same (or not at all) are paired by what they are and where they lie, never by where they come in the
- * list: a program lists them in another order without any of them having changed.
+ * list: a program lists them in another order without any of them having changed. For the same reason what is told of the words
+ * is told in an order that is not the program's (by the names of the controls, and then by where the blocks lie), so that the
+ * fingerprint of a change is the same whatever order the boxes are listed in.
  */
 export function changesBetween(before: UiWindow, after: UiWindow): Changes {
   if (before.handle !== after.handle || before.pid !== after.pid) {
@@ -811,27 +834,35 @@ export function changesBetween(before: UiWindow, after: UiWindow): Changes {
       ...before.texts.map((one) => one.control),
       ...after.texts.map((one) => one.control),
     ]),
-  ];
+  ].sort(compareText);
   for (const name of names) {
     const was = before.texts.filter((one) => one.control === name);
     const now = after.texts.filter((one) => one.control === name);
     const blocks = pairWords(was, now, { before: frameBefore, after: frameAfter });
+    const edited: Told[] = [];
     for (const [at, next] of blocks.pairs) {
       const earlier = was[at] as UiText;
       const later = now[next] as UiText;
       if (!sameWords(asRead(earlier.text), asRead(later.text))) {
-        strong.push(`The words in ${nameOfWords(name)} changed.`);
-        details.push(`${name}\n${readable(later.text)}`);
+        edited.push({ place: inside(earlier.rect, frameBefore), words: readable(later.text) });
       }
+    }
+    for (const { words } of edited.sort(inWindowOrder)) {
+      strong.push(`The words in ${nameOfWords(name)} changed.`);
+      details.push(`${name}\n${words}`);
     }
     for (let lost = 0; lost < blocks.gone.length; lost += 1) {
       if (wordsKnown) strong.push(`The words in ${nameOfWords(name)} are gone.`);
       else wordsUnknown = true;
     }
-    for (const at of blocks.added) {
+    const came = blocks.added.map((at): Told => {
+      const block = now[at] as UiText;
+      return { place: inside(block.rect, frameAfter), words: readable(block.text) };
+    });
+    for (const { words } of came.sort(inWindowOrder)) {
       if (wordsKnown) {
         strong.push(`There are words in ${nameOfWords(name)} now.`);
-        details.push(`${name}\n${readable((now[at] as UiText).text)}`);
+        details.push(`${name}\n${words}`);
       } else {
         wordsUnknown = true;
       }

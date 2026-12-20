@@ -2100,6 +2100,92 @@ describe('what changed between two reads of a window', () => {
       expect(one.strong).toEqual(other.strong);
       expect(one.fingerprint).not.toBe(other.fingerprint);
     });
+
+    describe('when the program lists the boxes of words in another order each time (c-adv 213635 F5)', () => {
+      const named = (name: string, text: string, y: number): UiText => ({
+        control: name,
+        text,
+        rect: rect(10, y, 300, 20),
+      });
+      const holding = (...texts: UiText[]): UiWindow => ({ ...copy(), texts });
+
+      it('is the same for the boxes of two controls that came, however they are listed', () => {
+        const came = [named('A', 'new A', 10), named('B', 'new B', 50)];
+        const listed = changesBetween(holding(), holding(...came));
+        expect(listed.strong).toEqual([
+          'There are words in "A" now.',
+          'There are words in "B" now.',
+        ]);
+        expect(changesBetween(holding(), holding(...[...came].reverse()))).toEqual(listed);
+      });
+
+      it('is the same for the boxes of two controls that changed, in whatever order either read lists them', () => {
+        const was = [named('A', 'one', 10), named('B', 'two', 50)];
+        const now = [named('A', 'one edited', 10), named('B', 'two edited', 50)];
+        const straight = changesBetween(holding(...was), holding(...now));
+        expect(straight.strong).toEqual(['The words in "A" changed.', 'The words in "B" changed.']);
+        for (const [earlier, later] of [
+          [[...was].reverse(), now],
+          [was, [...now].reverse()],
+          [[...was].reverse(), [...now].reverse()],
+        ] as const) {
+          expect(changesBetween(holding(...earlier), holding(...later))).toEqual(straight);
+        }
+      });
+
+      it('is the same for boxes that lie one over the other and were all changed, however the boxes that they changed to are listed', () => {
+        const pages = (...words: string[]): UiWindow =>
+          holding(...words.map((one) => named('', one, 20)));
+        const straight = changesBetween(
+          pages('first', 'second'),
+          pages('first again', 'second again'),
+        );
+        expect(
+          changesBetween(pages('first', 'second'), pages('second again', 'first again')),
+        ).toEqual(straight);
+      });
+
+      property(
+        'is the same for any boxes that came, changed or went, whatever order either read lists them in',
+        (random) => {
+          const names = ['', 'A', 'B'];
+          const was = random.list(1, 4, (at) =>
+            named(
+              random.pick(names),
+              `words ${at} ${random.text(1, 5, [...'abcdef'])}`,
+              20 + at * 60,
+            ),
+          );
+          const now: UiText[] = [];
+          for (const one of was) {
+            const fate = random.int(0, 2);
+            if (fate === 0) now.push(one);
+            else if (fate === 1) now.push({ ...one, text: `${one.text} edited` });
+          }
+          now.push(
+            ...random.list(0, 2, (at) =>
+              named(
+                random.pick(names),
+                `came ${at} ${random.text(1, 4, [...'abcdef'])}`,
+                400 + at * 60,
+              ),
+            ),
+          );
+          const shuffled = <T>(items: readonly T[]): T[] => {
+            const result = [...items];
+            for (let at = result.length - 1; at > 0; at -= 1) {
+              const other = random.int(0, at);
+              [result[at], result[other]] = [result[other] as T, result[at] as T];
+            }
+            return result;
+          };
+          const straight = changesBetween(holding(...was), holding(...now));
+          expect(changesBetween(holding(...shuffled(was)), holding(...shuffled(now)))).toEqual(
+            straight,
+          );
+        },
+      );
+    });
   });
 
   function wild(random: Random): UiWindow {
