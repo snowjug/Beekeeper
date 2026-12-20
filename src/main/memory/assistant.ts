@@ -23,13 +23,15 @@ export interface MemoryAssistantDeps {
   newId: () => string;
 }
 
-/** What was shown last, which the next "forget that" or "forget number 2" is about. */
+/** What was shown last: a numbered list ("forget number 2" is about it), or the one memory that was just kept or offered for forgetting ("forget that"). */
 interface Shown {
   /** The memories in the order of the list that the user saw, each with the version that was seen. */
   items: Array<{ id: string; version: number }>;
   at: number;
   /** The generation of the store when it was shown: a forget or a change of mode since makes it a list that is no longer the user's. */
   generation: number;
+  /** Which of the two that were shown came last: what "forget that" is about when both are still good. */
+  order: number;
 }
 
 /** How long a list that was shown is what "forget that" is about. */
@@ -186,9 +188,27 @@ const NOT_UNDERSTOOD: Record<NotUnderstood, Words> = {
 };
 
 export class MemoryAssistant {
-  private shown: Shown | null = null;
+  /**
+   * The numbered list that was shown last ("what do you remember", "Which one?"): the numbers of "forget number 2" are the numbers of THIS list, and a card
+   * that is not a list (the one that says "Remembered") does not take its place.
+   */
+  private listed: Shown | null = null;
+  /** The one memory that was kept, or offered for forgetting, last: what "forget that" is about when it came after the list. */
+  private touched: Shown | null = null;
+  private shownCount = 0;
 
   constructor(private readonly deps: MemoryAssistantDeps) {}
+
+  /** A thing that was shown now, to the store as it is. */
+  private shownNow(items: Array<{ id: string; version: number }>, now: number): Shown {
+    this.shownCount += 1;
+    return {
+      items,
+      at: now,
+      generation: this.deps.store.generation,
+      order: this.shownCount,
+    };
+  }
 
   /**
    * What the store asks again when the turn of a change that the assistant asked for comes: what was so when it was asked for may not be so when it is
@@ -266,11 +286,7 @@ export class MemoryAssistant {
         ? await this.deps.store.remember(text, 'fact', undefined, guard)
         : await this.deps.store.remember(text, 'preference', typed, guard);
     if (!result.ok) return this.say(now, REFUSED[result.reason]);
-    this.shown = {
-      items: [{ id: result.item.id, version: result.item.version }],
-      at: now,
-      generation: this.deps.store.generation,
-    };
+    this.touched = this.shownNow([{ id: result.item.id, version: result.item.version }], now);
     return {
       cards: [
         this.status(now, {
@@ -304,11 +320,7 @@ export class MemoryAssistant {
 
   /** Another browser is told than the one that is kept: nothing is changed, and the old one is offered for forgetting, which is the next thing to say. */
   private differentBrowser(now: number, old: MemoryItem): MemoryAnswer {
-    this.shown = {
-      items: [{ id: old.id, version: old.version }],
-      at: now,
-      generation: this.deps.store.generation,
-    };
+    this.touched = this.shownNow([{ id: old.id, version: old.version }], now);
     return {
       cards: [
         this.status(now, {
@@ -329,18 +341,18 @@ export class MemoryAssistant {
       return this.say(now, REFUSED[view.state]);
     const newest = newestFirst(view.items);
     if (newest.length === 0) {
-      this.shown = null;
+      this.listed = null;
+      this.touched = null;
       return this.say(now, {
         title: 'I do not remember anything yet',
         detail: 'Say "remember that" and then what to remember.',
       });
     }
     const listed = newest.slice(0, LISTED);
-    this.shown = {
-      items: listed.map(({ id, version }) => ({ id, version })),
-      at: now,
-      generation: this.deps.store.generation,
-    };
+    this.listed = this.shownNow(
+      listed.map(({ id, version }) => ({ id, version })),
+      now,
+    );
     const more = newest.length - listed.length;
     return {
       cards: [
@@ -356,7 +368,10 @@ export class MemoryAssistant {
   }
 
   private async forgetThat(now: number, guard: MemoryGuard): Promise<MemoryAnswer | null> {
-    const shown = this.currentList(now);
+    const list = this.current('listed', now);
+    const one = this.current('touched', now);
+    // "That" is what came last: the list that was shown, or the one memory that was kept or offered for forgetting after it.
+    const shown = list !== null && (one === null || list.order > one.order) ? list : one;
     if (shown === null) return null;
     if (this.deps.readOnly()) return this.say(now, READ_ONLY);
     if (shown.items.length > 1) return this.which(now, shown);
@@ -370,7 +385,8 @@ export class MemoryAssistant {
     guard: MemoryGuard,
   ): Promise<MemoryAnswer> {
     if (this.deps.readOnly()) return this.say(now, READ_ONLY);
-    const shown = this.currentList(now);
+    // The numbers are the numbers of the list that was shown, and of no other card.
+    const shown = this.current('listed', now);
     if (shown === null) {
       return this.say(now, {
         title: 'Which one?',
@@ -404,18 +420,20 @@ export class MemoryAssistant {
     guard: MemoryGuard,
   ): Promise<MemoryAnswer> {
     const result = await this.deps.store.forget(chosen.id, chosen.version, guard);
-    // Whatever the answer is, the list that was shown is not what the numbers mean any more.
-    this.shown = null;
+    // Whatever the answer is, what was shown is not what the numbers, or "that", mean any more.
+    this.listed = null;
+    this.touched = null;
     if (result.ok) return this.say(now, { title: 'Forgotten', speech: 'Forgotten.' }, 'success');
     return this.say(now, NOT_FORGOTTEN[result.reason] ?? REFUSED[result.reason]);
   }
 
-  /** What was shown, when it is still the list that the numbers mean; else it is dropped. */
-  private currentList(now: number): Shown | null {
-    const { shown } = this;
+  /** What was shown in that way, when it is still good: not older than five minutes and not from before a forget or a change of mode; else it is dropped. */
+  private current(which: 'listed' | 'touched', now: number): Shown | null {
+    const shown = which === 'listed' ? this.listed : this.touched;
     if (shown === null) return null;
     if (now - shown.at > SHOWN_FOR_MS || shown.generation !== this.deps.store.generation) {
-      this.shown = null;
+      if (which === 'listed') this.listed = null;
+      else this.touched = null;
       return null;
     }
     return shown;
@@ -427,7 +445,7 @@ export class MemoryAssistant {
     const items = shown.items.flatMap(({ id }) => byId.get(id) ?? []);
     if (items.length !== shown.items.length) {
       // What was listed is not all there any more: the list is asked for again.
-      this.shown = null;
+      this.listed = null;
       return this.say(now, {
         title: 'That has changed',
         detail: 'Ask me what I remember to see it again.',

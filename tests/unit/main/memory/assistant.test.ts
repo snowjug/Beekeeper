@@ -504,6 +504,97 @@ describe('MemoryAssistant: forgetting', () => {
   });
 });
 
+// p5-code-review (P0): a card that is not a list (the "Remembered" card) took the place of the numbered list that was shown, so that "forget number 1" forgot
+// the memory that had just been remembered, and not the one that the list showed as number 1.
+describe('MemoryAssistant: the numbers of a list stay the numbers of the list, whatever is remembered after it', () => {
+  it('forgets the memory that the list showed as number 1, though another was remembered after the list', async () => {
+    const { store, say } = setup();
+    store.add('my cat is Mo');
+    await say('what do you remember');
+    await say('remember that my dog is Bo');
+    const answer = await say('forget number 1');
+    expect(store.calls.at(-1)).toBe('forget memory-0001 1');
+    expect(store.items.map((item) => item.text)).toEqual(['my dog is Bo']);
+    expect(statusOf(answer?.cards ?? []).title).toBe('Forgotten');
+  });
+
+  it('forgets what was just remembered when told to forget that, though a list was shown before it', async () => {
+    const { store, say } = setup();
+    store.add('my cat is Mo');
+    await say('what do you remember');
+    await say('remember that my dog is Bo');
+    await say('forget that');
+    expect(store.calls.at(-1)).toBe('forget memory-0002 1');
+    expect(store.items.map((item) => item.text)).toEqual(['my cat is Mo']);
+  });
+
+  it('asks which one when the list was shown after what was remembered: "that" is then the list', async () => {
+    const { store, say } = setup();
+    store.add('my cat is Mo');
+    await say('remember that my dog is Bo');
+    await say('what do you remember');
+    const answer = await say('forget that');
+    expect(textOf(answer?.cards ?? []).title).toBe('Which one?');
+    expect(store.calls.filter((call) => call.startsWith('forget '))).toEqual([]);
+  });
+
+  it('does not take a number of what was only remembered: it asks to be asked for the list first', async () => {
+    const { store, say } = setup();
+    await say('remember that my dog is Bo');
+    const answer = await say('forget number 1');
+    expect(statusOf(answer?.cards ?? []).title).toBe('Which one?');
+    expect(statusOf(answer?.cards ?? []).detail).toMatch(/what do you remember/);
+    expect(store.calls.filter((call) => call.startsWith('forget '))).toEqual([]);
+  });
+
+  it('forgets nothing by a number or by "that" once what was shown is forgotten: neither the list nor the last thing remembered is good any more', async () => {
+    const { store, say } = setup();
+    store.add('my cat is Mo');
+    await say('what do you remember');
+    await say('remember that my dog is Bo');
+    await say('forget number 1');
+    expect(await say('forget that')).toBeNull();
+    expect(statusOf((await say('forget number 1'))?.cards ?? []).title).toBe('Which one?');
+    expect(store.calls.filter((call) => call.startsWith('forget '))).toHaveLength(1);
+  });
+
+  it('does not try again when the memory refused to forget: neither the list nor what was remembered is good after any answer', async () => {
+    const { store, say } = setup();
+    store.add('my cat is Mo');
+    await say('what do you remember');
+    await say('remember that my dog is Bo');
+    store.refuse = 'write-failed';
+    expect(statusOf((await say('forget number 1'))?.cards ?? []).title).toBe(
+      'I could not forget that',
+    );
+    store.refuse = null;
+    expect(statusOf((await say('forget number 1'))?.cards ?? []).title).toBe('Which one?');
+    expect(await say('forget that')).toBeNull();
+    expect(store.items).toHaveLength(2);
+  });
+
+  it('is not about what was remembered a while ago, or before the memory changed in a way that matters', async () => {
+    const { store, say } = setup();
+    await say('remember that my dog is Bo', AT);
+    const later = new Date(AT.getTime() + 5 * 60_000 + 1);
+    expect(await say('forget that', later)).toBeNull();
+    await say('remember that my cat is Mo', AT);
+    store.generation += 1;
+    expect(await say('forget that', AT)).toBeNull();
+    expect(store.calls.filter((call) => call.startsWith('forget '))).toEqual([]);
+  });
+
+  it('is the browser that is kept, when another one is told: the card says to forget that first, though a list was shown before it', async () => {
+    const { store, say } = setup();
+    store.add('my browser is Edge', 1, { key: 'default_browser', value: 'Edge' });
+    store.add('I like tea');
+    await say('what do you remember');
+    await say('remember that my browser is Chrome');
+    await say('forget that');
+    expect(store.items.map((item) => item.text)).toEqual(['I like tea']);
+  });
+});
+
 describe('MemoryAssistant: the buttons of a card are about the memory that the card shows', () => {
   /** What a button of the first card of an answer says. */
   const buttonOf = (answer: { cards: readonly Card[] } | null, at = 0): string => {
