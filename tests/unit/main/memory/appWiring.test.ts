@@ -96,4 +96,11 @@ describe('app.ts puts the memory in', () => {
   it('answers the four channels of the page of the settings through the router, once', () => {
     expect(callsOf('memory.handle')).toEqual([['router']]);
   });
+
+  it('registers the memory with the emergency stop, so that Esc and "stop" reach a change that waits behind another (c-cor 183241 F2)', () => {
+    expect(givenTo('stop.register')).toContainEqual({
+      id: 'STOP_OPERATIONS.memory',
+      cancel: '() => assistantService.cancelMemory()',
+    });
+  });
 });

@@ -459,6 +459,8 @@ export function bootstrap(mainDir: string): AppContext {
     newId: randomUUID,
   });
   stop.register({ id: STOP_OPERATIONS.streams, cancel: () => assistantService.cancelStreams() });
+  // A change of the memory that waits behind another is not made after the user stopped (Esc, "stop", a button, the hotkey).
+  stop.register({ id: STOP_OPERATIONS.memory, cancel: () => assistantService.cancelMemory() });
   // Esc and the Stop buttons also end the command that is under way (an app that is being looked for is not opened after).
   stop.register({
     id: STOP_OPERATIONS.commands,

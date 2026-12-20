@@ -1166,7 +1166,11 @@ describe('requests to the memory', () => {
       locale: 'en',
     });
     expect(asked).toHaveBeenCalledOnce();
-    expect(asked).toHaveBeenCalledWith({ type: 'remember', text: 'my cat is Mo' }, NOW);
+    expect(asked).toHaveBeenCalledWith(
+      { type: 'remember', text: 'my cat is Mo' },
+      NOW,
+      expect.any(AbortSignal),
+    );
   });
 
   it('passes it to no command, no task, no model and no search of the web', async () => {
@@ -1217,7 +1221,7 @@ describe('requests to the memory', () => {
   ])('asks the memory for %j with what it makes of it', async (words, request) => {
     const { service, asked } = withMemory();
     await service.submit(words, 'text');
-    expect(asked).toHaveBeenCalledWith(request, NOW);
+    expect(asked).toHaveBeenCalledWith(request, NOW, expect.any(AbortSignal));
   });
 
   it('goes on as it did when the memory says that it is not its to answer: "forget that" is still the stop of the bar', async () => {

@@ -78,6 +78,13 @@ const OFF: Words = {
   tone: 'warning',
 };
 
+/** What is said when a change that was waiting for its turn was stopped by the user: nothing of the memory was changed. */
+const STOPPED: Words = {
+  title: 'Stopped',
+  detail: 'Nothing was changed.',
+  speech: 'Stopped. Nothing was changed.',
+};
+
 /** What is said when the user tells again what is remembered already. */
 const ALREADY: Words = { title: 'I already remember that', speech: 'I already know that.' };
 
@@ -85,6 +92,7 @@ const ALREADY: Words = { title: 'I already remember that', speech: 'I already kn
 const REFUSED: Record<MemoryRefusal, Words> = {
   off: OFF,
   'read-only': READ_ONLY,
+  cancelled: STOPPED,
   private: {
     title: 'This is a private session',
     detail: 'Nothing is remembered or forgotten in a private session.',
@@ -180,24 +188,37 @@ const NOT_UNDERSTOOD: Record<NotUnderstood, Words> = {
 export class MemoryAssistant {
   private shown: Shown | null = null;
 
-  /**
-   * What the store asks again when the turn of a change that the assistant asked for comes: read-only mode may have been turned on while the change waited
-   * behind another, and the check that was made when it was asked for is not what holds when it is made.
-   */
-  private readonly readOnlyGuard: MemoryGuard = () => (this.deps.readOnly() ? 'read-only' : null);
-
   constructor(private readonly deps: MemoryAssistantDeps) {}
 
   /**
-   * The answer to a request of the memory, or null when it is not the memory's to answer: "forget that" when nothing of it was shown is what the
-   * user says to dismiss the bar.
+   * What the store asks again when the turn of a change that the assistant asked for comes: what was so when it was asked for may not be so when it is
+   * made, because the change may have waited behind another. The user may have stopped it (Esc, "stop"), read-only mode of Guardian may have been turned
+   * on, or the memory turned off. The page of the settings is the user, and has no guard: it may forget what is kept while the memory is off.
    */
-  async answer(request: MemoryRequest, at: Date): Promise<MemoryAnswer | null> {
+  private guardFor(signal: AbortSignal | undefined): MemoryGuard {
+    return () => {
+      if (signal?.aborted === true) return 'cancelled';
+      if (this.deps.readOnly()) return 'read-only';
+      return this.deps.store.mode().enabled ? null : 'off';
+    };
+  }
+
+  /**
+   * The answer to a request of the memory, or null when it is not the memory's to answer: "forget that" when nothing of it was shown is what the
+   * user says to dismiss the bar. `signal` is the request's own, which the emergency stop aborts: a change that is waiting for its turn when it is
+   * aborted is not made.
+   */
+  async answer(
+    request: MemoryRequest,
+    at: Date,
+    signal?: AbortSignal,
+  ): Promise<MemoryAnswer | null> {
     const now = at.getTime();
     const { store } = this.deps;
+    const guard = this.guardFor(signal);
     switch (request.type) {
       case 'forget-that':
-        return this.forgetThat(now);
+        return this.forgetThat(now, guard);
       case 'forget-all':
         return this.say(now, {
           title: 'Forgetting everything is done in Settings',
@@ -213,13 +234,13 @@ export class MemoryAssistant {
     }
     switch (request.type) {
       case 'remember':
-        return this.remember(request.text, now);
+        return this.remember(request.text, now, guard);
       case 'show':
         return this.show(now);
       case 'forget-number':
-        return this.forgetNumber(request.number, now);
+        return this.forgetNumber(request.number, now, guard);
       case 'forget-exact':
-        return this.forgetExact(request, now);
+        return this.forgetExact(request, now, guard);
       case 'not-understood':
         return this.say(now, NOT_UNDERSTOOD[request.why]);
       default:
@@ -227,7 +248,7 @@ export class MemoryAssistant {
     }
   }
 
-  private async remember(text: string, now: number): Promise<MemoryAnswer> {
+  private async remember(text: string, now: number, guard: MemoryGuard): Promise<MemoryAnswer> {
     if (this.deps.readOnly()) return this.say(now, READ_ONLY);
     // A private session keeps nothing, and that is said before anything of the memory is looked at: or a browser that is kept already would be
     // told as remembered, and another offered for forgetting in a session where nothing can be forgotten.
@@ -242,8 +263,8 @@ export class MemoryAssistant {
     }
     const result =
       typed === null
-        ? await this.deps.store.remember(text, 'fact', undefined, this.readOnlyGuard)
-        : await this.deps.store.remember(text, 'preference', typed, this.readOnlyGuard);
+        ? await this.deps.store.remember(text, 'fact', undefined, guard)
+        : await this.deps.store.remember(text, 'preference', typed, guard);
     if (!result.ok) return this.say(now, REFUSED[result.reason]);
     this.shown = {
       items: [{ id: result.item.id, version: result.item.version }],
@@ -334,16 +355,20 @@ export class MemoryAssistant {
     };
   }
 
-  private async forgetThat(now: number): Promise<MemoryAnswer | null> {
+  private async forgetThat(now: number, guard: MemoryGuard): Promise<MemoryAnswer | null> {
     const shown = this.currentList(now);
     if (shown === null) return null;
     if (this.deps.readOnly()) return this.say(now, READ_ONLY);
     if (shown.items.length > 1) return this.which(now, shown);
     const [only] = shown.items;
-    return only === undefined ? null : this.forget(only, now);
+    return only === undefined ? null : this.forget(only, now, guard);
   }
 
-  private async forgetNumber(number: number, now: number): Promise<MemoryAnswer> {
+  private async forgetNumber(
+    number: number,
+    now: number,
+    guard: MemoryGuard,
+  ): Promise<MemoryAnswer> {
     if (this.deps.readOnly()) return this.say(now, READ_ONLY);
     const shown = this.currentList(now);
     if (shown === null) {
@@ -360,23 +385,25 @@ export class MemoryAssistant {
         detail: `The list has ${shown.items.length}.`,
       });
     }
-    return this.forget(chosen, now);
+    return this.forget(chosen, now, guard);
   }
 
   /** The button of a card: the memory that it names, and no other. A memory that is gone, or that was edited since, is told so. */
   private async forgetExact(
     request: { id: string; version: number },
     now: number,
+    guard: MemoryGuard,
   ): Promise<MemoryAnswer> {
     if (this.deps.readOnly()) return this.say(now, READ_ONLY);
-    return this.forget(request, now);
+    return this.forget(request, now, guard);
   }
 
   private async forget(
     chosen: { id: string; version: number },
     now: number,
+    guard: MemoryGuard,
   ): Promise<MemoryAnswer> {
-    const result = await this.deps.store.forget(chosen.id, chosen.version, this.readOnlyGuard);
+    const result = await this.deps.store.forget(chosen.id, chosen.version, guard);
     // Whatever the answer is, the list that was shown is not what the numbers mean any more.
     this.shown = null;
     if (result.ok) return this.say(now, { title: 'Forgotten', speech: 'Forgotten.' }, 'success');

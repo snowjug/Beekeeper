@@ -5,6 +5,8 @@ import type { MemoryView } from '@shared/memory/types';
 import type { WindowRole } from '@shared/windows';
 import { AssistantService } from '@main/assistant/assistantService';
 import { allCommands, createCommandEngine } from '@main/commands';
+import { EmergencyStop } from '@main/guardian/stop';
+import { STOP_OPERATIONS } from '@main/guardian/stopReport';
 import { createMemory, type Memory } from '@main/memory/compose';
 import type { MemoryFileName, MemoryFiles } from '@main/memory/ports';
 import type { AppMatch } from '@main/system/types';
@@ -53,7 +55,7 @@ class FakeFiles implements MemoryFiles {
   }
 
   removeStale(): void {
-    // No temporary file is ever made here.
+    this.removals += 1;
   }
 
   /** Everything that is on the disk, as one text of bytes written one for one, to look for what must not be there. */
@@ -146,7 +148,23 @@ function world(
     newId,
   });
   const say = (text: string) => service.submit(text, 'text');
-  return { say, ask, router, state, told, files, secret, memory, launchApp, history, services };
+  // As app.ts registers it: the emergency stop reaches the changes of the memory that are waiting.
+  const stop = new EmergencyStop();
+  stop.register({ id: STOP_OPERATIONS.memory, cancel: () => service.cancelMemory() });
+  return {
+    say,
+    ask,
+    router,
+    state,
+    told,
+    files,
+    secret,
+    memory,
+    launchApp,
+    history,
+    services,
+    stop,
+  };
 }
 
 /** What a call that was refused says, and a failure if it was not refused. */
@@ -336,6 +354,67 @@ describe('the memory as the application puts it together: what is said to it, fr
       'I like tea',
     ]);
     expect(told.map((view) => view.items.length)).toEqual([1, 2]);
+  });
+
+  it('does not forget what was asked for when the memory was turned off while it waited behind a change that the file held (c-cor 183241 F3)', async () => {
+    const { say, state, files, memory } = world();
+    state.enabled = true;
+    await say('remember that my cat is Mo');
+    const flush = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
+    await say('what do you remember');
+    let release: () => void = () => undefined;
+    files.held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const first = say('remember that I like tea');
+    await flush();
+    const second = say('forget number 1');
+    await flush();
+    state.enabled = false;
+    release();
+    expect(titleOf(await first)).toBe('Remembered');
+    expect(titleOf(await second)).toBe('Memory is off');
+    // The page of the settings may still look at what is there while the memory is off, and the cat is.
+    expect(memory.store.view().items.map((item) => item.text)).toEqual([
+      'my cat is Mo',
+      'I like tea',
+    ]);
+  });
+
+  it('does not make a change that the user stopped while it waited behind a change that the file held: Esc and the spoken stop reach it (c-cor 183241 F2)', async () => {
+    const { say, state, files, memory, told, stop } = world();
+    state.enabled = true;
+    await say('remember that my cat is Mo');
+    const flush = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
+    let release: () => void = () => undefined;
+    files.held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    // The first change is in the file, which holds it; the second waits behind it, and the user stops everything.
+    const first = say('remember that I like tea');
+    await flush();
+    const second = say('remember that my dog is Rex');
+    await flush();
+    stop.trigger('esc');
+    release();
+    // What was already being written is finished whole; what waited was not made, and the answer says so.
+    expect(titleOf(await first)).toBe('Remembered');
+    expect(titleOf(await second)).toBe('Stopped');
+    expect(memory.store.view().items.map((item) => item.text)).toEqual([
+      'my cat is Mo',
+      'I like tea',
+    ]);
+    expect(told.map((view) => view.items.length)).toEqual([1, 2]);
+    // Nothing stays stopped: the next change is made.
+    expect(titleOf(await say('remember that my dog is Rex'))).toBe('Remembered');
+  });
+
+  it('is not stopped by a stop that came before it was asked for: only what waits when the stop comes is stopped (c-cor 183241 F2)', async () => {
+    const { say, state, memory, stop } = world();
+    state.enabled = true;
+    stop.trigger('esc');
+    expect(titleOf(await say('remember that my cat is Mo'))).toBe('Remembered');
+    expect(memory.store.view().items).toHaveLength(1);
   });
 
   it('does not open the files, clean a folder or decrypt anything for what is said to a memory that is off, though files of it are there (c-cor 183241 F4)', async () => {

@@ -119,10 +119,10 @@ function setup() {
     newId: () => `card-${(id += 1)}`,
   });
   /** Says words to the memory, as the assistant does with what the user typed or said. */
-  const say = (words: string, at: Date = AT) => {
+  const say = (words: string, at: Date = AT, signal?: AbortSignal) => {
     const request = parseMemoryRequest(words);
     if (request === null) throw new Error(`not a request to the memory: ${words}`);
-    return assistant.answer(request, at);
+    return assistant.answer(request, at, signal);
   };
   return { store, assistant, readOnly, say };
 }
@@ -763,6 +763,122 @@ describe('MemoryAssistant: read-only mode', () => {
       expect(statusOf((await answering)?.cards ?? []).title).toBe('Remembered');
       expect(store.items.map((item) => item.text)).toEqual(['my cat is Mo']);
     });
+  });
+});
+
+describe('MemoryAssistant: the switch is turned off while a forget is waiting behind another change (c-cor 183241 F3)', () => {
+  /** The list is shown, and then the next change waits until the test lets it, as it does behind another change in the real store. */
+  async function listed(...texts: string[]) {
+    const world = setup();
+    for (const text of texts) world.store.add(text);
+    await world.say('what do you remember');
+    let release: () => void = () => undefined;
+    world.store.hold = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    return { ...world, release };
+  }
+
+  it.each([
+    ['by number', 'forget number 1'],
+    ['by "forget that"', 'forget that'],
+    ['by the button of its card', 'forget memory memory-0001 version 1'],
+  ])(
+    'does not forget what was asked for %s when the memory is off at its turn, and says that it is',
+    async (_how, words) => {
+      const { store, say, release } = await listed('my cat is Mo');
+      const answering = say(words);
+      store.enabled = false;
+      release();
+      const answer = await answering;
+      expect(statusOf(answer?.cards ?? [])).toMatchObject({
+        title: 'Memory is off',
+        tone: 'warning',
+      });
+      expect(answer?.speech).toBe('Memory is off.');
+      expect(store.items.map((item) => item.text)).toEqual(['my cat is Mo']);
+    },
+  );
+
+  it('forgets it when the memory is still on at its turn', async () => {
+    const { store, say, release } = await listed('my cat is Mo');
+    const answering = say('forget number 1');
+    release();
+    expect(statusOf((await answering)?.cards ?? []).title).toBe('Forgotten');
+    expect(store.items).toEqual([]);
+  });
+});
+
+describe('MemoryAssistant: a change that the user stops while it waits behind another is not made (c-cor 183241 F2)', () => {
+  function waiting() {
+    const world = setup();
+    let release: () => void = () => undefined;
+    world.store.hold = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    return { ...world, release, stop: new AbortController() };
+  }
+
+  it('does not keep what was asked for, and says that it was stopped and that nothing was changed', async () => {
+    const { store, say, release, stop } = waiting();
+    const answering = say('remember that my cat is Mo', AT, stop.signal);
+    stop.abort();
+    release();
+    const answer = await answering;
+    expect(statusOf(answer?.cards ?? [])).toMatchObject({ title: 'Stopped', tone: 'neutral' });
+    expect(answer?.speech).toBe('Stopped. Nothing was changed.');
+    expect(store.items).toEqual([]);
+  });
+
+  it('does not keep a statement of the browser either, which has its own key', async () => {
+    const { store, say, release, stop } = waiting();
+    const answering = say('remember that my browser is Edge', AT, stop.signal);
+    stop.abort();
+    release();
+    expect(statusOf((await answering)?.cards ?? []).title).toBe('Stopped');
+    expect(store.items).toEqual([]);
+  });
+
+  it.each([
+    ['by number', 'forget number 1'],
+    ['by "forget that"', 'forget that'],
+    ['by the button of its card', 'forget memory memory-0001 version 1'],
+  ])('does not forget what was asked for %s', async (_how, words) => {
+    const { store, say } = setup();
+    store.add('my cat is Mo');
+    await say('what do you remember');
+    let free: () => void = () => undefined;
+    store.hold = new Promise<void>((resolve) => {
+      free = resolve;
+    });
+    const stop = new AbortController();
+    const answering = say(words, AT, stop.signal);
+    stop.abort();
+    free();
+    expect(statusOf((await answering)?.cards ?? []).title).toBe('Stopped');
+    expect(store.items.map((item) => item.text)).toEqual(['my cat is Mo']);
+  });
+
+  it('makes a change whose request was not stopped, with the signal that it was given and with none', async () => {
+    const first = waiting();
+    const answering = first.say('remember that my cat is Mo', AT, first.stop.signal);
+    first.release();
+    expect(statusOf((await answering)?.cards ?? []).title).toBe('Remembered');
+    expect(first.store.items.map((item) => item.text)).toEqual(['my cat is Mo']);
+
+    const second = setup();
+    expect(statusOf((await second.say('remember that my dog is Rex'))?.cards ?? []).title).toBe(
+      'Remembered',
+    );
+  });
+
+  it('is stopped before the memory is touched when the stop came first of all', async () => {
+    const { store, say } = setup();
+    const stop = new AbortController();
+    stop.abort();
+    const answer = await say('remember that my cat is Mo', AT, stop.signal);
+    expect(statusOf(answer?.cards ?? []).title).toBe('Stopped');
+    expect(store.items).toEqual([]);
   });
 });
 

@@ -48,7 +48,11 @@ export interface QueenPort {
  * when nothing of the memory was shown is what the user says to dismiss the bar), and they go on to the commands as they did.
  */
 export interface MemoryPort {
-  answer: (request: MemoryRequest, at: Date) => Promise<MemoryAnswer | null>;
+  /**
+   * `signal` is the request's own, which the emergency stop aborts (`cancelMemory`): a change of the memory that is waiting for its turn when it is
+   * aborted is not made.
+   */
+  answer: (request: MemoryRequest, at: Date, signal?: AbortSignal) => Promise<MemoryAnswer | null>;
 }
 
 export interface AssistantServiceDeps {
@@ -156,11 +160,22 @@ export class AssistantService {
   /** The run that owns the answer of each card whose stream has not ended: the stop button of a card ends the answer of that card. */
   private readonly streamOwners = new Map<string, AbortController>();
   private activeStreams = 0;
+  /** The requests to the memory that have not been answered: what the emergency stop reaches (see `cancelMemory`). */
+  private readonly memoryRuns = new Set<AbortController>();
 
   constructor(private readonly deps: AssistantServiceDeps) {}
 
   getLastAnswerText(): string | null {
     return this.lastAnswer;
+  }
+
+  /**
+   * The emergency stop (Esc, a stop button, "stop", the hotkey) reaches the requests to the memory that are waiting for their turn: a change that
+   * waits behind another is not made after the user stopped. One whose turn has come is finished whole, as a file is never left half written. A
+   * request that is made after the stop is not affected by it.
+   */
+  cancelMemory(): void {
+    for (const run of this.memoryRuns) run.abort();
   }
 
   getTurns(): readonly ConversationTurn[] {
@@ -340,7 +355,14 @@ export class AssistantService {
     if (isStopRequest(text) && this.somethingToStop()) return null;
     const request = parseMemoryRequest(text);
     if (request === null) return null;
-    const answered = await memory.answer(request, at);
+    const run = new AbortController();
+    this.memoryRuns.add(run);
+    let answered: MemoryAnswer | null;
+    try {
+      answered = await memory.answer(request, at, run.signal);
+    } finally {
+      this.memoryRuns.delete(run);
+    }
     if (answered === null) return null;
     return {
       turnId: this.deps.newId(),

@@ -7,6 +7,7 @@ export const STOP_OPERATIONS = {
   streams: 'ai-streams',
   speech: 'speech',
   commands: 'commands',
+  memory: 'memory',
 } as const;
 
 /** Things that were actually cancelled (a confirmation, an answer, a task), not merely asked to stop. */

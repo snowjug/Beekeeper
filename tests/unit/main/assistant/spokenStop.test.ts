@@ -22,13 +22,16 @@ vi.mock('electron', () => ({
 class FakeFiles implements MemoryFiles {
   readonly bytes = new Map<string, Uint8Array>();
 
+  /** When it is set, a write waits for it before it is made: the file is held, as it is by an antivirus that has it open. */
+  held: Promise<void> | null = null;
+
   read(name: MemoryFileName): Uint8Array | null {
     return this.bytes.get(name) ?? null;
   }
 
-  write(name: MemoryFileName, data: Uint8Array): Promise<void> {
+  async write(name: MemoryFileName, data: Uint8Array): Promise<void> {
+    if (this.held !== null) await this.held;
     this.bytes.set(name, new Uint8Array(data));
-    return Promise.resolve();
   }
 
   moveAside(): void {
@@ -145,10 +148,11 @@ function world(options: WorldOptions = {}) {
     newId,
   });
   late.service = service;
-  // As app.ts registers it: the emergency stop reaches the confirmations.
+  // As app.ts registers them: the emergency stop reaches the confirmations and the changes of the memory that are waiting.
   if (confirmations !== null) {
     stop.register({ id: STOP_OPERATIONS.confirmations, cancel: () => confirmations.stopAll() });
   }
+  stop.register({ id: STOP_OPERATIONS.memory, cancel: () => service.cancelMemory() });
   /** A task of the Queen begins: the emergency stop can end it, and she says that one is under way. */
   const begin = (id: string) => {
     state.running = true;
@@ -205,7 +209,7 @@ describe('a spoken stop, through everything that the bar relies on', () => {
   });
 });
 
-// The helpers of the describes that follow.
+// The helpers of the three describes that follow.
 type World = ReturnType<typeof world>;
 const flush = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
 /** The memory holds these, and the last thing that was shown to the user is the list of them. */
@@ -216,6 +220,10 @@ const showMemories = async (w: World, facts: readonly string[]): Promise<void> =
 /** What the memory holds, as the words of its memories in order. */
 const kept = (w: World): string[] =>
   (w.memory?.store.view().items ?? []).map((item) => item.text).sort();
+const titleOf = (result: { cards: readonly { kind: string }[] }): string | undefined => {
+  const card = result.cards[0];
+  return card !== undefined && 'title' in card ? String(card.title) : undefined;
+};
 
 // c-sec 181040 F1 [P0]: "forget that" is a request of the memory when a list was shown, and it is a stop in the same words. The memory is
 // asked first, so it took the words: it forgot a memory, or asked which one, or said that read-only mode is on, and the stop command never
@@ -325,6 +333,74 @@ describe('a stop that is also a request of the memory, while a task is under way
       expect(kept(w)).toEqual(expected);
     },
   );
+});
+
+// c-cor 183241 F2 [P1]: the memory is answered before the commands, and what it was asked to change can wait behind another change (a file that
+// an antivirus holds). The emergency stop did not reach it: Esc or "stop" closed the bar, and the change was made when the file was let go.
+describe('a stop while a change of the memory waits behind another', () => {
+  /** A change is in the file, which holds it, and another waits behind it: `release` lets the file go. */
+  async function waiting() {
+    const w = world({ memory: true });
+    await w.service.submit('remember that my cat is Mo', 'text');
+    let release: () => void = () => undefined;
+    w.files.held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const first = w.service.submit('remember that I like tea', 'voice');
+    await flush();
+    const second = w.service.submit('remember that my dog is Rex', 'voice');
+    await flush();
+    return { ...w, release, first, second };
+  }
+
+  it.each(['stop', 'never mind', 'cancel'])(
+    'is not made after %j was said: the stop command triggers the emergency stop that the memory is registered with',
+    async (words) => {
+      const w = await waiting();
+
+      const stopping = await w.service.submit(words, 'voice');
+      expect(stopping.closeNow).toBe(true);
+      w.release();
+
+      // What was in the file is finished whole, and what waited was not made.
+      expect(titleOf(await w.first)).toBe('Remembered');
+      expect(titleOf(await w.second)).toBe('Stopped');
+      expect(kept(w)).toEqual(['I like tea', 'my cat is Mo']);
+    },
+  );
+
+  it('is not made after Esc: the emergency stop is triggered from the keyboard', async () => {
+    const w = await waiting();
+
+    w.stop.trigger('esc');
+    w.release();
+
+    expect(titleOf(await w.first)).toBe('Remembered');
+    expect(titleOf(await w.second)).toBe('Stopped');
+    expect(kept(w)).toEqual(['I like tea', 'my cat is Mo']);
+  });
+
+  it('makes a change that is asked for after the stop', async () => {
+    const w = await waiting();
+    w.stop.trigger('esc');
+    w.release();
+    await w.first;
+    await w.second;
+
+    expect(titleOf(await w.service.submit('remember that my dog is Rex', 'voice'))).toBe(
+      'Remembered',
+    );
+    expect(kept(w)).toEqual(['I like tea', 'my cat is Mo', 'my dog is Rex']);
+  });
+
+  it('makes the change that waits when nothing is stopped', async () => {
+    const w = await waiting();
+    w.release();
+
+    expect(titleOf(await w.first)).toBe('Remembered');
+    expect(titleOf(await w.second)).toBe('Remembered');
+    expect(kept(w)).toEqual(['I like tea', 'my cat is Mo', 'my dog is Rex']);
+  });
 });
 
 // A review of the fix of c-sec 181040 F1 [P0], by a reviewer of my own: the guard knew only the tasks of the Queen. The emergency stop reaches the
