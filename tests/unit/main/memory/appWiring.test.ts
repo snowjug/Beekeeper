@@ -110,9 +110,11 @@ describe('app.ts puts the memory in', () => {
     expect(queens[0]?.memory).toBe('(request) => memory.forPlanner(request)');
   });
 
-  it('does not say that a provider in the cloud may have the memories: the runner gives them to a model on this PC alone until the cloud switch of the settings is built', () => {
+  it('lets the runner give the memories to a model in the cloud only when the user allowed it: the filter reads the switch of the settings for each provider that is tried', () => {
     const runners = givenTo('createChatRunner');
     expect(runners).toHaveLength(1);
-    expect(runners[0]).not.toHaveProperty('memoryAllowed');
+    expect(runners[0]?.memoryAllowed).toBe(
+      '(info) => memoriesMayGoTo(info, settings.get().memory)',
+    );
   });
 });

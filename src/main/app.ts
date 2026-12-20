@@ -76,6 +76,7 @@ import { registerCoreHandlers } from './ipc/handlers';
 import { IpcRouter } from './ipc/router';
 import { initLogging } from './logging';
 import { createMemory } from './memory/compose';
+import { memoriesMayGoTo } from './memory/consent';
 import { resolveAppPaths } from './paths';
 import { registerAppProtocol } from './protocol';
 import { installSecurity, isTrustedUrl } from './security';
@@ -339,6 +340,9 @@ export function bootstrap(mainDir: string): AppContext {
     meter: usageMeter,
     settings: () => settings.get(),
     logger,
+    // The memories of a request go to a model on this PC, and to one in the cloud only when the user allowed it (Settings > Memory): the
+    // switch is read for every provider that is tried, so turning it off holds for the very next request.
+    memoryAllowed: (info) => memoriesMayGoTo(info, settings.get().memory),
   });
   const ai = new AiService({
     client: new AzureOpenAiClient({ fetch: netFetch, logger }),
