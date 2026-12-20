@@ -322,6 +322,129 @@ describe('the disk as the file port sees it', () => {
       expect(await fs.realpath('C:/docs/evil/file.txt')).toBeNull();
       expect(resolved).toEqual([]);
     });
+
+    // Where a link leads may hold `..`, and a part of it that comes before one is a folder that Windows may go through: it is asked
+    // about before the `..` is applied, and not dropped with it.
+    describe('where a link leads, with `..` in it', () => {
+      /** A disk where the links are named by their whole path (case apart), that notes what it was asked and what it resolved. */
+      function diskAt(links: Readonly<Record<string, string>>) {
+        const asked: string[] = [];
+        const resolved: string[] = [];
+        const fs = createDiskFileSystem(
+          { isHidden: () => Promise.resolve(false) },
+          (path) => {
+            const where = win32.normalize(path).toLowerCase();
+            asked.push(where);
+            const target = links[where];
+            return target === undefined ? Promise.reject(notALink()) : Promise.resolve(target);
+          },
+          (path) => {
+            resolved.push(path);
+            return Promise.resolve(win32.normalize(path));
+          },
+        );
+        return { fs, asked, resolved };
+      }
+
+      it.each([
+        [
+          'a target that is a whole path',
+          'C:\\folder\\junction\\..\\file.txt',
+          'c:\\folder\\junction',
+        ],
+        [
+          'a target that is named from the folder of the link',
+          '..\\folder\\junction\\..\\file.txt',
+          'c:\\folder\\junction',
+        ],
+        [
+          'a target written with forward slashes',
+          'C:/folder/junction/../file.txt',
+          'c:\\folder\\junction',
+        ],
+        [
+          'a target that goes up past a folder that was asked about',
+          '..\\folder\\sub\\..\\..\\folder\\junction\\..\\file.txt',
+          'c:\\folder\\junction',
+        ],
+      ])(
+        'asks about the folder that comes before the `..`, which may lead to a share: %s',
+        async (_what, target, folder) => {
+          const { fs, asked, resolved } = diskAt({
+            'c:\\docs\\x': target,
+            [folder]: SHARE,
+          });
+          expect(await fs.realpath('C:\\docs\\x')).toBeNull();
+          expect(asked).toContain(folder);
+          expect(resolved).toEqual([]);
+        },
+      );
+
+      it('asks about the folders of the path as it reads when the `..` is applied first, too: Windows may read it either way', async () => {
+        // Read part by part, the target goes through D:\data\sub and up to D:\data, where nothing is a link. Read with the `..` applied
+        // first, it is C:\folder\share-link, which leads to a share.
+        const { fs, resolved } = diskAt({
+          'c:\\docs\\x': 'C:\\folder\\junction\\..\\share-link',
+          'c:\\folder\\junction': 'D:\\data\\sub',
+          'c:\\folder\\share-link': SHARE,
+        });
+        expect(await fs.realpath('C:\\docs\\x')).toBeNull();
+        expect(resolved).toEqual([]);
+      });
+
+      it.each([
+        ['part by part', 'd:\\data\\y'],
+        ['with the `..` applied first', 'c:\\folder\\y'],
+      ])(
+        'goes on with what follows the link, read %s: the part after the target is asked about too',
+        async (_how, share) => {
+          // C:\docs\x leads to C:\folder\junction\.., and the path goes on with y. Part by part, C:\folder\junction is the folder D:\data\sub
+          // and the `..` takes it to D:\data, so the path goes on to D:\data\y. With the `..` applied first it is C:\folder\y.
+          const { fs, resolved } = diskAt({
+            'c:\\docs\\x': 'C:\\folder\\junction\\..',
+            'c:\\folder\\junction': 'D:\\data\\sub',
+            [share]: SHARE,
+          });
+          expect(await fs.realpath('C:\\docs\\x\\y')).toBeNull();
+          expect(resolved).toEqual([]);
+        },
+      );
+
+      it('is resolved when what the target goes through is no link: a harmless `..` does not keep a file from being opened', async () => {
+        const { fs, resolved } = diskAt({ 'c:\\docs\\x': '..\\other\\sub\\..\\file.txt' });
+        expect(await fs.realpath('C:\\docs\\x')).toBe('C:\\docs\\x');
+        expect(resolved).toEqual(['C:\\docs\\x']);
+      });
+
+      it('asks about each folder of a chain of links once when no target holds a `..`: the path is read in one way only', async () => {
+        const { fs, asked, resolved } = diskAt({
+          'c:\\docs\\x': 'C:\\data\\y',
+          'c:\\data\\y': 'other\\z',
+        });
+        expect(await fs.realpath('C:\\docs\\x\\file.txt')).toBe('C:\\docs\\x\\file.txt');
+        expect(resolved).toHaveLength(1);
+        expect(asked).toEqual([
+          'c:\\docs',
+          'c:\\docs\\x',
+          'c:\\data',
+          'c:\\data\\y',
+          'c:\\data\\other',
+          'c:\\data\\other\\z',
+          'c:\\data\\other\\z\\file.txt',
+        ]);
+      });
+
+      it('is not resolved when links with `..` in their targets go round, and the work that it takes is bounded', async () => {
+        const { fs, asked, resolved } = diskAt({
+          'c:\\a': 'C:\\w\\..\\b',
+          'c:\\b': '..\\c\\..\\a',
+          'c:\\c': 'C:\\w\\..\\a',
+        });
+        expect(await fs.realpath('C:\\a\\file.txt')).toBeNull();
+        expect(resolved).toEqual([]);
+        expect(asked.length).toBeLessThan(2_000);
+      });
+    });
   });
 
   it('asks the port of the attributes of Windows, with the path as it was given, whether something is kept out of sight', async () => {

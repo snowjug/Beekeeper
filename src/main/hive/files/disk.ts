@@ -47,11 +47,16 @@ async function linkTarget(path: string, read: ReadLink): Promise<string | null |
   }
 }
 
-/** The parts of a Windows path below its root; the path is written with `\` by now (`win32.normalize`). */
-const partsOf = (path: string): string[] => path.split('\\').filter((part) => part !== '');
+/** The parts of a Windows path below its root, which may be written with `\`, with `/` or with both. */
+const partsOf = (path: string): string[] => path.split(/[\\/]/).filter((part) => part !== '');
 
 /** A link that leads to a drive and not to a folder on it (`C:docs`): it is where the process is on that drive, which is not known here. */
 const isDriveRelative = (path: string): boolean => /^[a-z]:(?![\\/])/i.test(path);
+
+/** What the check of one path may follow, over every way that it is read: the links, all together, so that the work is bounded. */
+interface Budget {
+  hops: number;
+}
 
 /**
  * Whether resolving a path could take Windows to another PC. Resolving a link that leads to a share makes Windows contact
@@ -68,10 +73,20 @@ const isDriveRelative = (path: string): boolean => /^[a-z]:(?![\\/])/i.test(path
 async function leadsAway(start: string, read: ReadLink): Promise<boolean> {
   const written = win32.normalize(start);
   if (!win32.isAbsolute(written)) return true;
-  const { root } = win32.parse(written);
-  const todo = partsOf(written.slice(root.length));
-  let current = root;
-  let hops = 0;
+  return walk(written, read, { hops: 0 });
+}
+
+/**
+ * Goes through an absolute path part by part, asking about each. A `..` takes away the part that was gone through before it,
+ * and it is applied only then: the folder that it takes away was asked about, which a `win32.normalize` of the path would
+ * not have done. That holds for where a link leads as well, which may hold a `..` too, and Windows is not known to apply it in
+ * the same way to the path as it stands once the link is replaced by where it leads, and to the path as it was written: a
+ * target that holds one is walked both ways, with what follows the link, and each is gone through to the end.
+ */
+async function walk(path: string, read: ReadLink, budget: Budget): Promise<boolean> {
+  const { root } = win32.parse(path);
+  const todo = partsOf(path.slice(root.length));
+  let current = win32.normalize(root);
   for (let part = todo.shift(); part !== undefined; part = todo.shift()) {
     if (part === '.') continue;
     if (part === '..') {
@@ -84,15 +99,20 @@ async function leadsAway(start: string, read: ReadLink): Promise<boolean> {
       current = next;
       continue;
     }
-    hops += 1;
-    if (target === NOT_KNOWN || hops > MAX_LINK_HOPS || isNetworkPath(target)) return true;
+    budget.hops += 1;
+    if (target === NOT_KNOWN || budget.hops > MAX_LINK_HOPS || isNetworkPath(target)) return true;
     if (isDriveRelative(target)) return true;
-    const absolute = win32.isAbsolute(target)
-      ? win32.normalize(target)
-      : win32.resolve(current, target);
-    const where = win32.parse(absolute);
-    current = where.root;
-    todo.unshift(...partsOf(absolute.slice(where.root.length)));
+    const absolute = win32.isAbsolute(target);
+    const base = absolute ? win32.parse(target).root : '';
+    const parts = partsOf(target.slice(base.length));
+    if (
+      parts.includes('..') &&
+      (await walk(win32.resolve(current, target, ...todo), read, budget))
+    ) {
+      return true;
+    }
+    if (absolute) current = win32.normalize(base);
+    todo.unshift(...parts);
   }
   return false;
 }
