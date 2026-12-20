@@ -889,6 +889,25 @@ export const WALK_CASES: readonly WalkCase[] = [
     facts: { listed: ['A'], truncated: true },
   },
   {
+    key: 'the time that is allowed is over once a node has been read: its next sibling is not asked for, so that the read is cut and no step of it failed',
+    nodes: [
+      { id: 'A', parent: 'root' },
+      { id: 'B', parent: 'root', readDelayMs: 1200, nextSiblingThrows: true },
+      { id: 'C', parent: 'root' },
+    ],
+    setup: { deadlineMs: 1000 },
+    facts: { listed: ['A', 'B'], truncated: true, failed: false },
+  },
+  {
+    key: 'the time that is allowed is over once a node that could not be read has taken it: the siblings after it are not asked for, and the read is cut',
+    nodes: [
+      { id: 'A', parent: 'root', readDelayMs: 1200, currentThrows: true },
+      { id: 'B', parent: 'root' },
+    ],
+    setup: { deadlineMs: 1000 },
+    facts: { listed: [], truncated: true, failed: true, unreadable: true },
+  },
+  {
     key: 'a window whose root has no child at all is one that cannot be read, and not an empty one',
     nodes: [],
     facts: { listed: [], unreadable: true },

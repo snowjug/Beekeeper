@@ -417,6 +417,11 @@ while (($queue.Count -gt 0 -or $later.Count -gt 0) -and -not $truncated) {
         $truncated = $true
       }
     } catch { $failedReads++; $partial = $true }
+    # The next sibling is asked of another program as well, and what takes the time that is left is not asked for: the read is cut.
+    if ([DateTime]::UtcNow -gt $deadline) {
+      $truncated = $true
+      break
+    }
     try { $child = $walker.GetNextSibling($child) } catch { $child = $null; $partial = $true }
   }
 }

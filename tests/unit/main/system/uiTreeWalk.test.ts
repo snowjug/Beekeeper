@@ -47,9 +47,9 @@ describe('the walk of ui-tree.ps1', () => {
     );
   });
 
-  it('says that the read is not whole when a node cannot be read, and goes on with the next one', () => {
+  it('says that the read is not whole when a node cannot be read, and goes on with the next one, but not once the time is over', () => {
     expect(CODE).toMatch(
-      /\} catch \{ \$failedReads\+\+; \$partial = \$true \}\s*\n\s*try \{ \$child = \$walker\.GetNextSibling/,
+      /\} catch \{ \$failedReads\+\+; \$partial = \$true \}\s*if \(\[DateTime\]::UtcNow -gt \$deadline\) \{\s*\$truncated = \$true\s*break\s*\}\s*try \{ \$child = \$walker\.GetNextSibling/,
     );
     expect(CODE).not.toMatch(/\$failedReads\+\+; \$truncated/);
     expect(CODE).toContain(
