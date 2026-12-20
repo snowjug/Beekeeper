@@ -715,7 +715,7 @@ describe('the detail of a step, on the card of a task', () => {
 });
 
 describe('what the bar announces of a task, from its own live region', () => {
-  it('follows the newest thing that the Queen said, without a live region of the card', () => {
+  function renderBar(cards: Card[]): () => string | null | undefined {
     vi.stubGlobal(
       'ResizeObserver',
       class {
@@ -728,7 +728,7 @@ describe('what the bar announces of a task, from its own live region', () => {
     act(() => {
       const store = useAssistantStore.getState();
       store.noteShown({ listen: false, source: 'hotkey' });
-      store.addCards([taskCardOf(view({ said: ['Open the File menu.'] }))]);
+      store.addCards(cards);
     });
     const { container } = render(
       <MotionConfig reducedMotion="always">
@@ -737,8 +737,14 @@ describe('what the bar announces of a task, from its own live region', () => {
         </ControllerContext.Provider>
       </MotionConfig>,
     );
-    const announced = (): string | null | undefined =>
+    return () =>
       container.querySelector('.sr-only[role="status"][aria-live="polite"]')?.textContent;
+  }
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('follows the newest thing that the Queen said, without a live region of the card', () => {
+    const announced = renderBar([taskCardOf(view({ said: ['Open the File menu.'] }))]);
     expect(announced()).toBe('Open the File menu.');
 
     act(() =>
@@ -747,7 +753,36 @@ describe('what the bar announces of a task, from its own live region', () => {
         .upsertTask(view({ said: ['Open the File menu.', 'Choose Save.'] })),
     );
     expect(announced()).toBe('Choose Save.');
-    vi.unstubAllGlobals();
+  });
+
+  it('hears what the Queen says after a question of the bar was answered, though the card of the task is not the last one', () => {
+    // The question for the screen comes after the task on the bar, and its answer is a card that takes its place.
+    const announced = renderBar([
+      taskCardOf(view({ said: ['First, open the File menu.'] })),
+      OTHER,
+    ]);
+    expect(announced()).toBe('Something else');
+
+    act(() =>
+      useAssistantStore
+        .getState()
+        .upsertTask(view({ said: ['First, open the File menu.', 'Now choose Save.'] })),
+    );
+    expect(announced()).toBe('Now choose Save.');
+
+    act(() =>
+      useAssistantStore.getState().upsertTask(view({ state: 'succeeded', answer: 'Saved.' })),
+    );
+    expect(announced()).toBe('Saved.');
+  });
+
+  it('announces the last of the cards that came together, and nothing once the bar has none', () => {
+    const second: StatusCard = { ...OTHER, id: 'status-2', title: 'Second' };
+    const announced = renderBar([OTHER, second]);
+    expect(announced()).toBe('Second');
+
+    act(() => useAssistantStore.getState().clearCards());
+    expect(announced()).toBe('');
   });
 });
 

@@ -1,15 +1,16 @@
 import { AnimatePresence, motion } from 'framer-motion';
-import { useEffect, useMemo, type MutableRefObject } from 'react';
+import { useEffect, type MutableRefObject } from 'react';
 import { parseAccelerator, releasesAccelerator } from '@shared/hotkeys';
 import { Button } from '@renderer/components/Button';
 import { Icon } from '@renderer/components/Icon';
 import { barVariants } from '@renderer/motion/variants';
+import { useAnnouncement } from './announcement';
 import { AutoHeight } from './AutoHeight';
 import { CardView } from './cards/CardView';
 import { useController } from './context';
 import { HistoryPanel } from './HistoryPanel';
 import { InputBar } from './InputBar';
-import { describeCard, useAssistantStore } from './store';
+import { useAssistantStore } from './store';
 import { Suggestions } from './Suggestions';
 
 export interface AppProps {
@@ -66,10 +67,7 @@ export function App({ levelRef, onToggleListening }: AppProps) {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [controller, visible]);
 
-  const announcement = useMemo(() => {
-    const latest = cards[cards.length - 1];
-    return latest ? describeCard(latest) : '';
-  }, [cards]);
+  const announcement = useAnnouncement(cards);
 
   const showSuggestions =
     view === 'home' && cards.length === 0 && !listening && input === '' && !pending;
