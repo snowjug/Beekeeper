@@ -99,6 +99,28 @@ describe('one request by voice', () => {
     expect(kinds(empty.effects)).not.toContain('submit');
   });
 
+  it('says that the capture could not be set up when the microphone opened and what hears it could not be made: the microphone is closed', () => {
+    const failed = run([
+      { type: 'activate', mode: 'one-shot', now: 0 },
+      { type: 'micOpened', epoch: 1 },
+      { type: 'micFailed', epoch: 1 },
+    ]);
+    expect(failed.state).toMatchObject({ mode: 'idle', capture: 'closed', turn: 'none' });
+    expect(failed.effects.slice(-2)).toEqual([
+      { type: 'closeMic' },
+      { type: 'notice', kind: 'mic-failed' },
+    ]);
+    // Of an earlier capture it changes nothing.
+    const stale = run([
+      { type: 'activate', mode: 'one-shot', now: 0 },
+      { type: 'stop' },
+      { type: 'activate', mode: 'one-shot', now: 1 },
+      { type: 'micOpened', epoch: 3 },
+      { type: 'micFailed', epoch: 1 },
+    ]);
+    expect(stale.state).toMatchObject({ capture: 'listening', epoch: 3 });
+  });
+
   it('says that the microphone did not open, and does not read what it never had', () => {
     const failed = run([
       { type: 'activate', mode: 'one-shot', now: 0 },
@@ -106,6 +128,77 @@ describe('one request by voice', () => {
     ]);
     expect(failed.state).toMatchObject({ mode: 'idle', capture: 'closed' });
     expect(failed.effects).toContainEqual({ type: 'notice', kind: 'mic-failed' });
+  });
+});
+
+describe('asked again while the first request is still being dealt with', () => {
+  const heard: VoiceEvent[] = [
+    { type: 'activate', mode: 'one-shot', now: 0 },
+    { type: 'micOpened', epoch: 1 },
+    { type: 'captureEnded', epoch: 1, hadSpeech: true },
+  ];
+
+  it('while the words are being read is not heard: the reading goes on and the request is the first one', () => {
+    const { state, effects } = run([...heard, { type: 'activate', mode: 'one-shot', now: 5 }]);
+    expect(state).toMatchObject({
+      epoch: 1,
+      mode: 'one-shot',
+      capture: 'closed',
+      turn: 'recognizing',
+    });
+    expect(kinds(effects)).toEqual(['openMic', 'closeMic']);
+  });
+
+  it('while the request is being answered starts a request of its own: the microphone is asked for in a capture of its own, and what the first one says late changes nothing', () => {
+    const { state, effects } = run([
+      ...heard,
+      { type: 'heard', epoch: 1, text: 'what time is it' },
+      { type: 'activate', mode: 'one-shot', now: 5 },
+      { type: 'answered', epoch: 1, spoken: true, now: 6 },
+      { type: 'spoken', epoch: 1, now: 7 },
+    ]);
+    expect(state).toMatchObject({ epoch: 2, mode: 'one-shot', capture: 'opening', turn: 'none' });
+    expect(effects.at(-1)).toEqual({ type: 'openMic', epoch: 2 });
+    expect(kinds(effects)).not.toContain('speak');
+    expect(kinds(effects).filter((kind) => kind === 'submit')).toHaveLength(1);
+  });
+
+  it('while the answer is spoken cuts the speech before it asks for the microphone', () => {
+    const { state, effects } = run([
+      ...heard,
+      { type: 'heard', epoch: 1, text: 'what time is it' },
+      { type: 'answered', epoch: 1, spoken: true, now: 5 },
+      { type: 'activate', mode: 'one-shot', now: 6 },
+    ]);
+    expect(effects.slice(-2)).toEqual([{ type: 'stopSpeaking' }, { type: 'openMic', epoch: 2 }]);
+    expect(state).toMatchObject({ epoch: 2, capture: 'opening', turn: 'none' });
+  });
+
+  it('for a conversation begins it with the end of its own, as one that begins from nothing does', () => {
+    const { state, effects } = run([
+      ...heard,
+      { type: 'heard', epoch: 1, text: 'what time is it' },
+      { type: 'activate', mode: 'conversation', now: 5 },
+    ]);
+    expect(state).toMatchObject({
+      mode: 'conversation',
+      capture: 'opening',
+      endsAt: 5 + CONFIG.conversationMs,
+      followUpUntil: null,
+    });
+    expect(effects.at(-1)).toEqual({ type: 'openMic', epoch: 2 });
+  });
+
+  it('while a conversation is answered is left to the conversation: that is not a new request', () => {
+    const { state, effects } = run([
+      { type: 'activate', mode: 'conversation', now: 0 },
+      { type: 'micOpened', epoch: 1 },
+      { type: 'captureEnded', epoch: 1, hadSpeech: true },
+      { type: 'heard', epoch: 1, text: 'hello' },
+      { type: 'activate', mode: 'one-shot', now: 5 },
+    ]);
+    expect(state).toMatchObject({ epoch: 1, mode: 'conversation', turn: 'answering' });
+    expect(kinds(effects)).toEqual(['openMic', 'closeMic', 'submit']);
   });
 });
 
@@ -124,6 +217,22 @@ describe('a stop', () => {
     ]);
     expect(state).toMatchObject({ mode: 'idle', turn: 'none' });
     expect(kinds(effects)).not.toContain('submit');
+  });
+
+  it('during the reading of the words gives the recognizer up at once, and at no other time', () => {
+    const reading = run([...answering, { type: 'stop' }]);
+    expect(reading.effects.at(-1)).toEqual({ type: 'cancelRecognition' });
+
+    for (const events of [
+      [{ type: 'activate', mode: 'one-shot', now: 0 }] as VoiceEvent[],
+      [
+        { type: 'activate', mode: 'one-shot', now: 0 },
+        { type: 'micOpened', epoch: 1 },
+      ] as VoiceEvent[],
+      [...answering, { type: 'heard', epoch: 1, text: 'hello' }] as VoiceEvent[],
+    ]) {
+      expect(kinds(run([...events, { type: 'stop' }]).effects)).not.toContain('cancelRecognition');
+    }
   });
 
   it('during the answer plays nothing when the answer comes late', () => {
@@ -314,6 +423,8 @@ class World {
   open: number[] = [];
   /** The speech that is played, by the epoch of its answer. */
   speaking: number | null = null;
+  /** Whether a recognizer is reading the words of a capture that is over. */
+  reading = false;
   readonly submits: Array<{ epoch: number; text: string; gated: boolean }> = [];
   readonly opens: number[] = [];
   readonly seen = {
@@ -339,6 +450,9 @@ class World {
     const step = voiceStep(before, event, this.config);
     this.state = step.state;
     this.carryOut(event, step.effects);
+    // A recognizer reads the words of a capture that is over until it answers, or is given up.
+    if (step.state.turn === 'recognizing') this.reading = true;
+    else if (event.type === 'heard') this.reading = false;
     this.check(before, event, step);
     return step;
   }
@@ -368,6 +482,9 @@ class World {
           break;
         case 'stopSpeaking':
           this.speaking = null;
+          break;
+        case 'cancelRecognition':
+          this.reading = false;
           break;
         case 'notice':
           break;
@@ -400,6 +517,9 @@ class World {
     if (state.gated && (this.open.length > 0 || this.speaking !== null)) {
       fail('a Guardian question is open and the microphone or the speech is on');
     }
+    // The words that nobody waits for any more are not read on.
+    if (this.reading && state.turn !== 'recognizing')
+      fail('a recognizer is still reading words that nobody waits for');
     // The microphone that is open is the one that is listened to, and none else.
     if (this.open.length !== (state.capture === 'listening' ? 1 : 0))
       fail('the microphones that are open are not those of the state');
@@ -439,7 +559,11 @@ class World {
     }
 
     // A conversation keeps the end that it was given when it began.
-    if (event.type === 'activate' && before.mode === 'idle' && state.mode === 'conversation') {
+    if (
+      event.type === 'activate' &&
+      before.mode !== 'conversation' &&
+      state.mode === 'conversation'
+    ) {
       this.cap = state.endsAt;
       if (state.endsAt !== event.now + this.config.conversationMs)
         fail('a conversation was given another end');
@@ -447,7 +571,9 @@ class World {
     if (state.mode === 'conversation' && state.endsAt !== this.cap)
       fail('the end of the conversation moved');
     if (state.mode === 'one-shot') {
-      if (event.type === 'activate' && before.mode === 'idle') this.oneShotOpens = 0;
+      // A request by voice opens the microphone once; asked again while it is answered it is a request of its own.
+      if (event.type === 'activate' && (before.mode === 'idle' || before.turn !== 'none'))
+        this.oneShotOpens = 0;
       this.oneShotOpens += effects.filter((effect) => effect.type === 'openMic').length;
       if (this.oneShotOpens > 1) fail('a request by voice opened the microphone twice');
     }

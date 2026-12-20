@@ -70,6 +70,8 @@ export type VoiceEffect =
   | { type: 'closeMic' }
   /** The microphone that came with the event is for a capture that is over: it is stopped, unread. */
   | { type: 'releaseLateMic' }
+  /** The words that are being read are not waited for any more: the recognizer is given up at once, and what it says later is lost. */
+  | { type: 'cancelRecognition' }
   | { type: 'submit'; epoch: number; text: string }
   /** The answer is played now, and not before: an answer that comes after a stop is never played. */
   | { type: 'speak'; epoch: number }
@@ -119,6 +121,7 @@ function ended(state: VoiceState, effects: VoiceEffect[]): VoiceStep {
 function stopped(state: VoiceState, extra: VoiceEffect[] = []): VoiceStep {
   const effects: VoiceEffect[] = [];
   if (state.capture !== 'closed') effects.push({ type: 'closeMic' });
+  if (state.turn === 'recognizing') effects.push({ type: 'cancelRecognition' });
   if (state.turn === 'speaking') effects.push({ type: 'stopSpeaking' });
   effects.push(...extra);
   return {
@@ -153,13 +156,26 @@ export function voiceStep(
 ): VoiceStep {
   switch (event.type) {
     case 'activate': {
-      if (state.mode !== 'idle') return unchanged(state);
-      if (state.gated) return { state, effects: [{ type: 'notice', kind: 'look-at-screen' }] };
-      return opening(state, {
+      const fields: Partial<VoiceState> = {
         mode: event.mode,
         followUpUntil: null,
         endsAt: event.mode === 'conversation' ? event.now + config.conversationMs : null,
-      });
+      };
+      if (state.mode !== 'idle') {
+        // Asked again while the answer to a request by voice is given or spoken: the user may always talk again, and that
+        // is a request of its own (a capture of its own, with an epoch of its own: the first answer, whatever it says late,
+        // changes nothing). Anything else that is going on is not interrupted by a second press: not what is being said,
+        // not the words that are being read, and not a conversation, whose end is its own.
+        const answered = state.mode === 'one-shot' && state.capture === 'closed';
+        if (!answered || (state.turn !== 'answering' && state.turn !== 'speaking')) {
+          return unchanged(state);
+        }
+        const cut: VoiceEffect[] = state.turn === 'speaking' ? [{ type: 'stopSpeaking' }] : [];
+        const next = opening({ ...state, mode: 'idle', turn: 'none' }, fields);
+        return { state: next.state, effects: [...cut, ...next.effects] };
+      }
+      if (state.gated) return { state, effects: [{ type: 'notice', kind: 'look-at-screen' }] };
+      return opening(state, fields);
     }
     case 'micOpened': {
       // Late, or for a capture that is over: it is let go, and nothing is read from it.
@@ -169,8 +185,12 @@ export function voiceStep(
       return { state: { ...state, capture: 'listening' }, effects: [] };
     }
     case 'micFailed': {
-      if (event.epoch !== state.epoch || state.capture !== 'opening') return unchanged(state);
-      return ended(state, [{ type: 'notice', kind: 'mic-failed' }]);
+      // The microphone did not open, or it opened and what hears it could not be made (a capture that cannot be set up).
+      if (event.epoch !== state.epoch || state.capture === 'closed') return unchanged(state);
+      return ended(state, [
+        ...(state.capture === 'listening' ? [{ type: 'closeMic' } as const] : []),
+        { type: 'notice', kind: 'mic-failed' },
+      ]);
     }
     case 'speechStarted': {
       if (event.epoch !== state.epoch || state.capture !== 'listening') return unchanged(state);

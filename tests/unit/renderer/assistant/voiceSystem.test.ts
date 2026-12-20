@@ -11,6 +11,7 @@ import { useAssistantStore } from '@renderer/assistant/store';
 import type { AzureSpeakOptions } from '@renderer/assistant/voice/azure';
 import { createVoiceSystem, type VoiceSystem } from '@renderer/assistant/voice/system';
 import { MIC_ERROR_HELP, MicError, type MicSession } from '@renderer/lib/voice/mic';
+import { propertyAsync } from '../../support/property';
 import { createBridge, VIEW, type Handler } from './support';
 import {
   DAVID,
@@ -68,8 +69,39 @@ const hoisted = vi.hoisted(() => {
     }
   }
 
+  /** Stands in for the Azure recognition: it is not Whisper, which hears an utterance only once it is over. */
+  class FakeAzureRecognition {
+    static readonly made: FakeAzureRecognition[] = [];
+    text = '';
+    readonly feed = vi.fn<(samples: Float32Array, sampleRate: number) => void>();
+    readonly close = vi.fn<() => void>();
+    private decodeEnds: (text: string) => void = () => undefined;
+    readonly finish = vi.fn<() => Promise<string>>(
+      () =>
+        new Promise<string>((resolve) => {
+          this.decodeEnds = resolve;
+        }),
+    );
+
+    constructor(
+      _sdk?: unknown,
+      _token?: unknown,
+      readonly handlers: {
+        onText: (text: string) => void;
+        onError: (message: string) => void;
+      } = { onText: () => undefined, onError: () => undefined },
+    ) {
+      FakeAzureRecognition.made.push(this);
+    }
+
+    decoded(text: string): void {
+      this.decodeEnds(text);
+    }
+  }
+
   return {
     FakeRecognition,
+    FakeAzureRecognition,
     openMic: vi.fn<(deviceId: string) => Promise<MicSession>>(),
     earcon: vi.fn<(kind: string) => void>(),
     earconsDispose: vi.fn<() => void>(),
@@ -106,7 +138,7 @@ vi.mock('@renderer/lib/voice/whisperSession', () => ({
   WhisperRecognitionSession: hoisted.FakeRecognition,
 }));
 vi.mock('@renderer/assistant/voice/azure', () => ({
-  AzureRecognitionSession: class {},
+  AzureRecognitionSession: hoisted.FakeAzureRecognition,
   AzureSpeaker: class {
     speak = hoisted.azureSpeak;
     cancel = hoisted.azureCancel;
@@ -206,7 +238,7 @@ async function boot(options: BootOptions = {}) {
   return { system, hooks: system.hooks, fake, submit, frames, synth, opens, open, listen, utter };
 }
 
-beforeEach(() => {
+function resetWorld(): void {
   hoisted.openMic.mockReset();
   hoisted.earcon.mockReset();
   hoisted.earconsDispose.mockReset();
@@ -218,8 +250,11 @@ beforeEach(() => {
   hoisted.loadSpeechSdk.mockReset().mockResolvedValue({});
   hoisted.FakeRecognition.made.length = 0;
   hoisted.FakeRecognition.failWith = null;
+  hoisted.FakeAzureRecognition.made.length = 0;
   store().reset();
-});
+}
+
+beforeEach(resetWorld);
 
 afterEach(() => {
   for (const system of systems.splice(0)) system.dispose();
@@ -343,6 +378,65 @@ describe('the voice system: an ordinary turn', () => {
     await settle();
 
     expect(bed.submit).toHaveBeenCalledTimes(1);
+  });
+
+  it('starts a capture of its own when listening is asked for again while the first request is being answered, and what the first answer says late changes nothing', async () => {
+    const bed = await boot();
+    const answer = deferred();
+    bed.submit.mockImplementationOnce(() => answer.promise);
+    const first = await bed.listen();
+    bed.utter(first);
+    recognition().decoded('what time is it');
+    await settle();
+    expect(bed.submit).toHaveBeenCalledTimes(1);
+
+    const second = await bed.listen();
+    expect(hoisted.openMic).toHaveBeenCalledTimes(2);
+    expect(ui()).toMatchObject({ listening: true, orb: 'listening' });
+
+    answer.resolve();
+    await settle();
+    expect(ui().listening).toBe(true);
+    expect(second.stop).not.toHaveBeenCalled();
+
+    bed.utter(second);
+    recognition(1).decoded('and tomorrow');
+    await settle();
+    expect(bed.submit).toHaveBeenCalledTimes(2);
+    expect(bed.submit).toHaveBeenLastCalledWith('and tomorrow');
+  });
+
+  it('does not open a second microphone while the words of the first request are being read', async () => {
+    const bed = await boot();
+    const mic = await bed.listen();
+    bed.utter(mic);
+
+    void bed.hooks.startListening('hotkey');
+    await settle();
+    expect(hoisted.openMic).toHaveBeenCalledTimes(1);
+
+    recognition().decoded('open notepad');
+    await settle();
+    expect(bed.submit).toHaveBeenCalledTimes(1);
+  });
+
+  it('reads what an engine that is not Whisper has heard even when no speech was seen: the end of the wait is not the end of the words', async () => {
+    const bed = await boot({
+      settings: settingsWith((view) => {
+        view.voice.sttEngine = 'azure';
+        view.ai.useAzureSpeech = true;
+      }),
+      handlers: { 'ai:speechToken': () => TOKEN },
+    });
+    await bed.listen();
+    expect(hoisted.FakeAzureRecognition.made).toHaveLength(1);
+
+    bed.frames.run(80);
+    const heard = hoisted.FakeAzureRecognition.made[0];
+    expect(heard?.finish).toHaveBeenCalledTimes(1);
+    heard?.decoded('open notepad');
+    await settle();
+    expect(bed.submit).toHaveBeenCalledWith('open notepad');
   });
 
   it('a stop while listening lets the microphone go and sends nothing', async () => {
@@ -512,6 +606,27 @@ describe('the voice system: a stop while the start is under way', () => {
     await expect(started).rejects.toThrow('the recognition model is missing');
     expect(mic.stop).toHaveBeenCalledTimes(1);
     expect(ui().listening).toBe(false);
+
+    // The loop is not left waiting for a capture that was never made: the next start opens a microphone of its own.
+    hoisted.FakeRecognition.failWith = null;
+    const again = await bed.listen();
+    expect(hoisted.openMic).toHaveBeenCalledTimes(2);
+    expect(again.stop).not.toHaveBeenCalled();
+    expect(ui().listening).toBe(true);
+  });
+
+  it('says that nothing was heard when the words that were read are empty, and the orb is quiet again', async () => {
+    const bed = await boot();
+    const mic = await bed.listen();
+    bed.utter(mic);
+    expect(ui().orb).toBe('thinking');
+
+    recognition().decoded('   ');
+    await settle();
+
+    expect(bed.submit).not.toHaveBeenCalled();
+    expect(store().notice?.text).toBe("I didn't hear anything. Try again, or type your request.");
+    expect(ui().orb).toBe('idle');
   });
 });
 
@@ -935,4 +1050,103 @@ describe('the voice system: the natural voice', () => {
 
     expect(bed.synth.speak).not.toHaveBeenCalled();
   });
+});
+
+describe('the voice system: every walk through it', () => {
+  propertyAsync(
+    'never has two microphones open, shows the indicator only while one is open, sends each request once, and sends none that a stop took back',
+    async (random) => {
+      resetWorld();
+      const bed = await boot();
+      /** Every microphone that was handed to the system, and the requests that are still being answered. */
+      const mics: FakeMic[] = [];
+      const answers: Array<Deferred<void>> = [];
+      bed.submit.mockImplementation(() => {
+        const answer = deferred();
+        answers.push(answer);
+        return answer.promise;
+      });
+      const settled = new Set<number>();
+      const answered = new Set<InstanceType<typeof hoisted.FakeRecognition>>();
+      let expectedRequests = 0;
+
+      const reading = () =>
+        hoisted.FakeRecognition.made.filter(
+          (made) => made.finish.mock.calls.length > 0 && !answered.has(made),
+        );
+      const waitingMics = () =>
+        bed.opens.map((_open, index) => index).filter((index) => !settled.has(index));
+      const openMics = () => mics.filter((mic) => mic.stop.mock.calls.length === 0);
+
+      const actions: Array<() => void> = [
+        () => void bed.hooks.startListening('hotkey'),
+        () => {
+          const index = random.pick(waitingMics());
+          settled.add(index);
+          if (random.chance(0.85)) mics.push(bed.open(index));
+          else bed.opens[index]?.reject(new MicError('denied', 'blocked'));
+        },
+        () => {
+          const mic = openMics()[0];
+          if (!mic) return;
+          mic.hear();
+          mic.level = 0.1;
+          bed.frames.run(random.int(1, 4));
+          mic.level = 0;
+        },
+        () => bed.frames.run(random.int(1, 15)),
+        () => {
+          const made = random.pick(reading());
+          answered.add(made);
+          const text = random.pick(['open notepad', '', ' ', 'what time is it']);
+          if (text.trim() !== '') expectedRequests += 1;
+          made.decoded(text);
+        },
+        () => bed.hooks.stopListening(true),
+        () => {
+          // A stop takes back the request whose words are being read.
+          for (const made of reading()) answered.add(made);
+          bed.hooks.stopListening(false);
+        },
+        () => bed.system.toggleListening(),
+        () => random.pick(answers).resolve(),
+      ];
+      // What can be done now: an action that waits for something that is not there is not chosen.
+      const possible = (index: number): boolean => {
+        if (index === 1) return waitingMics().length > 0;
+        if (index === 4) return reading().length > 0;
+        if (index === 8) return answers.length > 0;
+        return true;
+      };
+
+      for (let step = 0; step < 40; step += 1) {
+        let index = random.int(0, actions.length - 1);
+        while (!possible(index)) index = random.int(0, actions.length - 1);
+        actions[index]?.();
+        await settle();
+
+        const open = openMics();
+        const at = `after action ${String(index)} of step ${String(step)}`;
+        expect(open.length, `${at}: microphones that are open`).toBeLessThanOrEqual(1);
+        expect(ui().listening, `${at}: the indicator`).toBe(open.length === 1);
+        const glow = bed.fake.inputsOf('glow:set').at(-1) as { active: boolean } | undefined;
+        expect(glow?.active ?? false, `${at}: the glow`).toBe(open.length === 1);
+        expect(bed.submit, `${at}: the requests that were sent`).toHaveBeenCalledTimes(
+          expectedRequests,
+        );
+      }
+
+      // A microphone that arrives after the end is let go of at once, and nothing is left on.
+      bed.system.dispose();
+      for (const index of waitingMics()) {
+        settled.add(index);
+        mics.push(bed.open(index));
+      }
+      await settle();
+      expect(openMics()).toHaveLength(0);
+      expect(ui().listening).toBe(false);
+      vi.unstubAllGlobals();
+    },
+    { runs: 40 },
+  );
 });
