@@ -518,6 +518,7 @@ export function bootstrap(mainDir: string): AppContext {
     logger,
     assistantHotkey: () => settings.get().hotkeys.assistant,
     startWithWindows: () => settings.get().general.startWithWindows,
+    wakePhrase: () => settings.get().voice.wakePhrase,
     actions: {
       toggleAssistant: () => assistant.toggle('tray'),
       openCircle: () => startCircle('tray'),

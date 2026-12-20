@@ -11,6 +11,8 @@
 import { asRead } from '../guardian/text';
 
 export const DEFAULT_WAKE_PHRASE = 'hey beekeeper';
+/** How the built-in phrase is written for a person to read. */
+export const DEFAULT_WAKE_PHRASE_SHOWN = 'Hey Beekeeper';
 /** The other way that the recognizer writes the default phrase: it hears "beekeeper" as two words as often as as one. */
 export const DEFAULT_WAKE_ALIASES: readonly string[] = ['hey bee keeper'];
 
@@ -122,6 +124,24 @@ export function normalizePhrase(text: string): PhraseCheck {
   if (spoken.some((word) => RESERVED.has(word))) return refuse('reserved');
   if (spoken.every((word) => COMMON.has(word))) return refuse('too-common');
   return { ok: true, phrase, words };
+}
+
+/** The phrase as people read it: the one they chose, as they wrote it without the spaces round it, or the built-in one. */
+export function shownWakePhrase(phrase: string): string {
+  const chosen = phrase.trim();
+  return chosen === '' ? DEFAULT_WAKE_PHRASE_SHOWN : chosen;
+}
+
+/**
+ * The phrase as a place that cannot take any text names it (the hover text of the tray icon): the built-in one when none was
+ * chosen, the chosen one as the recognizer is given it (`normalizePhrase`: words of letters with an apostrophe or a hyphen
+ * inside, no more than 80 characters in all, so no quote and nothing that is hidden), and null when what was chosen is not a
+ * phrase that is listened for.
+ */
+export function namedWakePhrase(chosen: string): string | null {
+  if (chosen.trim() === '') return DEFAULT_WAKE_PHRASE_SHOWN;
+  const checked = normalizePhrase(chosen);
+  return checked.ok ? checked.phrase : null;
 }
 
 /** The other spellings that the recognizer is given for a phrase: those of the default one, and none for another. */

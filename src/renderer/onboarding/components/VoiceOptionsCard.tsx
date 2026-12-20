@@ -2,6 +2,7 @@ import { useId, type ReactNode } from 'react';
 import { Card } from '@renderer/components/Card';
 import { Toggle } from '@renderer/components/Toggle';
 import type { WorkerStatus } from '@shared/ipc/types';
+import { shownWakePhrase } from '@shared/wake/phrase';
 import type { VoicePrefs, VoicePrefsPatch } from '../hooks/useSettings';
 import { describeWakeHint } from '../wakeHint';
 import { Notice } from './Notice';
@@ -35,6 +36,8 @@ function OptionRow({ title, description, checked, onChange, children }: OptionRo
 
 export interface VoiceOptionsCardProps {
   voice: VoicePrefs;
+  /** The phrase that wakes Beekeeper, as the settings keep it; empty is the built-in one. It is shown here and not changed. */
+  wakePhrase: string;
   onChange: (patch: VoicePrefsPatch) => void;
   modelReady: boolean;
   /** The small offline model (the wake word's) is being downloaded right now. */
@@ -47,18 +50,25 @@ export interface VoiceOptionsCardProps {
 /** Wake word (opt-in, off by default), push to talk and spoken replies. */
 export function VoiceOptionsCard({
   voice,
+  wakePhrase,
   onChange,
   modelReady,
   modelDownloading,
   worker,
   saveError,
 }: VoiceOptionsCardProps) {
-  const hint = describeWakeHint({ wakeWord: voice.wakeWord, modelReady, modelDownloading, worker });
+  const hint = describeWakeHint({
+    wakeWord: voice.wakeWord,
+    wakePhrase,
+    modelReady,
+    modelDownloading,
+    worker,
+  });
   return (
     <Card index={3} lift={false} icon="mic" title="Voice options" className="text-left">
       <div className="divide-y divide-line px-4 pb-1">
         <OptionRow
-          title="Hey Beekeeper"
+          title={shownWakePhrase(wakePhrase)}
           description="Listens for the phrase locally — nothing is recorded or sent anywhere. You can turn it off any time; a tray indicator shows when the mic is active."
           checked={voice.wakeWord}
           onChange={(checked) => onChange({ wakeWord: checked })}

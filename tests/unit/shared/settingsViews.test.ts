@@ -87,6 +87,29 @@ describe('what each window is given of the settings', () => {
     },
   );
 
+  it('gives the phrase that wakes Beekeeper to the welcome window, whose page shows it, and to no other window', () => {
+    const view = loadedView();
+    expect(view.voice.wakePhrase).not.toBe('');
+    for (const role of PARTIAL_ROLES) {
+      const text = JSON.stringify(viewFor(role, view));
+      expect(text.includes(view.voice.wakePhrase), role).toBe(role === 'onboarding');
+    }
+  });
+
+  it('gives the welcome window, of the voice, its preferences, the microphone and the phrase, and nothing more', () => {
+    expect(Object.keys(viewFor('onboarding', loadedView()).voice).sort()).toEqual([
+      'language',
+      'micDeviceId',
+      'pushToTalk',
+      'sttEngine',
+      'ttsEnabled',
+      'ttsEngine',
+      'wakePhrase',
+      'wakeWord',
+      'whisperModel',
+    ]);
+  });
+
   it('gives the settings window the whole view, as it has always had it', () => {
     const view = loadedView();
     expect(viewFor('settings', view)).toEqual(view);

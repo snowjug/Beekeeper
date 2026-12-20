@@ -8,11 +8,13 @@ import {
 /**
  * The settings of somebody who has set everything up: every field that a window other than the settings window does not
  * read, and that is private or sensitive, holds the word "sentinel", so that a test can look for it in what a window got.
+ * The phrase that wakes Beekeeper is read by the welcome tour, which shows it, so it holds none: settingsViews.test.ts says
+ * which windows are given it.
  */
 export function loadedView(): SettingsView {
   const settings = SettingsSchema.parse({
     general: { weatherLocation: { mode: 'manual', city: 'Sentinelville' } },
-    voice: { micDeviceId: 'usb-mic-9', ttsVoiceUri: 'voice-9', wakePhrase: 'hey sentinel phrase' },
+    voice: { micDeviceId: 'usb-mic-9', ttsVoiceUri: 'voice-9', wakePhrase: 'okay hive' },
     capture: { saveFolder: 'C:\\Users\\sentinel\\Pictures' },
     ai: {
       openAiEndpoint: 'https://sentinel-azure.example.com',

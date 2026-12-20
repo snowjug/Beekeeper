@@ -47,6 +47,7 @@ export async function theOnboardingWindowIsGivenItsVoiceAndItsHotkeys(
 ): Promise<void> {
   const saved = await onboarding.invoke('settings:update', { voice: { pushToTalk: true } });
   void saved.voice.micDeviceId;
+  void saved.voice.wakePhrase;
   void saved.hotkeys.capture;
   // @ts-expect-error the answer to a change is the part that the window is given, as for any other question
   void saved.ai;
@@ -80,6 +81,8 @@ export async function theOnboardingWindowSendsOnlyTheFieldsThatItsPageChanges(
   await onboarding.invoke('settings:update', { voice: { wakeWord: true, language: 'hi' } });
   // @ts-expect-error the page does not change the microphone
   await onboarding.invoke('settings:update', { voice: { micDeviceId: 'a-microphone' } });
+  // @ts-expect-error nor the phrase that wakes Beekeeper, which it only shows
+  await onboarding.invoke('settings:update', { voice: { wakePhrase: 'okay hive' } });
   // @ts-expect-error nor the standing instructions
   await onboarding.invoke('settings:update', { ai: { instructions: 'be brief' } });
   // @ts-expect-error nor the policy of Guardian

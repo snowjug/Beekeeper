@@ -3,11 +3,14 @@ import {
   COMMON_WORDS,
   DEFAULT_WAKE_ALIASES,
   DEFAULT_WAKE_PHRASE,
+  DEFAULT_WAKE_PHRASE_SHOWN,
   grammarFor,
   MAX_PHRASE_LENGTH,
+  namedWakePhrase,
   normalizePhrase,
   phraseMatches,
   RESERVED_WORDS,
+  shownWakePhrase,
   wakeAliasesOf,
 } from '@shared/wake/phrase';
 import { property, type Random } from '../../support/property';
@@ -349,6 +352,75 @@ describe('what is heard that is the phrase', () => {
     expect(typeof grammarFor(phraseText, [random.text(0, 10)])).toBe('string');
     expect(typeof normalizePhrase(text).ok).toBe('boolean');
   });
+});
+
+describe('the phrase as it is shown', () => {
+  it.each([
+    ['', 'Hey Beekeeper'],
+    ['   ', 'Hey Beekeeper'],
+    ['\n\t ', 'Hey Beekeeper'],
+    ['okay hive', 'okay hive'],
+    ['  Okay Hive ', 'Okay Hive'],
+  ])('shows %j as %j', (chosen, shown) => {
+    expect(shownWakePhrase(chosen)).toBe(shown);
+  });
+
+  it('writes the built-in phrase as the name that people know it by, and not as the recognizer is given it', () => {
+    expect(DEFAULT_WAKE_PHRASE_SHOWN).toBe('Hey Beekeeper');
+    expect(DEFAULT_WAKE_PHRASE_SHOWN.toLowerCase()).toBe(DEFAULT_WAKE_PHRASE);
+  });
+});
+
+describe('the phrase as a place that takes no text names it', () => {
+  it.each([
+    ['', 'Hey Beekeeper'],
+    ['   ', 'Hey Beekeeper'],
+    ['\n\t ', 'Hey Beekeeper'],
+    ['okay hive', 'okay hive'],
+    ['  Okay   HIVE ', 'okay hive'],
+    ['okay\u202e hive\u200b', 'okay hive'],
+    ["o'neil-smith band", "o'neil-smith band"],
+  ])(
+    'names %j as %j: the built-in phrase, or the phrase as the recognizer is given it',
+    (chosen, named) => {
+      expect(namedWakePhrase(chosen)).toBe(named);
+    },
+  );
+
+  it.each([
+    ['he said "hello there"'],
+    ['okay hive"'],
+    ['a'.repeat(300)],
+    ['okay hive please wake up now'],
+    ['okay'],
+    ['stop it'],
+    ['hey okay'],
+    ['okay 2 hive'],
+    ['\u200b'],
+  ])('names nothing for %j: it is not a phrase that is listened for', (chosen) => {
+    expect(namedWakePhrase(chosen)).toBeNull();
+  });
+
+  it('names the longest phrase that may be chosen whole', () => {
+    const words = ['abcdefghijklmnopqrs', 'abcdefghijklmnopqrt', 'abcdefghijklmnopqru'];
+    const longest = [...words, 'abcdefghijklmnopqrv'].join(' ');
+    expect(longest.length).toBeLessThanOrEqual(MAX_PHRASE_LENGTH);
+    expect(namedWakePhrase(longest)).toBe(longest);
+  });
+
+  property(
+    'never names a quote, a hidden character or more than 80 characters, whatever was chosen',
+    (random) => {
+      const chosen = random.chance()
+        ? random.text(0, 120)
+        : `${decorated(random, validPhrase(random))}${random.text(0, 3)}`;
+      const named = namedWakePhrase(chosen);
+      if (named === null || named === DEFAULT_WAKE_PHRASE_SHOWN) return;
+      expect(named.length, chosen).toBeLessThanOrEqual(MAX_PHRASE_LENGTH);
+      expect(named, chosen).toMatch(/^[a-z'-]+(?: [a-z'-]+){1,3}$/);
+    },
+    { runs: 200 },
+  );
 });
 
 /** Letters that no word of English that this is checked against is made of: a phrase of them is always valid. */

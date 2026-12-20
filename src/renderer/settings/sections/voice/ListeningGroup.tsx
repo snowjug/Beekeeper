@@ -3,8 +3,9 @@ import { SettingRow, SettingsGroup, StatusPill, ToggleRow } from '@renderer/comp
 import { formatBytes } from '@renderer/lib/format';
 import { modelManifest } from '@shared/models';
 import { bargeInAvailable } from '@shared/voiceEngines';
+import { shownWakePhrase } from '@shared/wake/phrase';
 import { useController, useSettingsStore, useSetter, useView } from '../../context';
-import { describeModel, describeWake, shownWakePhrase } from '../../lib/describe';
+import { describeModel, describeWake } from '../../lib/describe';
 import { formatPercent } from '../../lib/format';
 import { validateWakePhrase } from '../../lib/validation';
 import { InlineNotice } from '../../ui/InlineNotice';

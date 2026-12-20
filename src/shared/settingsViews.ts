@@ -45,6 +45,7 @@ export const SETTINGS_FIELDS = {
     voice: [
       'micDeviceId',
       'wakeWord',
+      'wakePhrase',
       'pushToTalk',
       'ttsEnabled',
       'language',

@@ -12,6 +12,8 @@ export interface HotkeysScreenProps {
   /** What Windows actually registered; null while unknown (then no status badge is shown). */
   status: HotkeyStatus | null;
   voice: VoicePrefs;
+  /** The phrase that wakes Beekeeper, as the settings keep it; empty is the built-in one. */
+  wakePhrase: string;
   onVoicePref: (patch: VoicePrefsPatch) => void;
   saveError: string | null;
   modelReady: boolean;
@@ -25,6 +27,7 @@ export function HotkeysScreen({
   hotkeys,
   status,
   voice,
+  wakePhrase,
   onVoicePref,
   saveError,
   modelReady,
@@ -68,6 +71,7 @@ export function HotkeysScreen({
         </div>
         <VoiceOptionsCard
           voice={voice}
+          wakePhrase={wakePhrase}
           onChange={onVoicePref}
           modelReady={modelReady}
           modelDownloading={modelDownloading}

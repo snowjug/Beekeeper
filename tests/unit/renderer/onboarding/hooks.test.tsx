@@ -377,7 +377,21 @@ describe('useSettings', () => {
     const { result } = renderHook(() => useSettings(fake.bridge));
     await flush();
     expect(result.current.voice).toEqual(DEFAULT_VOICE_PREFS);
+    expect(result.current.wakePhrase).toBe('');
     expect(result.current.error).toBeNull();
+  });
+
+  it('gives the phrase that wakes Beekeeper as the settings keep it, and follows a change of it: nothing until the settings arrive', async () => {
+    const fake = createFakeBridge();
+    fake.handle('settings:get', () => settingsView({ voice: { wakePhrase: 'okay hive' } }));
+    const { result } = renderHook(() => useSettings(fake.bridge));
+    expect(result.current.wakePhrase).toBe('');
+    await flush();
+    expect(result.current.wakePhrase).toBe('okay hive');
+    act(() => fake.emit('settings:changed', settingsView({ voice: { wakePhrase: 'hello hive' } })));
+    expect(result.current.wakePhrase).toBe('hello hive');
+    act(() => fake.emit('settings:changed', settingsView()));
+    expect(result.current.wakePhrase).toBe('');
   });
 
   it('prefers a settings:changed event over an older settings:get reply', async () => {

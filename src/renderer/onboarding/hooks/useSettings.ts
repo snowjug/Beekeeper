@@ -36,6 +36,11 @@ const SAVE_ERROR = 'Couldn’t save that setting. Please try again.';
 
 export interface SettingsController {
   voice: VoicePrefs;
+  /**
+   * The phrase that wakes Beekeeper, as the settings keep it (empty is the built-in one). The page only shows it: it is not
+   * among the preferences that it changes, and the window may not change it.
+   */
+  wakePhrase: string;
   hotkeys: Record<HotkeyId, string>;
   /** Friendly text of the last failed save; cleared by the next one. */
   error: string | null;
@@ -112,5 +117,11 @@ export function useSettings(bridge: OnboardingBridge): SettingsController {
     dictation: settings?.hotkeys.dictation ?? DEFAULT_HOTKEYS.dictation,
   };
 
-  return { voice, hotkeys, error, setVoicePref };
+  return {
+    voice,
+    wakePhrase: settings?.voice.wakePhrase ?? '',
+    hotkeys,
+    error,
+    setVoicePref,
+  };
 }

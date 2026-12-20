@@ -199,6 +199,7 @@ export function App({ bridge, openMic = openSystemMic, actionCooldownMs = 450 }:
             hotkeys={settings.hotkeys}
             status={hotkeyStatus}
             voice={settings.voice}
+            wakePhrase={settings.wakePhrase}
             onVoicePref={settings.setVoicePref}
             saveError={settings.error}
             modelReady={modelReady}
@@ -219,6 +220,7 @@ export function App({ bridge, openMic = openSystemMic, actionCooldownMs = 450 }:
               best,
               model: modelState,
               wakeWord: settings.voice.wakeWord,
+              wakePhrase: settings.wakePhrase,
             })}
           />
         );

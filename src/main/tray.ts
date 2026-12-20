@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process';
 import { basename, join } from 'node:path';
 import { Menu, nativeImage, Tray, type NativeImage } from 'electron';
 import type { Logger } from '@shared/logger';
+import { namedWakePhrase } from '@shared/wake/phrase';
 import { parseTaskbarTheme, TASKBAR_THEME_QUERY_ARGS } from './taskbarTheme';
 
 export type TrayState = 'idle' | 'listening' | 'armed';
@@ -24,12 +25,19 @@ export interface TrayDeps {
   actions: TrayActions;
   startWithWindows: () => boolean;
   assistantHotkey: () => string;
+  /**
+   * The phrase that the user chose for the wake word, as the settings keep it; empty is the built-in one. It is read every time
+   * the tooltip is made, since a change of the settings rebuilds it (`refresh`). Missing: the built-in one.
+   */
+  wakePhrase?: () => string;
   version: string;
   logger: Logger;
 }
 
 const LISTENING_FRAMES = 8;
 const FRAME_INTERVAL_MS = 110;
+/** What Windows shows of the hover text of a tray icon (its buffer holds 128 characters, one of them the end): the rest is cut off. */
+const TOOLTIP_MAX = 127;
 
 /** Reads the Windows *taskbar* theme (not the app theme): it decides which icon is legible. */
 export function readTaskbarTheme(): Promise<'light' | 'dark'> {
@@ -107,9 +115,17 @@ export class TrayController {
       this.state === 'listening'
         ? ' - listening'
         : this.state === 'armed'
-          ? ' - listening for "Hey Beekeeper"'
+          ? ` - listening for ${this.armedPhrase()}`
           : '';
-    return `Beekeeper ${this.deps.version} (${this.deps.assistantHotkey()})${suffix}`;
+    const text = `Beekeeper ${this.deps.version} (${this.deps.assistantHotkey()})${suffix}`;
+    // The longest phrase beside a long hotkey does not fit: it is cut here, with a sign that it was, and not by Windows without one.
+    return text.length <= TOOLTIP_MAX ? text : `${text.slice(0, TOOLTIP_MAX - 1)}\u2026`;
+  }
+
+  /** What is listened for, in quotes. A phrase that cannot be one is not written: the tooltip takes no other text. */
+  private armedPhrase(): string {
+    const named = namedWakePhrase(this.deps.wakePhrase?.() ?? '');
+    return named === null ? 'the wake phrase' : `"${named}"`;
   }
 
   private startAnimation(): void {

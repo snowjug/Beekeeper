@@ -6,6 +6,7 @@ import type {
   VoiceModelState,
   WorkerStatus,
 } from '@shared/ipc/types';
+import { shownWakePhrase } from '@shared/wake/phrase';
 import type { PillTone } from '@renderer/components/forms';
 import { formatBytes } from '@renderer/lib/format';
 import { formatEta, formatSpeed, fractionOf } from './format';
@@ -355,12 +356,6 @@ export interface WakeSummary {
   tone: PillTone;
   label: string;
   detail: string | null;
-}
-
-/** The phrase as the user reads it: the one they chose, or the built-in one. */
-export function shownWakePhrase(phrase: string): string {
-  const chosen = phrase.trim();
-  return chosen === '' ? 'Hey Beekeeper' : chosen;
 }
 
 /** Wake-word worker state; null while the worker has not reported yet. */
