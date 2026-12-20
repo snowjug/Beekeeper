@@ -142,7 +142,10 @@ describe('MemoryAssistant: remembering', () => {
       title: 'Remembered',
       detail: 'my sister is called Maya',
     });
-    expect(card.actions).toEqual([{ type: 'command', label: 'Forget it', text: 'forget that' }]);
+    // The button names the memory that this card is about, and not "that", which is whatever was shown last.
+    expect(card.actions).toEqual([
+      { type: 'command', label: 'Forget it', text: 'forget memory memory-0001 version 1' },
+    ]);
     expect(answer?.speech).toBe('Remembered.');
     expect(card.createdAt).toBe(AT.getTime());
   });
@@ -494,6 +497,113 @@ describe('MemoryAssistant: forgetting', () => {
   });
 });
 
+describe('MemoryAssistant: the buttons of a card are about the memory that the card shows', () => {
+  /** What a button of the first card of an answer says. */
+  const buttonOf = (answer: { cards: readonly Card[] } | null, at = 0): string => {
+    const card = answer?.cards[0];
+    const action = card?.actions?.[at];
+    if (action?.type !== 'command') throw new Error(`no button at ${at}: ${JSON.stringify(card)}`);
+    return action.text;
+  };
+
+  it('names the memory on the button of what was just remembered, with the version that it has', async () => {
+    const { store, say } = setup();
+    const answer = await say('remember that my cat is Mo');
+    expect(buttonOf(answer)).toBe('forget memory memory-0001 version 1');
+    expect(store.items.map((item) => item.id)).toEqual(['memory-0001']);
+  });
+
+  it('forgets the memory that a card shows when its button is pressed after another was remembered, and not the newest', async () => {
+    const { store, say } = setup();
+    const first = await say('remember that my cat is Mo');
+    await say('remember that my sister is called Maya');
+    expect(store.items.map((item) => item.text)).toEqual([
+      'my cat is Mo',
+      'my sister is called Maya',
+    ]);
+    const forgot = await say(buttonOf(first));
+    expect(statusOf(forgot?.cards ?? []).title).toBe('Forgotten');
+    expect(store.items.map((item) => item.text)).toEqual(['my sister is called Maya']);
+    expect(store.calls.at(-1)).toBe('forget memory-0001 1');
+  });
+
+  it('says that it is forgotten already when the button is pressed again, and forgets nothing else', async () => {
+    const { store, say } = setup();
+    const first = await say('remember that my cat is Mo');
+    await say('remember that my sister is called Maya');
+    await say(buttonOf(first));
+    const again = await say(buttonOf(first));
+    expect(statusOf(again?.cards ?? []).title).toBe('Already forgotten');
+    expect(store.items.map((item) => item.text)).toEqual(['my sister is called Maya']);
+  });
+
+  it('does not forget what was edited after the card was shown, and says so', async () => {
+    const { store, say } = setup();
+    const first = await say('remember that my cat is Mo');
+    const [item] = store.items;
+    if (item === undefined) throw new Error('nothing was kept');
+    store.items = [{ ...item, version: 2, text: 'my cat is called Mo' }];
+    const answer = await say(buttonOf(first));
+    expect(statusOf(answer?.cards ?? []).title).toBe('That has changed');
+    expect(store.items).toHaveLength(1);
+  });
+
+  it('names its own memory on each button of "Which one?", and a button that is pressed after the list has changed is still about its own', async () => {
+    const { store, say } = setup();
+    store.add('I prefer Edge', 3);
+    store.add('my cat is Mo', 2);
+    await say('what do you remember');
+    const which = await say('forget that');
+    // The list that was shown is 1 my cat is Mo (memory-0002, edited once), 2 I prefer Edge (memory-0001, edited twice).
+    expect(buttonOf(which, 0)).toBe('forget memory memory-0002 version 2');
+    expect(buttonOf(which, 1)).toBe('forget memory memory-0001 version 3');
+    await say('remember that I like tea');
+    const forgot = await say(buttonOf(which, 0));
+    expect(statusOf(forgot?.cards ?? []).title).toBe('Forgotten');
+    expect(store.items.map((item) => item.text)).toEqual(['I prefer Edge', 'I like tea']);
+  });
+
+  it('names the browser that is kept on the button that offers to forget it', async () => {
+    const { store, say } = setup();
+    store.add('my browser is Edge', 1, { key: 'default_browser', value: 'Edge' });
+    store.add('I like tea');
+    const answer = await say('remember that my browser is Chrome');
+    expect(statusOf(answer?.cards ?? []).title).toBe('I remember a different browser');
+    expect(buttonOf(answer)).toBe('forget memory memory-0001 version 1');
+    await say(buttonOf(answer));
+    expect(store.items.map((item) => item.text)).toEqual(['I like tea']);
+  });
+
+  it('says that memory is off, and forgets nothing, when the button of a card is pressed with the switch off', async () => {
+    const { store, say } = setup();
+    const first = await say('remember that my cat is Mo');
+    store.enabled = false;
+    const answer = await say(buttonOf(first));
+    expect(statusOf(answer?.cards ?? []).title).toBe('Memory is off');
+    expect(store.items).toHaveLength(1);
+    expect(store.calls).toEqual(['remember my cat is Mo fact']);
+  });
+
+  it('does not forget, and says that read-only mode is on, when the button of a card is pressed in read-only mode', async () => {
+    const { store, readOnly, say } = setup();
+    const first = await say('remember that my cat is Mo');
+    readOnly.on = true;
+    const answer = await say(buttonOf(first));
+    expect(statusOf(answer?.cards ?? []).title).toBe('Read-only mode is on');
+    expect(store.items).toHaveLength(1);
+    expect(store.calls).toEqual(['remember my cat is Mo fact']);
+  });
+
+  it('says that this is a private session, and forgets nothing, when the button of a card is pressed in one', async () => {
+    const { store, say } = setup();
+    const first = await say('remember that my cat is Mo');
+    store.private = true;
+    const answer = await say(buttonOf(first));
+    expect(statusOf(answer?.cards ?? []).title).toBe('This is a private session');
+    expect(store.items).toHaveLength(1);
+  });
+});
+
 describe('MemoryAssistant: when memory is off', () => {
   it.each([
     'remember that my cat is Mo',
@@ -734,7 +844,9 @@ describe('MemoryAssistant: the browser of the user', () => {
     expect(card.title).toBe('I remember a different browser');
     expect(card.tone).toBe('warning');
     expect(card.detail).toContain('my browser is Edge');
-    expect(card.actions).toEqual([{ type: 'command', label: 'Forget it', text: 'forget that' }]);
+    expect(card.actions).toEqual([
+      { type: 'command', label: 'Forget it', text: 'forget memory memory-0001 version 1' },
+    ]);
     // What is said aloud never holds what the user said.
     expect(answer?.speech).toBe('I remember a different browser. Forget that one first.');
     expect(store.items).toHaveLength(1);

@@ -6,7 +6,7 @@
  */
 import type { Card, CardAction, StatusCard, TextCard } from '@shared/cards';
 import type { MemoryItem, MemoryRefusal } from '@shared/memory/types';
-import type { MemoryRequest, NotUnderstood } from './grammar';
+import { forgetExactWords, type MemoryRequest, type NotUnderstood } from './grammar';
 import type { MemoryGuard, MemoryStorePort } from './ports';
 import { BROWSER_KEY, canonicalBrowser, typedMemoryOf } from './typed';
 
@@ -36,6 +36,16 @@ interface Shown {
 const SHOWN_FOR_MS = 5 * 60_000;
 /** How many memories one card lists; the rest are in the settings. */
 const LISTED = 10;
+
+/**
+ * The button of a card that forgets the memory that the card is about. It names that memory and the version that was shown (and not "that" or a number of the
+ * list that was shown last): the cards of earlier answers stay on the bar, and a button that is pressed late is still about its own memory, never the newest.
+ */
+const forgetButton = (item: { id: string; version: number }, label = 'Forget it'): CardAction => ({
+  type: 'command',
+  label,
+  text: forgetExactWords(item.id, item.version),
+});
 
 /** The characters that Markdown reads as something besides the text that they are in. */
 const MARKDOWN_SPECIAL = /[\\`*_{}[\]()#+\-.!|<>~]/g;
@@ -196,6 +206,7 @@ export class MemoryAssistant {
       case 'remember':
       case 'show':
       case 'forget-number':
+      case 'forget-exact':
       case 'not-understood':
         if (!store.view().enabled) return this.say(now, OFF);
         break;
@@ -207,6 +218,8 @@ export class MemoryAssistant {
         return this.show(now);
       case 'forget-number':
         return this.forgetNumber(request.number, now);
+      case 'forget-exact':
+        return this.forgetExact(request, now);
       case 'not-understood':
         return this.say(now, NOT_UNDERSTOOD[request.why]);
       default:
@@ -241,7 +254,7 @@ export class MemoryAssistant {
           icon: 'check',
           title: 'Remembered',
           detail: result.item.text,
-          actions: [{ type: 'command', label: 'Forget it', text: 'forget that' }],
+          actions: [forgetButton(result.item)],
         }),
       ],
       speech: 'Remembered.',
@@ -279,7 +292,7 @@ export class MemoryAssistant {
           icon: 'warning',
           title: 'I remember a different browser',
           detail: `You told me "${old.text}". Forget that first, and then tell me again.`,
-          actions: [{ type: 'command', label: 'Forget it', text: 'forget that' }],
+          actions: [forgetButton(old)],
         }),
       ],
       speech: 'I remember a different browser. Forget that one first.',
@@ -347,6 +360,15 @@ export class MemoryAssistant {
     return this.forget(chosen, now);
   }
 
+  /** The button of a card: the memory that it names, and no other. A memory that is gone, or that was edited since, is told so. */
+  private async forgetExact(
+    request: { id: string; version: number },
+    now: number,
+  ): Promise<MemoryAnswer> {
+    if (this.deps.readOnly()) return this.say(now, READ_ONLY);
+    return this.forget(request, now);
+  }
+
   private async forget(
     chosen: { id: string; version: number },
     now: number,
@@ -386,11 +408,7 @@ export class MemoryAssistant {
       cards: [
         {
           ...this.list(now, 'Which one?', items, 'Say "forget number" and its number.'),
-          actions: items.map((_item, at): CardAction => ({
-            type: 'command',
-            label: `Forget ${at + 1}`,
-            text: `forget number ${at + 1}`,
-          })),
+          actions: items.map((item, at): CardAction => forgetButton(item, `Forget ${at + 1}`)),
         },
       ],
       speech: 'Which one should I forget? Say forget number, and its number.',

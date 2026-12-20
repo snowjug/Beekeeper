@@ -29,6 +29,11 @@ export type MemoryRequest =
   | { type: 'forget-that' }
   /** "forget number 2": the one that is numbered so in the list that was shown last. */
   | { type: 'forget-number'; number: number }
+  /**
+   * "forget memory <id> version <n>": what a button of a card says, naming the memory that the card is about and the version that was shown, so that a card
+   * that was shown before another is still about its own memory, and a button that is pressed late forgets that one and never the newest.
+   */
+  | { type: 'forget-exact'; id: string; version: number }
   /** "forget everything": which the bar does not do, and says where it is done. */
   | { type: 'forget-all' }
   | { type: 'show' }
@@ -110,8 +115,19 @@ const FORGET_ALL = new RegExp(
   String.raw`^${POLITE}forget\s+(?:everything|all)(?:\s+of\s+it|\s+(?:that\s+)?you\s+(?:know|remember))?(?:\s+about\s+me)?[\s.!]*$`,
   'i',
 );
+/** An id of a memory is 8 to 64 letters, digits, `-` and `_`; its version is a number that begins at 1. */
+const FORGET_EXACT = /^forget\s+memory\s+([A-Za-z0-9_-]{8,64})\s+version\s+([1-9]\d{0,6})$/i;
+
+/** What a button of a card says to forget the memory that the card is about. */
+export function forgetExactWords(id: string, version: number): string {
+  return `forget memory ${id} version ${version}`;
+}
 
 function parseForget(read: string): MemoryRequest | null {
+  const exact = FORGET_EXACT.exec(read);
+  if (exact !== null) {
+    return { type: 'forget-exact', id: exact[1] ?? '', version: Number(exact[2]) };
+  }
   if (FORGET_THAT.test(read)) return { type: 'forget-that' };
   const digits = FORGET_NUMBER.exec(read)?.[1];
   if (digits !== undefined) return { type: 'forget-number', number: Number(digits) };

@@ -228,6 +228,20 @@ describe('the memory as the application puts it together: what is said to it, fr
     }
   });
 
+  it('forgets the memory that the button of an older card is about, and not the newest, and keeps the words of the button out of the history', async () => {
+    const { say, state, memory, history } = world();
+    state.enabled = true;
+    const first = await say('remember that my cat is Mo');
+    await say('remember that my sister is called Maya');
+    const button = statusOf(first).actions?.[0];
+    if (button?.type !== 'command') throw new Error('the card has no button that says a command');
+    expect(titleOf(await say(button.text))).toBe('Forgotten');
+    expect(memory.store.view().items.map((item) => item.text)).toEqual([
+      'my sister is called Maya',
+    ]);
+    expect(history).not.toHaveBeenCalled();
+  });
+
   it('puts the time of the day on what it keeps', async () => {
     const { say, state, told } = world();
     state.enabled = true;

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { namesSecret } from '@shared/hive/ui';
 import { isMemoryText } from '@shared/memory/types';
 import { redactString } from '@shared/redact';
-import { parseMemoryRequest } from '../../../../src/main/memory/grammar';
+import { forgetExactWords, parseMemoryRequest } from '../../../../src/main/memory/grammar';
 
 describe('parseMemoryRequest: remembering', () => {
   it.each([
@@ -215,6 +215,57 @@ describe('parseMemoryRequest: forgetting', () => {
     expect(parseMemoryRequest(said)).toEqual({ type: 'forget-all' });
   });
 
+  it.each([
+    ['forget memory memory-0001 version 1', 'memory-0001', 1],
+    [
+      'forget memory 6f1c2a3b-9a1d-4c1e-8a64-1f0e4f2c9b11 version 12',
+      '6f1c2a3b-9a1d-4c1e-8a64-1f0e4f2c9b11',
+      12,
+    ],
+    ['Forget memory AbCdEfGh_ijkl version 3', 'AbCdEfGh_ijkl', 3],
+    ['FORGET MEMORY memory-0001 VERSION 999999', 'memory-0001', 999_999],
+  ])(
+    'takes %j as a request to forget the memory with that id at that version: the button of a card',
+    (said, id, version) => {
+      expect(parseMemoryRequest(said)).toEqual({ type: 'forget-exact', id, version });
+    },
+  );
+
+  it('reads what the assistant puts on a button as the memory that the button is about, with the case of the id as it is', () => {
+    for (const [id, version] of [
+      ['memory-0001', 1],
+      ['6F1C2A3B-9a1d-4C1e-8A64-1f0e4f2c9b11', 40],
+      ['a'.repeat(64), 1_000_000],
+      ['x_y-z_0123', 7],
+    ] as const) {
+      expect(parseMemoryRequest(forgetExactWords(id, version))).toEqual({
+        type: 'forget-exact',
+        id,
+        version,
+      });
+    }
+  });
+
+  it.each([
+    'forget memory short version 1',
+    'forget memory memory-0001 version 0',
+    'forget memory memory-0001 version 10000000',
+    'forget memory memory-0001 version one',
+    'forget memory memory-0001 version -1',
+    'forget memory memory-0001 version 1.5',
+    'forget memory memory-0001',
+    'forget memory memory-0001 version 1 now',
+    'forget memory memory 0001 version 1',
+    'forget memory memory.0001 version 1',
+    `forget memory ${'a'.repeat(65)} version 1`,
+  ])('leaves %j alone: it names no memory', (said) => {
+    expect(parseMemoryRequest(said)).toBeNull();
+  });
+
+  it('does not take a number for an id: "forget memory 12" is the twelfth of the list that was shown', () => {
+    expect(parseMemoryRequest('forget memory 12')).toEqual({ type: 'forget-number', number: 12 });
+  });
+
   // `forget that` and `forget it` are also what the user says to dismiss the bar, and they stay that where they are not about memory.
   it.each([
     'forget it',
@@ -275,6 +326,9 @@ describe('parseMemoryRequest: whatever is said', () => {
     'number',
     '3',
     'what do you remember',
+    'memory',
+    'memory-0001',
+    'version',
     'and',
     'then',
     'open',
@@ -340,6 +394,10 @@ describe('parseMemoryRequest: whatever is said', () => {
             expect(Number.isInteger(parsed.number)).toBe(true);
             expect(parsed.number).toBeGreaterThanOrEqual(0);
             expect(parsed.number).toBeLessThan(1_000);
+          } else if (parsed.type === 'forget-exact') {
+            expect(parsed.id).toMatch(/^[A-Za-z0-9_-]{8,64}$/);
+            expect(Number.isInteger(parsed.version)).toBe(true);
+            expect(parsed.version).toBeGreaterThanOrEqual(1);
           } else {
             expect(Object.keys(parsed)).toEqual(['type']);
           }
