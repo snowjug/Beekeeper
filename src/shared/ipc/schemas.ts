@@ -301,6 +301,33 @@ export type InvokeParsed<C extends InvokeChannel> = z.output<(typeof invokeSchem
 export type InvokeOutput<C extends InvokeChannel> = z.output<(typeof invokeSchemas)[C]['output']>;
 export type EventPayload<C extends EventChannel> = z.output<(typeof eventSchemas)[C]>;
 
+/** The channels that answer with the whole settings view, and the events that carry it. */
+export type SettingsViewInvoke = {
+  [C in InvokeChannel]: [InvokeOutput<C>] extends [SettingsView] ? C : never;
+}[InvokeChannel];
+export type SettingsViewEvent = {
+  [C in EventChannel]: [EventPayload<C>] extends [SettingsView] ? C : never;
+}[EventChannel];
+
+/**
+ * The same, as lists: main hands each window the part of the settings view that its page reads, and not the whole of it, on
+ * each of these (see shared/settingsViews.ts). A channel that carries the view and is not in a list does not compile, so
+ * that a new one cannot hand a window all of the settings.
+ */
+export const SETTINGS_VIEW_INVOKES = [
+  'settings:get',
+  'settings:update',
+  'ai:setKey',
+  'ai:clearKey',
+] as const;
+export const SETTINGS_VIEW_EVENTS = ['settings:changed'] as const;
+export const EVERY_CHANNEL_OF_THE_VIEW_IS_LISTED: [
+  Exclude<SettingsViewInvoke, (typeof SETTINGS_VIEW_INVOKES)[number]>,
+  Exclude<SettingsViewEvent, (typeof SETTINGS_VIEW_EVENTS)[number]>,
+] extends [never, never]
+  ? true
+  : never = true;
+
 /** Runtime sanity check used by tests and the router: the two tables describe the same channels. */
 export function contractIsConsistent(): boolean {
   const invokeKeys = Object.keys(INVOKE_CHANNELS).sort();
