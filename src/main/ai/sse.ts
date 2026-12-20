@@ -33,6 +33,21 @@ const dataOf = (line: string): string | null =>
   line.startsWith('data:') ? line.slice(5).trim() : line === 'data' ? '' : null;
 
 /**
+ * Whether a line is a whole JSON object by itself. Nothing can go on after it, so it is not the first line of a frame that is
+ * spread over several. Of a line that is not one the answer is only found out by trying it, which is why only the first line of
+ * an event is tried (see `readSseEvents`).
+ */
+function isWholeObject(text: string): boolean {
+  if (!text.startsWith('{')) return false;
+  try {
+    JSON.parse(text);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Yields the events of a server-sent-events body until `[DONE]`, each as its data: what its `data` lines say, joined with a
  * line feed (the standard lets one frame be spread over several of them), given at the blank line that ends the event. A line
  * that is not data (a comment, `event`, `id`, `retry`) is not in it, and an event with no data is not given. A line ends with
@@ -42,6 +57,12 @@ const dataOf = (line: string): string | null =>
  * same (it gave the last line, before events were read): what is under way when the stream ends is the last event. A line
  * longer than `MAX_SSE_LINE_CHARS`, and an event whose data is longer than `MAX_SSE_EVENT_CHARS`, are a failure of the server
  * (`label` is what the message calls it), and the body is given up on.
+ *
+ * A server that leaves out the blank line between its records is read as they come, as it was before events were read: the
+ * first line of an event that is a whole JSON object by itself is given at once, and the lines after it are the next event.
+ * Only that line is tried, once: a line that is not a whole object (a keep-alive, the start of a frame that goes on in the
+ * next line) is held for the blank line with the lines that follow it, and a hostile event of many lines costs no more than one
+ * try. A record that is given at once is not held, so it does not count towards `MAX_SSE_EVENT_CHARS`.
  */
 export async function* readSseEvents(
   body: ReadableStream<Uint8Array>,
@@ -92,7 +113,17 @@ export async function* readSseEvents(
           const event = release();
           if (event !== null) yield event;
           if (said === DONE) return;
-        } else if (said !== null) hold(said);
+        } else if (said !== null) {
+          if (held === '') {
+            // The first line of an event. An empty one says nothing, and a whole object needs no blank line to be one.
+            if (said === '') continue;
+            if (isWholeObject(said)) {
+              yield said;
+              continue;
+            }
+          }
+          hold(said);
+        }
       }
       buffer = buffer.slice(from);
       if (buffer.length > MAX_SSE_LINE_CHARS) throw failure();

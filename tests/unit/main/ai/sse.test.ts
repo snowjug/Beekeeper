@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ProviderInfo } from '@shared/ai/providers';
 import type { ChatEvent } from '@main/ai/chat';
 import { createWireProvider } from '@main/ai/openaiWire';
@@ -269,6 +269,117 @@ describe('the events of a stream', () => {
   });
 });
 
+// A server that leaves out the blank line between its records is read as they come, and not when its stream ends: a data line
+// that is a whole JSON object by itself, with nothing held before it, is given at once, since nothing can go on after it. A line
+// that is not one waits for the blank line, as it may be the first of a frame that is spread over several lines.
+describe('records with no blank line between them', () => {
+  /** A body that the test feeds by hand, and what the reader has given of it so far. */
+  function fed() {
+    let controller!: ReadableStreamDefaultController<Uint8Array>;
+    const body = new ReadableStream<Uint8Array>({
+      start(opened) {
+        controller = opened;
+      },
+    });
+    const given: string[] = [];
+    let state: 'reading' | 'ended' | 'failed' = 'reading';
+    void (async () => {
+      try {
+        for await (const event of readSseEvents(body)) given.push(event);
+        state = 'ended';
+      } catch {
+        state = 'failed';
+      }
+    })();
+    return {
+      given,
+      state: () => state,
+      feed: async (text: string): Promise<void> => {
+        controller.enqueue(encoder.encode(text));
+        // What the reader makes of it takes turns of promises, which all come before a timer does.
+        await new Promise((resolve) => setTimeout(resolve, 5));
+      },
+      close: () => controller.close(),
+    };
+  }
+
+  it('are given as they come, each when its line ends', async () => {
+    const stream = fed();
+    await stream.feed('data: {"a":1}\n');
+    expect(stream.given).toEqual(['{"a":1}']);
+    await stream.feed('data: {"b":2}\n');
+    expect(stream.given).toEqual(['{"a":1}', '{"b":2}']);
+    await stream.feed('data: [DONE]\n');
+    expect(stream.state()).toBe('ended');
+  });
+
+  it('are given once when a blank line comes after them, as the standard has it', async () => {
+    const stream = fed();
+    await stream.feed('data: {"a":1}\n\n');
+    expect(stream.given).toEqual(['{"a":1}']);
+    await stream.feed('data: {"b":2}\n\n');
+    expect(stream.given).toEqual(['{"a":1}', '{"b":2}']);
+    stream.close();
+  });
+
+  it('are given at once also when an empty data line came before them', async () => {
+    const stream = fed();
+    await stream.feed('data:\ndata\ndata: {"a":1}\n');
+    expect(stream.given).toEqual(['{"a":1}']);
+    stream.close();
+  });
+
+  it.each(['123', '"ping"', '[1,2]', 'true'])(
+    'wait for the blank line when a line is JSON and no object: %s',
+    async (line) => {
+      const stream = fed();
+      await stream.feed(`data: ${line}\n`);
+      expect(stream.given).toEqual([]);
+      await stream.feed('\n');
+      expect(stream.given).toEqual([line]);
+      stream.close();
+    },
+  );
+
+  it('wait for the blank line when a line begins as an object and is not whole, with the lines that go on from it', async () => {
+    const stream = fed();
+    await stream.feed('data: {"a":{}\n');
+    expect(stream.given).toEqual([]);
+    // Only the first line of an event is looked at: these are whole objects, and they are held with it.
+    await stream.feed('data: {}\ndata: {}\n');
+    expect(stream.given).toEqual([]);
+    await stream.feed('data: }\n\n');
+    expect(stream.given).toEqual(['{"a":{}\n{}\n{}\n}']);
+    stream.close();
+  });
+
+  it('are given in their order with a frame that is spread over lines', async () => {
+    const stream = fed();
+    await stream.feed('data: {"a":1}\ndata: {"b":[\n');
+    expect(stream.given).toEqual(['{"a":1}']);
+    await stream.feed('data: 2]}\n\n');
+    expect(stream.given).toEqual(['{"a":1}', '{"b":[\n2]}']);
+    stream.close();
+  });
+
+  it('are read to the end of a stream that is longer than an event may be: a record that is whole is not held', async () => {
+    const { body } = lazyBody(64, () => `data: {"a":"${'y'.repeat(600_000)}"}\n`);
+    expect(await eventsOf(body)).toHaveLength(64);
+  });
+
+  it('leave the lines that follow them held to the limit of an event', async () => {
+    const LINES = 20_000;
+    const PIECE = LINES * 2;
+    const { body, state } = lazyBody(
+      64,
+      (index) => (index === 0 ? 'data: {}\n' : '') + 'data: x\n'.repeat(LINES),
+    );
+    await expect(eventsOf(body)).rejects.toMatchObject({ kind: 'server' });
+    expect(state.cancelled).toBe(true);
+    expect(state.made * PIECE).toBeLessThanOrEqual(MAX_SSE_EVENT_CHARS + 3 * PIECE);
+  });
+});
+
 describe('an answer whose frames are spread over several lines', () => {
   const OLLAMA: ProviderInfo = {
     id: 'ollama',
@@ -364,9 +475,61 @@ describe('an answer whose frames are spread over several lines', () => {
     expect(events).toEqual(HELLO);
   });
 
-  // A server that leaves out the blank line between two frames gives an event of two lines that are not JSON together: its lines
-  // are read one by one, as every line was before events were joined.
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  // A server that leaves out the blank line between its frames: the frames that are whole are given as they come (see the
+  // records above); what is held for want of a blank line, and is not JSON together (a frame and a keep-alive, say), is read one
+  // line at a time, as every line was before events were joined.
   describe('and a server that leaves out the blank line between frames', () => {
+    it('gives each frame as it comes, and does not run out the idle timer while they go on coming', async () => {
+      vi.useFakeTimers();
+      let controller!: ReadableStreamDefaultController<Uint8Array>;
+      const body = new ReadableStream<Uint8Array>({
+        start(opened) {
+          controller = opened;
+        },
+      });
+      const provider = createWireProvider({
+        info: OLLAMA,
+        url: 'http://localhost:11434/v1/chat/completions',
+        headers: () => ({}),
+        fetch: () => Promise.resolve(new Response(body)),
+        idleTimeoutMs: 1_000,
+      });
+      const events: ChatEvent[] = [];
+      let failure: unknown = null;
+      const run = (async () => {
+        try {
+          for await (const item of provider.stream(
+            { messages: [{ role: 'user', content: 'Hello there' }] },
+            new AbortController().signal,
+          )) {
+            events.push(item);
+          }
+        } catch (error) {
+          failure = error;
+        }
+      })();
+      await vi.advanceTimersByTimeAsync(0);
+      const words = ['one ', 'two ', 'three ', 'four '];
+      for (const [position, word] of words.entries()) {
+        controller.enqueue(encoder.encode(`data: ${frame(word)}\n`));
+        // The four are slower, in all, than the timer allows for the silence between two, and each is given as it comes.
+        await vi.advanceTimersByTimeAsync(800);
+        expect(events).toHaveLength(position + 1);
+      }
+      controller.enqueue(encoder.encode(`data: ${frame('', 'stop')}\ndata: [DONE]\n`));
+      controller.close();
+      await run;
+      expect(failure).toBeNull();
+      expect(events).toEqual([
+        ...words.map((word) => ({ type: 'text', delta: word })),
+        { type: 'done', reason: 'stop' },
+      ]);
+    });
+
     it('still gives each frame', async () => {
       const { events, failure } = await answerTo(
         `data: ${frame('Hel')}\ndata: ${frame('lo', 'stop')}\n\ndata: [DONE]\n\n`,
