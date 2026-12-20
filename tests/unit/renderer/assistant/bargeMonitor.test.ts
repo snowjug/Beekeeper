@@ -33,7 +33,10 @@ function scripted(verdicts: readonly (BargeVerdict | Error)[]) {
   return { detector, arm, reset, given };
 }
 
-function setup(verdicts: readonly (BargeVerdict | Error)[], options: { keepFrames?: number } = {}) {
+function setup(
+  verdicts: readonly (BargeVerdict | Error)[],
+  options: { keepFrames?: number; preRollFrames?: number } = {},
+) {
   const { detector, arm, reset, given } = scripted(verdicts);
   const clock = { now: 10_000 };
   const slices: Array<{ from: number; length: number }> = [];
@@ -52,6 +55,7 @@ function setup(verdicts: readonly (BargeVerdict | Error)[], options: { keepFrame
     frameMs: FRAME_MS,
     assumedDelayMs: DELAY_MS,
     keepFrames: options.keepFrames ?? 6,
+    preRollFrames: options.preRollFrames ?? 0,
     onCut,
     onLost,
   });
@@ -135,6 +139,59 @@ describe('the monitor of a voice over an answer', () => {
     expect((onCut.mock.calls[0]?.[0] ?? []).map((one) => Math.round((one[0] ?? 0) * 100))).toEqual([
       3, 4, 5,
     ]);
+  });
+
+  it('hands over the quiet frames that came just before the voice, as many as it was told to, with the frames that looked like one: a voice begins before the detector is sure of it', () => {
+    const { feed, onCut } = setup(['quiet', 'quiet', 'quiet', 'candidate', 'candidate', 'cut'], {
+      preRollFrames: 2,
+    });
+    for (const value of [0.01, 0.02, 0.03, 0.04, 0.05, 0.06]) feed(value);
+    // The first quiet frame is too far before the voice: only the two next to it go with it.
+    expect((onCut.mock.calls[0]?.[0] ?? []).map((one) => Math.round((one[0] ?? 0) * 100))).toEqual([
+      2, 3, 4, 5, 6,
+    ]);
+  });
+
+  it('hands over what is before the voice only as far as it was heard: a voice that comes first has no pre-roll to hand over', () => {
+    const { feed, onCut } = setup(['quiet', 'candidate', 'cut'], { preRollFrames: 3 });
+    for (const value of [0.01, 0.02, 0.03]) feed(value);
+    expect((onCut.mock.calls[0]?.[0] ?? []).map((one) => Math.round((one[0] ?? 0) * 100))).toEqual([
+      1, 2, 3,
+    ]);
+  });
+
+  it('counts the frames before the voice in what it keeps in all, and drops the oldest of them first', () => {
+    const { feed, onCut } = setup(['quiet', 'quiet', 'quiet', 'candidate', 'candidate', 'cut'], {
+      preRollFrames: 3,
+      keepFrames: 4,
+    });
+    for (const value of [0.01, 0.02, 0.03, 0.04, 0.05, 0.06]) feed(value);
+    expect((onCut.mock.calls[0]?.[0] ?? []).map((one) => Math.round((one[0] ?? 0) * 100))).toEqual([
+      3, 4, 5, 6,
+    ]);
+  });
+
+  it('takes the frames before a voice from the quiet that came after a noise that was no voice, and not from the noise or from before it', () => {
+    const { feed, onCut } = setup(['quiet', 'candidate', 'quiet', 'candidate', 'cut'], {
+      preRollFrames: 3,
+    });
+    for (const value of [0.01, 0.02, 0.03, 0.04, 0.05]) feed(value);
+    expect((onCut.mock.calls[0]?.[0] ?? []).map((one) => Math.round((one[0] ?? 0) * 100))).toEqual([
+      3, 4, 5,
+    ]);
+  });
+
+  it('hands over copies of the frames before the voice too: the microphone reuses what it gave', () => {
+    const { monitor, onCut, clock } = setup(['quiet', 'candidate', 'cut'], { preRollFrames: 2 });
+    const mine = frame(0.01);
+    clock.now += FRAME_MS;
+    monitor.feed(mine);
+    clock.now += FRAME_MS;
+    monitor.feed(frame(0.02));
+    mine.fill(9);
+    clock.now += FRAME_MS;
+    monitor.feed(frame(0.03));
+    expect(onCut.mock.calls[0]?.[0][0]?.[0]).toBeCloseTo(0.01);
   });
 
   it('hands over copies: the frame that the microphone gave is its own to reuse', () => {

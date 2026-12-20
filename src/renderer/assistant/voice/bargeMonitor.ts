@@ -5,8 +5,10 @@
  * are handed over, once, and the monitor is done. It knows nothing of the audio itself, of a clock but the one it is given,
  * or of what the loop does with the cut: it is the join between the microphone, the played sound and the detector.
  *
- * What was played before the voice began is not handed over: it holds the echo of the answer, and what the recognizer is
- * given starts where the voice looked like one.
+ * What the recognizer is given starts a little before the voice looked like one: the detector needs a moment of a voice to be
+ * sure (the frames that it says nothing of come first, and a weak voice needs longer), so the voice began before it was told,
+ * and a few frames before the first that looked like a voice go with it. What is kept is what the microphone heard, in memory,
+ * never more than `keepFrames` frames, and none of it is read or sent unless a voice cuts the answer.
  */
 
 import type { MicSession } from '@renderer/lib/voice/mic';
@@ -35,16 +37,35 @@ export interface BargeMonitorOptions {
   frameMs: number;
   /** How long after it was played a sound is assumed to reach the microphone (the detector searches around it). */
   assumedDelayMs: number;
-  /** How many frames at the most are kept from the first that looked like a voice. */
+  /** How many frames at the most are kept in all: the ones before the first that looked like a voice, and those from it to the cut. */
   keepFrames: number;
+  /** How many frames before the first that looked like a voice are handed over with it (what came just before it, if it was quiet). */
+  preRollFrames: number;
   /** A voice is over the answer: the frames since it began, oldest first, ending with the one that cut. */
   onCut: (frames: Float32Array[]) => void;
   /** It can no longer tell (the detector or the played sound failed): the answer goes on, and the monitor is done. */
   onLost: () => void;
 }
 
+/**
+ * What the monitor of the page is made with. Frames of 100 ms (what the capture worklet gives). The reference of each frame is
+ * what was played in the span of the frame itself: the detector looks for the echo 0 to 250 ms behind it, and a delay that is
+ * assumed longer than the true one cannot be made up for, so none is assumed. Twelve frames (1.2 s) are kept at the most, three
+ * of them from before the first that looked like a voice: the detector wants a moment of a voice to be sure, and a weak voice
+ * needs longer, so the voice began before it was told.
+ */
+export const BARGE_MONITOR_DEFAULTS = {
+  frameMs: 100,
+  assumedDelayMs: 0,
+  keepFrames: 12,
+  preRollFrames: 3,
+} as const;
+
 export class BargeMonitor {
+  /** From the first frame that looked like a voice (with the ones before it) to the one that cut. */
   private kept: Float32Array[] = [];
+  /** The last frames that said nothing of a voice: what comes before the next that does. */
+  private recent: Float32Array[] = [];
   private over = false;
 
   constructor(private readonly options: BargeMonitorOptions) {
@@ -54,7 +75,8 @@ export class BargeMonitor {
   /** One frame of the microphone, as it arrives. */
   feed(samples: Float32Array): void {
     if (this.over) return;
-    const { detector, ring, now, frameMs, assumedDelayMs, keepFrames } = this.options;
+    const { detector, ring, now, frameMs, assumedDelayMs, keepFrames, preRollFrames } =
+      this.options;
     let verdict: BargeVerdict;
     try {
       // The frame arrived when it was complete: it began a frame ago, and what it holds of the answer was played earlier still.
@@ -65,12 +87,20 @@ export class BargeMonitor {
       this.options.onLost();
       return;
     }
+    // The frame is the microphone's to reuse: what is kept is a copy.
+    const copy = samples.slice();
     if (verdict === 'quiet') {
+      // A noise that was no voice is forgotten, and what comes just before the next candidate is what is kept of the quiet.
       this.kept = [];
+      this.recent.push(copy);
+      if (this.recent.length > preRollFrames) this.recent.shift();
       return;
     }
-    // The frame is the microphone's to reuse: what is kept is a copy.
-    this.kept.push(samples.slice());
+    if (this.kept.length === 0) {
+      this.kept = this.recent;
+      this.recent = [];
+    }
+    this.kept.push(copy);
     if (this.kept.length > keepFrames) this.kept.shift();
     if (verdict === 'candidate') return;
     const frames = this.kept;
@@ -86,6 +116,7 @@ export class BargeMonitor {
   private finish(): void {
     this.over = true;
     this.kept = [];
+    this.recent = [];
   }
 }
 

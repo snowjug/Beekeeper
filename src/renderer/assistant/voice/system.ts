@@ -34,7 +34,12 @@ import {
   type SpeechSdk,
 } from './azure';
 import { Earcons } from './earcons';
-import { BargeMonitor, switchable, type BargeDetectorLike } from './bargeMonitor';
+import {
+  BARGE_MONITOR_DEFAULTS,
+  BargeMonitor,
+  switchable,
+  type BargeDetectorLike,
+} from './bargeMonitor';
 import { PlayedReference, type PlayedSink } from './playedReference';
 import {
   idleVoice,
@@ -106,11 +111,8 @@ function asAnswer(text: string): string {
 }
 
 const PTT_SILENCE_MS = 2600;
-/** The rate that a voice over an answer is judged at, how long a frame of the microphone is, how long after it was played a sound is assumed to reach it, and how much of a voice is kept. */
+/** The rate that a voice over an answer is judged at. How long a frame of the microphone is, what is assumed of the room and how much of a voice is kept are `BARGE_MONITOR_DEFAULTS`. */
 const BARGE_RATE = 16_000;
-const BARGE_FRAME_MS = 100;
-const BARGE_ASSUMED_DELAY_MS = 80;
-const BARGE_KEEP_FRAMES = 6;
 /** The most that is kept of what the microphone hears while the recognizer for a voice over an answer is being chosen (3 s). */
 const HANDOVER_FRAMES = 30;
 /** What an answer may take to be said at the least, and for each character of it: a speech that is longer than this is given up. */
@@ -918,12 +920,10 @@ export function createVoiceSystem({ bridge, submit, answer, barge }: VoiceSystem
     let watcher: BargeMonitor;
     try {
       watcher = new BargeMonitor({
+        ...BARGE_MONITOR_DEFAULTS,
         detector: heardBy.support.createDetector(),
         ring: heardBy.played,
         now: () => performance.now(),
-        frameMs: BARGE_FRAME_MS,
-        assumedDelayMs: BARGE_ASSUMED_DELAY_MS,
-        keepFrames: BARGE_KEEP_FRAMES,
         onCut: (frames) => {
           heard.push(...frames);
           dispatch({ type: 'barge', epoch, now: Date.now() });
