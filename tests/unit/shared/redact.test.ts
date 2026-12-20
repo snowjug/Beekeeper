@@ -249,6 +249,81 @@ describe('redactString, against a credential whose name is quoted or has more in
     expect(shown).toBe('password=[redacted] and more');
   });
 
+  // c-cor 130719 F2 (P1): the value in quotes ended at the first quote, escaped or not, and was read no further than 200 characters: what was
+  // left of it was the next thing in the text.
+  describe('a value in quotes that has a quote in it, or is long', () => {
+    const SECRET = 'def-secret';
+
+    it.each([
+      [
+        'a quote that is escaped, in JSON',
+        JSON.stringify({ password: `abc"${SECRET}`, user: 'bob' }),
+      ],
+      [
+        'a quote that is escaped, in single quotes',
+        `{'password': 'abc\\'${SECRET}', 'user': 'bob'}`,
+      ],
+      [
+        'a quote that is escaped, in JSON inside a string',
+        JSON.stringify(JSON.stringify({ password: `abc"${SECRET}`, user: 'bob' })),
+      ],
+      [
+        'a quote that is escaped, in JSON inside JSON inside a string',
+        JSON.stringify(JSON.stringify(JSON.stringify({ password: `abc"${SECRET}`, user: 'bob' }))),
+      ],
+      ['a quote that is escaped, in a line of a program', `password="abc\\"${SECRET}" user=bob`],
+    ])('redacts all of it, with %s, and none of what comes after it', (_what, text) => {
+      const shown = redactString(text);
+      expect(shown, JSON.stringify(text)).not.toMatch(new RegExp(`abc|${SECRET}`));
+      expect(shown, JSON.stringify(text)).toContain('bob');
+      expect(shown, JSON.stringify(text)).toContain('[redacted]');
+    });
+
+    it('ends the value at the quote that closes it, which stands behind a backslash that is itself escaped', () => {
+      expect(redactString(JSON.stringify({ password: 'abc\\', user: 'bob' }))).toBe(
+        '{"password=[redacted],"user":"bob"}',
+      );
+    });
+
+    it('redacts a value of more than two hundred characters that has spaces in it, all of it, and keeps what comes after it', () => {
+      const phrase = Array.from({ length: 80 }, (_, word) => `word${word}`).join(' ');
+      expect(phrase.length).toBeGreaterThan(400);
+      const shown = redactString(`{"passphrase":"${phrase}${SECRET}","user":"bob"}`);
+      expect(shown).toBe('{"passphrase=[redacted],"user":"bob"}');
+    });
+
+    it('goes on to the end of the line for a value whose quote is not closed, and not to the lines after it', () => {
+      expect(redactString('password="abc def and more\nnext line')).toBe(
+        'password=[redacted]\nnext line',
+      );
+    });
+
+    it('does not read again what a value has taken: a name inside it is a part of it, and a name after it is read', () => {
+      expect(redactString('password="x token=abcdefg y" and token=hijklmn')).toBe(
+        'password=[redacted] and token=[redacted]',
+      );
+    });
+
+    it.each(['password: ""', '{"password":""}', "api_key: ''"])(
+      'leaves an empty value alone: %j',
+      (text) => {
+        expect(redactString(text)).toBe(text);
+      },
+    );
+
+    it('is not made slow by many values whose quotes are never closed: what a value reads, the next one does not read again', () => {
+      for (const text of [
+        'password:"x '.repeat(50_000),
+        `password:"${'a '.repeat(150_000)}`,
+        `{"password":"${'\\'.repeat(100_000)}`,
+      ]) {
+        const started = performance.now();
+        expect(redactString(text)).toContain('[redacted]');
+        expect(performance.now() - started).toBeLessThan(4_000);
+      }
+    });
+  });
+
   it.each([
     ['an accent on a letter of the name', `{"p\u00e1ssword":"${VALUE}"}`],
     ['an accent on a letter before the word', `{"cl\u00efent_secret":"${VALUE}"}`],

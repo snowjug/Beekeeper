@@ -12,20 +12,19 @@ const SENSITIVE_KEY = /key|token|secret|password|passwd|authorization|credential
 const BEARER = /\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{12,}/gi;
 /**
  * The words that make the name of a credential. The name may have more in it before and after them (client_secret, refreshToken,
- * db.password, password_hash): `KEY_VALUE` takes the whole name, up to forty characters of the kinds that a name is made of on
+ * db.password, password_hash): `KEY_NAME` takes the whole name, up to forty characters of the kinds that a name is made of on
  * each side of the word (a bound, so that a long run of them is not read in time that grows with its square).
  */
 const CREDENTIAL_WORD =
   '(?:subscription[-_]?key|api[-_]?key|access[-_]?key|private[-_]?key|secret|password|passwd|passphrase|token|credential)';
 /**
- * A credential and its value: `name=value`, `name: value`, and the forms that JSON, YAML and a program's own text give them: a name in
- * quotes (`"password":"..."`, with a quote between the name and the colon, also written with escaped quotes inside a string), a
- * value in quotes that has spaces in it (all of it is the value), or one whose quote is not closed.
+ * The name of a credential and what stands between it and its value: `name=`, `name: `, and the forms that JSON, YAML and a
+ * program's own text give them (a name in quotes, `"password":`, also written with escaped quotes inside a string). Where its
+ * value ends is told by `valueEnd`, which reads a quoted value as a quoted string is read.
  */
-const KEY_VALUE = new RegExp(
+const KEY_NAME = new RegExp(
   `(?<![A-Za-z0-9])([A-Za-z0-9_.-]{0,40}?${CREDENTIAL_WORD}[A-Za-z0-9_.-]{0,40})` +
-    '(?:\\\\?["\'])?\\s*[=:]\\s*' +
-    '(?:\\\\?(["\'])[^\\r\\n]{1,200}?\\\\?\\2|\\\\?["\']?[^\\s"\',;&\\\\]{6,})',
+    '(?:\\\\{0,8}["\'])?\\s*[=:]\\s*',
   'gi',
 );
 const OPENAI_STYLE = /\bsk-[A-Za-z0-9_-]{16,}\b/g;
@@ -56,19 +55,72 @@ const ACCOUNT_KEY = /AccountKey=[A-Za-z0-9+/=]{20,}/g;
 // Azure Cognitive Services keys are 32 hex characters.
 const HEX_KEY = /\b[a-f0-9]{32}\b/gi;
 
+/** The most that a value in quotes is read for its closing quote when the line goes on: a bound on the work, and on what one value may hold. */
+const MAX_QUOTED_VALUE = 100_000;
+/** The most backslashes that stand before a quote (a string inside a string inside a string): how deep JSON in JSON is read. */
+const MAX_QUOTE_ESCAPES = 8;
+const UNQUOTED_VALUE = /[^\s"',;&\\]{6,}/y;
+
+/**
+ * Where the value that begins at `start` ends, or -1 when there is no value to take: one of fewer than six characters that is not in
+ * quotes, or an empty string. A value in quotes is all of it the value, as a quoted string is read: a quote that is escaped is not its
+ * end (`"ab\"cd"`, and in a string inside a string `\"ab\\\"cd\"`), whatever is in it and however long it is, and one whose quote is
+ * not closed goes on to the end of the line (or as far as `MAX_QUOTED_VALUE`), since what is not known to be outside it is in it.
+ */
+function valueEnd(text: string, start: number): number {
+  let at = start;
+  while (at - start < MAX_QUOTE_ESCAPES && text[at] === '\\') at += 1;
+  const escapes = at - start;
+  const quote = text[at];
+  if (quote !== '"' && quote !== "'") {
+    UNQUOTED_VALUE.lastIndex = at;
+    return UNQUOTED_VALUE.test(text) ? UNQUOTED_VALUE.lastIndex : -1;
+  }
+  const first = at + 1;
+  const limit = Math.min(text.length, first + MAX_QUOTED_VALUE);
+  let i = first;
+  for (; i < limit; i += 1) {
+    const char = text[i];
+    if (char === '\n' || char === '\r') break;
+    if (char !== quote) continue;
+    // The quote that closes the value stands behind as many backslashes as the quote that opened it did (the plain form has none: an
+    // even number of them is pairs of escaped backslashes), and a quote behind more of them is one inside the value.
+    let behind = 0;
+    while (behind < i - first && text[i - 1 - behind] === '\\') behind += 1;
+    if (escapes === 0 ? behind % 2 === 0 : behind === escapes) {
+      return i - escapes > first ? i + 1 : -1;
+    }
+  }
+  return i > first ? i : -1;
+}
+
+/** The credentials that are named, with what stands after the name, are replaced by the name and a mark. */
+function redactNamed(input: string): string {
+  KEY_NAME.lastIndex = 0;
+  let output = '';
+  let copied = 0;
+  for (let found = KEY_NAME.exec(input); found !== null; found = KEY_NAME.exec(input)) {
+    const end = valueEnd(input, found.index + found[0].length);
+    if (end < 0) continue;
+    output += `${input.slice(copied, found.index)}${found[1] ?? ''}=${REDACTED}`;
+    copied = end;
+    KEY_NAME.lastIndex = end;
+  }
+  return output + input.slice(copied);
+}
+
 /**
  * The tokens that have a shape come before the credentials that have a name: a block that a name is written beside (`private_key=` and
  * a PEM key, whose words and lines the value of a name would stop at) is read whole, and what a name leaves of it cannot be taken for
  * anything else.
  */
 function redactPlain(input: string): string {
-  return input
+  const shaped = input
     .replace(BEARER, (_match, scheme: string) => `${scheme} ${REDACTED}`)
     .replace(OPENAI_STYLE, REDACTED)
     .replace(KNOWN_TOKEN, REDACTED)
-    .replace(ACCOUNT_KEY, `AccountKey=${REDACTED}`)
-    .replace(KEY_VALUE, (_match, name: string) => `${name}=${REDACTED}`)
-    .replace(HEX_KEY, REDACTED);
+    .replace(ACCOUNT_KEY, `AccountKey=${REDACTED}`);
+  return redactNamed(shaped).replace(HEX_KEY, REDACTED);
 }
 
 export function redactString(input: string): string {
