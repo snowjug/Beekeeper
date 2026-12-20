@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { Menu, nativeImage, Tray, type NativeImage } from 'electron';
 import type { Logger } from '@shared/logger';
 import { parseTaskbarTheme, TASKBAR_THEME_QUERY_ARGS } from './taskbarTheme';
@@ -131,7 +131,8 @@ export class TrayController {
     const cached = this.cache.get(file);
     if (cached) return cached;
     const image = nativeImage.createFromPath(file);
-    if (image.isEmpty()) this.deps.logger.warn(`Tray icon missing: ${file}`);
+    // The name of the icon only: the folder of a per-user installation holds the Windows user name.
+    if (image.isEmpty()) this.deps.logger.warn(`Tray icon missing: ${basename(file)}`);
     this.cache.set(file, image);
     return image;
   }
