@@ -75,6 +75,34 @@ describe('WhisperRecognitionSession', () => {
     expect(await spoken.finish()).toBe('Thank you.');
   });
 
+  it('keeps a short reply that a question was waiting for when it is one that a burst of noise is taken for too, and filters a request as before (c-cor 062026 F5)', async () => {
+    for (const [said, kept] of [
+      ['Okay.', 'Okay.'],
+      ['ok', 'ok'],
+      // Not a plausible answer: still what noise is taken for.
+      ['Thank you.', ''],
+      ['you', ''],
+      ['', ''],
+    ] as const) {
+      const transcribe = vi.fn(() => Promise.resolve(result(said)));
+      const answer = new WhisperRecognitionSession(transcribe, handlers(), () => 0.4, {
+        answering: true,
+      });
+      feedSeconds(answer, 1);
+      expect(await answer.finish(), said).toBe(kept);
+    }
+
+    const request = new WhisperRecognitionSession(
+      vi.fn(() => Promise.resolve(result('Okay.'))),
+      handlers(),
+      () => 0.4,
+    );
+    feedSeconds(request, 1);
+    expect(await request.finish()).toBe('');
+    expect(isPhantomTranscript('okay', true)).toBe(false);
+    expect(isPhantomTranscript('okay')).toBe(true);
+  });
+
   it('reports a recognition failure and returns nothing', async () => {
     const failing = handlers();
     const session = new WhisperRecognitionSession(

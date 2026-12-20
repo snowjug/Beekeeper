@@ -52,6 +52,9 @@ const hoisted = vi.hoisted(() => {
         onText: (text: string) => void;
         onError: (message: string) => void;
       } = { onText: () => undefined, onError: () => undefined },
+      _speechSeconds?: unknown,
+      /** What the runner says of the capture that this recognizer hears. */
+      readonly options: { answering?: boolean } = {},
     ) {
       if (FakeRecognition.failWith) throw FakeRecognition.failWith;
       FakeRecognition.made.push(this);
@@ -1751,6 +1754,17 @@ describe('the voice system: the answer to the question of a task', () => {
     expect(store().conversation).toBe(false);
     // One capture, whatever the answer was: the microphone is not opened again.
     expect(hoisted.openMic).toHaveBeenCalledTimes(1);
+  });
+
+  it('makes the recognizer of the capture for a question one that keeps a short answer, and the recognizer of a request one that does not (c-cor 062026 F5)', async () => {
+    const bed = await boot();
+    const mic = await answerByVoice(bed);
+    await say(bed, mic, 0, 'okay');
+    expect(recognition(0).options).toEqual({ answering: true });
+
+    const request = await bed.listen();
+    await say(bed, request, 1, 'open notepad');
+    expect(recognition(1).options).toEqual({ answering: false });
   });
 
   it('gives it to the question even when the words are an order: they are that answer and nothing else', async () => {

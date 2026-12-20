@@ -658,6 +658,8 @@ export function createVoiceSystem({ bridge, submit, answer }: VoiceSystemDeps): 
           (samples) => bridge.invoke('speech:transcribe', { samples }),
           handlers,
           () => detector.speechDurationMs / 1000,
+          // What is said for the question of a task is an answer: a short one ("okay") is not taken for noise.
+          { answering: route !== null && route.epoch === epoch },
         );
       } else {
         recognition = new RecognitionSession(models, status.modelUrl ?? '', handlers);

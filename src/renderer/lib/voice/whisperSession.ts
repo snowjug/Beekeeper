@@ -18,13 +18,21 @@ const PHANTOMS = new Set([
   'thank you very much',
 ]);
 
-export function isPhantomTranscript(text: string): boolean {
+/** What may be said as the answer to a question although a burst of noise is taken for it too. */
+const PLAUSIBLE_ANSWERS = new Set(['okay', 'ok']);
+
+/**
+ * Whether the words are what Whisper makes of noise. `answering`: they were asked for as the answer to a question, where a
+ * short "okay" is what was said.
+ */
+export function isPhantomTranscript(text: string, answering = false): boolean {
   const normalized = text
     .toLowerCase()
     .replace(/[\s.!?,।]+$/g, '')
     .replace(/^[\s.!?,।]+/g, '')
     .trim();
   if (normalized === '') return true;
+  if (answering && PLAUSIBLE_ANSWERS.has(normalized)) return false;
   if (PHANTOMS.has(normalized)) return true;
   return /^[[(].*[\])]$/.test(normalized);
 }
@@ -52,6 +60,8 @@ export class WhisperRecognitionSession {
     private readonly handlers: RecognitionHandlers,
     /** Seconds of the utterance that were actual speech (from the voice activity detector). */
     private readonly speechSeconds: () => number = () => Number.POSITIVE_INFINITY,
+    /** `answering`: the words are the answer to a question that a task asked, which is not a request. */
+    private readonly options: { answering?: boolean } = {},
   ) {}
 
   /** The final text (empty until `finish` ran): Whisper has no live partial results. */
@@ -75,7 +85,8 @@ export class WhisperRecognitionSession {
       const { text } = await this.transcribe(audio);
       const clean = text.trim();
       // A phantom phrase after a very short burst of sound is noise, not a request.
-      const phantom = isPhantomTranscript(clean) && this.speechSeconds() < 1.2;
+      const phantom =
+        isPhantomTranscript(clean, this.options.answering === true) && this.speechSeconds() < 1.2;
       this.result = phantom ? '' : clean;
     } catch (error) {
       this.handlers.onError(error instanceof Error ? error.message : 'Recognition failed.');
