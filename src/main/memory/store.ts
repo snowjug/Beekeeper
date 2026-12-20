@@ -11,6 +11,7 @@
 import {
   MEMORY_FILE_VERSION,
   MEMORY_LIMITS,
+  MemoryItemSchema,
   isMemoryText,
   type MemoryItem,
   type MemoryKind,
@@ -77,7 +78,11 @@ export class MemoryStore implements MemoryStorePort {
     };
   }
 
-  remember(text: string, kind: MemoryKind = 'fact'): Promise<MemoryResult<{ item: MemoryItem }>> {
+  remember(
+    text: string,
+    kind: MemoryKind = 'fact',
+    typed?: { key: string; value: string },
+  ): Promise<MemoryResult<{ item: MemoryItem }>> {
     return this.locked(async (): Promise<MemoryResult<{ item: MemoryItem }>> => {
       if (!this.deps.enabled()) return refused('off');
       if (this.deps.isPrivate()) return refused('private');
@@ -91,7 +96,17 @@ export class MemoryStore implements MemoryStorePort {
         id = this.deps.newId();
       }
       const at = this.deps.now();
-      const item: MemoryItem = { id, version: 1, kind, text, createdAt: at, updatedAt: at };
+      const item: MemoryItem = {
+        id,
+        version: 1,
+        kind,
+        text,
+        createdAt: at,
+        updatedAt: at,
+        ...(typed === undefined ? {} : { key: typed.key, value: typed.value }),
+      };
+      // What the file will hold is what the file accepts: a key that is not a key, or a value that is not one line, is not kept.
+      if (!MemoryItemSchema.safeParse(item).success) return refused('invalid');
       const next = [...items, item];
       if (sizeOf(next) > MEMORY_LIMITS.fileBytes) return refused('full');
       return this.put(next, { ok: true, item });

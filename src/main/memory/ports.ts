@@ -76,10 +76,16 @@ export interface MemoryStorePort {
   view(): MemoryView;
   /**
    * Keeps one thing that the user said. Refused with `off` (the switch is off), `private` (a private session), `locked`, `damaged`,
-   * `unavailable`, `full` (500 memories), `invalid` (the text is not one line of 300 characters at most, with nothing at its ends), or
-   * `write-failed`; `unknown-outcome` when the file may or may not have been replaced (look at the memory again).
+   * `unavailable`, `full` (500 memories), `invalid` (the text is not one line of 300 characters at most, with nothing at its ends, or the
+   * key and the value of a typed memory are not what a key and a value are), or `write-failed`; `unknown-outcome` when the file may or
+   * may not have been replaced (look at the memory again). `typed` is the key that the code reads and its value: only code that read the
+   * words gives it.
    */
-  remember(text: string, kind?: MemoryKind): Promise<MemoryResult<{ item: MemoryItem }>>;
+  remember(
+    text: string,
+    kind?: MemoryKind,
+    typed?: { key: string; value: string },
+  ): Promise<MemoryResult<{ item: MemoryItem }>>;
   /**
    * Forgets one memory, named by its id and the version that was seen. `stale` when it was edited since, `not-found` when it is gone, and
    * `private` in a private session. Not refused when the switch is off: the page may delete what the assistant no longer uses.

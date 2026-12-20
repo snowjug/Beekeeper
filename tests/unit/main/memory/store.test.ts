@@ -176,6 +176,51 @@ describe('MemoryStore: remembering', () => {
     ]);
   });
 
+  it('keeps a typed memory with its key and its value, in a file that the schema accepts', async () => {
+    const { store, file } = setup();
+    const result = await store.remember('my browser is Edge', 'preference', {
+      key: 'default_browser',
+      value: 'Edge',
+    });
+    expect(result).toMatchObject({
+      ok: true,
+      item: { kind: 'preference', key: 'default_browser', value: 'Edge' },
+    });
+    expect(store.view().items[0]).toMatchObject({ key: 'default_browser', value: 'Edge' });
+    expect(MemoryFileSchema.safeParse({ version: 1, items: file.stored }).success).toBe(true);
+  });
+
+  it('keeps a thing that is not typed with no key and no value', async () => {
+    const { store } = setup();
+    await store.remember('my cat is Mo');
+    expect(Object.keys(store.view().items[0] ?? {}).sort()).toEqual([
+      'createdAt',
+      'id',
+      'kind',
+      'text',
+      'updatedAt',
+      'version',
+    ]);
+  });
+
+  it.each([
+    ['a key with a capital', { key: 'Default_browser', value: 'Edge' }],
+    ['an empty key', { key: '', value: 'Edge' }],
+    ['a key that begins with a digit', { key: '1browser', value: 'Edge' }],
+    ['a key of more than 64 characters', { key: `a${'b'.repeat(64)}`, value: 'Edge' }],
+    ['an empty value', { key: 'default_browser', value: '' }],
+    ['a value of two lines', { key: 'default_browser', value: 'Ed\nge' }],
+    ['a value with a space at its end', { key: 'default_browser', value: 'Edge ' }],
+    ['a value of more than 120 characters', { key: 'default_browser', value: 'E'.repeat(121) }],
+  ])('does not keep a typed memory with %s, and writes nothing', async (_what, typed) => {
+    const { store, file } = setup();
+    expect(await store.remember('my browser is Edge', 'preference', typed)).toEqual({
+      ok: false,
+      reason: 'invalid',
+    });
+    expect(file.commits).toEqual([]);
+  });
+
   it('writes a file that the schema of the file accepts', async () => {
     const { store, file } = setup();
     await store.remember('one');
@@ -262,6 +307,24 @@ describe('MemoryStore: remembering', () => {
     expect(
       new TextEncoder().encode(JSON.stringify({ version: 1, items: file.stored })).length,
     ).toBeLessThanOrEqual(MEMORY_LIMITS.fileBytes);
+  });
+
+  it('says that it is full for a typed thing too, when the file would be larger than it may be', async () => {
+    const { store, file } = setup();
+    const long = '\u0915'.repeat(MEMORY_LIMITS.textChars);
+    for (const text of [long, 'x']) {
+      for (let at = 0; at < MEMORY_LIMITS.items; at += 1) {
+        if (!(await store.remember(text)).ok) break;
+      }
+    }
+    file.commits = [];
+    expect(
+      await store.remember('my browser is Edge', 'preference', {
+        key: 'default_browser',
+        value: 'Edge',
+      }),
+    ).toEqual({ ok: false, reason: 'full' });
+    expect(file.commits).toEqual([]);
   });
 
   it('gives each thing an id of its own', async () => {
