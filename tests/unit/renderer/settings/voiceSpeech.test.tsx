@@ -26,6 +26,62 @@ afterEach(() => {
 });
 
 describe('Voice section: wake word and voice model', () => {
+  it('has a switch for talking over an answer that is off, sends one minimal patch, and is locked unless the natural voice speaks', async () => {
+    const user = userEvent.setup();
+    const natural = await mount();
+    const talkOver = screen.getByRole('switch', { name: 'Interrupt by talking' });
+    expect(talkOver).toHaveAttribute('aria-checked', 'false');
+    expect(talkOver).toBeEnabled();
+    await user.click(talkOver);
+    expect(natural.h.inputsOf('settings:update')).toEqual([{ voice: { bargeIn: true } }]);
+    expect(screen.getByRole('switch', { name: 'Interrupt by talking' })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
+    natural.h.stop();
+  });
+
+  it.each(['system', 'elevenlabs', 'azure'] as const)(
+    'shows the switch for talking over an answer as off while the voice is %s, whatever it was set to under the natural voice: it does nothing with that voice',
+    async (engine) => {
+      const { h } = await mount({
+        view: makeView((view) => {
+          view.voice.ttsEngine = engine;
+          view.voice.bargeIn = true;
+        }),
+      });
+      const talkOver = screen.getByRole('switch', { name: 'Interrupt by talking' });
+      expect(talkOver).toBeDisabled();
+      expect(talkOver).toHaveAttribute('aria-checked', 'false');
+      h.stop();
+    },
+  );
+
+  it('shows the switch for talking over an answer as on with the natural voice when it was turned on', async () => {
+    const { h } = await mount({
+      view: makeView((view) => {
+        view.voice.ttsEngine = 'natural';
+        view.voice.bargeIn = true;
+      }),
+    });
+    const talkOver = screen.getByRole('switch', { name: 'Interrupt by talking' });
+    expect(talkOver).toBeEnabled();
+    expect(talkOver).toHaveAttribute('aria-checked', 'true');
+    h.stop();
+  });
+
+  it('says why the switch for talking over an answer is locked with another voice than the natural one', async () => {
+    const { h } = await mount({
+      view: makeView((view) => {
+        view.voice.ttsEngine = 'system';
+      }),
+    });
+    const talkOver = screen.getByRole('switch', { name: 'Interrupt by talking' });
+    expect(talkOver).toBeDisabled();
+    expect(screen.getByText(/only with the natural voice/)).toBeInTheDocument();
+    h.stop();
+  });
+
   it('locks the wake word until the offline model exists, and offers the download right there', async () => {
     const user = userEvent.setup();
     const { h } = await mount({

@@ -2,6 +2,7 @@ import { Button } from '@renderer/components/Button';
 import { SettingRow, SettingsGroup, StatusPill, ToggleRow } from '@renderer/components/forms';
 import { formatBytes } from '@renderer/lib/format';
 import { modelManifest } from '@shared/models';
+import { bargeInAvailable } from '@shared/voiceEngines';
 import { useController, useSettingsStore, useSetter, useView } from '../../context';
 import { describeModel, describeWake, shownWakePhrase } from '../../lib/describe';
 import { formatPercent } from '../../lib/format';
@@ -109,6 +110,18 @@ export function ListeningGroup() {
         checked={voice.wakeWordPauseOnBatterySaver}
         disabled={!voice.wakeWord}
         onChange={(on) => setVoice('wakeWordPauseOnBatterySaver', on)}
+      />
+      <ToggleRow
+        label="Interrupt by talking"
+        description={
+          bargeInAvailable(voice)
+            ? 'In a voice conversation, start talking while Beekeeper speaks to cut its answer. The microphone stays open while it speaks, so use headphones if you can: speakers can make it hear itself.'
+            : 'In a voice conversation, start talking while Beekeeper speaks to cut its answer. It works only with the natural voice: choose it under Assistant voice.'
+        }
+        // With another voice the switch does nothing, so it is shown off, whatever it was set to under the natural voice.
+        checked={voice.bargeIn && bargeInAvailable(voice)}
+        disabled={!bargeInAvailable(voice)}
+        onChange={(on) => setVoice('bargeIn', on)}
       />
     </SettingsGroup>
   );

@@ -28,6 +28,7 @@ export const SETTINGS_FIELDS = {
       'ttsRate',
       'pushToTalk',
       'earcons',
+      'bargeIn',
       'sttEngine',
       'ttsEngine',
       'whisperModel',

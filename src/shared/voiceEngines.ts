@@ -72,3 +72,12 @@ export function resolveEngines(
     ttsFallback,
   };
 }
+
+/**
+ * Whether a voice over the answer that is said can cut it with the voice that is chosen. Only the natural voice gives the sound
+ * that it plays, which is what a voice over it is told from; the voice of Windows and Azure give none, and ElevenLabs is
+ * not tried. Settings > Voice locks the switch with this, and the assistant window opens no microphone for it with any other.
+ */
+export function bargeInAvailable(voice: Pick<Settings['voice'], 'ttsEngine'>): boolean {
+  return voice.ttsEngine === 'natural';
+}

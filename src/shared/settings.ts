@@ -55,6 +55,12 @@ export const VoiceSchema = z.object({
    */
   wakePhrase: z.string().trim().max(80).default(''),
   wakeWordPauseOnBatterySaver: z.boolean().default(true),
+  /**
+   * In a voice conversation, a voice over the answer that is being said cuts it. Off until the user turns it on: the microphone
+   * is open while Beekeeper speaks, and it can only tell a voice from the answer that comes back to it with the natural voice
+   * (which gives the sound that is played), so it does nothing with another voice.
+   */
+  bargeIn: z.boolean().default(false),
   earcons: z.boolean().default(true),
   /** whisper = on-device Whisper (accents + Hindi), offline = Vosk (small), azure = cloud. */
   sttEngine: z.enum(['whisper', 'offline', 'azure']).default('whisper'),

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { resolveEngines, type EngineAvailability } from '@shared/voiceEngines';
+import { bargeInAvailable, resolveEngines, type EngineAvailability } from '@shared/voiceEngines';
 import { DEFAULT_SETTINGS } from '@shared/settings';
 import { SPEECH_PACKS, SPEECH_PACK_IDS, whisperPackFor } from '@shared/speech/packs';
 import { NATURAL_VOICES, naturalVoiceSid } from '@shared/speech/voices';
@@ -86,6 +86,20 @@ describe('resolveEngines', () => {
     expect(result.tts).toBe('system');
     expect(result.ttsFallback).toBe(false);
   });
+});
+
+describe('bargeInAvailable', () => {
+  it.each([
+    ['natural', true],
+    ['system', false],
+    ['elevenlabs', false],
+    ['azure', false],
+  ] as const)(
+    'is %s for the voice %s: only the natural voice gives the sound that is played',
+    (ttsEngine, expected) => {
+      expect(bargeInAvailable({ ttsEngine })).toBe(expected);
+    },
+  );
 });
 
 describe('speech packs', () => {
