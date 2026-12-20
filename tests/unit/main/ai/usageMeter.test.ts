@@ -1171,6 +1171,81 @@ describe('an answer that was declined and went on being written', () => {
       expect(() => meter.assertAllowed(CLOUD)).toThrow(/monthly spending limit/i);
     },
   );
+
+  // A call that was handed over takes nothing more. What comes for its index after that was written, and billed, all the same, and
+  // it is counted with what is withheld: whether the answer is declined after the call was handed over, or goes on without a refusal,
+  // or the frame that carries it is lost, and whether or not a count follows. The call is 15 characters, what comes after it 400.
+  describe('and a call that had been handed over before', () => {
+    const more = (args: string) => ({ tool_calls: [{ index: 0, function: { arguments: args } }] });
+    const handedOver = [frame(call('{"a":1}')), frame({}, 'tool_calls')];
+
+    it.each([
+      ['in the frame of the refusal', [frame({ refusal: 'No', ...more('x'.repeat(400)) })]],
+      ['in a frame after the refusal', [frame({ refusal: 'No' }), frame(more('x'.repeat(400)))]],
+    ])(
+      'counts the arguments that came %s for it, and keeps the next cloud request out',
+      async (_where, after) => {
+        const { meter, seen, failure } = await ran(
+          [...handedOver, ...after, frame({}, 'content_filter')],
+          0.0005,
+        );
+        expect(failure).toMatchObject({ kind: 'content-filter' });
+        expect(seen.filter((event) => event.type === 'tool-call')).toHaveLength(1);
+        expect(seen).toContainEqual({ type: 'withheld', characters: 402 });
+        expect(meter.summary().total).toMatchObject({
+          requests: 1,
+          inputTokens: 100,
+          outputTokens: 105,
+        });
+        expect(() => meter.assertAllowed(CLOUD)).toThrow(/monthly spending limit/i);
+      },
+    );
+
+    it('counts the arguments that came for it when the answer was not declined either', async () => {
+      const { meter, seen, failure } = await ran(
+        [...handedOver, frame(more('x'.repeat(400))), frame({}, 'stop')],
+        0.0005,
+      );
+      expect(failure).toBeUndefined();
+      expect(seen).toContainEqual({ type: 'withheld', characters: 400 });
+      expect(seen.at(-1)).toEqual({ type: 'done', reason: 'tool-calls' });
+      expect(meter.summary().total).toMatchObject({
+        requests: 1,
+        inputTokens: 100,
+        outputTokens: 104,
+      });
+      expect(() => meter.assertAllowed(CLOUD)).toThrow(/monthly spending limit/i);
+    });
+
+    it('counts the arguments that came for it in a frame that is lost', async () => {
+      const { meter, seen, failure } = await ran(
+        [...handedOver, frame({ content: 7, ...more('x'.repeat(400)) })],
+        0.0005,
+      );
+      expect(failure).toMatchObject({ kind: 'server' });
+      expect(seen).toContainEqual({ type: 'withheld', characters: 400 });
+      expect(meter.summary().total).toMatchObject({
+        requests: 1,
+        inputTokens: 100,
+        outputTokens: 104,
+      });
+      expect(() => meter.assertAllowed(CLOUD)).toThrow(/monthly spending limit/i);
+    });
+
+    it('does not count twice what came for a call that was not handed over', async () => {
+      // The call is begun, and the answer is declined before it ends: its name, its first arguments and the rest are 8 + 5 + 400
+      // characters, and the refusal 2, each counted once.
+      const { seen } = await ran(
+        [
+          frame(call('{"a":')),
+          frame({ refusal: 'No', ...more('x'.repeat(400)) }),
+          frame({}, 'content_filter'),
+        ],
+        0.0005,
+      );
+      expect(seen).toContainEqual({ type: 'withheld', characters: 415 });
+    });
+  });
 });
 
 describe('a count the provider gives only in part, or wrongly', () => {

@@ -268,7 +268,7 @@ class Assembler {
   private characters = 0;
   /**
    * What the answer wrote in words and never handed over, which was written and billed all the same: its refusal, what came
-   * after it, and what could be read in a frame that was lost.
+   * after it, what could be read in a frame that was lost, and what came for a call that had been handed over.
    */
   private heldBackChars = 0;
 
@@ -411,9 +411,10 @@ class Assembler {
   }
 
   /**
-   * Says how much the model wrote that was never handed over: calls that were cut off, and the words and the calls of an
-   * answer that was declined (its refusal, and what came after it, included) or of a frame that was lost. It was produced and
-   * billed all the same. Nothing is said when there is nothing to say, except for a refusal, which is a request that was answered.
+   * Says how much the model wrote that was never handed over: calls that were cut off, what came for a call that had been
+   * handed over, and the words and the calls of an answer that was declined (its refusal, and what came after it, included) or
+   * of a frame that was lost. It was produced and billed all the same. Nothing is said when there is nothing to say, except for
+   * a refusal, which is a request that was answered.
    */
   *withhold(): Generator<ChatEvent> {
     if (this.settled) return;
@@ -457,8 +458,12 @@ class Assembler {
       pending.name = call.function.name;
     }
     if (call.function?.arguments) {
-      this.count(call.function.arguments.length);
-      pending.args += call.function.arguments;
+      const piece = call.function.arguments;
+      this.count(piece.length);
+      // A call that was handed over takes nothing more. What comes for it was written, and billed, all the same: it is counted with
+      // what is withheld, and is not put on the call, which nobody takes up again.
+      if (this.handedOver.has(index)) this.heldBackChars += piece.length;
+      else pending.args += piece;
     }
     this.calls.set(index, pending);
   }
