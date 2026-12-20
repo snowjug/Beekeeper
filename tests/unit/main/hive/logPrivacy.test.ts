@@ -19,6 +19,7 @@ const LOOKED_AT = [
   'src/main/guardian',
   'src/main/assistant',
   'src/main/services/confirmation.ts',
+  'src/main/ipc/router.ts',
 ];
 
 /** What names a failure, or its words: handed to a logger as it is, any of them is written to the disk. */
@@ -212,6 +213,7 @@ describe('the log of the agent layer, the guardian, the confirmations and the as
       'src/main/guardian/stop.ts',
       'src/main/assistant/assistantService.ts',
       'src/main/services/confirmation.ts',
+      'src/main/ipc/router.ts',
     ]) {
       expect(files).toContain(named);
     }

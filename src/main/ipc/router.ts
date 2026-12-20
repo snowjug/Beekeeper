@@ -1,4 +1,5 @@
 import { ipcMain, type WebContents } from 'electron';
+import { failureForLog } from '@shared/failure';
 import type { Logger } from '@shared/logger';
 import { canInvoke, INVOKE_CHANNELS, type InvokeChannel } from '@shared/ipc/channels';
 import type { InvokeOutput, InvokeParsed } from '@shared/ipc/schemas';
@@ -49,7 +50,7 @@ export class IpcRouter {
 
       const validation = validateInvoke(channel, raw);
       if (!validation.ok) {
-        this.deps.logger.warn(validation.message, `from ${role}`);
+        this.deps.logger.warn(`Invalid request for ${channel}`, `from ${role}`);
         throw new Error(validation.message);
       }
 
@@ -61,7 +62,7 @@ export class IpcRouter {
           await handler(validation.data, { role, sender: event.sender }),
         );
       } catch (error) {
-        this.deps.logger.error(`IPC handler failed: ${channel}`, error);
+        this.deps.logger.error(`IPC handler failed: ${channel}`, failureForLog(error));
         throw new Error(error instanceof Error ? error.message : 'Unexpected error');
       }
     });
