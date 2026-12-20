@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { stripHidden } from '@shared/guardian/text';
 import { maskSecret, redactString, redactValue } from '@shared/redact';
-import { property } from '../support/property';
+import { property, type Random } from '../support/property';
 
 describe('redactString', () => {
   it.each([
@@ -738,6 +738,371 @@ describe('redactString, against a name that is written with \\u escapes', () => 
   });
 });
 
+describe('redactString, against a quote or a line break that is written as a \\u escape', () => {
+  const VALUE = 'FakeCredential123456';
+
+  // c-sec 154610 F1 and c-cor 153838 F1 (P0): the text read with its escapes taken out was shown wherever it differed from the first reading, and
+  // a quote that an escape wrote ended, in that reading, a value that the first reading had hidden whole: what came after it was left in the log.
+  it.each([
+    [
+      'at the start of the value',
+      `save {"password":"\\u0022${VALUE}"}`,
+      'save {"password=[redacted]}',
+    ],
+    ['in the middle of the value', `password: "ok\\u0022${VALUE}"`, 'password=[redacted]'],
+    [
+      'at the start of a value in a line of a program',
+      `password="\\u0022${VALUE}"`,
+      'password=[redacted]',
+    ],
+    [
+      'at the end of the value',
+      `password="${VALUE}\\u0022" and more`,
+      'password=[redacted] and more',
+    ],
+    ['twice in the value', `password="a\\u0022b\\u0022${VALUE}"`, 'password=[redacted]'],
+    ['as a single quote', `password='ok\\u0027${VALUE}'`, 'password=[redacted]'],
+    [
+      'as a single quote at the start of a value in single quotes',
+      `{'password': '\\u0027${VALUE}'}`,
+      "{'password=[redacted]}",
+    ],
+    [
+      'as a double quote in a value in single quotes',
+      `token='\\u0022${VALUE}'`,
+      'token=[redacted]',
+    ],
+  ])(
+    'keeps a credential hidden when a quote of its value is written as an escape, %s',
+    (_what, text, expected) => {
+      expect(redactString(text)).toBe(expected);
+    },
+  );
+
+  it.each([
+    ['a line feed', 'line\\u000a'],
+    ['a carriage return', 'line\\u000d'],
+  ])(
+    'keeps a credential hidden when the value has more line breaks written as escapes than a value may have lines, %s',
+    (_what, piece) => {
+      const value = `${piece.repeat(30)}${VALUE}`;
+      expect(redactString(`{"password":"${value}"}`)).toBe('{"password=[redacted]}');
+      expect(redactString(`password: "${value}" next`)).toBe('password=[redacted] next');
+    },
+  );
+
+  // What the reviewers' own fix points to: the name is written with escapes too, so that only the text read with its escapes taken out finds it,
+  // and the value of it must be read as the string that it is.
+  it.each([
+    ['at the start of the value', `{"\\u0070assword":"\\u0022${VALUE}"}`],
+    ['in the middle of the value', `{"\\u0070assword":"ab\\u0022${VALUE}"}`],
+    ['at the end of the value', `{"\\u0070assword":"${VALUE}\\u0022"}`],
+    ['as a single quote', `{'\\u0070assword':'ab\\u0027${VALUE}'}`],
+    [
+      'behind a backslash that is written as an escape',
+      `{"\\u0070assword":"ab\\u005c\\u0022${VALUE}"}`,
+    ],
+    ['behind a backslash that is written as itself', `{"\\u0070assword":"ab\\\\\\u0022${VALUE}"}`],
+    ['in the instruction of a task', `save {"\\u0070assword":"\\u0022${VALUE}"} in the file`],
+  ])(
+    'redacts the value of a name written with escapes when a quote of the value is written as an escape, %s',
+    (_what, text) => {
+      const shown = redactString(text);
+      expect(shown).not.toContain(VALUE);
+      expect(shown).toContain('[redacted]');
+    },
+  );
+
+  it('keeps the shape of the text when the name is written with escapes and a quote of its value is', () => {
+    expect(redactString(`{"\\u0070assword":"\\u0022${VALUE}","user":"bob"}`)).toBe(
+      '{"password=[redacted],"user":"bob"}',
+    );
+  });
+
+  it.each([
+    ['a line feed', 'line\\u000a'],
+    ['a carriage return', 'line\\u000d'],
+  ])(
+    'redacts the value of a name written with escapes when the line breaks of the value are written as escapes, %s',
+    (_what, piece) => {
+      const value = `${piece.repeat(30)}${VALUE}`;
+      expect(redactString(`{"\\u0070assword":"${value}"}`)).toBe('{"password=[redacted]}');
+    },
+  );
+
+  // A JSON text that is held in a string has its quotes written as escapes by some serializers (.NET writes a quote as \u0022): they are
+  // the quotes of that text, and the value in it is one string.
+  it.each([
+    [
+      'a JSON text in a string, with its quotes written as escapes',
+      `{"body":"{\\u0022password\\u0022:\\u0022${VALUE}\\u0022}"}`,
+    ],
+    [
+      'the same, with a quote in the value that the JSON text writes as an escaped quote',
+      `{"body":"{\\u0022password\\u0022:\\u0022ab\\\\\\u0022${VALUE}\\u0022}"}`,
+    ],
+    [
+      'the same, with the name written with an escape',
+      `{"body":"{\\u0022\\u0070assword\\u0022:\\u0022${VALUE}\\u0022}"}`,
+    ],
+    [
+      'the same, with a plain quote in the value',
+      `{"body":"{\\u0022password\\u0022:\\u0022ab\\"${VALUE}\\u0022}"}`,
+    ],
+  ])('redacts the value in %s', (_what, text) => {
+    const shown = redactString(text);
+    expect(shown).not.toContain(VALUE);
+    expect(shown).toContain('[redacted]');
+  });
+
+  it('shows a JSON text in a string that has its quotes written as escapes as it was written, with the value hidden', () => {
+    expect(redactString(`{"body":"{\\u0022password\\u0022:\\u0022${VALUE}\\u0022}"}`)).toBe(
+      '{"body":"{\\u0022password=[redacted]}"}',
+    );
+  });
+
+  it('does not give back a credential that the first reading hid because the text holds another that only the second reading finds', () => {
+    const text = `password="\\u0022${VALUE}" and {"\\u0070assword":"AnotherFake7890123"}`;
+    expect(redactString(text)).toBe('password=[redacted] and {"password=[redacted]}');
+  });
+
+  it('shows the quotes that escapes write as plain quotes in a text that the second reading hid a credential in', () => {
+    expect(
+      redactString(`{"\\u0070assword":"${VALUE}","note":"say \\u0022hi\\u0022, it\\u0027s"}`),
+    ).toBe('{"password=[redacted],"note":"say "hi", it\'s"}');
+  });
+
+  it('shows a secret that was found as written with the quote beside it written as it was', () => {
+    expect(redactString(`password=${VALUE}\\u0027 and more`)).toBe(
+      'password=[redacted]\\u0027 and more',
+    );
+  });
+
+  it('is not led by the characters that stand for the quotes of the escapes when the text holds them', () => {
+    // U+FDD0 and U+FDD1 are noncharacters, which the readings use for the quotes that escapes write.
+    const text = `{"body":"{\\u0022\\u0070assword\\u0022:\\u0022Fake\ufdd0 ${VALUE}\\u0022}"}`;
+    expect(redactString(text)).not.toContain(VALUE);
+    expect(redactString(`password="a\ufdd0b ${VALUE}"`)).toBe('password=[redacted]');
+    // One in the run of a value that has no quote to end it does not split it.
+    expect(redactString(`password=Fake\ufdd1${VALUE}`)).toBe('password=[redacted]');
+  });
+
+  it('shows a text that holds one of those characters and no secret as it was written', () => {
+    for (const text of ['a \ufdd0 and \ufdd1 here', 'it\\u0027s \ufdd0 fine']) {
+      expect(redactString(text)).toBe(text);
+    }
+  });
+
+  // The value of a name that a quote that an escape writes opens is a value in quotes: hidden to the quote that closes it, however many
+  // backslashes there are in it (the first reading took it for a run of characters and hid it as far as the first backslash).
+  it.each([
+    [
+      'in a line of a program, with the backslashes of a path',
+      `run --password=\\u0022C:\\\\Users\\\\${VALUE}\\u0022 --verbose`,
+      'run --password=[redacted] --verbose',
+    ],
+    [
+      'with a single quote',
+      `run --password=\\u0027C:\\\\Users\\\\${VALUE}\\u0027 --verbose`,
+      'run --password=[redacted] --verbose',
+    ],
+    [
+      'in a JSON text that is held in a string, with a backslash in the value',
+      `{"body":"{\\u0022password\\u0022:\\u0022C:\\\\\\\\Users\\\\\\\\${VALUE}\\u0022}"}`,
+      '{"body":"{\\u0022password=[redacted]}"}',
+    ],
+  ])(
+    'hides a value that a quote written as an escape opens to the quote that closes it, %s',
+    (_what, text, expected) => {
+      expect(redactString(text)).toBe(expected);
+    },
+  );
+
+  // `\u005c` is a backslash that an escape writes, and a quote that is written escaped, behind it, is an escaped quote: it does not end the value.
+  it.each([
+    ['an escape', `{"body":"{\\u0022password\\u0022:\\u0022ab\\u005c\\u0022 ${VALUE}\\u0022}"}`],
+    [
+      'an escape, in capitals',
+      `{"body":"{\\u0022password\\u0022:\\u0022ab\\u005C\\u0022 ${VALUE}\\u0022}"}`,
+    ],
+    ['a backslash', `{"body":"{\\"password\\":\\"ab\\u005c\\" ${VALUE}\\"}"}`],
+  ])(
+    'does not end a value in a string at a quote that is escaped by a backslash that is written as an escape, the quote written by %s',
+    (_what, text) => {
+      const shown = redactString(text);
+      expect(shown).not.toContain(VALUE);
+      expect(shown).toContain('[redacted]');
+    },
+  );
+
+  it('ends a value in plain quotes at a quote that follows a backslash that an escape wrote: the escape is a whole character', () => {
+    expect(redactString(`password="${VALUE}\\u005c" and more`)).toBe(
+      'password=[redacted] and more',
+    );
+    expect(redactString(`{"\\u0070assword":"${VALUE}\\u005c","user":"bob"}`)).toBe(
+      '{"password=[redacted],"user":"bob"}',
+    );
+  });
+
+  it('reads a backslash that is written as an escape, in front of a quote that is written escaped, as a backslash of the string', () => {
+    // Read as a backslash by itself it would escape the quote that follows it, and the value would end at the one after.
+    expect(redactString(`{"\\u0070assword":"ab\\u005c\\"${VALUE}"}`)).toBe(
+      '{"password=[redacted]}',
+    );
+  });
+
+  it('keeps hidden a key that only the first reading finds, when an escape that writes a letter stands behind it', () => {
+    // The key is 20 characters of a fixed shape: a letter that follows it makes it another word to the second reading.
+    const key = ['AKIA', 'ABCDEF0123456789'].join('');
+    for (const text of [`token ${key}\\u0041 end`, `{"k":"${key}\\u0041"}`]) {
+      const shown = redactString(text);
+      expect(shown).not.toContain(key);
+      expect(shown).toContain('[redacted]');
+    }
+  });
+
+  // The marks that the first reading leaves are read by the second as a value that was taken: not taken again, and not made longer by the
+  // bracket that ended the structure that the value was in (the quote that ended it is gone with it).
+  it('shows a text that has a mark in it as it is, with the bracket after the mark', () => {
+    for (const text of [
+      'password=[redacted]}',
+      '{"password=[redacted]}',
+      'api_key=[redacted])',
+      'token=[redacted]]',
+    ]) {
+      expect(redactString(text)).toBe(text);
+    }
+  });
+
+  it('does not strip the accents of a text, or take a bracket from it, because a credential in it was hidden', () => {
+    expect(redactString(`{"title":"caf\u00e9","password":"${VALUE}"}`)).toBe(
+      '{"title":"caf\u00e9","password=[redacted]}',
+    );
+    expect(redactString(`{"title":"caf\\u00e9","password":"${VALUE}"}`)).toBe(
+      '{"title":"caf\\u00e9","password=[redacted]}',
+    );
+  });
+
+  it('hides the characters of a value that go on from a mark that the text holds', () => {
+    expect(redactString(`password=[redacted]${VALUE} next`)).toBe('password=[redacted] next');
+    expect(redactString(`password\\u003a[redacted]${VALUE} next`)).toBe('password=[redacted] next');
+  });
+
+  // Every way that the syntax allows to write the name and what is in the value: whatever the way, no part of the value is left.
+  describe('whatever the way that a string writes its characters (random)', () => {
+    const NAMES = ['password', 'passwd', 'api_key', 'client_secret', 'access_token', 'private-key'];
+    const hex = (random: Random, char: string): string => {
+      const digits = char.charCodeAt(0).toString(16).padStart(4, '0');
+      return `\\u${random.chance() ? digits : digits.toUpperCase()}`;
+    };
+    const spelledName = (random: Random, name: string): string =>
+      [...name].map((char) => (random.chance(0.4) ? hex(random, char) : char)).join('');
+
+    // How each character that has to be written with care is written, in a string in double quotes and in one in single quotes.
+    const CHARACTERS: Record<'"' | "'", Array<[string, readonly string[]]>> = {
+      '"': [
+        ['"', ['\\"', '\\u0022']],
+        ["'", ["'", '\\u0027']],
+        ['\\', ['\\\\', '\\u005c', '\\u005C']],
+        ['\n', ['\\n', '\\u000a']],
+        ['\r', ['\\r', '\\u000d']],
+        [' ', [' ', '\\u0020']],
+        [':', [':', '\\u003a']],
+        [',', [',', '\\u002c']],
+        ['=', ['=', '\\u003d']],
+      ],
+      "'": [
+        ['"', ['"', '\\u0022']],
+        ["'", ["\\'", '\\u0027']],
+        ['\\', ['\\\\', '\\u005c', '\\u005C']],
+        ['\n', ['\\n', '\\u000a']],
+        ['\r', ['\\r', '\\u000d']],
+        [' ', [' ', '\\u0020']],
+        [':', [':', '\\u003a']],
+        [',', [',', '\\u002c']],
+        ['=', ['=', '\\u003d']],
+      ],
+    };
+
+    const FRAMES: Array<[string, '"' | "'", (name: string, value: string) => string]> = [
+      ['JSON', '"', (name, value) => `{"user":"bob","${name}":"${value}","count":3}`],
+      ['JSON with spaces', '"', (name, value) => `{ "${name}" : "${value}" }`],
+      ['YAML', '"', (name, value) => `${name}: "${value}"`],
+      ['a line of a program', '"', (name, value) => `run --${name}="${value}" --verbose`],
+      ['a line of Python', "'", (name, value) => `{'${name}': '${value}', 'n': 1}`],
+      ['an assignment', "'", (name, value) => `${name} = '${value}'`],
+    ];
+
+    property(
+      'leaves no part of a value that has a name, quotes, backslashes and line breaks written in any of the ways that allow it',
+      (random) => {
+        const [frame, quote, make] = random.pick(FRAMES);
+        const markers = random.list(
+          2,
+          4,
+          () => `Zq${random.text(7, 10, [...'abcdefghijklmnopqrstuvwxyz0123456789'])}`,
+        );
+        const items = markers.flatMap((marker) => {
+          const specials = random.list(0, 2, () => random.pick(CHARACTERS[quote]));
+          return [marker, ...specials.map(([, ways]) => random.pick(ways))];
+        });
+        // A character with care may also come first.
+        if (random.chance(0.5)) items.unshift(random.pick(random.pick(CHARACTERS[quote])[1]));
+        const name = spelledName(random, random.pick(NAMES));
+        const written = `note: ${make(name, items.join(''))} end`;
+        const shown = redactString(written);
+        for (const marker of markers) {
+          expect(shown, `${frame}: ${written}`).not.toContain(marker);
+        }
+        expect(shown, `${frame}: ${written}`).toContain('[redacted]');
+      },
+      { runs: 600 },
+    );
+
+    // A JSON text that is held in a string: the inner text writes the characters of its value in the ways that JSON allows, and the string
+    // that holds it writes each backslash and each quote of that text, plainly or as an escape (.NET writes every quote as \u0022).
+    const INNER: Array<[string, readonly string[]]> = [
+      ['"', ['\\"', '\\u0022']],
+      ['\\', ['\\\\', '\\u005c']],
+      ['\n', ['\\n', '\\u000a']],
+      ["'", ["'", '\\u0027']],
+      [' ', [' ', '\\u0020']],
+      [':', [':', '\\u003a']],
+    ];
+
+    property(
+      'leaves no part of a value in a JSON text that a string holds, whatever the way that the text and the string write their characters',
+      (random) => {
+        const markers = random.list(
+          2,
+          3,
+          () => `Zq${random.text(7, 9, [...'abcdefghijklmnopqrstuvwxyz0123456789'])}`,
+        );
+        const value = markers
+          .flatMap((marker) => [
+            marker,
+            ...random.list(0, 2, () => random.pick(random.pick(INNER)[1])),
+          ])
+          .join('');
+        const text = `{"${random.pick(NAMES)}":"${value}","n":1}`;
+        const withEscapes = random.chance();
+        const held = [...text]
+          .map((char) => {
+            if (char === '\\') return withEscapes ? random.pick(['\\\\', '\\u005c']) : '\\\\';
+            if (char === '"') return withEscapes ? random.pick(['\\"', '\\u0022']) : '\\"';
+            return char === "'" && withEscapes && random.chance() ? '\\u0027' : char;
+          })
+          .join('');
+        const written = `{"body":"${held}"}`;
+        const shown = redactString(written);
+        for (const marker of markers) expect(shown, written).not.toContain(marker);
+        expect(shown, written).toContain('[redacted]');
+      },
+      { runs: 600 },
+    );
+  });
+});
+
 describe('redactValue', () => {
   it('redacts values under sensitive keys at any depth without mutating the input', () => {
     const input = {
@@ -771,6 +1136,20 @@ describe('redactValue', () => {
     expect(result.name).toBe('TypeError');
     expect(result.message).toBe('bad key [redacted]');
     expect(result.stack).not.toContain('sk-abcdefghijklmnopqrstuvwxyz1234');
+  });
+
+  // c-cor 153838 F1 (P0): the logger redacts what it is given with this, and a quote that `\u0022` writes ended a value that was hidden whole.
+  it('redacts a credential whose value has a quote written as an escape in it, in what is logged', () => {
+    const value = 'FakeCredential123456';
+    const result = redactValue({
+      line: `password="\\u0022${value}"`,
+      list: [`{"password":"\\u0022${value}"}`],
+      error: new Error(`failed: password: "ok\\u0022${value}"`),
+    }) as { line: string; list: string[]; error: Error };
+    expect(result.line).toBe('password=[redacted]');
+    expect(result.list).toEqual(['{"password=[redacted]}']);
+    expect(result.error.message).toBe('failed: password=[redacted]');
+    expect(result.error.stack).not.toContain(value);
   });
 
   it('passes primitives through and bounds recursion', () => {

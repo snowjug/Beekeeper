@@ -164,6 +164,30 @@ describe('a step the policy allows', () => {
     expect(JSON.stringify(entries())).not.toContain('AlphaFragment123');
   });
 
+  // c-sec 154610 F1 and c-cor 153838 F1 (P0): the text read with its escapes taken out was kept wherever it differed from the first reading, and a
+  // quote that `\u0022` writes ended a value that the first reading had hidden whole: the rest of the credential went into the log with the
+  // instruction of the task, the moment that the task began.
+  it.each([
+    'save {"password":"\\u0022FakeCredential123456"}',
+    'password: "ok\\u0022FakeCredential123456"',
+    'password="\\u0022FakeCredential123456"',
+    "token='ok\\u0027FakeCredential123456'",
+    'save {"\\u0070assword":"\\u0022FakeCredential123456"} in the file',
+    'save {"\\u0070assword":"ab\\u005c\\u0022FakeCredential123456"}',
+    `save {"password":"${'line\\u000a'.repeat(30)}FakeCredential123456"}`,
+    `save {"\\u0070assword":"${'line\\u000a'.repeat(30)}FakeCredential123456"}`,
+    'run --password=\\u0022C:\\\\Users\\\\FakeCredential123456\\u0022 --verbose',
+    'send {"body":"{\\u0022password\\u0022:\\u0022ab\\\\\\u0022FakeCredential123456\\u0022}"}',
+  ])(
+    'does not write a credential into the audit log when a quote or a line break of its value is written as an escape: %s',
+    (instruction) => {
+      const { guardian, entries } = setup(allowNotepad);
+      guardian.beginTask({ taskId: 't1', actor: 'queen', instruction });
+      expect(entries()[0]?.summary).toContain('[redacted]');
+      expect(JSON.stringify(entries())).not.toContain('FakeCredential123456');
+    },
+  );
+
   it('records which task and agent asked, and how long the step took', async () => {
     let time = 0;
     const clock = () => {

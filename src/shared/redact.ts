@@ -9,6 +9,18 @@ const BEYOND_ASCII = /[\u0080-\uffff]/;
 
 const SENSITIVE_KEY = /key|token|secret|password|passwd|authorization|credential|subscription/i;
 
+/**
+ * A quote that is written as an escape (`\u0022`, `\u0027`) is, in the reading of the text with its escapes taken out (`asUnescaped`), a
+ * quote of its own kind, and not a plain one. A value that a plain quote opened does not end at it (the string `"ab\u0022cd"` is `ab"cd`,
+ * and read as a plain quote it would end the value after `ab` and leave `cd` in the text), and a value that one of these opened is ended
+ * by one of the same kind: a JSON text that is held in a string has its quotes written so by some serializers (.NET writes every quote
+ * of a string as `\u0022`). They are noncharacters, which no text for people holds (`redactString` takes out any that the text has).
+ */
+const ESCAPED_DOUBLE = '\ufdd0';
+const ESCAPED_SINGLE = '\ufdd1';
+const ESCAPED_QUOTES = /[\ufdd0\ufdd1]/g;
+const QUOTES = `"'${ESCAPED_DOUBLE}${ESCAPED_SINGLE}`;
+
 const BEARER = /\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{12,}/gi;
 /**
  * The words that make the name of a credential. The name may have more in it before and after them (client_secret, refreshToken,
@@ -24,7 +36,7 @@ const CREDENTIAL_WORD =
  */
 const KEY_NAME = new RegExp(
   `(?<![A-Za-z0-9])([A-Za-z0-9_.-]{0,40}?${CREDENTIAL_WORD}[A-Za-z0-9_.-]{0,40})` +
-    '(?:\\\\{0,8}["\'])?\\s*[=:]\\s*',
+    `(?:\\\\{0,8}[${QUOTES}])?\\s*[=:]\\s*`,
   'gi',
 );
 const OPENAI_STYLE = /\bsk-[A-Za-z0-9_-]{16,}\b/g;
@@ -62,7 +74,14 @@ const MAX_QUOTED_VALUE = 100_000;
 const MAX_QUOTED_LINES = 20;
 /** The most backslashes that stand before a quote (a string inside a string inside a string): how deep JSON in JSON is read. */
 const MAX_QUOTE_ESCAPES = 8;
-const UNQUOTED_VALUE = /[^\s"',;&\\]{6,}/y;
+const UNQUOTED_VALUE = /[^\s"',;&\\\ufdd0\ufdd1]{6,}/y;
+/**
+ * What goes on from a mark, as the rest of the value that it stands for: the characters that a value is made of, and not the bracket that
+ * closes what the value was in (the quote that ended the value is gone with the value, and the bracket would look like a part of it).
+ */
+const MARKED_TAIL = /[^\s"',;&\\\ufdd0\ufdd1\]})>]+/y;
+/** A backslash that an escape writes, at the end of what is tested. */
+const ESCAPED_BACKSLASH_BEFORE = /\\u005c$/i;
 
 /**
  * Where the value that begins at `start` ends, or -1 when there is no value to take: one of fewer than six characters that is not in
@@ -70,17 +89,25 @@ const UNQUOTED_VALUE = /[^\s"',;&\\]{6,}/y;
  * end (`"ab\"cd"`, and in a string inside a string `\"ab\\\"cd\"`), nor is one that is doubled (`'ab''cd'` of YAML, `"ab""cd"` of
  * SQL and CSV), whatever is in it and however long it is, and it may go on over several lines (YAML). One whose quote is not closed, or
  * not within `MAX_QUOTED_LINES` lines, goes on to the end of its first line (or as far as `MAX_QUOTED_VALUE`), since what is not known
- * to be outside it is in it.
+ * to be outside it is in it. A quote that was written as an escape (`ESCAPED_DOUBLE`) is one that stands behind no more backslashes than
+ * the one that opened the value, and is not doubled: it is the way that a string in a string writes its quotes, with no backslash of its own.
+ * A value that is a mark is taken already (the text was read before, and a mark is what that reading left): there is nothing to take
+ * unless characters of a value go on from it, and then they are part of it.
  */
 function valueEnd(text: string, start: number): number {
   let at = start;
   while (at - start < MAX_QUOTE_ESCAPES && text[at] === '\\') at += 1;
   const escapes = at - start;
   const quote = text[at];
-  if (quote !== '"' && quote !== "'") {
+  if (quote === undefined || !QUOTES.includes(quote)) {
+    if (text.startsWith(REDACTED, at)) {
+      MARKED_TAIL.lastIndex = at + REDACTED.length;
+      return MARKED_TAIL.test(text) ? MARKED_TAIL.lastIndex : -1;
+    }
     UNQUOTED_VALUE.lastIndex = at;
     return UNQUOTED_VALUE.test(text) ? UNQUOTED_VALUE.lastIndex : -1;
   }
+  const plain = quote === '"' || quote === "'";
   const first = at + 1;
   const limit = Math.min(text.length, first + MAX_QUOTED_VALUE);
   let lineEnd = -1;
@@ -97,12 +124,19 @@ function valueEnd(text: string, start: number): number {
     }
     if (char !== quote) continue;
     // The quote that closes the value stands behind as many backslashes as the quote that opened it did (the plain form has none: an
-    // even number of them is pairs of escaped backslashes), and a quote behind more of them is one inside the value.
+    // even number of them is pairs of escaped backslashes), and a quote behind more of them is one inside the value. So is a quote that
+    // is written escaped (by a backslash or by an escape) behind a backslash that an escape wrote (`\u005c`): it is behind one more.
     let behind = 0;
     while (behind < i - first && text[i - 1 - behind] === '\\') behind += 1;
-    if (escapes === 0 ? behind % 2 === 0 : behind === escapes) {
+    if (
+      !(escapes === 0 && plain) &&
+      ESCAPED_BACKSLASH_BEFORE.test(text.slice(Math.max(first, i - behind - 6), i - behind))
+    ) {
+      behind += 1;
+    }
+    if (escapes === 0 && plain ? behind % 2 === 0 : behind === escapes) {
       // A plain quote that is doubled is a quote inside the value.
-      if (escapes === 0 && text[i + 1] === quote) {
+      if (escapes === 0 && plain && text[i + 1] === quote) {
         i += 1;
         continue;
       }
@@ -164,34 +198,85 @@ function redactReadings(input: string): string {
   return redactedMatched === matched ? shown : redactedMatched;
 }
 
-/** A `\uXXXX` escape, as JSON, JavaScript, Python, C# and PowerShell write a character in a string. */
-const UNICODE_ESCAPE = /\\u([0-9A-Fa-f]{4})/g;
+/**
+ * A `\uXXXX` escape, as JSON, JavaScript, Python, C# and PowerShell write a character in a string. What follows it, when it is the start of
+ * another escape (the lookahead), is told to `unescapedCharacter` without being taken.
+ */
+const UNICODE_ESCAPE = /\\u([0-9A-Fa-f]{4})(?=(u[0-9A-Fa-f]{4})?)/g;
 const HAS_UNICODE_ESCAPE = /\\u[0-9A-Fa-f]{4}/;
 /** How many times a string may have been put into another one (JSON in JSON in JSON) for its escapes to be read at each level. */
 const MAX_ESCAPE_LEVELS = 3;
+
+/**
+ * What an escape is in the text with its escapes taken out: the character that it stands for, with three that stay what they are to the
+ * string that they are in. A quote is one of its own kind (`ESCAPED_DOUBLE`). A line break stays as it was written: it is a character of the
+ * string and not the end of a line, and read as one it would end a value in quotes that goes on (a value has only so many lines), and what came
+ * after it would be left in the text. A backslash is an escaped backslash (`\\`), since one by itself would escape the character after it and
+ * the string does not; it is one by itself only where it goes on to write another escape (`\u005cu0070`: a string in a string).
+ */
+function unescapedCharacter(
+  escape: string,
+  hex: string,
+  writesAnother: string | undefined,
+): string {
+  const code = Number.parseInt(hex, 16);
+  if (code === 0x22) return ESCAPED_DOUBLE;
+  if (code === 0x27) return ESCAPED_SINGLE;
+  if (code === 0x5c) return writesAnother === undefined ? '\\\\' : '\\';
+  return code === 0x0a || code === 0x0d ? escape : String.fromCharCode(code);
+}
 
 /** The text with its `\uXXXX` escapes written as the characters that they stand for, at every level of a string in a string. */
 function asUnescaped(input: string): string {
   let text = input;
   for (let level = 0; level < MAX_ESCAPE_LEVELS; level += 1) {
-    const next = text.replace(UNICODE_ESCAPE, (_escape, hex: string) =>
-      String.fromCharCode(Number.parseInt(hex, 16)),
-    );
+    const next = text.replace(UNICODE_ESCAPE, unescapedCharacter);
     if (next === text) break;
     text = next;
   }
   return text;
 }
 
+/** The text with the quotes that escapes wrote shown as the plain quotes that they stand for. */
+function withPlainQuotes(text: string): string {
+  return text.replaceAll(ESCAPED_DOUBLE, '"').replaceAll(ESCAPED_SINGLE, "'");
+}
+
+const QUOTE_ESCAPE = /\\u00(22|27)/g;
+
+/** The text with the escapes that write a quote read as the quotes that they are, and nothing else of the escapes read. */
+function withEscapedQuotes(text: string): string {
+  return text.replace(QUOTE_ESCAPE, (_escape, code: string) =>
+    code === '22' ? ESCAPED_DOUBLE : ESCAPED_SINGLE,
+  );
+}
+
+/** The text of `withEscapedQuotes` as it was written: the quotes that it holds are the escapes that they were made of. */
+function withQuoteEscapes(text: string): string {
+  return text.replaceAll(ESCAPED_DOUBLE, '\\u0022').replaceAll(ESCAPED_SINGLE, '\\u0027');
+}
+
 export function redactString(input: string): string {
-  const shown = redactReadings(input);
+  // The characters that stand for the quotes of escapes are the readings' own. Any that the text holds are left out of every reading (a
+  // text for people has none): one that was put in would end a value early, or split the run of a value that has none to end it.
+  const text = input.replace(ESCAPED_QUOTES, '');
+  if (!HAS_UNICODE_ESCAPE.test(text)) {
+    const only = redactReadings(text);
+    return only === text ? input : only;
+  }
+  // The text as it is written, but with the quotes that escapes write read as quotes: a value that `\u0022` opens is a value in quotes, and
+  // is hidden to the quote that closes it and not as far as the first backslash in it.
+  const first = withQuoteEscapes(redactReadings(withEscapedQuotes(text)));
+  const shown = first === text ? input : first;
   // A name written with `\u0070assword` in JSON is the name `password` to whatever reads the JSON, and is not matched as written.
-  // The text is read once more with its escapes taken out. The reading is shown only where it hides something that the other
-  // readings left, so that a text with an escape in it (an apostrophe is `\u0027` to PowerShell) that holds no secret, or a secret
-  // that was found as written, is shown as it was written.
-  if (!HAS_UNICODE_ESCAPE.test(input)) return shown;
-  const redactedUnescaped = redactReadings(asUnescaped(input));
-  return redactedUnescaped === asUnescaped(shown) ? shown : redactedUnescaped;
+  // The text is read once more with its escapes taken out, and read as the first reading left it, so that what that reading hid stays
+  // hidden whatever this one makes of the characters that are left: the quote that `\u0022` writes would otherwise end a value that
+  // the first reading took whole, and what follows would be shown. The reading is shown only where it hides something more, so that
+  // a text with an escape in it (an apostrophe is `\u0027` to PowerShell) that holds no secret, or a secret that was found as written,
+  // is shown as it was written.
+  const unescaped = asUnescaped(first);
+  const redactedUnescaped = redactReadings(unescaped);
+  return redactedUnescaped === unescaped ? shown : withPlainQuotes(redactedUnescaped);
 }
 
 /** Deeply redacts strings and values stored under sensitive keys. Never mutates the input. */
