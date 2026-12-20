@@ -46,6 +46,25 @@ export interface LetGoOfInput {
   buttons: number;
 }
 
+/**
+ * Windows took fewer of the events that let go than it was given (it stops at the first that it will not take, as it does
+ * for a window of a program with more rights than Beekeeper has): what was not taken is still down. The log is told its
+ * kind and whether any was taken (`failureForLog`), and not the counts.
+ */
+export class InputReleaseError extends Error {
+  readonly kind = 'short-write';
+  readonly reason: 'none-taken' | 'some-taken';
+
+  constructor(
+    readonly accepted: number,
+    readonly requested: number,
+  ) {
+    super(`Windows took ${accepted} of the ${requested} events that let go of keys and buttons.`);
+    this.name = 'InputReleaseError';
+    this.reason = accepted === 0 ? 'none-taken' : 'some-taken';
+  }
+}
+
 function mouseUp(flags: number): Buffer {
   const input = Buffer.alloc(INPUT_SIZE);
   input.writeUInt32LE(INPUT_MOUSE, 0);
@@ -53,7 +72,10 @@ function mouseUp(flags: number): Buffer {
   return input;
 }
 
-/** Lets go of every mouse button and modifier that Windows says is down, in one call, and says how many it was. */
+/**
+ * Lets go of every mouse button and modifier that Windows says is down, in one call, and says how many it was. Throws an
+ * `InputReleaseError` when Windows takes fewer events than it was given: nothing is said to have been let go of that was not.
+ */
 export function letGoOfHeldInput(win32: Win32Input): LetGoOfInput {
   const down = (vk: number): boolean => (win32.getAsyncKeyState(vk) & 0x8000) !== 0;
   const buttons = BUTTONS.filter((button) => down(button.vk));
@@ -65,11 +87,12 @@ export function letGoOfHeldInput(win32: Win32Input): LetGoOfInput {
     scan: 0,
     flags: KEYEVENTF_KEYUP | (key.extended ? KEYEVENTF_EXTENDEDKEY : 0),
   }));
-  win32.sendInput(
+  const accepted = win32.sendInput(
     count,
     Buffer.concat([...buttons.map((button) => mouseUp(button.up)), encodeEvents(lettingGo)]),
     INPUT_SIZE,
   );
+  if (accepted !== count) throw new InputReleaseError(accepted, count);
   return { keys: keys.length, buttons: buttons.length };
 }
 

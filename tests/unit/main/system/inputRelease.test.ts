@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { INPUT_SIZE, type Win32Input } from '@main/system/inputInjector';
-import { createInputRelease, letGoOfHeldInput } from '@main/system/inputRelease';
+import { createInputRelease, InputReleaseError, letGoOfHeldInput } from '@main/system/inputRelease';
+import { failureForLog } from '@shared/failure';
 import { DOWN, fakeKoffi, UP } from '../../support/fakeKoffi';
 
 const VK_LBUTTON = 0x01;
@@ -9,12 +10,13 @@ const VK_LSHIFT = 0xa0;
 const VK_RCONTROL = 0xa3;
 const VK_LWIN = 0x5b;
 
-function fakeWin32(states: Readonly<Record<number, number>>) {
+/** `taken` is how many events Windows takes of the ones it is given: all of them unless the test says otherwise. */
+function fakeWin32(states: Readonly<Record<number, number>>, taken?: number) {
   const sent: { count: number; inputs: Buffer; size: number }[] = [];
   const win32: Win32Input = {
     sendInput: (count, inputs, size) => {
       sent.push({ count, inputs, size });
-      return count;
+      return taken ?? count;
     },
     getAsyncKeyState: (vk) => states[vk] ?? UP,
   };
@@ -76,6 +78,34 @@ describe('letting go of what a program that was killed left pressed', () => {
     expect(inputAt(buffer, 0)).toMatchObject({ type: 0, mouseFlags: 0x0004 });
     expect(inputAt(buffer, 1)).toMatchObject({ type: 1, vk: VK_LSHIFT, keyFlags: 0x0002 });
   });
+
+  it.each([
+    [0, 'none-taken'],
+    [1, 'some-taken'],
+  ])(
+    'does not say that two were let go of when Windows takes %i of the two events: what was not taken is still down',
+    (taken, reason) => {
+      const { win32, sent } = fakeWin32({ [VK_LBUTTON]: DOWN, [VK_LSHIFT]: DOWN }, taken);
+      let thrown: unknown;
+      try {
+        letGoOfHeldInput(win32);
+      } catch (error) {
+        thrown = error;
+      }
+      expect(thrown).toBeInstanceOf(InputReleaseError);
+      expect(thrown).toMatchObject({
+        accepted: taken,
+        requested: 2,
+        kind: 'short-write',
+        reason,
+      });
+      expect(sent).toHaveLength(1);
+      // The log is told what kind of failure it was and whether any event was taken, and no more.
+      expect(failureForLog(thrown).split(' | ')[0]).toBe(
+        `InputReleaseError (kind short-write, reason ${reason})`,
+      );
+    },
+  );
 });
 
 describe('the release that the screen engine is given', () => {
@@ -120,5 +150,12 @@ describe('the release that the screen engine is given', () => {
     });
 
     await expect(release()).rejects.toThrow('the native module is blocked');
+  });
+
+  it('fails the call when Windows takes fewer of the events than it was given, so that the engine can say that something is still down', async () => {
+    const { koffi } = fakeKoffi({ [VK_LSHIFT]: DOWN, [VK_LBUTTON]: DOWN }, 0);
+    const release = createInputRelease({ platform: 'win32', load: () => Promise.resolve(koffi) });
+
+    await expect(release()).rejects.toBeInstanceOf(InputReleaseError);
   });
 });
