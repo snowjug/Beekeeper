@@ -1080,6 +1080,14 @@ export function createVoiceSystem({ bridge, submit, answer, barge }: VoiceSystem
     await starting;
   };
 
+  /** Whether a reply may be sent to Azure Speech to be said: Azure's is the voice that is chosen, and the switch that lets text go to it is on. */
+  const azureVoiceWanted = (): boolean => {
+    const settings = store.getState().settings;
+    if (!settings?.ai.useAzureSpeech) return false;
+    const azureReady = Boolean(settings.keysSaved.speechKey);
+    return resolveEngines(settings.voice, availability(false, azureReady)).tts === 'azure';
+  };
+
   /** Says a reply with the voice of the settings. `onDone` runs when it is over: said to the end (`cut` is false), cut, or never begun. */
   const speakAloud = (
     text: string,
@@ -1129,7 +1137,7 @@ export function createVoiceSystem({ bridge, submit, answer, barge }: VoiceSystem
       return;
     }
 
-    if (engines.tts !== 'azure' || !settings?.ai.useAzureSpeech) {
+    if (!azureVoiceWanted()) {
       speakWithSystemVoice();
       return;
     }
@@ -1140,7 +1148,13 @@ export function createVoiceSystem({ bridge, submit, answer, barge }: VoiceSystem
       // Stopped, or replaced by a newer reply, while the token was fetched.
       if (epoch !== speechEpoch) return;
       pendingSpeechEnd = null;
-      if (!azure) {
+      // The settings can change while the token is fetched: nothing is said when the voice was turned off, and the text goes to Azure
+      // only while Azure's is still the voice that is chosen and its switch is on.
+      if (!store.getState().settings?.voice.ttsEnabled) {
+        onDone(false);
+        return;
+      }
+      if (!azure || !azureVoiceWanted()) {
         speakWithSystemVoice();
         return;
       }

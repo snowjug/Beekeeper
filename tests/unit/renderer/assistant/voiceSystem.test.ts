@@ -1378,6 +1378,58 @@ describe('the voice system: the Azure voice', () => {
 
     expect(hoisted.azureSpeak).not.toHaveBeenCalled();
   });
+
+  // The switch of Azure Speech, the voice that was chosen, or the voice itself can change while the token is awaited: the text of the reply
+  // goes to Azure only if it is still Azure's voice that is wanted. The system voice says it then, as it does when there is no token, and
+  // nothing is said when the voice was turned off.
+  it.each([
+    [
+      'the switch of Azure Speech is turned off',
+      settingsWith((view) => {
+        view.voice.ttsEngine = 'azure';
+        view.ai.useAzureSpeech = false;
+        view.keysSaved.speechKey = true;
+      }),
+      ['The weather is fine.'],
+    ],
+    [
+      'the voice is changed to another',
+      settingsWith((view) => {
+        view.voice.ttsEngine = 'system';
+        view.ai.useAzureSpeech = true;
+        view.keysSaved.speechKey = true;
+      }),
+      ['The weather is fine.'],
+    ],
+    [
+      'speaking is turned off',
+      settingsWith((view) => {
+        view.voice.ttsEngine = 'azure';
+        view.voice.ttsEnabled = false;
+        view.ai.useAzureSpeech = true;
+        view.keysSaved.speechKey = true;
+      }),
+      [],
+    ],
+  ])(
+    'does not send the text to Azure when %s while the token is awaited',
+    async (_what, changed, said) => {
+      const token = deferred<SpeechTokenResult | null>();
+      const bed = await boot({
+        settings: AZURE_VOICE,
+        handlers: { 'ai:speechToken': () => token.promise },
+      });
+      bed.hooks.speak('The weather is fine.');
+      await settle();
+
+      store().setSettings(changed);
+      token.resolve(TOKEN);
+      await settle();
+
+      expect(hoisted.azureSpeak).not.toHaveBeenCalled();
+      expect(bed.synth.speak.mock.calls.map(([utterance]) => utterance.text)).toEqual(said);
+    },
+  );
 });
 
 describe('the voice system: the natural voice', () => {
