@@ -443,6 +443,22 @@ describe('looking for files', () => {
     },
   );
 
+  it('asks about no more than 300 files, though one folder holds more of them that match', async () => {
+    const fake = disk();
+    put(fake, DOCUMENTS, dir);
+    for (let index = 0; index < 1000; index += 1) {
+      put(fake, `${DOCUMENTS}\\notes-${index}.txt`, doc(index));
+    }
+    let asked = 0;
+    fake.onCall = (call) => {
+      if (call === 'stat') asked += 1;
+    };
+    const { port } = setup(fake, { roots: [DOCUMENTS] });
+    const found = await port.find('notes', 10, never);
+    expect(asked).toBe(300);
+    expect(found).toHaveLength(10);
+  });
+
   it('gives up after looking at a great many entries, and still returns what it found', async () => {
     const fake = disk();
     put(fake, DOCUMENTS, dir);

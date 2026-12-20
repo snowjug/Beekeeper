@@ -134,8 +134,9 @@ export function createFilePort(deps: FilePortDeps): FilePort {
           continue;
         }
         for (const entry of entries) {
-          // A stop that came while Windows was asked something ends the search before it asks anything more.
-          if (signal.aborted) break;
+          // A stop that came while Windows was asked something ends the search before it asks anything more, and so does
+          // having all the matches that it may hold: a folder with more of them than that is not asked about further.
+          if (signal.aborted || matches.length >= MAX_MATCHES) break;
           visited += 1;
           if (visited > MAX_VISITED) break;
           const { name } = entry;
