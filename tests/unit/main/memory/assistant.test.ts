@@ -23,6 +23,8 @@ class FakeStore implements MemoryStorePort {
   refuse: MemoryRefusal | null = null;
   /** When it is set, a change waits for it before it is made, as one that is queued behind another does in the real store. */
   hold: Promise<void> | null = null;
+  /** How often what the memory holds was asked for: what does not need it (the switch, a private session) is asked with `mode`. */
+  viewCalls = 0;
   readonly calls: string[] = [];
   /** What each call of `remember` was given besides the words: the kind, and the typed pair when there was one. */
   readonly typedCalls: Array<{
@@ -33,12 +35,17 @@ class FakeStore implements MemoryStorePort {
   private count = 0;
 
   view(): MemoryView {
+    this.viewCalls += 1;
     return {
       state: this.state,
       enabled: this.enabled,
       private: this.private,
       items: this.state === 'ready' ? [...this.items] : [],
     };
+  }
+
+  mode(): { enabled: boolean; private: boolean } {
+    return { enabled: this.enabled, private: this.private };
   }
 
   add(text: string, version = 1, typed?: { key: string; value: string }): MemoryItem {
@@ -756,6 +763,33 @@ describe('MemoryAssistant: read-only mode', () => {
       expect(statusOf((await answering)?.cards ?? []).title).toBe('Remembered');
       expect(store.items.map((item) => item.text)).toEqual(['my cat is Mo']);
     });
+  });
+});
+
+describe('MemoryAssistant: what does not need the memory does not open it (c-cor 183241 F4)', () => {
+  it.each([
+    'remember that my cat is Mo',
+    'what do you remember',
+    'forget number 1',
+    'forget memory memory-0001 version 1',
+  ])('says that it is off for %j without asking what the memory holds', async (words) => {
+    const { store, say } = setup();
+    store.add('my cat is Mo');
+    store.enabled = false;
+    store.viewCalls = 0;
+    const answer = await say(words);
+    expect(statusOf(answer?.cards ?? []).title).toBe('Memory is off');
+    expect(store.viewCalls).toBe(0);
+  });
+
+  it('refuses a remember in a private session without asking what the memory holds', async () => {
+    const { store, say } = setup();
+    store.add('my cat is Mo');
+    store.private = true;
+    store.viewCalls = 0;
+    const answer = await say('remember that my browser is Edge');
+    expect(statusOf(answer?.cards ?? []).title).toBe('This is a private session');
+    expect(store.viewCalls).toBe(0);
   });
 });
 

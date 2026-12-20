@@ -208,7 +208,7 @@ export class MemoryAssistant {
       case 'forget-number':
       case 'forget-exact':
       case 'not-understood':
-        if (!store.view().enabled) return this.say(now, OFF);
+        if (!store.mode().enabled) return this.say(now, OFF);
         break;
     }
     switch (request.type) {
@@ -231,7 +231,7 @@ export class MemoryAssistant {
     if (this.deps.readOnly()) return this.say(now, READ_ONLY);
     // A private session keeps nothing, and that is said before anything of the memory is looked at: or a browser that is kept already would be
     // told as remembered, and another offered for forgetting in a session where nothing can be forgotten.
-    if (this.deps.store.view().private) return this.say(now, REFUSED.private);
+    if (this.deps.store.mode().private) return this.say(now, REFUSED.private);
     // A statement of the browser, in one of the few plain forms, is kept with the name of the browser as a value that a command reads. A
     // second one is not kept beside it: the one that is kept is the user's, and which of two is wanted is not for the assistant to say.
     const typed = typedMemoryOf(text);

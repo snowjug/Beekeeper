@@ -71,7 +71,10 @@ export function createMemory(deps: MemoryDeps): Memory {
   return {
     store,
     assistant,
-    commands: { browser: () => preferredBrowser(store.view()) },
+    // A memory that is off is not opened to be asked: the files are not read, nothing is decrypted, and no stale file is removed.
+    commands: {
+      browser: () => (store.mode().enabled ? preferredBrowser(store.view()) : { state: 'off' }),
+    },
     handle: (router) => registerMemoryHandlers({ router, store }),
   };
 }

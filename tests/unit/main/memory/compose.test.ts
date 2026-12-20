@@ -33,7 +33,12 @@ class FakeFiles implements MemoryFiles {
   /** When it is set, a write waits for it before it is made: the file is held, as it is by an antivirus that has it open. */
   held: Promise<void> | null = null;
 
+  /** How many times the files were read and cleaned: what is said to a memory that is off must not do either. */
+  reads = 0;
+  removals = 0;
+
   read(name: MemoryFileName): Uint8Array | null {
+    this.reads += 1;
     return this.bytes.get(name) ?? null;
   }
 
@@ -59,13 +64,15 @@ class FakeFiles implements MemoryFiles {
   }
 }
 
-/** The cipher of the machine: it seals by reversing and can be made to refuse, as Windows does for another user. */
-function fakeSecret(): SecretCipher & { signedIn: boolean } {
+/** The cipher of the machine: it seals by reversing and can be made to refuse, as Windows does for another user. It counts what it opens. */
+function fakeSecret(): SecretCipher & { signedIn: boolean; opened: number } {
   const cipher = {
     signedIn: true,
+    opened: 0,
     isEncryptionAvailable: () => true,
     encryptString: (text: string) => Buffer.from([...text].reverse().join(''), 'utf8'),
     decryptString: (sealed: Buffer) => {
+      cipher.opened += 1;
       if (!cipher.signedIn) throw new Error('Not this user of Windows.');
       return [...sealed.toString('utf8')].reverse().join('');
     },
@@ -329,6 +336,38 @@ describe('the memory as the application puts it together: what is said to it, fr
       'I like tea',
     ]);
     expect(told.map((view) => view.items.length)).toEqual([1, 2]);
+  });
+
+  it('does not open the files, clean a folder or decrypt anything for what is said to a memory that is off, though files of it are there (c-cor 183241 F4)', async () => {
+    const files = new FakeFiles();
+    const secret = fakeSecret();
+    const before = world({ files, secret });
+    before.state.enabled = true;
+    await before.say('remember that my cat is Mo');
+    await before.say('remember that my browser is Edge');
+    // The application is started again with the memory off, over the files of the one before.
+    const { say, ask, memory, launchApp } = world({ files, secret });
+    files.reads = 0;
+    files.removals = 0;
+    secret.opened = 0;
+    expect(titleOf(await say('what do you remember'))).toBe('Memory is off');
+    expect(titleOf(await say('remember that my dog is Rex'))).toBe('Memory is off');
+    expect(titleOf(await say('forget number 1'))).toBe('Memory is off');
+    expect(memory.commands.browser()).toEqual({ state: 'off' });
+    await say('open my browser');
+    expect(launchApp).not.toHaveBeenCalled();
+    expect({ reads: files.reads, removals: files.removals, opened: secret.opened }).toEqual({
+      reads: 0,
+      removals: 0,
+      opened: 0,
+    });
+    // The page of the settings may look at what is there while it is off, and that is where the files are opened.
+    expect(await ask('settings', 'memory:view')).toMatchObject({
+      state: 'ready',
+      enabled: false,
+      items: [{ text: 'my cat is Mo' }, { text: 'my browser is Edge' }],
+    });
+    expect(files.reads).toBeGreaterThan(0);
   });
 });
 

@@ -79,6 +79,11 @@ export class MemoryStore implements MemoryStorePort {
     };
   }
 
+  mode(): { enabled: boolean; private: boolean } {
+    this.noteMode();
+    return { enabled: this.deps.enabled(), private: this.deps.isPrivate() };
+  }
+
   remember(
     text: string,
     kind: MemoryKind = 'fact',

@@ -87,6 +87,11 @@ export interface MemoryStorePort {
   /** Where the memory stands and what it holds (`items` is empty unless it is `ready`). It writes nothing, and counts no use. */
   view(): MemoryView;
   /**
+   * What the switch of the settings and the private session say, as they are now, and nothing else: the files are not opened, no stale file is
+   * removed and nothing is decrypted. What does not need the memory (that it is off, that a session is private) is asked this way.
+   */
+  mode(): { enabled: boolean; private: boolean };
+  /**
    * Keeps one thing that the user said. Refused with `off` (the switch is off), `private` (a private session), `locked`, `damaged`,
    * `unavailable`, `full` (500 memories), `invalid` (the text is not one line of 300 characters at most, with nothing at its ends, or the
    * key and the value of a typed memory are not what a key and a value are), or `write-failed`; `unknown-outcome` when the file may or

@@ -113,6 +113,17 @@ describe('MemoryStore: what it holds', () => {
     expect(file.loads).toBe(1);
   });
 
+  it('says what the switch and the private session say without opening the memory: the file is not read (c-cor 183241 F4)', () => {
+    const { store, file, mode } = setup();
+    expect(store.mode()).toEqual({ enabled: true, private: false });
+    mode.enabled = false;
+    mode.isPrivate = true;
+    expect(store.mode()).toEqual({ enabled: false, private: true });
+    expect(file.loads).toBe(0);
+    store.view();
+    expect(file.loads).toBe(1);
+  });
+
   it('shows what the file holds, in the order that it was kept, and a copy of it', () => {
     const { store, file } = setup();
     file.stored = [
