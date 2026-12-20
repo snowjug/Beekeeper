@@ -4301,8 +4301,20 @@ describe('the voice system: the answer to the question of a task', () => {
   // c-docs 163326 F1 [P0]: a stop that is said as the answer to a question is the stop of the user, and not an answer. As an answer it
   // told the task that the user said "stop" and stopped nothing; as a request it goes where every spoken stop goes (the stop command,
   // which cancels what is running).
-  it.each(['stop', 'Stop.', 'never mind', 'Cancel!', "that's all", 'Hey Beekeeper, stop please'])(
-    'sends %j as a request and does not answer the question with it: it is the stop of the user',
+  // c-sec 181040 F1 [P0]: and it goes as the word "stop", not as the words that were said: some of them are a request of the memory as
+  // well ("forget that", when a list was shown), which took them in place of the stop.
+  it.each([
+    'stop',
+    'Stop.',
+    'never mind',
+    'Cancel!',
+    "that's all",
+    'Hey Beekeeper, stop please',
+    'forget that',
+    'Forget it.',
+    'please forget about it',
+  ])(
+    'sends %j as the request "stop" and does not answer the question with it: it is the stop of the user',
     async (words) => {
       const bed = await boot();
       const mic = await answerByVoice(bed);
@@ -4311,7 +4323,7 @@ describe('the voice system: the answer to the question of a task', () => {
       await say(bed, mic, 0, words);
 
       expect(bed.submit).toHaveBeenCalledTimes(1);
-      expect(bed.submit).toHaveBeenCalledWith(words, expect.any(Function));
+      expect(bed.submit).toHaveBeenCalledWith('stop', expect.any(Function));
       expect(bed.answer).not.toHaveBeenCalled();
       // The capture for the question is over; the question itself is on its card as it was.
       expect(store().answering).toBeNull();
@@ -4374,6 +4386,20 @@ describe('the voice system: the answer to the question of a task', () => {
     expect(bed.submit).toHaveBeenCalledWith('stop', expect.any(Function));
     expect(bed.answer).not.toHaveBeenCalled();
   });
+
+  it.each(['forget that', 'Never mind.'])(
+    'sends %j as it was said when no question is open: the memory may be the one that is spoken to',
+    async (words) => {
+      const bed = await boot();
+      const mic = await bed.listen();
+
+      await say(bed, mic, 0, words);
+
+      expect(bed.submit).toHaveBeenCalledTimes(1);
+      expect(bed.submit).toHaveBeenCalledWith(words, expect.any(Function));
+      expect(bed.answer).not.toHaveBeenCalled();
+    },
+  );
 
   it('is for one capture: the next request by voice is a request again', async () => {
     const bed = await boot();

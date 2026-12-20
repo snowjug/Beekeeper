@@ -106,6 +106,13 @@ interface Restart {
 const DOWNLOAD_FAILED =
   'The voice model could not be downloaded right now. Try again from Settings > Voice.';
 
+/**
+ * What a stop that was said to the question of a task is sent as: the request itself, and not the words that were said. Other parts of the
+ * assistant take some of the same words ("forget that" is a request of the memory when a list was shown), and the stop of the user is not
+ * to be taken for anything else.
+ */
+const STOP_REQUEST = 'stop';
+
 /** Whether Azure Speech may hear the user: it is the engine that was chosen, and the switch that lets what is heard go to it is on. */
 function azureWanted(settings: AssistantSettings | null): boolean {
   return settings?.voice.sttEngine === 'azure' && settings.ai.useAzureSpeech;
@@ -680,11 +687,13 @@ export function createVoiceSystem({ bridge, submit, answer, barge }: VoiceSystem
       case 'submit': {
         // The capture that was asked for as the answer to a question is heard once: its words are that answer, whatever they say, but a
         // complete request to stop (isStopRequest). That is no answer: it is the stop of the user, and goes where every spoken stop goes,
-        // as a request, so that the stop command runs and cancels what is running. The question stays open in its card.
+        // as a request, so that the stop command runs and cancels what is running. The question stays open in its card. It is sent as
+        // the request "stop" and not as the words that were said: the memory takes some of them ("forget that") before the commands.
         // A route is only ever for the capture that is current (`dispatch` drops it when the epoch moves), as these words are.
         const to = route;
         if (to !== null) setRoute(null);
-        if (to === null || isStopRequest(effect.text)) void send(effect.epoch, effect.text);
+        if (to === null) void send(effect.epoch, effect.text);
+        else if (isStopRequest(effect.text)) void send(effect.epoch, STOP_REQUEST);
         else void reply(effect.epoch, effect.text, to);
         return;
       }
