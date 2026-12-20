@@ -7,6 +7,7 @@ import { hasSeeingToolModel } from '@renderer/settings/lib/agent';
 import { describeEngine } from '@renderer/settings/lib/describe';
 import {
   clearToasts,
+  gate,
   makeEngine,
   makeView,
   renderWithController,
@@ -267,6 +268,8 @@ describe('Let tasks use the screen', () => {
       { drive: makeEngine({ state: 'ready', receivedBytes: 5_742_948 }) },
     );
     const group = within(card());
+    // Nothing is said while its state is being read, so what is said of a ready engine is looked at once it was read.
+    expect(await group.findByText('Ready')).toBeInTheDocument();
     expect(group.queryByText(/Tasks are off/)).toBeNull();
     expect(group.queryByText(/not downloaded yet/)).toBeNull();
     expect(group.queryByText(/No model that can use tools and see pictures/)).toBeNull();
@@ -280,6 +283,144 @@ describe('Let tasks use the screen', () => {
     expect(group.queryByText(/not downloaded yet/)).toBeNull();
     expect(group.queryByText(/see pictures/)).toBeNull();
     h.stop();
+  });
+});
+
+describe('Let tasks use the screen: what is said of the screen engine by what is known of it (c-ui 155428 F1)', () => {
+  const on = withAi({ llmProviders: [SEEING], driveEnabled: true, agentEnabled: true });
+  const READY = makeEngine({ state: 'ready', receivedBytes: 5_742_948 });
+  /** The advice to download is only right of an engine that is known not to be downloaded, where its Download button is. */
+  const DOWNLOAD_ADVICE = [/not downloaded yet/, /Download it below/];
+
+  it('tells to download it when it is known not to be downloaded, where the button to download it is', async () => {
+    const { h } = await mount(on, { drive: makeEngine({ state: 'missing' }) });
+    const group = within(card());
+    expect(
+      await group.findByText(
+        'The screen engine is not downloaded yet, so tasks cannot use the screen. Download it below.',
+      ),
+    ).toBeInTheDocument();
+    expect(group.getByRole('button', { name: 'Download' })).toBeEnabled();
+    h.stop();
+  });
+
+  it.each([
+    [
+      'is being downloaded',
+      makeEngine({ state: 'downloading', receivedBytes: 1_000_000 }),
+      'The screen engine is still being downloaded and checked, so tasks cannot use the screen yet.',
+      'Cancel',
+    ],
+    [
+      'is being checked',
+      makeEngine({ state: 'extracting', receivedBytes: 5_742_948 }),
+      'The screen engine is still being downloaded and checked, so tasks cannot use the screen yet.',
+      null,
+    ],
+    [
+      'could not be downloaded or checked',
+      makeEngine({ state: 'error', message: 'The download did not finish.' }),
+      'The screen engine is not ready, so tasks cannot use the screen. The row below says why.',
+      'Retry',
+    ],
+  ])(
+    'says what is true of an engine that %s, and not that it is not downloaded: there is no Download to press',
+    async (_state, drive, said, offer) => {
+      const { h } = await mount(on, { drive });
+      const group = within(card());
+      expect(await group.findByText(said)).toBeInTheDocument();
+      for (const advice of DOWNLOAD_ADVICE) expect(group.queryByText(advice)).toBeNull();
+      expect(group.queryByRole('button', { name: 'Download' })).toBeNull();
+      if (offer !== null) expect(group.getByRole('button', { name: offer })).toBeInTheDocument();
+      h.stop();
+    },
+  );
+
+  it('says nothing of it while its first read is under way, and then what is true of what was read', async () => {
+    const reading = gate();
+    const { h } = await mount(on, {
+      handlers: {
+        'drive:status': async () => {
+          await reading.promise;
+          return makeEngine({ state: 'missing' });
+        },
+      },
+    });
+    const group = within(card());
+    expect(await group.findByText('Checking...')).toBeInTheDocument();
+    expect(group.queryByText(/The screen engine is/)).toBeNull();
+    expect(group.queryByText(/state of the screen engine/)).toBeNull();
+
+    reading.open();
+    expect(await group.findByText(/The screen engine is not downloaded yet/)).toBeInTheDocument();
+    h.stop();
+  });
+
+  it('says that it is not known whether tasks can use the screen, and not to download, when its state cannot be read: Try again is the only offer, also for an engine that was read as ready', async () => {
+    const user = userEvent.setup();
+    let reads = 0;
+    const { h } = await mount(on, {
+      handlers: {
+        'drive:status': () => {
+          reads += 1;
+          if (reads === 1) return READY;
+          if (reads === 2) throw new Error('not now');
+          return makeEngine({ state: 'missing' });
+        },
+      },
+    });
+    const group = within(card());
+    expect(await group.findByRole('button', { name: 'Remove' })).toBeInTheDocument();
+
+    await act(async () => {
+      await h.controller.refreshDrive();
+    });
+    expect(await group.findByText('Unavailable')).toBeInTheDocument();
+    expect(group.getByText(/not known whether tasks can use the screen/)).toBeInTheDocument();
+    for (const advice of DOWNLOAD_ADVICE) expect(group.queryByText(advice)).toBeNull();
+    const offers = group.getAllByRole('button');
+    expect(offers).toHaveLength(1);
+    expect(offers[0]).toHaveAccessibleName('Try again');
+
+    // What is read next is what the card goes by: now it is known that nothing is downloaded.
+    await user.click(group.getByRole('button', { name: 'Try again' }));
+    expect(await group.findByText(/The screen engine is not downloaded yet/)).toBeInTheDocument();
+    expect(group.queryByText(/not known whether/)).toBeNull();
+    expect(group.getByRole('button', { name: 'Download' })).toBeEnabled();
+    h.stop();
+  });
+
+  it('says the same when its state could not be read at all', async () => {
+    const { h } = await mount(on, {
+      handlers: {
+        'drive:status': () => {
+          throw new Error('not there');
+        },
+      },
+    });
+    const group = within(card());
+    expect(
+      await group.findByText(/not known whether tasks can use the screen/),
+    ).toBeInTheDocument();
+    for (const advice of DOWNLOAD_ADVICE) expect(group.queryByText(advice)).toBeNull();
+    expect(group.getAllByRole('button')).toHaveLength(1);
+    h.stop();
+  });
+
+  it('says nothing of it when it is ready, nor of a download on a PC that it is not pinned for', async () => {
+    const ready = await mount(on, { drive: READY });
+    const group = within(card());
+    expect(await group.findByText('Ready')).toBeInTheDocument();
+    expect(group.queryByText(/so tasks cannot use the screen/)).toBeNull();
+    expect(group.queryByText(/tasks can use the screen/)).toBeNull();
+    ready.h.stop();
+    ready.unmount();
+
+    const unpinned = await mount(on, { drive: makeEngine({ supported: false, totalBytes: 0 }) });
+    const other = within(card());
+    expect(await other.findByText(/not available for this PC/)).toBeInTheDocument();
+    for (const advice of DOWNLOAD_ADVICE) expect(other.queryByText(advice)).toBeNull();
+    unpinned.h.stop();
   });
 });
 

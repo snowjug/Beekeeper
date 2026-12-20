@@ -1,11 +1,39 @@
 import { useMemo } from 'react';
 import { isGuideOnly } from '@shared/guardian/policy';
+import type { EngineStatus } from '@shared/hive/engine';
 import { ToggleRow, SettingsGroup } from '@renderer/components/forms';
 import { useController, useSettingsStore, useSetter, useView } from '../../context';
 import { hasSeeingToolModel, hasToolModel } from '../../lib/agent';
 import { describeEngine } from '../../lib/describe';
 import { DownloadRow } from '../../ui/DownloadRow';
 import { InlineNotice } from '../../ui/InlineNotice';
+
+/**
+ * What is said of the screen engine when tasks cannot use the screen yet, by what is known of it. The advice to download it
+ * is given only of an engine that is known not to be downloaded, where its Download button is: one whose state could not be
+ * read is not known to be missing (nor to be there, and its row offers nothing but to try again), and one that is being
+ * downloaded, or whose download failed, has the buttons that fit that. Nothing is said while the state is being read for the
+ * first time: the row says so, and an answer that comes in a moment, most often that it is ready, should not first show a
+ * warning.
+ */
+function engineNotice(status: EngineStatus | null, failure: string | null): string | null {
+  if (status === null) {
+    return failure === null
+      ? null
+      : 'The state of the screen engine could not be read, so it is not known whether tasks can use the screen. Try again below.';
+  }
+  switch (status.state) {
+    case 'ready':
+      return null;
+    case 'missing':
+      return 'The screen engine is not downloaded yet, so tasks cannot use the screen. Download it below.';
+    case 'downloading':
+    case 'extracting':
+      return 'The screen engine is still being downloaded and checked, so tasks cannot use the screen yet.';
+    case 'error':
+      return 'The screen engine is not ready, so tasks cannot use the screen. The row below says why.';
+  }
+}
 
 /** Whether tasks may look at the screen and work it, and the engine (DeskDive) that does it for them. */
 export function DriveCard() {
@@ -16,7 +44,7 @@ export function DriveCard() {
   const failure = useSettingsStore((store) => store.driveError);
   const summary = useMemo(() => (status === null ? null : describeEngine(status)), [status]);
   const supported = status?.supported ?? true;
-  const ready = status?.state === 'ready';
+  const notice = ai.driveEnabled && supported ? engineNotice(status, failure) : null;
   const leftToYou = isGuideOnly(guardian);
 
   return (
@@ -36,12 +64,7 @@ export function DriveCard() {
                 Tasks are off, so this does nothing yet. Turn on “Plan tasks” above.
               </InlineNotice>
             ) : null}
-            {ai.driveEnabled && supported && !ready ? (
-              <InlineNotice tone="warning">
-                The screen engine is not downloaded yet, so tasks cannot use the screen. Download it
-                below.
-              </InlineNotice>
-            ) : null}
+            {notice === null ? null : <InlineNotice tone="warning">{notice}</InlineNotice>}
             {ai.driveEnabled && !hasSeeingToolModel(ai) ? (
               <InlineNotice tone="warning">
                 {hasToolModel(ai)
