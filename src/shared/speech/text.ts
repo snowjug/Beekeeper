@@ -32,11 +32,67 @@ export function detectLanguage(text: string): SpeechLang {
 const EMOJI =
   /[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}\u{E0020}-\u{E007F}]|\u{FE0F}|\u{200D}|\u{20E3}/gu;
 
+const CODE_FENCE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
+const INDENTED = /^(?: {4}|\t)/;
+const LIST_ITEM = /^\s*(?:[-*+]|\d+[.)])\s+/;
+
+/**
+ * Leaves out the blocks of code of a Markdown text, as Markdown has them: a fence of backticks or of tildes (ended by a fence
+ * of the same kind that is at least as long, or by the end of the text: an answer that was cut off in the middle of its code is
+ * still code), and a block that is indented by four spaces or a tab, which only begins after a blank line, and not in a list.
+ */
+function withoutCodeBlocks(text: string): string {
+  const out: string[] = [];
+  let fence: { marker: string; length: number } | null = null;
+  let indented = false;
+  let afterBlank = true;
+  let inList = false;
+  for (const line of text.split(/\r\n|\r|\n/)) {
+    if (fence !== null) {
+      const closing = CODE_FENCE.exec(line);
+      const run = closing?.[1] ?? '';
+      if (run.startsWith(fence.marker) && run.length >= fence.length) {
+        fence = null;
+        // What goes on in the line of the closing fence is not code.
+        const rest = closing?.[2]?.trim() ?? '';
+        if (rest !== '') out.push(rest);
+        afterBlank = rest === '';
+      }
+      continue;
+    }
+    const opening = CODE_FENCE.exec(line);
+    const run = opening?.[1] ?? '';
+    // A line that opens and closes three backticks is a span of code, not a fence: the fence of backticks has none after it.
+    if (run !== '' && !(run.startsWith('`') && (opening?.[2] ?? '').includes('`'))) {
+      fence = { marker: run.slice(0, 1), length: run.length };
+      indented = false;
+      inList = false;
+      continue;
+    }
+    if (line.trim() === '') {
+      out.push(line);
+      afterBlank = true;
+      continue;
+    }
+    if (INDENTED.test(line) && (indented || (afterBlank && !inList))) {
+      indented = true;
+      afterBlank = false;
+      continue;
+    }
+    indented = false;
+    afterBlank = false;
+    if (LIST_ITEM.test(line)) inList = true;
+    else if (!/^\s/.test(line)) inList = false;
+    out.push(line);
+  }
+  return out.join('\n');
+}
+
 /** Removes markdown, URLs, emoji and symbols so the voice reads natural prose. */
 export function cleanForSpeech(text: string, lang: SpeechLang = detectLanguage(text)): string {
   const percent = lang === 'hi' ? ' \u092A\u094D\u0930\u0924\u093F\u0936\u0924' : ' percent';
   const degrees = lang === 'hi' ? ' \u0921\u093F\u0917\u094D\u0930\u0940' : ' degrees';
-  let out = text
+  let out = withoutCodeBlocks(text)
     .replace(/```[\s\S]*?```/g, ' ')
     .replace(/`([^`]*)`/g, '$1')
     .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')

@@ -164,4 +164,84 @@ describe('spokenAnswer', () => {
     const one = 'x'.repeat(300);
     expect(spokenAnswer(one, 300)).toBe(one);
   });
+
+  // c-adv 101923 F2: only a closed fence of three backticks was code, so a code-only answer of another kind was read out.
+  it.each([
+    ['fenced with tildes', '~~~typescript\nconst password = "example";\n~~~'],
+    ['indented', '    const value = 42;\n    console.log(value);'],
+    ['indented with a tab', '\tconst value = 42;'],
+    ['fenced, and cut off before the fence was closed', '```typescript\nconst value = 42;'],
+    ['fenced with tildes, and cut off before the fence was closed', '~~~\nconst value = 42;\n'],
+  ])('says nothing for an answer that is only code, %s', (_how, markdown) => {
+    expect(spokenAnswer(markdown)).toBe('');
+  });
+
+  it('says the prose of an answer whose code is of another kind than a closed fence of backticks', () => {
+    expect(spokenAnswer('Use this.\n~~~sh\nrm -rf x\n~~~\nThen wait.')).toBe(
+      'Use this. Then wait.',
+    );
+    expect(spokenAnswer('Use this.\n\n    rm -rf x\n\nThen wait.')).toBe('Use this. Then wait.');
+    expect(spokenAnswer('Use this.\n```sh\nrm -rf x')).toBe('Use this.');
+  });
+});
+
+describe('cleanForSpeech: blocks of code', () => {
+  const SAID = 'Run this. Then wait.';
+
+  it.each([
+    ['a fence of backticks', 'Run this.\n```sh\nrm -rf x\n```\nThen wait.'],
+    ['a fence of tildes', 'Run this.\n~~~sh\nrm -rf x\n~~~\nThen wait.'],
+    [
+      'a fence that is indented by up to three spaces',
+      'Run this.\n   ```sh\n   rm -rf x\n   ```\nThen wait.',
+    ],
+    [
+      'a long fence that holds shorter ones: only a fence as long as itself ends it',
+      'Run this.\n````md\n```sh\nrm -rf x\n```\n````\nThen wait.',
+    ],
+    [
+      'a fence of tildes that holds a fence of backticks',
+      'Run this.\n~~~md\n```sh\nrm -rf x\n```\n~~~\nThen wait.',
+    ],
+    ['a block that is indented by four spaces', 'Run this.\n\n    rm -rf x\n    ls\n\nThen wait.'],
+    ['a block that is indented by a tab', 'Run this.\n\n\trm -rf x\n\nThen wait.'],
+    [
+      'a block that is indented, with a blank line inside it',
+      'Run this.\n\n    rm -rf x\n\n    ls\n\nThen wait.',
+    ],
+    [
+      'a block that is indented right after a fence',
+      'Run this.\n```sh\nrm -rf x\n```\n    ls\nThen wait.',
+    ],
+    [
+      'a fence that is closed on the line where the words go on',
+      'Run this.\n```sh\nrm -rf x\n``` Then wait.',
+    ],
+  ])('leaves out %s, and says the words around it', (_what, markdown) => {
+    expect(cleanForSpeech(markdown)).toBe(SAID);
+  });
+
+  it('still takes a fence of three backticks that is opened and closed in one line for code', () => {
+    expect(cleanForSpeech('Run this.\n```rm -rf x``` Then wait.')).toBe(SAID);
+  });
+
+  it('does not take the words of a list for code because they are indented: a nested point, or a paragraph of an item', () => {
+    expect(cleanForSpeech('1. First step\n    - a nested point\n2. Second step')).toBe(
+      'First step. a nested point. Second step',
+    );
+    expect(cleanForSpeech('- item one\n\n    still item one\n- item two')).toBe(
+      'item one. still item one. item two',
+    );
+  });
+
+  it('does not take a line for code because it is indented, when it goes on the line before it: a paragraph does not end for it', () => {
+    expect(cleanForSpeech('Total:\n    42 items')).toBe('Total: 42 items');
+    expect(cleanForSpeech('Run this.\n```sh\nrm -rf x\n``` Then wait.\n    More.')).toBe(
+      'Run this. Then wait. More.',
+    );
+  });
+
+  it('leaves out a fence that holds blank lines, and one that has an info string of its own', () => {
+    expect(cleanForSpeech('A.\n```ts title="x"\n\nconst a = 1;\n\n```\nB.')).toBe('A. B.');
+  });
 });
