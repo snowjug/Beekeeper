@@ -1470,6 +1470,53 @@ describe('where a shortcut leads, which is looked at before the user is asked', 
     expect(spawnDetached).toHaveBeenCalledTimes(1);
   });
 
+  it.each([
+    ['ask-risky', 'run.vbs', 'wscript'],
+    ['allow-list', 'run.vbs', 'wscript'],
+    ['ask-risky', 'run.hta', 'mshta'],
+    ['allow-list', 'run.hta', 'mshta'],
+  ] as const)(
+    'is asked about, and not opened when it is declined, when it leads to a script that a script host opens, with the host allowed (%s, %s): the host starts what it is told, as it is asked when the shortcut leads to the host itself',
+    async (autonomy, file, host) => {
+      const script = `C:\\tools\\${file}`;
+      const { system, spawnDetached } = realShortcuts(script, [script], { program: host });
+      const { run, task, call, approvals } = setup(
+        {
+          autonomy,
+          appRules: [
+            { app: 'Project Files', access: 'allow' },
+            { app: host, access: 'allow' },
+          ],
+        },
+        { system, programsOf },
+      );
+      approvals.autoAnswer = 'declined';
+      const outcome = await run(call('open_app', { name: 'Project Files' }), task);
+      expect(outcome.status).toBe('declined');
+      expect(approvals.asked).toHaveLength(1);
+      expect(spawnDetached).not.toHaveBeenCalled();
+    },
+  );
+
+  it('is opened on its own when it leads to a file that Windows opens in an editor that was allowed, so that the check is no wall around every file', async () => {
+    const { system, spawnDetached } = realShortcuts(
+      'C:\\tools\\notes.txt',
+      ['C:\\tools\\notes.txt'],
+      {
+        program: 'notepad',
+      },
+    );
+    const { run, task, call, approvals } = setup(
+      { autonomy: 'allow-list', appRules: [...rules] },
+      { system, programsOf },
+    );
+    approvals.autoAnswer = 'declined';
+    const outcome = await run(call('open_app', { name: 'Project Files' }), task);
+    expect(outcome.status).toBe('done');
+    expect(approvals.asked).toHaveLength(0);
+    expect(spawnDetached).toHaveBeenCalledTimes(1);
+  });
+
   it('is asked about, and not opened when it is declined, when the program it leads to is not there to be looked at', async () => {
     const { system, spawnDetached } = realShortcuts('C:\\Work\\notepad.exe', []);
     const { run, task, call, approvals } = setup(

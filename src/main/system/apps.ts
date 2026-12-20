@@ -151,7 +151,10 @@ export function createAppsApi(options: AppsApiOptions): AppsApi {
     if (kind !== 'file') return notKnown;
     const program = programOfShortcutTarget(target);
     if (program !== null) return { program, opaque: startsWhatItIsTold(program) };
-    return { program: await programOfFile(target), opaque: false };
+    // A file that opens in a script host is started by the host, which does what the file says, as it does for a shortcut to the host
+    // itself: the program that Windows names is held to the same.
+    const opens = await programOfFile(target);
+    return { program: opens, opaque: opens !== null && startsWhatItIsTold(opens) };
   }
 
   /** What `findApps` gives for a match: a shortcut is given the program that it starts. */

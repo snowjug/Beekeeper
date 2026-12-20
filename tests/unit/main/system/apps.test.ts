@@ -467,6 +467,40 @@ describe('the program that a shortcut leads to', () => {
     expect(programForFile).not.toHaveBeenCalled();
   });
 
+  it('is marked when Windows opens the file it leads to in a script host, as it is when it leads to the host itself: the script is what starts, and what it does is not read', async () => {
+    for (const [target, host] of [
+      ['C:\\tools\\run.vbs', 'wscript'],
+      ['C:\\tools\\run.js', 'cscript'],
+      ['C:\\tools\\run.hta', 'mshta'],
+    ] as const) {
+      const { api } = setup({
+        files: [NEUTRAL, target],
+        readShortcut: () => target,
+        programForFile: () => Promise.resolve(host),
+      });
+      expect((await api.findApps('neutral tools'))[0]?.app, target).toMatchObject({
+        program: host,
+        opaque: true,
+      });
+    }
+  });
+
+  it('is not marked when Windows opens the file it leads to in an editor or a viewer, which starts only itself', async () => {
+    for (const [target, program] of [
+      ['C:\\tools\\run.js', 'code'],
+      ['C:\\docs\\a.pdf', 'acrord32'],
+    ] as const) {
+      const { api } = setup({
+        files: [NEUTRAL, target],
+        readShortcut: () => target,
+        programForFile: () => Promise.resolve(program),
+      });
+      const [match] = await api.findApps('neutral tools');
+      expect(match?.app, target).toMatchObject({ program });
+      expect(match?.app, target).not.toHaveProperty('opaque');
+    }
+  });
+
   it('is asked of Windows again when the shortcut is opened: a script that opens in another program by then is not opened', async () => {
     const chosen = { program: 'wscript' };
     const { api, spawnDetached } = setup({
