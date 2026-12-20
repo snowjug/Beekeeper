@@ -2,8 +2,11 @@ import { create } from 'zustand';
 import type { Card, HistoryEntry } from '@shared/cards';
 import { isTaskFinished, taskCardOf, type TaskView } from '@shared/hive/task';
 import type { AssistantShowEvent } from '@shared/ipc/types';
-import type { SettingsView } from '@shared/settings';
+import type { SettingsViewFor } from '@shared/settingsViews';
 import type { OrbState } from '@renderer/components/orbMath';
+
+/** The settings as far as the main process gives them to the bar. */
+export type AssistantSettings = SettingsViewFor<'assistant'>;
 
 export type AssistantView = 'home' | 'history';
 
@@ -37,7 +40,7 @@ export interface AssistantState {
   cards: Card[];
   history: HistoryEntry[];
   historyQuery: string;
-  settings: SettingsView | null;
+  settings: AssistantSettings | null;
   theme: 'light' | 'dark';
   /** A private session is on: what you ask is not saved. Lives in the main process; this mirrors it. */
   privateSession: boolean;
@@ -61,7 +64,7 @@ export interface AssistantActions {
   setPending: (pending: boolean) => void;
   setPinned: (pinned: boolean) => void;
   setTranscript: (transcript: Partial<TranscriptState>) => void;
-  setSettings: (settings: SettingsView) => void;
+  setSettings: (settings: AssistantSettings) => void;
   setTheme: (theme: 'light' | 'dark') => void;
   setPrivateSession: (on: boolean) => void;
   setNotice: (notice: Notice | null) => void;

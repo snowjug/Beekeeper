@@ -6,10 +6,9 @@ import type {
   VoiceModelState,
 } from '@shared/ipc/types';
 import type { ConfirmCard } from '@shared/cards';
-import type { SettingsView } from '@shared/settings';
 import type { SpeechPackId } from '@shared/speech/packs';
 import { AssistantController, type VoiceReply } from '@renderer/assistant/controller';
-import { useAssistantStore } from '@renderer/assistant/store';
+import { useAssistantStore, type AssistantSettings } from '@renderer/assistant/store';
 import type { AzureSpeakOptions } from '@renderer/assistant/voice/azure';
 import { createVoiceSystem, type VoiceSystem } from '@renderer/assistant/voice/system';
 import { MIC_ERROR_HELP, MicError, type MicSession } from '@renderer/lib/voice/mic';
@@ -154,7 +153,7 @@ const TOKEN: SpeechTokenResult = { token: 'tok', region: 'westeurope', expiresAt
 const AZURE_VOICE = settingsWith((view) => {
   view.voice.ttsEngine = 'azure';
   view.ai.useAzureSpeech = true;
-  view.secrets.speechKey = 'ab****';
+  view.keysSaved.speechKey = true;
 });
 const SYSTEM_VOICE = settingsWith((view) => {
   view.voice.ttsEngine = 'system';
@@ -176,7 +175,7 @@ function recognition(index = 0): InstanceType<typeof hoisted.FakeRecognition> {
 }
 
 interface BootOptions {
-  settings?: SettingsView;
+  settings?: AssistantSettings;
   /** Speech packs that are downloaded: Whisper and the natural voice unless said otherwise. */
   packs?: readonly SpeechPackId[];
   /** Windows voices that are installed when the page starts. */
@@ -1053,6 +1052,39 @@ describe('the voice system: the natural voice', () => {
     await settle();
 
     expect(bed.synth.speak).not.toHaveBeenCalled();
+  });
+});
+
+describe('the voice system: the voice of ElevenLabs', () => {
+  /** The voice of ElevenLabs is chosen, with a voice id; the bar is told whether its key is saved, and never what it is. */
+  const chosen = (keySaved: boolean) =>
+    settingsWith((view) => {
+      view.voice.ttsEngine = 'elevenlabs';
+      view.voice.elevenLabsVoiceId = 'voice1234';
+      view.keysSaved.elevenLabsKey = keySaved;
+    });
+
+  it('is asked for when its key is saved, and the system voice is not brought in meanwhile', async () => {
+    const synthesis = deferred<SynthesizeResult>();
+    const bed = await boot({
+      settings: chosen(true),
+      packs: [],
+      handlers: { 'speech:synthesize': () => synthesis.promise },
+    });
+    bed.hooks.speak('The weather is fine.');
+    await settle();
+
+    expect(bed.fake.inputsOf('speech:synthesize')).toHaveLength(1);
+    expect(bed.synth.speak).not.toHaveBeenCalled();
+  });
+
+  it('is not asked for when no key of it is saved: the system voice speaks', async () => {
+    const bed = await boot({ settings: chosen(false), packs: [] });
+    bed.hooks.speak('The weather is fine.');
+    await settle();
+
+    expect(bed.fake.inputsOf('speech:synthesize')).toHaveLength(0);
+    expect(bed.synth.speak).toHaveBeenCalledTimes(1);
   });
 });
 

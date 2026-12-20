@@ -1,18 +1,21 @@
 import { useCallback, useEffect, useState } from 'react';
 import { DEFAULT_HOTKEYS } from '@shared/constants';
 import type { HotkeyId } from '@shared/ipc/types';
-import type { SettingsView } from '@shared/settings';
+import type { SettingsViewFor } from '@shared/settingsViews';
 import { logFailure, type OnboardingBridge } from '../bridge';
+
+/** The settings as far as the main process gives them to this window. */
+type OnboardingSettings = SettingsViewFor<'onboarding'>;
 
 export interface VoicePrefs {
   micDeviceId: string;
   wakeWord: boolean;
   pushToTalk: boolean;
   ttsEnabled: boolean;
-  language: SettingsView['voice']['language'];
-  sttEngine: SettingsView['voice']['sttEngine'];
-  ttsEngine: SettingsView['voice']['ttsEngine'];
-  whisperModel: SettingsView['voice']['whisperModel'];
+  language: OnboardingSettings['voice']['language'];
+  sttEngine: OnboardingSettings['voice']['sttEngine'];
+  ttsEngine: OnboardingSettings['voice']['ttsEngine'];
+  whisperModel: OnboardingSettings['voice']['whisperModel'];
 }
 
 export type VoicePrefsPatch = Partial<Omit<VoicePrefs, 'micDeviceId'>>;
@@ -46,7 +49,7 @@ function withoutKeys(patch: VoicePrefsPatch, remove: VoicePrefsPatch): VoicePref
   return next;
 }
 
-function prefsOf(voice: SettingsView['voice']): VoicePrefs {
+function prefsOf(voice: OnboardingSettings['voice']): VoicePrefs {
   return {
     micDeviceId: voice.micDeviceId,
     wakeWord: voice.wakeWord,
@@ -61,7 +64,7 @@ function prefsOf(voice: SettingsView['voice']): VoicePrefs {
 
 /** Live view of the settings this window shows (voice preferences and hotkeys). */
 export function useSettings(bridge: OnboardingBridge): SettingsController {
-  const [settings, setSettings] = useState<SettingsView | null>(null);
+  const [settings, setSettings] = useState<OnboardingSettings | null>(null);
   const [pending, setPending] = useState<VoicePrefsPatch>({});
   const [error, setError] = useState<string | null>(null);
 

@@ -150,7 +150,7 @@ export function createVoiceSystem({ bridge, submit }: VoiceSystemDeps): VoiceSys
       voskReady,
       azureSpeechConfigured: azureReady,
       elevenLabsConfigured:
-        Boolean(settings?.secrets.elevenLabsKey) && Boolean(settings?.voice.elevenLabsVoiceId),
+        Boolean(settings?.keysSaved.elevenLabsKey) && Boolean(settings?.voice.elevenLabsVoiceId),
     };
   };
 
@@ -690,7 +690,7 @@ export function createVoiceSystem({ bridge, submit }: VoiceSystemDeps): VoiceSys
       });
     };
 
-    const azureReady = Boolean(settings?.ai.useAzureSpeech && settings.secrets.speechKey);
+    const azureReady = Boolean(settings?.ai.useAzureSpeech && settings.keysSaved.speechKey);
     const engines = resolveEngines(voice, availability(false, azureReady));
     if (engines.tts === 'natural' || engines.tts === 'elevenlabs') {
       // Any problem with the natural voice (model missing, engine busy) falls back to Windows.

@@ -30,7 +30,7 @@ export interface ResolvedEngines {
  * just because a model is still downloading.
  */
 export function resolveEngines(
-  voice: Settings['voice'],
+  voice: Pick<Settings['voice'], 'sttEngine' | 'ttsEngine' | 'whisperModel'>,
   available: EngineAvailability,
 ): ResolvedEngines {
   const ready = new Set<SpeechPackId>(available.packs);

@@ -2,6 +2,7 @@ import { act } from '@testing-library/react';
 import { vi } from 'vitest';
 import type { Bridge } from '@shared/ipc/bridge';
 import { DEFAULT_SETTINGS, type SettingsView } from '@shared/settings';
+import { viewFor } from '@shared/settingsViews';
 import type { VoiceHooks } from '@renderer/assistant/controller';
 import { useAssistantStore } from '@renderer/assistant/store';
 
@@ -64,10 +65,11 @@ export function endingVoice() {
   return { hooks, stopSpeaking, stopListening };
 }
 
-export const VIEW: SettingsView = {
+/** The settings as the main process gives them to the bar: the part that its page reads. */
+export const VIEW = viewFor('assistant', {
   ...structuredClone(DEFAULT_SETTINGS),
   secrets: { speechKey: null, openAiKey: null, elevenLabsKey: null, llmKeys: {} },
-};
+} satisfies SettingsView);
 
 /** What the bar asks the main process for when it starts. */
 export function baseHandlers(extra: Record<string, Handler> = {}): Record<string, Handler> {

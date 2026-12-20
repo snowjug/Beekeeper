@@ -1,7 +1,10 @@
 import { create } from 'zustand';
 import type { Rect } from '@shared/geometry';
 import type { CircleSession, OcrResultDto } from '@shared/ipc/types';
-import type { SettingsView } from '@shared/settings';
+import type { SettingsViewFor } from '@shared/settingsViews';
+
+/** The settings as far as the main process gives them to the circle. */
+export type CircleSettings = SettingsViewFor<'circle'>;
 
 export type CirclePhase = 'idle' | 'drawing' | 'selected' | 'closing';
 export type SelectionSource = 'lasso' | 'rect' | 'tap' | 'keyboard';
@@ -42,7 +45,7 @@ export interface CircleState {
   ocr: OcrState;
   ai: AiState;
   speaking: boolean;
-  settings: SettingsView | null;
+  settings: CircleSettings | null;
 }
 
 export interface CircleStoreActions {
@@ -58,7 +61,7 @@ export interface CircleStoreActions {
   setOcr: (ocr: OcrState) => void;
   setAi: (ai: Partial<AiState>) => void;
   setSpeaking: (speaking: boolean) => void;
-  setSettings: (settings: SettingsView) => void;
+  setSettings: (settings: CircleSettings) => void;
 }
 
 export const IDLE_OCR: OcrState = { status: 'idle', result: null, text: '' };

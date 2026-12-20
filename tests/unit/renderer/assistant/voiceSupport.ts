@@ -1,7 +1,7 @@
 import { vi, type Mock } from 'vitest';
 import type { SpeechPackState, SpeechState, VoiceModelState } from '@shared/ipc/types';
-import type { SettingsView } from '@shared/settings';
 import type { SpeechPackId } from '@shared/speech/packs';
+import type { AssistantSettings } from '@renderer/assistant/store';
 import type { MicSession } from '@renderer/lib/voice/mic';
 import { VIEW } from './support';
 
@@ -190,7 +190,7 @@ export function modelStatus(state: VoiceModelState['state'] = 'missing'): VoiceM
 }
 
 /** The settings of the tests, changed by `edit`. */
-export function settingsWith(edit: (view: SettingsView) => void): SettingsView {
+export function settingsWith(edit: (view: AssistantSettings) => void): AssistantSettings {
   const view = structuredClone(VIEW);
   edit(view);
   return view;
