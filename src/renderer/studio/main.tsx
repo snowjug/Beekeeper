@@ -1,6 +1,7 @@
 import { MotionConfig } from 'framer-motion';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
+import { failureForLog } from '@shared/failure';
 import { ErrorBoundary } from '@renderer/components/ErrorBoundary';
 import { getBridge } from '@renderer/lib/bridge';
 import '../styles/index.css';
@@ -11,14 +12,10 @@ import { StudioController } from './controller';
 
 const bridge = getBridge('studio');
 
+/** What a crash tells the log: the kind of failure and where it came from, never its message or its stack. */
 function report(error: Error, scope: string): void {
   void bridge
-    .invoke('app:log', {
-      level: 'error',
-      scope,
-      message: error.message.slice(0, 3900),
-      ...(error.stack ? { stack: error.stack.slice(0, 7900) } : {}),
-    })
+    .invoke('app:log', { level: 'error', scope, message: failureForLog(error) })
     .catch(() => undefined);
 }
 

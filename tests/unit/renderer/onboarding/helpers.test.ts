@@ -138,22 +138,19 @@ describe('openWithFallback', () => {
 });
 
 describe('error reporting', () => {
-  it('forwards crashes to the main-process log with bounded sizes', () => {
+  it('forwards crashes to the main-process log as the kind of failure, with no stack and none of its words', () => {
     const fake = createFakeBridge();
     const report = createErrorReporter(fake.bridge);
-    const error = new Error('x'.repeat(10_000));
-    error.stack = 'y'.repeat(20_000);
+    const error = new RangeError('Priya quietly tango'.repeat(1_000));
+    error.stack = `RangeError: ${error.message}\n    at handler (beekeeper://app/assets/index.js:1:2)`;
     report(error, 'react');
-    const [input] = fake.inputsOf('app:log') as Array<{
-      level: string;
-      scope: string;
-      message: string;
-      stack: string;
-    }>;
-    expect(input?.level).toBe('error');
-    expect(input?.scope).toBe('react');
-    expect(input?.message.length).toBeLessThanOrEqual(3900);
-    expect(input?.stack.length).toBeLessThanOrEqual(7900);
+    const [input] = fake.inputsOf('app:log') as Array<Record<string, unknown>>;
+    expect(input).toEqual({
+      level: 'error',
+      scope: 'react',
+      message: 'RangeError | at handler (beekeeper://app/assets/index.js:1:2)',
+    });
+    expect(JSON.stringify(input)).not.toMatch(/Priya|quietly|tango/);
   });
 
   it('never throws or rejects when logging itself fails', async () => {
@@ -170,12 +167,24 @@ describe('error reporting', () => {
     expect(fake.inputsOf('app:log')).toHaveLength(2);
   });
 
-  it('logs non-fatal IPC failures as warnings with the action name', () => {
+  it('logs non-fatal IPC failures as warnings with the action name and the kind of failure', () => {
     const fake = createFakeBridge();
     logFailure(fake.bridge, 'hotkeys:status', 'plain string');
-    expect(fake.inputsOf('app:log')).toEqual([
-      { level: 'warn', scope: 'onboarding', message: 'hotkeys:status: plain string' },
+    logFailure(fake.bridge, 'settings:get', new TypeError('Priya quietly tango'));
+    const inputs = fake.inputsOf('app:log') as Array<{ message: string }>;
+    expect(inputs).toEqual([
+      {
+        level: 'warn',
+        scope: 'onboarding',
+        message: 'hotkeys:status: a failure that is not an Error',
+      },
+      {
+        level: 'warn',
+        scope: 'onboarding',
+        message: expect.stringMatching(/^settings:get: TypeError(?: \||$)/) as string,
+      },
     ]);
+    expect(JSON.stringify(inputs)).not.toMatch(/Priya|quietly|tango/);
   });
 });
 

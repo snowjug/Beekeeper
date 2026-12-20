@@ -1,4 +1,5 @@
 import { create, type StoreApi, type UseBoundStore } from 'zustand';
+import { failureForLog } from '@shared/failure';
 import type { Point } from '@shared/geometry';
 import type { Bridge } from '@shared/ipc/bridge';
 import type { PinAction, PinInfo } from '@shared/ipc/types';
@@ -74,10 +75,6 @@ function nextFrame(callback: () => void): () => void {
   return () => window.cancelAnimationFrame(id);
 }
 
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
-
 export function applyTheme(theme: 'light' | 'dark'): void {
   document.documentElement.dataset['theme'] = theme;
 }
@@ -126,7 +123,7 @@ export class PinController {
       if (!this.disposed && this.latest === null) this.store.getState().showInfo(info);
     } catch (error) {
       this.store.getState().showInfo(null);
-      await this.log('error', `pin:getInfo failed: ${messageOf(error)}`);
+      await this.log('error', `pin:getInfo failed: ${failureForLog(error)}`);
     }
     await theme;
   }
@@ -277,7 +274,7 @@ export class PinController {
     try {
       await this.bridge.invoke('pin:action', action);
     } catch (error) {
-      await this.log('warn', `Pin action "${action.type}" failed: ${messageOf(error)}`);
+      await this.log('warn', `Pin action "${action.type}" failed: ${failureForLog(error)}`);
       if (field) await this.resync();
     } finally {
       if (field) {
@@ -306,7 +303,7 @@ export class PinController {
       this.flash(button, 'done');
     } catch (error) {
       this.flash(button, 'error');
-      await this.log('warn', `Pin action "${action.type}" failed: ${messageOf(error)}`);
+      await this.log('warn', `Pin action "${action.type}" failed: ${failureForLog(error)}`);
     }
   }
 

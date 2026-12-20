@@ -1,3 +1,4 @@
+import { failureForLog } from '@shared/failure';
 import type { Bridge } from '@shared/ipc/bridge';
 import type { InvokeInput } from '@shared/ipc/schemas';
 import type {
@@ -10,7 +11,7 @@ import type {
 import type { SettingsPatch, SettingsView } from '@shared/settings';
 import type { SpeechPackId } from '@shared/speech/packs';
 import { showToast } from '@renderer/components/Toast';
-import { friendlyError, toError } from './lib/errors';
+import { friendlyError } from './lib/errors';
 import type { SettingsPage } from './lib/nav';
 import { deepEqual, isNoopPatch } from './lib/patch';
 import { createSettingsStore, reconcile, type SettingsState, type SettingsStore } from './store';
@@ -347,15 +348,16 @@ export class SettingsController {
     if (copied) showToast({ title: `${what} copied`, tone: 'success', durationMs: 2500 });
   }
 
-  /** Writes a line to the main-process log (never include secrets). */
+  /**
+   * Writes a line to the main-process log: what kind of failure it was, and no word of it. The message of an error can
+   * hold what was typed, a name or a path, and the log stays on the disk.
+   */
   report(scope: string, error: unknown, level: 'warn' | 'error' = 'warn'): void {
-    const failure = toError(error);
     void this.bridge
       .invoke('app:log', {
         level,
         scope: `settings:${scope}`.slice(0, 40),
-        message: failure.message.slice(0, 3900),
-        ...(failure.stack ? { stack: failure.stack.slice(0, 7900) } : {}),
+        message: failureForLog(error),
       })
       .catch(() => undefined);
   }

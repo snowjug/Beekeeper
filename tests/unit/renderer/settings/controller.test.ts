@@ -241,3 +241,31 @@ describe('update (optimistic)', () => {
     h.stop();
   });
 });
+
+describe('what the controller writes to the main-process log', () => {
+  // The log stays on the disk, and the message of an error can hold what was typed, a name or a path.
+  it('reports a failure as its kind, under the scope of the screen, with no stack and no word of it', async () => {
+    const h = await startController({});
+    h.controller.report('speech:status', new RangeError('Priya quietly tango'), 'error');
+    await waitFor(() => expect(h.inputsOf('app:log')).toHaveLength(1));
+    expect(h.inputsOf('app:log')[0]).toEqual({
+      level: 'error',
+      scope: 'settings:speech:status',
+      message: expect.stringMatching(/^RangeError(?: \||$)/) as string,
+    });
+    expect(JSON.stringify(h.inputsOf('app:log'))).not.toMatch(/Priya|quietly|tango/);
+    h.stop();
+  });
+
+  it('says only that a failure was not an Error when it was a text', async () => {
+    const h = await startController({});
+    h.controller.report('window.onerror', 'Priya quietly tango');
+    await waitFor(() => expect(h.inputsOf('app:log')).toHaveLength(1));
+    expect(h.inputsOf('app:log')[0]).toEqual({
+      level: 'warn',
+      scope: 'settings:window.onerror',
+      message: 'a failure that is not an Error',
+    });
+    h.stop();
+  });
+});

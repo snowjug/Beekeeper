@@ -146,9 +146,14 @@ describe('Private session group', () => {
     const toggle = await screen.findByRole('switch', SWITCH);
     await waitFor(() =>
       expect(h.inputsOf('app:log')).toContainEqual(
-        expect.objectContaining({ scope: 'settings:guardian:status', message: 'not ready' }),
+        expect.objectContaining({
+          scope: 'settings:guardian:status',
+          // What kind of failure it was; the words of the error ("not ready") are not sent to the log.
+          message: expect.stringMatching(/^Error(?: \||$)/) as string,
+        }),
       ),
     );
+    expect(JSON.stringify(h.inputsOf('app:log'))).not.toContain('not ready');
     expect(toggle).toBeDisabled();
     h.stop();
   });
