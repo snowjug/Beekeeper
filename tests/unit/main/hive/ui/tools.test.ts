@@ -1553,6 +1553,22 @@ describe('waiting for a change', () => {
     expect(clock.now - begun).toBeGreaterThanOrEqual(SECONDS * 1000 - POLL_MS);
   });
 
+  it('says that nothing changed when the blocks of words of the window all slid by one row, as they do when it is scrolled (c-adv 213635 F4)', async () => {
+    const block = (text: string, y: number): UiText => ({
+      control: '',
+      text,
+      rect: { x: 10, y, width: 300, height: 20 },
+    });
+    const holding = (...texts: UiText[]) => readOf([SAVE, OPEN], { texts });
+    const { run, task } = await watching([holding(block('alpha', 30), block('beta', 50))], {
+      baseline: holding(block('alpha', 10), block('beta', 30)),
+    });
+    const outcome = await run(task, 'wait_for_change', { seconds: SECONDS });
+    expect(outcome.status).toBe('done');
+    expect(outcome.observation).toContain('Nothing changed in the window');
+    expect(outcome.observation).not.toContain('Something changed');
+  });
+
   it('says that it could not tell, and not that nothing changed, when the end of the time came before the window was read again once', async () => {
     const { run, task, reader, deadlines } = await watching([same]);
     reader.hangs = true;

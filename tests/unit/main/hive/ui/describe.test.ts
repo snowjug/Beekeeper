@@ -1917,6 +1917,144 @@ describe('what changed between two reads of a window', () => {
     expect(lines.join('\n')).toMatch(/and \d+ more/);
   });
 
+  describe('when blocks of words slide together and none of them is changed (c-adv 213635 F4)', () => {
+    const row = (text: string, y: number, x = 10): UiText => ({
+      control: '',
+      text,
+      rect: rect(x, y, 300, 20),
+    });
+    const holding = (...texts: UiText[]): UiWindow => ({ ...copy(), texts });
+    const NOTHING = { strong: [], weak: [], fingerprint: '' };
+    const CHANGED = 'The words in an unnamed control changed.';
+    const slid = (text: UiText, across: number, down: number): UiText => ({
+      ...text,
+      rect: { ...text.rect, x: text.rect.x + across, y: text.rect.y + down },
+    });
+    /** The window with everything in it taken somewhere else on the screen: where things are in the window is the same. */
+    const carriedBy = (window: UiWindow, across: number, down: number): UiWindow => {
+      const elsewhere = (place: UiRect): UiRect => ({
+        ...place,
+        x: place.x + across,
+        y: place.y + down,
+      });
+      return {
+        ...window,
+        rect: elsewhere(window.rect),
+        controls: window.controls.map((one) => ({ ...one, rect: elsewhere(one.rect) })),
+        texts: window.texts.map((one) => ({ ...one, rect: elsewhere(one.rect) })),
+      };
+    };
+
+    it('tells nothing of two blocks that both slide by one row', () => {
+      const earlier = holding(row('alpha', 10), row('beta', 30));
+      const later = holding(row('alpha', 30), row('beta', 50));
+      expect(changesBetween(earlier, later)).toMatchObject(NOTHING);
+    });
+
+    it('tells nothing of them when the later read lists them in the other order', () => {
+      const earlier = holding(row('alpha', 10), row('beta', 30));
+      const later = holding(row('beta', 50), row('alpha', 30));
+      expect(changesBetween(earlier, later)).toMatchObject(NOTHING);
+    });
+
+    it.each([
+      ['up', 0, -30],
+      ['down', 0, 30],
+      ['both ways', -30, 50],
+    ] as const)(
+      'tells nothing of blocks that lie one over the other and slide %s together',
+      (_way, across, down) => {
+        const blocks = [row('alpha', 100), row('beta', 140), row('gamma', 180)];
+        expect(
+          changesBetween(
+            holding(...blocks),
+            holding(...blocks.map((one) => slid(one, across, down))),
+          ),
+        ).toMatchObject(NOTHING);
+      },
+    );
+
+    it('tells nothing of blocks that lie beside each other and slide sideways together', () => {
+      const blocks = [row('alpha', 100, 10), row('beta', 100, 340), row('gamma', 100, 670)];
+      expect(
+        changesBetween(holding(...blocks), holding(...blocks.map((one) => slid(one, 200, 0)))),
+      ).toMatchObject(NOTHING);
+    });
+
+    it('tells nothing of blocks that slide together while another stays where it was', () => {
+      const header = row('header', 10);
+      const blocks = [row('alpha', 100), row('beta', 140)];
+      expect(
+        changesBetween(
+          holding(header, ...blocks),
+          holding(...blocks.map((one) => slid(one, 0, 40)), header),
+        ),
+      ).toMatchObject(NOTHING);
+    });
+
+    it.each([[28], [36], [-28]])(
+      'tells nothing of blocks that slide by %s pixels, though each of them is a pixel off the others',
+      (down) => {
+        const earlier = holding(row('alpha', 100), row('beta', 140), row('gamma', 180));
+        const later = holding(
+          slid(row('alpha', 100), 0, down - 1),
+          slid(row('beta', 140), 0, down),
+          slid(row('gamma', 180), 0, down + 1),
+        );
+        expect(changesBetween(earlier, later)).toMatchObject(NOTHING);
+      },
+    );
+
+    it('tells nothing of blocks that slide together when the window was taken somewhere else as well', () => {
+      const earlier = holding(row('alpha', 10), row('beta', 30));
+      const later = carriedBy(holding(row('alpha', 30), row('beta', 50)), 300, 50);
+      expect(changesBetween(earlier, later)).toMatchObject({
+        strong: [],
+        weak: ['The window was moved.'],
+        fingerprint: '',
+      });
+    });
+
+    it('tells the one block whose words changed, and no other, when the blocks slide together', () => {
+      const earlier = holding(row('alpha', 100), row('beta', 140), row('gamma', 180));
+      const later = holding(row('alpha', 140), row('beta', 180), row('gamma edited', 220));
+      const changes = changesBetween(earlier, later);
+      expect(changes.strong).toEqual([CHANGED]);
+      expect(changes.fingerprint).toBe([CHANGED, '\ngamma edited'].join('\n'));
+    });
+
+    it('tells nothing of blocks that slide together when one of them is cut short by the edge of the window as it goes', () => {
+      const earlier = holding(row('alpha', 100), row('beta', 140));
+      const cut = row('beta', 180);
+      const later = holding(row('alpha', 140), { ...cut, rect: { ...cut.rect, height: 6 } });
+      expect(changesBetween(earlier, later)).toMatchObject(NOTHING);
+    });
+
+    it('tells the words of two blocks that changed places as two changes: they did not slide together', () => {
+      const earlier = holding(row('alpha', 10), row('beta', 30));
+      expect(changesBetween(earlier, holding(row('beta', 10), row('alpha', 30))).strong).toEqual([
+        CHANGED,
+        CHANGED,
+      ]);
+    });
+
+    it('goes on to pair the blocks by where they lie when no distance is shared: blocks that slid by distances that differ did not slide together', () => {
+      const earlier = holding(row('alpha', 100), row('beta', 140));
+      const later = holding(row('beta', 240), row('alpha', 180));
+      expect(changesBetween(earlier, later).strong).toEqual([CHANGED, CHANGED]);
+    });
+
+    it('tells a block that came, and no other change, when the others slid', () => {
+      const earlier = holding(row('alpha', 100), row('beta', 140));
+      const later = holding(row('delta', 100), row('alpha', 140), row('beta', 180));
+      const changes = changesBetween(earlier, later);
+      expect(changes.strong).toEqual(['There are words in an unnamed control now.']);
+      expect(changes.fingerprint).toBe(
+        ['There are words in an unnamed control now.', '\ndelta'].join('\n'),
+      );
+    });
+  });
+
   describe('what says that two changes are the same, as the reads that follow each other are compared', () => {
     const withWords = (text: string): UiWindow => ({
       ...copy(),

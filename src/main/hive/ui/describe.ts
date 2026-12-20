@@ -428,6 +428,56 @@ function pairNear(
 }
 
 /**
+ * Pairs what two reads of a window hold of one sort when two or more of them slid together: `slide` says how far a thing of the
+ * earlier read would have to slide to be one of the later read (null when the two are not the same thing), and the things that
+ * slid by the same distance, to what is no movement, are as they were: a window that was scrolled, or laid out again a row lower,
+ * is no change of what it holds. Pairing by how near two lie would pair each with another one that lies where it lay (`pairNear`
+ * has no other way to tell), and each pair would be a change. Things that went their different ways (two that changed places) are
+ * no slide, and one that went alone is not paired here. What is left is given in the order that it comes in.
+ */
+function pairSlid(
+  earlier: readonly number[],
+  later: readonly number[],
+  slide: (was: number, now: number) => { across: number; down: number } | null,
+): { pairs: Pair[]; earlierLeft: number[]; laterLeft: number[] } {
+  const pairs: Pair[] = [];
+  let earlierLeft = [...earlier];
+  let laterLeft = [...later];
+  for (;;) {
+    let best: { pairs: Pair[]; earlierLeft: number[]; laterLeft: number[] } | null = null;
+    let bestSlide = Number.POSITIVE_INFINITY;
+    for (const was of earlierLeft) {
+      for (const now of laterLeft) {
+        const reference = slide(was, now);
+        if (reference === null) continue;
+        const together = pairNear(earlierLeft, laterLeft, (other, then) => {
+          const sliding = slide(other, then);
+          if (sliding === null) return null;
+          const across = Math.abs(sliding.across - reference.across);
+          const down = Math.abs(sliding.down - reference.down);
+          return across <= MOVED_PIXELS && down <= MOVED_PIXELS ? across + down : null;
+        });
+        const far = Math.abs(reference.across) + Math.abs(reference.down);
+        if (
+          together.pairs.length >= 2 &&
+          (best === null ||
+            together.pairs.length > best.pairs.length ||
+            (together.pairs.length === best.pairs.length && far < bestSlide))
+        ) {
+          best = together;
+          bestSlide = far;
+        }
+      }
+    }
+    if (best === null) break;
+    pairs.push(...best.pairs);
+    earlierLeft = best.earlierLeft;
+    laterLeft = best.laterLeft;
+  }
+  return { pairs, earlierLeft, laterLeft };
+}
+
+/**
  * Whether a group of controls that are called the same and have no id looks scrolled: more of the controls lie at the place of
  * another one, all as far from it as each other, than lie at their own place, each in the state that it was in. What lies where
  * another lay is then no more than a control that came to the place of another, and of the two ways to explain the two reads the
@@ -597,8 +647,9 @@ function pairUp(
 /**
  * Which block of words of the later read is the one of the earlier read, for blocks of one control name. A program lists boxes that
  * are called the same (or not at all) in any order, so nothing is paired by where it comes in the list: the blocks that are as
- * they were (the same words, in the same place of the window) cancel each other, and the blocks that are left are paired by where
- * they lie. A block that has no partner is gone, or is new.
+ * they were (the same words, in the same place of the window) cancel each other, so do blocks that slid together (the same words,
+ * all by the same distance: a window that was scrolled), and the blocks that are left are paired by where they lie. A block that
+ * has no partner is gone, or is new.
  */
 function pairWords(
   earlier: readonly UiText[],
@@ -616,9 +667,18 @@ function pairWords(
   const unchanged = pairNear([...earlier.keys()], [...later.keys()], (was, now) =>
     asWas(was, now) ? apart(was, now) : null,
   );
-  const rest = pairNear(unchanged.earlierLeft, unchanged.laterLeft, apart);
+  // Blocks that slid by one distance, with their words, are as they were as well (the window was scrolled): the pairing by
+  // where they lie that follows would pair each with the one that lies where it lay.
+  const slid = pairSlid(unchanged.earlierLeft, unchanged.laterLeft, (was, now) => {
+    if (!sameWords(asRead((earlier[was] as UiText).text), asRead((later[now] as UiText).text))) {
+      return null;
+    }
+    const [from, to] = place(was, now);
+    return { across: to.x - from.x, down: to.y - from.y };
+  });
+  const rest = pairNear(slid.earlierLeft, slid.laterLeft, apart);
   return {
-    pairs: [...unchanged.pairs, ...rest.pairs].sort((a, b) => a[0] - b[0]),
+    pairs: [...unchanged.pairs, ...slid.pairs, ...rest.pairs].sort((a, b) => a[0] - b[0]),
     gone: rest.earlierLeft,
     // In the order that they lie in the window, which is the same whatever order they were listed in.
     added: [...rest.laterLeft].sort(
