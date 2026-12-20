@@ -241,8 +241,9 @@ export class DeskDiveEngine implements DesktopPort {
         { stopIfGivenUp: true },
       );
       const outcome = this.parse(client, () => parseActOutcome(result));
-      // The program holds the step for the user to confirm: that is the state it is in, and it is not one to go on from.
-      if (outcome === 'held' && this.heard !== null)
+      // The program holds the step for the user to confirm: that is the state it is in, and it is not one to go on from. It is
+      // the state of the program that answered: one that was let go of meanwhile says nothing of the one that took its place.
+      if (outcome === 'held' && this.heard?.client === client)
         this.heard = { ...this.heard, state: 'reviewing' };
       return outcome === 'held' ? 'held' : 'done';
     } catch (error) {

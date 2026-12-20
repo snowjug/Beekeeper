@@ -1007,6 +1007,37 @@ describe('a stop that the engine asks for itself', () => {
     expect(deskdive.called('session_resume')).toHaveLength(0);
   });
 
+  it('does not take a step that a program that was let go of holds for the user to confirm for what the program that took its place is in: its own stop is let go on again', async () => {
+    const { engine, deskdive, launcher, signal } = setup();
+    await engine.state(signal);
+    const replacement = new FakeDeskDive();
+    launcher.replacements.push(replacement);
+    // The first program holds a step for the user to confirm, and its answer is on the way when it is let go of.
+    deskdive.nextAct = 'reviewing';
+    deskdive.hold.add('desktop_act');
+    deskdive.defer.add('session_stop');
+    const stepping = engine.act(CLICK, signal);
+    await settle();
+    engine.release();
+    await settle();
+    // The program that takes its place is in use, and ready, when that answer comes.
+    await expect(engine.state(signal)).resolves.toBe('ready');
+    deskdive.releaseHeld();
+    await expect(stepping).resolves.toBe('held');
+
+    // A step of the new program is given up: its own stop is let go on again, as that of a program that holds nothing is.
+    replacement.silent.add('desktop_act');
+    replacement.statusWaitsForStep = true;
+    const cancel = new AbortController();
+    const failed = codeOf(engine.act(CLICK, cancel.signal));
+    await settle();
+    cancel.abort();
+    expect(await failed).toBe('stopped');
+    await vi.waitFor(() => expect(replacement.called('session_resume')).toHaveLength(1));
+    expect(replacement.state).toBe('ready');
+    deskdive.releaseDeferred();
+  });
+
   it.each(['terminated', 'paused', 'reviewing'] as const)(
     'does not let go on a session that was %s already when the step was given up: that was not its own doing',
     async (state) => {
