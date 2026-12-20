@@ -25,7 +25,7 @@ import {
 import { WhisperRecognitionSession } from '@renderer/lib/voice/whisperSession';
 import { smoothTowards } from '@renderer/motion/math';
 import type { EarconKind, VoiceHooks, VoiceReply } from '../controller';
-import { useAssistantStore, type AssistantSettings } from '../store';
+import { useAssistantStore, type AssistantSettings, type Notice } from '../store';
 import {
   AzureRecognitionSession,
   AzureSpeaker,
@@ -99,6 +99,10 @@ interface Restart {
   mode: 'one-shot' | 'conversation';
   question: Question | null;
 }
+
+/** What the bar says when the request for a download fails. */
+const DOWNLOAD_FAILED =
+  'The voice model could not be downloaded right now. Try again from Settings > Voice.';
 
 /** Whether Azure Speech may hear the user: it is the engine that was chosen, and the switch that lets what is heard go to it is on. */
 function azureWanted(settings: AssistantSettings | null): boolean {
@@ -371,11 +375,12 @@ export function createVoiceSystem({ bridge, submit, answer, barge }: VoiceSystem
     }
   };
 
-  const showDownloadNotice = (state: VoiceModelState, restart: Restart): void => {
+  /** What the bar says of the download of the small offline model: the offer of it, its progress, or its failure. */
+  const modelNotice = (state: VoiceModelState, restart: Restart): Notice => {
     const downloading = state.state === 'downloading';
     const percent =
       state.totalBytes > 0 ? Math.round((state.receivedBytes / state.totalBytes) * 100) : 0;
-    store.getState().setNotice({
+    return {
       text: downloading
         ? `Downloading the voice model... ${percent}%`
         : state.state === 'error'
@@ -388,29 +393,69 @@ export function createVoiceSystem({ bridge, submit, answer, barge }: VoiceSystem
             actionLabel: state.state === 'error' ? 'Retry' : 'Download',
             onAction: () => void startModelDownload(restart),
           }),
-    });
+    };
   };
 
-  const startModelDownload = async (restart: Restart): Promise<void> => {
+  /**
+   * A download that a start waited for, from the button that offered it to its end. It ends once, whether what says that it is done is
+   * an event or the answer to its request (what is installed already is answered as done, and no event comes), and the capture that
+   * waited goes on if it is still the one that did (`resumeAfterDownload`). A newer download takes its place: the older one is given up.
+   */
+  const followDownload = async <State>(
+    restart: Restart,
+    download: {
+      /** Tells `onState` of each state that the main process sends of this download; what it returns stops that. */
+      follow: (onState: (state: State) => void) => () => void;
+      /** Asks for the download; its answer is one more state of it. */
+      ask: () => Promise<State>;
+      done: (state: State) => boolean;
+      notice: (state: State) => Notice;
+    },
+  ): Promise<void> => {
     progressOff?.();
     const epoch = loop.epoch;
-    progressOff = bridge.on('voice:modelProgress', (state) => {
-      showDownloadNotice(state, restart);
-      if (state.state === 'ready') {
-        progressOff?.();
-        progressOff = null;
-        store.getState().setNotice(null);
-        resumeAfterDownload(epoch, restart);
+    let over = false;
+    let unfollow: () => void = () => undefined;
+    const end = (): void => {
+      over = true;
+      unfollow();
+      if (progressOff === end) progressOff = null;
+    };
+    const settle = (state: State): void => {
+      if (over) return;
+      if (!download.done(state)) {
+        store.getState().setNotice(download.notice(state));
+        return;
       }
-    });
-    const state = await bridge.invoke('voice:modelEnsure');
-    showDownloadNotice(state, restart);
+      end();
+      store.getState().setNotice(null);
+      resumeAfterDownload(epoch, restart);
+    };
+    unfollow = download.follow(settle);
+    progressOff = end;
+    let answer: State;
+    try {
+      answer = await download.ask();
+    } catch {
+      if (!over) store.getState().setNotice({ text: DOWNLOAD_FAILED, tone: 'error' });
+      return;
+    }
+    settle(answer);
   };
+
+  const startModelDownload = (restart: Restart): Promise<void> =>
+    followDownload<VoiceModelState>(restart, {
+      follow: (onState) => bridge.on('voice:modelProgress', onState),
+      ask: () => bridge.invoke('voice:modelEnsure'),
+      done: (state) => state.state === 'ready',
+      notice: (state) => modelNotice(state, restart),
+    });
 
   const whisperPack = () =>
     whisperPackFor(store.getState().settings?.voice.whisperModel ?? 'small');
 
-  const showSpeechDownloadNotice = (state: SpeechState | null, restart: Restart): void => {
+  /** What the bar says of the download of the speech pack: the offer of it, its progress, or its failure. */
+  const speechNotice = (state: SpeechState | null, restart: Restart): Notice => {
     const entry = state?.packs[whisperPack()];
     const downloading = entry?.state === 'downloading' || entry?.state === 'verifying';
     const percent =
@@ -418,7 +463,7 @@ export function createVoiceSystem({ bridge, submit, answer, barge }: VoiceSystem
         ? Math.round((entry.receivedBytes / entry.totalBytes) * 100)
         : 0;
     const failed = entry?.state === 'error';
-    store.getState().setNotice({
+    return {
       text: downloading
         ? `Downloading the voice recognition model... ${percent}%`
         : failed
@@ -431,30 +476,23 @@ export function createVoiceSystem({ bridge, submit, answer, barge }: VoiceSystem
             actionLabel: failed ? 'Retry' : 'Download',
             onAction: () => void startSpeechDownload(restart),
           }),
-    });
+    };
   };
 
-  const startSpeechDownload = async (restart: Restart): Promise<void> => {
-    progressOff?.();
+  const startSpeechDownload = (restart: Restart): Promise<void> => {
     const pack = whisperPack();
-    const epoch = loop.epoch;
-    progressOff = bridge.on('speech:state', (state) => {
-      showSpeechDownloadNotice(state, restart);
-      if (state.packs[pack].state === 'ready') {
-        progressOff?.();
-        progressOff = null;
-        store.getState().setNotice(null);
-        resumeAfterDownload(epoch, restart);
-      }
+    return followDownload<SpeechState>(restart, {
+      follow: (onState) => bridge.on('speech:state', onState),
+      ask: async () => {
+        const state = await bridge.invoke('speech:ensurePack', { pack });
+        // A pack that is installed already is answered as ready and no event says so: what is known of the packs has to know it
+        // before the capture goes on.
+        if (state.packs[pack].state === 'ready') speechState = state;
+        return state;
+      },
+      done: (state) => state.packs[pack].state === 'ready',
+      notice: (state) => speechNotice(state, restart),
     });
-    try {
-      showSpeechDownloadNotice(await bridge.invoke('speech:ensurePack', { pack }), restart);
-    } catch {
-      store.getState().setNotice({
-        text: 'The voice model could not be downloaded right now. Try again from Settings > Voice.',
-        tone: 'error',
-      });
-    }
   };
 
   /** Nothing is heard and nothing is read: the bar is quiet again. */
@@ -747,8 +785,13 @@ export function createVoiceSystem({ bridge, submit, answer, barge }: VoiceSystem
             ? { taskId: route.taskId, questionId: route.questionId }
             : null,
       };
-      if (settings?.voice.sttEngine === 'offline') showDownloadNotice(status, restart);
-      else showSpeechDownloadNotice(speechState, restart);
+      store
+        .getState()
+        .setNotice(
+          settings?.voice.sttEngine === 'offline'
+            ? modelNotice(status, restart)
+            : speechNotice(speechState, restart),
+        );
       dispatch({ type: 'micFailed', epoch });
       return null;
     }

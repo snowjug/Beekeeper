@@ -726,6 +726,51 @@ const DOWNLOADS: Array<[string, () => Promise<{ bed: Bed; finish: () => void }>]
   ],
 ];
 
+/** What the main process reports of the speech packs while the pack of Whisper is being downloaded. */
+function speechDownloading(): SpeechState {
+  const base = speechState([]);
+  return {
+    ...base,
+    packs: {
+      ...base.packs,
+      'whisper-small': {
+        ...base.packs['whisper-small'],
+        state: 'downloading',
+        receivedBytes: 1,
+        totalBytes: 10,
+      },
+    },
+  };
+}
+
+/** The two downloads, where the first answer to the request for them is that all of it is there already (it was installed meanwhile): no event says so. */
+const INSTALLED_MEANWHILE: Array<[string, () => Promise<Bed>]> = [
+  [
+    'the speech packs',
+    () =>
+      boot({ packs: [], handlers: { 'speech:ensurePack': () => speechState(['whisper-small']) } }),
+  ],
+  [
+    'the small offline model',
+    () => {
+      let status = modelStatus('missing');
+      return boot({
+        packs: [],
+        settings: settingsWith((view) => {
+          view.voice.sttEngine = 'offline';
+        }),
+        handlers: {
+          'voice:modelStatus': () => status,
+          'voice:modelEnsure': () => {
+            status = modelStatus('ready');
+            return status;
+          },
+        },
+      });
+    },
+  ],
+];
+
 describe('the voice system: the download of the speech model', () => {
   it.each(DOWNLOADS)(
     'opens the microphone by itself when the download of %s that was asked for finishes',
@@ -815,6 +860,100 @@ describe('the voice system: the download of the speech model', () => {
       expect(store().notice).toBeNull();
     },
   );
+
+  // c-adv 123644 F2 and c-cor 142909 F3: what is installed already is answered as ready, and no event says so: the capture that waited was
+  // never opened.
+  it.each(INSTALLED_MEANWHILE)(
+    'goes on with the listening that waited when the answer to the request for %s is that it is all there already',
+    async (_name, make) => {
+      const bed = await make();
+      await bed.hooks.startListening('hotkey');
+      expect(store().notice?.actionLabel).toBe('Download');
+      store().notice?.onAction?.();
+      await settle();
+
+      expect(hoisted.openMic).toHaveBeenCalledTimes(1);
+      expect(store().notice).toBeNull();
+    },
+  );
+
+  it('goes on with the listening that waited when the pack was installed elsewhere while the offer was on the bar', async () => {
+    const bed = await boot({
+      packs: [],
+      handlers: { 'speech:ensurePack': () => speechState(['whisper-small']) },
+    });
+    await bed.hooks.startListening('hotkey');
+    expect(store().notice?.actionLabel).toBe('Download');
+    // Settings installs it: the main process sends the state when it changes, and not again when the offer is pressed.
+    bed.fake.emit('speech:state', speechState(['whisper-small']));
+    store().notice?.onAction?.();
+    await settle();
+
+    expect(hoisted.openMic).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not go on when the answer that all of it is there comes after a stop', async () => {
+    const answer = deferred<SpeechState>();
+    const bed = await boot({ packs: [], handlers: { 'speech:ensurePack': () => answer.promise } });
+    await bed.hooks.startListening('hotkey');
+    store().notice?.onAction?.();
+    await settle();
+    bed.hooks.stopListening(false);
+
+    answer.resolve(speechState(['whisper-small']));
+    await settle();
+
+    expect(hoisted.openMic).not.toHaveBeenCalled();
+  });
+
+  it('shows nothing of a state that the answer to the request brings after the event that ended the download', async () => {
+    const answer = deferred<SpeechState>();
+    const bed = await boot({ packs: [], handlers: { 'speech:ensurePack': () => answer.promise } });
+    await bed.hooks.startListening('hotkey');
+    store().notice?.onAction?.();
+    await settle();
+
+    bed.fake.emit('speech:state', speechState(['whisper-small']));
+    await settle();
+    expect(hoisted.openMic).toHaveBeenCalledTimes(1);
+
+    answer.resolve(speechDownloading());
+    await settle();
+
+    expect(store().notice).toBeNull();
+    expect(hoisted.openMic).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    [
+      'the speech packs',
+      () =>
+        boot({
+          packs: [],
+          handlers: { 'speech:ensurePack': () => Promise.reject(new Error('offline')) },
+        }),
+    ],
+    [
+      'the small offline model',
+      () =>
+        boot({
+          packs: [],
+          settings: settingsWith((view) => {
+            view.voice.sttEngine = 'offline';
+          }),
+          handlers: { 'voice:modelEnsure': () => Promise.reject(new Error('offline')) },
+        }),
+    ],
+  ])('tells that the request for %s failed, and goes on with nothing', async (_name, make) => {
+    const bed = await make();
+    await bed.hooks.startListening('hotkey');
+    store().notice?.onAction?.();
+    await settle();
+
+    expect(store().notice).toMatchObject({ tone: 'error' });
+    expect(store().notice?.text).toContain('could not be downloaded');
+    expect(hoisted.openMic).not.toHaveBeenCalled();
+  });
 });
 
 // p4-security-review #4: the switch of Azure Speech was read once, before the waits of a start, and a capture that Azure hears was not
@@ -3561,6 +3700,43 @@ describe('the voice system: the answer to the question of a task', () => {
       });
 
       finish();
+      await settle();
+
+      expect(hoisted.openMic).not.toHaveBeenCalled();
+      expect(store().answering).toBeNull();
+    },
+  );
+
+  // c-adv 123644 F2 and c-cor 142909 F3: the answer to the request for the download is that it is all there already, and no event comes.
+  it.each(INSTALLED_MEANWHILE)(
+    'goes on for the question when the answer to the request for %s is that it is all there already',
+    async (_name, make) => {
+      const bed = await make();
+      store().upsertTask(QUESTION);
+      await bed.hooks.listenForAnswer('t1', 3);
+      store().notice?.onAction?.();
+      await settle();
+
+      expect(hoisted.openMic).toHaveBeenCalledTimes(1);
+      expect(store().answering).toEqual({ taskId: 't1', questionId: 3 });
+    },
+  );
+
+  it.each(INSTALLED_MEANWHILE)(
+    'does not listen when the answer to the request for %s is that it is all there already, and the question was answered some other way',
+    async (_name, make) => {
+      const bed = await make();
+      store().upsertTask(QUESTION);
+      await bed.hooks.listenForAnswer('t1', 3);
+      // The user types the answer meanwhile: the question is gone.
+      store().upsertTask({
+        id: 't1',
+        instruction: QUESTION.instruction,
+        state: 'running',
+        steps: [],
+        startedAt: 1,
+      });
+      store().notice?.onAction?.();
       await settle();
 
       expect(hoisted.openMic).not.toHaveBeenCalled();
