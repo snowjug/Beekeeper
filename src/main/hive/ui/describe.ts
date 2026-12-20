@@ -519,13 +519,19 @@ export function changesBetween(before: UiWindow, after: UiWindow): Changes {
   const weak: string[] = [];
   /** What the lines leave out and a change is told by: the words that the words of a control changed to. */
   const details: string[] = [];
-  if (
-    !sameWords(
-      singleLine(before.title, MAX_UI_TITLE_CHARS),
-      singleLine(after.title, MAX_UI_TITLE_CHARS),
-    )
-  ) {
-    strong.push(`The title changed to ${quote(after.title, MAX_UI_TITLE_CHARS)}.`);
+  // What a window is called is compared whole, as it was read: what is shown of a long title is cut, and two titles that differ only
+  // past the end of what is shown are two (the whole is kept beside what is shown, and is never shown).
+  const wholeTitle = (window: UiWindow): string =>
+    singleLine(window.fullTitle ?? window.title, Number.POSITIVE_INFINITY);
+  if (!sameWords(wholeTitle(before), wholeTitle(after))) {
+    const shownTitle = (window: UiWindow): string => singleLine(window.title, MAX_UI_TITLE_CHARS);
+    strong.push(
+      sameWords(shownTitle(before), shownTitle(after))
+        ? 'The title changed: it differs past the end of what is shown of it.'
+        : `The title changed to ${quote(after.title, MAX_UI_TITLE_CHARS)}.`,
+    );
+    // What it changed to is told by the whole of it, which the line does not say: two changes that read alike are told apart by it.
+    if (after.fullTitle !== undefined) details.push(`The title\n${wholeTitle(after)}`);
   }
 
   const { pairs, gone, added, undecided } = pairUp(before.controls, after.controls);

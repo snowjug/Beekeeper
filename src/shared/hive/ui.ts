@@ -132,6 +132,12 @@ export interface UiWindow {
   handle: string;
   pid: number;
   title: string;
+  /**
+   * The whole of the title, as it was read (what cannot be seen taken out and the spaces made one), when what is shown of it
+   * (`title`) is shorter: two reads of a window whose titles differ only past the end of what is shown are told apart by this, and
+   * by nothing else. It is for comparing, and is never shown. Left out when `title` is the whole of it.
+   */
+  fullTitle?: string;
   /** The program the window belongs to, when it could be told. */
   app: string | null;
   rect: UiRect;

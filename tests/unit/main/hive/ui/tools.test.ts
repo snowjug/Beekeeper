@@ -17,7 +17,13 @@ import type {
   Shape,
   WindowInfo,
 } from '@shared/hive/drive';
-import type { UiControl, UiRect, UiText, UiWindow } from '@shared/hive/ui';
+import {
+  MAX_UI_TITLE_CHARS,
+  type UiControl,
+  type UiRect,
+  type UiText,
+  type UiWindow,
+} from '@shared/hive/ui';
 import { allCommands } from '@main/commands';
 import { AuditLog } from '@main/guardian/audit';
 import { Guardian } from '@main/guardian/gate';
@@ -1474,6 +1480,35 @@ describe('waiting for a change', () => {
     expect(outcome.observation).toContain('Read the window again with read_window');
     expect(reader.calls).toHaveLength(2);
     expect(sleep.mock.calls.filter(([milliseconds]) => milliseconds === POLL_MS)).toHaveLength(2);
+  });
+
+  it('tells a change of the title that is past the end of what is shown of it, when two reads in a row show it, and does not say that nothing changed (c-cor 101305 F4)', async () => {
+    const shown = `${'x'.repeat(MAX_UI_TITLE_CHARS - 1)}\u2026`;
+    const titled = (ending: string) =>
+      readOf([SAVE, OPEN], {
+        title: shown,
+        fullTitle: `${'x'.repeat(MAX_UI_TITLE_CHARS)}${ending}`,
+      });
+    const { run, task, reader } = await watching([titled('second')], { baseline: titled('first') });
+    const outcome = await run(task, 'wait_for_change', { seconds: SECONDS });
+    expect(outcome.status).toBe('done');
+    expect(outcome.observation).toContain('Something changed in the window');
+    expect(outcome.observation).toContain(
+      'The title changed: it differs past the end of what is shown of it.',
+    );
+    expect(outcome.observation).not.toContain('Nothing changed');
+    expect(reader.calls).toHaveLength(2);
+  });
+
+  it('says that nothing changed when the title that is longer than what is shown of it is the same whole in every read', async () => {
+    const shown = `${'x'.repeat(MAX_UI_TITLE_CHARS - 1)}\u2026`;
+    const titled = readOf([SAVE, OPEN], {
+      title: shown,
+      fullTitle: `${'x'.repeat(MAX_UI_TITLE_CHARS)}same`,
+    });
+    const { run, task } = await watching([titled], { baseline: titled });
+    const outcome = await run(task, 'wait_for_change', { seconds: SECONDS });
+    expect(outcome.observation).toContain('Nothing changed in the window');
   });
 
   it('does not take a change that was there for one read only for one: the next read shows it gone', async () => {

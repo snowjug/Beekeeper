@@ -459,6 +459,8 @@ export function createWindowReader(deps: WindowReaderDeps): WindowReader {
       }
       const hidden = new Concealed();
       const title = oneLine(window.title, MAX_UI_TITLE_CHARS, hidden);
+      // The whole of it is kept beside what is shown when what is shown is cut: it is what two reads are told apart by (never shown).
+      const fullTitle = wholeLine(window.title);
       // What was read while the window showed one thing, and ended as another, may be of both: a tab that was switched to
       // one that is never looked at in the middle of the reading is not told by the title of the start alone. A title that
       // could not be read again confirms nothing either, and is not a window that is gone.
@@ -486,6 +488,7 @@ export function createWindowReader(deps: WindowReaderDeps): WindowReader {
         handle: window.handle,
         pid: window.pid,
         title,
+        ...(fullTitle === title ? {} : { fullTitle }),
         app: app === '' ? null : app,
         rect,
         controls,

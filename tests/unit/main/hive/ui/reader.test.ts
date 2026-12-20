@@ -14,7 +14,7 @@ import {
   MAX_UI_VISITS,
   UI_STATES,
 } from '@shared/hive/ui';
-import { describeWindow } from '@main/hive/ui/describe';
+import { changesBetween, describeWindow } from '@main/hive/ui/describe';
 import {
   UiReadError,
   createWindowReader,
@@ -1010,6 +1010,54 @@ describe('what an app chose to call things', () => {
       ['c', '', true],
       ['d', 'on', undefined],
     ]);
+  });
+});
+
+describe('a title that is longer than what is shown of it (c-cor 101305 F4)', () => {
+  const long = (ending: string): string => `${'x'.repeat(MAX_UI_TITLE_CHARS)}${ending}`;
+  const titled = (title: string, end = title) =>
+    reply({
+      window: { handle: '197432', pid: 4242, title, titleEnd: end, app: 'a', ...WHERE },
+    });
+
+  it('is kept whole beside what is shown of it, which is cut', async () => {
+    const { reader } = setup(titled(long('first')));
+    const window = await reader.read(TARGET, SIGNAL);
+    expect(Array.from(window.title)).toHaveLength(MAX_UI_TITLE_CHARS);
+    expect(window.title.endsWith('\u2026')).toBe(true);
+    expect(window.fullTitle).toBe(long('first'));
+  });
+
+  it.each([
+    ['one that is short', 'Untitled - Notepad'],
+    ['one that is as long as what is shown', 'x'.repeat(MAX_UI_TITLE_CHARS)],
+  ])('is not kept twice for %s: what is shown is the whole of it', async (_what, title) => {
+    const { reader } = setup(titled(title));
+    const window = await reader.read(TARGET, SIGNAL);
+    expect(window.title).toBe(title);
+    expect(window.fullTitle).toBeUndefined();
+  });
+
+  it('is kept as a person reads it, as what is shown is: what cannot be seen is taken out and the spaces are made one', async () => {
+    const { reader } = setup(titled(`${'x'.repeat(MAX_UI_TITLE_CHARS)} \u200b  tail`));
+    const window = await reader.read(TARGET, SIGNAL);
+    expect(window.fullTitle).toBe(`${'x'.repeat(MAX_UI_TITLE_CHARS)} tail`);
+  });
+
+  it('tells two reads apart whose titles differ only past what is shown of them, which a wait over them tells', async () => {
+    const first = await setup(titled(long('first'))).reader.read(TARGET, SIGNAL);
+    const second = await setup(titled(long('second'))).reader.read(TARGET, SIGNAL);
+    expect(first.title).toBe(second.title);
+    expect(changesBetween(first, second).strong).toEqual([
+      'The title changed: it differs past the end of what is shown of it.',
+    ]);
+    expect(changesBetween(first, first).strong).toEqual([]);
+  });
+
+  it('is not shown to a model: only what is shown of the title is', async () => {
+    const { reader } = setup(titled(long('THE-REST-OF-THE-TITLE')));
+    const window = await reader.read(TARGET, SIGNAL);
+    expect(describeWindow(window, 1, { text: true }).text).not.toContain('THE-REST-OF-THE-TITLE');
   });
 });
 

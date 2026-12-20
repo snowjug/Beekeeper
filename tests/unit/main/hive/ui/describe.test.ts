@@ -4,7 +4,7 @@
  * plain functions of the data that the reader made, so it is tried here with windows that are lists.
  */
 import { describe, expect, it } from 'vitest';
-import type { UiControl, UiText, UiWindow } from '@shared/hive/ui';
+import { MAX_UI_TITLE_CHARS, type UiControl, type UiText, type UiWindow } from '@shared/hive/ui';
 import {
   boxFor,
   changesBetween,
@@ -731,6 +731,72 @@ describe('what changed between two reads of a window', () => {
     expect(changesBetween(before, { ...copy(), title: 'Saved - Notepad' }).strong).toEqual([
       'The title changed to "Saved - Notepad".',
     ]);
+  });
+
+  describe('when the title is longer than what is shown of it (c-cor 101305 F4)', () => {
+    /** What is shown of a title that was cut, and the whole of it: two titles that begin the same for as long as is shown are two. */
+    const shown = `${'x'.repeat(MAX_UI_TITLE_CHARS - 1)}\u2026`;
+    const titled = (ending: string): UiWindow => ({
+      ...copy(),
+      title: shown,
+      fullTitle: `${'x'.repeat(MAX_UI_TITLE_CHARS)}${ending}`,
+    });
+
+    it('says that the title changed when it differs only past the end of what is shown of it, and does not say what it changed to, which is what is shown', () => {
+      const changes = changesBetween(titled('first'), titled('second'));
+      expect(changes.strong).toEqual([
+        'The title changed: it differs past the end of what is shown of it.',
+      ]);
+      expect(changes.fingerprint).not.toBe('');
+    });
+
+    it('tells two later titles that differ from the earlier one only past the end of what is shown apart: the change that was seen once is not the change that is seen now', () => {
+      const earlier = titled('first');
+      expect(changesBetween(earlier, titled('second')).fingerprint).not.toBe(
+        changesBetween(earlier, titled('third')).fingerprint,
+      );
+      expect(changesBetween(earlier, titled('second')).fingerprint).toBe(
+        changesBetween(earlier, titled('second')).fingerprint,
+      );
+    });
+
+    it('says nothing of the title when the whole of it is the same, as of any other that is the same', () => {
+      expect(changesBetween(titled('first'), titled('first')).strong).toEqual([]);
+      expect(changesBetween(titled('first'), titled('first')).fingerprint).toBe('');
+    });
+
+    it('says that it changed to what is shown when what is shown differs, as it does for a title that was not cut', () => {
+      const other: UiWindow = {
+        ...titled('first'),
+        title: 'Saved - Notepad',
+        fullTitle: undefined,
+      };
+      expect(changesBetween(titled('first'), other).strong).toEqual([
+        'The title changed to "Saved - Notepad".',
+      ]);
+    });
+
+    it('does not take a title that was cut for one that was not when what is shown is the same: the whole of it is what is compared', () => {
+      const uncut: UiWindow = { ...copy(), title: shown };
+      expect(changesBetween(uncut, titled('first')).strong).toEqual([
+        'The title changed: it differs past the end of what is shown of it.',
+      ]);
+    });
+
+    it('tells what is shown of a title by what is shown even when the read did not cut it, so that the line does not name a title that is not the one that differs', () => {
+      const long = (ending: string): UiWindow => ({
+        ...copy(),
+        title: `${'x'.repeat(MAX_UI_TITLE_CHARS)}${ending}`,
+      });
+      expect(changesBetween(long('first'), long('second')).strong).toEqual([
+        'The title changed: it differs past the end of what is shown of it.',
+      ]);
+    });
+
+    it('does not show the whole of the title in what a model is told of the window', () => {
+      const said = describeWindow(titled('THE-REST-OF-THE-TITLE'), 1, { text: false }).text;
+      expect(said).not.toContain('THE-REST-OF-THE-TITLE');
+    });
   });
 
   it('says what switched on or off, by its name', () => {
