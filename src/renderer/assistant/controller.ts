@@ -50,6 +50,34 @@ function streamingAnswer(cards: readonly Card[]): AnswerCard | null {
   return found ?? null;
 }
 
+/** What two events of one answer say together: the words one after the other, the later model and notice, and an end if either was one. */
+function joined(before: StreamEvent, next: StreamEvent): StreamEvent {
+  const delta = `${before.delta ?? ''}${next.delta ?? ''}`;
+  const model = next.model ?? before.model;
+  const notice = next.notice ?? before.notice;
+  const error = next.error ?? before.error;
+  return {
+    cardId: next.cardId,
+    ...(delta === '' ? {} : { delta }),
+    ...(model ? { model } : {}),
+    ...(notice ? { notice } : {}),
+    ...(before.done || next.done ? { done: true } : {}),
+    ...(error ? { error } : {}),
+  };
+}
+
+/** A request by voice in a conversation that waits for the answer `cardId` of a model to be whole. `timer` gives the wait up when nothing comes. */
+interface Waiter {
+  cardId: string;
+  resolve: (whole: boolean) => void;
+  timer: number;
+}
+
+/** How many answers of a model are kept that came before their cards did: the newest ones. */
+const EARLY_ANSWERS = 8;
+/** How long a conversation waits for the next word of an answer that is being made: a stream that is lost would hold it for ever. */
+const ANSWER_IDLE_MS = 60_000;
+
 const AUTO_CLOSE_SETTLE_MS = 250;
 let cardCounter = 0;
 
@@ -98,8 +126,12 @@ export class AssistantController {
   private stopEpoch = 0;
   /** Counts the stops that the main process sent to the bar (Esc, "stop", the key that stops the speech): see `submit`. */
   private stopSignals = 0;
+  /** How many requests wait for the main process to answer them: the words of an answer that is made can come before it. */
+  private waiting = 0;
+  /** What came for an answer before its card was on the bar, by the number of the card: the answer to its request brings the card. */
+  private readonly early = new Map<string, StreamEvent>();
   /** The requests by voice in a conversation that wait for the answer of a model to be whole, to say it. */
-  private readonly wholeWaiters = new Set<{ cardId: string; resolve: (whole: boolean) => void }>();
+  private readonly wholeWaiters = new Set<Waiter>();
   /** The answers that the user stopped with the button of their card: what was made stays on the bar, and none of it is said. */
   private readonly stoppedAnswers = new Set<string>();
   private voice: VoiceHooks;
@@ -288,6 +320,7 @@ export class AssistantController {
     this.voice.stopSpeaking();
     const epoch = this.stopEpoch;
     const stops = this.stopSignals;
+    this.waiting += 1;
 
     try {
       const result = await this.bridge.invoke('assistant:submit', { text: trimmed, source });
@@ -301,12 +334,14 @@ export class AssistantController {
         const older = this.store.getState();
         older.setPending(false);
         older.addCards(result.cards);
+        this.replayEarly(result.cards);
         return await this.endOlder(result, stops);
       }
       const next = this.store.getState();
       next.setPending(false);
       next.setTranscript({ partial: '' });
       next.addCards(result.cards);
+      this.replayEarly(result.cards);
       if (result.pin) await this.setPinned(true);
       // The pin takes a round trip to the main process, in which the bar can be closed too.
       if (epoch !== this.stopEpoch) return NO_REPLY;
@@ -362,6 +397,10 @@ export class AssistantController {
         if (now.orb === 'error') now.setOrb('idle');
       }, 900);
       return NO_REPLY;
+    } finally {
+      this.waiting -= 1;
+      // What was kept for a card that no request brought is nobody's.
+      if (this.waiting === 0) this.early.clear();
     }
   }
 
@@ -392,7 +431,7 @@ export class AssistantController {
     return { speech };
   }
 
-  /** Resolves with true when the answer is whole (or failed, or stopped), and with false when nobody wants it any more. */
+  /** Resolves with true when the answer is whole (or failed, or stopped), and with false when nobody wants it any more, or nothing came for it in a long time. */
   private untilWhole(cardId: string): Promise<boolean> {
     const card = this.store.getState().cards.find((candidate) => candidate.id === cardId);
     // It can be over already: the pin takes a round trip in which the rest of the answer comes, or the user stops it, and main does
@@ -401,16 +440,53 @@ export class AssistantController {
       return Promise.resolve(card?.kind === 'answer');
     }
     return new Promise((resolve) => {
-      this.wholeWaiters.add({ cardId, resolve });
+      const waiter: Waiter = { cardId, resolve, timer: 0 };
+      this.wholeWaiters.add(waiter);
+      this.giveUpLater(waiter);
     });
+  }
+
+  /** The wait for an answer is given up when nothing has come for it for a long time: a stream that was lost would hold a conversation for ever. */
+  private giveUpLater(waiter: Waiter): void {
+    window.clearTimeout(waiter.timer);
+    waiter.timer = window.setTimeout(() => {
+      this.wholeWaiters.delete(waiter);
+      waiter.resolve(false);
+    }, ANSWER_IDLE_MS);
   }
 
   /** What waits for the answer `cardId` is let go of (for any answer when none is named): `whole` says whether it is whole, or the wait is given up. */
   private releaseWaiters(cardId?: string, whole = false): void {
     for (const waiter of [...this.wholeWaiters]) {
       if (cardId !== undefined && waiter.cardId !== cardId) continue;
+      window.clearTimeout(waiter.timer);
       this.wholeWaiters.delete(waiter);
       waiter.resolve(whole);
+    }
+  }
+
+  /**
+   * The words of an answer that is made can reach the bar before the answer to the request that made it (an answer that fails at
+   * once is the likely one): they are kept, as far as a request waits for its answer, until its card is there.
+   */
+  private keepEarly(event: StreamEvent): void {
+    if (this.waiting === 0) return;
+    const before = this.early.get(event.cardId);
+    if (before === undefined && this.early.size >= EARLY_ANSWERS) {
+      const oldest = this.early.keys().next();
+      if (!oldest.done) this.early.delete(oldest.value);
+    }
+    this.early.set(event.cardId, before === undefined ? event : joined(before, event));
+  }
+
+  /** What came for the answers of a reply before their cards is given to the cards, now that they are on the bar. */
+  private replayEarly(cards: readonly Card[]): void {
+    for (const card of cards) {
+      if (card.kind !== 'answer') continue;
+      const event = this.early.get(card.id);
+      if (event === undefined) continue;
+      this.early.delete(card.id);
+      this.onStream(event);
     }
   }
 
@@ -645,9 +721,16 @@ export class AssistantController {
   private onStream(event: StreamEvent): void {
     const state = this.store.getState();
     // The words of an answer are for the card that they were made for, on the bar that is open: what comes for a card that is not
-    // there (an older bar, a request that was stopped) or after the bar went away is nobody's, and makes no sound.
+    // there (an older bar, a request that was stopped) or after the bar went away is nobody's, and makes no sound. A card that is
+    // not there yet may be on its way, in the answer to the request that made it.
     if (!state.visible) return;
-    if (!state.cards.some((card) => card.kind === 'answer' && card.id === event.cardId)) return;
+    if (!state.cards.some((card) => card.kind === 'answer' && card.id === event.cardId)) {
+      this.keepEarly(event);
+      return;
+    }
+    for (const waiter of this.wholeWaiters) {
+      if (waiter.cardId === event.cardId) this.giveUpLater(waiter);
+    }
     if (event.model || event.notice) {
       state.noteAnswerSource(event.cardId, {
         ...(event.model ? { model: event.model } : {}),

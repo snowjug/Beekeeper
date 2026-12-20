@@ -40,7 +40,8 @@ async function startBar(options: { conversation: boolean; handlers?: Record<stri
   const speak = vi.fn<VoiceHooks['speak']>();
   const stopSpeaking = vi.fn<VoiceHooks['stopSpeaking']>();
   const stopListening = vi.fn<VoiceHooks['stopListening']>();
-  const hooks: VoiceHooks = { ...voice(), speak, stopSpeaking, stopListening };
+  const playEarcon = vi.fn<VoiceHooks['playEarcon']>();
+  const hooks: VoiceHooks = { ...voice(), speak, stopSpeaking, stopListening, playEarcon };
   const fake = createBridge(
     baseHandlers({
       'assistant:close': () => undefined,
@@ -55,7 +56,17 @@ async function startBar(options: { conversation: boolean; handlers?: Record<stri
     store().setConversation(options.conversation);
   });
   const stream = (event: Record<string, unknown>): void => fake.emit('assistant:stream', event);
-  return { ...fake, controller, hooks, speak, stopSpeaking, stopListening, stop, stream };
+  return {
+    ...fake,
+    controller,
+    hooks,
+    speak,
+    stopSpeaking,
+    stopListening,
+    playEarcon,
+    stop,
+    stream,
+  };
 }
 
 /** Whether a promise has settled, without waiting for it to. */
@@ -466,6 +477,204 @@ describe('a request by voice that the voice loop has gone on from', () => {
       speech: 'It is ten o clock.',
     });
     bar.stop();
+  });
+});
+
+// p4-code-review CR#3: the main process starts the answer of a model before it returns the card of it, so the words of an answer, and
+// the end of one that fails at once (all the models are over their budget), can reach the bar before the card does. They were dropped,
+// and a conversation waited for an end that did not come again.
+describe('the answer of a model whose words reach the bar before its card does', () => {
+  const FAILED = { cardId: 'answer-1', error: 'The answer could not be completed.' };
+  const card = (id: string) => store().cards.find((candidate) => candidate.id === id);
+
+  /** A bar whose main process sends `first` before it returns the answer to the first request, and answers the requests with `answers`. */
+  async function early(
+    first: Array<Record<string, unknown>>,
+    answers: SubmitResult[] = [MODEL_ANSWER],
+  ) {
+    let send: (event: Record<string, unknown>) => void = () => undefined;
+    let calls = 0;
+    const bar = await startBar({
+      conversation: true,
+      handlers: {
+        'assistant:submit': () => {
+          calls += 1;
+          if (calls === 1) for (const event of first) send(event);
+          return answers[calls - 1] ?? MODEL_ANSWER;
+        },
+      },
+    });
+    send = bar.stream;
+    return bar;
+  }
+
+  it('shows the error of an answer that failed at once, and does not wait for an end that will not come again: the conversation goes on', async () => {
+    const bar = await early([FAILED]);
+
+    const asked = watch(bar.controller.submit('why is the sky blue', 'voice'));
+    await settle();
+
+    expect(asked.done).toBe(true);
+    expect(asked.value).toEqual({ speech: null });
+    expect(card('answer-1')).toMatchObject({ streaming: false, error: FAILED.error });
+    expect(bar.playEarcon).toHaveBeenCalledTimes(1);
+    expect(bar.playEarcon).toHaveBeenCalledWith('error');
+    expect(store().orb).toBe('idle');
+    bar.stop();
+  });
+
+  it('puts what came first on the card, in the order that it came, and says the answer when it is whole', async () => {
+    const bar = await early([
+      { cardId: 'answer-1', model: 'llama3.2', notice: 'The first model was busy.' },
+      { cardId: 'answer-1', delta: 'The sky ' },
+      { cardId: 'answer-1', model: 'gpt-4o-mini', notice: 'The second model took over.' },
+      { cardId: 'answer-1', delta: 'is blue.' },
+      { cardId: 'answer-1', done: true },
+    ]);
+
+    const asked = watch(bar.controller.submit('why is the sky blue', 'voice'));
+    await settle();
+
+    expect(card('answer-1')).toMatchObject({
+      markdown: 'The sky is blue.',
+      streaming: false,
+      model: 'gpt-4o-mini',
+      notice: 'The second model took over.',
+    });
+    expect(asked.value).toEqual({ speech: 'The sky is blue.' });
+    bar.stop();
+  });
+
+  it('puts what came first on the card of a request that the loop has gone on from, which is shown and is not said', async () => {
+    const bar = await early([FAILED]);
+
+    const asked = watch(bar.controller.submit('why is the sky blue', 'voice', () => true));
+    await settle();
+
+    expect(asked.value).toEqual({ speech: null });
+    expect(card('answer-1')).toMatchObject({ streaming: false, error: FAILED.error });
+    bar.stop();
+  });
+
+  it('does not keep what comes while no request waits for its answer: it is for a bar that is not there any more', async () => {
+    const bar = await startBar({
+      conversation: true,
+      handlers: { 'assistant:submit': () => MODEL_ANSWER },
+    });
+    bar.stream(FAILED);
+
+    const asked = watch(bar.controller.submit('why is the sky blue', 'voice'));
+    await settle();
+
+    expect(card('answer-1')).toMatchObject({ streaming: true });
+    expect(card('answer-1')).not.toHaveProperty('error');
+    expect(asked.done).toBe(false);
+    bar.stop();
+  });
+
+  it('goes on with the words that come after the card: what came first is the beginning of the answer, and it is said when it is whole', async () => {
+    const bar = await early([{ cardId: 'answer-1', delta: 'The sky ' }]);
+
+    const asked = watch(bar.controller.submit('why is the sky blue', 'voice'));
+    await settle();
+    expect(asked.done).toBe(false);
+    bar.stream({ cardId: 'answer-1', delta: 'is blue.', done: true });
+    await settle();
+
+    expect(asked.value).toEqual({ speech: 'The sky is blue.' });
+    bar.stop();
+  });
+
+  it('forgets what no request brought, once the requests are answered: a card of the same number that comes later is its own', async () => {
+    const bar = await early(
+      [{ cardId: 'answer-9', error: 'It was for another bar.' }],
+      [MODEL_ANSWER, { turnId: 't3', cards: [{ ...MODEL, id: 'answer-9' }], pin: true }],
+    );
+    const first = watch(bar.controller.submit('why is the sky blue', 'voice'));
+    await settle();
+    bar.stream({ cardId: 'answer-1', delta: 'Blue.', done: true });
+    await settle();
+    expect(first.done).toBe(true);
+
+    const second = watch(bar.controller.submit('and the moon', 'voice'));
+    await settle();
+
+    expect(card('answer-9')).toMatchObject({ streaming: true });
+    expect(card('answer-9')).not.toHaveProperty('error');
+    expect(second.done).toBe(false);
+    bar.stop();
+  });
+
+  it('keeps the newest answers that came first, a few, and lets the oldest of them go', async () => {
+    const olds = Array.from({ length: 8 }, (_, index) => ({
+      cardId: `old-${index + 1}`,
+      error: 'Gone.',
+    }));
+    const bar = await early(
+      [...olds, FAILED],
+      [
+        {
+          turnId: 't2',
+          cards: [MODEL, { ...MODEL, id: 'old-1' }, { ...MODEL, id: 'old-8' }],
+          pin: true,
+        },
+      ],
+    );
+
+    const asked = watch(bar.controller.submit('why is the sky blue', 'voice'));
+    await settle();
+
+    // The ninth answer pushed the first out: the newest is the one that this request is waiting for.
+    expect(card('answer-1')).toMatchObject({ streaming: false, error: FAILED.error });
+    expect(card('old-1')).toMatchObject({ streaming: true });
+    expect(card('old-8')).toMatchObject({ streaming: false, error: 'Gone.' });
+    expect(asked.done).toBe(true);
+    bar.stop();
+  });
+
+  describe('that never ends', () => {
+    it('is not waited for after a minute in which nothing came for it, and the card is left as it is: the user can stop it', async () => {
+      vi.useFakeTimers();
+      const bar = await startBar({
+        conversation: true,
+        handlers: { 'assistant:submit': () => MODEL_ANSWER },
+      });
+      const asked = watch(bar.controller.submit('why is the sky blue', 'voice'));
+      await vi.advanceTimersByTimeAsync(0);
+
+      // Words that come keep the wait going: it is the silence that is waited out.
+      for (let word = 0; word < 4; word += 1) {
+        await vi.advanceTimersByTimeAsync(40_000);
+        bar.stream({ cardId: 'answer-1', delta: 'word ' });
+      }
+      expect(asked.done).toBe(false);
+      await vi.advanceTimersByTimeAsync(59_999);
+      expect(asked.done).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+
+      expect(asked.done).toBe(true);
+      expect(asked.value).toEqual({ speech: null });
+      expect(card('answer-1')).toMatchObject({ streaming: true });
+      bar.stop();
+    });
+
+    it('is said when it ends in time', async () => {
+      vi.useFakeTimers();
+      const bar = await startBar({
+        conversation: true,
+        handlers: { 'assistant:submit': () => MODEL_ANSWER },
+      });
+      const asked = watch(bar.controller.submit('why is the sky blue', 'voice'));
+      await vi.advanceTimersByTimeAsync(59_000);
+
+      bar.stream({ cardId: 'answer-1', delta: 'Blue.', done: true });
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(asked.value).toEqual({ speech: 'Blue.' });
+      // The wait is over, and no timer of it is left to run.
+      expect(vi.getTimerCount()).toBe(0);
+      bar.stop();
+    });
   });
 });
 

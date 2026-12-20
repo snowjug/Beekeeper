@@ -1249,8 +1249,9 @@ describe('the voice system with the controller of the bar: a request that was as
   });
 });
 
-// p4-code-review CR#6: a spoken "stop" sends the stop to the bar before its command answers, which ends the voice loop under the answer of the command.
-describe('the voice system with the controller of the bar: a stop that closes the bar', () => {
+// p4-code-review CR#6 and CR#3: what the controller of the bar and the voice loop do to each other when the bar is stopped, or
+// answered with an error before its card is there.
+describe('the voice system with the controller of the bar: a stop and an answer that fails at once', () => {
   /** The bar on a fake bridge whose requests are answered by `handlers`, and the voice system sending its requests to it. */
   async function withBar(bed: Bed, handlers: Record<string, Handler>) {
     const bar = createBridge(
@@ -1325,6 +1326,50 @@ describe('the voice system with the controller of the bar: a stop that closes th
     expect(bar.inputsOf('assistant:close')).toEqual([]);
     expect(second.stop).not.toHaveBeenCalled();
     expect(ui().listening).toBe(true);
+    stopController();
+  });
+
+  const said = (bed: Bed): string[] =>
+    bed.synth.speak.mock.calls.map(([utterance]) => utterance.text);
+
+  it('goes on to the next request when the answer of a model failed before its card was on the bar: the conversation does not wait for ever (CR#3)', async () => {
+    const bed = await boot({ settings: SYSTEM_VOICE });
+    let send: (channel: string, payload: unknown) => void = () => undefined;
+    const { bar, stopController } = await withBar(bed, {
+      // The main process starts the answer before it returns the card of it, and an answer that cannot be made at once fails at once.
+      'assistant:submit': () => {
+        send('assistant:stream', {
+          cardId: 'answer-1',
+          error: 'The answer could not be completed.',
+        });
+        return {
+          turnId: 't4',
+          pin: true,
+          cards: [
+            {
+              kind: 'answer',
+              id: 'answer-1',
+              createdAt: 1,
+              markdown: '',
+              streaming: true,
+              model: 'gpt-4o',
+            },
+          ],
+        };
+      },
+      'assistant:setPinned': () => undefined,
+    });
+    send = bar.emit;
+    store().noteShown({ listen: false, source: 'hotkey' });
+    const first = await converse(bed);
+
+    await say(bed, first, 0, 'why is the sky blue');
+
+    expect(hoisted.openMic).toHaveBeenCalledTimes(2);
+    expect(store().cards).toMatchObject([
+      { id: 'answer-1', streaming: false, error: 'The answer could not be completed.' },
+    ]);
+    expect(said(bed)).toEqual([]);
     stopController();
   });
 });
