@@ -97,6 +97,8 @@ export class AssistantController {
   private stopEpoch = 0;
   /** The requests by voice in a conversation that wait for the answer of a model to be whole, to say it. */
   private readonly wholeWaiters = new Set<{ cardId: string; resolve: (whole: boolean) => void }>();
+  /** The answers that the user stopped with the button of their card: what was made stays on the bar, and none of it is said. */
+  private readonly stoppedAnswers = new Set<string>();
   private voice: VoiceHooks;
 
   constructor(
@@ -192,6 +194,7 @@ export class AssistantController {
   private async onShow(event: AssistantShowEvent): Promise<void> {
     this.clearAutoClose();
     this.releaseWaiters();
+    this.stoppedAnswers.clear();
     const state = this.store.getState();
     state.reset();
     state.noteShown(event);
@@ -362,7 +365,8 @@ export class AssistantController {
     const whole = await this.untilWhole(cardId);
     if (!whole || epoch !== this.stopEpoch) return NO_REPLY;
     const card = this.store.getState().cards.find((candidate) => candidate.id === cardId);
-    const speech = card?.kind === 'answer' && !card.error ? spokenAnswer(card.markdown) : '';
+    const said = card?.kind === 'answer' && !card.error && !this.stoppedAnswers.has(cardId);
+    const speech = said ? spokenAnswer(card.markdown) : '';
     if (speech === '') {
       this.store.getState().setOrb('idle');
       return NO_REPLY;
@@ -370,11 +374,14 @@ export class AssistantController {
     return { speech };
   }
 
-  /** Resolves with true when the answer is whole (or failed), and with false when nobody wants it any more. */
+  /** Resolves with true when the answer is whole (or failed, or stopped), and with false when nobody wants it any more. */
   private untilWhole(cardId: string): Promise<boolean> {
     const card = this.store.getState().cards.find((candidate) => candidate.id === cardId);
-    // It can be whole already: the pin takes a round trip in which the rest of the answer comes.
-    if (card?.kind !== 'answer' || !card.streaming) return Promise.resolve(card?.kind === 'answer');
+    // It can be over already: the pin takes a round trip in which the rest of the answer comes, or the user stops it, and main does
+    // not always say that it ended.
+    if (card?.kind !== 'answer' || !card.streaming || this.stoppedAnswers.has(cardId)) {
+      return Promise.resolve(card?.kind === 'answer');
+    }
     return new Promise((resolve) => {
       this.wholeWaiters.add({ cardId, resolve });
     });
@@ -497,6 +504,10 @@ export class AssistantController {
   }
 
   async stopStream(cardId: string): Promise<void> {
+    // The main process reports an abort as the end of the answer, which would be taken for an answer that is whole, and said: what
+    // the user stopped is not, and nothing waits for an end of it (main may not report one, or not before the pin that is under way).
+    this.stoppedAnswers.add(cardId);
+    this.releaseWaiters(cardId, true);
     await this.bridge.invoke('assistant:stopStream', { cardId });
     this.store.getState().finishAnswer(cardId);
   }

@@ -281,6 +281,153 @@ describe('the answer of a model, to a request by voice', () => {
   );
 });
 
+// p4-code-review CR#4: the Stop button of the card aborts the stream, and the main process reports an abort as the end of the answer
+// (`done`): the bar took that for an answer that was whole, and the conversation said the part that the user had just stopped.
+describe('the answer of a model that the Stop button of its card ended, in a conversation', () => {
+  const PART = 'The sky is blue because ';
+  const NEXT: AnswerCard = { ...MODEL, id: 'answer-2' };
+  const card = (id: string) => store().cards.find((candidate) => candidate.id === id);
+
+  it.each([
+    ['after it was acknowledged', 'after'],
+    ['before it was acknowledged', 'before'],
+  ] as const)(
+    'is not said when main reports the abort as the end of the answer %s: what was made stays on the card, and nothing is said of it',
+    async (_when, order) => {
+      const acknowledged = deferred();
+      const bar = await startBar({
+        conversation: true,
+        handlers: {
+          'assistant:submit': () => MODEL_ANSWER,
+          'assistant:stopStream': () => acknowledged.promise,
+        },
+      });
+      const asked = watch(bar.controller.submit('why is the sky blue', 'voice'));
+      await settle();
+      bar.stream({ cardId: 'answer-1', delta: PART });
+
+      const stopping = bar.controller.stopStream('answer-1');
+      if (order === 'before') bar.stream({ cardId: 'answer-1', done: true });
+      acknowledged.resolve();
+      await stopping;
+      if (order === 'after') bar.stream({ cardId: 'answer-1', done: true });
+      await settle();
+
+      expect(asked.value).toEqual({ speech: null });
+      expect(card('answer-1')).toMatchObject({ markdown: PART, streaming: false });
+      expect(store().orb).toBe('idle');
+      bar.stop();
+    },
+  );
+
+  it('does not go on waiting for an end that main never reports: the conversation is given its turn at once', async () => {
+    const bar = await startBar({
+      conversation: true,
+      handlers: { 'assistant:submit': () => MODEL_ANSWER, 'assistant:stopStream': () => undefined },
+    });
+    const asked = watch(bar.controller.submit('why is the sky blue', 'voice'));
+    await settle();
+    bar.stream({ cardId: 'answer-1', delta: PART });
+
+    await bar.controller.stopStream('answer-1');
+    await settle();
+
+    expect(asked.done).toBe(true);
+    expect(asked.value).toEqual({ speech: null });
+    // The button names its card: main ends the answer of that card, and no other (c-cor 121346 F5).
+    expect(bar.inputsOf('assistant:stopStream')).toEqual([{ cardId: 'answer-1' }]);
+    bar.stop();
+  });
+
+  it.each([
+    ['and acknowledged', false],
+    ['and not acknowledged yet', true],
+  ] as const)(
+    'is not said when the button was pressed while the pin of the answer was being set, before anything waited for it (%s when the pin is done)',
+    async (_what, holdStop) => {
+      const pin = deferred();
+      const acknowledged = deferred();
+      const bar = await startBar({
+        conversation: true,
+        handlers: {
+          'assistant:submit': () => MODEL_ANSWER,
+          'assistant:setPinned': () => pin.promise,
+          'assistant:stopStream': () => (holdStop ? acknowledged.promise : undefined),
+        },
+      });
+      const asked = watch(bar.controller.submit('why is the sky blue', 'voice'));
+      await settle();
+      bar.stream({ cardId: 'answer-1', delta: PART });
+      const stopping = bar.controller.stopStream('answer-1');
+      await settle();
+
+      pin.resolve();
+      await settle();
+
+      // Main never reports an end here: the bar does not wait for one of an answer that its user stopped.
+      expect(asked.done).toBe(true);
+      expect(asked.value).toEqual({ speech: null });
+      acknowledged.resolve();
+      await stopping;
+      bar.stop();
+    },
+  );
+
+  it('is the stop of that answer only: the next answer of the conversation is said', async () => {
+    const answers: SubmitResult[] = [MODEL_ANSWER, { turnId: 't3', cards: [NEXT], pin: true }];
+    const bar = await startBar({
+      conversation: true,
+      handlers: {
+        'assistant:submit': () => answers.shift() ?? MODEL_ANSWER,
+        'assistant:stopStream': () => undefined,
+      },
+    });
+    const first = watch(bar.controller.submit('why is the sky blue', 'voice'));
+    await settle();
+    bar.stream({ cardId: 'answer-1', delta: PART });
+    await bar.controller.stopStream('answer-1');
+    bar.stream({ cardId: 'answer-1', done: true });
+    await settle();
+    expect(first.value).toEqual({ speech: null });
+
+    const second = watch(bar.controller.submit('and the moon', 'voice'));
+    await settle();
+    bar.stream({ cardId: 'answer-2', delta: 'The moon is far.', done: true });
+    await settle();
+
+    expect(second.value).toEqual({ speech: 'The moon is far.' });
+    bar.stop();
+  });
+
+  it('forgets the stop with the next showing of the bar: an answer that has the same number there is its own', async () => {
+    const bar = await startBar({
+      conversation: true,
+      handlers: {
+        'assistant:submit': () => MODEL_ANSWER,
+        'assistant:stopStream': () => undefined,
+        'hive:tasks': () => [],
+      },
+    });
+    const first = watch(bar.controller.submit('why is the sky blue', 'voice'));
+    await settle();
+    bar.stream({ cardId: 'answer-1', delta: PART });
+    await bar.controller.stopStream('answer-1');
+    await settle();
+    expect(first.value).toEqual({ speech: null });
+
+    bar.emit('assistant:hide', { reason: 'escape' });
+    bar.emit('assistant:show', { listen: false, source: 'hotkey' });
+    await settle();
+    const again = watch(bar.controller.submit('why is the sky blue', 'voice'));
+    await settle();
+    bar.stream({ cardId: 'answer-1', delta: 'Short.', done: true });
+    await settle();
+
+    expect(again.value).toEqual({ speech: 'Short.' });
+    bar.stop();
+  });
+});
+
 describe('a request by voice that the voice loop has gone on from', () => {
   it('shows what it came to and acts on nothing: no close, no speech, the words and the orb of the capture that is open stay', async () => {
     const answer = deferred<SubmitResult>();
