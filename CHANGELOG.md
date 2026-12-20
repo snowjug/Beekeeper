@@ -858,6 +858,12 @@ All notable changes to Beekeeper are documented here. The format follows
   "not ended" until Beekeeper is started again.
 - **Dictation finds the caret of a window whose handle has its high bit set.** Such a handle, which 64-bit Windows keeps sign-extended
   from 32 bits, was read as a huge number that is no handle, so the place of the caret could not be worked out for that window.
+- **A spoken "stop" said to the question of a task stops the task.** With **Answer by voice** open, "stop", "cancel", "never mind"
+  and the other words that end a request were given to the task as its answer (`The user answered: "stop"`) and stopped nothing:
+  the emergency stop never ran. They are the stop of the user now: they go where every spoken stop goes, the task is cancelled, and
+  the question stays on its card. What says more than the stop words (`stop at the second one`, `close the window`) or something
+  else (`Chrome`) is still the answer. A stop that the recognizer hears wrongly is an answer, and so are the stop words of other
+  languages than English.
 
 ## [1.1.1] - 2026-11-11
 

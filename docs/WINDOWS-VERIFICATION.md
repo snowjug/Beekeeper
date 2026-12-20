@@ -1021,6 +1021,14 @@ The question that a task asks (an address, a choice) has an **Answer by voice** 
 15. Let a task ask what a message should say (`send Priya a message`, "What should the message say?"), and answer it by voice
     with `thank you`, and then, on another question, with `bye`: both are taken as the answer (they were taken for noise, as the
     ends of a video are, when they were short). Write down whether a word that is said over the noise of a fan is kept too.
+16. A stop said to a question is the stop, and no answer. Let a task ask its question and press **Answer by voice**. Say `stop`:
+    the microphone and the glow go off, the card of the task is headed **Task - Stopped**, the bar closes, and the task was not
+    told that you answered "stop" (the steps have no line "The user answered"). History has an entry `stop` as a request. Do the
+    same with `never mind` and with `cancel`, each on a new question, and with `Hey Beekeeper, stop please`.
+17. On two more questions say `stop at the second one` and `Chrome`: both are taken as the answer, the task goes on with them,
+    and it is not stopped. Then say, to a question, a word that the recognizer may hear as a stop (`stock`, `stuff`): write down
+    what was heard and what was done with it (an answer, unless it was heard as `stop`). The Hindi words for a stop are an answer
+    too, which is a known gap.
 
 ## HiveGuardian
 
