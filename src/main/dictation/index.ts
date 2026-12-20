@@ -72,8 +72,8 @@ export function createDictation(deps: FeatureDeps): DictationFeature {
   router.handle('dictation:cancel', () => {
     controller.cancel('pill');
   });
-  router.handle('dictation:abort', ({ reason, message }) => {
-    controller.abort(reason, message);
+  router.handle('dictation:abort', ({ reason }) => {
+    controller.abort(reason);
   });
 
   return {

@@ -1,4 +1,5 @@
 import { performance } from 'node:perf_hooks';
+import { failureForLog } from '@shared/failure';
 import type {
   AiTestResult,
   SpeechState,
@@ -349,7 +350,7 @@ export class SpeechEngine implements SpeechService {
     try {
       await slot.ready;
     } catch (error) {
-      this.deps.logger.error('Loading a speech model failed', error);
+      this.deps.logger.error('Loading a speech model failed', failureForLog(error));
       this.lastError = 'The speech engine could not start. Reinstall the voice pack in Settings.';
       await release();
       throw new Error(this.lastError);
@@ -402,7 +403,7 @@ export class SpeechEngine implements SpeechService {
       try {
         listener(state);
       } catch (error) {
-        this.deps.logger.warn('Speech listener failed', error);
+        this.deps.logger.warn('Speech listener failed', failureForLog(error));
       }
     }
   }

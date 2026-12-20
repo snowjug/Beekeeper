@@ -16,7 +16,7 @@ export const MESSAGES = {
   micBusy: 'Another app is using the microphone',
 } as const;
 
-/** Turns a failed transcription into something to show; the raw error stays in the log. */
+/** Turns a failed transcription into something to show; the log is told only what kind of failure it was. */
 export function transcribeErrorMessage(error: unknown): string {
   const text = error instanceof Error ? error.message : '';
   if (/not installed|download (?:it|the)|no (?:speech )?(?:recognition )?model/i.test(text)) {

@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { createEscapeKey, type ShortcutRegistry } from '@main/dictation/escapeKey';
 import { computePillBounds } from '@main/dictation/placement';
 import type { Logger } from '@shared/logger';
+import { createFakeLogger, loggedText } from '../commands/helpers';
 
 const SIZE = { width: 360, height: 84 };
 const WORK = { x: 0, y: 0, width: 1280, height: 680 };
@@ -156,5 +157,32 @@ describe('createEscapeKey', () => {
     key.disarm();
     key.arm(vi.fn());
     expect(register).toHaveBeenCalledTimes(2);
+  });
+
+  it('writes what kind of failure the registry had, and not its words', () => {
+    const logger = createFakeLogger();
+    const registry: ShortcutRegistry = {
+      register: () => {
+        throw new RangeError('Priya quietly tango');
+      },
+      unregister: () => {
+        throw new TypeError('Priya quietly tango');
+      },
+    };
+    const key = createEscapeKey(registry, logger);
+    key.arm(vi.fn());
+    const released = createEscapeKey({ ...registry, register: () => true }, logger);
+    released.arm(vi.fn());
+    released.disarm();
+
+    expect(logger.warn).toHaveBeenCalledWith(
+      'Esc could not be registered for dictation',
+      expect.stringMatching(/^RangeError(?: \||$)/),
+    );
+    expect(logger.warn).toHaveBeenCalledWith(
+      'Esc could not be released',
+      expect.stringMatching(/^TypeError(?: \||$)/),
+    );
+    expect(loggedText(logger)).not.toMatch(/Priya|quietly|tango/);
   });
 });

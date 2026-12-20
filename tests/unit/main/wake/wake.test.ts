@@ -1,12 +1,18 @@
 import { describe, expect, it, vi } from 'vitest';
-import { silentLogger } from '@shared/logger';
+import { silentLogger, type Logger } from '@shared/logger';
 import { SettingsSchema, type Settings } from '@shared/settings';
 import { isBatterySaverOn, parseEnergySaver } from '@main/wake/batterySaver';
 import { WakeWordController, type WakeWordDeps } from '@main/wake/controller';
+import { createFakeLogger, loggedText } from '../commands/helpers';
 
 function setup(
   voice: Partial<Settings['voice']> = {},
-  options: { modelUrl?: string | null; saver?: boolean; phrase?: string | null } = {},
+  options: {
+    modelUrl?: string | null;
+    saver?: boolean;
+    phrase?: string | null;
+    logger?: Logger;
+  } = {},
 ) {
   let current = SettingsSchema.parse({ voice: { wakeWord: true, ...voice } });
   let phrase = options.phrase;
@@ -25,7 +31,7 @@ function setup(
     setArmed,
     wake,
     batterySaverOn: () => Promise.resolve(saver),
-    logger: silentLogger,
+    logger: options.logger ?? silentLogger,
     ...(options.phrase === undefined ? {} : { wakePhrase: () => phrase }),
   };
   const controller = new WakeWordController(deps);
@@ -143,6 +149,16 @@ describe('worker reports', () => {
     controller.handleDetected();
     expect(publish).not.toHaveBeenCalled();
     expect(wake).not.toHaveBeenCalled();
+  });
+
+  it('writes that the worker reported an error and not what it said, which can hold a path, and still relays it', () => {
+    const logger = createFakeLogger();
+    const { controller, publish } = setup({}, { logger });
+    const message = 'Could not load C:\\Users\\Priya\\quietly\\tango.tar.gz';
+    controller.handleStatus({ state: 'error', message });
+    expect(logger.warn).toHaveBeenCalledWith('Wake word error');
+    expect(loggedText(logger)).not.toMatch(/Priya|quietly|tango/);
+    expect(publish).toHaveBeenCalledWith({ state: 'error', message });
   });
 
   it('dispose stops the worker and clears the armed state', () => {

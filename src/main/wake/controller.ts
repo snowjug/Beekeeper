@@ -97,7 +97,8 @@ export class WakeWordController {
   /** Status from the worker window. */
   handleStatus(status: WorkerStatus): void {
     if (!this.deps.getSettings().voice.wakeWord) return;
-    if (status.state === 'error') this.deps.logger.warn('Wake word error', status.message ?? '');
+    // What the worker says goes to Settings with the status; it is not logged, since it can hold a path or a device.
+    if (status.state === 'error') this.deps.logger.warn('Wake word error');
     // The worker may say that it is armed a moment after the pause that it was told of: while that holds it is not, and a wake that
     // it hears is not one.
     this.publish(status.state === 'armed' && this.pausedNow() ? { state: 'paused' } : status);

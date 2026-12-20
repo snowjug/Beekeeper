@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DownloadError, downloadVerified } from '@main/speech/download';
+import { createFakeLogger, loggedText } from '../commands/helpers';
 
 const DATA = Buffer.from(Array.from({ length: 5000 }, (_, index) => (index * 7) % 251));
 const SHA = createHash('sha256').update(DATA).digest('hex');
@@ -114,6 +115,26 @@ describe('downloadVerified', () => {
     await run();
     expect(calls).toBe(2);
     expect(await readFile(join(dir, 'model.bin'))).toEqual(DATA);
+  });
+
+  it('writes what kind of failure a retried attempt had, and not its words', async () => {
+    const logger = createFakeLogger();
+    let calls = 0;
+    const ok = serve(DATA);
+    const { run } = request(
+      (url, init) => {
+        calls += 1;
+        if (calls === 1) throw new TypeError('fetch failed for C:\\Users\\Priya\\quietly\\tango');
+        return ok(url, init);
+      },
+      { logger },
+    );
+    await run();
+    expect(logger.warn).toHaveBeenCalledWith(
+      'Download attempt 1 failed',
+      expect.stringMatching(/^DownloadError \(kind offline\)(?: \||$)/),
+    );
+    expect(loggedText(logger)).not.toMatch(/Priya|quietly|tango/);
   });
 
   it('retries after the connection drops', async () => {

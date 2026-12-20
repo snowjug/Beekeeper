@@ -1,4 +1,5 @@
 import { Worker } from 'node:worker_threads';
+import { failureForLog } from '@shared/failure';
 import type { Logger } from '@shared/logger';
 import type { ResultOf, WorkerRequestBody, WorkerResponse, WorkerResult } from './protocol';
 
@@ -48,7 +49,7 @@ export function createWorkerThread(scriptPath: string, logger: Logger): SpeechWo
     }
   });
   worker.on('error', (error) => {
-    logger.error('Speech worker crashed', error);
+    logger.error('Speech worker crashed', failureForLog(error));
     failAll(error instanceof Error ? error : new Error(String(error)));
   });
   worker.on('exit', (code) => {

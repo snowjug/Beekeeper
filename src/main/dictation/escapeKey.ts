@@ -1,3 +1,4 @@
+import { failureForLog } from '@shared/failure';
 import type { Logger } from '@shared/logger';
 import type { EscapeKey } from './types';
 
@@ -20,7 +21,7 @@ export function createEscapeKey(registry: ShortcutRegistry, logger: Logger): Esc
       try {
         armed = registry.register('Escape', onPress);
       } catch (error) {
-        logger.warn('Esc could not be registered for dictation', error);
+        logger.warn('Esc could not be registered for dictation', failureForLog(error));
         armed = false;
       }
       if (!armed)
@@ -33,7 +34,7 @@ export function createEscapeKey(registry: ShortcutRegistry, logger: Logger): Esc
       try {
         registry.unregister('Escape');
       } catch (error) {
-        logger.warn('Esc could not be released', error);
+        logger.warn('Esc could not be released', failureForLog(error));
       }
     },
   };

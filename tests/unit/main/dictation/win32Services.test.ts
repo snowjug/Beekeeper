@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { loadWin32Services } from '@main/dictation/win32Services';
 import type { ClipboardPort } from '@main/system/inputInjector';
 import type { KoffiLike } from '@main/system/win32';
+import { createFakeLogger, loggedText } from '../commands/helpers';
 
 const clipboard: ClipboardPort = {
   readText: () => Promise.resolve(''),
@@ -48,6 +49,25 @@ describe('loadWin32Services', () => {
     });
     expect(services).toBeNull();
     expect(warn).toHaveBeenCalledTimes(1);
+  });
+
+  it('writes what kind of failure the native module had (its code), and not its words, which hold a path', async () => {
+    const log = createFakeLogger();
+    const failure = Object.assign(
+      new Error("Cannot find module 'C:\\Users\\Priya\\quietly\\tango\\koffi.node'"),
+      { code: 'MODULE_NOT_FOUND' },
+    );
+    const services = await loadWin32Services({
+      clipboard,
+      logger: log,
+      load: () => Promise.reject(failure),
+    });
+    expect(services).toBeNull();
+    expect(log.warn).toHaveBeenCalledWith(
+      'Dictation cannot type into other apps: the Windows input helpers did not load',
+      expect.stringMatching(/^Error \(MODULE_NOT_FOUND\)(?: \||$)/),
+    );
+    expect(loggedText(log)).not.toMatch(/Priya|quietly|tango/);
   });
 
   it('answers null when a Windows library is missing (not Windows)', async () => {

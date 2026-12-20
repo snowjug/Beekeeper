@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { mkdir, open, rename, rm, stat } from 'node:fs/promises';
 import { dirname } from 'node:path';
+import { failureForLog } from '@shared/failure';
 import type { Logger } from '@shared/logger';
 
 export type DownloadErrorKind =
@@ -246,7 +247,7 @@ export async function downloadVerified(request: DownloadRequest): Promise<void> 
       if (failure.kind === 'cancelled' || !failure.retryable || attemptNumber >= maxAttempts) {
         throw failure;
       }
-      request.logger?.warn(`Download attempt ${attemptNumber} failed (${failure.kind})`);
+      request.logger?.warn(`Download attempt ${attemptNumber} failed`, failureForLog(failure));
       await sleep(backoff(attemptNumber), request.signal);
     }
   }

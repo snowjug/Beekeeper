@@ -6,6 +6,7 @@ import { MESSAGES } from '@main/dictation/messages';
 import type { DictationPill, Win32Services } from '@main/dictation/types';
 import type { WindowRef } from '@main/system/foreground';
 import type { InjectOutcome } from '@main/system/inputInjector';
+import { createFakeLogger, loggedText } from '../commands/helpers';
 
 const NOTEPAD: WindowRef = { handle: 100, pid: 2000 };
 const OWN_PID = 4242;
@@ -105,7 +106,7 @@ function setup(options: Options = {}) {
   const setMicActive = vi.fn((active: boolean) => {
     order.push(`tray.mic(${String(active)})`);
   });
-  const logger = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() };
+  const logger = createFakeLogger();
   const clock = { now: 1_000_000 };
 
   const controller = new DictationController({
@@ -554,9 +555,13 @@ describe('failures show a friendly message', () => {
     expect(harness.typeText).not.toHaveBeenCalled();
     expect(harness.setWakePaused).toHaveBeenLastCalledWith(false);
     expect(harness.disarmEscape).toHaveBeenCalled();
-    // The raw error never reaches the pill; it is logged.
+    // The raw error never reaches the pill, and its words are not logged either: only what kind of failure it was.
     expect(JSON.stringify(harness.statuses)).not.toContain('secret');
-    expect(harness.logger.warn).toHaveBeenCalled();
+    expect(harness.logger.warn).toHaveBeenCalledWith(
+      'Dictation: speech recognition failed',
+      expect.stringMatching(/^(?:Error|a failure that is not an Error)(?: \||$)/),
+    );
+    expect(loggedText(harness.logger)).not.toContain('secret');
 
     await vi.advanceTimersByTimeAsync(2600);
     expect(harness.hide).toHaveBeenCalledTimes(1);
@@ -600,7 +605,7 @@ describe('failures show a friendly message', () => {
   ])('when the pill reports that %s', async (_name, reason, message) => {
     const harness = setup();
     await startListening(harness);
-    harness.controller.abort(reason, 'NotAllowedError');
+    harness.controller.abort(reason);
 
     await settle();
     expect(harness.statuses).toEqual([{ phase: 'error', message }]);
@@ -859,4 +864,114 @@ describe('watchdogs and disposal', () => {
     await settle();
     expect(harness.typeText).not.toHaveBeenCalled();
   });
+});
+
+describe('what the dictation writes to the log', () => {
+  // The log stays on the disk, and a failure can hold what was dictated, a path or the name of a device: the log is
+  // told what kind of failure it was, and the reasons that the code knows.
+  const WORDS = ['Priya', 'quietly', 'tango'];
+  const absent = (harness: Harness): void => {
+    const written = loggedText(harness.logger);
+    for (const word of WORDS) expect(written).not.toContain(word);
+  };
+
+  it('says what kind of failure speech recognition had, and not its words', async () => {
+    const harness = setup();
+    harness.transcribe.mockRejectedValue(new RangeError('Priya quietly tango'));
+    await startListening(harness);
+    await harness.controller.submit(speech());
+
+    expect(harness.logger.warn).toHaveBeenCalledWith(
+      'Dictation: speech recognition failed',
+      expect.stringMatching(/^RangeError(?: \||$)/),
+    );
+    absent(harness);
+  });
+
+  it('says what kind of failure the clipboard had, and not its words', async () => {
+    const harness = setup({ services: null });
+    harness.writeText.mockRejectedValue(new RangeError('Priya quietly tango'));
+    await startListening(harness);
+    await harness.controller.submit(speech());
+
+    expect(harness.logger.warn).toHaveBeenCalledWith(
+      'Dictation: the clipboard could not be written',
+      expect.stringMatching(/^RangeError(?: \||$)/),
+    );
+    absent(harness);
+  });
+
+  it('says what kind of failure the start and the pill had, and not their words', async () => {
+    const harness = setup();
+    harness.show.mockRejectedValue(new RangeError('Priya quietly tango'));
+    harness.controller.toggle('hotkey');
+    await settle();
+
+    expect(harness.logger.warn).toHaveBeenCalledWith(
+      'Dictation could not start',
+      expect.stringMatching(/^RangeError(?: \||$)/),
+    );
+    expect(harness.logger.warn).toHaveBeenCalledWith(
+      'Dictation: the pill could not be shown',
+      expect.stringMatching(/^RangeError(?: \||$)/),
+    );
+    absent(harness);
+  });
+
+  it('says why the pill gave up, and how a dictation was cancelled', async () => {
+    const aborted = setup();
+    await startListening(aborted);
+    aborted.controller.abort('mic-denied');
+    expect(aborted.logger.info).toHaveBeenCalledWith('Dictation: the pill gave up (mic-denied)');
+
+    const cancelled = setup();
+    await startListening(cancelled);
+    cancelled.controller.cancel('escape');
+    expect(cancelled.logger.info).toHaveBeenCalledWith('Dictation cancelled (escape)');
+  });
+
+  it.each([
+    ['the app runs elevated', (harness: Harness) => harness.setElevated(true)],
+    ['the focus moved', (harness: Harness) => harness.setForeground({ handle: 5, pid: 1 })],
+  ])('says why a text was not typed: %s', async (reason, prepare) => {
+    const harness = setup();
+    await startListening(harness);
+    prepare(harness);
+    await harness.controller.submit(speech());
+
+    expect(harness.logger.info).toHaveBeenCalledWith(
+      `Dictation: not typed (${reason}), the text goes to the clipboard`,
+    );
+  });
+
+  it('says why a text was not typed when Beekeeper’s own window has the focus, or typing is not available', async () => {
+    let own = false;
+    const ownWindow = setup({ own: () => own });
+    await startListening(ownWindow);
+    own = true;
+    await ownWindow.controller.submit(speech());
+    expect(ownWindow.logger.info).toHaveBeenCalledWith(
+      'Dictation: not typed (Beekeeper window), the text goes to the clipboard',
+    );
+
+    const noServices = setup({ services: null });
+    await startListening(noServices);
+    await noServices.controller.submit(speech());
+    expect(noServices.logger.info).toHaveBeenCalledWith(
+      'Dictation: not typed (typing is not available), the text goes to the clipboard',
+    );
+  });
+
+  it.each(['keys-held', 'refused', 'interrupted'] as const)(
+    'says what the injector reported when typing failed: %s',
+    async (reason) => {
+      const harness = setup({ typeOutcome: { status: 'failed', reason, typed: 0 } });
+      await startListening(harness);
+      await harness.controller.submit(speech());
+
+      expect(harness.logger.info).toHaveBeenCalledWith(
+        `Dictation: not typed (${reason}), the text goes to the clipboard`,
+      );
+    },
+  );
 });

@@ -7,6 +7,7 @@ import { SpeechEngine } from '@main/speech/engine';
 import type { SpeechPackManager } from '@main/speech/packManager';
 import type { ResultOf, WorkerRequestBody, WorkerResult } from '@main/speech/protocol';
 import type { SpeechWorker } from '@main/speech/workerClient';
+import { createFakeLogger, loggedText } from '../commands/helpers';
 
 const logger: Logger = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() };
 
@@ -89,6 +90,7 @@ function setup(
     key?: string | null;
     fetch?: typeof fetch;
     idleMs?: number;
+    logger?: Logger;
   } = {},
 ) {
   const { packs, set } = fakePacks(options.ready ?? ['supertonic-3', 'whisper-small']);
@@ -105,7 +107,7 @@ function setup(
     settings: () => settings,
     keys: { get: () => (options.key === undefined ? null : options.key) },
     fetch: options.fetch ?? vi.fn(),
-    logger,
+    logger: options.logger ?? logger,
     idleMs: options.idleMs ?? 1000,
     threads: 2,
   });
@@ -218,6 +220,38 @@ describe('SpeechEngine.synthesize', () => {
     workers.length = 0;
     await expect(engine.synthesize({ text: 'Hello again', lang: 'en' })).rejects.toThrow();
     expect(workers).toHaveLength(1);
+  });
+
+  it('writes what kind of failure a model had, and not its words, which can hold a path', async () => {
+    const log = createFakeLogger();
+    const { engine } = setup({
+      logger: log,
+      handler: () => {
+        throw new RangeError('Cannot open C:\\Users\\Priya\\quietly\\tango.onnx');
+      },
+    });
+    await expect(engine.synthesize({ text: 'Hello there', lang: 'en' })).rejects.toThrow(
+      /speech engine could not start/,
+    );
+    expect(log.error).toHaveBeenCalledWith(
+      'Loading a speech model failed',
+      expect.stringMatching(/^RangeError(?: \||$)/),
+    );
+    expect(loggedText(log)).not.toMatch(/Priya|quietly|tango/);
+  });
+
+  it('writes what kind of failure a listener had, and not its words', async () => {
+    const log = createFakeLogger();
+    const { engine } = setup({ logger: log });
+    engine.onState(() => {
+      throw new RangeError('Priya quietly tango');
+    });
+    await engine.synthesize({ text: 'Hello there', lang: 'en' });
+    expect(log.warn).toHaveBeenCalledWith(
+      'Speech listener failed',
+      expect.stringMatching(/^RangeError(?: \||$)/),
+    );
+    expect(loggedText(log)).not.toMatch(/Priya|quietly|tango/);
   });
 });
 
