@@ -8,9 +8,15 @@ import { AiError, failureMessage } from './errors';
  */
 export const MAX_SSE_LINE_CHARS = 1_000_000;
 
+/** Where a line ends: a line feed or a carriage return, which is also the first half of a pair of the two. */
+const LINE_END = /[\r\n]/;
+
 /**
- * Yields the payload of every `data:` line of a server-sent-events body until `[DONE]`. A line longer than
- * `MAX_SSE_LINE_CHARS` is a failure of the server (`label` is what the message calls it), and the body is given up on.
+ * Yields the payload of every `data:` line of a server-sent-events body until `[DONE]`. A line ends the way the standard
+ * allows, with a line feed, a carriage return and a line feed, or a carriage return alone; when a carriage return and a
+ * line feed come together, the second ends an empty line, which says nothing, so a pair that is cut between two pieces
+ * of the body is read like any other. A line longer than `MAX_SSE_LINE_CHARS` is a failure of the server (`label` is
+ * what the message calls it), and the body is given up on.
  */
 export async function* readSse(
   body: ReadableStream<Uint8Array>,
@@ -27,9 +33,9 @@ export async function* readSse(
       const { done, value } = await reader.read();
       if (done) break;
       buffer += decoder.decode(value, { stream: true });
-      for (let end = buffer.indexOf('\n'); end >= 0; end = buffer.indexOf('\n')) {
+      for (let end = buffer.search(LINE_END); end >= 0; end = buffer.search(LINE_END)) {
         if (end > MAX_SSE_LINE_CHARS) throw tooLong();
-        const payload = payloadOf(buffer.slice(0, end).replace(/\r$/, ''));
+        const payload = payloadOf(buffer.slice(0, end));
         buffer = buffer.slice(end + 1);
         if (payload === '[DONE]') return;
         if (payload) yield payload;
