@@ -347,6 +347,7 @@ function setup(
     run,
     sleep,
     read,
+    tools,
     toolNames,
     acting,
     hands,
@@ -424,6 +425,16 @@ describe('the tools that need a picture, for a model that cannot be shown one', 
     sees.value = true;
     const second = await run(begin('task-2'), 'use_screen', reason);
     expect(second.observation).toContain('Begin with look_at_screen');
+  });
+
+  it('describes the tools that it opens as named in its answer: what it says in advance is true for a model that cannot see too', () => {
+    const { tools } = setup({ ui: { reader } });
+    const description = tools.find((tool) => tool.name === 'use_screen')?.description ?? '';
+    expect(description).toContain('its answer names them');
+    // The same words go to every model, so they promise none of the tools that need a picture.
+    expect(description).not.toMatch(
+      /\b(look|click|clicking|type|typing|scroll|scrolling|drag|press)\b/i,
+    );
   });
 });
 

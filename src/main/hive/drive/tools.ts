@@ -1281,7 +1281,7 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
   const useScreen = defineTool({
     name: 'use_screen',
     description:
-      'Switch to working the screen: looking at it, clicking, typing, pressing keys, scrolling. Use it only when no other tool can do what is asked, for example to click a button in an app that has no command of its own. Say in a few words why no other tool can. The user is asked first. After it, the tools to look at the screen and to click, type, press keys, scroll and drag are there for this task.',
+      'Switch to working the screen, for a task that needs an app that has no command of its own. Use it only when no other tool can do what is asked, and say in a few words why no other tool can. The user is asked first. Which tools it opens for this task depends on the model that runs it and on this PC: its answer names them, and those are the ones to use.',
     args: z.object({ reason: line(MAX_REASON_CHARS) }).strict(),
     plan: ({ reason }, ctx) => ({
       ok: true,
