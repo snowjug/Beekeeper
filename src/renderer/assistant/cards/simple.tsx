@@ -26,6 +26,7 @@ const TONE_STYLES: Record<StatusCard['tone'], string> = {
 /** Compact result of an action ("Opening Notepad", "Volume 40 percent", errors). */
 export function StatusCardView({ card, index }: { card: StatusCard; index: number }) {
   const controller = useController();
+  const actions = card.actions ?? [];
   return (
     <motion.div
       layout="position"
@@ -35,7 +36,9 @@ export function StatusCardView({ card, index }: { card: StatusCard; index: numbe
       animate="visible"
       exit="exit"
       role={card.tone === 'error' ? 'alert' : undefined}
-      className="bk-glass-card flex items-center gap-3 rounded-card px-4 py-3 text-fg"
+      // The choices go on the line of the words when they fit and under them when they do not, and no word, however long,
+      // is let out of its column onto them.
+      className="bk-glass-card flex flex-wrap items-center gap-x-3 gap-y-2.5 rounded-card px-4 py-3 text-fg"
       data-card-kind="status"
     >
       <span
@@ -43,20 +46,25 @@ export function StatusCardView({ card, index }: { card: StatusCard; index: numbe
       >
         <Icon name={card.icon} size={19} />
       </span>
-      <div className="min-w-0 flex-1" data-selectable="true">
+      <div className="min-w-0 grow basis-48 [overflow-wrap:anywhere]" data-selectable="true">
         <p className="text-[15px] font-semibold">{card.title}</p>
         {card.detail ? <p className="mt-0.5 text-[13px] text-fg-muted">{card.detail}</p> : null}
       </div>
-      {(card.actions ?? []).map((action) => (
-        <Button
-          key={`${action.type}-${action.label}`}
-          size="sm"
-          variant="secondary"
-          onClick={() => void controller.runAction(action)}
-        >
-          {action.label}
-        </Button>
-      ))}
+      {actions.length === 0 ? null : (
+        <div className="ml-auto flex max-w-full min-w-0 flex-wrap justify-end gap-2">
+          {actions.map((action) => (
+            <Button
+              key={`${action.type}-${action.label}`}
+              size="sm"
+              variant="secondary"
+              className="max-w-full"
+              onClick={() => void controller.runAction(action)}
+            >
+              <span className="truncate">{action.label}</span>
+            </Button>
+          ))}
+        </div>
+      )}
     </motion.div>
   );
 }
