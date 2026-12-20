@@ -1395,6 +1395,203 @@ describe('a window that may not be looked at, beside the one in front', () => {
   });
 });
 
+describe('a window that may not be looked at, in front on a monitor that the picture does not show', () => {
+  const ONE = { x: 0, y: 0, width: 1280, height: 720 };
+  const TWO = { x: 1280, y: 0, width: 1280, height: 720 };
+  const BOTH = { x: 0, y: 0, width: 2560, height: 720 };
+  const VAULT: WindowInfo = { title: 'Vault - KeePass', app: 'keepass' };
+  const mayLookAt = (window: WindowInfo): boolean => !/keepass/.test(window.app ?? '');
+  /** The picture of both monitors, and of the first alone, with the window that the engine says is in front. */
+  const whole = (png: string, front: WindowInfo): ScreenView => ({
+    ...twoMonitors(png),
+    bounds: BOTH,
+    activeWindow: front,
+  });
+  const alone = (png: string, front: WindowInfo): ScreenView => ({
+    ...twoMonitors(png, 'DISPLAY1'),
+    bounds: ONE,
+    activeWindow: front,
+  });
+  const notepad = () => win('notepad.exe', 'Untitled - Notepad', ONE);
+  const vault = () => win('keepass.exe', 'Vault - KeePass', TWO);
+  /** The vault is on the second monitor and in front: the user is working in it, and the task on the first. */
+  function inFront(): FakeWindows {
+    const windows = new FakeWindows([vault(), notepad()]);
+    windows.front = windows.windows?.[0];
+    return windows;
+  }
+
+  it('lets a task whose first look was refused still choose the monitor that is safe, and tells it which there are', async () => {
+    const { run, begin, desktop, read } = setup({
+      screens: [whole('all', VAULT), alone('one', VAULT)],
+      windows: inFront(),
+      mayLookAt,
+      screenText: 'Master password: hunter2',
+    });
+    const task = begin();
+    const blocked = await run(task, 'look_at_screen');
+    expect(blocked.status).toBe('failed');
+    expect(blocked.pictures).toBeUndefined();
+    expect(JSON.stringify(blocked)).not.toMatch(/keepass|vault|hunter2/i);
+    // The names of the monitors are no secret, and are how one of them is asked for.
+    expect(blocked.observation).toContain('DISPLAY1 (the main one)');
+    expect(blocked.observation).toContain('DISPLAY2');
+    expect(read).not.toHaveBeenCalled();
+
+    desktop.index = 1;
+    const safe = await run(task, 'look_at_screen', { monitor: 'DISPLAY1' });
+    expect(safe.status).toBe('done');
+    expect(pixels(safe)).toEqual(['one']);
+    expect(desktop.observed.at(-1)).toEqual({ monitor: 'DISPLAY1' });
+    // The window in front is on the other monitor, and is not named to the model.
+    expect(JSON.stringify(safe)).not.toMatch(/keepass|vault/i);
+  });
+
+  it('says nothing of monitors when a look is refused on a screen that has only one', async () => {
+    const { run, begin } = setup({
+      screens: [screen('vault', VAULT)],
+      mayLookAt,
+    });
+    expect((await run(begin(), 'look_at_screen')).observation).not.toMatch(/monitor/i);
+  });
+
+  it('does not hold back a look at one monitor because the window in front is on another', async () => {
+    const windows = new FakeWindows([notepad()]);
+    const { run, begin, desktop } = setup({
+      screens: [whole('all', NOTEPAD), alone('one', VAULT)],
+      windows,
+      mayLookAt,
+    });
+    const task = begin();
+    expect((await run(task, 'look_at_screen')).status).toBe('done');
+    // The user opens the vault on the second monitor, and it is in front.
+    windows.windows = [vault(), notepad()];
+    windows.front = windows.windows[0];
+    desktop.index = 1;
+
+    const outcome = await run(task, 'look_at_screen', { monitor: 'DISPLAY1' });
+
+    expect(outcome.status).toBe('done');
+    expect(pixels(outcome)).toEqual(['one']);
+    expect(JSON.stringify(outcome)).not.toMatch(/keepass|vault/i);
+  });
+
+  it('still holds back the look at both monitors, which has the window in it', async () => {
+    const { run, begin } = setup({
+      screens: [whole('all', VAULT)],
+      windows: inFront(),
+      mayLookAt,
+    });
+    const outcome = await run(begin(), 'look_at_screen');
+    expect(outcome.status).toBe('failed');
+    expect(outcome.pictures).toBeUndefined();
+  });
+
+  /**
+   * The vault is in front on the second monitor, and the task looks at the first alone: a look that the rule holds back, as
+   * the model is told, and not one that fails for another reason.
+   */
+  async function lookedAtFirstAlone(
+    prepare: (windows: FakeWindows, desktop: FakeDesktop) => void,
+    windowsOnScreen: () => ProbedWindow[] = () => [vault(), notepad()],
+  ) {
+    const windows = new FakeWindows([notepad()]);
+    const { run, begin, desktop } = setup({
+      screens: [whole('all', NOTEPAD), alone('one', VAULT)],
+      windows,
+      mayLookAt,
+    });
+    const task = begin();
+    await run(task, 'look_at_screen');
+    windows.windows = windowsOnScreen();
+    windows.front = windows.windows[0];
+    desktop.index = 1;
+    prepare(windows, desktop);
+    return run(task, 'look_at_screen', { monitor: 'DISPLAY1' });
+  }
+
+  it.each([
+    [
+      'before the picture is taken, nor after it',
+      (windows: FakeWindows) => {
+        windows.front = null;
+      },
+    ],
+    [
+      'after the picture was taken',
+      (windows: FakeWindows, desktop: FakeDesktop) => {
+        desktop.whileObserving = () => {
+          desktop.whileObserving = null;
+          windows.front = null;
+        };
+      },
+    ],
+  ])(
+    'still holds back a look when it cannot be told where the window in front is %s',
+    async (_when, prepare) => {
+      const outcome = await lookedAtFirstAlone(prepare);
+      expect(outcome.status).toBe('failed');
+      expect(outcome.pictures).toBeUndefined();
+      expect(outcome.observation).toContain('never looks at');
+    },
+  );
+
+  it.each([
+    [
+      'in front of the first monitor when the picture was done',
+      (windows: FakeWindows, desktop: FakeDesktop) => {
+        desktop.whileObserving = () => {
+          desktop.whileObserving = null;
+          windows.front = windows.windows?.[1];
+        };
+      },
+      () => [vault(), notepad()],
+    ],
+    [
+      'another one on the second monitor when the picture was done',
+      (windows: FakeWindows, desktop: FakeDesktop) => {
+        desktop.whileObserving = () => {
+          desktop.whileObserving = null;
+          windows.front = windows.windows?.[1];
+        };
+      },
+      () => [vault(), win('chrome.exe', 'Another window', TWO), notepad()],
+    ],
+  ])(
+    'still holds back a look when the window in front was %s: it cannot be told which was in the picture',
+    async (_when, prepare, windowsOnScreen) => {
+      const outcome = await lookedAtFirstAlone(prepare, windowsOnScreen);
+      expect(outcome.status).toBe('failed');
+      expect(outcome.pictures).toBeUndefined();
+      expect(outcome.observation).toContain('never looks at');
+    },
+  );
+
+  it('does not hold back the picture that a step ends with because the window in front is on another monitor', async () => {
+    const windows = new FakeWindows([notepad()]);
+    const { run, begin, desktop } = setup({
+      screens: [whole('all', NOTEPAD), alone('one', NOTEPAD), alone('after', VAULT)],
+      windows,
+      mayLookAt,
+    });
+    const task = begin();
+    await run(task, 'look_at_screen');
+    desktop.index = 1;
+    await run(task, 'look_at_screen', { monitor: 'DISPLAY1' });
+    // While the step is done the vault comes to the front, on the other monitor.
+    desktop.whileActing = () => {
+      windows.windows = [vault(), notepad()];
+      windows.front = windows.windows[0];
+    };
+
+    const clicked = await run(task, 'click', { x: 0.5, y: 0.5, what: 'the text' });
+
+    expect(clicked.status).toBe('done');
+    expect(pixels(clicked)).toEqual(['after']);
+    expect(JSON.stringify(clicked)).not.toMatch(/keepass|vault/i);
+  });
+});
+
 describe('acting on the screen', () => {
   it('is refused until the task has looked: no clicking blind', async () => {
     const { run, begin, desktop, approvals } = setup();
