@@ -778,6 +778,24 @@ All notable changes to Beekeeper are documented here. The format follows
   one that was still being decoded. A clip that cannot be decoded no longer makes the speech be told over while the
   others still play (a conversation opened the microphone over them), and a first sentence that cannot be played stops what was
   queued after it, tells no end and lets the voice of Windows say the whole answer.
+- **A value in quotes that has a doubled quote in it, or that goes over several lines, is redacted whole.** `password: 'alpha''bravo'`
+  (YAML writes an apostrophe inside single quotes as two), `"alpha""bravo"` (SQL and CSV) and a value in quotes that went over a
+  line break were read up to the first of the two quotes, or the first line break, and the rest of the credential stayed in the
+  audit log and the log file behind the mark. A value in quotes is now read to its closing quote over up to 20 line breaks (one
+  of Windows is one), and one whose quote does not close within them goes to the end of its first line, as one never closed always did.
+- **A private key block whose end was cut off is redacted whatever its armour holds.** A text is cut to a length before it is kept (the
+  instruction of a task to 2,000 characters), and the body of a PGP key stayed after `Version: GnuPG v2.0.22 (GNU/Linux)` or a
+  comment with an address or a date. A block that is begun and not ended is now taken as far as 12,000 characters, so ordinary words
+  after a `BEGIN` line that never ends go with it.
+- **A credential whose name is written with `\u` escapes is redacted.** JSON may write any letter of a name as `\uXXXX`
+  (`{"\u0070assword":"..."}` is the name `password` to what reads it), and the value stayed in the log. The text is read once more
+  with its escapes written as the characters that they stand for, up to three levels of a string in a string, and that reading is
+  shown only where it hides something that the others left: a text with an escape in it (PowerShell writes an apostrophe as
+  `\u0027`) and no secret is shown as it was written. Other forms of escape (`\x70`, `&#x70;`, `%70`) are not read.
+- **A chain of local links, each with a `..` in the target, is no longer taken to lead to another PC.** A target with a `..` is read
+  two ways, and the two met the next link of a chain with the same path, so the work doubled at every link and a chain of six local
+  links (a file in a folder that is a link to a folder that is a link, with `..` in each) was refused as if it led to a share. Each
+  path is gone through once; a chain of eight links is resolved, and a longer one is still refused, never let through.
 
 ## [1.1.1] - 2026-11-11
 

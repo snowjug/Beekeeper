@@ -213,8 +213,12 @@ architecture is built around "renderers cannot do anything the main process has 
   `client_secret`, `refreshToken`, `DB_PASSWORD`), also in the quoted form of JSON and YAML and in JSON written inside a string,
   and by the shape of the tokens that services give (OpenAI, GitHub, AWS, Slack and Google keys, a JSON Web Token, a private key
   in PEM form: the whole block, also when a name is written beside it (`private_key=`), when its line breaks are written as `\n`
-  and when it has the headers of an encrypted key, and the armour of a PGP private key), and a value in quotes is taken as a quoted
-  string is read, all of it, with an escaped quote inside it and however long it is, but a secret that has neither a name nor such a shape is not found; hidden is whatever
+  and when it has the headers of an encrypted key, and the armour of a PGP private key; a block whose end was cut off, as a text
+  that is cut to a length before it is kept leaves it, is taken as far as 12,000 characters whatever its armour holds), also when
+  the name of a credential is written with `\uXXXX` escapes (up to three levels of them), and a value in quotes is taken as a quoted
+  string is read, all of it, with an escaped or a doubled quote inside it (`'alpha''bravo'` of YAML), over up to 20 line breaks and
+  however long it is, but a secret that has neither a name nor such a shape is not found, nor is a name written with another form of
+  escape (`\x70`, `&#x70;`, `%70`); hidden is whatever
   Unicode says is not drawn: zero-width and direction marks,
   variation selectors, fillers, tags, format and control characters). Changes of the Guardian settings are recorded
   there too. The log is tamper-evident, not
