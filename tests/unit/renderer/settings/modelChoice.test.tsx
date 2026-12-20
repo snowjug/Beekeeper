@@ -250,6 +250,51 @@ describe('what stays on the page when the last model is gone', () => {
     h.stop();
   });
 
+  // A read that failed after one that worked, and then a clearing that worked: what is on the page is the clearing.
+  async function clearAfterAFailedRead(configure: (view: View) => void) {
+    const user = userEvent.setup();
+    const reading = { fails: false, used: USED };
+    const { h } = await mount(configure, {
+      used: USED,
+      handlers: {
+        'ai:usage': () => {
+          if (reading.fails) throw new Error('not now');
+          return reading.used;
+        },
+        'ai:clearUsage': () => {
+          reading.used = NOTHING;
+          return NOTHING;
+        },
+      },
+    });
+    const spending = await screen.findByRole('group', { name: 'Spending and usage' });
+    reading.fails = true;
+    await user.click(within(spending).getByRole('button', { name: 'Refresh' }));
+    expect(
+      await within(spending).findByText('The usage could not be read right now.'),
+    ).toBeInTheDocument();
+
+    await user.click(within(spending).getByRole('button', { name: 'Clear usage' }));
+    await user.click(within(spending).getByRole('button', { name: 'Yes, clear it' }));
+    await waitFor(() => expect(h.inputsOf('ai:clearUsage')).toHaveLength(1));
+    return { h, spending };
+  }
+
+  it('no longer says that the usage could not be read once it was cleared', async () => {
+    const { h, spending } = await clearAfterAFailedRead(withAi({ llmProviders: [OLLAMA] }));
+    expect(await within(spending).findByText('Nothing has been used yet.')).toBeInTheDocument();
+    expect(within(spending).queryByText('The usage could not be read right now.')).toBeNull();
+    h.stop();
+  });
+
+  it('leaves no group of usage behind, once it was cleared, when there is no model and no limit', async () => {
+    const { h } = await clearAfterAFailedRead(() => undefined);
+    await waitFor(() =>
+      expect(screen.queryByRole('group', { name: 'Spending and usage' })).toBeNull(),
+    );
+    h.stop();
+  });
+
   it('keeps all of it when the last model is removed from its own card', async () => {
     const user = userEvent.setup();
     const { h } = await mount(withAi({ llmProviders: [OLLAMA], localOnly: true }), {

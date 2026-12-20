@@ -47,6 +47,8 @@ export function SpendingCard() {
     );
     if (result === undefined) return;
     setSummary(result);
+    // What was read before is not what is on the page any more: the clearing was answered with the count as it is now.
+    setFailed(false);
     showToast({ title: 'Usage cleared', tone: 'success' });
   };
 
