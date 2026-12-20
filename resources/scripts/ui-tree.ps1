@@ -41,11 +41,16 @@ param(
 # PowerShell as $null and not as an error (a catch is never reached for it): a flag, a number, a place or a type is never nothing
 # when it is read, so what gave nothing is a read that failed. A text is read through its getter method, which fails when it cannot
 # be read, since a program may give nothing for a text that it has none of (an unnamed pane): that is the empty text. Every word is
-# something an app or a page chose: the caller treats it all as data.
+# something an app or a page chose: the caller treats it all as data. `pids` of a control, and of the words of a box, is told only when
+# the node belongs to a process other than the window's (the one that the caller named), or lies under a node that does: the process
+# of each such node from the window down to it, its own included, once each. A frame, a web view and a window that was put inside
+# another belong to other processes: the caller judges the program of each of them as it judges a window, and leaves out what
+# belongs to, or lies under, one that may not be looked at or that cannot be told. A node that does not say which process it belongs
+# to is a step that failed: it is not listed, nothing under it is walked, and the read is not whole.
 #
 #   data: {"window":{"handle","pid","title","titleEnd","app","x","y","width","height"},
-#          "controls":[{"id","name","kind","x","y","width","height","enabled","focused","state","stateUnread","nameCut"}],
-#          "texts":[{"control","named","text","x","y","width","height"}], "truncated":true|false, "failed":true|false,
+#          "controls":[{"id","name","kind","x","y","width","height","enabled","focused","state","stateUnread","nameCut","pids"?}],
+#          "texts":[{"control","named","text","x","y","width","height","pids"?}], "truncated":true|false, "failed":true|false,
 #          "withheld":true|false, "textCut":true|false, "unreadable":true|false}
 #
 # Each box that gives words says where it is (the place of the box, in the same pixels as the rest): the caller judges from it
@@ -360,11 +365,15 @@ $withheld = $false
 $textCut = $false
 $failedReads = 0
 $visits = 0
-if (-not $unreadable) { $queue.Enqueue(@($walkRoot, 0)) }
+# The processes, other than the window's, that a node belongs to or lies under (see `pids` above): none for the node that the walk
+# starts from, and for each node below the ones of the nodes above it, and its own when it is not the window's.
+$noOthers = [int[]]@()
+if (-not $unreadable) { $queue.Enqueue(@($walkRoot, 0, $noOthers)) }
 
 while (($queue.Count -gt 0 -or $later.Count -gt 0) -and -not $truncated) {
   if ($queue.Count -gt 0) { $item = $queue.Dequeue() } else { $item = $later.Dequeue() }
   $depth = [int]$item[1]
+  $above = [int[]]$item[2]
   # A node whose first child is asked for is a call to another program that may take long: the time is looked at before each.
   if ([DateTime]::UtcNow -gt $deadline) {
     $truncated = $true
@@ -392,6 +401,15 @@ while (($queue.Count -gt 0 -or $later.Count -gt 0) -and -not $truncated) {
       # place that can be used may hold boxes that have). A type that gave nothing gives no name either.
       $kind = $info.ControlType.ProgrammaticName
       if ($null -eq $kind) { throw 'A node cannot be read.' }
+      # Whose the node is is asked of every node, in view or not: what lies under a node of another program is of that program too,
+      # whatever process each node under it belongs to, and the caller judges the programs by these (see `pids` above). A node that
+      # does not say is a step that failed: it is not listed, and nothing under it is walked.
+      $owner = $info.ProcessId
+      if ($null -eq $owner) { throw 'A node cannot be read.' }
+      $others = $above
+      if ($owner -ne $ProcessId -and $above -notcontains $owner) { $others = [int[]](@($above) + [int]$owner) }
+      $othersJson = ''
+      if ($others.Count -gt 0) { $othersJson = ',"pids":[' + ($others -join ',') + ']' }
       # An edit box or a document is told from one that holds a secret before anything of it is kept or walked. A box that holds one,
       # or of which a property that it is told by cannot be read (so that it is not known to hold none), gives only what is
       # generic of it: what kind of control it is, where it is, whether it is enabled and has the keys. Not its name (some
@@ -437,7 +455,7 @@ while (($queue.Count -gt 0 -or $later.Count -gt 0) -and -not $truncated) {
             ',"kind":' + (ConvertTo-JsonString $kind) + ',' + (Get-RectJson $rect) +
             ',"enabled":' + (ConvertTo-JsonBool $enabled) + ',"focused":' + (ConvertTo-JsonBool $focused) +
             ',"state":' + (ConvertTo-JsonString $state) + ',"stateUnread":' + (ConvertTo-JsonBool $stateUnread) +
-            ',"nameCut":' + (ConvertTo-JsonBool $nameCut) + '}')
+            ',"nameCut":' + (ConvertTo-JsonBool $nameCut) + $othersJson + '}')
           if ($holdsWords -and -not $secret) {
             if ($texts.Count -lt $textLimit) {
               $script:wordsLeft = $false
@@ -449,7 +467,7 @@ while (($queue.Count -gt 0 -or $later.Count -gt 0) -and -not $truncated) {
                 $named = (@(Get-Names $info | Where-Object { -not [string]::IsNullOrEmpty($_) } |
                   ForEach-Object { ConvertTo-JsonString (Cut-Text ([string]$_) $maxNameChars) })) -join ','
                 $texts.Add('{"control":' + (ConvertTo-JsonString $name) + ',"named":[' + $named + '],"text":' +
-                  (ConvertTo-JsonString (Cut-Text $words $charLimit)) + ',' + (Get-RectJson $rect) + '}')
+                  (ConvertTo-JsonString (Cut-Text $words $charLimit)) + ',' + (Get-RectJson $rect) + $othersJson + '}')
               }
             } else {
               $textCut = $true
@@ -473,7 +491,7 @@ while (($queue.Count -gt 0 -or $later.Count -gt 0) -and -not $truncated) {
           $partial = $true
         }
       } elseif ($depth -lt $maxDepth) {
-        if ($offscreen) { $later.Enqueue(@($child, ($depth + 1))) } else { $queue.Enqueue(@($child, ($depth + 1))) }
+        if ($offscreen) { $later.Enqueue(@($child, ($depth + 1), $others)) } else { $queue.Enqueue(@($child, ($depth + 1), $others)) }
       } elseif ([DateTime]::UtcNow -gt $deadline) {
         $truncated = $true
       } elseif ($null -ne $walker.GetFirstChild($child)) {

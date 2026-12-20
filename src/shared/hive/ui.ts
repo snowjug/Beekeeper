@@ -102,6 +102,13 @@ export interface UiControl {
    * what the program says of it does not say which of its words lie where. Left out when none does.
    */
   partlyCovered?: true;
+  /**
+   * The processes, other than the window's, that the control belongs to or lies under: its own, when it is not the window's, and
+   * those of the nodes above it that are not either, once each, the one nearest the window first (a frame, a web view, a window
+   * that was put inside another belong to other processes). The program of each is judged as a window of it would be. Left out
+   * when the control is of the window's own process and lies under none of another.
+   */
+  pids?: readonly number[];
 }
 
 /** The words in a document or an edit box of the window, as far as they are in view. */
@@ -116,6 +123,8 @@ export interface UiText {
    * what the program says of them does not say which lie where. Left out when none does.
    */
   partlyCovered?: true;
+  /** The processes, other than the window's, that the control belongs to or lies under (see `UiControl.pids`). Left out when none. */
+  pids?: readonly number[];
 }
 
 export interface UiWindow {
@@ -153,6 +162,11 @@ export interface UiWindow {
    * what is missing goes). Left out when none were.
    */
   controlsCovered?: true;
+  /**
+   * Controls or words were left out because they belong to, or lie under, a program other than the window's that may not be looked
+   * at, or that could not be told (`failed` is true as far as controls go, and `textCut` as far as words go). Left out when none were.
+   */
+  othersLeftOut?: true;
   /** Windows did not let Beekeeper read what is in the window (a program that runs with more rights, for one). */
   unreadable: boolean;
 }

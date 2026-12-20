@@ -280,6 +280,59 @@ describe('what a model is told of a window', () => {
     );
   });
 
+  it('says that part of the window belongs to another program that is not looked at, or could not be told, and was left out, whether the words are asked for or not, and not that a step of reading failed', () => {
+    for (const text of [false, true]) {
+      const said = describeWindow(
+        windowOf([control('Save')], { failed: true, othersLeftOut: true }),
+        1,
+        { text },
+      ).text;
+      expect(said).toContain(
+        'Part of this window belongs to another program that is not looked at, or that could not be told, and was left out',
+      );
+      expect(said).toContain('controls may be missing anywhere in this list');
+      expect(said).not.toContain('A step of reading the window failed');
+      expect(said).not.toContain('near the end');
+    }
+  });
+
+  it('says that part of the window belongs to another program, and that words were not read, when only words were left out', () => {
+    const said = describeWindow(
+      windowOf([control('Save')], { textCut: true, othersLeftOut: true }),
+      1,
+      { text: true },
+    ).text;
+    expect(said).toContain('Part of this window belongs to another program');
+    expect(said).toContain('Some words in the window were not read.');
+    expect(said).not.toContain('controls may be missing');
+  });
+
+  it('says both that part of the window belongs to another program and that part of it was left out for a secret, when both are so', () => {
+    const said = describeWindow(
+      windowOf([control('Save')], { failed: true, othersLeftOut: true, withheld: true }),
+      1,
+      { text: false },
+    ).text;
+    expect(said).toContain('Part of this window belongs to another program');
+    expect(said).toContain('Part of the window was left out because it may hold a secret');
+  });
+
+  it('says both that controls were left out under another window and that part of the window belongs to another program, when both are so', () => {
+    const said = describeWindow(
+      windowOf([control('Save')], { failed: true, othersLeftOut: true, controlsCovered: true }),
+      1,
+      { text: false },
+    ).text;
+    expect(said).toContain('Another window lies over this one');
+    expect(said).toContain('Part of this window belongs to another program');
+  });
+
+  it('says nothing of another program when nothing was left out for one', () => {
+    expect(describeWindow(windowOf([control('Save')]), 1, { text: true }).text).not.toContain(
+      'another program',
+    );
+  });
+
   it('says of a control that another window lies over in part that some of it may be covered, after its states, and of no other control', () => {
     const window = windowOf([
       control('Dear Priya', 'text', { y: 10 }, { partlyCovered: true }),

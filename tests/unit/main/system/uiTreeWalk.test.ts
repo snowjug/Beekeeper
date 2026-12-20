@@ -65,7 +65,7 @@ describe('the walk of ui-tree.ps1', () => {
 
   it('looks at the time before it asks for the first child of a node, and takes the nodes in view before the ones that are off screen', () => {
     expect(CODE).toContain(
-      '$depth = [int]$item[1]\n  if ([DateTime]::UtcNow -gt $deadline) {\n    $truncated = $true\n    break\n  }\n  $child = $null',
+      '$depth = [int]$item[1]\n  $above = [int[]]$item[2]\n  if ([DateTime]::UtcNow -gt $deadline) {\n    $truncated = $true\n    break\n  }\n  $child = $null',
     );
     expect(CODE).toContain(
       'if ($queue.Count -gt 0) { $item = $queue.Dequeue() } else { $item = $later.Dequeue() }',
@@ -83,7 +83,7 @@ describe('the walk of ui-tree.ps1', () => {
     const after = loop.slice(loop.indexOf(walked) + walked.length);
     expect(after).toContain('if ($depth -lt $maxDepth) {');
     expect(after).toContain(
-      'if ($offscreen) { $later.Enqueue(@($child, ($depth + 1))) } else { $queue.Enqueue(@($child, ($depth + 1))) }',
+      'if ($offscreen) { $later.Enqueue(@($child, ($depth + 1), $others)) } else { $queue.Enqueue(@($child, ($depth + 1), $others)) }',
     );
   });
 
@@ -98,12 +98,32 @@ describe('the walk of ui-tree.ps1', () => {
     );
   });
 
+  // What a program shows that belongs to another process than the window's is of that program, and so is everything under it.
+  it("tells for every node the processes, other than the window's, that it belongs to or lies under, and hands them on to what is under it, in view or off screen alike", () => {
+    expect(CODE).toContain('$noOthers = [int[]]@()');
+    expect(CODE).toContain('$queue.Enqueue(@($walkRoot, 0, $noOthers))');
+    expect(CODE).toContain(
+      'if ($owner -ne $ProcessId -and $above -notcontains $owner) { $others = [int[]](@($above) + [int]$owner) }',
+    );
+    expect(CODE).toContain(
+      "if ($others.Count -gt 0) { $othersJson = ',\"pids\":[' + ($others -join ',') + ']' }",
+    );
+    // It is asked of every node before anything of it is kept or walked, and the node itself is told by what it is told of.
+    const asked = CODE.indexOf('$owner = $info.ProcessId');
+    expect(asked).toBeGreaterThan(CODE.indexOf('$kind = $info.ControlType.ProgrammaticName'));
+    expect(asked).toBeLessThan(CODE.indexOf('$secret = Test-Secret $info'));
+    // The processes are told of a control and of the words of a box alike.
+    expect(CODE).toContain("',\"nameCut\":' + (ConvertTo-JsonBool $nameCut) + $othersJson + '}')");
+    expect(CODE).toContain("(Get-RectJson $rect) + $othersJson + '}')");
+  });
+
   // PowerShell gives $null, and no error, for a property whose getter fails, so that no catch is reached: every flag, number, place
   // or type that the walk, the head and the end of the script read is checked for $null before it is used.
   it.each([
     "if ($null -eq $offscreen) { throw 'A node cannot be read.' }",
     "if ($null -eq $rect) { throw 'A node cannot be read.' }",
     "if ($null -eq $kind) { throw 'A node cannot be read.' }",
+    "if ($null -eq $owner) { throw 'A node cannot be read.' }",
     "if ($null -eq $enabled) { throw 'A node cannot be read.' }",
     "if ($null -eq $focused) { throw 'A node cannot be read.' }",
     "if ($null -eq $windowPlace) { throw 'The window cannot be read.' }",

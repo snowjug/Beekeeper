@@ -117,6 +117,13 @@ const ID = /^[0-9.-]*$/;
 
 const number = z.number().finite();
 const place = { x: number, y: number, width: number, height: number };
+/** What a process is numbered by: UI Automation says it as a 32-bit number, and no process has the number zero. */
+const pid = z.number().int().min(1).max(2_147_483_647);
+/**
+ * The processes, other than the window's, that a node belongs to or lies under (its own, and those of the nodes above it): one
+ * for each level of a tree that is gone down at the most, with room to spare.
+ */
+const owners = z.array(pid).max(16).optional();
 
 const ReplySchema = z.object({
   window: z.object({
@@ -142,6 +149,7 @@ const ReplySchema = z.object({
         stateUnread: z.boolean().default(false),
         /** The helper cut the name to what it keeps: what is left of it is no name to tell a control by. */
         nameCut: z.boolean().default(false),
+        pids: owners,
       }),
     )
     .max(MAX_ENTRIES),
@@ -157,6 +165,7 @@ const ReplySchema = z.object({
         named: z.array(z.string()).max(8).default([]),
         text: z.string(),
         ...place,
+        pids: owners,
       }),
     )
     .max(MAX_ENTRIES)
@@ -292,6 +301,12 @@ function stateOf(said: string): UiState {
   return (UI_STATES as readonly string[]).includes(said) ? (said as UiState) : '';
 }
 
+/** The processes, other than the window's, that a node of the reply belongs to or lies under, once each; none when there are none. */
+function foreignPids(said: readonly number[] | undefined, own: number): { pids?: number[] } {
+  const others = Array.from(new Set(said ?? [])).filter((one) => one !== own);
+  return others.length === 0 ? {} : { pids: others };
+}
+
 function controlsOf(
   reply: Reply,
   hidden: Concealed,
@@ -315,6 +330,7 @@ function controlsOf(
           enabled: entry.enabled,
           focused: entry.focused,
           state: '',
+          ...foreignPids(entry.pids, reply.window.pid),
         });
       }
       continue;
@@ -339,6 +355,7 @@ function controlsOf(
       ...(entry.stateUnread || (entry.state !== '' && state === '') ? { stateUnread: true } : {}),
       ...(whole === name ? {} : { fullName: whole }),
       ...(entry.nameCut ? { nameCut: true } : {}),
+      ...foreignPids(entry.pids, reply.window.pid),
     });
   }
   controls.sort((a, b) => rowOf(a) - rowOf(b) || a.rect.x - b.rect.x);
@@ -380,7 +397,12 @@ function textsOf(
     }
     if (Array.from(entry.text).length > MAX_UI_TEXT_CHARS) left = true;
     hidden.note(entry.text, MAX_UI_TEXT_CHARS);
-    texts.push({ control: oneLine(entry.control, MAX_UI_NAME_CHARS, hidden), text, rect: where });
+    texts.push({
+      control: oneLine(entry.control, MAX_UI_NAME_CHARS, hidden),
+      text,
+      rect: where,
+      ...foreignPids(entry.pids, reply.window.pid),
+    });
   }
   return { texts, cut: left };
 }

@@ -313,11 +313,18 @@ export function describeWindow(
       'Another window lies over this one, and the controls that are under it were left out, so controls may be missing anywhere in this list: a control that is not listed may still be there.',
     );
   }
+  if (window.othersLeftOut === true) {
+    lines.push(
+      window.failed
+        ? 'Part of this window belongs to another program that is not looked at, or that could not be told, and was left out, so controls may be missing anywhere in this list: a control that is not listed may still be there. Use look_at_screen to check what matters.'
+        : 'Part of this window belongs to another program that is not looked at, or that could not be told, and was left out.',
+    );
+  }
   if (window.withheld === true) {
     lines.push(
       'Part of the window was left out because it may hold a secret (a password box, a box that is called like one, or one that could not be told from one): nothing that is in it was read, and controls may be missing anywhere in this list.',
     );
-  } else if (window.failed && window.controlsCovered !== true) {
+  } else if (window.failed && window.controlsCovered !== true && window.othersLeftOut !== true) {
     lines.push(
       'A step of reading the window failed, so controls may be missing anywhere in this list: a control that is not listed may still be there. Use look_at_screen to check what matters.',
     );

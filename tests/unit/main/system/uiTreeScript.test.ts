@@ -55,13 +55,13 @@ describe('ui-tree.ps1', () => {
     );
     const asked = CODE.indexOf('$windowProcess -ne $ProcessId');
     const bound = CODE.indexOf('$walkRoot = $inside');
-    const walked = CODE.indexOf('$queue.Enqueue(@($walkRoot, 0))');
+    const walked = CODE.indexOf('$queue.Enqueue(@($walkRoot, 0, $noOthers))');
     expect(asked).toBeGreaterThan(0);
     // A window of another process is read from the verified window inside it and from nothing else that it holds.
     expect(bound).toBeGreaterThan(asked);
     expect(walked).toBeGreaterThan(bound);
     expect(CODE).toContain('$walkRoot = $window\n');
-    expect(CODE).not.toContain('$queue.Enqueue(@($window, 0))');
+    expect(CODE).not.toContain('$queue.Enqueue(@($window, 0, $noOthers))');
     expect(CODE).toMatch(/Exit-Failure 'not-found' 'That window belongs to another program now\.'/);
   });
 
@@ -391,6 +391,7 @@ describe('ui-tree.ps1', () => {
       'focused',
       'state',
       'stateUnread',
+      'pids',
       'control',
       'text',
     ]) {

@@ -1013,6 +1013,104 @@ describe('what an app chose to call things', () => {
   });
 });
 
+describe('what belongs to a program other than the window', () => {
+  /** A control as the helper says it, and the processes that it belongs to or lies under besides the window's. */
+  const of = (name: string, y: number, pids?: unknown, kind = 'Button') => ({
+    ...control(name, kind, { x: 110, y }),
+    ...(pids === undefined ? {} : { pids }),
+  });
+
+  it("tells the processes that a control belongs to or lies under, other than the window's, once each and in the order that the helper gave them", async () => {
+    const { reader } = setup(
+      reply({
+        controls: [of('Own', 90), of('Frame', 120, [9001]), of('Deep', 150, [9001, 9002, 9001])],
+      }),
+    );
+    const window = await reader.read(TARGET, SIGNAL);
+    expect(window.controls.map((one) => [one.name, one.pids])).toEqual([
+      ['Own', undefined],
+      ['Frame', [9001]],
+      ['Deep', [9001, 9002]],
+    ]);
+  });
+
+  it('tells them for the words of a box too, as for the box', async () => {
+    const { reader } = setup(
+      reply({
+        controls: [],
+        texts: [
+          { control: 'Page', named: ['Page'], text: 'words of the page', ...BOX, pids: [9001] },
+          { control: 'Notes', named: ['Notes'], text: 'words of the window', ...NOTES_BOX },
+        ],
+      }),
+    );
+    const window = await reader.read(TARGET, SIGNAL);
+    expect(window.texts.map((one) => [one.control, one.pids])).toEqual([
+      ['Page', [9001]],
+      ['Notes', undefined],
+    ]);
+  });
+
+  it('does not tell the process of the window itself: it is the one that was asked for, and the window is judged by it', async () => {
+    const { reader } = setup(
+      reply({
+        controls: [
+          of('Same', 90, [4242]),
+          of('Mixed', 120, [4242, 9001]),
+          of('Other', 150, [9001]),
+        ],
+      }),
+    );
+    const window = await reader.read(TARGET, SIGNAL);
+    expect(window.controls.map((one) => [one.name, one.pids])).toEqual([
+      ['Same', undefined],
+      ['Mixed', [9001]],
+      ['Other', [9001]],
+    ]);
+  });
+
+  it('tells them for a box that holds a secret too: what is generic of it is of the program that it belongs to', async () => {
+    const { reader } = setup(
+      reply({ controls: [of('Card number', 90, [9001], 'Edit'), of('Next', 150)] }),
+    );
+    const window = await reader.read(TARGET, SIGNAL);
+    expect(window.controls[0]).toMatchObject({ name: '', kind: 'edit box', pids: [9001] });
+    expect(window.controls[1]?.pids).toBeUndefined();
+  });
+
+  it.each([
+    ['text', '9001'],
+    ['zero', 0],
+    ['a negative number', -5],
+    ['a fraction', 1.5],
+    ['more than a process is numbered by', 2 ** 31],
+    ['nothing', null],
+  ])('does not trust a reply whose list of processes holds %s', async (_what, pid) => {
+    const { reader, logger } = setup(reply({ controls: [of('Frame', 120, [pid])] }));
+    expect(await codeOf(reader.read(TARGET, SIGNAL))).toBe('failed');
+    expect(logger.warn).toHaveBeenCalled();
+  });
+
+  it.each([
+    ['a number', 9001],
+    ['an object', { 9001: true }],
+    ['more processes than a tree is deep', Array.from({ length: 17 }, (_, at) => at + 9001)],
+  ])('does not trust a reply whose list of processes is %s', async (_what, pids) => {
+    const { reader } = setup(reply({ controls: [of('Frame', 120, pids)] }));
+    expect(await codeOf(reader.read(TARGET, SIGNAL))).toBe('failed');
+  });
+
+  it('does not trust a reply whose list of processes for the words of a box is not numbers', async () => {
+    const { reader } = setup(
+      reply({
+        controls: [],
+        texts: [{ control: 'Page', named: [], text: 'words', ...BOX, pids: ['9001'] }],
+      }),
+    );
+    expect(await codeOf(reader.read(TARGET, SIGNAL))).toBe('failed');
+  });
+});
+
 describe('when the helper does not deliver', () => {
   it.each([
     ['unsupported', 'unavailable'],

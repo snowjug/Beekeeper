@@ -539,6 +539,8 @@ export interface WalkNode {
   firstChildDelayMs?: number;
   /** Reading what the node is (its `Current`) takes this long. */
   readDelayMs?: number;
+  /** The process that the node belongs to: the one of the window when left out. */
+  process?: number;
 }
 
 /** What the script is told besides the nodes: the numbers it was started with, and the window. */
@@ -590,6 +592,11 @@ export interface WalkControl {
   stateUnread: boolean;
   /** The name was cut to the length that the script keeps: what is left of it cannot tell controls apart. */
   nameCut: boolean;
+  /**
+   * The processes, other than the window's, that the control belongs to or lies under (the process of the control, and of every
+   * node above it that has one of another): none when it belongs to the window's own and lies under none of another.
+   */
+  pids?: readonly number[];
 }
 
 export interface WalkText {
@@ -601,11 +608,13 @@ export interface WalkText {
   y: number;
   width: number;
   height: number;
+  /** The processes, other than the window's, that the box belongs to or lies under: none when it is of the window's own. */
+  pids?: readonly number[];
 }
 
 /** A box with its words as far as a case says of it: where the box is is not looked at when the case leaves it out. */
 export type WalkTextFact = Pick<WalkText, 'control' | 'named' | 'text'> &
-  Partial<Pick<WalkText, 'x' | 'y' | 'width' | 'height'>>;
+  Partial<Pick<WalkText, 'x' | 'y' | 'width' | 'height' | 'pids'>>;
 
 /** What the reply of the script is held to. What a case leaves out is held to be nothing: no word cut, nothing cut short. */
 export interface WalkFacts {
@@ -936,6 +945,7 @@ export const WALK_CASES: readonly WalkCase[] = [
     'ProgrammaticName',
     'IsEnabled',
     'HasKeyboardFocus',
+    'ProcessId',
   ].map(failingProperty),
   {
     key: 'what is not read of a control that is off screen is not a failed read, whatever it would have said',
@@ -952,7 +962,7 @@ export const WALK_CASES: readonly WalkCase[] = [
   },
   // What a node is, is asked of every node, for an edit box or a document that is off screen may hold a secret with boxes in view
   // under it: a node of which that cannot be told is not known to hold none, and nothing is read under it.
-  ...(['ControlType', 'ProgrammaticName'] as const).map((property): WalkCase => ({
+  ...(['ControlType', 'ProgrammaticName', 'ProcessId'] as const).map((property): WalkCase => ({
     key: `a control that is off screen and whose ${property} cannot be read is a step that failed: it is not known to hold no secret, so what is under it is not walked, and its next sibling is read`,
     nodes: [
       { id: 'A', parent: 'root', offscreen: true, fails: [property] },
@@ -1996,6 +2006,103 @@ export const WALK_CASES: readonly WalkCase[] = [
     setup: { maxControls: 3 },
     facts: { listed: ['A', 'A', 'A'], truncated: true },
   },
+  // What a program shows that belongs to another process than the window's (a frame, a web view, a window that was put inside
+  // another) is told by that process, and so is everything under it, whatever the process of each node under it: the caller judges
+  // the program of each process as it judges a window, and leaves out what lies under one that may not be looked at.
+  {
+    key: 'a node that belongs to another process is told by that process, and so is everything under it, of whatever process: what lies beside it is told by none',
+    nodes: [
+      { id: 'Own', parent: 'root', kind: 'Button' },
+      { id: 'Frame', parent: 'root', name: 'FRAME-OF-9001', process: 9001 },
+      { id: 'Beside', parent: 'root', kind: 'Button' },
+      { id: 'Inner', parent: 'Frame', kind: 'Button', name: 'INNER-OF-9001', process: 9001 },
+      { id: 'Mine', parent: 'Frame', kind: 'Button', name: 'MINE-UNDER-9001' },
+      { id: 'Deep', parent: 'Frame', name: 'DEEP-OF-9002', process: 9002 },
+      { id: 'Deeper', parent: 'Deep', kind: 'Button', name: 'DEEPER-OF-9001', process: 9001 },
+    ],
+    facts: {
+      listed: [
+        'Own',
+        'FRAME-OF-9001',
+        'Beside',
+        'INNER-OF-9001',
+        'MINE-UNDER-9001',
+        'DEEP-OF-9002',
+        'DEEPER-OF-9001',
+      ],
+      controls: [
+        { pids: [] },
+        { pids: [9001] },
+        { pids: [] },
+        { pids: [9001] },
+        { pids: [9001] },
+        { pids: [9001, 9002] },
+        { pids: [9001, 9002] },
+      ],
+    },
+    reads: {
+      without: [
+        'FRAME-OF-9001',
+        'INNER-OF-9001',
+        'MINE-UNDER-9001',
+        'DEEP-OF-9002',
+        'DEEPER-OF-9001',
+      ],
+      with: ['Own', 'Beside'],
+    },
+  },
+  {
+    key: "the words of a box that belongs to another process are told by that process, as the box is, and those of a box of the window's own are told by none",
+    nodes: [
+      { id: 'Notes', parent: 'root', kind: 'Edit', ranges: ['own words'] },
+      {
+        id: 'Page',
+        parent: 'root',
+        kind: 'Document',
+        name: 'A page of 9001',
+        ranges: ['words of 9001'],
+        process: 9001,
+      },
+    ],
+    facts: {
+      listed: ['Notes', 'A page of 9001'],
+      controls: [{ pids: [] }, { pids: [9001] }],
+      texts: [
+        { control: 'Notes', named: ['Notes'], text: 'own words\n', pids: [] },
+        {
+          control: 'A page of 9001',
+          named: ['A page of 9001'],
+          text: 'words of 9001\n',
+          pids: [9001],
+        },
+      ],
+    },
+    reads: { without: ['A page of 9001', 'words of 9001'], with: ['Notes', 'own words'] },
+  },
+  {
+    key: 'a node that is off screen and belongs to another process tells what is under it by that process',
+    nodes: [
+      { id: 'Hidden', parent: 'root', offscreen: true, process: 9001 },
+      { id: 'Shown', parent: 'Hidden', kind: 'Button', name: 'SHOWN-OF-9001' },
+    ],
+    facts: { listed: ['SHOWN-OF-9001'], controls: [{ pids: [9001] }] },
+    reads: { without: ['SHOWN-OF-9001'], with: [] },
+  },
+  {
+    key: 'a box that holds a secret and belongs to another process gives only what is generic of it, and is told by that process: nothing under it is read',
+    nodes: [
+      { id: 'Pin', parent: 'root', kind: 'Edit', name: 'PIN', password: true, process: 9001 },
+      { id: 'PinText', parent: 'Pin', kind: 'Text', name: `${SECRET_MARK}OF-9001`, process: 9001 },
+      { id: 'Next', parent: 'root' },
+    ],
+    facts: {
+      listed: ['', 'Next'],
+      controls: [{ ...GENERIC_BOX, pids: [9001] }, { pids: [] }],
+      failed: true,
+      withheld: true,
+    },
+    reads: { without: [SECRET_MARK, 'PIN'], with: ['Next'] },
+  },
 ];
 
 /** What the program says of one walk. */
@@ -2072,6 +2179,15 @@ const only = (from: object, keys: readonly string[]): Record<string, unknown> =>
     keys.map((key): [string, unknown] => [key, (from as Record<string, unknown>)[key]]),
   );
 
+/** What a case says of an entry of the reply: the fields that it names, and for the processes that it names none when the entry has none. */
+const entryFacts = (entry: object, wanted: object | undefined): Record<string, unknown> => {
+  const keys = Object.keys(wanted ?? {});
+  const picked = only(entry, keys);
+  return keys.includes('pids')
+    ? { ...picked, pids: (entry as { pids?: readonly number[] }).pids ?? [] }
+    : picked;
+};
+
 /** What the program found a walk to come to, cut to what its case speaks of, to be held to `walkExpected`. */
 export function walkObserved(
   facts: WalkFacts,
@@ -2088,12 +2204,8 @@ export function walkObserved(
     listed: reply.controls.map((control) => control.name),
     ...(wanted === undefined
       ? {}
-      : {
-          controls: reply.controls.map((control, at) =>
-            only(control, Object.keys(wanted[at] ?? {})),
-          ),
-        }),
-    texts: reply.texts.map((one, at) => only(one, Object.keys(facts.texts?.[at] ?? {}))),
+      : { controls: reply.controls.map((control, at) => entryFacts(control, wanted[at])) }),
+    texts: reply.texts.map((one, at) => entryFacts(one, facts.texts?.[at])),
     ...(facts.asked === undefined ? {} : { asked: only(walk.asked, Object.keys(facts.asked)) }),
     truncated: reply.truncated,
     failed: reply.failed,
@@ -2402,6 +2514,8 @@ function New-StandInTree {
     if ($null -eq $one) { continue }
     $node = New-StandInNode ([string]$one.name)
     $info = $node.Data
+    $info.Process = $Process
+    if ($null -ne $one.process) { $info.Process = [int]$one.process }
     $info.Kind = New-Object Fixture.ControlTypeInfo
     $info.Kind.Name = 'ControlType.' + [string]$one.kind
     $info.Kind.Fails = (@($one.fails) -contains 'ProgrammaticName')

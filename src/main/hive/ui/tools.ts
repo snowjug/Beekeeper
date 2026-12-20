@@ -36,6 +36,7 @@ import {
   wholeRead,
   type Changes,
 } from './describe';
+import { leaveOutOthers, MAX_OTHER_PROGRAMS, othersOf } from './others';
 import { UiReadError, type WindowReader } from './reader';
 
 /** How long between two reads while a wait watches a window. */
@@ -166,7 +167,7 @@ type Verdict = { ok: true } | { ok: false; message: string };
 /** The window in front, and where the windows are that lie over it (the probe lists the windows from the top down). */
 type Front = { ok: true; window: ProbedWindow; above: UiRect[] } | { ok: false; message: string };
 type Got =
-  | { ok: true; window: ProbedWindow; read: UiWindow }
+  | { ok: true; window: ProbedWindow; read: UiWindow; programs: readonly string[] }
   | { ok: false; other: boolean; message: string };
 
 /** The same window, as long as it lives: whatever its title became meanwhile is for the rules to judge. */
@@ -318,15 +319,52 @@ export function createUiTools(host: UiToolsHost): UiTools {
     if (!host.mayLookAt(namedBy(read.title, second.window))) {
       return { ok: false, other: false, message: host.words.offLimits };
     }
+    // What belongs to another program than the window's own, or lies under what does, is judged by that program: the window
+    // that was judged is no leave to look at what another program shows in it.
+    const judged = await judgeOthers(read, signal);
     // Words that lie under a window that is over the window now, or was when the read began, are not words in view. The program
     // is named as the probe names it (the file of the program, as it is called everywhere else), and not as the helper does.
     return {
       ok: true,
       window: second.window,
       read: {
-        ...leaveOutCovered(read, [...first.above, ...second.above]),
+        ...leaveOutCovered(judged.read, [...first.above, ...second.above]),
         app: second.window.app,
       },
+      programs: judged.programs,
+    };
+  }
+
+  /** What a program that shows part of a window is judged as: it has no title of its own to hold a rule for a title to. */
+  const otherProgram = (app: string): WindowInfo => ({ title: '', app, titleCut: true });
+
+  /**
+   * A read of which what belongs to a program other than the window's has been judged, and the programs that were let in. A
+   * frame, a web view and a window that was put inside another are shown by other processes, which the helper tells for each node
+   * (and for everything under it): the probe says which program each process runs, and a program is judged by `mayLookAt` as a
+   * window of it would be, though without a title (it has none of its own here: a rule that names a title of it applies, as it
+   * does for a title that was cut). What belongs to a program that may not be looked at, or that cannot be told, or that comes
+   * after the most that are judged, and everything under it, is left out of the read, which says so.
+   */
+  async function judgeOthers(
+    read: UiWindow,
+    signal: AbortSignal,
+  ): Promise<{ read: UiWindow; programs: readonly string[] }> {
+    const pids = othersOf(read);
+    if (pids.length === 0) return { read, programs: [] };
+    const letIn = new Map<number, string>();
+    for (const pid of pids.slice(0, MAX_OTHER_PROGRAMS)) {
+      let app: string | null = null;
+      try {
+        app = (await host.windows.program?.(pid, signal)) ?? null;
+      } catch {
+        app = null;
+      }
+      if (app !== null && app !== '' && host.mayLookAt(otherProgram(app))) letIn.set(pid, app);
+    }
+    return {
+      read: leaveOutOthers(read, new Set(letIn.keys())),
+      programs: [...new Set(letIn.values())],
     };
   }
 
@@ -342,27 +380,37 @@ export function createUiTools(host: UiToolsHost): UiTools {
   /**
    * The rules once more, as they are now, for a read that was held to them already. Something is asked of the engine after a
    * read (whether the user took over meanwhile), and the screen may be taken back, or a rule may change, while that is under
-   * way: nothing of the read is kept or handed on when that happened.
+   * way: nothing of the read is kept or handed on when that happened. The programs that the read holds parts of are held to the
+   * rules again as well (`programs`, the ones that were let in).
    */
-  function stillAllowed(got: { window: ProbedWindow; read: UiWindow }): Verdict {
+  function stillAllowed(got: {
+    window: ProbedWindow;
+    read: UiWindow;
+    programs?: readonly string[];
+  }): Verdict {
     const verdict = admit(got.window);
     if (!verdict.ok) return verdict;
-    return host.mayLookAt(namedBy(got.read.title, got.window))
-      ? { ok: true }
-      : { ok: false, message: host.words.offLimits };
+    if (!host.mayLookAt(namedBy(got.read.title, got.window))) {
+      return { ok: false, message: host.words.offLimits };
+    }
+    for (const app of got.programs ?? []) {
+      if (!host.mayLookAt(otherProgram(app))) return { ok: false, message: host.words.offLimits };
+    }
+    return { ok: true };
   }
 
   /**
    * Whether what was read of a window a while ago may still be handed on: the window in front is either that window, which
    * must still be one that may be looked at (the screen is still allowed, and its program and its name now are held to the
-   * rules, and so is every name that the reads were given by the window, as it came back with them), or another, of which
-   * nothing is said. It is asked of Windows once more because time went by since the last read was held to the rules (a read
-   * that did not answer until the end of a wait).
+   * rules, and so is every name that the reads were given by the window, as it came back with them, and every program that they
+   * held parts of), or another, of which nothing is said. It is asked of Windows once more because time went by since the last
+   * read was held to the rules (a read that did not answer until the end of a wait).
    */
   async function stillHolds(
     signal: AbortSignal,
     window: ProbedWindow,
     titles: ReadonlySet<string>,
+    programs: ReadonlySet<string>,
   ): Promise<{ ok: true; other: boolean } | { ok: false; message: string }> {
     const front = await frontWindow(signal);
     if (!front.ok) return front;
@@ -373,6 +421,9 @@ export function createUiTools(host: UiToolsHost): UiTools {
       if (!host.mayLookAt(namedBy(title, front.window))) {
         return { ok: false, message: host.words.offLimits };
       }
+    }
+    for (const app of programs) {
+      if (!host.mayLookAt(otherProgram(app))) return { ok: false, message: host.words.offLimits };
     }
     return { ok: true, other: false };
   }
@@ -594,7 +645,7 @@ export function createUiTools(host: UiToolsHost): UiTools {
           // That window was held to the rules when it was read, and it is held to them once more as it is now, right before
           // something is drawn over it: the screen may have been switched off since, or its title, or what the read called it,
           // may have become one that is never looked at.
-          const verdict = stillAllowed({ window: there, read: got.read });
+          const verdict = stillAllowed({ window: there, read: got.read, programs: got.programs });
           if (!verdict.ok) return host.failure(ctx, verdict.message);
           const shapes: Shape[] = [
             { type: 'box', from: box.from, to: box.to },
@@ -670,6 +721,8 @@ export function createUiTools(host: UiToolsHost): UiTools {
           let partial = false;
           /** What the reads of the wait called the window: held to the rules once more when the end of the wait cuts a read short. */
           const called = new Set<string>();
+          /** The programs, other than the window's, that the reads of the wait held parts of, held to the rules at the same time. */
+          const shown = new Set<string>();
           /** The end of the wait came while a read was under way. */
           let cutOff = false;
           try {
@@ -705,6 +758,7 @@ export function createUiTools(host: UiToolsHost): UiTools {
               const allowed = stillAllowed(got);
               if (!allowed.ok) return host.failure(ctx, allowed.message);
               called.add(got.read.title);
+              for (const app of got.programs) shown.add(app);
               if (got.read.concealed !== '') hidden.push(got.read.concealed);
               // What could not be read says nothing of the window, however it differs from what was read: no evidence
               // of a change, and none that there was no change.
@@ -736,7 +790,7 @@ export function createUiTools(host: UiToolsHost): UiTools {
           }
           if (cutOff) {
             // The signal of the wait has ended: the task's own is the one that a stop of the task reaches.
-            const still = await stillHolds(ctx.signal, base.probed, called);
+            const still = await stillHolds(ctx.signal, base.probed, called, shown);
             if (!still.ok) return host.failure(ctx, still.message);
             other = still.other;
           }
@@ -776,7 +830,7 @@ export function createUiTools(host: UiToolsHost): UiTools {
             // The same for a look of a window that changed under it: what it showed is not used, and says nothing.
             said = CHANGED_WAIT;
           } else if (partial) {
-            said = `No change was seen in what was read in ${elapsed} ${elapsed === 1 ? 'second' : 'seconds'}, but not all of the window was read (it held more than was read, a step of reading it failed, or the words under another window were left out), so it is not known whether the rest changed.`;
+            said = `No change was seen in what was read in ${elapsed} ${elapsed === 1 ? 'second' : 'seconds'}, but not all of the window was read (it held more than was read, a step of reading it failed, the words under another window were left out, or part of it that belongs to another program was left out), so it is not known whether the rest changed.`;
           } else {
             said = [
               `Nothing changed in the window in ${elapsed} ${elapsed === 1 ? 'second' : 'seconds'}.`,

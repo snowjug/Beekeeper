@@ -27,6 +27,7 @@ import { createDriveTools } from '@main/hive/drive/tools';
 import { pixelAt, type ProbedWindow } from '@main/hive/drive/windows';
 import { createToolRunner } from '@main/hive/tools/executor';
 import { Toolbox } from '@main/hive/tools/toolbox';
+import { MAX_OTHER_PROGRAMS } from '@main/hive/ui/others';
 import {
   UiReadError,
   createWindowReader,
@@ -2394,6 +2395,322 @@ describe('when the user takes over the screen while a window is being read', () 
       expect(outcome.observation).toContain('r1.1 button "Save"');
     },
   );
+});
+
+/** The probe of the tests that can also say which program a process runs. */
+class ProgramWindows extends FakeWindows {
+  /** What each process runs; a process that is not here, or is null, cannot be told. */
+  readonly programs = new Map<number, string | null>();
+  /** The processes that were asked about, in order. */
+  readonly lookedUp: number[] = [];
+  /** The processes that the call to Windows fails for. */
+  readonly broken = new Set<number>();
+
+  program(pid: number, _signal: AbortSignal): Promise<string | null> {
+    this.lookedUp.push(pid);
+    if (this.broken.has(pid)) return Promise.reject(new Error('The native call failed'));
+    return Promise.resolve(this.programs.get(pid) ?? null);
+  }
+}
+
+/**
+ * What a window shows that belongs to a program other than its own (a frame, a web view, a window that was put inside another) is
+ * told by the process that owns it, and the program of that process is judged as a window of it would be: what belongs to one that
+ * may not be looked at, or that cannot be told, and what lies under it, is not in what a model is told, and the read says that it
+ * was left out (p4-security-review 3).
+ */
+describe('what belongs to a program other than the window in front', () => {
+  const at = (x: number) => ({ x, y: 300, width: 80, height: 24 });
+  const TRANSFER = control('Transfer money', 'button', { id: '9.1', rect: at(400), pids: [9001] });
+  const CLOSE = control('Close statement', 'button', { id: '9.2', rect: at(500), pids: [9001] });
+  const ZOOM = control('Zoom', 'button', { id: '9.3', rect: at(600), pids: [9002] });
+  const INSIDE = control('Inside the bank', 'button', {
+    id: '9.4',
+    rect: at(700),
+    pids: [9001, 9002],
+  });
+  const BALANCE: UiText = {
+    ...boxOfWords('Statement', 'The balance is 4,321 euros.', {
+      x: 100,
+      y: 520,
+      width: 800,
+      height: 100,
+    }),
+    pids: [9001],
+  };
+  const OWN_WORDS = boxOfWords('Body', 'Dear Priya, the report is ready.');
+  const NOT_BANK = (window: WindowInfo): boolean => window.app !== 'bank.exe';
+
+  /** A window of Notepad with these controls and boxes of words, and a probe that says which program each of these processes runs. */
+  async function reading(
+    controls: UiControl[],
+    texts: UiText[],
+    programs: ReadonlyArray<readonly [number, string | null]>,
+    options: Parameters<typeof setup>[0] = {},
+  ) {
+    const windows = new ProgramWindows([win('notepad', 'Untitled - Notepad')]);
+    for (const [pid, app] of programs) windows.programs.set(pid, app);
+    const made = await started({ windows, ...options });
+    made.reader.answers = [readOf(controls, { texts })];
+    return { ...made, windows };
+  }
+
+  it('tells what belongs to a program that may be looked at as it tells the rest, and asks which program a process runs once for each process, in the order that they come', async () => {
+    const mayLookAt = vi.fn((_window: WindowInfo) => true);
+    const { run, task, windows } = await reading(
+      [SAVE, TRANSFER, CLOSE, ZOOM],
+      [OWN_WORDS, BALANCE],
+      [
+        [9001, 'webview.exe'],
+        [9002, 'viewer.exe'],
+      ],
+      { mayLookAt },
+    );
+    const outcome = await run(task, 'read_window', { text: true });
+    expect(outcome.status).toBe('done');
+    expect(outcome.observation).toContain('button "Save"');
+    expect(outcome.observation).toContain('button "Transfer money"');
+    expect(outcome.observation).toContain('button "Zoom"');
+    expect(outcome.observation).toContain('The balance is 4,321 euros.');
+    expect(outcome.observation).not.toContain('another program');
+    // Nothing of the process or of its program is told to the model.
+    expect(outcome.observation).not.toContain('9001');
+    expect(outcome.observation).not.toContain('webview');
+    expect(windows.lookedUp).toEqual([9001, 9002]);
+    // A program whose own window is not here has no title to hold a rule for a title to: a rule that names one applies.
+    expect(mayLookAt).toHaveBeenCalledWith({ title: '', app: 'webview.exe', titleCut: true });
+    expect(mayLookAt).toHaveBeenCalledWith({ title: '', app: 'viewer.exe', titleCut: true });
+    expect((await run(task, 'read_window', { find: 'transfer' })).observation).toContain(
+      'button "Transfer money"',
+    );
+  });
+
+  it.each([
+    ['the words that are asked for', { text: true }],
+    ['a find for a name of it', { text: true, find: 'Transfer' }],
+    ['a find for the name of its words', { text: true, find: 'Statement' }],
+    ['no words and no find', {}],
+  ] as const)(
+    'tells nothing of what belongs to a program that may not be looked at, whatever the tool is asked for (%s): not its controls, not its words, not which program it is',
+    async (_how, args) => {
+      const { run, task } = await reading(
+        [SAVE, TRANSFER],
+        [OWN_WORDS, BALANCE],
+        [[9001, 'bank.exe']],
+        {
+          mayLookAt: NOT_BANK,
+        },
+      );
+      const outcome = await run(task, 'read_window', args);
+      expect(outcome.status).toBe('done');
+      expect(outcome.observation).not.toContain('Transfer');
+      expect(outcome.observation).not.toContain('Statement');
+      expect(outcome.observation).not.toContain('4,321');
+      expect(outcome.observation).not.toContain('bank');
+      expect(outcome.observation).not.toContain('9001');
+      expect(outcome.observation).toContain('button "Save"');
+      expect(outcome.observation).toContain(
+        'Part of this window belongs to another program that is not looked at, or that could not be told, and was left out',
+      );
+      if ('text' in args) expect(outcome.observation).toContain('Dear Priya');
+    },
+  );
+
+  it.each([
+    ['says nothing of it', (windows: ProgramWindows) => windows.programs.set(9001, null)],
+    ['does not answer for it', (windows: ProgramWindows) => windows.broken.add(9001)],
+  ] as const)(
+    'leaves out what belongs to a process whose program cannot be told, when Windows %s: not knowing is no leave to look',
+    async (_how, undo) => {
+      const { run, task, windows } = await reading(
+        [SAVE, TRANSFER],
+        [BALANCE],
+        [[9001, 'webview.exe']],
+      );
+      undo(windows);
+      const outcome = await run(task, 'read_window', { text: true });
+      expect(outcome.status).toBe('done');
+      expect(outcome.observation).not.toContain('Transfer');
+      expect(outcome.observation).not.toContain('4,321');
+      expect(outcome.observation).toContain('button "Save"');
+      expect(outcome.observation).toContain('Part of this window belongs to another program');
+    },
+  );
+
+  it('leaves out what belongs to another process when the probe cannot say which program a process runs at all', async () => {
+    const { run, task, reader } = await started({
+      windows: new FakeWindows([win('notepad', 'Untitled - Notepad')]),
+    });
+    reader.answers = [readOf([SAVE, TRANSFER], { texts: [BALANCE] })];
+    const outcome = await run(task, 'read_window', { text: true });
+    expect(outcome.observation).not.toContain('Transfer');
+    expect(outcome.observation).not.toContain('4,321');
+    expect(outcome.observation).toContain('button "Save"');
+    expect(outcome.observation).toContain('Part of this window belongs to another program');
+  });
+
+  it('leaves out what lies under a program that may not be looked at, whichever program owns it, and keeps what belongs to a program that may be looked at alone', async () => {
+    const { run, task } = await reading(
+      [SAVE, TRANSFER, INSIDE, ZOOM],
+      [],
+      [
+        [9001, 'bank.exe'],
+        [9002, 'viewer.exe'],
+      ],
+      { mayLookAt: NOT_BANK },
+    );
+    const outcome = await run(task, 'read_window');
+    expect(outcome.observation).not.toContain('Transfer');
+    expect(outcome.observation).not.toContain('Inside the bank');
+    expect(outcome.observation).toContain('button "Zoom"');
+    expect(outcome.observation).toContain('button "Save"');
+  });
+
+  it('asks about at most as many programs as it is willing to judge, and leaves out what belongs to the others', async () => {
+    const pids = Array.from({ length: MAX_OTHER_PROGRAMS + 3 }, (_, at) => 9100 + at);
+    const controls = pids.map((pid, index) =>
+      control(`Other ${String(index)}`, 'button', { id: `9.${String(index)}`, pids: [pid] }),
+    );
+    const { run, task, windows } = await reading(
+      [SAVE, ...controls],
+      [],
+      pids.map((pid) => [pid, `p${String(pid)}.exe`] as const),
+    );
+    const outcome = await run(task, 'read_window');
+    expect(windows.lookedUp).toEqual(pids.slice(0, MAX_OTHER_PROGRAMS));
+    expect(outcome.observation).toContain(`button "Other ${String(MAX_OTHER_PROGRAMS - 1)}"`);
+    expect(outcome.observation).not.toContain(`"Other ${String(MAX_OTHER_PROGRAMS)}"`);
+    expect(outcome.observation).toContain('Part of this window belongs to another program');
+  });
+
+  it('does not say that nothing changed over a window of which part was left out for belonging to another program: it says that it is not known whether the rest changed', async () => {
+    const { run, task, reader } = await reading([SAVE, TRANSFER], [], [[9001, 'bank.exe']], {
+      mayLookAt: NOT_BANK,
+    });
+    expect((await run(task, 'read_window')).status).toBe('done');
+    reader.calls.length = 0;
+    const outcome = await run(task, 'wait_for_change', { seconds: 2 });
+    expect(outcome.status).toBe('done');
+    expect(outcome.observation).not.toContain('Nothing changed');
+    expect(outcome.observation).toContain('belongs to another program was left out');
+    expect(outcome.observation).toContain('not known whether the rest changed');
+  });
+
+  it('does not tell a control of that program as new or as gone when the program is let in or out between two reads: that read was left short', async () => {
+    const mode = { bank: false };
+    const { run, task, reader } = await reading([SAVE, TRANSFER], [], [[9001, 'bank.exe']], {
+      mayLookAt: (window) => !(window.app === 'bank.exe' && !mode.bank),
+    });
+    expect((await run(task, 'read_window')).status).toBe('done');
+    mode.bank = true;
+    reader.calls.length = 0;
+    const outcome = await run(task, 'wait_for_change', { seconds: 2 });
+    expect(outcome.observation).not.toContain('Transfer money');
+    expect(outcome.observation).not.toContain('New:');
+    expect(outcome.observation).not.toContain('Gone:');
+  });
+
+  describe('when a rule or the screen changes after the program of it was judged', () => {
+    it('reads nothing, and keeps nothing, when a program that the read held parts of became one that is never looked at while the engine was asked whether the user took over', async () => {
+      const mode = { refused: false };
+      const { run, task, desktop } = await reading(
+        [SAVE, TRANSFER],
+        [BALANCE],
+        [[9001, 'bank.exe']],
+        {
+          mayLookAt: (window) => !(mode.refused && window.app === 'bank.exe'),
+        },
+      );
+      desktop.peek = () => {
+        mode.refused = true;
+        return Promise.resolve('ready');
+      };
+      const outcome = await run(task, 'read_window', { text: true });
+      expect(outcome.status).toBe('failed');
+      expect(outcome.observation).toContain('never looks at');
+      expect(outcome.observation).not.toContain('Transfer');
+      expect(outcome.observation).not.toContain('Save');
+      expect(outcome.observation).not.toContain('4,321');
+    });
+
+    it('ends a wait, and tells nothing of what it saw, when a program that a poll held parts of became one that is never looked at while the engine was asked', async () => {
+      const mode = { refused: false };
+      const { run, task, desktop, reader } = await reading(
+        [SAVE, TRANSFER],
+        [],
+        [[9001, 'bank.exe']],
+        {
+          mayLookAt: (window) => !(mode.refused && window.app === 'bank.exe'),
+        },
+      );
+      expect((await run(task, 'read_window')).status).toBe('done');
+      reader.answers = [readOf([SAVE, TRANSFER, control('Confidential plan')])];
+      desktop.peek = () => {
+        mode.refused = true;
+        return Promise.resolve('ready');
+      };
+      const outcome = await run(task, 'wait_for_change', { seconds: 2 });
+      expect(outcome.status).toBe('failed');
+      expect(outcome.observation).toContain('never looks at');
+      expect(outcome.observation).not.toContain('Confidential plan');
+    });
+
+    it('says nothing of what a wait saw when a program that its reads held parts of became one that is never looked at as the end of the wait cut a read short', async () => {
+      const mode = { refused: false };
+      const { run, task, reader, deadlines } = await reading(
+        [SAVE, TRANSFER],
+        [],
+        [[9001, 'bank.exe']],
+        {
+          mayLookAt: (window) => !(mode.refused && window.app === 'bank.exe'),
+        },
+      );
+      expect((await run(task, 'read_window')).status).toBe('done');
+      reader.calls.length = 0;
+      reader.answers = [readOf([SAVE, TRANSFER, control('Confidential plan')])];
+      reader.whileReading = (call) => {
+        if (call === 2) reader.hangs = true;
+      };
+      const running = run(task, 'wait_for_change', { seconds: 10 });
+      await vi.waitFor(() => expect(reader.calls).toHaveLength(2));
+      mode.refused = true;
+      deadlines[0]?.end();
+      const outcome = await running;
+      expect(outcome.status).toBe('failed');
+      expect(outcome.observation).toContain('never looks at');
+      expect(outcome.observation).not.toContain('Confidential plan');
+    });
+
+    it('marks a control that belongs to a program that may be looked at, as it marks the others', async () => {
+      const { run, task, desktop } = await reading([SAVE, TRANSFER], [], [[9001, 'webview.exe']]);
+      expect((await run(task, 'look_at_screen')).status).toBe('done');
+      expect((await run(task, 'read_window')).status).toBe('done');
+      const outcome = await run(task, 'highlight_control', { control: 'r1.2' });
+      expect(outcome.status).toBe('done');
+      expect(desktop.shown).toHaveLength(1);
+    });
+
+    it('draws no mark when a program that the read held parts of became one that is never looked at while the window on top of the control was asked for', async () => {
+      const mode = { refused: false };
+      const { run, task, desktop, windows } = await reading(
+        [SAVE, TRANSFER],
+        [],
+        [[9001, 'bank.exe']],
+        {
+          mayLookAt: (window) => !(mode.refused && window.app === 'bank.exe'),
+        },
+      );
+      expect((await run(task, 'look_at_screen')).status).toBe('done');
+      expect((await run(task, 'read_window')).status).toBe('done');
+      windows.whenAsked = (what) => {
+        if (what === 'at') mode.refused = true;
+      };
+      const outcome = await run(task, 'highlight_control', { control: 'r1.2' });
+      expect(outcome.status).toBe('failed');
+      expect(outcome.observation).toContain('never looks at');
+      expect(desktop.shown).toEqual([]);
+    });
+  });
 });
 
 /**
