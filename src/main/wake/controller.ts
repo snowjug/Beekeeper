@@ -1,12 +1,15 @@
 import type { Logger } from '@shared/logger';
 import type { WorkerConfig, WorkerStatus } from '@shared/ipc/types';
 import type { Settings } from '@shared/settings';
+import { DEFAULT_WAKE_PHRASE, normalizePhrase } from '@shared/wake/phrase';
 
 /** Everything the controller needs from the app; injected so the decision logic is unit tested. */
 export interface WakeWordDeps {
   getSettings: () => Settings;
   /** App-protocol URL of the voice model, null until it is downloaded and verified. */
   modelUrl: () => string | null;
+  /** The phrase the user chose; empty or missing means the built-in one. It never turns the wake word on. */
+  wakePhrase?: () => string | null | undefined;
   worker: {
     /** Creates the hidden worker window if needed and sends it the configuration. */
     run: (config: WorkerConfig, paused: boolean) => void;
@@ -21,7 +24,7 @@ export interface WakeWordDeps {
   logger: Logger;
 }
 
-const PHRASES = ['hey beekeeper'];
+const INVALID_PHRASE = 'The wake phrase is not valid. Choose another one in Settings > Voice.';
 
 /**
  * Decides when the wake-word worker runs (spec 4.3): only when the setting is on and the voice model
@@ -54,9 +57,14 @@ export class WakeWordController {
       this.shutDown({ state: 'off', message: 'Download the voice model to use the wake word.' });
       return;
     }
+    const phrase = this.phrase();
+    if (phrase === null) {
+      this.shutDown({ state: 'off', message: INVALID_PHRASE });
+      return;
+    }
     const paused = this.assistantOpen || (voice.wakeWordPauseOnBatterySaver && this.saverOn);
     this.deps.worker.run(
-      { enabled: true, micDeviceId: voice.micDeviceId, modelUrl, phrases: PHRASES },
+      { enabled: true, micDeviceId: voice.micDeviceId, modelUrl, phrases: [phrase] },
       paused,
     );
     if (paused && this.reported.state === 'armed') this.publish({ state: 'paused' });
@@ -87,9 +95,15 @@ export class WakeWordController {
     this.publish(status);
   }
 
-  handleDetected(): void {
+  /**
+   * The worker reports a wake. It counts only while the wake word is armed: a worker that is paused, starting or
+   * stopped may still send what it heard a moment before. When it says which phrase it heard, that has to be the phrase
+   * that is listened for now, so that a wake from before the phrase was edited does not open the bar.
+   */
+  handleDetected(detected: { phrase?: string } = {}): void {
     const { voice } = this.deps.getSettings();
-    if (!voice.wakeWord || this.assistantOpen) return;
+    if (!voice.wakeWord || this.assistantOpen || this.reported.state !== 'armed') return;
+    if (detected.phrase !== undefined && detected.phrase !== this.phrase()) return;
     this.deps.logger.info('Wake word detected');
     this.deps.wake();
   }
@@ -103,6 +117,14 @@ export class WakeWordController {
   private shutDown(status: WorkerStatus): void {
     this.deps.worker.stop();
     this.publish(status);
+  }
+
+  /** The phrase to listen for: the chosen one as it is kept, or the built-in one; null when the chosen one is not valid. */
+  private phrase(): string | null {
+    const chosen = this.deps.wakePhrase?.()?.trim();
+    if (!chosen) return DEFAULT_WAKE_PHRASE;
+    const checked = normalizePhrase(chosen);
+    return checked.ok ? checked.phrase : null;
   }
 
   private publish(status: WorkerStatus): void {
