@@ -1,7 +1,13 @@
 import process from 'node:process';
 import { afterEach, describe, expect, it } from 'vitest';
 import { MicError, openMic } from '@renderer/lib/voice/mic';
-import { ANALYSER_LEVEL, microphoneWorld, type MicFails, type MicWorld } from './micWorld';
+import {
+  ANALYSER_LEVEL,
+  microphoneWorld,
+  type HeldStep,
+  type MicFails,
+  type MicWorld,
+} from './micWorld';
 
 let world: MicWorld | null = null;
 
@@ -213,5 +219,101 @@ describe('openMic: a microphone that fails to open', () => {
     const unhandled = await unhandledDuring(() => expect(openMic('default')).rejects.toBe(failure));
     expect(unhandled).toEqual([]);
     expectLetGo(mic, 1, 4);
+  });
+});
+
+// p4-security-review #2: the stream is live from the moment that getUserMedia gives it, and the permission, the capture module and the
+// context are awaited after that: a caller that stops or hides had no way to let go of it until the whole set-up was over.
+describe('openMic: an attempt that is given up', () => {
+  /** A browser of fakes that makes the steps in `hold` wait for the test. */
+  function held(hold: readonly HeldStep[]): MicWorld {
+    world = microphoneWorld({}, { hold });
+    world.install();
+    return world;
+  }
+
+  const tick = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
+
+  /** What `openMic` comes to, for a test that asks while it is still under way. */
+  const outcomeOf = (opening: Promise<unknown>): Promise<unknown> =>
+    opening.then(
+      () => 'opened',
+      (error: unknown) => error,
+    );
+
+  it.each(['addModule', 'resume'] as const)(
+    'lets go of the stream and the context at once, while %s is waited for, and throws the reason of the abort',
+    async (step) => {
+      const mic = held([step]);
+      const controller = new AbortController();
+      const outcome = outcomeOf(openMic('default', { signal: controller.signal }));
+      await tick();
+      expect(mic.contexts).toHaveLength(1);
+      for (const track of mic.tracks) expect(track.stop).not.toHaveBeenCalled();
+
+      controller.abort();
+
+      // At once: what was waited for has not come back.
+      for (const track of mic.tracks) expect(track.stop).toHaveBeenCalledOnce();
+      expect(mic.contexts[0]?.closes).toBe(1);
+      expect(await outcome).toBe(controller.signal.reason);
+      expect(mic.nodes).toHaveLength(0);
+      for (const track of mic.tracks) expect(track.stop).toHaveBeenCalledOnce();
+      expect(mic.contexts[0]?.closes).toBe(1);
+    },
+  );
+
+  it('lets go of a stream that comes after the abort, at once, and makes nothing for it', async () => {
+    const mic = held(['getUserMedia']);
+    const controller = new AbortController();
+    const outcome = outcomeOf(openMic('default', { signal: controller.signal }));
+    await tick();
+
+    controller.abort();
+    mic.release('getUserMedia');
+
+    expect(await outcome).toBe(controller.signal.reason);
+    for (const track of mic.tracks) expect(track.stop).toHaveBeenCalledOnce();
+    expect(mic.contexts).toHaveLength(0);
+    expect(mic.nodes).toHaveLength(0);
+  });
+
+  it('does not ask for the microphone when the abort came before it', async () => {
+    const mic = browser();
+    const controller = new AbortController();
+    controller.abort();
+
+    await expect(openMic('default', { signal: controller.signal })).rejects.toBe(
+      controller.signal.reason,
+    );
+
+    expect(mic.getUserMedia).not.toHaveBeenCalled();
+  });
+
+  it('makes no node for a context that was let go of, when the step that was waited for comes back all the same', async () => {
+    const mic = held(['addModule']);
+    const controller = new AbortController();
+    const outcome = outcomeOf(openMic('default', { signal: controller.signal }));
+    await tick();
+
+    mic.release('addModule');
+    controller.abort();
+
+    expect(await outcome).toBe(controller.signal.reason);
+    expect(mic.nodes).toHaveLength(0);
+  });
+
+  it('does not let go of a microphone that opened: an abort after it is no concern of the session, which stops when it is told to', async () => {
+    const mic = browser();
+    const controller = new AbortController();
+    const session = await openMic('default', { signal: controller.signal });
+
+    controller.abort();
+
+    for (const track of mic.tracks) expect(track.stop).not.toHaveBeenCalled();
+    expect(mic.contexts[0]?.closes).toBe(0);
+    session.stop();
+    for (const track of mic.tracks) expect(track.stop).toHaveBeenCalledOnce();
+    expect(mic.contexts[0]?.closes).toBe(1);
   });
 });

@@ -19,11 +19,33 @@ export type MicStep =
   | 'disconnect'
   | 'close';
 
+/** What the fake world makes a test wait for: the steps of opening that a real browser takes time over. */
+export type HeldStep = 'getUserMedia' | 'addModule' | 'resume';
+
 /** What each step throws, or rejects with; a step that is not named works. */
 export type MicFails = Partial<Record<MicStep, Error>>;
 
 /** The level that every analyser reads: a steady half of full scale. */
 export const ANALYSER_LEVEL = 0.5;
+
+/** A step that does not end until the test says so. Closing the context under it ends it with an error, as a browser does. */
+interface Gate {
+  readonly promise: Promise<void>;
+  open(): void;
+  fail(error: Error): void;
+}
+
+function gate(): Gate {
+  let open: () => void = () => undefined;
+  let fail: (error: Error) => void = () => undefined;
+  const promise = new Promise<void>((resolve, reject) => {
+    open = resolve;
+    fail = reject;
+  });
+  // A step that nobody waits for any more must not be reported as a rejection that nobody handled.
+  promise.catch(() => undefined);
+  return { promise, open, fail };
+}
 
 export class FakeTrack {
   readonly stop: Mock<() => void>;
@@ -107,6 +129,8 @@ export interface MicWorld {
   /** The nodes that were made, in order; one that a factory refused is not in the list. */
   readonly nodes: readonly FakeNode[];
   readonly getUserMedia: Mock<(constraints: MediaStreamConstraints) => Promise<MediaStream>>;
+  /** Lets a step that was held come to its end. */
+  release(step: HeldStep): void;
   /** The node of a kind (`source`, `analyser`, `gain`); it is there, or the test is wrong. */
   nodeOf(kind: string): FakeNode;
   /** The capture node, which a test makes post what the worklet posts. */
@@ -124,13 +148,16 @@ export interface MicWorld {
  */
 export function microphoneWorld(
   fails: MicFails = {},
-  settings: { state?: 'suspended' | 'running' } = {},
+  settings: { state?: 'suspended' | 'running'; hold?: readonly HeldStep[] } = {},
 ): MicWorld {
   const tracks = [new FakeTrack(fails.stop), new FakeTrack()];
   const stream = { getTracks: () => [...tracks] } as unknown as MediaStream;
   const contexts: FakeContext[] = [];
   const nodes: FakeNode[] = [];
   let constructions = 0;
+  const holds = new Map<HeldStep, Gate>((settings.hold ?? []).map((step) => [step, gate()]));
+  /** A step that is held ends when the test releases it, or, for the steps of the context, when the context is closed under it. */
+  const waited = (step: HeldStep): Promise<void> => holds.get(step)?.promise ?? Promise.resolve();
 
   const made = <T extends FakeNode>(node: T): T => {
     nodes.push(node);
@@ -144,7 +171,7 @@ export function microphoneWorld(
     readonly destination = {};
     readonly audioWorklet = {
       addModule: (_url: string): Promise<void> =>
-        fails.addModule ? Promise.reject(fails.addModule) : Promise.resolve(),
+        fails.addModule ? Promise.reject(fails.addModule) : waited('addModule'),
     };
 
     constructor(readonly options: { sampleRate?: number; latencyHint?: string } = {}) {
@@ -158,13 +185,21 @@ export function microphoneWorld(
 
     resume(): Promise<void> {
       if (fails.resume) return Promise.reject(fails.resume);
-      this.state = 'running';
-      return Promise.resolve();
+      if (!holds.has('resume')) {
+        this.state = 'running';
+        return Promise.resolve();
+      }
+      return waited('resume').then(() => {
+        this.state = 'running';
+      });
     }
 
     close(): Promise<void> {
       this.closes += 1;
       this.state = 'closed';
+      for (const step of ['addModule', 'resume'] as const) {
+        holds.get(step)?.fail(new DOMException('The context was closed.', 'InvalidStateError'));
+      }
       return fails.close ? Promise.reject(fails.close) : Promise.resolve();
     }
 
@@ -192,15 +227,21 @@ export function microphoneWorld(
     }
   }
 
-  const getUserMedia = vi.fn((_constraints: MediaStreamConstraints): Promise<MediaStream> =>
-    fails.getUserMedia ? Promise.reject(fails.getUserMedia) : Promise.resolve(stream),
-  );
+  const getUserMedia = vi.fn((_constraints: MediaStreamConstraints): Promise<MediaStream> => {
+    if (fails.getUserMedia) return Promise.reject(fails.getUserMedia);
+    return holds.has('getUserMedia')
+      ? waited('getUserMedia').then(() => stream)
+      : Promise.resolve(stream);
+  });
 
   return {
     tracks,
     contexts,
     nodes,
     getUserMedia,
+    release(step) {
+      holds.get(step)?.open();
+    },
     nodeOf(kind) {
       const found = nodes.find((node) => node.kind === kind);
       if (!found) throw new Error(`No ${kind} node was made.`);

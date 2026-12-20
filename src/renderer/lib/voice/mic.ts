@@ -50,11 +50,18 @@ export interface MicSession {
 
 const SAMPLE_RATE = 16_000;
 
+export interface OpenMicOptions {
+  /** Gives the attempt up when it aborts, as long as the microphone is not open: see `openMic`. */
+  signal?: AbortSignal;
+}
+
 /** What a microphone that is being opened holds. Until a session is returned nobody but `openMic` can let go of it. */
 interface Held {
   stream: MediaStream;
   context: AudioContext | null;
   nodes: AudioNode[];
+  /** All of it was let go of: a failure, an abort and `stop()` may each ask for it, and it is done once. */
+  released: boolean;
 }
 
 /** A step of letting go that fails neither keeps the next ones from being done nor replaces the error that is on its way. */
@@ -68,6 +75,8 @@ function attempt(step: () => void): void {
 
 /** Lets go of all that is held: the nodes, every track of the stream and the context. */
 function letGo(held: Held): void {
+  if (held.released) return;
+  held.released = true;
   for (const node of held.nodes) attempt(() => node.disconnect());
   for (const track of held.stream.getTracks()) attempt(() => track.stop());
   const { context } = held;
@@ -79,8 +88,14 @@ function letGo(held: Held): void {
  * waveform and (b) 100 ms Float32 chunks from an AudioWorklet for the recognizer. Everything is
  * released by `stop()` so the mic is only active while listening (spec 6), and by `openMic` itself
  * when something fails after the stream was given: the error that is thrown is that of the step that failed.
+ * `signal` gives the attempt up: what is held is let go of at once, whatever is being waited for (the permission, the
+ * capture module, the context), and the reason of the abort is what is thrown.
  */
-export async function openMic(deviceId: string): Promise<MicSession> {
+export async function openMic(
+  deviceId: string,
+  { signal }: OpenMicOptions = {},
+): Promise<MicSession> {
+  signal?.throwIfAborted();
   let stream: MediaStream;
   try {
     stream = await navigator.mediaDevices.getUserMedia({
@@ -97,17 +112,25 @@ export async function openMic(deviceId: string): Promise<MicSession> {
     throw toMicError(error);
   }
 
-  const held: Held = { stream, context: null, nodes: [] };
+  const held: Held = { stream, context: null, nodes: [], released: false };
+  const letGoNow = (): void => letGo(held);
+  signal?.addEventListener('abort', letGoNow, { once: true });
   try {
-    return await startCapture(held);
+    // The stream came after the attempt was given up: it is let go of by the catch below, and nothing is set up for it.
+    signal?.throwIfAborted();
+    return await startCapture(held, signal);
   } catch (error) {
     letGo(held);
+    // What failed after the abort failed because of it (the context was closed under the step that waited): the abort is the reason.
+    signal?.throwIfAborted();
     throw error;
+  } finally {
+    signal?.removeEventListener('abort', letGoNow);
   }
 }
 
 /** What comes after the stream: the context, the capture module, the nodes and the session. What fails here is let go of by the caller. */
-async function startCapture(held: Held): Promise<MicSession> {
+async function startCapture(held: Held, signal: AbortSignal | undefined): Promise<MicSession> {
   const { stream } = held;
   const hold = <T extends AudioNode>(node: T): T => {
     held.nodes.push(node);
@@ -128,6 +151,8 @@ async function startCapture(held: Held): Promise<MicSession> {
     throw new MicError('unknown', error instanceof Error ? error.message : 'Audio capture failed.');
   }
   if (context.state === 'suspended') await context.resume();
+  // Given up while the module was added or the context resumed: nothing is built on a context that was let go of.
+  signal?.throwIfAborted();
 
   const source = hold(context.createMediaStreamSource(stream));
   const analyser = hold(context.createAnalyser());

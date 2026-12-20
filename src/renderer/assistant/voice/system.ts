@@ -221,6 +221,8 @@ export function createVoiceSystem({ bridge, submit, answer, barge }: VoiceSystem
   let startedBy: AssistantShowEvent['source'] = 'api';
   /** A microphone that has opened and waits for the machine to say whether its capture is still the one that asked. */
   let arrived: MicSession | null = null;
+  /** The microphones that are being asked for, each for a capture: one that is not wanted any more is let go of when the loop says so. */
+  const openings = new Set<{ epoch: number; abort: AbortController }>();
   /** The words of the answer that the machine is about to ask to be played: it is only ever set while that answer is being told. */
   let said: string | null = null;
   /** Ends the speech of an answer that an engine never says to have finished. */
@@ -652,6 +654,11 @@ export function createVoiceSystem({ bridge, submit, answer, barge }: VoiceSystem
   const dispatch = (event: VoiceEvent): void => {
     const step = voiceStep(loop, event);
     loop = step.state;
+    // A microphone that is being asked for a capture that is over (a stop, a capture of its own, the voice over an answer given up) is
+    // let go of now, whatever it is waiting for, and not when it arrives.
+    for (const attempt of openings) {
+      if (attempt.epoch !== loop.epoch || loop.capture !== 'opening') attempt.abort.abort();
+    }
     // A stop or a capture of its own moves the epoch: what was asked for with the one before is not for the next. A capture that
     // came to nothing (nobody spoke, nothing was made out of what was said, the microphone failed) ends the loop with the same
     // epoch, and is over as well: the question may be answered by voice again.
@@ -750,6 +757,24 @@ export function createVoiceSystem({ bridge, submit, answer, barge }: VoiceSystem
   };
 
   /**
+   * Asks for the microphone of the capture of this epoch: null when that capture is over already (a stop came before it was asked for).
+   * A capture that is over while the microphone is being opened gives the attempt up (see `dispatch`): what is held is let go of at
+   * once, whatever is waited for in the page (the permission, its audio), and the attempt ends with an error that nobody is told of.
+   */
+  const openFor = async (epoch: number): Promise<MicSession | null> => {
+    if (loop.epoch !== epoch || loop.capture !== 'opening') return null;
+    const attempt = { epoch, abort: new AbortController() };
+    openings.add(attempt);
+    try {
+      return await openMic(store.getState().settings?.voice.micDeviceId ?? 'default', {
+        signal: attempt.abort.signal,
+      });
+    } finally {
+      openings.delete(attempt);
+    }
+  };
+
+  /**
    * The start that the machine asked for: the engine is chosen, the microphone is opened, and a listening session is made for
    * it. At every wait a stop (or a new request) may have moved the epoch: the capture is over then, and what comes is dropped.
    */
@@ -759,9 +784,9 @@ export function createVoiceSystem({ bridge, submit, answer, barge }: VoiceSystem
     const chosen = await chooseEngine(epoch);
     if (chosen === null) return;
 
-    let mic: MicSession;
+    let mic: MicSession | null;
     try {
-      mic = await openMic(store.getState().settings?.voice.micDeviceId ?? 'default');
+      mic = await openFor(epoch);
     } catch (error) {
       if (loop.epoch !== epoch) return;
       playEarcon('error');
@@ -771,8 +796,10 @@ export function createVoiceSystem({ bridge, submit, answer, barge }: VoiceSystem
       dispatch({ type: 'micFailed', epoch });
       return;
     }
-    // Stopped while the microphone was opening: the machine says that it is late, it is let go of at once and nothing is
-    // turned on.
+    // Given up while the microphone was opening (a stop, a capture of its own): it was let go of at once, and nothing is turned on.
+    if (mic === null) return;
+    // The machine says whether this capture is still the one that asked for the microphone: if it is not (a stop came as it arrived),
+    // the microphone is let go of at once and nothing is turned on.
     arrived = mic;
     dispatch({ type: 'micOpened', epoch });
     if (arrived === null) return;
@@ -928,14 +955,16 @@ export function createVoiceSystem({ bridge, submit, answer, barge }: VoiceSystem
     epoch: number,
     heardBy: NonNullable<typeof listening>,
   ): Promise<void> => {
-    let opened: MicSession;
+    let opened: MicSession | null;
     try {
-      opened = await openMic(store.getState().settings?.voice.micDeviceId ?? 'default');
+      opened = await openFor(epoch);
     } catch {
       // Nothing was asked of the user, and nothing is told: the next capture asks for the microphone itself.
       dispatch({ type: 'micFailed', epoch });
       return;
     }
+    // Given up while it was opening (the answer was stopped, or said to its end): it was let go of at once.
+    if (opened === null) return;
     arrived = opened;
     dispatch({ type: 'micOpened', epoch });
     if (arrived === null) return;

@@ -17,7 +17,12 @@ import {
   type VoiceSystem,
 } from '@renderer/assistant/voice/system';
 import type { BargeDetectorLike, BargeVerdict } from '@renderer/assistant/voice/bargeMonitor';
-import { MIC_ERROR_HELP, MicError, type MicSession } from '@renderer/lib/voice/mic';
+import {
+  MIC_ERROR_HELP,
+  MicError,
+  type MicSession,
+  type OpenMicOptions,
+} from '@renderer/lib/voice/mic';
 import { propertyAsync } from '../../support/property';
 import { baseHandlers, createBridge, VIEW, type Handler } from './support';
 import {
@@ -112,7 +117,7 @@ const hoisted = vi.hoisted(() => {
   return {
     FakeRecognition,
     FakeAzureRecognition,
-    openMic: vi.fn<(deviceId: string) => Promise<MicSession>>(),
+    openMic: vi.fn<(deviceId: string, options?: OpenMicOptions) => Promise<MicSession>>(),
     earcon: vi.fn<(kind: string) => void>(),
     earconsDispose: vi.fn<() => void>(),
     enqueue: vi.fn<() => Promise<void>>(),
@@ -211,9 +216,12 @@ async function boot(options: BootOptions = {}) {
   const frames = installFrames();
   const synth = installSpeechSynthesis(options.voices ?? [ZIRA]);
   const opens: Array<Deferred<MicSession>> = [];
-  hoisted.openMic.mockImplementation(() => {
+  /** What each attempt to open the microphone can be given up with. */
+  const signals: Array<AbortSignal | undefined> = [];
+  hoisted.openMic.mockImplementation((_deviceId, openOptions) => {
     const gate = deferred<MicSession>();
     opens.push(gate);
+    signals.push(openOptions?.signal);
     return gate.promise;
   });
   const fake = createBridge({
@@ -278,6 +286,7 @@ async function boot(options: BootOptions = {}) {
     frames,
     synth,
     opens,
+    signals,
     open,
     listen,
     utter,
@@ -313,7 +322,10 @@ describe('the voice system: an ordinary turn', () => {
   it('listens, hears one utterance, lets the microphone go and sends the recognised text once', async () => {
     const bed = await boot();
     const mic = await bed.listen();
-    expect(hoisted.openMic).toHaveBeenCalledWith('default');
+    expect(hoisted.openMic).toHaveBeenCalledOnce();
+    expect(hoisted.openMic.mock.calls[0]?.[0]).toBe('default');
+    // The microphone can be let go of while it is still being opened: it is asked for with what gives the attempt up.
+    expect(hoisted.openMic.mock.calls[0]?.[1]?.signal).toBeInstanceOf(AbortSignal);
     expect(ui()).toMatchObject({ listening: true, orb: 'listening' });
     expect(bed.fake.inputsOf('glow:set')).toEqual([{ active: true }]);
     expect(bed.fake.inputsOf('voice:micActive')).toEqual([{ active: true }]);
@@ -917,6 +929,88 @@ describe('the voice system: Azure Speech that is switched off while it hears, or
 
     expect(mic.stop).not.toHaveBeenCalled();
     expect(ui()).toMatchObject({ listening: true });
+  });
+});
+
+// p4-security-review #2: the microphone is live from the moment that the page gives it, and the rest of its set-up is awaited after
+// that: a capture that is over (a stop, a request of the user's own) did not let go of it until the whole set-up was done.
+describe('the voice system: a microphone that is being asked for, and is not wanted any more', () => {
+  it('is let go of as soon as a stop comes, and what arrives all the same is let go of as well', async () => {
+    const bed = await boot();
+    const started = bed.hooks.startListening('hotkey');
+    await settle();
+    expect(bed.signals).toHaveLength(1);
+    expect(bed.signals[0]?.aborted).toBe(false);
+
+    bed.hooks.stopListening(false);
+
+    expect(bed.signals[0]?.aborted).toBe(true);
+    const mic = bed.open();
+    await started;
+    expect(mic.stop).toHaveBeenCalledTimes(1);
+    expect(ui()).toMatchObject({ listening: false });
+  });
+
+  it('is let go of when the user asks for something else: the older capture is not wanted, the new one is', async () => {
+    const bed = await boot();
+    void bed.hooks.startListening('hotkey');
+    await settle();
+
+    bed.system.toggleConversation();
+    await settle();
+
+    expect(bed.signals).toHaveLength(2);
+    expect(bed.signals[0]?.aborted).toBe(true);
+    expect(bed.signals[1]?.aborted).toBe(false);
+  });
+
+  it('is not asked for at all when the stop came while the engine was chosen', async () => {
+    const status = deferred<VoiceModelState>();
+    const bed = await boot({ handlers: { 'voice:modelStatus': () => status.promise } });
+    void bed.hooks.startListening('hotkey');
+    await settle();
+    bed.hooks.stopListening(false);
+
+    status.resolve(modelStatus('missing'));
+    await settle();
+
+    expect(bed.signals).toHaveLength(0);
+  });
+
+  it('is not asked for either when the stop came as the engine was chosen: after the last look at the epoch, and before the microphone was asked for', async () => {
+    let stop: () => void = () => undefined;
+    // The recognition is warmed as the engine is chosen, which is the last thing that is done before the microphone is asked for.
+    const bed = await boot({ handlers: { 'speech:preload': () => stop() } });
+    stop = () => bed.hooks.stopListening(false);
+
+    await bed.hooks.startListening('hotkey');
+    await settle();
+
+    expect(hoisted.openMic).not.toHaveBeenCalled();
+  });
+
+  it('is not given up by a stop that comes after it opened: the stop of the capture lets it go, and nothing is aborted', async () => {
+    const bed = await boot();
+    const mic = await bed.listen();
+
+    bed.hooks.stopListening(false);
+
+    expect(bed.signals[0]?.aborted).toBe(false);
+    expect(mic.stop).toHaveBeenCalledTimes(1);
+  });
+
+  it('is not told to the user as a failure when it comes to nothing because it was given up', async () => {
+    const bed = await boot();
+    const started = bed.hooks.startListening('hotkey');
+    await settle();
+    bed.hooks.stopListening(false);
+
+    bed.opens[0]?.reject(new DOMException('The microphone was let go of.', 'AbortError'));
+    await started;
+    await settle();
+
+    expect(store().notice).toBeNull();
+    expect(earcons()).toEqual([]);
   });
 });
 
@@ -2420,6 +2514,37 @@ describe('the voice system: talking over an answer', () => {
     expect(ui()).toMatchObject({ listening: true, orb: 'listening', speaking: false });
     expect(earcons()).toEqual(['start', 'stop', 'start']);
     expect(next.stop).not.toHaveBeenCalled();
+  });
+
+  it('lets go of the microphone that is being asked for to listen over an answer when the answer is over before it arrives: the next request has a microphone of its own (p4-security-review #2)', async () => {
+    const bed = await talk();
+    await answered(bed);
+    expect(bed.signals).toHaveLength(2);
+    expect(bed.signals[1]?.aborted).toBe(false);
+
+    bed.playing.resolve();
+    await settle();
+
+    expect(bed.signals[1]?.aborted).toBe(true);
+    expect(bed.signals).toHaveLength(3);
+    expect(bed.signals[2]?.aborted).toBe(false);
+  });
+
+  it('lets go of the microphone that is being asked for to listen over an answer when listening over it is switched off meanwhile: no microphone is asked for instead (p4-security-review #2)', async () => {
+    const bed = await talk();
+    await answered(bed);
+    expect(bed.signals).toHaveLength(2);
+
+    store().setSettings(
+      settingsWith((view) => {
+        view.voice.ttsEngine = 'natural';
+        view.voice.bargeIn = false;
+      }),
+    );
+    await settle();
+
+    expect(bed.signals[1]?.aborted).toBe(true);
+    expect(bed.signals).toHaveLength(2);
   });
 
   it('is stopped with the conversation: the microphone is let go of, the answer is cut and the indicator goes out', async () => {
