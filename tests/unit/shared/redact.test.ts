@@ -581,6 +581,35 @@ describe('redactString, against a private key in PEM form, whatever is written b
     expect(shown).not.toContain('Version: Test');
   });
 
+  // A text is cut to a length before it is kept (the instruction of a task to 2,000 characters), and the end of a key that is longer is
+  // not there: what the headers of the armour hold (a version with dots, a system in brackets, an address) is no reason to leave the body.
+  it.each([
+    ['a version with dots and a system in brackets', 'Version: GnuPG v2.0.22 (GNU/Linux)\n\n'],
+    ['a comment with an address and a query', 'Comment: https://example.test/key?a=1&b=2\n\n'],
+    ['a comment with names and a date', 'Comment: Alice <alice@example.test>, 2026-12-20\n\n'],
+  ])(
+    'redacts a block whose end was cut off, to the end of what there is: armour with %s',
+    (_what, headers) => {
+      const armour = '-----BEGIN PGP PRIVATE KEY BLOCK-----';
+      for (const text of [
+        `${armour}\n${headers}${BODY}`,
+        escaped(`${armour}\n${headers}${BODY}`),
+      ]) {
+        const shown = redactString(`key: ${text}`);
+        expect(leftOf(shown), JSON.stringify(shown).slice(0, 200)).toEqual([]);
+        expect(shown).not.toMatch(/GnuPG|example\.test/);
+      }
+    },
+  );
+
+  it('redacts a block whose end was cut off after a body as long as that of a key of 4,096 bits in PGP', () => {
+    const long = Array.from({ length: 150 }, (_, line) => run(64, `L${line}y+/Qw9`));
+    const text = `key: -----BEGIN PGP PRIVATE KEY BLOCK-----\nVersion: GnuPG v2.0.22 (GNU/Linux)\n\n${long.join('\n')}`;
+    const shown = redactString(text);
+    expect(long.filter((line) => shown.includes(line.slice(0, 24)))).toEqual([]);
+    expect(shown).not.toContain('GnuPG');
+  });
+
   it('stops where the block ends: the words after it, and the fields after it in JSON, are kept', () => {
     const shown = redactString(`private_key=${BLOCK.trimEnd()} and then ordinary words, 12345.`);
     expect(leftOf(shown)).toEqual([]);

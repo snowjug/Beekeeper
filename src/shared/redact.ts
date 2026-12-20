@@ -29,9 +29,10 @@ const KEY_NAME = new RegExp(
 );
 const OPENAI_STYLE = /\bsk-[A-Za-z0-9_-]{16,}\b/g;
 /**
- * A private key in PEM form (or the armour of a PGP one): the whole block when its end is there, and the body of it, as far as it
- * goes, when the end was cut off. The body is not made of letters alone: it holds the headers of an encrypted one (`Proc-Type:
- * 4,ENCRYPTED`), blank lines, and the line breaks that JSON writes as `\n`.
+ * A private key in PEM form (or the armour of a PGP one): the whole block when its end is there, and, when the end was cut off
+ * (a text is cut to a length before it is kept), all that there is after the beginning of it, as far as a block may go. The
+ * body is not made of letters alone: it holds the headers of an encrypted key (`Proc-Type: 4,ENCRYPTED`) and the armour of a PGP
+ * key (`Version: GnuPG v2.0.22 (GNU/Linux)`), blank lines, and the line breaks that JSON writes as `\n`.
  */
 const PEM_LABEL = '[A-Z ]{0,30}PRIVATE KEY(?: BLOCK)?';
 /**
@@ -47,7 +48,7 @@ const KNOWN_TOKEN = new RegExp(
     '\\bAIza[0-9A-Za-z_-]{35}(?![0-9A-Za-z_-])',
     '\\beyJ[A-Za-z0-9_-]{8,}\\.eyJ[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]*',
     `-{5}BEGIN ${PEM_LABEL}-{5}[\\s\\S]{0,12000}?-{5}END ${PEM_LABEL}-{5}`,
-    `-{5}BEGIN ${PEM_LABEL}-{5}(?:[A-Za-z0-9+/=:,\\s-]|\\\\+[nrt]){0,8000}`,
+    `-{5}BEGIN ${PEM_LABEL}-{5}[\\s\\S]{0,12000}`,
   ].join('|'),
   'g',
 );
