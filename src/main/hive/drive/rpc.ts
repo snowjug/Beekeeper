@@ -154,7 +154,11 @@ export class RpcClient {
 
   /** Has the program ended, and remembers what that asks of the system besides it: `finished` tells when it is done. */
   private kill(): void {
-    this.teardown = Promise.all([this.teardown, this.proc.kill()]).then(() => undefined);
+    // An end that is asked for again is the answer of the last time that it was: what failed before is waited for, and is not
+    // held against it, so that what could not be ended can be ended later.
+    this.teardown = Promise.all([this.teardown.catch(() => undefined), this.proc.kill()]).then(
+      () => undefined,
+    );
     // Whoever waits for `finished` is told of a failure; nobody else is troubled by it.
     this.teardown.catch(() => undefined);
   }

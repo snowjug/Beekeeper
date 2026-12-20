@@ -2407,6 +2407,49 @@ describe('letting the program go, and when it may not start', () => {
       await expect(engine.terminate()).resolves.toBeUndefined();
       expect(launcher.started).toHaveLength(0);
     });
+
+    describe('when what the program started could not be ended', () => {
+      const FAILED = 'The screen engine could not end everything that it started.';
+
+      /** The program has gone, and what it started has not: ending that is refused, so what was ended is not over. */
+      async function endedWithATreeThatStays() {
+        const made = setup();
+        await made.engine.state(made.signal);
+        const proc = made.launcher.last;
+        proc.treeHolds = true;
+        await expect(made.engine.terminate()).rejects.toThrow(FAILED);
+        return { ...made, proc };
+      }
+
+      it('is still ending: it is not forgotten because the first end failed, and the quit of the app is told that it is not gone', async () => {
+        const { engine } = await endedWithATreeThatStays();
+        expect(engine.ending).toBe(true);
+        expect(engine.running).toBe(false);
+      });
+
+      it('is ended again by the next terminate, which tells that it failed for as long as what the program started stays', async () => {
+        const { engine, proc } = await endedWithATreeThatStays();
+        expect(proc.kills).toBe(1);
+
+        await expect(engine.terminate()).rejects.toThrow(FAILED);
+        expect(proc.kills).toBe(2);
+        expect(engine.ending).toBe(true);
+        await expect(engine.terminate()).rejects.toThrow(FAILED);
+        expect(proc.kills).toBe(3);
+        expect(engine.ending).toBe(true);
+      });
+
+      it('is over when the next terminate finds what the program started gone, and is not ended again after that', async () => {
+        const { engine, proc } = await endedWithATreeThatStays();
+        proc.treeHolds = false;
+
+        await expect(engine.terminate()).resolves.toBeUndefined();
+        expect(proc.kills).toBe(2);
+        expect(engine.ending).toBe(false);
+        await expect(engine.terminate()).resolves.toBeUndefined();
+        expect(proc.kills).toBe(2);
+      });
+    });
   });
 });
 

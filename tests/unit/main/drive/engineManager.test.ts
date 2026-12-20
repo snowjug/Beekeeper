@@ -411,6 +411,35 @@ describe('an engine that is there', () => {
     expect(engines.binaryPath()).toBe(join(root, '0.3.0', 'deskdive.exe'));
   });
 
+  it('deletes nothing when what the program started could not be ended, and at no request after that either: it goes on when that is gone', async () => {
+    const engines = await installed();
+    const launcher = new FakeLauncher(new FakeDeskDive());
+    const engine = new DeskDiveEngine({
+      launcher,
+      binary: () => engines.binaryPath(),
+      logger: createFakeLogger(),
+      version: '0.3.0',
+      timeouts: { handshakeMs: 1000, observeMs: 2000, actMs: 3000, stopMs: 500 },
+    });
+    await engine.state(new AbortController().signal);
+    launcher.last.treeHolds = true;
+
+    // The request that is made again finds the program that was ended, and not a program that is forgotten: what it started may
+    // run still, and holds what the engine is made of.
+    for (let request = 1; request <= 2; request += 1) {
+      await expect(engines.remove(() => engine.terminate())).rejects.toThrow(
+        'could not end everything',
+      );
+      expect(await readdir(root)).not.toEqual([]);
+      expect(engines.status().state).toBe('ready');
+    }
+
+    launcher.last.treeHolds = false;
+    await engines.remove(() => engine.terminate());
+    expect(await readdir(root)).toEqual([]);
+    expect(engines.status().state).toBe('missing');
+  });
+
   describe('a request to install while it is being removed', () => {
     it('does not start a download beside the deletion: it waits for the removal, and then fetches the engine again', async () => {
       const engines = await installed();

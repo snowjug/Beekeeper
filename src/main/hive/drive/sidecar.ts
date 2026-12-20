@@ -16,7 +16,10 @@ export interface SidecarProcess {
    * Ends the program, and what it started. Safe to call again. On Windows the program is ended at once and nothing of it can
    * run after that: a key or a button that it holds down stays down, so whoever lets go of a program that may hold one asks it
    * to stop first (the engine does). What it started is ended on its own time, and what is returned settles when that is done:
-   * it rejects when that could not be done. A program that has nothing to end for it returns nothing.
+   * it rejects when that could not be done. Asked again after that failed it may try again, or tell the same failure (the real
+   * one does: the program was ended alone then, and there is no process left to ask taskkill about); the engine asks again
+   * whenever it is asked to end the program, and tells what it is answered. A program that has nothing to end for it returns
+   * nothing.
    */
   kill(): void | Promise<void>;
 }

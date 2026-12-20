@@ -134,6 +134,12 @@ interface Stopped {
   known: Heard | null;
 }
 
+/** What a program that was told to end is waiting for, and whether that failed: what it started could not be ended. */
+interface Retirement {
+  over: Promise<void>;
+  failed: boolean;
+}
+
 export class DeskDiveEngine implements DesktopPort {
   private client: RpcClient | null = null;
   private starting: Promise<RpcClient> | null = null;
@@ -149,9 +155,10 @@ export class DeskDiveEngine implements DesktopPort {
   private readonly letGo = new WeakSet<RpcClient>();
   /**
    * Programs that were told to end, each with what finishes it: the program gone and, when it was given a step and did not
-   * say that it stopped, what it held let go of. Removing the file waits for these too, and so does the quit.
+   * say that it stopped, what it held let go of. Removing the file waits for these too, and so does the quit. One that is not
+   * over because what it started could not be ended stays here, to be ended again: what is left running holds the file.
    */
-  private readonly retiring = new Map<RpcClient, Promise<void>>();
+  private readonly retiring = new Map<RpcClient, Retirement>();
   /**
    * The programs that were given a step and have not said since that they stopped: a step may have pressed a key or a button,
    * which only a stop lets go of. One of these that is ended without having said so has them let go of by Beekeeper.
@@ -195,7 +202,8 @@ export class DeskDiveEngine implements DesktopPort {
 
   /**
    * Whether a program that was ended is not over yet: it is asked to stop on its own time, and until it has gone its file is
-   * held, and until what it held down is let go of the quit may not end.
+   * held, and until what it held down is let go of the quit may not end. Nor is one that is gone and whose tree could not be
+   * ended: what it started may run still.
    */
   get ending(): boolean {
     return this.retiring.size > 0;
@@ -641,8 +649,11 @@ export class DeskDiveEngine implements DesktopPort {
    */
   async terminate(timeoutMs: number = TERMINATE_MS): Promise<void> {
     this.letGoOfAll();
+    // What was ended and could not be ended to the end is not over because it was asked for before: what it started may run
+    // still, and holds its file. It is ended again, and whoever asks is told, as the first time, when that cannot be done.
+    for (const [client, { failed }] of [...this.retiring]) if (failed) this.retire(client);
     // Also what was ended a moment ago and is not over yet: its file is just as held.
-    const waiting = [...this.retiring.values()];
+    const waiting = [...this.retiring.values()].map(({ over }) => over);
     if (waiting.length === 0) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const patience = new Promise<'late'>((resolve) => {
@@ -694,18 +705,30 @@ export class DeskDiveEngine implements DesktopPort {
   private retire(client: RpcClient, stopFirst = false): void {
     // A program that said that it is stopped let go of every key and button, whatever it was given before.
     if (this.knownStopped(client)) this.holding.delete(client);
-    // A program that fails is retired more than once: what finishes it is one thing, and is begun once.
-    if (!this.retiring.has(client)) {
-      const over = this.untilOver(client);
-      this.retiring.set(client, over);
-      // Whoever waits for it is told if it failed (`terminate`), and the log was (`untilOver`): it is not an unhandled one.
-      const forget = (): void => {
-        this.retiring.delete(client);
-      };
-      over.then(forget, forget);
-    }
+    // A program that fails is retired more than once: what finishes it is one thing, and is begun once. One whose end failed
+    // (what it started could not be ended) is waited for anew, as it is ended again below.
+    const known = this.retiring.get(client);
+    if (known === undefined || known.failed) this.awaitEnd(client);
     if (stopFirst && !client.closed && !this.knownStopped(client)) void this.stopThenClose(client);
     else client.close();
+  }
+
+  /**
+   * Waits for the end of a program, and remembers it until then. An end that fails stays remembered, and is not taken for done:
+   * the next request to end the program finds it there.
+   */
+  private awaitEnd(client: RpcClient): void {
+    const retirement: Retirement = { over: this.untilOver(client), failed: false };
+    this.retiring.set(client, retirement);
+    // Whoever waits for it is told if it failed (`terminate`), and the log was (`untilOver`): it is not an unhandled one.
+    retirement.over.then(
+      () => {
+        this.retiring.delete(client);
+      },
+      () => {
+        retirement.failed = true;
+      },
+    );
   }
 
   /**

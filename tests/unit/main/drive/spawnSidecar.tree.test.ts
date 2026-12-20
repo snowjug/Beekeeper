@@ -1,6 +1,7 @@
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { EngineManager } from '@main/drive/engineManager';
 import { createSpawnLauncher, taskkillTree, type ExecFileLike } from '@main/drive/spawnSidecar';
 import { DeskDiveEngine } from '@main/hive/drive/engine';
 import { createFakeLogger, loggedText } from '../commands/helpers';
@@ -243,7 +244,7 @@ describe('the screen engine, ended while taskkill still has what its program sta
     expect(child.kill).not.toHaveBeenCalled();
   });
 
-  it('fails to be over when taskkill could not end what the program started, once the program is gone, and the log says so', async () => {
+  it('fails to be over when taskkill could not end what the program started, once the program is gone, and the log says so; asked again it is not over, and the engine is not removed', async () => {
     vi.useFakeTimers();
     const child = connectedChild();
     const { endTree, fail } = endOfTree();
@@ -263,6 +264,30 @@ describe('the screen engine, ended while taskkill still has what its program sta
     await terminating;
     expect(loggedText(logger)).toContain('What DeskDive started could not be ended');
     expect(loggedText(logger)).not.toContain('Access denied');
+
+    // What could not be ended is not forgotten: it is still ending for the quit of the app, and is not over when it is asked again.
+    expect(engine.ending).toBe(true);
+    await expect(engine.terminate(3000)).rejects.toThrow(
+      'The screen engine could not end everything that it started.',
+    );
+    // The end of the tree is asked for once: the program is gone, and a taskkill that is run for it now would find no program to
+    // begin with, and say that there is nothing to end.
+    expect(endTree).toHaveBeenCalledTimes(1);
+    expect(engine.ending).toBe(true);
+
+    // And the engine is not deleted from under what the program started: its removal is refused.
+    const removeFolder = vi.fn(() => Promise.resolve());
+    const engines = new EngineManager({
+      rootDir: 'engine',
+      fetch: vi.fn(),
+      logger,
+      spec: null,
+      removeFolder,
+    });
+    await expect(engines.remove(() => engine.terminate(3000))).rejects.toThrow(
+      'The screen engine could not end everything that it started.',
+    );
+    expect(removeFolder).not.toHaveBeenCalled();
   });
 
   it('fails to be over in the time that terminate has when taskkill never finishes, though the program is gone', async () => {

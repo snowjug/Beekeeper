@@ -263,6 +263,22 @@ describe('the quit of the app, for the screen engine', () => {
       vi.useRealTimers();
     }
   });
+
+  it('still counts a program whose tree could not be ended: the quit is held, ends it again, and goes on saying that it was still running', async () => {
+    const { engine, launcher, signal } = realEngine();
+    await engine.state(signal);
+    const proc = launcher.last;
+    proc.treeHolds = true;
+    await expect(engine.terminate()).rejects.toThrow('could not end everything');
+    const quit = vi.fn();
+    const logger = createFakeLogger();
+
+    expect(holdQuitForEngine(engine, quit, logger)).toBe(true);
+
+    await vi.waitFor(() => expect(quit).toHaveBeenCalledTimes(1));
+    expect(proc.kills).toBe(2);
+    expect(loggedText(logger)).toContain('The screen engine was still running when the app quit');
+  });
 });
 
 describe('the engine as the application makes it: with the release of what a step left pressed', () => {

@@ -4,6 +4,10 @@ import type { SidecarProcess } from '@main/hive/drive/sidecar';
 export class FakeSidecar implements SidecarProcess {
   readonly written: string[] = [];
   killed = false;
+  /** How often the program was asked to end: one that could not be ended is asked again. */
+  kills = 0;
+  /** What the program started cannot be ended while this holds, as when taskkill is refused: ending the program fails then. */
+  treeHolds = false;
   exited: string | null = null;
   /** A program that is slow to go: killing it does not end it until the test says so (`exit`). */
   exitOnKill = true;
@@ -38,9 +42,11 @@ export class FakeSidecar implements SidecarProcess {
     if (this.exited !== null) listener(this.exited);
   }
 
-  kill(): void {
+  kill(): void | Promise<void> {
     this.killed = true;
+    this.kills += 1;
     if (this.exitOnKill) this.exit('killed');
+    return this.treeHolds ? Promise.reject(new Error('Access denied')) : undefined;
   }
 
   /** What the program writes to its standard output. */

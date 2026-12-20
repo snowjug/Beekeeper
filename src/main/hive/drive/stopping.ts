@@ -37,11 +37,14 @@ export function screenEngineStop(engine: StoppableEngine, logger: Logger): Stopp
 export interface QuittingEngine {
   /** A program that runs, or is starting. */
   readonly running: boolean;
-  /** A program that was ended a moment ago and is not over yet: not gone, or what it held down not let go of. */
+  /** A program that was ended a moment ago and is not over yet: not gone, what it held down not let go of, or what it started not ended. */
   readonly ending: boolean;
   /** Ends the program, asking it to stop first, and nothing starts it again. */
   shutdown(): void;
-  /** Resolves when what was ended is over (gone, and what it held down let go of), and fails when it is not after `timeoutMs`. */
+  /**
+   * Resolves when what was ended is over (gone, what it held down let go of, what it started ended: what failed to be is ended
+   * again), and fails when it is not, or when `timeoutMs` has passed.
+   */
   terminate(timeoutMs: number): Promise<void>;
 }
 
