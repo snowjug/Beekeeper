@@ -835,6 +835,46 @@ describe('MemoryAssistant: the browser of the user', () => {
     expect(store.items).toHaveLength(1);
   });
 
+  it('says that this is a private session, and nothing else, for a browser that is told in one: not that another is kept, and nothing is offered for forgetting', async () => {
+    const { store, say } = setup();
+    store.add('my browser is Edge', 1, EDGE);
+    store.private = true;
+    const answer = await say('remember that my browser is Chrome');
+    const card = statusOf(answer?.cards ?? []);
+    expect(card.title).toBe('This is a private session');
+    expect(card.actions).toBeUndefined();
+    expect(answer?.speech).toBe('This is a private session, so I did not change my memory.');
+    expect(store.typedCalls).toEqual([]);
+    // Nothing of the memory was shown: "forget that" is still what the user says to dismiss the bar.
+    expect(await say('forget that')).toBeNull();
+  });
+
+  it('does not say that it remembers the same browser already, in a private session: it says that this is one', async () => {
+    const { store, say } = setup();
+    store.add('my browser is Edge', 1, EDGE);
+    store.private = true;
+    const answer = await say('remember that I prefer Microsoft Edge');
+    expect(statusOf(answer?.cards ?? []).title).toBe('This is a private session');
+    expect(store.typedCalls).toEqual([]);
+  });
+
+  it('says the same for words that are no browser, and does not ask the memory to keep them', async () => {
+    const { store, say } = setup();
+    store.private = true;
+    const answer = await say('remember that my cat is Mo');
+    expect(statusOf(answer?.cards ?? []).title).toBe('This is a private session');
+    expect(store.typedCalls).toEqual([]);
+  });
+
+  it('is not troubled by a private session that is over: the browser is kept as before', async () => {
+    const { store, say } = setup();
+    store.private = true;
+    await say('remember that my browser is Edge');
+    store.private = false;
+    const answer = await say('remember that my browser is Edge');
+    expect(statusOf(answer?.cards ?? []).title).toBe('Remembered');
+  });
+
   it('does not keep another browser beside the one that is kept: it says so, and offers to forget the old one', async () => {
     const { store, say } = setup();
     store.add('my browser is Edge', 1, EDGE);
