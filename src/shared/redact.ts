@@ -83,18 +83,41 @@ const MAX_QUOTED_VALUE = 100_000;
 const MAX_QUOTED_LINES = 20;
 /** The most backslashes that stand before a quote (a string inside a string inside a string): how deep JSON in JSON is read. */
 const MAX_QUOTE_ESCAPES = 8;
-const UNQUOTED_VALUE = /[^\s"',;&\\\ufdd0\ufdd1]{6,}/y;
+/**
+ * What a value that is not in quotes is made of: any character but a space, a quote and what ends a field (a comma, a semicolon, an ampersand),
+ * and a backslash too, unless it stands before a quote, where it is the escape of the quote that ends the string that holds the value
+ * (`\"` of JSON in a string). A backslash is a character of a secret (`FakePrefix\PrivateSuffix`, a path, a domain and its user), and a value
+ * that ended at the first of them left what came after it in the text. A line break that JSON writes as `\n` is a backslash and a letter, and
+ * the value goes on through it: what a secret may hold is not told by what comes after it.
+ */
+const UNQUOTED_VALUE = /(?:[^\s"',;&\\\ufdd0\ufdd1]|\\+(?!["'\ufdd0\ufdd1]))+/y;
+/**
+ * What a password that is not in quotes is made of: anything but a space, and not a comma or a semicolon that ends it (in a list or a line of
+ * prose it follows the password and is no part of it: `password=abc, api_key=def`). People choose passwords, and a comma, a semicolon, an
+ * ampersand, an apostrophe or a bracket is as likely to stand in one as a letter is; with no quotes round it nothing tells where it ends but
+ * the space after it, and to end it at a mark that a field or a string would have is to leave what came after the mark in the text. What goes
+ * with it that is no password (the fields that follow in `password=a&user=b`, the quote that closes the string that holds it) is hidden too:
+ * the audit of a task is read for what was done, and not for what was left of a line that had a password in it.
+ */
+const UNQUOTED_PASSWORD = /\S*[^\s,;]/y;
 /**
  * What goes on from a mark, as the rest of the value that it stands for: the characters that a value is made of, and not the bracket that
  * closes what the value was in (the quote that ended the value is gone with the value, and the bracket would look like a part of it).
  */
-const MARKED_TAIL = /[^\s"',;&\\\ufdd0\ufdd1\]})>]+/y;
+const MARKED_TAIL = /(?:[^\s"',;&\\\ufdd0\ufdd1\]})>]|\\+(?!["'\ufdd0\ufdd1]))+/y;
 /** A backslash that an escape writes, at the end of what is tested. */
 const ESCAPED_BACKSLASH_BEFORE = /\\u005c$/i;
+/**
+ * How many characters a value that is not in quotes has at the least to be taken for one: a word like `none`, `true` or `few` after a name is
+ * more likely a word than a secret (a key or a token is longer than that). The name of a password is not so weighed: people choose passwords,
+ * and `password=4937` is one. A value in quotes has no such least.
+ */
+const SHORTEST_VALUE = 6;
+const PASSWORD_NAME = /pass(?:word|wd|phrase)/i;
 
 /**
- * Where the value that begins at `start` ends, or -1 when there is no value to take: one of fewer than six characters that is not in
- * quotes, or an empty string. A value in quotes is all of it the value, as a quoted string is read: a quote that is escaped is not its
+ * Where the value that begins at `start` ends, or -1 when there is no value to take: one that is not in quotes and has fewer than
+ * `SHORTEST_VALUE` characters (a password has no least), or an empty string. A value in quotes is all of it the value, as a quoted string is read: a quote that is escaped is not its
  * end (`"ab\"cd"`, and in a string inside a string `\"ab\\\"cd\"`), nor is one that is doubled (`'ab''cd'` of YAML, `"ab""cd"` of
  * SQL and CSV), whatever is in it and however long it is, and it may go on over several lines (YAML). One whose quote is not closed, or
  * not within `MAX_QUOTED_LINES` lines, goes on to the end of its first line (or as far as `MAX_QUOTED_VALUE`), since what is not known
@@ -103,7 +126,7 @@ const ESCAPED_BACKSLASH_BEFORE = /\\u005c$/i;
  * A value that is a mark is taken already (the text was read before, and a mark is what that reading left): there is nothing to take
  * unless characters of a value go on from it, and then they are part of it.
  */
-function valueEnd(text: string, start: number): number {
+function valueEnd(text: string, start: number, password: boolean): number {
   let at = start;
   while (at - start < MAX_QUOTE_ESCAPES && text[at] === '\\') at += 1;
   const escapes = at - start;
@@ -113,8 +136,12 @@ function valueEnd(text: string, start: number): number {
       MARKED_TAIL.lastIndex = at + REDACTED.length;
       return MARKED_TAIL.test(text) ? MARKED_TAIL.lastIndex : -1;
     }
-    UNQUOTED_VALUE.lastIndex = at;
-    return UNQUOTED_VALUE.test(text) ? UNQUOTED_VALUE.lastIndex : -1;
+    // The backslashes before a value that has no quote are a part of it.
+    const unquoted = password ? UNQUOTED_PASSWORD : UNQUOTED_VALUE;
+    unquoted.lastIndex = start;
+    return unquoted.test(text) && unquoted.lastIndex - start >= (password ? 1 : SHORTEST_VALUE)
+      ? unquoted.lastIndex
+      : -1;
   }
   const plain = quote === '"' || quote === "'";
   const first = at + 1;
@@ -162,9 +189,10 @@ function redactNamed(input: string): string {
   let output = '';
   let copied = 0;
   for (let found = KEY_NAME.exec(input); found !== null; found = KEY_NAME.exec(input)) {
-    const end = valueEnd(input, found.index + found[0].length);
+    const name = found[1] ?? '';
+    const end = valueEnd(input, found.index + found[0].length, PASSWORD_NAME.test(name));
     if (end < 0) continue;
-    output += `${input.slice(copied, found.index)}${found[1] ?? ''}=${REDACTED}`;
+    output += `${input.slice(copied, found.index)}${name}=${REDACTED}`;
     copied = end;
     KEY_NAME.lastIndex = end;
   }

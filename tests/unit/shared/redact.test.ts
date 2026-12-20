@@ -427,7 +427,6 @@ describe('redactString, against a credential whose name is quoted or has more in
     'Reset your password.',
     'Opening Notepad: the token is valid',
     'the secret garden: a story',
-    'password: n/a',
     'tokens=few',
     '{"title":"A long walk","count":123456789}',
     'key: value',
@@ -873,8 +872,10 @@ describe('redactString, against a quote or a line break that is written as a \\u
   });
 
   it('shows a secret that was found as written with the quote beside it written as it was', () => {
-    expect(redactString(`password=${VALUE}\\u0027 and more`)).toBe(
-      'password=[redacted]\\u0027 and more',
+    // A quote that an escape writes is, in a password with no quotes round it, a character of the password like any other: it ends nothing.
+    expect(redactString(`password=${VALUE}\\u0027 and more`)).toBe('password=[redacted] and more');
+    expect(redactString(`api_key=${VALUE}\\u0027 and more`)).toBe(
+      'api_key=[redacted]\\u0027 and more',
     );
   });
 
@@ -1188,6 +1189,175 @@ describe('redactString, against the name of a credential that has more than one 
   ])('leaves text that only mentions a key alone: %j', (text) => {
     expect(redactString(text)).toBe(text);
   });
+});
+
+// c-adv 191843 F2 (P0): `password=4937` and `password=FakePrefix\PrivateSuffix987654` kept the whole value, and the end of it, in the audit log:
+// a value that was not in quotes was taken only if it had six characters, and ended at a backslash.
+describe('redactString, against a password that is short, or that has a backslash in it, and is not in quotes', () => {
+  // What a value that is not in quotes may hold besides letters and digits, whatever its name.
+  const SPECIALS = [
+    '\\',
+    '\\\\',
+    '/',
+    ':',
+    '=',
+    '.',
+    '-',
+    '_',
+    '!',
+    '@',
+    '#',
+    '$',
+    '%',
+    '*',
+    '(',
+    ')',
+    '|',
+    '~',
+  ];
+
+  it.each([
+    ['password=4937', 'password=[redacted]'],
+    ['PASSWORD: 4937', 'PASSWORD=[redacted]'],
+    ['passwd=ab', 'passwd=[redacted]'],
+    ['passphrase = x', 'passphrase=[redacted]'],
+    ['db.password=1 next', 'db.password=[redacted] next'],
+    ['user_password: abc', 'user_password=[redacted]'],
+    ['run --password=1234 --verbose', 'run --password=[redacted] --verbose'],
+    // What stands after the name of a password is taken for the password, whatever the word is: a password may be any word.
+    ['password: n/a', 'password=[redacted]'],
+    ['{"user":"bob","password": 4937 }', '{"user":"bob","password=[redacted] }'],
+  ])('hides a password of fewer than six characters: %j', (text, expected) => {
+    expect(redactString(text)).toBe(expected);
+  });
+
+  it.each(['token=abc', 'api_key: 12345', 'secret=few', 'credential: none'])(
+    'keeps a short value of a name that is no password: %j',
+    (text) => {
+      expect(redactString(text)).toBe(text);
+    },
+  );
+
+  it.each([
+    ['a backslash in it', 'password=FakePrefix\\PrivateSuffix987654', 'password=[redacted]'],
+    ['a path', 'password=C:\\Users\\bob\\FakeTail987654 next', 'password=[redacted] next'],
+    [
+      'two backslashes in a row',
+      'password=Fake\\\\Private987654 and more',
+      'password=[redacted] and more',
+    ],
+    ['backslashes before it', 'password=\\\\server\\share\\FakeTail987654', 'password=[redacted]'],
+    ['a backslash at its end', 'password=abcdefgh\\', 'password=[redacted]'],
+    ['nothing but backslashes', 'password=\\\\\\\\ next', 'password=[redacted] next'],
+    ['a name of another kind', 'api_key=Fake\\Prefix\\Private987654', 'api_key=[redacted]'],
+    ['a mark before it', 'password=[redacted]Fake\\Private987654', 'password=[redacted]'],
+  ])(
+    'takes a backslash for a part of a value that is not in quotes: %s',
+    (_what, text, expected) => {
+      expect(redactString(text)).toBe(expected);
+    },
+  );
+
+  it('ends a value that is not in quotes, and is no password, at the backslash of the quote that ends the string that holds it', () => {
+    const held = JSON.stringify({
+      body: JSON.stringify({ cmd: 'set api_key=hunter2abcdef', n: 1 }),
+    });
+    expect(redactString(held)).toBe(
+      '{"body":"{\\"cmd\\":\\"set api_key=[redacted]\\",\\"n\\":1}"}',
+    );
+  });
+
+  it.each([
+    ['client_secret=FakeSecret123456,user=bob next', 'client_secret=[redacted],user=bob next'],
+    ['token=FakeToken1234567;user=bob', 'token=[redacted];user=bob'],
+    ['?api_key=FakeKey1234567&user=bob', '?api_key=[redacted]&user=bob'],
+  ])('ends the value of a name that is no password at what ends a field: %j', (text, expected) => {
+    expect(redactString(text)).toBe(expected);
+  });
+
+  // A password that is not in quotes is as long as the run of what is no space: a comma, a semicolon, an ampersand, a quote or a bracket is
+  // as likely to stand in a password as a letter is. What goes with it that is no password is hidden too (the price of a rule that does not guess).
+  it.each([
+    ['a comma', 'password=Fake,Private987654 next'],
+    ['a semicolon', 'password=Fake;Private987654 next'],
+    ['an ampersand', 'password=Fake&Private987654 next'],
+    ['an apostrophe', "password=it's-Private987654 next"],
+    ['a double quote', 'password=Fake"Private987654 next'],
+    ['brackets', 'password=Fake]})>Private987654 next'],
+    ['the quote of an escape', 'password=Fake\\u0022Private987654 next'],
+  ])(
+    'takes a password that is not in quotes to the space after it, whatever it has in it: %s',
+    (_what, text) => {
+      expect(redactString(text)).toBe('password=[redacted] next');
+    },
+  );
+
+  it.each([
+    [
+      'a comma',
+      'password=Fake987654, api_key=FakeKey1234567',
+      'password=[redacted], api_key=[redacted]',
+    ],
+    ['a semicolon', 'Password=Fake987654; User=bob', 'Password=[redacted]; User=bob'],
+    ['two commas', 'password=Fake987654,, next', 'password=[redacted],, next'],
+  ])(
+    'leaves a comma or a semicolon that ends a password that is not in quotes: %s',
+    (_what, text, expected) => {
+      expect(redactString(text)).toBe(expected);
+    },
+  );
+
+  it.each(['password=,', 'password=;;;', 'password=, next'])(
+    'takes no password from what is nothing but commas and semicolons: %j',
+    (text) => {
+      expect(redactString(text)).toBe(text);
+    },
+  );
+
+  it('takes the fields that follow a password in an address, and the quote that ends the string that holds it, for a part of it', () => {
+    expect(redactString('https://example.test/login?password=abc&user=bob next')).toBe(
+      'https://example.test/login?password=[redacted] next',
+    );
+    expect(redactString('{"cmd":"set password=hunter2abc","n":1}')).not.toContain('hunter2abc');
+  });
+
+  // A line break that JSON writes as `\n` is a backslash and a letter to the redaction, and what a secret may hold is not told by what
+  // comes after it: the value goes on, and what is in it that is no secret is lost to the log, not the other way.
+  it('takes a value that a line break written as \\n follows as far as the quote or the space after it', () => {
+    expect(redactString('{"cmd":"password=hunter2abc\\nnext=1"}')).not.toContain('hunter2abc');
+  });
+
+  property(
+    'hides all of a value that is not in quotes, whatever it holds besides quotes, spaces and what ends a value',
+    (random) => {
+      const markers = random.list(
+        2,
+        4,
+        () => `Zq${random.text(6, 9, [...'abcdefghijklmnopqrstuvwxyz0123456789'])}`,
+      );
+      const name = random.pick([
+        'password',
+        'passwd',
+        'api_key',
+        'API key',
+        'private key',
+        'client_secret',
+      ]);
+      // A password may hold what ends the value of another name (and a quote, when it does not begin with one).
+      const specials = /pass/i.test(name)
+        ? [...SPECIALS, ',', ';', '&', "'", '"', '[', ']', '{', '}', '<', '>']
+        : SPECIALS;
+      const value = markers
+        .flatMap((marker) => [marker, ...random.list(0, 2, () => random.pick(specials))])
+        .join('');
+      const written = `note: ${name}${random.pick(['=', ': ', ' = '])}${value} end`;
+      const shown = redactString(written);
+      for (const marker of markers) expect(shown, written).not.toContain(marker);
+      expect(shown, written).toContain('[redacted]');
+      expect(shown.endsWith(' end'), written).toBe(true);
+    },
+    { runs: 400 },
+  );
 });
 
 describe('redactValue', () => {

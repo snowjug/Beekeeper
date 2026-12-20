@@ -205,6 +205,27 @@ describe('a step the policy allows', () => {
     },
   );
 
+  // c-adv 191843 F2 (P0): `password=4937` (a value of fewer than six characters, which is not in quotes) and the end of
+  // `password=FakePrefix\PrivateSuffix987654` (a value that ended at its backslash) went into the audit log with the instruction of the task.
+  it.each([
+    'password=FakePrefix\\PrivateSuffix987654',
+    'password=C:\\Users\\bob\\PrivateSuffix987654 next',
+  ])(
+    'does not write a credential that is not in quotes and has a backslash in it into the audit log from the instruction of a task: %j',
+    (instruction) => {
+      const { guardian, entries } = setup(allowNotepad);
+      guardian.beginTask({ taskId: 't1', actor: 'queen', instruction });
+      expect(entries()[0]?.summary).toContain('[redacted]');
+      expect(JSON.stringify(entries())).not.toMatch(/PrivateSuffix987654|FakePrefix/);
+    },
+  );
+
+  it('does not write a password of four characters that is not in quotes into the audit log from the instruction of a task', () => {
+    const { guardian, entries } = setup(allowNotepad);
+    guardian.beginTask({ taskId: 't1', actor: 'queen', instruction: 'password=4937' });
+    expect(entries()[0]?.summary).toBe('password=[redacted]');
+  });
+
   it('records which task and agent asked, and how long the step took', async () => {
     let time = 0;
     const clock = () => {
