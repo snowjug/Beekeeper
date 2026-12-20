@@ -65,6 +65,29 @@ export function cleanForSpeech(text: string, lang: SpeechLang = detectLanguage(t
   return out;
 }
 
+/** What is said of one answer at the most (about a minute of speech): the rest of a longer one stays on the screen, to be read. */
+export const SPOKEN_ANSWER_MAX_CHARS = 900;
+
+/**
+ * What of an answer in Markdown is said aloud: its prose, without the marks that are for the eye, and when it is longer than
+ * `maxChars` its first whole sentences. Nothing for an answer that has no words (only code).
+ */
+export function spokenAnswer(markdown: string, maxChars: number = SPOKEN_ANSWER_MAX_CHARS): string {
+  const clean = cleanForSpeech(markdown);
+  if (clean.length <= maxChars) return clean;
+  let said = '';
+  for (const sentence of splitSentences(clean)) {
+    const next = said === '' ? sentence : `${said} ${sentence}`;
+    if (next.length > maxChars) break;
+    said = next;
+  }
+  if (said !== '') return said;
+  // Even the first sentence is longer than the limit: it is cut at a word.
+  const head = clean.slice(0, maxChars);
+  const space = head.lastIndexOf(' ');
+  return (space > 0 ? head.slice(0, space) : head).trim();
+}
+
 /**
  * Splits prose into sentences no longer than `maxLength` characters. Short fragments are merged
  * into the next sentence so the voice never speaks a single word on its own.

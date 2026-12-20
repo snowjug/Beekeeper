@@ -5,6 +5,7 @@ import {
   speechChunks,
   splitScriptRuns,
   splitSentences,
+  spokenAnswer,
 } from '@shared/speech/text';
 
 describe('detectLanguage', () => {
@@ -115,5 +116,52 @@ describe('speechChunks', () => {
   it('speaks a tiny Latin fragment inside Hindi with the Hindi voice', () => {
     const chunks = speechChunks('आप का OK कहना ठीक है');
     expect(chunks.every((chunk) => chunk.lang === 'hi')).toBe(true);
+  });
+});
+
+describe('spokenAnswer', () => {
+  const SENTENCE = 'The meeting moved to Thursday at ten.';
+
+  it('is the prose of an answer, without the marks that are for the eye', () => {
+    const answer =
+      '## Plan\n- **Call** the [bank](https://example.com/a) today\n```\nrm -rf x\n```';
+    expect(spokenAnswer(answer)).toBe(cleanForSpeech(answer));
+    expect(spokenAnswer(answer)).not.toMatch(/[#*`[\]()]|https|rm -rf/);
+  });
+
+  it('says nothing for an answer that is only code', () => {
+    expect(spokenAnswer('```ts\nconst a = 1;\n```')).toBe('');
+  });
+
+  it('keeps an answer that is exactly as long as the limit, and cuts one that is a character longer at the end of a sentence', () => {
+    const exact = `${SENTENCE} ${SENTENCE}`;
+    expect(spokenAnswer(exact, exact.length)).toBe(exact);
+    expect(spokenAnswer(exact, exact.length - 1)).toBe(SENTENCE);
+  });
+
+  it('keeps the sentences that fill the limit exactly, and not the next one', () => {
+    const two = `${SENTENCE} ${SENTENCE}`;
+    expect(spokenAnswer(`${two} ${SENTENCE}`, two.length)).toBe(two);
+  });
+
+  it('gives the first sentences of a long answer: whole sentences, in order, within the limit', () => {
+    const answer = Array.from({ length: 60 }, (_, index) => `${SENTENCE} Number ${index}.`).join(
+      ' ',
+    );
+    const said = spokenAnswer(answer, 300);
+    expect(said.length).toBeLessThanOrEqual(300);
+    expect(said.length).toBeGreaterThan(200);
+    expect(answer.startsWith(said)).toBe(true);
+    expect(said).toMatch(/ten\.$/);
+  });
+
+  it('cuts a first sentence that is longer than the limit at a word, and never says nothing for an answer that has words', () => {
+    const said = spokenAnswer('alpha bravo charlie delta echo foxtrot golf hotel', 23);
+    expect(said).toBe('alpha bravo charlie');
+  });
+
+  it('does not cut an answer that fits, though it has no sentence end and no space to wrap it at', () => {
+    const one = 'x'.repeat(300);
+    expect(spokenAnswer(one, 300)).toBe(one);
   });
 });
