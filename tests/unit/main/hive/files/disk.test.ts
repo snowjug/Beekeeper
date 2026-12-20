@@ -2,12 +2,20 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, utimesSync, writeFileSync 
 import { tmpdir } from 'node:os';
 import { join, basename, win32 } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { createDiskFileSystem } from '@main/hive/files/disk';
+import { createDiskFileSystem, type DiskDrives, type DiskDriveKind } from '@main/hive/files/disk';
 
 let root = '';
 
+/** The drives as Windows says them, when a test does not look at them: every drive is one of this PC. */
+const LOCAL_DRIVES: DiskDrives = { kindOf: () => Promise.resolve('local') };
+
 /** The disk without the attributes of Windows (nothing is hidden): they have a test of their own below. */
-const diskFileSystem = createDiskFileSystem({ isHidden: () => Promise.resolve(false) });
+const diskFileSystem = createDiskFileSystem(
+  { isHidden: () => Promise.resolve(false) },
+  undefined,
+  undefined,
+  LOCAL_DRIVES,
+);
 
 /**
  * Whether this account may make a symbolic link to a file. Windows asks for a privilege or Developer Mode for that and
@@ -164,14 +172,19 @@ describe('the disk as the file port sees it', () => {
 
     /** The disk with a `readlink` that says which of the names are links and where they lead, as Windows does. */
     function linkedTo(links: Readonly<Record<string, string>>, unreadable: readonly string[] = []) {
-      return createDiskFileSystem({ isHidden: () => Promise.resolve(false) }, (path) => {
-        // The path is read the way Windows writes it, whatever this PC writes: the name is what follows the last `\`.
-        const name = win32.basename(path);
-        if (unreadable.includes(name)) {
-          return Promise.reject(Object.assign(new Error('EACCES'), { code: 'EACCES' }));
-        }
-        return name in links ? Promise.resolve(links[name]) : Promise.reject(notALink());
-      });
+      return createDiskFileSystem(
+        { isHidden: () => Promise.resolve(false) },
+        (path) => {
+          // The path is read the way Windows writes it, whatever this PC writes: the name is what follows the last `\`.
+          const name = win32.basename(path);
+          if (unreadable.includes(name)) {
+            return Promise.reject(Object.assign(new Error('EACCES'), { code: 'EACCES' }));
+          }
+          return name in links ? Promise.resolve(links[name]) : Promise.reject(notALink());
+        },
+        undefined,
+        LOCAL_DRIVES,
+      );
     }
 
     /** A document that is there for the disk, so that only a refusal can say nothing of its path. */
@@ -221,6 +234,167 @@ describe('the disk as the file port sees it', () => {
     });
   });
 
+  // c-win 210804 F1 and F2: a link that leads to a drive is followed only to a drive that Windows says is of this PC (`GetDriveTypeW`, which reads nothing
+  // from the drive: a mapped drive looks like any other to a path, and reading it makes Windows contact the server), and a link that the system writes with
+  // the prefix of its own namespace (`\??\C:\docs`) is read as the path on the drive that it is.
+  describe('a path that goes through a link that leads to a drive', () => {
+    const notALink = (): Error =>
+      Object.assign(new Error('EINVAL: invalid argument'), { code: 'EINVAL' });
+    const SHARE = '\\\\attacker\\share';
+    const FILE = 'C:\\docs\\evil\\file.txt';
+
+    /**
+     * A disk where the links are named by their whole path (case apart) and the drives say what they are (one that is not named is not known), that notes
+     * what it read, what it resolved and which drives it was asked about.
+     */
+    function diskOn(
+      links: Readonly<Record<string, string>>,
+      kinds: Readonly<Record<string, DiskDriveKind>> = {},
+    ) {
+      const read: string[] = [];
+      const resolved: string[] = [];
+      const roots: string[] = [];
+      const fs = createDiskFileSystem(
+        { isHidden: () => Promise.resolve(false) },
+        (path) => {
+          const where = win32.normalize(path).toLowerCase();
+          read.push(where);
+          const target = links[where];
+          return target === undefined ? Promise.reject(notALink()) : Promise.resolve(target);
+        },
+        (path) => {
+          resolved.push(path);
+          return Promise.resolve(win32.normalize(path));
+        },
+        {
+          kindOf: (drive) => {
+            roots.push(drive);
+            return Promise.resolve(kinds[drive.toUpperCase()] ?? 'unknown');
+          },
+        },
+      );
+      return { fs, read, resolved, roots };
+    }
+
+    /** The ways that a link to a folder on a drive is written. */
+    const ON_DRIVE = (letter: string): ReadonlyArray<readonly [string, string]> => [
+      ['as a path on the drive', `${letter}:\\docs`],
+      ['with forward slashes', `${letter}:/docs`],
+      ['in the long form', `\\\\?\\${letter}:\\docs`],
+      ['in the form of a device', `\\\\.\\${letter}:\\docs`],
+      ['as the system names it', `\\??\\${letter}:\\docs`],
+      ['as the system names it, with forward slashes', `/??/${letter}:/docs`],
+    ];
+
+    describe.each(['remote', 'unknown'] as const)('a drive that is %s', (kind) => {
+      it.each(ON_DRIVE('Z'))(
+        'is not followed to, and nothing on it is read: a link to it, written %s, is not resolved',
+        async (_how, target) => {
+          const { fs, read, resolved, roots } = diskOn(
+            { 'c:\\docs\\evil': target },
+            { 'Z:\\': kind },
+          );
+          expect(await fs.realpath(FILE)).toBeNull();
+          expect(resolved).toEqual([]);
+          expect(roots).toEqual(['Z:\\']);
+          // Reading a link on a mapped drive makes Windows contact its server, as resolving does.
+          expect(read.filter((one) => one.includes('z:'))).toEqual([]);
+        },
+      );
+    });
+
+    it.each(ON_DRIVE('d'))(
+      'is followed when a link leads to a drive of this PC, written %s: the drive is asked about by its root, in either case of its letter',
+      async (_how, target) => {
+        const { fs, resolved, roots } = diskOn({ 'c:\\docs\\evil': target }, { 'D:\\': 'local' });
+        expect(await fs.realpath(FILE)).toBe(FILE);
+        expect(resolved).toEqual([FILE]);
+        expect(roots).toEqual(['d:\\']);
+      },
+    );
+
+    it('asks about each drive that a chain of links reaches: a link on a drive of this PC that leads on to a mapped drive is not followed', async () => {
+      const { fs, resolved, roots } = diskOn(
+        { 'c:\\docs\\evil': 'D:\\data', 'd:\\data\\file.txt': 'Z:\\docs\\file.txt' },
+        { 'D:\\': 'local', 'Z:\\': 'remote' },
+      );
+      expect(await fs.realpath(FILE)).toBeNull();
+      expect(resolved).toEqual([]);
+      expect(roots).toEqual(['D:\\', 'Z:\\']);
+    });
+
+    it('asks about no drive for a link that leads to a place named from its own folder, or for the drive where the path starts: that one may be a mapped drive of the user', async () => {
+      const relative = diskOn({ 'c:\\docs\\evil': '..\\other' });
+      expect(await relative.fs.realpath(FILE)).toBe(FILE);
+      expect(relative.roots).toEqual([]);
+      const start = diskOn({});
+      expect(await start.fs.realpath('Z:\\docs\\file.txt')).toBe('Z:\\docs\\file.txt');
+      expect(start.roots).toEqual([]);
+    });
+
+    it('does not follow a link to a drive when the disk was given nothing that says what a drive is: what is not known is not followed', async () => {
+      const resolved: string[] = [];
+      const fs = createDiskFileSystem(
+        { isHidden: () => Promise.resolve(false) },
+        (path) =>
+          win32.normalize(path).toLowerCase() === 'c:\\docs\\evil'
+            ? Promise.resolve('D:\\docs')
+            : Promise.reject(notALink()),
+        (path) => {
+          resolved.push(path);
+          return Promise.resolve(path);
+        },
+      );
+      expect(await fs.realpath(FILE)).toBeNull();
+      expect(resolved).toEqual([]);
+    });
+
+    it.each([
+      ['as the system names it', '\\??\\C:\\data\\hop'],
+      ['as the system names it, with forward slashes', '/??/C:/data/hop'],
+    ])(
+      'reads where a link leads as a path on its drive, written %s: the link that it leads to is read, and a share that it leads on to is not resolved',
+      async (_how, target) => {
+        const { fs, read, resolved } = diskOn(
+          { 'c:\\docs\\evil': target, 'c:\\data\\hop': SHARE },
+          { 'C:\\': 'local' },
+        );
+        expect(await fs.realpath(FILE)).toBeNull();
+        expect(read).toContain('c:\\data\\hop');
+        expect(resolved).toEqual([]);
+      },
+    );
+
+    it('reads where a link leads, written as the system names it, with the `..` in it as it reads any target: the path is read both ways', async () => {
+      // Part by part, the target goes through D:\data\sub and up to D:\data, where nothing is a link. With the `..` applied first it is
+      // C:\folder\share-link, which leads to a share.
+      const { fs, resolved } = diskOn(
+        {
+          'c:\\docs\\evil': '\\??\\C:\\folder\\junction\\..\\share-link',
+          'c:\\folder\\junction': 'D:\\data\\sub',
+          'c:\\folder\\share-link': SHARE,
+        },
+        { 'C:\\': 'local', 'D:\\': 'local' },
+      );
+      expect(await fs.realpath(FILE)).toBeNull();
+      expect(resolved).toEqual([]);
+    });
+
+    it.each([
+      ['a volume by its identifier', '\\??\\Volume{01234567-89ab-cdef-0123-456789abcdef}\\docs'],
+      ['a device', '\\??\\GLOBALROOT\\Device\\HarddiskVolume1\\docs'],
+      ['the volume of a drive, and not a folder on it', '\\??\\C:'],
+      ['a folder of the drive that the process is on', '\\??\\C:docs'],
+    ])(
+      'is not followed when a link leads to %s, written as the system names it: where that is, is not known',
+      async (_what, target) => {
+        const { fs, resolved } = diskOn({ 'c:\\docs\\evil': target }, { 'C:\\': 'local' });
+        expect(await fs.realpath(FILE)).toBeNull();
+        expect(resolved).toEqual([]);
+      },
+    );
+  });
+
   describe('a path as Windows reads it, whichever way it is written', () => {
     const notALink = (): Error =>
       Object.assign(new Error('EINVAL: invalid argument'), { code: 'EINVAL' });
@@ -241,6 +415,7 @@ describe('the disk as the file port sees it', () => {
           resolved.push(path);
           return Promise.resolve(win32.normalize(path));
         },
+        LOCAL_DRIVES,
       );
       return { fs, asked, resolved };
     }
@@ -342,6 +517,7 @@ describe('the disk as the file port sees it', () => {
             resolved.push(path);
             return Promise.resolve(win32.normalize(path));
           },
+          LOCAL_DRIVES,
         );
         return { fs, asked, resolved };
       }

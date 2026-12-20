@@ -94,6 +94,7 @@ import { createWeatherService } from './services/weather';
 import { createSystemApi } from './system';
 import { programsOf } from './system/appPrograms';
 import { createLazyAttributesPort } from './system/attributes';
+import { createLazyDrivePort } from './system/drives';
 import { createLazyHandlerPort } from './system/handlers';
 import { createInputRelease } from './system/inputRelease';
 import { createLazyWindowProbe } from './system/windowProbe';
@@ -697,8 +698,14 @@ export function bootstrap(mainDir: string): AppContext {
     chat,
     settings: () => settings.get(),
     files: createFilePort({
-      // Windows says which files and folders it keeps out of sight (the hidden attribute), which Node does not.
-      fs: createDiskFileSystem(createLazyAttributesPort()),
+      // Windows says which files and folders it keeps out of sight (the hidden attribute), which Node does not, and which drives are of this PC
+      // (a drive that is mapped to a share looks like any other to a path): a link on the way to a drive that is not known to be one is not followed.
+      fs: createDiskFileSystem(
+        createLazyAttributesPort(),
+        undefined,
+        undefined,
+        createLazyDrivePort(),
+      ),
       roots: userFolders,
       protectedPaths: () => protectedRoots,
       openPath: async (path) => (await shell.openPath(path)) === '',

@@ -8,6 +8,18 @@ export interface DiskAttributes {
   isHidden(path: string): Promise<boolean>;
 }
 
+/** What a drive is: one of this PC, one that is a share (or the mapping of one), or one that Windows can say nothing of. */
+export type DiskDriveKind = 'local' | 'remote' | 'unknown';
+
+/** What Windows says of a drive, without reading anything from it (`GetDriveTypeW`): handed in for the same reason. */
+export interface DiskDrives {
+  /** What the drive of a root (`C:\`) is. Never rejects: what cannot be told is unknown. */
+  kindOf(root: string): Promise<DiskDriveKind>;
+}
+
+/** No drive is known to be one of this PC: a disk that was given nothing that says what a drive is follows no link to a drive. */
+const NO_DRIVES: DiskDrives = { kindOf: () => Promise.resolve('unknown') };
+
 type ReadLink = (path: string) => Promise<unknown>;
 type ResolvePath = (path: string) => Promise<string>;
 
@@ -53,6 +65,28 @@ const partsOf = (path: string): string[] => path.split(/[\\/]/).filter((part) =>
 /** A link that leads to a drive and not to a folder on it (`C:docs`): it is where the process is on that drive, which is not known here. */
 const isDriveRelative = (path: string): boolean => /^[a-z]:(?![\\/])/i.test(path);
 
+/** A path with the prefix that the system gives its own namespace (`\??\C:\docs`), written with `\` or with `/`. */
+const NT_PREFIX = /^[\\/]\?\?[\\/]/;
+/** What follows that prefix when it names a drive: `C:\docs`, or `C:`, which is the volume of the drive and no folder on it. */
+const NT_DRIVE = /^[\\/]\?\?[\\/]([a-z]:(?:[\\/].*)?)$/i;
+
+/**
+ * Where a link leads, as a program writes it. The system writes it with the prefix of its own namespace (`\??\C:\docs`), which is
+ * the path `C:\docs` once the prefix is taken away, and which would be a folder `??` of the drive that a path starts from if it were
+ * read part by part as it stands. A name with that prefix that is no drive (a volume by its identifier, a device) is a place that cannot
+ * be told: null.
+ */
+function asWindowsPath(target: string): string | null {
+  if (!NT_PREFIX.test(target)) return target;
+  return NT_DRIVE.exec(target)?.[1] ?? null;
+}
+
+/** The root of the drive that a path names (`C:\` for `C:\docs`, `\\?\C:\docs` and `\\.\C:\docs`), null for a path that names none. */
+function driveRootOf(path: string): string | null {
+  const match = /^(?:[\\/]{2}[?.][\\/])?([a-z]:)(?:[\\/]|$)/i.exec(path);
+  return match === null ? null : `${match[1] ?? ''}\\`;
+}
+
 /** What the check of one path may follow, over every way that it is read: the links, all together, so that the work is bounded. */
 interface Budget {
   hops: number;
@@ -63,19 +97,22 @@ interface Budget {
 /**
  * Whether resolving a path could take Windows to another PC. Resolving a link that leads to a share makes Windows contact
  * that server and sign in to it, so every link on the way is read first (which asks only the folder that holds it), and
- * where it leads is followed from what was read, without asking the place it leads to. A link to a share, a link that
- * cannot be read, and links that go round are all taken to lead there. The place where the path starts is not asked: a
- * folder of documents may be a share of the user's own.
+ * where it leads is followed from what was read, without asking the place it leads to. A link to a share, a link to a drive
+ * that is not known to be one of this PC (a drive that is mapped to a share looks like any other drive to a path, and Windows
+ * says what a drive is without reading anything from it), a link that cannot be read, and links that go round are all taken
+ * to lead there. The place where the path starts is not asked, and nor is its drive: a folder of documents may be a share of
+ * the user's own, or be on a drive that is mapped to one.
  *
  * The path is read as Windows reads it, on any PC: written with `/`, with `\` or with both, with a trailing separator, as
  * `//server/share/...` or with the drive, each of its parts is asked about as a part of its own, and so is each part of
- * where a link leads. A path that is not absolute (one that names a drive and not the folder on it, `C:docs`, is not) is
- * where the process is, which is not known: it leads away.
+ * where a link leads, which the system may write with the prefix of its own namespace (`\??\C:\docs`). A path that is not
+ * absolute (one that names a drive and not the folder on it, `C:docs`, is not) is where the process is, which is not known:
+ * it leads away.
  */
-async function leadsAway(start: string, read: ReadLink): Promise<boolean> {
+async function leadsAway(start: string, read: ReadLink, drives: DiskDrives): Promise<boolean> {
   const written = win32.normalize(start);
   if (!win32.isAbsolute(written)) return true;
-  return walk(written, read, { hops: 0, walked: new Set([written]) });
+  return walk(written, read, drives, { hops: 0, walked: new Set([written]) });
 }
 
 /**
@@ -85,7 +122,12 @@ async function leadsAway(start: string, read: ReadLink): Promise<boolean> {
  * the same way to the path as it stands once the link is replaced by where it leads, and to the path as it was written: a
  * target that holds one is walked both ways, with what follows the link, and each is gone through to the end.
  */
-async function walk(path: string, read: ReadLink, budget: Budget): Promise<boolean> {
+async function walk(
+  path: string,
+  read: ReadLink,
+  drives: DiskDrives,
+  budget: Budget,
+): Promise<boolean> {
   const { root } = win32.parse(path);
   const todo = partsOf(path.slice(root.length));
   let current = win32.normalize(root);
@@ -102,18 +144,23 @@ async function walk(path: string, read: ReadLink, budget: Budget): Promise<boole
       continue;
     }
     budget.hops += 1;
-    if (target === NOT_KNOWN || budget.hops > MAX_LINK_HOPS || isNetworkPath(target)) return true;
-    if (isDriveRelative(target)) return true;
-    const absolute = win32.isAbsolute(target);
-    const base = absolute ? win32.parse(target).root : '';
-    const parts = partsOf(target.slice(base.length));
+    if (target === NOT_KNOWN || budget.hops > MAX_LINK_HOPS) return true;
+    const where = asWindowsPath(target);
+    if (where === null || isNetworkPath(where) || isDriveRelative(where)) return true;
+    // What a drive is is asked before anything on it is: reading a link on a drive that is mapped to a share, or resolving a path through
+    // it, is what makes Windows contact that server. A drive that is not known to be one of this PC is not followed to.
+    const drive = driveRootOf(where);
+    if (drive !== null && (await drives.kindOf(drive)) !== 'local') return true;
+    const absolute = win32.isAbsolute(where);
+    const base = absolute ? win32.parse(where).root : '';
+    const parts = partsOf(where.slice(base.length));
     if (parts.includes('..')) {
       // A chain of links that all have a `..` is read two ways at each link, and the two ways meet at the next one with the same path:
       // each path is gone through once, or the work would double with every link and a chain of six would be taken to lead away.
-      const applied = win32.resolve(current, target, ...todo);
+      const applied = win32.resolve(current, where, ...todo);
       if (!budget.walked.has(applied)) {
         budget.walked.add(applied);
-        if (await walk(applied, read, budget)) return true;
+        if (await walk(applied, read, drives, budget)) return true;
       }
     }
     if (absolute) current = win32.normalize(base);
@@ -124,12 +171,15 @@ async function walk(path: string, read: ReadLink, budget: Budget): Promise<boole
 
 /**
  * The disk, as the file port asks for it: links and junctions are `other`, so that they are never followed. A junction is
- * a folder that Windows follows and that Node need not call a link, so each folder is asked of `readLink` too.
+ * a folder that Windows follows and that Node need not call a link, so each folder is asked of `readLink` too. What a drive
+ * is comes from `drives`: a path is resolved only when every link on the way leads to a drive that is known to be one of
+ * this PC, and a disk that was given none follows no link to a drive.
  */
 export function createDiskFileSystem(
   attributes: DiskAttributes,
   readLink: ReadLink = readlink,
   resolvePath: ResolvePath = realpath,
+  drives: DiskDrives = NO_DRIVES,
 ): FileSystemPort {
   return {
     readdir: async (path) => {
@@ -157,7 +207,7 @@ export function createDiskFileSystem(
 
     realpath: async (path) => {
       // Before anything is resolved, where the links on the way lead is read: a link to a share would be signed in to.
-      if (await leadsAway(path, readLink)) return null;
+      if (await leadsAway(path, readLink, drives)) return null;
       try {
         return await resolvePath(path);
       } catch {
