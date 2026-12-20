@@ -13,6 +13,7 @@ import {
   MAX_UI_TITLE_CHARS,
   type UiControl,
   type UiRect,
+  type UiText,
   type UiWindow,
 } from '@shared/hive/ui';
 
@@ -366,10 +367,64 @@ const sameWords = (left: string, right: string): boolean =>
 
 type Pair = readonly [before: number, after: number];
 
-/** Which control of the later read is the one of the earlier read, by its id when it has one, else by what it is called. */
+/** A place in a window, in the pixels of the window: where it is in the window, which is no matter to where the window is on the screen. */
+const inside = (rect: UiRect, frame: UiRect): UiRect => ({
+  x: rect.x - frame.x,
+  y: rect.y - frame.y,
+  width: rect.width,
+  height: rect.height,
+});
+
+/** How far apart two places are: how far apart their sides are, added up. */
+const gap = (earlier: UiRect, later: UiRect): number =>
+  Math.abs(earlier.x - later.x) +
+  Math.abs(earlier.y - later.y) +
+  Math.abs(earlier.width - later.width) +
+  Math.abs(earlier.height - later.height);
+
+/**
+ * Pairs what two reads of a window hold of one sort when nothing else tells them apart: the pairs that are the least apart first,
+ * and the one that comes first in its read where two are as far apart. `apart` says how far apart two are, or null when they may
+ * not be paired. What is left is given in the order that it comes in. The order in which a program lists what it holds is never
+ * what pairs two things: it changes when what is shown does not.
+ */
+function pairNear(
+  earlier: readonly number[],
+  later: readonly number[],
+  apart: (was: number, now: number) => number | null,
+): { pairs: Pair[]; earlierLeft: number[]; laterLeft: number[] } {
+  const options: Array<{ was: number; now: number; far: number }> = [];
+  for (const was of earlier) {
+    for (const now of later) {
+      const far = apart(was, now);
+      if (far !== null) options.push({ was, now, far });
+    }
+  }
+  options.sort((a, b) => a.far - b.far || a.was - b.was || a.now - b.now);
+  const pairs: Pair[] = [];
+  const pairedWas = new Set<number>();
+  const pairedNow = new Set<number>();
+  for (const { was, now } of options) {
+    if (pairedWas.has(was) || pairedNow.has(now)) continue;
+    pairs.push([was, now]);
+    pairedWas.add(was);
+    pairedNow.add(now);
+  }
+  return {
+    pairs,
+    earlierLeft: earlier.filter((was) => !pairedWas.has(was)),
+    laterLeft: later.filter((now) => !pairedNow.has(now)),
+  };
+}
+
+/**
+ * Which control of the later read is the one of the earlier read, by its id when it has one, else by what it is called, and, of
+ * those that are called the same, by what they are and where they lie.
+ */
 function pairUp(
   before: readonly UiControl[],
   after: readonly UiControl[],
+  frames: { before: UiRect; after: UiRect },
 ): { pairs: Pair[]; gone: number[]; added: number[]; undecided: Set<number> } {
   const pairs: Pair[] = [];
   const takenBefore = new Set<number>();
@@ -415,9 +470,14 @@ function pairUp(
   const added: number[] = [];
   /** The controls of the earlier read that are paired with one of a group whose states cannot be compared (see below). */
   const undecided = new Set<number>();
+  /** How far apart two controls lie, each in the pixels of its own window. */
+  const apart = (was: number, now: number): number =>
+    gap(
+      inside((before[was] as UiControl).rect, frames.before),
+      inside((after[now] as UiControl).rect, frames.after),
+    );
   for (const [key, wasAll] of groupsBefore) {
-    const nowAll = [...(groupsAfter.get(key) ?? [])];
-    const left: number[] = [];
+    const nowAll = groupsAfter.get(key) ?? [];
     // Controls that are called the same, and have no id to tell them by, are told apart by what they are as they were read. One
     // of them whose state could not be read is none of the others whose state was read, and no other of them that could not be
     // read either (which of them is which is not known): the group is told apart by whether its controls are enabled alone, and
@@ -429,28 +489,19 @@ function pairUp(
     const alike = unread
       ? (control: UiControl): string => (control.enabled ? '' : 'disabled')
       : signature;
-    // Controls that are just as they were cancel each other, so that the ones that differ are paired with each other.
-    for (const was of wasAll) {
-      const same = nowAll.findIndex(
-        (now) => alike(after[now] as UiControl) === alike(before[was] as UiControl),
-      );
-      if (same < 0) {
-        left.push(was);
-      } else {
-        pairs.push([was, nowAll.splice(same, 1)[0] as number]);
-        if (unread) undecided.add(was);
-      }
+    // Controls that are just as they were cancel each other, so that the ones that differ are paired with each other. Those that
+    // lie nearest to each other are paired first: a program lists controls that are called the same in another order without
+    // any of them having moved, and where they come in the list says nothing of which is which.
+    const cancelled = pairNear(wasAll, nowAll, (was, now) =>
+      alike(after[now] as UiControl) === alike(before[was] as UiControl) ? apart(was, now) : null,
+    );
+    const remaining = pairNear(cancelled.earlierLeft, cancelled.laterLeft, apart);
+    for (const [was, now] of [...cancelled.pairs, ...remaining.pairs]) {
+      pairs.push([was, now]);
+      if (unread) undecided.add(was);
     }
-    left.forEach((was, order) => {
-      const now = nowAll[order];
-      if (now === undefined) {
-        gone.push(was);
-      } else {
-        pairs.push([was, now]);
-        if (unread) undecided.add(was);
-      }
-    });
-    groupsAfter.set(key, nowAll.slice(left.length));
+    gone.push(...remaining.earlierLeft);
+    groupsAfter.set(key, remaining.laterLeft);
   }
   for (const rest of groupsAfter.values()) added.push(...rest);
   gone.sort((a, b) => a - b);
@@ -468,12 +519,41 @@ const sameSize = (left: UiRect, right: UiRect): boolean =>
   Math.abs(left.width - right.width) <= MOVED_PIXELS &&
   Math.abs(left.height - right.height) <= MOVED_PIXELS;
 
-const inside = (rect: UiRect, frame: UiRect): UiRect => ({
-  x: rect.x - frame.x,
-  y: rect.y - frame.y,
-  width: rect.width,
-  height: rect.height,
-});
+/**
+ * Which block of words of the later read is the one of the earlier read, for blocks of one control name. A program lists boxes that
+ * are called the same (or not at all) in any order, so nothing is paired by where it comes in the list: the blocks that are as
+ * they were (the same words, in the same place of the window) cancel each other, and the blocks that are left are paired by where
+ * they lie. A block that has no partner is gone, or is new.
+ */
+function pairWords(
+  earlier: readonly UiText[],
+  later: readonly UiText[],
+  frames: { before: UiRect; after: UiRect },
+): { pairs: Pair[]; gone: number[]; added: number[] } {
+  const place = (was: number, now: number): [UiRect, UiRect] => [
+    inside((earlier[was] as UiText).rect, frames.before),
+    inside((later[now] as UiText).rect, frames.after),
+  ];
+  const apart = (was: number, now: number): number => gap(...place(was, now));
+  const asWas = (was: number, now: number): boolean =>
+    sameWords(asRead((earlier[was] as UiText).text), asRead((later[now] as UiText).text)) &&
+    !moved(...place(was, now));
+  const unchanged = pairNear([...earlier.keys()], [...later.keys()], (was, now) =>
+    asWas(was, now) ? apart(was, now) : null,
+  );
+  const rest = pairNear(unchanged.earlierLeft, unchanged.laterLeft, apart);
+  return {
+    pairs: [...unchanged.pairs, ...rest.pairs].sort((a, b) => a[0] - b[0]),
+    gone: rest.earlierLeft,
+    // In the order that they lie in the window, which is the same whatever order they were listed in.
+    added: [...rest.laterLeft].sort(
+      (a, b) =>
+        (later[a] as UiText).rect.y - (later[b] as UiText).rect.y ||
+        (later[a] as UiText).rect.x - (later[b] as UiText).rect.x ||
+        a - b,
+    ),
+  };
+}
 
 /** What a window that was read twice is told to have, when one of the two reads did not give the whole window. */
 export const NOT_WHOLE =
@@ -496,7 +576,9 @@ export const STATES_UNKNOWN =
  * window that could not be read says nothing (it has no controls to compare), and one that was read in part does not say
  * that a control that is not in the later read is gone, or that one that is only in it is new: it may be the part that was
  * not read (a limit was reached, or a step failed). The same holds for the words: a block of them that is only in one of
- * the reads is told as gone or new only when neither read left words out or was cut or failed.
+ * the reads is told as gone or new only when neither read left words out or was cut or failed. Controls and blocks of words
+ * that are called the same (or not at all) are paired by what they are and where they lie, never by where they come in the
+ * list: a program lists them in another order without any of them having changed.
  */
 export function changesBetween(before: UiWindow, after: UiWindow): Changes {
   if (before.handle !== after.handle || before.pid !== after.pid) {
@@ -534,12 +616,15 @@ export function changesBetween(before: UiWindow, after: UiWindow): Changes {
     if (after.fullTitle !== undefined) details.push(`The title\n${wholeTitle(after)}`);
   }
 
-  const { pairs, gone, added, undecided } = pairUp(before.controls, after.controls);
+  const frameBefore = before.rect;
+  const frameAfter = after.rect;
+  const { pairs, gone, added, undecided } = pairUp(before.controls, after.controls, {
+    before: frameBefore,
+    after: frameAfter,
+  });
   pairs.sort((left, right) => left[0] - right[0]);
   const partner = new Map<number, number>(pairs);
   let movedCount = 0;
-  const frameBefore = before.rect;
-  const frameAfter = after.rect;
   for (const [was, now] of pairs) {
     const earlier = before.controls[was] as UiControl;
     const later = after.controls[now] as UiControl;
@@ -595,24 +680,25 @@ export function changesBetween(before: UiWindow, after: UiWindow): Changes {
   for (const name of names) {
     const was = before.texts.filter((one) => one.control === name);
     const now = after.texts.filter((one) => one.control === name);
-    for (let at = 0; at < Math.max(was.length, now.length); at += 1) {
-      const earlier = was[at];
-      const later = now[at];
-      if (earlier !== undefined && later !== undefined) {
-        if (!sameWords(asRead(earlier.text), asRead(later.text))) {
-          strong.push(`The words in ${nameOfWords(name)} changed.`);
-          details.push(`${name}\n${readable(later.text)}`);
-        }
-      } else if (earlier !== undefined) {
-        if (wordsKnown) strong.push(`The words in ${nameOfWords(name)} are gone.`);
-        else wordsUnknown = true;
-      } else if (later !== undefined) {
-        if (wordsKnown) {
-          strong.push(`There are words in ${nameOfWords(name)} now.`);
-          details.push(`${name}\n${readable(later.text)}`);
-        } else {
-          wordsUnknown = true;
-        }
+    const blocks = pairWords(was, now, { before: frameBefore, after: frameAfter });
+    for (const [at, next] of blocks.pairs) {
+      const earlier = was[at] as UiText;
+      const later = now[next] as UiText;
+      if (!sameWords(asRead(earlier.text), asRead(later.text))) {
+        strong.push(`The words in ${nameOfWords(name)} changed.`);
+        details.push(`${name}\n${readable(later.text)}`);
+      }
+    }
+    for (let lost = 0; lost < blocks.gone.length; lost += 1) {
+      if (wordsKnown) strong.push(`The words in ${nameOfWords(name)} are gone.`);
+      else wordsUnknown = true;
+    }
+    for (const at of blocks.added) {
+      if (wordsKnown) {
+        strong.push(`There are words in ${nameOfWords(name)} now.`);
+        details.push(`${name}\n${readable((now[at] as UiText).text)}`);
+      } else {
+        wordsUnknown = true;
       }
     }
   }

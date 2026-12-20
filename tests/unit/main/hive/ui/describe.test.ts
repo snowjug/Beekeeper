@@ -4,7 +4,13 @@
  * plain functions of the data that the reader made, so it is tried here with windows that are lists.
  */
 import { describe, expect, it } from 'vitest';
-import { MAX_UI_TITLE_CHARS, type UiControl, type UiText, type UiWindow } from '@shared/hive/ui';
+import {
+  MAX_UI_TITLE_CHARS,
+  type UiControl,
+  type UiRect,
+  type UiText,
+  type UiWindow,
+} from '@shared/hive/ui';
 import {
   boxFor,
   changesBetween,
@@ -917,6 +923,21 @@ describe('what changed between two reads of a window', () => {
         expect(changes.strong).toEqual(['check box "Item" is disabled now.']);
       });
 
+      it('does not compare the states of two that were read and are paired by whether they are enabled, when a state of the group could not be read: that one was disabled is told, and that is all', () => {
+        const changes = changesBetween(
+          twins(['on'], ['', true]),
+          twins(['off', undefined, false], ['', true]),
+        );
+        expect(changes.strong).toEqual(['check box "Item" is disabled now.']);
+        expect(changes.weak).toContain(STATES_UNKNOWN);
+      });
+
+      it('takes a group of which a state could not be read in the earlier read alone for one whose states are not compared, and pairs its controls by whether they are enabled and then by where they lie', () => {
+        const changes = changesBetween(twins(['on'], ['', true]), twins(['off'], ['on']));
+        expect(changes.strong).toEqual([]);
+        expect(changes.weak).toEqual([STATES_UNKNOWN]);
+      });
+
       it('still says that one of them switched when every state was read, and tells a control that is not one of them as before', () => {
         expect(changesBetween(twins(['on'], ['on']), twins(['on'], ['off'])).strong).toEqual([
           'check box "Item" is now off.',
@@ -1303,6 +1324,310 @@ describe('what changed between two reads of a window', () => {
     const was = { ...copy(), texts: [boxOfWords('Body', 'one two\nthree')] };
     const now = { ...copy(), texts: [boxOfWords('Body', 'one  two three ')] };
     expect(changesBetween(was, now)).toMatchObject({ strong: [], weak: [] });
+  });
+
+  describe('when boxes of words that are called the same are listed in another order (c-adv 123644 F5)', () => {
+    const box = (name: string, text: string, x: number, y = 20): UiText => ({
+      control: name,
+      text,
+      rect: rect(x, y, 300, 500),
+    });
+    const left = (name = ''): UiText => box(name, 'Left document unchanged', 10);
+    const right = (name = ''): UiText => box(name, 'Right document unchanged', 400);
+    const holding = (...texts: UiText[]): UiWindow => ({ ...copy(), texts });
+    const NOTHING = { strong: [], weak: [], fingerprint: '' };
+    const CHANGED = 'The words in an unnamed control changed.';
+    /** The window with its controls and its boxes taken somewhere else on the screen: where they are in the window is the same. */
+    const carried = (window: UiWindow): UiWindow => {
+      const elsewhere = (place: UiRect): UiRect => ({
+        ...place,
+        x: place.x + 300,
+        y: place.y + 50,
+      });
+      return {
+        ...window,
+        rect: elsewhere(window.rect),
+        controls: window.controls.map((one) => ({ ...one, rect: elsewhere(one.rect) })),
+        texts: window.texts.map((one) => ({ ...one, rect: elsewhere(one.rect) })),
+      };
+    };
+
+    it('ignores enumeration-only changes to unnamed text boxes: every box keeps its words and its rectangle', () => {
+      const one: UiText = {
+        control: '',
+        text: 'Left document unchanged',
+        rect: { x: 10, y: 20, width: 300, height: 500 },
+      };
+      const two: UiText = {
+        control: '',
+        text: 'Right document unchanged',
+        rect: { x: 400, y: 20, width: 300, height: 500 },
+      };
+      const read: UiWindow = {
+        handle: '123',
+        pid: 5,
+        title: 'Editor',
+        app: 'editor.exe',
+        rect: { x: 0, y: 0, width: 800, height: 600 },
+        controls: [],
+        texts: [one, two],
+        concealed: '',
+        truncated: false,
+        failed: false,
+        textCut: false,
+        unreadable: false,
+      };
+      expect(changesBetween(read, { ...read, texts: [two, one] }).strong).toEqual([]);
+    });
+
+    it.each(['', 'Document'])(
+      'tells nothing of two boxes called "%s" that are listed in another order and are as they were',
+      (name) => {
+        expect(
+          changesBetween(holding(left(name), right(name)), holding(right(name), left(name))),
+        ).toMatchObject(NOTHING);
+      },
+    );
+
+    it.each([
+      [[0, 1, 2]],
+      [[0, 2, 1]],
+      [[1, 0, 2]],
+      [[1, 2, 0]],
+      [[2, 0, 1]],
+      [[2, 1, 0]],
+    ] as const)(
+      'tells nothing of three boxes that are called the same and are listed in the order %j',
+      (order) => {
+        const boxes = [
+          box('', 'First pane', 10),
+          box('', 'Second pane', 340),
+          box('', 'Third pane', 670),
+        ];
+        const listed = order.map((at) => boxes[at] as UiText);
+        expect(changesBetween(holding(...boxes), holding(...listed))).toMatchObject(NOTHING);
+      },
+    );
+
+    it('tells nothing of boxes that lie one over the other, as the pages of a tab control do, and are listed in another order', () => {
+      const pages = [
+        box('', 'The first page', 10),
+        box('', 'The second page', 10),
+        box('', 'The third page', 10),
+      ];
+      expect(
+        changesBetween(
+          holding(...pages),
+          holding(pages[2] as UiText, pages[0] as UiText, pages[1] as UiText),
+        ),
+      ).toMatchObject(NOTHING);
+    });
+
+    it('tells nothing of boxes that lie one over the other and are listed in another order, when the window was taken somewhere else with them', () => {
+      const pages = [box('', 'The first page', 10), box('', 'The second page', 10)];
+      const earlier = holding(...pages);
+      const later = carried(holding(pages[1] as UiText, pages[0] as UiText));
+      expect(changesBetween(earlier, later)).toMatchObject({
+        strong: [],
+        weak: ['The window was moved.'],
+        fingerprint: '',
+      });
+    });
+
+    it('tells nothing of boxes that slid down together, with the same words, and are listed in another order', () => {
+      const slid = (text: UiText): UiText => ({
+        ...text,
+        rect: { ...text.rect, y: text.rect.y + 40 },
+      });
+      expect(
+        changesBetween(holding(left(), right()), holding(slid(right()), slid(left()))),
+      ).toMatchObject(NOTHING);
+    });
+
+    it('tells a box whose words changed as changed, and no other, in whatever order the boxes are listed', () => {
+      const edited = box('', 'Right document edited', 400);
+      const inOrder = changesBetween(holding(left(), right()), holding(left(), edited));
+      expect(inOrder.strong).toEqual([CHANGED]);
+      const turned = changesBetween(holding(left(), right()), holding(edited, left()));
+      expect(turned).toEqual(inOrder);
+      expect(turned.fingerprint).toContain('Right document edited');
+      expect(turned.fingerprint).not.toContain('Left document');
+    });
+
+    it('tells a box that went as gone, and one that came as new, and no other, in whatever order the boxes are listed', () => {
+      expect(changesBetween(holding(left(), right()), holding(right())).strong).toEqual([
+        'The words in an unnamed control are gone.',
+      ]);
+      const came = changesBetween(holding(right()), holding(left(), right()));
+      expect(came.strong).toEqual(['There are words in an unnamed control now.']);
+      expect(came.fingerprint).toContain('Left document unchanged');
+      expect(came.fingerprint).not.toContain('Right document');
+    });
+
+    it('does not say that a box went, or came, when a read left words out: it may be the box that was not read', () => {
+      const gone = changesBetween(holding(left(), right()), { ...holding(right()), textCut: true });
+      expect(gone.strong).toEqual([]);
+      expect(gone.weak).toContain(NOT_WHOLE_WORDS);
+      const came = changesBetween({ ...holding(right()), textCut: true }, holding(left(), right()));
+      expect(came.strong).toEqual([]);
+      expect(came.weak).toContain(NOT_WHOLE_WORDS);
+    });
+
+    it('tells a swap of the words of two boxes as two changes: the boxes are not as they were, whatever order they are listed in', () => {
+      const swapped = [
+        box('', 'Right document unchanged', 10),
+        box('', 'Left document unchanged', 400),
+      ];
+      expect(changesBetween(holding(left(), right()), holding(...swapped)).strong).toEqual([
+        CHANGED,
+        CHANGED,
+      ]);
+    });
+
+    it('pairs the boxes that are left by where they lie, and not by where they come in the list', () => {
+      const earlier = holding(box('', 'alpha', 10, 100), box('', 'beta', 10, 400));
+      const later = holding(box('', 'beta', 10, 430), box('', 'alpha edited', 10, 100));
+      expect(changesBetween(earlier, later).strong).toEqual([CHANGED]);
+    });
+
+    it('pairs boxes that lie one over the other and were all changed in the order that they come in the list: nothing else tells them apart', () => {
+      const pages = (...words: string[]): UiWindow =>
+        holding(...words.map((one) => box('', one, 10)));
+      const changes = changesBetween(
+        pages('first', 'second'),
+        pages('first again', 'second again'),
+      );
+      expect(changes.strong).toEqual([CHANGED, CHANGED]);
+      expect(changes.fingerprint).toBe(
+        [CHANGED, CHANGED, '\nfirst again', '\nsecond again'].join('\n'),
+      );
+    });
+
+    it('tells what two boxes changed to in the order that they were in the earlier read, whichever of them lies nearer to where it was', () => {
+      const changes = changesBetween(
+        holding(box('', 'a', 10, 100), box('', 'b', 10, 400)),
+        holding(box('', 'a again', 10, 130), box('', 'b again', 10, 400)),
+      );
+      expect(changes.fingerprint).toBe([CHANGED, CHANGED, '\na again', '\nb again'].join('\n'));
+    });
+
+    it('tells two boxes that start in the same place apart by their size', () => {
+      const sized = (text: string, width: number, height: number): UiText => ({
+        control: '',
+        text,
+        rect: rect(10, 20, width, height),
+      });
+      const changes = changesBetween(
+        holding(sized('wide words', 600, 500), sized('narrow words', 200, 100)),
+        holding(sized('narrow edited', 200, 100), sized('wide edited', 600, 500)),
+      );
+      expect(changes.strong).toEqual([CHANGED, CHANGED]);
+      expect(changes.fingerprint).toBe(
+        [CHANGED, CHANGED, '\nwide edited', '\nnarrow edited'].join('\n'),
+      );
+    });
+
+    it('tells the same change by the same fingerprint, however the boxes that are new are listed', () => {
+      const first = changesBetween(holding(), holding(left(), right()));
+      expect(first.strong).toEqual([
+        'There are words in an unnamed control now.',
+        'There are words in an unnamed control now.',
+      ]);
+      expect(changesBetween(holding(), holding(right(), left()))).toEqual(first);
+    });
+
+    property(
+      'tells nothing of boxes that are called the same and are listed in any other order',
+      (random) => {
+        const name = random.pick(['', 'Document']);
+        const boxes = random.list(1, 3, (at) => box(name, random.text(1, 12), 10 + at * 330));
+        const shuffled = [...boxes];
+        for (let at = shuffled.length - 1; at > 0; at -= 1) {
+          const other = random.int(0, at);
+          [shuffled[at], shuffled[other]] = [shuffled[other] as UiText, shuffled[at] as UiText];
+        }
+        expect(changesBetween(holding(...boxes), holding(...shuffled))).toMatchObject(NOTHING);
+      },
+    );
+
+    property(
+      'tells the box whose words changed, once, in whatever order the boxes are listed',
+      (random) => {
+        const boxes = random.list(1, 3, (at) => box('', random.text(1, 12), 10 + at * 330));
+        const target = random.int(0, boxes.length - 1);
+        const edited = boxes.map((one, at) =>
+          at === target ? { ...one, text: `${one.text} EDITED-WORDS` } : one,
+        );
+        const shuffled = [...edited];
+        for (let at = shuffled.length - 1; at > 0; at -= 1) {
+          const other = random.int(0, at);
+          [shuffled[at], shuffled[other]] = [shuffled[other] as UiText, shuffled[at] as UiText];
+        }
+        expect(changesBetween(holding(...boxes), holding(...shuffled)).strong).toEqual([CHANGED]);
+      },
+    );
+
+    it('does not say that the focus moved, or that controls moved, when identical controls are only listed in another order', () => {
+      const one = control('', 'edit box', { x: 10, y: 20 }, { focused: true });
+      const two = control('', 'edit box', { x: 400, y: 20 });
+      expect(changesBetween(windowOf([one, two]), windowOf([two, one]))).toMatchObject(NOTHING);
+    });
+
+    it('does not say that the focus moved, or that controls moved, when identical controls are listed in another order and the window was taken somewhere else with them', () => {
+      const one = control('', 'edit box', { x: 10, y: 20 }, { focused: true });
+      const two = control('', 'edit box', { x: 400, y: 20 });
+      const carriedAlong = (moving: UiControl): UiControl => ({
+        ...moving,
+        rect: { ...moving.rect, x: moving.rect.x + 300, y: moving.rect.y + 50 },
+      });
+      const earlier = windowOf([one, two]);
+      const later = {
+        ...windowOf([carriedAlong(two), carriedAlong(one)]),
+        rect: { ...earlier.rect, x: earlier.rect.x + 300, y: earlier.rect.y + 50 },
+      };
+      expect(changesBetween(earlier, later)).toMatchObject({
+        strong: [],
+        weak: ['The window was moved.'],
+        fingerprint: '',
+      });
+    });
+
+    it('pairs identical controls that were switched by where they lie, so that nothing is said of the focus, or of controls that moved', () => {
+      const item = (state: 'on' | 'off', x: number, focused = false): UiControl =>
+        control('Item', 'check box', { x, y: 20 }, { state, focused });
+      const changes = changesBetween(
+        windowOf([item('off', 10, true), item('off', 400)]),
+        windowOf([item('on', 400), item('on', 10, true)]),
+      );
+      expect(changes.strong).toEqual([
+        'check box "Item" is now on.',
+        'check box "Item" is now on.',
+      ]);
+      expect(changes.weak).toEqual([]);
+    });
+
+    it('still says that identical controls moved when the window was scrolled and they come in the same order', () => {
+      const items = (offset: number): UiWindow =>
+        windowOf([10, 50, 90].map((y) => control('Item', 'check box', { y: y + offset })));
+      expect(changesBetween(items(0), items(20))).toMatchObject({
+        strong: [],
+        weak: ['3 controls moved: the window was scrolled or changed shape.'],
+      });
+    });
+
+    it('still takes controls that are in the state that they were in for each other before it pairs the others by where they lie: switches that changed places are controls that moved', () => {
+      const item = (state: 'on' | 'off', x: number): UiControl =>
+        control('Item', 'check box', { x, y: 20 }, { state });
+      expect(
+        changesBetween(
+          windowOf([item('on', 10), item('off', 400)]),
+          windowOf([item('off', 10), item('on', 400)]),
+        ),
+      ).toMatchObject({
+        strong: [],
+        weak: ['2 controls moved: the window was scrolled or changed shape.'],
+      });
+    });
   });
 
   it('says that a control has another name, as long as the program says that it is the same control', () => {
