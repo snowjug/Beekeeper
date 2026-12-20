@@ -2471,6 +2471,40 @@ describe('the voice system: talking over an answer', () => {
       expect(ui().listening).toBe(false);
     });
 
+    // p4-security-review #1: the bar shows the microphone as open and its button reads "Stop listening", but what ends a capture
+    // (that button, the hotkey let go) finds no session to end while the recognizer is being chosen (an Azure token can take
+    // seconds), did nothing, and what was heard after the press was transcribed all the same.
+    it.each([
+      ['the button of the microphone', (bed: Talk) => bed.system.toggleListening()],
+      ['the hotkey let go', (bed: Talk) => bed.hooks.stopListening(true)],
+    ])(
+      'lets go of the microphone and starts nothing when %s ends the capture while the recognizer is chosen',
+      async (_what, press) => {
+        const slow = slowStatus();
+        const bed = await talk({ handlers: slow.handlers });
+        const mic = await listeningOver(bed);
+        slow.gate.hold = deferred<VoiceModelState>();
+        bed.say('cut');
+        mic.feed(frame(0.1));
+        await settle();
+        expect(ui().listening).toBe(true);
+        expect(mic.stop).not.toHaveBeenCalled();
+
+        press(bed);
+        await settle();
+        expect(mic.stop).toHaveBeenCalledTimes(1);
+        expect(ui().listening).toBe(false);
+        expect(bed.fake.inputsOf('voice:micActive').at(-1)).toEqual({ active: false });
+
+        slow.gate.hold.resolve(modelStatus('missing'));
+        mic.feed(frame(0.1));
+        await settle();
+        expect(hoisted.FakeRecognition.made).toHaveLength(1);
+        expect(mic.stop).toHaveBeenCalledTimes(1);
+        expect(ui().listening).toBe(false);
+      },
+    );
+
     it('keeps what the microphone hears, as much as can be kept, and gives it to the recognizer after the start of the voice', async () => {
       const slow = slowStatus();
       const bed = await talk({ handlers: slow.handlers });

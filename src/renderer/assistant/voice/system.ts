@@ -666,8 +666,15 @@ export function createVoiceSystem({ bridge, submit, answer, barge }: VoiceSystem
 
   /** The end of what the user says (or the press that ends it): what was heard is read, and becomes the request. */
   const endCapture = (): void => {
+    if (loop.capture !== 'listening') return;
     const session = active;
-    if (!session || loop.capture !== 'listening' || loop.epoch !== session.epoch) return;
+    if (!session) {
+      // A voice cut an answer and the recognizer is still being chosen: the microphone is open and shown as open, and nothing hears
+      // it yet, so there is no utterance to end. A press that ends the capture ends the whole of it, and nothing is read afterwards.
+      if (monitor !== null) dispatch({ type: 'stop' });
+      return;
+    }
+    if (loop.epoch !== session.epoch) return;
     dispatch({
       type: 'captureEnded',
       epoch: session.epoch,
