@@ -539,6 +539,10 @@ export function createUiTools(host: UiToolsHost): UiTools {
           if (!got.ok) return host.failure(ctx, got.message);
           const taken = await takenOver(ctx.signal, since);
           if (taken !== null) return takeoverFailure(taskId, ctx, taken);
+          // The screen may have been taken back, or a rule changed, while the engine was asked: what the read came back with is held
+          // to the rules once more, and nothing of it is used or drawn when they forbid it.
+          const allowed = stillAllowed(got);
+          if (!allowed.ok) return host.failure(ctx, allowed.message);
           // A window that could not be read says nothing of the control: it is not said to be gone.
           if (got.read.unreadable) return host.failure(ctx, NOT_READABLE_MARK);
           const fresh = relocate(old, got.read.controls, kept.window.controls);
