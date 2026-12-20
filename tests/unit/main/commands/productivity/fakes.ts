@@ -178,6 +178,7 @@ export function createHarness(start: Date = NOW) {
     history: unused('history'),
     confirm: unused('confirm'),
     ui,
+    tasks: unused('tasks'),
     listCommands: () => [],
   };
 

@@ -78,6 +78,8 @@ const KINDS: Readonly<Record<string, (slots: Slots) => CommandKind>> = {
   stop: fixed('none'),
   'settings-and-help': fixed('none'),
   repeat: fixed('none'),
+  // It only says where a task stands, and the user can ask it while a task runs, in any mode.
+  'task-status': fixed('none'),
 };
 
 /** The commands this knows. */

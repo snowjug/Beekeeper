@@ -96,3 +96,64 @@ export const MAX_STEP_DETAIL_CHARS = 300;
 export function taskCardOf(task: TaskView): TaskCard {
   return { kind: 'task', id: `task-${task.id}`, createdAt: task.startedAt, task };
 }
+
+/** Where a task can stand, as far as one fixed sentence tells it (see `TaskStatus`). */
+export const TASK_STATUS_STATES = [
+  'working',
+  'waiting-for-answer',
+  'waiting-for-approval',
+  'paused',
+  'held-for-takeover',
+  'succeeded',
+  'failed',
+  'cancelled',
+] as const;
+export type TaskStatusState = (typeof TASK_STATUS_STATES)[number];
+
+/**
+ * Where a task stands, for a sentence that is said aloud at once and shown: what it is doing or waiting for, and nothing
+ * else. It holds no text, not what the user asked for and not what a model said: a sentence that is spoken unasked is
+ * made of fixed words, and what is told here is only which of them.
+ */
+export interface TaskStatus {
+  state: TaskStatusState;
+  /** How many steps the task has taken, the one that is under way included. */
+  steps: number;
+  /** The task has looked at the screen and is working it, and it is not over. */
+  usingScreen: boolean;
+}
+
+/** Whether the task that the status is of still goes on (it works, or waits for the user, or is held). */
+export function isTaskStatusActive(status: TaskStatus): boolean {
+  return status.state !== 'succeeded' && status.state !== 'failed' && status.state !== 'cancelled';
+}
+
+/** What a task waits for or is held for that its view does not say: only the one that runs it knows. */
+export interface TaskHolds {
+  /** Guardian asks the user to allow a step, and the task waits for the answer. */
+  waitingForApproval?: boolean;
+  /** The user took over the mouse or keyboard: the task is held until they let it go on. */
+  heldForTakeover?: boolean;
+}
+
+/**
+ * The status of a task, from its view and what it is held for. A task that is held (paused, or because the user took over)
+ * waits for the user to let it go on whatever else it waits for; then the question that it asked, then a step that is to
+ * be allowed. Nothing is copied from the view but how many steps there are and whether the screen is in use.
+ */
+export function taskStatusOf(view: TaskView, holds: TaskHolds = {}): TaskStatus {
+  const steps = view.steps.length;
+  if (view.state === 'succeeded' || view.state === 'failed' || view.state === 'cancelled') {
+    return { state: view.state, steps, usingScreen: false };
+  }
+  const usingScreen = view.usingScreen === true;
+  if (view.state === 'paused') {
+    const state = holds.heldForTakeover === true ? 'held-for-takeover' : 'paused';
+    return { state, steps, usingScreen };
+  }
+  if (view.question !== undefined) return { state: 'waiting-for-answer', steps, usingScreen };
+  if (holds.waitingForApproval === true) {
+    return { state: 'waiting-for-approval', steps, usingScreen };
+  }
+  return { state: 'working', steps, usingScreen };
+}

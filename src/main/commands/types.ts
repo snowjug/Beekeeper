@@ -14,6 +14,7 @@ import type {
   TimerCard,
   WeatherCard,
 } from '@shared/cards';
+import type { TaskStatus } from '@shared/hive/task';
 import type { SystemApi } from '../system/types';
 
 export type { Logger } from '@shared/logger';
@@ -258,6 +259,18 @@ export interface UiBridge {
   openExternal(url: string): Promise<boolean>;
 }
 
+/**
+ * What a command may know of the task that Beekeeper is carrying out for the user: where it stands, and nothing else. A
+ * command that is asked about it says so in fixed words; it can neither change the task nor read what it is about.
+ */
+export interface TasksService {
+  /**
+   * The task that runs, waits for the user or is held; when none does, the one that ended last. Null when there is none,
+   * and after the end of a task of a private session, which is not kept.
+   */
+  current(): TaskStatus | null;
+}
+
 export interface CommandServices {
   system: SystemApi;
   weather: WeatherService;
@@ -267,6 +280,7 @@ export interface CommandServices {
   history: HistoryService;
   confirm: ConfirmationService;
   ui: UiBridge;
+  tasks: TasksService;
   /** Registered commands, used by the gallery ("what can you do"). */
   listCommands(): readonly AnyCommandModule[];
 }

@@ -203,6 +203,7 @@ const PHRASES: Record<string, readonly string[]> = {
   ],
   briefing: ['good morning', 'brief me', 'daily briefing', 'what does my day look like'],
   repeat: ['repeat that', 'say that again', 'what did you say'],
+  'task-status': ['what are you doing', "how's it going", 'status', 'are you done'],
 };
 
 const TYPOS: Array<[string, string]> = [

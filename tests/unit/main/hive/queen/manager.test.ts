@@ -867,6 +867,152 @@ describe('cancel', () => {
   });
 });
 
+describe('where a task stands, for the one who asks how it goes', () => {
+  const OPEN_IT = { kind: 'app.open', summary: 'Open it' } as const;
+
+  it('is nothing before a task, and how the last one ended after it', async () => {
+    const { manager, begin } = setup({ turns: [[text('Done.'), done]] });
+    expect(manager.status()).toBeNull();
+    begin();
+    await manager.idle();
+    expect(manager.status()).toEqual({ state: 'succeeded', steps: 0, usingScreen: false });
+  });
+
+  it('says that a task works, with the steps that it has taken, and when it works the screen', async () => {
+    const { manager, begin } = setup({
+      turns: [[call('open_app', {}, 'a'), done]],
+    });
+    const id = begin();
+    await tick();
+    expect(manager.status()).toEqual({ state: 'working', steps: 1, usingScreen: false });
+
+    manager.screenInUse(id);
+    expect(manager.status()).toEqual({ state: 'working', steps: 1, usingScreen: true });
+  });
+
+  it('says that it waits for the answer to its question, and works again once it was answered', async () => {
+    const { manager, begin } = setup({
+      turns: [
+        [call('ask_user', { question: 'Which Priya?' }, 'q'), done],
+        [text('Thanks.'), done],
+      ],
+    });
+    const id = begin();
+    await tick();
+    expect(manager.status()).toMatchObject({ state: 'waiting-for-answer' });
+
+    manager.answer(id, 1, 'Priya Rao');
+    expect(manager.status()).toMatchObject({ state: 'working' });
+    await manager.idle();
+    expect(manager.status()).toMatchObject({ state: 'succeeded' });
+  });
+
+  it('says that it waits for permission while Guardian asks the user to allow a step, and works again once it was allowed', async () => {
+    const { manager, approvals, begin } = setup({
+      turns: [
+        [call('open_app', {}, 'a'), done],
+        [text('Opened.'), done],
+      ],
+      runTool: async (toolCall, task) => {
+        const ran = await task.run(OPEN_IT, () => Promise.resolve('ok'));
+        return outcome({ tool: toolCall.name, status: ran.status === 'done' ? 'done' : 'denied' });
+      },
+    });
+    begin();
+    await tick();
+    expect(approvals.asked).toHaveLength(1);
+    expect(manager.status()).toMatchObject({ state: 'waiting-for-approval' });
+
+    approvals.asked[0]?.answer('approved');
+    await tick();
+    expect(manager.status()).not.toMatchObject({ state: 'waiting-for-approval' });
+    await manager.idle();
+    expect(manager.status()).toMatchObject({ state: 'succeeded', steps: 1 });
+  });
+
+  it('says that it is paused, and that it is held because the user took over, and works again once let go', async () => {
+    const { manager, begin, heldAt } = setup({
+      turns: [
+        [call('open_app', {}, 'a'), done],
+        [text('Done.'), done],
+      ],
+    });
+    const id = begin();
+    await tick();
+    manager.control(id, 'pause');
+    expect(manager.status()).toEqual({ state: 'paused', steps: 1, usingScreen: false });
+    manager.control(id, 'resume');
+    expect(manager.status()).toMatchObject({ state: 'working' });
+
+    manager.pauseForTakeover(id);
+    expect(manager.status()).toMatchObject({ state: 'held-for-takeover' });
+    heldAt(0).release();
+    await tick();
+  });
+
+  it('says how the last task ended when it did not go well: stopped, and failed', async () => {
+    const stopped = setup({
+      turns: [[call('open_app', {}, 'a'), call('set_volume', {}, 'b'), done]],
+    });
+    const id = stopped.begin();
+    await tick();
+    stopped.manager.control(id, 'pause');
+    stopped.heldAt(0).release();
+    await tick();
+    stopped.manager.control(id, 'cancel');
+    await stopped.manager.idle();
+    expect(stopped.manager.status()).toMatchObject({ state: 'cancelled' });
+
+    const failed = setup({
+      turns: [[call('open_app', {}, 'a'), done]],
+      runTool: () => Promise.reject(new Error('C:\\secret\\path exploded')),
+    });
+    failed.begin();
+    await failed.manager.idle();
+    expect(failed.manager.status()).toMatchObject({ state: 'failed' });
+  });
+
+  it('says nothing of a task of a private session once it is over, as nothing of it is kept', async () => {
+    const { manager, begin } = setup({ turns: [[text('Secret.'), done]], isPrivate: true });
+    begin('my private errand');
+    expect(manager.status()).toMatchObject({ state: 'working' });
+    await manager.idle();
+    expect(manager.status()).toBeNull();
+  });
+
+  it('does not describe an older task when the one that ended last was of a private session', async () => {
+    const { manager, begin, session } = setup({
+      turns: [
+        [text('Public.'), done],
+        [text('Secret.'), done],
+      ],
+    });
+    begin('public errand');
+    await manager.idle();
+    expect(manager.status()).toMatchObject({ state: 'succeeded' });
+
+    session.on = true;
+    begin('private errand');
+    await manager.idle();
+    expect(manager.status()).toBeNull();
+  });
+
+  it('is of the task that runs, and not of an older one that ended', async () => {
+    const { manager, begin } = setup({
+      turns: [
+        [text('Done.'), done],
+        [call('open_app', {}, 'a'), done],
+      ],
+    });
+    begin('first');
+    await manager.idle();
+    expect(manager.status()).toMatchObject({ state: 'succeeded' });
+    begin('second');
+    await tick();
+    expect(manager.status()).toMatchObject({ state: 'working', steps: 1 });
+  });
+});
+
 describe('a question for the user', () => {
   const asking: readonly Turn[] = [
     [call('ask_user', { question: 'Which Priya?' }, 'q'), done],

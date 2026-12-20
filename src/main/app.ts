@@ -473,6 +473,8 @@ export function bootstrap(mainDir: string): AppContext {
       startDictation: () => features?.dictation.toggle('voice'),
       logger,
     }),
+    // Late-bound: the Queen is made once the IPC router exists.
+    tasks: { current: () => queen?.manager.status() ?? null },
     listCommands: () => allCommands,
   };
 

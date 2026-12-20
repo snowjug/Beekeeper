@@ -125,6 +125,7 @@ export function createHarness(options: HarnessOptions = {}): Harness {
     notes: unusedService('notes'),
     timers: unusedService('timers'),
     history: unusedService('history'),
+    tasks: unusedService('tasks'),
     listCommands: () => [],
   };
 

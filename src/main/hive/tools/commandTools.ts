@@ -592,6 +592,8 @@ export const EXCLUDED_COMMANDS: Readonly<Record<string, string>> = {
   stop: 'The emergency stop belongs to the user: a model must never be able to call it, or to stop it.',
   repeat:
     'It reads the last answer aloud, which only means something in the conversation with the user.',
+  'task-status':
+    'It tells the user how a task goes, which a task has no need to ask about itself and has no way to say aloud.',
   'copy-that':
     'It copies the last answer on screen, which a task does not have. A clipboard tool will come with the file tools.',
   dictate:

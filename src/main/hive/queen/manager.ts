@@ -11,7 +11,9 @@ import {
   MAX_SAID_CHARS,
   MAX_SAID_ENTRIES,
   MAX_STEP_DETAIL_CHARS,
+  taskStatusOf,
   type TaskControl,
+  type TaskStatus,
   type TaskView,
   type TimelineStep,
 } from '@shared/hive/task';
@@ -149,6 +151,8 @@ function detailOf(tool: string, outcome: StepOutcome): string | undefined {
 export class TaskManager {
   private active: Run | null = null;
   private readonly finished: TaskView[] = [];
+  /** How the task that ended last ended: none after a task of a private session, which is not kept. */
+  private lastEnded: TaskStatus | null = null;
   private readonly listeners = new Set<(view: TaskView) => void>();
   private running: Promise<void> = Promise.resolve();
 
@@ -157,6 +161,20 @@ export class TaskManager {
   /** The task that runs or is paused, if any. */
   current(): TaskView | null {
     return this.active === null ? null : snapshot(this.active.view);
+  }
+
+  /**
+   * Where the task that runs stands, or how the last one ended when none runs (null when there is none, and after a task of
+   * a private session, which is not kept: an older task is not described then). It is what a question of the user, "what
+   * are you doing", is answered from, so it holds no word of what the task is about or of what a model said.
+   */
+  status(): TaskStatus | null {
+    const run = this.active;
+    if (run === null) return this.lastEnded;
+    return taskStatusOf(run.view, {
+      waitingForApproval: run.waiting,
+      heldForTakeover: run.takenOver,
+    });
   }
 
   /** The running task first, then the finished ones, newest first. */
@@ -521,6 +539,7 @@ export class TaskManager {
     }
     this.tick(run);
     this.active = null;
+    this.lastEnded = run.isPrivate ? null : taskStatusOf(view);
     if (!run.isPrivate) {
       this.finished.unshift(snapshot(view));
       this.finished.splice(this.deps.keep ?? DEFAULT_KEEP);

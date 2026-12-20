@@ -227,6 +227,7 @@ export function createFakeServices(
       openExternal: vi.fn(() => Promise.resolve(true)),
     },
     listCommands: () => commands,
+    tasks: { current: vi.fn(() => null) },
     ...overrides,
   };
 }
