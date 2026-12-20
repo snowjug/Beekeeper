@@ -1029,6 +1029,13 @@ The question that a task asks (an address, a choice) has an **Answer by voice** 
     and it is not stopped. Then say, to a question, a word that the recognizer may hear as a stop (`stock`, `stuff`): write down
     what was heard and what was done with it (an answer, unless it was heard as `stop`). The Hindi words for a stop are an answer
     too, which is a known gap.
+18. "Forget that" is a stop and a request of the memory, and a stop wins while a task is under way. With the memory on, say
+    `remember that my cat is Mo` and then `what do you remember`: the card lists it. Let a task ask its question, press **Answer by
+    voice** and say `forget that`: the task is stopped as in step 16 (the card is headed **Task - Stopped**), and
+    `what do you remember` still lists "my cat is Mo" (it was not forgotten, and Beekeeper did not ask "Which one?"). Do the same by
+    typing `forget that` in the bar while a task runs or waits for you: the task is stopped and the memory is as it was. Then, with
+    no task, say `what do you remember` and `forget that`: the memory is forgotten ("Forgotten"). While a task runs,
+    `forget number 1` and the **Forget it** button of the card still forget it (they are only the memory's).
 
 ## HiveGuardian
 
