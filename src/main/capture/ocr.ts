@@ -15,6 +15,7 @@
 import { open, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Worker } from 'node:worker_threads';
+import { failureForLog } from '@shared/failure';
 import { clampRect, normalizeRect, type Rect, type Size } from '@shared/geometry';
 import type { Logger } from '@shared/logger';
 import { WORKER_SCRIPT_MODULE, unpackAsarPath } from './ocr-assets';
@@ -366,6 +367,14 @@ function toError(value: unknown): Error {
   return value instanceof Error ? value : new Error(errorText(value));
 }
 
+/** A worker thread that ended: the log says its exit code, a number, and nothing that the thread said. */
+class WorkerExit extends Error {
+  constructor(readonly code: number) {
+    super(`The OCR worker thread exited with code ${code}`);
+    this.name = 'WorkerExit';
+  }
+}
+
 /** Talks to the worker script of tesseract.js 7 (see the file comment). */
 class ThreadOcrWorker implements OcrWorker {
   private readonly pending = new Map<number, PendingRequest>();
@@ -389,7 +398,7 @@ class ThreadOcrWorker implements OcrWorker {
       this.handleDeath(toError(error));
     });
     thread.on('exit', (code: number) => {
-      this.handleDeath(new Error(`The OCR worker thread exited with code ${code}`));
+      this.handleDeath(new WorkerExit(code));
     });
     // tesseract prints progress and diagnostics to the console; keep them out of stdout.
     thread.stdout.setEncoding('utf8');
@@ -453,7 +462,7 @@ class ThreadOcrWorker implements OcrWorker {
     try {
       await this.thread.terminate();
     } catch (error) {
-      this.logger.warn('OCR worker termination failed', errorText(error));
+      this.logger.warn('OCR worker termination failed', failureForLog(error));
     }
   }
 
@@ -503,7 +512,7 @@ class ThreadOcrWorker implements OcrWorker {
     this.dead = true;
     if (this.terminating) return;
     this.crash = error;
-    this.logger.warn('OCR worker died', error.message);
+    this.logger.warn('OCR worker died', failureForLog(error));
     this.failAll(new OcrError('worker-crashed', error.message, { cause: error }));
     for (const listener of this.crashListeners.splice(0)) listener(error);
   }
@@ -887,7 +896,7 @@ class OcrEngine implements OcrService {
           this.logger.warn('OCR worker crashed, retrying with a new one');
           continue;
         }
-        if (!job.settled) this.logger.warn(`OCR failed (${error.code}): ${error.message}`);
+        if (!job.settled) this.logger.warn('OCR failed', failureForLog(error));
         this.settle(job, () => job.reject(error));
         return;
       }
@@ -988,7 +997,7 @@ class OcrEngine implements OcrService {
     try {
       await worker.terminate();
     } catch (error) {
-      this.logger.warn('OCR worker termination failed', errorText(error));
+      this.logger.warn('OCR worker termination failed', failureForLog(error));
     }
   }
 }

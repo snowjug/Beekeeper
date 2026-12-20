@@ -722,6 +722,20 @@ describe('failures', () => {
     expect(error).toMatchObject({ code: 'failed', message: 'spawn failed' });
   });
 
+  it('writes that a request failed and its code, and not what the worker said, which can hold a path or a word that was read', async () => {
+    const { logger, spies } = spyLogger();
+    const { service } = harness(
+      () => Promise.reject(new Error('Cannot read C:\\Users\\Priya\\quietly\\tango.png')),
+      { logger },
+    );
+    await expect(service.recognize(fakePng())).rejects.toMatchObject({ code: 'failed' });
+    expect(spies.warn).toHaveBeenCalledWith(
+      'OCR failed',
+      expect.stringMatching(/^OcrError \(failed\)(?: \||$)/),
+    );
+    expect(JSON.stringify(spies.warn.mock.calls)).not.toMatch(/Priya|quietly|tango/);
+  });
+
   it('retries a request once on a new worker when the worker dies while recognising', async () => {
     const { logger, spies } = spyLogger();
     const { service, workers } = harness(
@@ -908,7 +922,12 @@ describe('dispose', () => {
     const [worker] = workers;
     if (worker) worker.terminateError = new Error('terminate refused');
     await expect(service.dispose()).resolves.toBeUndefined();
-    expect(spies.warn).toHaveBeenCalledWith('OCR worker termination failed', 'terminate refused');
+    // What kind of failure it was; its words (a path, a name) stay out of the log.
+    expect(spies.warn).toHaveBeenCalledWith(
+      'OCR worker termination failed',
+      expect.stringMatching(/^Error(?: \||$)/),
+    );
+    expect(JSON.stringify(spies.warn.mock.calls)).not.toContain('terminate refused');
   });
 
   it('is safe to call without a worker and repeatedly', async () => {
@@ -1360,7 +1379,7 @@ describe('tesseract worker thread', () => {
     expect(new Set(loads.map((message) => message.threadId)).size).toBe(2);
     expect(spies.warn).toHaveBeenCalledWith(
       'OCR worker died',
-      expect.stringContaining('exited with code 3'),
+      expect.stringMatching(/^WorkerExit \(3\)(?: \||$)/),
     );
   });
 

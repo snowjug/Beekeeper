@@ -1,4 +1,5 @@
 import { win32 } from 'node:path';
+import { failureForLog } from '@shared/failure';
 import type { Size } from '@shared/geometry';
 import type { Logger } from '@shared/logger';
 import type {
@@ -123,7 +124,7 @@ export class StudioActions {
           try {
             await this.deps.platform.openExternal(MAIL_URL);
           } catch (error) {
-            this.deps.logger.warn('No mail app could be opened', error);
+            this.deps.logger.warn('No mail app could be opened', failureForLog(error));
             return {
               ok: false,
               path,
@@ -185,7 +186,7 @@ export class StudioActions {
         await this.deps.fs.mkdir(folder);
         if (await this.deps.platform.openFolder(folder)) return true;
       } catch (error) {
-        this.deps.logger.warn('Opening the screenshots folder failed', error);
+        this.deps.logger.warn('Opening the screenshots folder failed', failureForLog(error));
       }
     }
     return false;
@@ -274,7 +275,9 @@ export class StudioActions {
     try {
       return await run();
     } catch (error) {
-      if (!(error instanceof StudioError)) this.deps.logger.warn(`${what} failed`, error);
+      if (!(error instanceof StudioError)) {
+        this.deps.logger.warn(`${what} failed`, failureForLog(error));
+      }
       return { ok: false, message: friendly(error, fallback) };
     }
   }

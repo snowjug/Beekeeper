@@ -3,6 +3,7 @@ import { CaptureStore } from '@main/capture/store';
 import { StudioController, shortPath } from '@main/studio/controller';
 import { saveFolders, writeNewScreenshot } from '@main/studio/files';
 import type { StudioSettings } from '@main/studio/session';
+import { loggedText } from '../commands/helpers';
 import {
   createFakePlatform,
   createFakeWindows,
@@ -726,5 +727,59 @@ describe('opening an image from memory', () => {
     expect(captures.get('session-1')).toBeUndefined();
     expect(controller.current()?.id).toBe('session-2');
     expect(windows.window?.visible).toBe(true);
+  });
+});
+
+describe('what the controller writes to the log', () => {
+  // The log stays on the disk: the words of a failure can hold a path with the name of the person.
+  const WORDS = /Priya|quietly|tango/;
+  const KIND = /^RangeError(?: \||$)/;
+  const words = (): Error => new RangeError('Cannot open C:\\Users\\Priya\\quietly\\tango.png');
+
+  it('says what kind of failure the clipboard had, and not its words', async () => {
+    const { controller, platform, logger } = setup(studioSettings({ autoCopy: true }));
+    platform.writeClipboardImage.mockRejectedValueOnce(words());
+    await controller.capture('hotkey');
+    expect(logger.warn).toHaveBeenCalledWith(
+      'Copying the capture failed',
+      expect.stringMatching(KIND),
+    );
+    expect(loggedText(logger)).not.toMatch(WORDS);
+  });
+
+  it('says what kind of failure the screenshot had, and not its words', async () => {
+    const { controller, captureScreen, logger } = setup();
+    captureScreen.mockRejectedValueOnce(words());
+    await controller.capture('hotkey');
+    expect(logger.error).toHaveBeenCalledWith(
+      'Capture Studio failed to open',
+      expect.stringMatching(KIND),
+    );
+    expect(loggedText(logger)).not.toMatch(WORDS);
+  });
+
+  it('says what kind of failure hiding and bringing back the window that asked had, and not their words', async () => {
+    const hiding = setup();
+    await hiding.controller.capture('ui', () => {
+      throw words();
+    });
+    expect(hiding.logger.warn).toHaveBeenCalledWith(
+      'Hiding the window that asked for the capture failed',
+      expect.stringMatching(KIND),
+    );
+    expect(loggedText(hiding.logger)).not.toMatch(WORDS);
+
+    const restoring = setup();
+    const restore = vi.fn(() => {
+      throw words();
+    });
+    const capturing = restoring.controller.capture('ui', () => restore);
+    await vi.advanceTimersByTimeAsync(100);
+    await capturing;
+    expect(restoring.logger.warn).toHaveBeenCalledWith(
+      'Bringing the window back after the capture failed',
+      expect.stringMatching(KIND),
+    );
+    expect(loggedText(restoring.logger)).not.toMatch(WORDS);
   });
 });

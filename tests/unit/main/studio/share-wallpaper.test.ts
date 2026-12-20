@@ -3,6 +3,7 @@ import type { PowerShellRunner } from '@main/system/powershell';
 import { SystemError } from '@main/system/types';
 import { bindSetWallpaper, createWallpaperApi, SPI_SETDESKWALLPAPER } from '@main/system/wallpaper';
 import { createShareActions, MAIL_URL } from '@main/studio/share';
+import { loggedText } from '../commands/helpers';
 import { createLogger, createMemoryFs, makePng } from './support';
 
 const RUNDLL32 = 'C:\\Windows\\System32\\rundll32.exe';
@@ -11,14 +12,15 @@ const FILE = 'C:\\Users\\tester\\Pictures\\Beekeeper\\Beekeeper 2026-11-11 13.45
 function shareSetup(platform: NodeJS.Platform = 'win32') {
   const run = vi.fn((..._args: Parameters<PowerShellRunner['run']>) => Promise.resolve(null));
   const spawnDetached = vi.fn((_file: string, _args: readonly string[]) => Promise.resolve());
+  const logger = createLogger();
   const share = createShareActions({
     runner: { run },
     spawnDetached,
     paths: { rundll32: RUNDLL32 },
     platform,
-    logger: createLogger(),
+    logger,
   });
-  return { run, spawnDetached, share };
+  return { run, spawnDetached, share, logger };
 }
 
 describe('share targets', () => {
@@ -54,6 +56,19 @@ describe('share targets', () => {
     const { share, spawnDetached } = shareSetup();
     spawnDetached.mockRejectedValueOnce(Object.assign(new Error('spawn'), { code: 'ENOENT' }));
     await expect(share.openWith(FILE)).rejects.toBeInstanceOf(SystemError);
+  });
+
+  it('writes that the "Open with" dialog failed and what kind of failure it was, but not its words, which hold the file', async () => {
+    const { share, spawnDetached, logger } = shareSetup();
+    spawnDetached.mockRejectedValueOnce(
+      Object.assign(new Error('spawn C:\\Users\\Priya\\quietly\\tango.png'), { code: 'ENOENT' }),
+    );
+    await expect(share.openWith(FILE)).rejects.toBeInstanceOf(SystemError);
+    expect(logger.warn).toHaveBeenCalledWith(
+      'Opening the "Open with" dialog failed',
+      expect.stringMatching(/^SystemError(?: \([a-z-]+\))?(?: \||$)/),
+    );
+    expect(loggedText(logger)).not.toMatch(/Priya|quietly|tango/);
   });
 
   it('shares nothing but a fixed subject in the e-mail link', () => {
@@ -253,5 +268,53 @@ describe('createWallpaperApi', () => {
     const { api, fs } = wallpaperSetup();
     fs.list = () => Promise.reject(new Error('cannot list'));
     await expect(api.setFromPng(png)).resolves.toContain('wallpaper-');
+  });
+
+  it('writes what kind of failure the native module, the folder, Windows and the pruning had, and not their words, which can hold a path', async () => {
+    const logger = createLogger();
+    const fs = createMemoryFs();
+    const fake = fakeKoffi();
+    const words = (): Error => new RangeError('Cannot use C:\\Users\\Priya\\quietly\\tango.png');
+    const KIND = /^RangeError(?: \||$)/;
+    const loadKoffi = vi.fn().mockRejectedValueOnce(words()).mockResolvedValue(fake.koffi);
+    const api = createWallpaperApi({
+      directory: DIRECTORY,
+      fs,
+      logger,
+      loadKoffi,
+      platform: 'win32',
+    });
+
+    await expect(api.setFromPng(png)).rejects.toMatchObject({ code: 'unsupported' });
+    expect(logger.warn).toHaveBeenCalledWith(
+      'Changing the wallpaper is unavailable (koffi did not load)',
+      expect.stringMatching(KIND),
+    );
+
+    fs.unwritable.add(DIRECTORY.toLowerCase());
+    await expect(api.setFromPng(png)).rejects.toMatchObject({ code: 'failed' });
+    expect(logger.warn).toHaveBeenCalledWith(
+      'Could not save the wallpaper image',
+      expect.stringMatching(/^Error \(EACCES\)(?: \||$)/),
+    );
+    fs.unwritable.clear();
+
+    fake.call.mockImplementationOnce(() => {
+      throw words();
+    });
+    await expect(api.setFromPng(png)).rejects.toMatchObject({ code: 'failed' });
+    expect(logger.warn).toHaveBeenCalledWith(
+      'SystemParametersInfo threw',
+      expect.stringMatching(KIND),
+    );
+
+    fs.list = () => Promise.reject(words());
+    await expect(api.setFromPng(png)).resolves.toContain('wallpaper-');
+    expect(logger.debug).toHaveBeenCalledWith(
+      'Could not remove old wallpaper images',
+      expect.stringMatching(KIND),
+    );
+
+    expect(loggedText(logger)).not.toMatch(/Priya|quietly|tango/);
   });
 });

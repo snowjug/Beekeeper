@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { win32 } from 'node:path';
+import { failureForLog } from '@shared/failure';
 import type { Logger } from '@shared/logger';
 import type { StudioSession, StudioSource } from '@shared/ipc/types';
 import { APP_ORIGIN } from '@shared/windows';
@@ -129,7 +130,10 @@ export class StudioController implements SessionAccess {
       try {
         restore({ focus });
       } catch (error) {
-        this.deps.logger.warn('Bringing the window back after the capture failed', error);
+        this.deps.logger.warn(
+          'Bringing the window back after the capture failed',
+          failureForLog(error),
+        );
       }
     };
     try {
@@ -166,7 +170,10 @@ export class StudioController implements SessionAccess {
     try {
       return stepAside();
     } catch (error) {
-      this.deps.logger.warn('Hiding the window that asked for the capture failed', error);
+      this.deps.logger.warn(
+        'Hiding the window that asked for the capture failed',
+        failureForLog(error),
+      );
       return null;
     }
   }
@@ -385,7 +392,7 @@ export class StudioController implements SessionAccess {
     try {
       record.originalPath = await this.deps.saveNew(record.png);
     } catch (error) {
-      this.deps.logger.warn('Saving the capture failed', error);
+      this.deps.logger.warn('Saving the capture failed', failureForLog(error));
       this.deps.platform.notify({
         title: 'Screenshot not saved',
         body: 'Beekeeper could not write the file. Use Save in the preview to pick another folder.',
@@ -398,7 +405,7 @@ export class StudioController implements SessionAccess {
     try {
       await this.deps.platform.writeClipboardImage(record.png);
     } catch (error) {
-      this.deps.logger.warn('Copying the capture failed', error);
+      this.deps.logger.warn('Copying the capture failed', failureForLog(error));
     }
   }
 
@@ -415,7 +422,7 @@ export class StudioController implements SessionAccess {
       try {
         path = await this.deps.saveNew(record.png);
       } catch (error) {
-        this.deps.logger.warn('Saving the capture failed', error);
+        this.deps.logger.warn('Saving the capture failed', failureForLog(error));
       }
     }
     if (settings.capture.autoCopy) {
@@ -423,7 +430,7 @@ export class StudioController implements SessionAccess {
         await this.deps.platform.writeClipboardImage(record.png);
         copied = true;
       } catch (error) {
-        this.deps.logger.warn('Copying the capture failed', error);
+        this.deps.logger.warn('Copying the capture failed', failureForLog(error));
       }
     }
     if (!path && !copied) {
@@ -452,7 +459,7 @@ export class StudioController implements SessionAccess {
   // ---- closing ----------------------------------------------------------------------------------
 
   private fail(error: unknown): void {
-    this.deps.logger.error('Capture Studio failed to open', error);
+    this.deps.logger.error('Capture Studio failed to open', failureForLog(error));
     this.deps.platform.notify({
       title: 'Capture Studio could not open',
       body: error instanceof StudioError ? error.message : 'Windows did not allow a screenshot.',

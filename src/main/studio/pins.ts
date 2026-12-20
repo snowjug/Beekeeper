@@ -1,3 +1,4 @@
+import { failureForLog } from '@shared/failure';
 import type { Point, Size } from '@shared/geometry';
 import type { Logger } from '@shared/logger';
 import type { PinAction, PinInfo } from '@shared/ipc/types';
@@ -152,7 +153,7 @@ export class PinManager {
     try {
       await run();
     } catch (error) {
-      this.deps.logger.warn('A pinned screenshot action failed', error);
+      this.deps.logger.warn('A pinned screenshot action failed', failureForLog(error));
     }
   }
 
