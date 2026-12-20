@@ -245,15 +245,15 @@ configured you can also **ask about the selected image**. `Esc` cleans everythin
 
 ## 🔑 Hotkeys
 
-| Hotkey                        | What it does                                                                                                                                              |
-| ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Ctrl` `Shift` `Space`        | Open the assistant bar and start listening (press again to close). With push-to-talk on, hold it to talk.                                                 |
-| `Alt` `Shift` `C`             | Circle to Search on the display under the mouse.                                                                                                          |
-| `Alt` `Shift` `S`             | Capture Studio: screenshot of the display under the mouse with the glowing preview.                                                                       |
-| `Alt` `Shift` `D`             | Dictation anywhere: speak and the text is typed into the focused app (press again to finish).                                                             |
-| `Enter` · `Up` / `Down`       | Send the text · recall earlier requests.                                                                                                                  |
-| `Esc`                         | Stop speaking / listening, close the bar, leave Circle to Search, Capture Studio or dictation.                                                            |
-| Wake word **"Hey Beekeeper"** | Off by default. Turn it on in Settings > Voice (needs the light offline model), where you can also choose your own phrase (two to four words of letters). |
+| Hotkey                        | What it does                                                                                              |
+| ----------------------------- | --------------------------------------------------------------------------------------------------------- |
+| `Ctrl` `Shift` `Space`        | Open the assistant bar and start listening (press again to close). With push-to-talk on, hold it to talk. |
+| `Alt` `Shift` `C`             | Circle to Search on the display under the mouse.                                                          |
+| `Alt` `Shift` `S`             | Capture Studio: screenshot of the display under the mouse with the glowing preview.                       |
+| `Alt` `Shift` `D`             | Dictation anywhere: speak and the text is typed into the focused app (press again to finish).             |
+| `Enter` · `Up` / `Down`       | Send the text · recall earlier requests.                                                                  |
+| `Esc`                         | Stop speaking / listening, close the bar, leave Circle to Search, Capture Studio or dictation.            |
+| Wake word **"Hey Beekeeper"** | Off by default. Turn it on in Settings > Voice (needs the light offline model).                           |
 
 All four global hotkeys can be changed in **Settings > Hotkeys**. If another program already owns a combination, Beekeeper says
 so and suggests a free alternative.
@@ -734,7 +734,7 @@ too, and a new idle budget is set and measured before they ship.
 - A Hindi-trained wake word and more recognition and OCR languages (Tamil, Bengali, Marathi ...)
 - Plug-in commands and a small automation recipe format
 - Optional on-device language model for open-ended questions
-- Custom wake phrase and per-app command packs
+- Custom wake phrase (built, and waiting for a check on a real Windows PC: LV-01 in [docs/ROADMAP.md](docs/ROADMAP.md)) and per-app command packs
 
 **Next chapter: [The Hive](#the-hive).** Guardian and a model router first, then a planner, then HiveDrive; the whole plan, with an ID,
 a status and a "done when" for every step, is in [docs/ROADMAP.md](docs/ROADMAP.md).
