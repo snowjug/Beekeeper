@@ -802,6 +802,16 @@ All notable changes to Beekeeper are documented here. The format follows
   with its escapes written as the characters that they stand for, up to three levels of a string in a string, and that reading is
   shown only where it hides something that the others left: a text with an escape in it (PowerShell writes an apostrophe as
   `\u0027`) and no secret is shown as it was written. Other forms of escape (`\x70`, `&#x70;`, `%70`) are not read.
+- **The reading that takes the `\u` escapes out no longer gives a credential back.** That reading was shown wherever it differed from
+  the first, though it could be the weaker, and a quote that `\u0022` writes ended, in it, a value that the first reading had hidden
+  whole: `{"password":"\u0022..."}`, `password: "ok\u0022..."` and a value with more than twenty line breaks written as `\u000a` left
+  the rest of the credential in the audit log (the instruction of a task is recorded the moment that the task begins) and in the log
+  file. The second reading is now made of what the first left. A quote that an escape writes is a quote of its own kind: it does not end
+  a string that a plain quote opened, and a JSON text that is held in a string with its quotes written `\u0022`, as .NET writes it, is
+  read as the text that it is; a line break that an escape writes stays a character of its string; a value that `\u0022` opens is hidden
+  to the quote that closes it and not to the first backslash in it. A mark that the redaction made is no longer read again as a value:
+  a text with an accent and a credential in it kept neither its accents nor the bracket after the credential. Not read: a name written
+  with escapes at the inner level of a string in a string (`p\\u0061ssword`), which was not read before either.
 - **A chain of local links, each with a `..` in the target, is no longer taken to lead to another PC.** A target with a `..` is read
   two ways, and the two met the next link of a chain with the same path, so the work doubled at every link and a chain of six local
   links (a file in a folder that is a link to a folder that is a link, with `..` in each) was refused as if it led to a share. Each
