@@ -400,6 +400,8 @@ export function createVoiceSystem({ bridge, submit, answer, barge }: VoiceSystem
    * A download that a start waited for, from the button that offered it to its end. It ends once, whether what says that it is done is
    * an event or the answer to its request (what is installed already is answered as done, and no event comes), and the capture that
    * waited goes on if it is still the one that did (`resumeAfterDownload`). A newer download takes its place: the older one is given up.
+   * What it shows is its own: once another notice is on the bar (a microphone that failed, a newer offer), whatever this download does
+   * later, as a stop does not end it, leaves that notice as it is.
    */
   const followDownload = async <State>(
     restart: Restart,
@@ -414,6 +416,13 @@ export function createVoiceSystem({ bridge, submit, answer, barge }: VoiceSystem
   ): Promise<void> => {
     progressOff?.();
     const epoch = loop.epoch;
+    // The notice that the button belongs to is the first that this download writes over.
+    let own = store.getState().notice;
+    const put = (notice: Notice | null): void => {
+      if (store.getState().notice !== own) return;
+      store.getState().setNotice(notice);
+      own = notice;
+    };
     let over = false;
     let unfollow: () => void = () => undefined;
     const end = (): void => {
@@ -424,11 +433,11 @@ export function createVoiceSystem({ bridge, submit, answer, barge }: VoiceSystem
     const settle = (state: State): void => {
       if (over) return;
       if (!download.done(state)) {
-        store.getState().setNotice(download.notice(state));
+        put(download.notice(state));
         return;
       }
       end();
-      store.getState().setNotice(null);
+      put(null);
       resumeAfterDownload(epoch, restart);
     };
     unfollow = download.follow(settle);
@@ -437,7 +446,7 @@ export function createVoiceSystem({ bridge, submit, answer, barge }: VoiceSystem
     try {
       answer = await download.ask();
     } catch {
-      if (!over) store.getState().setNotice({ text: DOWNLOAD_FAILED, tone: 'error' });
+      if (!over) put({ text: DOWNLOAD_FAILED, tone: 'error' });
       return;
     }
     settle(answer);

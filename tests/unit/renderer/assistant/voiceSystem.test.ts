@@ -726,8 +726,8 @@ const DOWNLOADS: Array<[string, () => Promise<{ bed: Bed; finish: () => void }>]
   ],
 ];
 
-/** What the main process reports of the speech packs while the pack of Whisper is being downloaded. */
-function speechDownloading(): SpeechState {
+/** What the main process reports of the speech packs while the pack of Whisper is being downloaded: `received` tenths of it are there. */
+function speechDownloading(received = 1): SpeechState {
   const base = speechState([]);
   return {
     ...base,
@@ -736,7 +736,7 @@ function speechDownloading(): SpeechState {
       'whisper-small': {
         ...base.packs['whisper-small'],
         state: 'downloading',
-        receivedBytes: 1,
+        receivedBytes: received,
         totalBytes: 10,
       },
     },
@@ -953,6 +953,112 @@ describe('the voice system: the download of the speech model', () => {
     expect(store().notice).toMatchObject({ tone: 'error' });
     expect(store().notice?.text).toContain('could not be downloaded');
     expect(hoisted.openMic).not.toHaveBeenCalled();
+  });
+
+  // c-adv 123644 F3: a download that was stopped went on to write its notices, over the ones of a newer capture.
+  it('keeps the notice of a newer microphone failure when the request for a download that was stopped fails late', async () => {
+    const downloading = deferred<SpeechState>();
+    const bed = await boot({
+      packs: [],
+      handlers: { 'speech:ensurePack': () => downloading.promise },
+    });
+    await bed.hooks.startListening('hotkey');
+    store().notice?.onAction?.();
+    await settle();
+    bed.hooks.stopListening(false);
+    // The pack is there now, so that the next start gets as far as the microphone, which fails.
+    bed.fake.emit('speech:state', speechState(['whisper-small']));
+    const next = bed.hooks.startListening('hotkey');
+    await settle();
+    bed.opens[0]?.reject(new MicError('denied', 'blocked'));
+    await next;
+    const newer = store().notice;
+    expect(newer).toMatchObject({ tone: 'error', text: MIC_ERROR_HELP.denied });
+
+    downloading.reject(new Error('the download failed'));
+    await settle();
+
+    expect(store().notice).toBe(newer);
+  });
+
+  it('keeps the notice of a newer microphone failure when the event that ends a download that was stopped comes late', async () => {
+    let status = modelStatus('missing');
+    const bed = await boot({
+      packs: [],
+      settings: settingsWith((view) => {
+        view.voice.sttEngine = 'offline';
+      }),
+      handlers: {
+        'voice:modelStatus': () => status,
+        'voice:modelEnsure': () => modelStatus('downloading'),
+      },
+    });
+    await bed.hooks.startListening('hotkey');
+    store().notice?.onAction?.();
+    await settle();
+    bed.hooks.stopListening(false);
+    // The model is installed, so that the next start gets as far as the microphone, which fails; the event that says so is late.
+    status = modelStatus('ready');
+    const next = bed.hooks.startListening('hotkey');
+    await settle();
+    bed.opens[0]?.reject(new MicError('denied', 'blocked'));
+    await next;
+    const newer = store().notice;
+    expect(newer).toMatchObject({ tone: 'error', text: MIC_ERROR_HELP.denied });
+
+    bed.fake.emit('voice:modelProgress', modelStatus('ready'));
+    await settle();
+
+    expect(store().notice).toBe(newer);
+  });
+
+  it('goes on showing the progress of the download as long as the notice on the bar is its own', async () => {
+    const bed = await boot({
+      packs: [],
+      handlers: { 'speech:ensurePack': () => speechDownloading() },
+    });
+    await bed.hooks.startListening('hotkey');
+    store().notice?.onAction?.();
+    await settle();
+    expect(store().notice?.text).toBe('Downloading the voice recognition model... 10%');
+
+    bed.fake.emit('speech:state', speechDownloading(5));
+    expect(store().notice?.text).toBe('Downloading the voice recognition model... 50%');
+    bed.fake.emit('speech:state', speechDownloading(8));
+    expect(store().notice?.text).toBe('Downloading the voice recognition model... 80%');
+  });
+
+  it.each([
+    [
+      'a state that the main process sends of it',
+      (_answer: Deferred<SpeechState>, bed: Bed) =>
+        bed.fake.emit('speech:state', speechDownloading()),
+    ],
+    [
+      'the answer to the request for it',
+      (answer: Deferred<SpeechState>) => answer.resolve(speechDownloading()),
+    ],
+    [
+      'the failure of the request for it',
+      (answer: Deferred<SpeechState>) => answer.reject(new Error('offline')),
+    ],
+  ])('does not write over the notice of another with %s', async (_what, arrive) => {
+    const answer = deferred<SpeechState>();
+    const bed = await boot({ packs: [], handlers: { 'speech:ensurePack': () => answer.promise } });
+    await bed.hooks.startListening('hotkey');
+    store().notice?.onAction?.();
+    await settle();
+    // Another notice is on the bar now: the reason that something else failed, say.
+    const other = {
+      text: 'Speech recognition problem: the microphone is busy.',
+      tone: 'error' as const,
+    };
+    store().setNotice(other);
+
+    arrive(answer, bed);
+    await settle();
+
+    expect(store().notice).toBe(other);
   });
 });
 
