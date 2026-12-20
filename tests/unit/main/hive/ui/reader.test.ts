@@ -97,12 +97,24 @@ describe('asking for a window', () => {
     expect(run.mock.calls[0]?.[1]).toBe(SIGNAL);
   });
 
-  it.each(['', '0', '-5', '12.5', '1e3', '0x1f', ' 7', '99999999999999999999', 'abc'])(
+  it.each(['', '0', '-0', '--5', '+5', '12.5', '1e3', '0x1f', ' 7', '99999999999999999999', 'abc'])(
     'does not ask for a window whose handle is "%s": nothing is read for what is not a handle',
     async (id) => {
       const { reader, run } = setup();
       expect(await codeOf(reader.read({ ...TARGET, id }, SIGNAL))).toBe('failed');
       expect(run).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(['-5', '-2147483647', '-2147483648'])(
+    'asks for a window whose handle is the negative number %s: a handle with its high bit set is written so, and the helper gives it back as it was asked for',
+    async (id) => {
+      const { reader, run } = setup(
+        reply({ window: { handle: id, pid: 4242, title: 'Untitled - Notepad', ...WHERE } }),
+      );
+      const window = await reader.read({ ...TARGET, id }, SIGNAL);
+      expect(run.mock.calls[0]?.[0]).toMatchObject({ WindowHandle: Number(id), ProcessId: 4242 });
+      expect(window.handle).toBe(id);
     },
   );
 

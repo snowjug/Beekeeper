@@ -52,7 +52,7 @@ param(
 # hand back scaled ones), the same pixels as the window probe's. No cmdlet that changes anything is used; nothing is
 # clicked, typed or set.
 
-if ($WindowHandle -le 0 -or $ProcessId -le 0) {
+if ($WindowHandle -eq 0 -or $ProcessId -le 0) {
   Exit-Failure 'invalid-argument' 'A window and its process are needed.'
 }
 

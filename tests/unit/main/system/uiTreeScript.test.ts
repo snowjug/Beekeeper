@@ -42,6 +42,13 @@ describe('ui-tree.ps1', () => {
     expect([...names].sort()).toEqual([...Object.keys(passed), 'CacheDir'].sort());
   });
 
+  it('takes a window by a handle that is a negative number, and refuses only none: a handle with its high bit set is written so', () => {
+    expect(SCRIPT).toContain('[Int64]$WindowHandle = 0');
+    expect(CODE).toContain('if ($WindowHandle -eq 0 -or $ProcessId -le 0) {');
+    expect(CODE).not.toContain('$WindowHandle -le 0');
+    expect(CODE).not.toContain('$WindowHandle -lt 0');
+  });
+
   it('reads the window that it was given by its handle, and only after it has checked whose it is', () => {
     expect(CODE).toContain(
       '[System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]$WindowHandle)',

@@ -107,8 +107,12 @@ const MAX_ENTRIES = 5000;
  */
 const PLACE_SLACK_PX = 24;
 const PLACE_SLACK_FRACTION = 0.03;
-/** A handle, as the window probe writes it: whole, positive and no more digits than fit in a safe integer. */
-const HANDLE = /^[1-9][0-9]{0,14}$/;
+/**
+ * A handle, as the window probe writes it: whole and not zero, with no more digits than fit in a safe integer. It may be
+ * negative: a window handle is 32 bits wide, and the 64-bit number that Windows hands over for one that has its high bit set
+ * is its sign-extended value.
+ */
+const HANDLE = /^-?[1-9][0-9]{0,14}$/;
 const ID = /^[0-9.-]*$/;
 
 const number = z.number().finite();

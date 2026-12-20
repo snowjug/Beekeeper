@@ -530,11 +530,21 @@ describe('giving the keys to a window', () => {
     expect(focused).toEqual([]);
   });
 
-  it.each(['abc', '0', '-4', '1.5', ''])('does not take %j for a window', async (id) => {
+  it.each(['abc', '0', '-0', '1.5', ''])('does not take %j for a window', async (id) => {
     const { probe, focused } = probeOf(stack());
     const notepad = (await probe.visible(signal))?.find((window) => window.id === '10');
     expect(await probe.activate({ ...(notepad as ProbedWindow), id }, signal)).toBe(false);
     expect(focused).toEqual([]);
+  });
+
+  it('gives the keys to a window whose handle is negative: a handle with its high bit set is that number on 64-bit Windows', async () => {
+    const sign = { ...NOTEPAD, handle: -2_147_483_646 };
+    const { probe, focused } = probeOf({ stack: [MAIL, sign], images: IMAGES, front: 20 });
+    const listed = (await probe.visible(signal))?.find((window) => window.id === '-2147483646');
+    expect(listed).toBeDefined();
+    expect(await probe.activate(listed as ProbedWindow, signal)).toBe(true);
+    expect(focused).toEqual([-2_147_483_646]);
+    expect(await probe.foreground(signal)).toMatchObject({ id: '-2147483646', app: 'notepad.exe' });
   });
 
   it('says no, and does not throw, when the call fails', async () => {
