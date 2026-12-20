@@ -2127,6 +2127,125 @@ describe('waiting for a change', () => {
       expect(outcome.observation).not.toContain('button "Open" is disabled now.');
     });
 
+    describe('and Windows does not say which window is in front at a poll', () => {
+      /**
+       * A wait whose probe does not answer at the looks that `silent` names. The looks are counted from the first of the wait,
+       * for the kind that is asked: which window has the keys ('foreground', asked before a poll is read and after it) or the
+       * windows that can be seen ('visible', asked at the same two places).
+       */
+      async function silentWhen(
+        what: 'foreground' | 'visible',
+        silent: (look: number) => boolean,
+        polls: ReadonlyArray<UiWindow | Error | ((target: ReadTarget) => UiWindow)>,
+      ) {
+        const made = await watching(polls);
+        const { windows, notepad } = made;
+        if (windows === null) throw new Error('no probe');
+        let looks = 0;
+        windows.whenAsked = (asked) => {
+          if (asked !== what) return;
+          looks += 1;
+          if (what === 'foreground') windows.front = silent(looks) ? null : undefined;
+          else windows.windows = silent(looks) ? null : [notepad];
+        };
+        return { ...made, windows };
+      }
+
+      it.each([
+        ['before the window is read, which window has the keys', 'foreground', 1, 2],
+        ['after the window was read, which window has the keys', 'foreground', 2, 3],
+        ['before the window is read, the windows that can be seen', 'visible', 1, 2],
+        ['after the window was read, the windows that can be seen', 'visible', 2, 3],
+      ] as const)(
+        'gives up the poll, and goes on, when Windows does not say %s: the change is told by the polls that follow',
+        async (_when, what, look, reads) => {
+          const { run, task, reader, sleep } = await silentWhen(what, (n) => n === look, [
+            switched,
+          ]);
+          const outcome = await run(task, 'wait_for_change', { seconds: SECONDS });
+          expect(outcome.status).toBe('done');
+          expect(outcome.observation).toContain('Something changed in the window');
+          expect(outcome.observation).toContain('button "Open" is disabled now.');
+          expect(outcome.observation).not.toContain('cannot tell which window');
+          expect(outcome.observation).not.toContain('changed while it was read');
+          // Nothing of a read that was made at the poll that was given up is used: the two polls after it tell the change.
+          expect(reader.calls).toHaveLength(reads);
+          expect(
+            sleep.mock.calls.filter(([milliseconds]) => milliseconds === POLL_MS),
+          ).toHaveLength(3);
+        },
+      );
+
+      it('does not say that nothing changed when a poll was given up: that poll says nothing of the window', async () => {
+        const { run, task, reader } = await silentWhen('foreground', (n) => n === 1, [same]);
+        const outcome = await run(task, 'wait_for_change', { seconds: SECONDS });
+        expect(outcome.status).toBe('done');
+        expect(outcome.observation).not.toContain('Nothing changed');
+        expect(outcome.observation).not.toContain('Something changed');
+        expect(outcome.observation).toContain('did not say which window was in front');
+        expect(outcome.observation).toContain('not known whether anything changed');
+        // The other polls were made and compared, and the wait is no longer than it was asked to be.
+        expect(reader.calls).toHaveLength(Math.ceil((SECONDS * 1000) / POLL_MS) - 1);
+      });
+
+      it('does not tell a change that was seen once as seen at the end of the wait when Windows did not say which window was in front at the looks after it: whether it still holds is not known', async () => {
+        const { run, task } = await silentWhen('foreground', (n) => n > 2, [switched]);
+        const outcome = await run(task, 'wait_for_change', { seconds: SECONDS });
+        expect(outcome.status).toBe('done');
+        expect(outcome.observation).toContain('Something changed in the window');
+        expect(outcome.observation).toContain('button "Open" is disabled now.');
+        expect(outcome.observation).not.toContain('seen once, at the end of the wait');
+        expect(outcome.observation).toContain(
+          'seen once, and at a look after it Windows did not say which window was in front',
+        );
+        expect(outcome.observation).toContain('not known whether it still holds');
+      });
+
+      it('tells a change that the last read showed as seen once, at the end of the wait, though a look before it was one that Windows gave no answer to', async () => {
+        const renamed = readOf([SAVE, OPEN], { title: 'Saved - Notepad' });
+        const { run, task } = await silentWhen('foreground', (n) => n === 3, [switched, renamed]);
+        const outcome = await run(task, 'wait_for_change', { seconds: 2 });
+        expect(outcome.observation).toContain('The title changed to "Saved - Notepad".');
+        expect(outcome.observation).toContain('seen once, at the end of the wait');
+        expect(outcome.observation).not.toContain('Windows did not say');
+        expect(outcome.observation).not.toContain('button "Open" is disabled now.');
+      });
+
+      it('goes on to the end of the time without a read, and says that it is not known whether anything changed, when Windows never says which window is in front: the wait does not fail', async () => {
+        const { run, task, reader, sleep } = await silentWhen('foreground', () => true, [switched]);
+        const outcome = await run(task, 'wait_for_change', { seconds: SECONDS });
+        expect(outcome.status).toBe('done');
+        expect(outcome.observation).toContain('did not say which window was in front');
+        expect(outcome.observation).toContain('not known whether anything changed');
+        expect(outcome.observation).not.toContain('Nothing changed');
+        expect(outcome.observation).not.toContain('Something changed');
+        expect(reader.calls).toHaveLength(0);
+        expect(sleep.mock.calls.filter(([milliseconds]) => milliseconds === POLL_MS)).toHaveLength(
+          Math.ceil((SECONDS * 1000) / POLL_MS),
+        );
+      });
+
+      it('still ends the wait when no window of the user is in front: Windows did say, and the window that is watched is not there', async () => {
+        const settings = win('beekeeper', 'Settings', SCREEN_BOUNDS, { own: true });
+        const { run, task, windows } = await watching([same]);
+        if (windows === null) throw new Error('no probe');
+        windows.windows = [settings];
+        windows.front = settings;
+        const outcome = await run(task, 'wait_for_change', { seconds: SECONDS });
+        expect(outcome.status).toBe('failed');
+        expect(outcome.observation).toContain('No window of the user is in front');
+      });
+
+      it('still ends the wait when a window of the user that the list does not have took the keys: Windows did say which window it is', async () => {
+        const { run, task, windows } = await watching([same]);
+        if (windows === null) throw new Error('no probe');
+        windows.front = win('dialog', 'Save As');
+        const outcome = await run(task, 'wait_for_change', { seconds: SECONDS });
+        expect(outcome.status).toBe('failed');
+        expect(outcome.observation).toContain('changed while it was read');
+      });
+    });
+
     it.each(['paused', 'stopped'] as const)(
       'ends with the words that the user took over, and tells nothing of what was seen, when the engine says %s as a poll is read',
       async (state) => {

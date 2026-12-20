@@ -89,6 +89,8 @@ const NOT_READABLE_WAIT =
   'The window cannot be read by name (its program does not say what it shows), so whether anything changed is not known. Use look_at_screen to see it instead.';
 const CHANGED_WAIT =
   'The window changed while it was read again, so what was read is not used, and it is not known whether anything changed. Read the window with read_window to see it as it is now.';
+const UNSURE_WAIT =
+  'Windows did not say which window was in front when the window was looked at again, so what was read then is not used, and it is not known whether anything changed. Read the window with read_window to see it as it is now.';
 
 export interface UiToolsHost {
   reader: WindowReader;
@@ -164,11 +166,20 @@ interface TaskReads {
 }
 
 type Verdict = { ok: true } | { ok: false; message: string };
-/** The window in front, and where the windows are that lie over it (the probe lists the windows from the top down). */
-type Front = { ok: true; window: ProbedWindow; above: UiRect[] } | { ok: false; message: string };
+/**
+ * The window in front, and where the windows are that lie over it (the probe lists the windows from the top down). A failure that
+ * is `unsure` is one where Windows did not say which window it is (the probe came back empty), and not one where a window was
+ * named that is not the one that is wanted.
+ */
+type Front =
+  | { ok: true; window: ProbedWindow; above: UiRect[] }
+  | { ok: false; message: string; unsure?: true };
 type Got =
   | { ok: true; window: ProbedWindow; read: UiWindow; programs: readonly string[] }
-  | { ok: false; other: boolean; message: string };
+  | { ok: false; other: boolean; message: string; unsure?: true };
+
+const unsureOf = (front: { unsure?: true }): { unsure?: true } =>
+  front.unsure === true ? { unsure: true } : {};
 
 /** The same window, as long as it lives: whatever its title became meanwhile is for the rules to judge. */
 const sameWindow = (a: ProbedWindow, b: ProbedWindow): boolean =>
@@ -207,7 +218,7 @@ export function createUiTools(host: UiToolsHost): UiTools {
    */
   async function frontWindow(signal: AbortSignal): Promise<Front> {
     const visible = await host.windows.visible(signal);
-    if (visible === null) return { ok: false, message: NO_WINDOW };
+    if (visible === null) return { ok: false, message: NO_WINDOW, unsure: true };
     const above = (window: ProbedWindow): UiRect[] =>
       visible
         .slice(0, visible.indexOf(window))
@@ -217,7 +228,7 @@ export function createUiTools(host: UiToolsHost): UiTools {
     const keys = await host.windows.foreground(signal);
     // Which window has the keys is what everything here rests on: when Windows does not say, no window is guessed at from the
     // order of the windows (a guess that is made twice, before and after a read, is no agreement).
-    if (keys === null) return { ok: false, message: NO_WINDOW };
+    if (keys === null) return { ok: false, message: NO_WINDOW, unsure: true };
     const listed = usable.find((window) => window.id === keys.id);
     if (listed !== undefined) {
       if (!sameWindow(keys, listed) || keys.own || keys.clickThrough === true) {
@@ -296,7 +307,7 @@ export function createUiTools(host: UiToolsHost): UiTools {
    */
   async function readFront(signal: AbortSignal, expected?: ProbedWindow): Promise<Got> {
     const first = await frontWindow(signal);
-    if (!first.ok) return { ok: false, other: false, message: first.message };
+    if (!first.ok) return { ok: false, other: false, message: first.message, ...unsureOf(first) };
     if (expected !== undefined && !sameWindow(first.window, expected)) {
       return { ok: false, other: true, message: NOT_THE_WINDOW };
     }
@@ -307,7 +318,9 @@ export function createUiTools(host: UiToolsHost): UiTools {
       signal,
     );
     const second = await frontWindow(signal);
-    if (!second.ok) return { ok: false, other: false, message: CHANGED_WHILE_READ };
+    if (!second.ok) {
+      return { ok: false, other: false, message: CHANGED_WHILE_READ, ...unsureOf(second) };
+    }
     if (!sameWindow(second.window, first.window)) {
       // Another window took the keys while this one was read (a dialog that opened): what was read is of both, and none of it is
       // used. For a wait that is the change that it waits for: the window that it watches is not in front any more.
@@ -717,6 +730,10 @@ export function createUiTools(host: UiToolsHost): UiTools {
           let unsteady = false;
           /** A look like that came after the change that was seen once: it is not known whether it holds. */
           let unsteadyAfterPending = false;
+          /** Windows did not say which window was in front at a poll: that poll was given up, and it says nothing of the window. */
+          let unsure = false;
+          /** A poll like that came after the change that was seen once: it is not known whether it holds. */
+          let unsureAfterPending = false;
           /** The window, or the read that it was begun from, was only read in part. */
           let partial = false;
           /** What the reads of the wait called the window: held to the rules once more when the end of the wait cuts a read short. */
@@ -747,9 +764,17 @@ export function createUiTools(host: UiToolsHost): UiTools {
                 throw error;
               }
               if (!got.ok) {
-                if (!got.other) return host.failure(ctx, got.message);
-                other = true;
-                break;
+                if (got.other) {
+                  other = true;
+                  break;
+                }
+                // Windows did not say which window was in front (it answers with none for a moment while a window loses the keys,
+                // and it may take seconds to read one): no other window was named, so the wait goes on to the next poll, as for
+                // a window that changed under the read, and what such a poll could have read says nothing of the window.
+                if (got.unsure !== true) return host.failure(ctx, got.message);
+                unsure = true;
+                if (pending !== null) unsureAfterPending = true;
+                continue;
               }
               // What was read while the user took the screen is not used: the wait is over, and is told so.
               const taken = await takenOver(ctx.signal, since);
@@ -781,6 +806,7 @@ export function createUiTools(host: UiToolsHost): UiTools {
                 pending = changes;
                 unreadAfterPending = false;
                 unsteadyAfterPending = false;
+                unsureAfterPending = false;
               }
             }
           } catch (error) {
@@ -809,6 +835,9 @@ export function createUiTools(host: UiToolsHost): UiTools {
               } else if (unsteadyAfterPending) {
                 seen =
                   ' (seen once, and a look after it was of a window that changed while it was read, so it is not known whether it still holds)';
+              } else if (unsureAfterPending) {
+                seen =
+                  ' (seen once, and at a look after it Windows did not say which window was in front, so it is not known whether it still holds)';
               } else {
                 seen = ' (seen once, at the end of the wait)';
               }
@@ -818,10 +847,6 @@ export function createUiTools(host: UiToolsHost): UiTools {
               ...lines.map((one) => `- ${one}`),
               'Read the window again with read_window to see it as it is now.',
             ].join('\n');
-          } else if (compared === 0) {
-            // No read was ever compared (the first did not answer before the end, or none could be read): that is no
-            // evidence of no change.
-            said = notReadable ? NOT_READABLE_WAIT : unsteady ? CHANGED_WAIT : NOT_COMPARED;
           } else if (notReadable) {
             // A look that could not read the window is no evidence that it is as it was, however the looks before it
             // compared: the window may have changed, or hold something that is not to be read, since.
@@ -829,6 +854,12 @@ export function createUiTools(host: UiToolsHost): UiTools {
           } else if (unsteady) {
             // The same for a look of a window that changed under it: what it showed is not used, and says nothing.
             said = CHANGED_WAIT;
+          } else if (unsure) {
+            // And for a poll at which Windows did not say which window was in front.
+            said = UNSURE_WAIT;
+          } else if (compared === 0) {
+            // No read was ever compared (the first did not answer before the end): that is no evidence of no change.
+            said = NOT_COMPARED;
           } else if (partial) {
             said = `No change was seen in what was read in ${elapsed} ${elapsed === 1 ? 'second' : 'seconds'}, but not all of the window was read (it held more than was read, a step of reading it failed, the words under another window were left out, or part of it that belongs to another program was left out), so it is not known whether the rest changed.`;
           } else {
