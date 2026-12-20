@@ -5,8 +5,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createGuardianCore } from '@main/guardian';
 import { EmergencyStop } from '@main/guardian/stop';
 import { DeskDiveEngine } from '@main/hive/drive/engine';
-import { screenEngineStop } from '@main/hive/drive/stopping';
-import { createFakeLogger } from '../../commands/helpers';
+import { holdQuitForEngine, screenEngineStop } from '@main/hive/drive/stopping';
+import { createFakeLogger, loggedText } from '../../commands/helpers';
 import { FakeDeskDive, FakeLauncher } from './fakeDeskDive';
 
 const folders: string[] = [];
@@ -143,5 +143,93 @@ describe('the screen engine, as the emergency stop meets it', () => {
       await settle();
       expect(launcher.started).toHaveLength(0);
     });
+  });
+});
+
+describe('the quit of the app, for the screen engine', () => {
+  /** An engine that says what the quit asks of it, and ends its program when the test says so. */
+  function fakeEngine(state: { running: boolean; ending: boolean }) {
+    let gone: () => void = () => undefined;
+    let late: (error: Error) => void = () => undefined;
+    const engine = {
+      get running() {
+        return state.running;
+      },
+      get ending() {
+        return state.ending;
+      },
+      shutdown: vi.fn(),
+      terminate: vi.fn(
+        (_timeoutMs: number) =>
+          new Promise<void>((resolve, reject) => {
+            gone = resolve;
+            late = reject;
+          }),
+      ),
+    };
+    return { engine, gone: () => gone(), late: (error: Error) => late(error) };
+  }
+
+  it.each([
+    ['a program that runs', { running: true, ending: false }],
+    ['a program that was ended a moment ago and has not gone', { running: false, ending: true }],
+  ])('is held for %s, until it is gone, and is then asked for again', async (_what, state) => {
+    const { engine, gone } = fakeEngine(state);
+    const quit = vi.fn();
+
+    expect(holdQuitForEngine(engine, quit, createFakeLogger(), 1234)).toBe(true);
+
+    expect(engine.shutdown).toHaveBeenCalledTimes(1);
+    expect(engine.terminate).toHaveBeenCalledWith(1234);
+    await settle();
+    expect(quit).not.toHaveBeenCalled();
+    gone();
+    await settle();
+    expect(quit).toHaveBeenCalledTimes(1);
+  });
+
+  it('is not held when there is nothing to wait for: the engine is shut, and the quit goes on at once', async () => {
+    const { engine } = fakeEngine({ running: false, ending: false });
+    const quit = vi.fn();
+
+    expect(holdQuitForEngine(engine, quit, createFakeLogger())).toBe(false);
+
+    expect(engine.shutdown).toHaveBeenCalledTimes(1);
+    expect(engine.terminate).not.toHaveBeenCalled();
+    await settle();
+    expect(quit).not.toHaveBeenCalled();
+  });
+
+  it('is asked for again when the program is not gone in time, and the log says that, and nothing of the failure', async () => {
+    const { engine, late } = fakeEngine({ running: true, ending: false });
+    const quit = vi.fn();
+    const logger = createFakeLogger();
+
+    holdQuitForEngine(engine, quit, logger);
+    late(new Error('The screen engine did not end in time at C:\\Users\\Tom\\secret'));
+    await settle();
+
+    expect(quit).toHaveBeenCalledTimes(1);
+    expect(logger.warn).toHaveBeenCalledTimes(1);
+    expect(loggedText(logger)).toContain('The screen engine was still running when the app quit');
+    expect(loggedText(logger)).not.toContain('Tom');
+  });
+
+  it('waits for the real engine to be asked to stop and to be gone: the key that its step holds is let go of first', async () => {
+    const { engine, deskdive, launcher, signal } = realEngine();
+    launcher.slowToGo = true;
+    await engine.state(signal);
+    const proc = launcher.last;
+    const quit = vi.fn();
+
+    expect(holdQuitForEngine(engine, quit, createFakeLogger())).toBe(true);
+
+    await vi.waitFor(() => expect(deskdive.called('session_stop')).toHaveLength(1));
+    await vi.waitFor(() => expect(proc.killed).toBe(true));
+    expect(quit).not.toHaveBeenCalled();
+    proc.exit('gone');
+    await vi.waitFor(() => expect(quit).toHaveBeenCalledTimes(1));
+    expect(engine.running).toBe(false);
+    expect(engine.ending).toBe(false);
   });
 });

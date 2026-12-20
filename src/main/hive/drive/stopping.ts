@@ -7,6 +7,9 @@ import type { StoppableOperation } from '@main/guardian/stop';
 import { failureForLog } from '@shared/failure';
 import type { Logger } from '@shared/logger';
 
+/** The longest that the quit of the app waits for the program of the screen to be gone. */
+export const QUIT_WAIT_MS = 3_000;
+
 /** What the stop needs of the engine. */
 export interface StoppableEngine {
   /** Whether there is a program for a stop to reach: one that runs, or one that is still starting. */
@@ -28,4 +31,40 @@ export function screenEngineStop(engine: StoppableEngine, logger: Logger): Stopp
       return reached ? 1 : 0;
     },
   };
+}
+
+/** What the quit of the app needs of the engine. */
+export interface QuittingEngine {
+  /** A program that runs, or is starting. */
+  readonly running: boolean;
+  /** A program that was ended a moment ago and has not gone yet. */
+  readonly ending: boolean;
+  /** Ends the program, asking it to stop first, and nothing starts it again. */
+  shutdown(): void;
+  /** Resolves when what was ended is gone, and fails when it is not after `timeoutMs`. */
+  terminate(timeoutMs: number): Promise<void>;
+}
+
+/**
+ * Ends the program of the screen for the quit of the app, and holds the quit until it is gone. Once the app is gone nothing can
+ * ask the program to let go of a key or a button that it holds, and Windows ends it at once, so that it cannot: the program is
+ * asked to stop first, and the quit waits for that, for `waitMs` at the most, and goes on in the end whatever came of it. Says
+ * whether the quit is held (and `quit` is what runs it again): when there is nothing to wait for it is not.
+ */
+export function holdQuitForEngine(
+  engine: QuittingEngine,
+  quit: () => void,
+  logger: Logger,
+  waitMs: number = QUIT_WAIT_MS,
+): boolean {
+  const waiting = engine.running || engine.ending;
+  engine.shutdown();
+  if (!waiting) return false;
+  engine
+    .terminate(waitMs)
+    .catch((error: unknown) => {
+      logger.warn('The screen engine was still running when the app quit', failureForLog(error));
+    })
+    .finally(quit);
+  return true;
 }

@@ -65,7 +65,7 @@ import { STOP_OPERATIONS } from './guardian/stopReport';
 import { createDiskFileSystem } from './hive/files/disk';
 import { createFilePort, createMailPort } from './hive/files/port';
 import { DeskDiveEngine } from './hive/drive/engine';
-import { screenEngineStop } from './hive/drive/stopping';
+import { holdQuitForEngine, screenEngineStop } from './hive/drive/stopping';
 import { registerHiveHandlers } from './hive/handlers';
 import { presentTasks } from './hive/presenter';
 import { createQueen, type Queen } from './hive/queen/queen';
@@ -820,10 +820,16 @@ export function bootstrap(mainDir: string): AppContext {
   app.on('window-all-closed', () => {
     // Beekeeper lives in the tray: closing windows must not quit the app.
   });
-  app.on('before-quit', () => {
+  // The quit that was held once for the program of the screen is not held again.
+  let leaving = false;
+  app.on('before-quit', (event) => {
+    if (leaving) return;
+    leaving = true;
     // Nothing started on the user's behalf may outlive the app.
     stop.trigger('shutdown');
-    screenEngine.shutdown();
+    // The program is asked to stop and is waited for (at the most a moment), so that it lets go of a key that it holds: once the
+    // app is gone nothing can do that for it.
+    if (holdQuitForEngine(screenEngine, () => app.quit(), logger)) event.preventDefault();
     engines.dispose();
     hotkeys.dispose();
     updates.stop();
