@@ -371,6 +371,19 @@ describe('reading the window in front', () => {
     expect(onWorking).toHaveBeenCalledTimes(1);
   });
 
+  it('names the program of the window as the window probe does, with the extension of its file, whatever the helper called it', async () => {
+    // The helper names a process by its file without the extension ("notepad"): the program is called as the probe calls it
+    // everywhere else, and as the rules were held to it.
+    const windows = new FakeWindows([win('notepad.exe', 'Untitled - Notepad')]);
+    const { run, task, reader } = await started({ windows });
+    reader.answers = [readOf([SAVE, OPEN], { app: 'notepad' })];
+    const outcome = await run(task, 'read_window');
+    expect(outcome.observation).toContain(
+      'Read r1 of the window in front: "Untitled - Notepad" (notepad.exe)',
+    );
+    expect(outcome.observation).not.toContain('(notepad)');
+  });
+
   it('gives the model all of a window that has many controls, not the few lines that an observation is cut to otherwise', async () => {
     const { run, task, reader } = await started();
     const many = Array.from({ length: 90 }, (_unused, index) =>

@@ -313,11 +313,15 @@ export function createUiTools(host: UiToolsHost): UiTools {
     if (!host.mayLookAt(namedBy(read, second.window))) {
       return { ok: false, other: false, message: host.words.offLimits };
     }
-    // Words that lie under a window that is over the window now, or was when the read began, are not words in view.
+    // Words that lie under a window that is over the window now, or was when the read began, are not words in view. The program
+    // is named as the probe names it (the file of the program, as it is called everywhere else), and not as the helper does.
     return {
       ok: true,
       window: second.window,
-      read: leaveOutCovered(read, [...first.above, ...second.above]),
+      read: {
+        ...leaveOutCovered(read, [...first.above, ...second.above]),
+        app: second.window.app,
+      },
     };
   }
 
