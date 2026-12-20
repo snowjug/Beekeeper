@@ -43,7 +43,7 @@ describe('Settings window', () => {
     renderWithController(<App />, controller);
 
     expect(screen.getByRole('status', { name: 'Loading settings' })).toBeInTheDocument();
-    expect(screen.getAllByRole('tab')).toHaveLength(11);
+    expect(screen.getAllByRole('tab')).toHaveLength(12);
     expect(screen.queryByRole('heading', { level: 1 })).toBeNull();
 
     open();
@@ -111,6 +111,7 @@ describe('Settings window', () => {
       ['Capture Studio', 'Capture Studio'],
       ['Dictation', 'Dictation'],
       ['AI', 'AI (optional)'],
+      ['Memory', 'Memory'],
       ['Privacy', 'Privacy'],
       ['Guardian', 'Guardian'],
       ['Updates', 'Updates'],
@@ -120,6 +121,40 @@ describe('Settings window', () => {
       await user.click(screen.getByRole('tab', { name: tab }));
       expect(await heading(title)).toBeInTheDocument();
     }
+    h.stop();
+  }, 20_000);
+
+  it('reaches the Memory page, and its switches, with the keyboard alone', async () => {
+    const user = userEvent.setup();
+    const h = await startController({
+      section: 'privacy',
+      handlers: {
+        'memory:view': () => ({ state: 'absent', enabled: false, private: false, items: [] }),
+      },
+    });
+    renderWithController(<App />, h.controller);
+    await heading('Privacy');
+
+    screen.getByRole('tab', { name: 'Privacy' }).focus();
+    await user.keyboard('{ArrowUp}');
+    expect(screen.getByRole('tab', { name: 'Memory' })).toHaveFocus();
+    await user.keyboard('{Enter}');
+    expect(await heading('Memory')).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Memory' })).toHaveAttribute('aria-selected', 'true');
+
+    await user.tab();
+    const remember = screen.getByRole('switch', {
+      name: 'Remember what I ask Beekeeper to remember',
+    });
+    expect(remember).toHaveFocus();
+    await user.keyboard(' ');
+    expect(h.inputsOf('settings:update')).toEqual([{ memory: { enabled: true } }]);
+    await waitFor(() => expect(remember).toHaveAttribute('aria-checked', 'true'));
+
+    await user.tab();
+    expect(
+      screen.getByRole('switch', { name: 'Use my memories when a task is planned in the cloud' }),
+    ).toHaveFocus();
     h.stop();
   }, 20_000);
 

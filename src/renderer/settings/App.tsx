@@ -13,6 +13,7 @@ import { DictationSection } from './sections/DictationSection';
 import { GeneralSection } from './sections/GeneralSection';
 import { GuardianSection } from './sections/GuardianSection';
 import { HotkeysSection } from './sections/HotkeysSection';
+import { MemorySection } from './sections/MemorySection';
 import { PrivacySection } from './sections/PrivacySection';
 import { UpdatesSection } from './sections/UpdatesSection';
 import { VoiceSection } from './sections/VoiceSection';
@@ -28,6 +29,7 @@ const SECTION_VIEWS: Record<SettingsPage, ComponentType> = {
   capture: CaptureSection,
   dictation: DictationSection,
   ai: AiSection,
+  memory: MemorySection,
   privacy: PrivacySection,
   guardian: GuardianSection,
   updates: UpdatesSection,

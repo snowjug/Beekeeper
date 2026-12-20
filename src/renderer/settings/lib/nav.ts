@@ -66,6 +66,14 @@ export const SECTIONS: readonly SectionMeta[] = [
     icon: 'sparkle',
   },
   {
+    id: 'memory',
+    label: 'Memory',
+    title: 'Memory',
+    description:
+      'What Beekeeper remembers when you ask it to. It stays on this PC and is sealed so that only you, on this PC, can read it.',
+    icon: 'note',
+  },
+  {
     id: 'privacy',
     label: 'Privacy',
     title: 'Privacy',

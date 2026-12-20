@@ -1,0 +1,1159 @@
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  MEMORY_REFUSALS,
+  type MemoryItem,
+  type MemoryRefusal,
+  type MemoryView,
+} from '@shared/memory/types';
+import { applyPatch } from '@renderer/settings/lib/patch';
+import { MemorySection } from '@renderer/settings/sections/MemorySection';
+import {
+  asPatch,
+  clearToasts,
+  gate,
+  makeView,
+  renderWithController,
+  startController,
+  toastTitles,
+  type Handlers,
+} from './support';
+
+afterEach(() => {
+  clearToasts();
+  vi.restoreAllMocks();
+});
+
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+
+/** A moment `span` ago, a few seconds inside the bucket of its words ("2 hours ago" holds for the whole of the test run). */
+const ago = (span: number): number => Date.now() - span - 5_000;
+
+function item(id: string, text: string, overrides: Partial<MemoryItem> = {}): MemoryItem {
+  const at = ago(2 * HOUR);
+  return { id, version: 1, kind: 'note', text, createdAt: at, updatedAt: at, ...overrides };
+}
+
+const view = (overrides: Partial<MemoryView> = {}): MemoryView => ({
+  state: 'ready',
+  enabled: true,
+  private: false,
+  items: [],
+  ...overrides,
+});
+
+const CAT = item('mem-cat-0001', 'my cat is Mo', { version: 7, updatedAt: ago(2 * HOUR) });
+const TEA = item('mem-tea-0002', 'I take tea without sugar', { updatedAt: ago(5 * MINUTE) });
+const BUS = item('mem-bus-0003', 'my bus is the 42', { updatedAt: ago(26 * HOUR) });
+
+const SWITCH = 'Remember what I ask Beekeeper to remember';
+const CLOUD = 'Use my memories when a task is planned in the cloud';
+const NOT_SAVED =
+  'Beekeeper could not save that setting to your disk. It is changed for now, and it may go back when Beekeeper is started again. Try again in a moment.';
+
+/** A main process that holds the memory and forgets on request, so that the page and the main process agree as they do for real. */
+function holding(items: MemoryItem[], overrides: Partial<MemoryView> = {}) {
+  const main = { view: view({ items, ...overrides }) };
+  const handlers: Handlers = {
+    'memory:view': () => main.view,
+    'memory:forget': ({ id }) => {
+      main.view = { ...main.view, items: main.view.items.filter((one) => one.id !== id) };
+      return { ok: true };
+    },
+    'memory:forgetAll': () => {
+      main.view = { ...main.view, items: [] };
+      return { ok: true };
+    },
+    'memory:startFresh': () => {
+      main.view = view({ state: 'absent' });
+      return { ok: true };
+    },
+  };
+  return { main, handlers };
+}
+
+interface MountOptions {
+  /** The switch of the memory in the settings: on unless the test is about it. */
+  on?: boolean;
+  cloud?: boolean;
+  readOnly?: boolean;
+  handlers?: Handlers;
+}
+
+async function mount(options: MountOptions = {}) {
+  const h = await startController({
+    view: makeView((draft) => {
+      draft.memory.enabled = options.on ?? true;
+      draft.memory.useWithCloud = options.cloud ?? false;
+      draft.guardian.readOnly = options.readOnly ?? false;
+    }),
+    handlers: options.handlers ?? holding([]).handlers,
+  });
+  renderWithController(<MemorySection />, h.controller);
+  return h;
+}
+
+/**
+ * A main process that holds the settings, applies each change and then fails to write it for the calls that `fails` names (the first
+ * call is 1), as it does for the memory, Guardian and the privacy settings when the disk does not take the change. `holds` can keep a
+ * call waiting before the change is applied.
+ */
+function writing(
+  fails: (call: number) => boolean = () => true,
+  holds: (call: number) => Promise<void> | undefined = () => undefined,
+) {
+  const main = { view: makeView(), calls: 0 };
+  const handlers: Handlers = {
+    ...holding([]).handlers,
+    'settings:get': () => main.view,
+    'settings:update': async (patch) => {
+      main.calls += 1;
+      const call = main.calls;
+      await holds(call);
+      main.view = applyPatch(main.view, asPatch(patch));
+      if (fails(call)) {
+        throw new Error(`Error invoking remote method 'settings:update': Error: ${NOT_SAVED}`);
+      }
+      return main.view;
+    },
+  };
+  return { main, handlers };
+}
+
+async function mountOver(held: ReturnType<typeof writing>) {
+  const h = await startController({ view: held.main.view, handlers: held.handlers });
+  renderWithController(<MemorySection />, h.controller);
+  return h;
+}
+
+const heading = () => screen.getByRole('heading', { level: 2, name: 'What Beekeeper remembers' });
+const rowOf = (text: string): HTMLElement => {
+  const row = screen.getByText(text).closest('li');
+  if (!row) throw new Error(`no row holds "${text}"`);
+  return row;
+};
+const forgetButton = (text: string) => screen.getByRole('button', { name: `Forget: ${text}` });
+const switchNamed = (name: string) => screen.getByRole('switch', { name });
+/** The switches and alerts of the page in the order of the page, to tell what is next to what. */
+const switchesAndAlerts = (): Array<string | null> =>
+  Array.from(document.querySelectorAll('[role="switch"], [role="alert"]')).map((element) =>
+    element.getAttribute('role'),
+  );
+
+describe('Memory page: the switch that turns the memory on', () => {
+  it('is off by default, and sends one minimal patch each time that it is turned on or off', async () => {
+    const user = userEvent.setup();
+    const h = await mount({ on: false });
+    const toggle = switchNamed(SWITCH);
+    expect(toggle).toHaveAttribute('aria-checked', 'false');
+
+    await user.click(toggle);
+    expect(h.inputsOf('settings:update')).toEqual([{ memory: { enabled: true } }]);
+    await waitFor(() => expect(toggle).toHaveAttribute('aria-checked', 'true'));
+    expect(h.main.view.memory.enabled).toBe(true);
+
+    await user.click(toggle);
+    expect(h.inputsOf('settings:update')).toEqual([
+      { memory: { enabled: true } },
+      { memory: { enabled: false } },
+    ]);
+    await waitFor(() => expect(toggle).toHaveAttribute('aria-checked', 'false'));
+    h.stop();
+  });
+
+  it('says that the memory is off, shows nothing of what is kept and asks for nothing, while the switch is off', async () => {
+    const h = await mount({ on: false, handlers: holding([CAT]).handlers });
+
+    expect(
+      screen.getByText(
+        'Memory is off. Beekeeper neither reads nor writes it, and this page does not read it either.',
+      ),
+    ).toBeInTheDocument();
+    expect(heading()).toBeInTheDocument();
+    expect(screen.queryByRole('list')).toBeNull();
+    expect(screen.queryByText('my cat is Mo')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Forget all' })).toBeNull();
+    expect(h.inputsOf('memory:view')).toEqual([]);
+
+    h.emit('memory:changed', view({ items: [CAT, TEA] }));
+
+    expect(screen.queryByText('my cat is Mo')).toBeNull();
+    expect(h.inputsOf('memory:view')).toEqual([]);
+    h.stop();
+  });
+
+  it('asks for the list when it is turned on, and takes it away when it is turned off, with the main process told nothing more', async () => {
+    const user = userEvent.setup();
+    const h = await mount({ on: false, handlers: holding([CAT]).handlers });
+
+    await user.click(switchNamed(SWITCH));
+
+    expect(await screen.findByText('my cat is Mo')).toBeInTheDocument();
+    expect(screen.queryByText(/Memory is off/)).toBeNull();
+    expect(h.inputsOf('memory:view')).toHaveLength(1);
+
+    await user.click(switchNamed(SWITCH));
+
+    await waitFor(() => expect(screen.queryByText('my cat is Mo')).toBeNull());
+    expect(
+      screen.getByText(/Memory is off\. Beekeeper neither reads nor writes it, and/),
+    ).toBeInTheDocument();
+    h.emit('memory:changed', view({ items: [CAT, TEA] }));
+    expect(screen.queryByText('I take tea without sugar')).toBeNull();
+    expect(h.inputsOf('memory:view')).toHaveLength(1);
+    h.stop();
+  });
+
+  it('shows what is kept when asked to, while it is off, and lets it be forgotten, and the switch stays off', async () => {
+    const user = userEvent.setup();
+    const h = await mount({ on: false, handlers: holding([CAT, TEA]).handlers });
+
+    await user.click(screen.getByRole('button', { name: 'Show what is kept' }));
+
+    expect(await screen.findByText('my cat is Mo')).toBeInTheDocument();
+    expect(h.inputsOf('memory:view')).toHaveLength(1);
+    expect(
+      screen.getByText(
+        'Memory is off. Beekeeper neither reads nor writes it. This is what it kept before.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Show what is kept' })).toBeNull();
+    expect(switchNamed(SWITCH)).toHaveAttribute('aria-checked', 'false');
+
+    await user.click(forgetButton('my cat is Mo'));
+
+    expect(h.inputsOf('memory:forget')).toEqual([{ id: 'mem-cat-0001', version: 7 }]);
+    await waitFor(() => expect(screen.queryByText('my cat is Mo')).toBeNull());
+    expect(h.inputsOf('settings:update')).toEqual([]);
+    h.stop();
+  });
+
+  it('moves the focus to where the list begins when "Show what is kept" is pressed, since that button is gone', async () => {
+    const user = userEvent.setup();
+    const h = await mount({ on: false, handlers: holding([CAT]).handlers });
+
+    await user.tab();
+    await user.tab();
+    await user.tab();
+    expect(screen.getByRole('button', { name: 'Show what is kept' })).toHaveFocus();
+    await user.keyboard('{Enter}');
+
+    await waitFor(() => expect(heading()).toHaveFocus());
+    expect(await screen.findByText('my cat is Mo')).toBeInTheDocument();
+    h.stop();
+  });
+
+  it('leaves the focus on the switch when the switch is turned on, and does not take it', async () => {
+    const user = userEvent.setup();
+    const h = await mount({ on: false, handlers: holding([CAT]).handlers });
+    const toggle = switchNamed(SWITCH);
+
+    await user.click(toggle);
+    await screen.findByText('my cat is Mo');
+
+    expect(toggle).toHaveFocus();
+    h.stop();
+  });
+
+  it('says that nothing is kept, and not that something can be remembered now, when the list that is shown while it is off is empty', async () => {
+    const user = userEvent.setup();
+    const h = await mount({ on: false, handlers: holding([]).handlers });
+
+    await user.click(screen.getByRole('button', { name: 'Show what is kept' }));
+
+    expect(await screen.findByText('Nothing is kept.')).toBeInTheDocument();
+    expect(screen.queryByText(/Nothing yet\./)).toBeNull();
+    h.stop();
+  });
+
+  it('begins afresh when the switch is turned on after the list was looked at while it was off', async () => {
+    const user = userEvent.setup();
+    const h = await mount({ on: false, handlers: holding([CAT]).handlers });
+    await user.click(screen.getByRole('button', { name: 'Show what is kept' }));
+    await screen.findByText('my cat is Mo');
+
+    await user.click(switchNamed(SWITCH));
+
+    await waitFor(() => expect(h.inputsOf('memory:view')).toHaveLength(2));
+    expect(screen.queryByText(/Memory is off/)).toBeNull();
+    expect(await screen.findByText('my cat is Mo')).toBeInTheDocument();
+
+    await user.click(switchNamed(SWITCH));
+
+    expect(await screen.findByRole('button', { name: 'Show what is kept' })).toBeInTheDocument();
+    expect(screen.queryByText('my cat is Mo')).toBeNull();
+    h.stop();
+  });
+});
+
+describe('Memory page: the switch that lets a cloud model use the memories', () => {
+  it('is off by default, sends only its own key, and leaves the other switch as it is', async () => {
+    const user = userEvent.setup();
+    const h = await mount({ on: false });
+    const toggle = switchNamed(CLOUD);
+    expect(toggle).toHaveAttribute('aria-checked', 'false');
+
+    await user.click(toggle);
+
+    expect(h.inputsOf('settings:update')).toEqual([{ memory: { useWithCloud: true } }]);
+    await waitFor(() => expect(toggle).toHaveAttribute('aria-checked', 'true'));
+    expect(switchNamed(SWITCH)).toHaveAttribute('aria-checked', 'false');
+    expect(h.main.view.memory).toEqual({ enabled: false, useWithCloud: true });
+
+    await user.click(toggle);
+
+    expect(h.inputsOf('settings:update')).toEqual([
+      { memory: { useWithCloud: true } },
+      { memory: { useWithCloud: false } },
+    ]);
+    await waitFor(() => expect(toggle).toHaveAttribute('aria-checked', 'false'));
+    h.stop();
+  });
+
+  it('shows what it is in the settings when the page opens', async () => {
+    const h = await mount({ on: true, cloud: true });
+    expect(switchNamed(CLOUD)).toHaveAttribute('aria-checked', 'true');
+    h.stop();
+  });
+
+  it('says what leaves this PC when it is on, and what does not when it is off', async () => {
+    const h = await mount();
+    expect(
+      screen.getByText(
+        'When this is on, the memories that fit what you ask are sent with the request to the cloud provider you chose under AI. When it is off, none of them leaves this PC; a model that runs on this PC still gets them.',
+      ),
+    ).toBeInTheDocument();
+    h.stop();
+  });
+});
+
+describe('Memory page: a switch that could not be saved to the disk', () => {
+  it('keeps the switch as the app has it, says why next to it, and never says that it was saved', async () => {
+    const user = userEvent.setup();
+    const held = writing();
+    const h = await mountOver(held);
+    const toggle = switchNamed(SWITCH);
+
+    await user.click(toggle);
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(NOT_SAVED);
+    expect(toggle).toHaveAttribute('aria-checked', 'true');
+    expect(held.main.view.memory.enabled).toBe(true);
+    expect(h.inputsOf('settings:get')).toHaveLength(2);
+    expect(toastTitles()).toEqual([]);
+    expect(screen.queryByText(/\bsaved\b/i)).toBeNull();
+    expect(switchesAndAlerts()).toEqual(['switch', 'alert', 'switch']);
+    h.stop();
+  });
+
+  it('shows what the app has, and the words that it gave, when the change was not applied at all', async () => {
+    const user = userEvent.setup();
+    const h = await startController({
+      handlers: {
+        ...holding([]).handlers,
+        'settings:update': () => {
+          throw new Error("Error invoking remote method 'settings:update': Error: Forbidden");
+        },
+      },
+    });
+    renderWithController(<MemorySection />, h.controller);
+    const toggle = switchNamed(SWITCH);
+
+    await user.click(toggle);
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Beekeeper could not save that setting. Look at the switch for what it is now, and try again in a moment.',
+    );
+    expect(toggle).toHaveAttribute('aria-checked', 'false');
+    expect(toastTitles()).toEqual([]);
+    h.stop();
+  });
+
+  it('says it next to the switch that it was about, and not next to the other', async () => {
+    const user = userEvent.setup();
+    const h = await mountOver(writing());
+
+    await user.click(switchNamed(CLOUD));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(NOT_SAVED);
+    expect(switchNamed(CLOUD)).toHaveAttribute('aria-checked', 'true');
+    expect(switchesAndAlerts()).toEqual(['switch', 'switch', 'alert']);
+    h.stop();
+  });
+
+  it('takes the words away at the next change, and says them again when that one is not saved either', async () => {
+    const user = userEvent.setup();
+    const release = gate();
+    const h = await mountOver(
+      writing(
+        (call) => call !== 2,
+        (call) => (call === 2 ? release.promise : undefined),
+      ),
+    );
+    const toggle = switchNamed(SWITCH);
+
+    await user.click(toggle);
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+
+    await user.click(toggle);
+    expect(screen.queryByRole('alert')).toBeNull();
+    release.open();
+    await h.controller.flush();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(toggle).toHaveAttribute('aria-checked', 'false');
+
+    await user.click(toggle);
+    expect(await screen.findByRole('alert')).toHaveTextContent(NOT_SAVED);
+    expect(toggle).toHaveAttribute('aria-checked', 'true');
+    h.stop();
+  });
+
+  it('does not say the words of a change that a later one overtook', async () => {
+    const user = userEvent.setup();
+    const release = gate();
+    const held = writing((call) => call === 1);
+    let reads = 0;
+    const h = await startController({
+      view: held.main.view,
+      handlers: {
+        ...held.handlers,
+        'settings:get': async () => {
+          reads += 1;
+          if (reads === 2) await release.promise;
+          return held.main.view;
+        },
+      },
+    });
+    renderWithController(<MemorySection />, h.controller);
+    const toggle = switchNamed(SWITCH);
+
+    await user.click(toggle);
+    await waitFor(() => expect(reads).toBe(2));
+    await user.click(toggle);
+    await waitFor(() => expect(held.main.view.memory.enabled).toBe(false));
+    release.open();
+    await h.controller.flush();
+
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(toggle).toHaveAttribute('aria-checked', 'false');
+    h.stop();
+  });
+});
+
+describe('Memory page: read-only mode', () => {
+  const NOTE =
+    'Read-only mode is on (Settings > Guardian): Beekeeper will not remember anything new until you turn it off. You can still look at what is kept and forget it here.';
+
+  it('says that nothing new is remembered, and that forgetting is still possible, which it is', async () => {
+    const user = userEvent.setup();
+    const h = await mount({ readOnly: true, handlers: holding([CAT]).handlers });
+
+    expect(screen.getByText(NOTE)).toBeInTheDocument();
+    await user.click(await screen.findByRole('button', { name: 'Forget: my cat is Mo' }));
+    expect(h.inputsOf('memory:forget')).toEqual([{ id: 'mem-cat-0001', version: 7 }]);
+    h.stop();
+  });
+
+  it('says nothing of it when read-only mode is off', async () => {
+    const off = await mount({ readOnly: false });
+    expect(screen.queryByText(/Read-only mode/)).toBeNull();
+    off.stop();
+  });
+
+  it('says nothing of it while the memory is off, and says it as soon as the memory is on', async () => {
+    const user = userEvent.setup();
+    const h = await mount({ on: false, readOnly: true });
+    expect(screen.queryByText(/Read-only mode/)).toBeNull();
+
+    await user.click(switchNamed(SWITCH));
+
+    expect(await screen.findByText(NOTE)).toBeInTheDocument();
+    h.stop();
+  });
+});
+
+describe('Memory page: the list', () => {
+  it('lists what Beekeeper remembers, newest first, each with its age and a Forget button that names it', async () => {
+    const h = await mount({ handlers: holding([CAT, BUS, TEA]).handlers });
+
+    const list = await screen.findByRole('list', { name: 'What Beekeeper remembers' });
+    const rows = within(list).getAllByRole('listitem');
+    expect(rows).toHaveLength(3);
+    expect(
+      within(list)
+        .getAllByRole('button')
+        .map((button) => button.getAttribute('aria-label')),
+    ).toEqual([
+      'Forget: I take tea without sugar',
+      'Forget: my cat is Mo',
+      'Forget: my bus is the 42',
+    ]);
+    expect(within(rows[0] as HTMLElement).getByText('5 minutes ago')).toBeInTheDocument();
+    expect(within(rows[1] as HTMLElement).getByText('2 hours ago')).toBeInTheDocument();
+    expect(within(rows[2] as HTMLElement).getByText('yesterday')).toBeInTheDocument();
+    expect(heading()).toBeInTheDocument();
+    h.stop();
+  });
+
+  it('says that there is nothing yet when no memory was kept, and when the list is empty', async () => {
+    const NOTHING =
+      /Nothing yet\. Say “remember that” and then what to remember, to the assistant\./;
+    const h = await mount({ handlers: { 'memory:view': () => view({ state: 'absent' }) } });
+    expect(await screen.findByText(NOTHING)).toBeInTheDocument();
+    expect(screen.queryByRole('list')).toBeNull();
+    h.stop();
+  });
+
+  it('shows what the main process says when the memory changes, without asking again', async () => {
+    const h = await mount({ handlers: holding([CAT]).handlers });
+    await screen.findByText('my cat is Mo');
+    expect(h.inputsOf('memory:view')).toHaveLength(1);
+
+    h.emit('memory:changed', view({ items: [CAT, TEA] }));
+
+    expect(await screen.findByText('I take tea without sugar')).toBeInTheDocument();
+    h.emit('memory:changed', view({ items: [TEA] }));
+    await waitFor(() => expect(screen.queryByText('my cat is Mo')).toBeNull());
+    expect(h.inputsOf('memory:view')).toHaveLength(1);
+    h.stop();
+  });
+
+  // The text is the user's own, and whatever it holds is shown as it is: all of it, as text, never as markup, a link or a style.
+  const HOSTILE = [
+    '<b>bold</b> <img src=x onerror=alert(1)> <script>alert(1)</script> **stars** [a link](https://example.com/x)',
+    // eslint-disable-next-line no-script-url -- the text of a memory that is a script URL, which the page must show as text and never follow
+    'javascript:alert(document.cookie)',
+    `a line of ${'x'.repeat(5000)}`,
+    'שלום \u200F mixed \u202E reversed \u202C and \u200E marks',
+    'line one\nline two\r\n\tline three',
+  ];
+
+  it('shows a text that holds markup, a script, a link, an unbroken line of 5,000 characters, direction marks or line breaks exactly as it is, as text', async () => {
+    const items = HOSTILE.map((text, index) =>
+      item(`mem-hostile-000${index}`, text, { updatedAt: ago((index + 1) * 10 * MINUTE) }),
+    );
+    const h = await mount({ handlers: holding(items).handlers });
+    const rows = await within(
+      await screen.findByRole('list', { name: 'What Beekeeper remembers' }),
+    ).findAllByRole('listitem');
+
+    expect(rows).toHaveLength(HOSTILE.length);
+    rows.forEach((row, index) => {
+      const text = HOSTILE[index] as string;
+      const shown = row.querySelector('p');
+      expect(shown?.textContent).toBe(text);
+      expect(shown?.childNodes).toHaveLength(1);
+      expect(shown?.firstChild?.nodeType).toBe(Node.TEXT_NODE);
+      expect(shown).toHaveClass('[overflow-wrap:anywhere]', 'whitespace-pre-wrap');
+      expect(shown).toHaveAttribute('dir', 'auto');
+      expect(row.querySelector('b, strong, em, a, img, script')).toBeNull();
+      expect(within(row).getByRole('button')).toHaveAttribute('aria-label', `Forget: ${text}`);
+    });
+    expect(screen.queryByRole('link')).toBeNull();
+    h.stop();
+  });
+});
+
+describe('Memory page: forgetting one memory', () => {
+  it('sends the id and the version that the row was shown with, moves the focus to the row that takes its place, and says "Forgotten." without the text', async () => {
+    const user = userEvent.setup();
+    const held = holding([TEA, CAT, BUS]);
+    const h = await mount({ handlers: held.handlers });
+    await screen.findByText('my cat is Mo');
+
+    await user.click(forgetButton('my cat is Mo'));
+
+    expect(h.inputsOf('memory:forget')).toEqual([{ id: 'mem-cat-0001', version: 7 }]);
+    await waitFor(() => expect(screen.queryByText('my cat is Mo')).toBeNull());
+    await waitFor(() => expect(rowOf('my bus is the 42')).toHaveFocus());
+    const said = screen.getByText('Forgotten.');
+    expect(said.closest('[role="status"]')).not.toBeNull();
+    for (const region of screen.getAllByRole('status')) {
+      expect(region).not.toHaveTextContent('my cat is Mo');
+    }
+    h.stop();
+  });
+
+  it('sends one request when Forget is pressed twice before the first is answered', async () => {
+    const user = userEvent.setup();
+    const release = gate();
+    const held = holding([TEA, CAT]);
+    const h = await mount({
+      handlers: {
+        ...held.handlers,
+        'memory:forget': async ({ id }) => {
+          await release.promise;
+          held.main.view = {
+            ...held.main.view,
+            items: held.main.view.items.filter((one) => one.id !== id),
+          };
+          return { ok: true };
+        },
+      },
+    });
+    await screen.findByText('my cat is Mo');
+
+    await user.dblClick(forgetButton('my cat is Mo'));
+    release.open();
+
+    await waitFor(() => expect(screen.queryByText('my cat is Mo')).toBeNull());
+    expect(h.inputsOf('memory:forget')).toEqual([{ id: 'mem-cat-0001', version: 7 }]);
+    h.stop();
+  });
+
+  it('moves the focus to the row before when the last row was forgotten, and to the heading when none is left', async () => {
+    const user = userEvent.setup();
+    const held = holding([TEA, CAT]);
+    const h = await mount({ handlers: held.handlers });
+    await screen.findByText('my cat is Mo');
+
+    await user.click(forgetButton('my cat is Mo'));
+    await waitFor(() => expect(rowOf('I take tea without sugar')).toHaveFocus());
+
+    await user.click(forgetButton('I take tea without sugar'));
+    await waitFor(() => expect(heading()).toHaveFocus());
+    expect(await screen.findByText(/Nothing yet\./)).toBeInTheDocument();
+    h.stop();
+  });
+
+  it('says "Forgotten." again for the next memory that is forgotten', async () => {
+    const user = userEvent.setup();
+    const h = await mount({ handlers: holding([TEA, CAT, BUS]).handlers });
+    await screen.findByText('my cat is Mo');
+
+    await user.click(forgetButton('my cat is Mo'));
+    const first = await screen.findByText('Forgotten.');
+    await user.click(forgetButton('my bus is the 42'));
+
+    await waitFor(() => expect(screen.queryByText('my bus is the 42')).toBeNull());
+    const second = screen.getByText('Forgotten.');
+    expect(second).not.toBe(first);
+    h.stop();
+  });
+
+  /** The refusals that have a sentence of their own; each of the others that the memory can give has the one that says only that it was not done. */
+  const OWN_WORDS = new Map<MemoryRefusal, string>([
+    ['stale', 'That changed in the meantime. The list is up to date now.'],
+    ['not-found', 'That was already forgotten.'],
+    ['private', 'Nothing is forgotten in a private session. Try again when it ends.'],
+    [
+      'read-only',
+      'Read-only mode is on (Settings > Guardian), so nothing was forgotten. Turn it off there and try again.',
+    ],
+    ['locked', 'Beekeeper cannot open its memory, so nothing was forgotten.'],
+    ['damaged', 'The memory file is damaged, so nothing was forgotten.'],
+    [
+      'unavailable',
+      'Another program may be using the memory file, so nothing was forgotten. Try again in a moment.',
+    ],
+    [
+      'write-failed',
+      'The memory could not be saved, so nothing was forgotten. Try again in a moment.',
+    ],
+    ['unknown-outcome', 'I am not sure that was forgotten. Check the list.'],
+  ]);
+  const REFUSALS = MEMORY_REFUSALS.map((reason): [MemoryRefusal, string] => [
+    reason,
+    OWN_WORDS.get(reason) ?? 'That could not be done. Check the list.',
+  ]);
+
+  it.each(REFUSALS)(
+    'says in words that it was not done when the reason is %s, asks the list again and does not say "Forgotten."',
+    async (reason, words) => {
+      const user = userEvent.setup();
+      const held = holding([CAT]);
+      const h = await mount({
+        handlers: { ...held.handlers, 'memory:forget': () => ({ ok: false, reason }) },
+      });
+      await screen.findByText('my cat is Mo');
+
+      await user.click(forgetButton('my cat is Mo'));
+
+      expect(await screen.findByText(words)).toBeInTheDocument();
+      expect(h.inputsOf('memory:view')).toHaveLength(2);
+      expect(screen.queryByText('Forgotten.')).toBeNull();
+      expect(screen.getByText('my cat is Mo')).toBeInTheDocument();
+      h.stop();
+    },
+  );
+
+  it('shows the list as it is now after a forget that was stale, and sends the new version at the next one', async () => {
+    const user = userEvent.setup();
+    const held = holding([CAT]);
+    let stale = true;
+    const h = await mount({
+      handlers: {
+        ...held.handlers,
+        'memory:forget': () => {
+          if (!stale) return { ok: true };
+          stale = false;
+          // Somebody changed the text meanwhile: the memory has a new version.
+          held.main.view = view({
+            items: [{ ...CAT, version: 8, text: 'my cat is Mo, and he is old' }],
+          });
+          return { ok: false, reason: 'stale' };
+        },
+      },
+    });
+    await screen.findByText('my cat is Mo');
+
+    await user.click(forgetButton('my cat is Mo'));
+    expect(await screen.findByText('my cat is Mo, and he is old')).toBeInTheDocument();
+    await user.click(forgetButton('my cat is Mo, and he is old'));
+
+    expect(h.inputsOf('memory:forget')).toEqual([
+      { id: 'mem-cat-0001', version: 7 },
+      { id: 'mem-cat-0001', version: 8 },
+    ]);
+    h.stop();
+  });
+
+  it('says that it is not sure when the request itself fails, asks the list again and logs the kind of failure and not a word of the memory', async () => {
+    const user = userEvent.setup();
+    const held = holding([CAT]);
+    const h = await mount({
+      handlers: {
+        ...held.handlers,
+        'memory:forget': () => {
+          throw new Error('Error: the memory said my cat is Mo and then stopped');
+        },
+      },
+    });
+    await screen.findByText('my cat is Mo');
+
+    await user.click(forgetButton('my cat is Mo'));
+
+    expect(
+      await screen.findByText('I am not sure that was forgotten. Check the list.'),
+    ).toBeInTheDocument();
+    expect(h.inputsOf('memory:view')).toHaveLength(2);
+    expect(JSON.stringify(h.inputsOf('app:log'))).not.toContain('my cat');
+    h.stop();
+  });
+});
+
+describe('Memory page: forgetting all of it', () => {
+  it('is disabled when there is nothing to forget', async () => {
+    const empty = await mount({ handlers: { 'memory:view': () => view({ state: 'absent' }) } });
+    expect(await screen.findByRole('button', { name: 'Forget all' })).toBeDisabled();
+    empty.stop();
+  });
+
+  it('is disabled in a private session, like the Forget buttons, and says that nothing is forgotten meanwhile', async () => {
+    const h = await mount({ handlers: holding([CAT, TEA], { private: true }).handlers });
+
+    expect(
+      await screen.findByText(
+        'A private session is on: nothing is remembered or forgotten until it ends.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Forget all' })).toBeDisabled();
+    expect(forgetButton('my cat is Mo')).toBeDisabled();
+    expect(forgetButton('I take tea without sugar')).toBeDisabled();
+    h.stop();
+  });
+
+  it('says nothing of a private session when there is none, and takes the note away when it ends', async () => {
+    const held = holding([CAT], { private: true });
+    const h = await mount({ handlers: held.handlers });
+    await screen.findByText(/A private session is on/);
+
+    h.emit('memory:changed', view({ items: [CAT], private: false }));
+
+    await waitFor(() => expect(screen.queryByText(/A private session is on/)).toBeNull());
+    expect(forgetButton('my cat is Mo')).toBeEnabled();
+    h.stop();
+  });
+
+  it('asks first: the button turns into the question, with the focus on Cancel, and nothing is sent until it is answered', async () => {
+    const user = userEvent.setup();
+    const h = await mount({ handlers: holding([CAT, TEA]).handlers });
+    await screen.findByText('my cat is Mo');
+
+    await user.click(screen.getByRole('button', { name: 'Forget all' }));
+
+    const question = screen.getByRole('group', {
+      name: 'Forget all 2 things? This cannot be undone.',
+    });
+    expect(within(question).getByRole('button', { name: 'Forget all' })).toBeInTheDocument();
+    expect(within(question).getByRole('button', { name: 'Cancel' })).toHaveFocus();
+    expect(h.inputsOf('memory:forgetAll')).toEqual([]);
+    h.stop();
+  });
+
+  it('asks about the one thing that is kept in words that fit one thing', async () => {
+    const user = userEvent.setup();
+    const h = await mount({ handlers: holding([CAT]).handlers });
+    await screen.findByText('my cat is Mo');
+
+    await user.click(screen.getByRole('button', { name: 'Forget all' }));
+
+    expect(
+      screen.getByRole('group', {
+        name: 'Forget the one thing that is kept? This cannot be undone.',
+      }),
+    ).toBeInTheDocument();
+    h.stop();
+  });
+
+  it('withdraws the question when a private session begins while it is asked, and leaves nothing to press', async () => {
+    const user = userEvent.setup();
+    const h = await mount({ handlers: holding([CAT, TEA]).handlers });
+    await screen.findByText('my cat is Mo');
+    await user.click(screen.getByRole('button', { name: 'Forget all' }));
+    expect(screen.getByRole('group', { name: /Forget all 2 things/ })).toBeInTheDocument();
+
+    h.emit('memory:changed', view({ items: [CAT, TEA], private: true }));
+
+    await waitFor(() => expect(screen.queryByRole('group', { name: /Forget all/ })).toBeNull());
+    expect(screen.getByRole('button', { name: 'Forget all' })).toBeDisabled();
+    expect(h.inputsOf('memory:forgetAll')).toEqual([]);
+    h.stop();
+  });
+
+  it('sends the request to forget all once when the button that confirms it is pressed twice', async () => {
+    const user = userEvent.setup();
+    const release = gate();
+    const held = holding([CAT, TEA]);
+    const h = await mount({
+      handlers: {
+        ...held.handlers,
+        'memory:forgetAll': async () => {
+          await release.promise;
+          held.main.view = { ...held.main.view, items: [] };
+          return { ok: true };
+        },
+      },
+    });
+    await screen.findByText('my cat is Mo');
+
+    await user.click(screen.getByRole('button', { name: 'Forget all' }));
+    await user.dblClick(
+      within(screen.getByRole('group', { name: /Forget all 2 things/ })).getByRole('button', {
+        name: 'Forget all',
+      }),
+    );
+    release.open();
+
+    expect(await screen.findByText(/Nothing yet\./)).toBeInTheDocument();
+    expect(h.inputsOf('memory:forgetAll')).toEqual([{ confirm: true }]);
+    h.stop();
+  });
+
+  it('gives the request up on Cancel, and on Escape, and the focus goes back to the button', async () => {
+    const user = userEvent.setup();
+    const h = await mount({ handlers: holding([CAT, TEA]).handlers });
+    await screen.findByText('my cat is Mo');
+
+    await user.click(screen.getByRole('button', { name: 'Forget all' }));
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('group', { name: /Forget all/ })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Forget all' })).toHaveFocus();
+
+    await user.click(screen.getByRole('button', { name: 'Forget all' }));
+    expect(screen.getByRole('button', { name: 'Cancel' })).toHaveFocus();
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('group', { name: /Forget all/ })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Forget all' })).toHaveFocus();
+
+    expect(h.inputsOf('memory:forgetAll')).toEqual([]);
+    expect(screen.getByText('my cat is Mo')).toBeInTheDocument();
+    h.stop();
+  });
+
+  it('gives the request up on Escape from the button that confirms it, too', async () => {
+    const user = userEvent.setup();
+    const h = await mount({ handlers: holding([CAT, TEA]).handlers });
+    await screen.findByText('my cat is Mo');
+
+    await user.click(screen.getByRole('button', { name: 'Forget all' }));
+    await user.tab({ shift: true });
+    expect(
+      within(screen.getByRole('group', { name: /Forget all 2 things/ })).getByRole('button', {
+        name: 'Forget all',
+      }),
+    ).toHaveFocus();
+    await user.keyboard('{Escape}');
+
+    expect(screen.queryByRole('group', { name: /Forget all/ })).toBeNull();
+    expect(h.inputsOf('memory:forgetAll')).toEqual([]);
+    h.stop();
+  });
+
+  it('forgets everything with a confirmed request, says so, and leaves the focus on the heading', async () => {
+    const user = userEvent.setup();
+    const h = await mount({ handlers: holding([CAT, TEA, BUS]).handlers });
+    await screen.findByText('my cat is Mo');
+
+    await user.click(screen.getByRole('button', { name: 'Forget all' }));
+    await user.click(
+      within(screen.getByRole('group', { name: /Forget all 3 things/ })).getByRole('button', {
+        name: 'Forget all',
+      }),
+    );
+
+    expect(h.inputsOf('memory:forgetAll')).toEqual([{ confirm: true }]);
+    expect(await screen.findByText(/Nothing yet\./)).toBeInTheDocument();
+    expect(screen.getByText('Everything was forgotten.').closest('[role="status"]')).not.toBeNull();
+    await waitFor(() => expect(heading()).toHaveFocus());
+    expect(screen.getByRole('button', { name: 'Forget all' })).toBeDisabled();
+    h.stop();
+  });
+
+  it('says in words why it was not done, and asks the list again', async () => {
+    const user = userEvent.setup();
+    const held = holding([CAT, TEA]);
+    const h = await mount({
+      handlers: {
+        ...held.handlers,
+        'memory:forgetAll': () => ({ ok: false, reason: 'private' }),
+      },
+    });
+    await screen.findByText('my cat is Mo');
+
+    await user.click(screen.getByRole('button', { name: 'Forget all' }));
+    await user.click(
+      within(screen.getByRole('group', { name: /Forget all 2 things/ })).getByRole('button', {
+        name: 'Forget all',
+      }),
+    );
+
+    expect(
+      await screen.findByText('Nothing is forgotten in a private session. Try again when it ends.'),
+    ).toBeInTheDocument();
+    expect(h.inputsOf('memory:view')).toHaveLength(2);
+    expect(screen.getByText('my cat is Mo')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Forget all' })).toHaveFocus();
+    h.stop();
+  });
+});
+
+describe('Memory page: a memory that cannot be shown', () => {
+  const START_FRESH_QUESTION =
+    'Start fresh? The old memory is put aside in a folder (not deleted) and Beekeeper begins with an empty one.';
+
+  it.each([
+    [
+      'locked',
+      'Beekeeper cannot open its memory. It was made for another user of Windows or on another PC, so it is left as it is.',
+    ],
+    [
+      'damaged',
+      'Beekeeper cannot open its memory. The memory file is damaged, so it is left as it is.',
+    ],
+  ] as const)(
+    'says so when the memory is %s, offers to start fresh, and lists and forgets nothing',
+    async (state, words) => {
+      const h = await mount({ handlers: { 'memory:view': () => view({ state }) } });
+
+      expect(await screen.findByText(words)).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Start fresh' })).toBeInTheDocument();
+      expect(screen.queryByRole('list')).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Forget all' })).toBeNull();
+      h.stop();
+    },
+  );
+
+  it('asks first before it starts fresh, with the focus on Cancel, and Cancel and Escape give it up', async () => {
+    const user = userEvent.setup();
+    const h = await mount({ handlers: { 'memory:view': () => view({ state: 'locked' }) } });
+
+    await user.click(await screen.findByRole('button', { name: 'Start fresh' }));
+    const question = screen.getByRole('group', { name: START_FRESH_QUESTION });
+    expect(within(question).getByRole('button', { name: 'Cancel' })).toHaveFocus();
+    expect(h.inputsOf('memory:startFresh')).toEqual([]);
+
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.getByRole('button', { name: 'Start fresh' })).toHaveFocus();
+    await user.click(screen.getByRole('button', { name: 'Start fresh' }));
+    await user.keyboard('{Escape}');
+    expect(screen.getByRole('button', { name: 'Start fresh' })).toHaveFocus();
+    expect(h.inputsOf('memory:startFresh')).toEqual([]);
+    h.stop();
+  });
+
+  it('starts fresh with a confirmed request, shows the new memory and leaves the focus on the heading', async () => {
+    const user = userEvent.setup();
+    const held = holding([], { state: 'locked' });
+    const h = await mount({ handlers: held.handlers });
+
+    await user.click(await screen.findByRole('button', { name: 'Start fresh' }));
+    await user.click(
+      within(screen.getByRole('group', { name: START_FRESH_QUESTION })).getByRole('button', {
+        name: 'Start fresh',
+      }),
+    );
+
+    expect(h.inputsOf('memory:startFresh')).toEqual([{ confirm: true }]);
+    expect(await screen.findByText(/Nothing yet\./)).toBeInTheDocument();
+    expect(screen.queryByText(/cannot open its memory/)).toBeNull();
+    expect(
+      screen.getByText(/started with an empty memory/).closest('[role="status"]'),
+    ).not.toBeNull();
+    await waitFor(() => expect(heading()).toHaveFocus());
+    h.stop();
+  });
+
+  it('says in words why starting fresh was not done, and keeps the offer', async () => {
+    const user = userEvent.setup();
+    const h = await mount({
+      handlers: {
+        'memory:view': () => view({ state: 'damaged' }),
+        'memory:startFresh': () => ({ ok: false, reason: 'write-failed' }),
+      },
+    });
+
+    await user.click(await screen.findByRole('button', { name: 'Start fresh' }));
+    await user.click(
+      within(screen.getByRole('group', { name: START_FRESH_QUESTION })).getByRole('button', {
+        name: 'Start fresh',
+      }),
+    );
+
+    expect(
+      await screen.findByText(
+        'The old memory could not be put aside, so nothing was changed. Try again in a moment.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Start fresh' })).toHaveFocus();
+    h.stop();
+  });
+
+  it('says that another program may be using the file, and Try again asks again', async () => {
+    const user = userEvent.setup();
+    const held = holding([], { state: 'unavailable' });
+    const h = await mount({ handlers: held.handlers });
+
+    expect(
+      await screen.findByText(/Another program may be using the memory file\./),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Start fresh' })).toBeNull();
+
+    held.main.view = view({ items: [CAT] });
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+
+    expect(await screen.findByText('my cat is Mo')).toBeInTheDocument();
+    await waitFor(() => expect(heading()).toHaveFocus());
+    expect(h.inputsOf('memory:view')).toHaveLength(2);
+    h.stop();
+  });
+
+  it('keeps the focus on Try again while the memory is still not available', async () => {
+    const user = userEvent.setup();
+    const h = await mount({ handlers: holding([], { state: 'unavailable' }).handlers });
+
+    await user.click(await screen.findByRole('button', { name: 'Try again' }));
+
+    await waitFor(() => expect(h.inputsOf('memory:view')).toHaveLength(2));
+    expect(screen.getByRole('button', { name: 'Try again' })).toHaveFocus();
+    h.stop();
+  });
+
+  it('says that the memory could not be asked when the request fails, and Try again asks again', async () => {
+    const user = userEvent.setup();
+    let asked = 0;
+    const h = await mount({
+      handlers: {
+        'memory:view': () => {
+          asked += 1;
+          if (asked === 1) throw new Error('Error: no answer');
+          return view({ items: [CAT] });
+        },
+      },
+    });
+
+    expect(
+      await screen.findByText('Beekeeper could not ask its memory just now.'),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+
+    expect(await screen.findByText('my cat is Mo')).toBeInTheDocument();
+    h.stop();
+  });
+});
+
+describe('Memory page: what is never shown or written', () => {
+  it('keeps the text of a memory to its row and to the name of its Forget button, and writes none of it to the console or the log', async () => {
+    const user = userEvent.setup();
+    const consoles = (['log', 'info', 'warn', 'error', 'debug'] as const).map((method) =>
+      vi.spyOn(console, method).mockImplementation(() => undefined),
+    );
+    const held = holding([CAT, TEA]);
+    const h = await mount({
+      handlers: { ...held.handlers, 'memory:forget': () => ({ ok: false, reason: 'unavailable' }) },
+    });
+    await screen.findByText('my cat is Mo');
+    await user.click(forgetButton('my cat is Mo'));
+    await screen.findByText(/Another program may be using the memory file/);
+
+    expect(document.title).not.toContain('cat');
+    expect(window.location.href).not.toContain('cat');
+    const named = Array.from(document.querySelectorAll('[aria-label*="my cat"]'));
+    expect(named.map((element) => element.tagName)).toEqual(['BUTTON']);
+    expect(document.querySelector('[title*="my cat"], [aria-description*="my cat"]')).toBeNull();
+    for (const region of screen.getAllByRole('status')) {
+      expect(region).not.toHaveTextContent('my cat is Mo');
+    }
+    expect(JSON.stringify(h.inputsOf('app:log'))).not.toContain('cat');
+    expect(JSON.stringify(consoles.map((spy) => spy.mock.calls))).not.toContain('cat');
+    h.stop();
+  });
+});
+
+describe('Memory page: for the keyboard and a screen reader', () => {
+  // The repository has no axe: these are the checks that its tools (Testing Library, jest-dom and the jsx-a11y rules of ESLint) can make.
+  it('names everything that can be pressed or switched, has one heading of each level, and uses no id twice', async () => {
+    const user = userEvent.setup();
+    const h = await mount({ handlers: holding([CAT, TEA]).handlers });
+    await screen.findByText('my cat is Mo');
+    await user.click(screen.getByRole('button', { name: 'Forget all' }));
+
+    for (const control of [...screen.getAllByRole('button'), ...screen.getAllByRole('switch')]) {
+      expect(control).toHaveAccessibleName();
+    }
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+    expect(screen.getAllByRole('heading', { level: 2 })).toHaveLength(1);
+    const ids = Array.from(document.querySelectorAll('[id]')).map((element) => element.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    for (const element of document.querySelectorAll('[aria-labelledby], [aria-describedby]')) {
+      const named = `${element.getAttribute('aria-labelledby') ?? ''} ${element.getAttribute('aria-describedby') ?? ''}`;
+      for (const id of named.split(' ').filter(Boolean)) {
+        expect(document.getElementById(id)).not.toBeNull();
+      }
+    }
+    const tabIndexes = Array.from(document.querySelectorAll('[tabindex]')).map((element) =>
+      Number(element.getAttribute('tabindex')),
+    );
+    expect(tabIndexes.every((tabIndex) => tabIndex <= 0)).toBe(true);
+    h.stop();
+  });
+
+  it('is walked by Tab through the two switches, each Forget button in the order of the list, and Forget all, and not through a row or a heading', async () => {
+    const user = userEvent.setup();
+    const h = await mount({ handlers: holding([CAT, BUS, TEA]).handlers });
+    await screen.findByText('my cat is Mo');
+
+    const stops: Array<string | null> = [];
+    for (let step = 0; step < 6; step += 1) {
+      await user.tab();
+      stops.push(
+        document.activeElement?.getAttribute('aria-label') ??
+          document.activeElement?.textContent ??
+          null,
+      );
+    }
+
+    expect(stops).toEqual([
+      SWITCH,
+      CLOUD,
+      'Forget: I take tea without sugar',
+      'Forget: my cat is Mo',
+      'Forget: my bus is the 42',
+      'Forget all',
+    ]);
+    h.stop();
+  });
+});

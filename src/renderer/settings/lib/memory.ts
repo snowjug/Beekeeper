@@ -1,0 +1,86 @@
+import type { MemoryItem, MemoryRefusal } from '@shared/memory/types';
+import { pluralize } from './format';
+
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
+
+/** How long ago a memory was written, in words: "just now", "5 minutes ago", "2 hours ago", "yesterday", "3 days ago", then the date. */
+export function howLongAgo(then: number, now: number): string {
+  const span = Math.max(0, now - then);
+  if (span < MINUTE) return 'just now';
+  if (span < HOUR) return `${pluralize(Math.floor(span / MINUTE), 'minute')} ago`;
+  if (span < DAY) return `${pluralize(Math.floor(span / HOUR), 'hour')} ago`;
+  const days = Math.floor(span / DAY);
+  if (days === 1) return 'yesterday';
+  if (days < 30) return `${days} days ago`;
+  return new Date(then).toLocaleDateString(undefined, {
+    year: 'numeric',
+    month: 'long',
+    day: 'numeric',
+  });
+}
+
+/** The moment as the `dateTime` of a `<time>`; nothing for a number that is not a date (a damaged file could hold one). */
+export function isoOf(timestamp: number): string | undefined {
+  const date = new Date(timestamp);
+  return Number.isNaN(date.getTime()) ? undefined : date.toISOString();
+}
+
+/** The newest memory first: the one that was written last, then the one that was made last, then by id so that the order never jumps. */
+export function newestFirst(items: readonly MemoryItem[]): MemoryItem[] {
+  return [...items].sort(
+    (a, b) => b.updatedAt - a.updatedAt || b.createdAt - a.createdAt || a.id.localeCompare(b.id),
+  );
+}
+
+/**
+ * What the page tells the user when a request to forget (one memory, or all of them) was not done. The reasons that the page is never
+ * refused with (the memory is off or full, the request was not valid, a change of the assistant was stopped) and any that is added to
+ * the memory later have one sentence, which says only that it was not done.
+ */
+export function forgetRefusal(reason: MemoryRefusal): string {
+  switch (reason) {
+    case 'stale':
+      return 'That changed in the meantime. The list is up to date now.';
+    case 'not-found':
+      return 'That was already forgotten.';
+    case 'private':
+      return 'Nothing is forgotten in a private session. Try again when it ends.';
+    case 'read-only':
+      return 'Read-only mode is on (Settings > Guardian), so nothing was forgotten. Turn it off there and try again.';
+    case 'locked':
+      return 'Beekeeper cannot open its memory, so nothing was forgotten.';
+    case 'damaged':
+      return 'The memory file is damaged, so nothing was forgotten.';
+    case 'unavailable':
+      return 'Another program may be using the memory file, so nothing was forgotten. Try again in a moment.';
+    case 'write-failed':
+      return 'The memory could not be saved, so nothing was forgotten. Try again in a moment.';
+    case 'unknown-outcome':
+      return 'I am not sure that was forgotten. Check the list.';
+    default:
+      return 'That could not be done. Check the list.';
+  }
+}
+
+/**
+ * What the page tells the user when a request to start with a new, empty memory was not done. The reasons that it is never refused
+ * with, and any that is added to the memory later, have one sentence, which says only that it was not done.
+ */
+export function startFreshRefusal(reason: MemoryRefusal): string {
+  switch (reason) {
+    case 'private':
+      return 'Nothing is changed in a private session. Try again when it ends.';
+    case 'read-only':
+      return 'Read-only mode is on (Settings > Guardian), so nothing was changed. Turn it off there and try again.';
+    case 'unavailable':
+      return 'Another program may be using the memory file, so nothing was changed. Try again in a moment.';
+    case 'write-failed':
+      return 'The old memory could not be put aside, so nothing was changed. Try again in a moment.';
+    case 'unknown-outcome':
+      return 'I am not sure that worked. Check this page.';
+    default:
+      return 'That could not be done. Check this page.';
+  }
+}

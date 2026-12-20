@@ -1,0 +1,125 @@
+import { describe, expect, it } from 'vitest';
+import { MEMORY_REFUSALS, type MemoryItem, type MemoryRefusal } from '@shared/memory/types';
+import {
+  forgetRefusal,
+  howLongAgo,
+  isoOf,
+  newestFirst,
+  startFreshRefusal,
+} from '@renderer/settings/lib/memory';
+
+const NOW = Date.UTC(2026, 11, 20, 12, 0, 0);
+const SECOND = 1000;
+const MINUTE = 60 * SECOND;
+const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
+
+describe('howLongAgo', () => {
+  it.each([
+    [0, 'just now'],
+    [59 * SECOND, 'just now'],
+    [MINUTE, '1 minute ago'],
+    [5 * MINUTE + 10 * SECOND, '5 minutes ago'],
+    [59 * MINUTE + 59 * SECOND, '59 minutes ago'],
+    [HOUR, '1 hour ago'],
+    [2 * HOUR + 30 * MINUTE, '2 hours ago'],
+    [23 * HOUR + 59 * MINUTE, '23 hours ago'],
+    [DAY, 'yesterday'],
+    [47 * HOUR, 'yesterday'],
+    [2 * DAY, '2 days ago'],
+    [29 * DAY + 23 * HOUR, '29 days ago'],
+  ])('%d ms ago is "%s"', (span, words) => {
+    expect(howLongAgo(NOW - span, NOW)).toBe(words);
+  });
+
+  it('says "just now" for a moment that is a little ahead of the clock', () => {
+    expect(howLongAgo(NOW + 5 * MINUTE, NOW)).toBe('just now');
+  });
+
+  it('gives the date once it is a month ago or more', () => {
+    const words = howLongAgo(NOW - 40 * DAY, NOW);
+    expect(words).toContain('2026');
+    expect(words).not.toContain('ago');
+  });
+});
+
+describe('isoOf', () => {
+  it('gives the moment for the dateTime of a time element', () => {
+    expect(isoOf(NOW)).toBe('2026-12-20T12:00:00.000Z');
+  });
+
+  it.each([Number.NaN, 1e20, -1e20])('gives nothing for %s, which is no moment', (value) => {
+    expect(isoOf(value)).toBeUndefined();
+  });
+});
+
+describe('newestFirst', () => {
+  const item = (id: string, createdAt: number, updatedAt: number): MemoryItem => ({
+    id,
+    version: 1,
+    kind: 'note',
+    text: id,
+    createdAt,
+    updatedAt,
+  });
+
+  it('puts the memory that was written last first, then the one that was made last, then by id', () => {
+    const items = [
+      item('mem-bbbb', 10, 50),
+      item('mem-aaaa', 10, 50),
+      item('mem-made-later', 20, 50),
+      item('mem-edited', 5, 90),
+      item('mem-oldest', 1, 1),
+    ];
+    const before = items.map((one) => one.id);
+
+    expect(newestFirst(items).map((one) => one.id)).toEqual([
+      'mem-edited',
+      'mem-made-later',
+      'mem-aaaa',
+      'mem-bbbb',
+      'mem-oldest',
+    ]);
+    expect(items.map((one) => one.id)).toEqual(before);
+  });
+});
+
+describe('the words of a refusal', () => {
+  it('has a sentence for every refusal that the memory can give, to both requests', () => {
+    for (const reason of MEMORY_REFUSALS) {
+      expect(forgetRefusal(reason)).toMatch(/\S{3,}/);
+      expect(startFreshRefusal(reason)).toMatch(/\S{3,}/);
+    }
+  });
+
+  it('says a thing of its own for each of the refusals that a person can do something about', () => {
+    const words = new Set(MEMORY_REFUSALS.map((reason) => forgetRefusal(reason)));
+    // Nine reasons have a sentence of their own; the rest (the memory is off, full, or the request was not valid) share one.
+    expect(words.size).toBe(10);
+    expect(forgetRefusal('stale')).toBe(
+      'That changed in the meantime. The list is up to date now.',
+    );
+    expect(forgetRefusal('not-found')).toBe('That was already forgotten.');
+    expect(forgetRefusal('private')).toBe(
+      'Nothing is forgotten in a private session. Try again when it ends.',
+    );
+    expect(forgetRefusal('unknown-outcome')).toBe(
+      'I am not sure that was forgotten. Check the list.',
+    );
+  });
+
+  it('says in plain words, to both requests, that read-only mode is on and where it is turned off', () => {
+    expect(forgetRefusal('read-only')).toBe(
+      'Read-only mode is on (Settings > Guardian), so nothing was forgotten. Turn it off there and try again.',
+    );
+    expect(startFreshRefusal('read-only')).toBe(
+      'Read-only mode is on (Settings > Guardian), so nothing was changed. Turn it off there and try again.',
+    );
+  });
+
+  it('says only that it was not done for a reason that the memory gets later, instead of nothing', () => {
+    const later = 'a-reason-that-is-added-later' as unknown as MemoryRefusal;
+    expect(forgetRefusal(later)).toBe('That could not be done. Check the list.');
+    expect(startFreshRefusal(later)).toBe('That could not be done. Check this page.');
+  });
+});

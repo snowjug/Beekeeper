@@ -16,6 +16,22 @@ describe('sections', () => {
     expect(sectionMeta('ai').title).toBe('AI (optional)');
   });
 
+  it('has the Memory page between AI and Privacy, with the heading, the sentence and the icon that it is given', () => {
+    const ids = SECTIONS.map((section) => section.id);
+    expect(ids.indexOf('memory')).toBe(ids.indexOf('ai') + 1);
+    expect(ids.indexOf('privacy')).toBe(ids.indexOf('memory') + 1);
+    expect(sectionMeta('memory')).toEqual({
+      id: 'memory',
+      label: 'Memory',
+      title: 'Memory',
+      description:
+        'What Beekeeper remembers when you ask it to. It stays on this PC and is sealed so that only you, on this PC, can read it.',
+      icon: 'note',
+    });
+    expect(isSettingsPage('memory')).toBe(true);
+    expect(parseSection('?section=memory')).toBe('memory');
+  });
+
   it.each([
     ['?section=voice', 'voice'],
     ['?section=about&x=1', 'about'],
