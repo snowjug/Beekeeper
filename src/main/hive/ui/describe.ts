@@ -111,9 +111,14 @@ export function matchControls(controls: readonly UiControl[], find: string): Fou
 /**
  * Where a control that was read earlier is in a later read of the window: the control that the program still gives the
  * same id, or else the only control of that kind with that name. Never by where it was: windows move, and another
- * control may be there now.
+ * control may be there now. A name alone finds a control again only when it was the only one so called in the read that it
+ * was in (`original`, which is the control alone when it is not given): with a twin, the one that is left may be the twin.
  */
-export function relocate(old: UiControl, controls: readonly UiControl[]): UiControl | null {
+export function relocate(
+  old: UiControl,
+  controls: readonly UiControl[],
+  original: readonly UiControl[] = [old],
+): UiControl | null {
   if (old.id !== '') {
     const same = controls.filter((control) => control.id === old.id);
     const only = same.length === 1 ? same[0] : undefined;
@@ -123,9 +128,14 @@ export function relocate(old: UiControl, controls: readonly UiControl[]): UiCont
       return only;
     }
   }
-  if (old.name === '') return null;
+  if (old.name === '' || hasTwin(old, original)) return null;
   const alike = controls.filter((control) => control.kind === old.kind && sameName(control, old));
   return alike.length === 1 ? (alike[0] ?? null) : null;
+}
+
+/** Whether another control of a read is of the kind and the name that this one is: a name does not tell the two apart. */
+export function hasTwin(control: UiControl, read: readonly UiControl[]): boolean {
+  return read.filter((other) => other.kind === control.kind && sameName(other, control)).length > 1;
 }
 
 /**

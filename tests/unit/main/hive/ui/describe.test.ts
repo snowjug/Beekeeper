@@ -470,6 +470,33 @@ describe('finding a control again in a later read of the window', () => {
     expect(relocate(control('Save', 'button', { y: 50 }), later)).toBeNull();
   });
 
+  it('is not made out by the name when it had a twin in the read that it was in: the one that is left may be the twin', () => {
+    const was = control('Save', 'button', { y: 50 });
+    const twin = control('Save', 'button', { y: 90 });
+    const left = control('Save', 'button', { y: 90 });
+    expect(relocate(was, [left], [was, twin])).toBeNull();
+    // Without the read that it was in, it is taken to have been the only one.
+    expect(relocate(was, [left])).toBe(left);
+  });
+
+  it('is found by its id all the same when it had a twin in the read that it was in', () => {
+    const was = control('Save', 'button', { y: 50 }, { id: '7.4' });
+    const twin = control('Save', 'button', { y: 90 }, { id: '7.5' });
+    const now = control('Save', 'button', { y: 400 }, { id: '7.4' });
+    expect(relocate(was, [now], [was, twin])).toBe(now);
+  });
+
+  it('is made out by the name when the control that is called the same in the read that it was in is another kind, or has another whole name', () => {
+    const was = control('Save', 'button', { y: 50 });
+    const left = control('Save', 'button', { y: 50 });
+    expect(relocate(was, [left], [was, control('Save', 'menu item', { y: 90 })])).toBe(left);
+    const shown = `Open ${'x'.repeat(100)}\u2026`;
+    const long = control(shown, 'button', { y: 50 }, { fullName: `${shown} draft` });
+    const other = control(shown, 'button', { y: 90 }, { fullName: `${shown} archived copy` });
+    const same = control(shown, 'button', { y: 60 }, { fullName: `${shown} draft` });
+    expect(relocate(long, [same], [long, other])).toBe(same);
+  });
+
   it('is not made out for a control that has no name and no id, nor for an id that is now another kind of control', () => {
     const later = [
       control('', 'button', { y: 50 }, { id: '9.2' }),

@@ -28,6 +28,7 @@ import {
   changesBetween,
   controlRef,
   describeWindow,
+  hasTwin,
   labelOf,
   parseRef,
   relocate,
@@ -68,6 +69,8 @@ const MAY_STILL_BE_THERE =
   'That control was not found in this read of the window, but not all of the window was read (it held more than was read, or a step of reading it failed), so it may still be there. Nothing was marked. Read the window again.';
 const NOT_READABLE_MARK =
   'The window cannot be read by name now (its program does not say what it shows), so the control cannot be found again and nothing was marked. Use look_at_screen to see it instead.';
+const TWIN_OF_THE_CONTROL =
+  'That control cannot be told from another control of the same kind that is called the same, so it cannot be found again by its name, and nothing was marked. Read the window again.';
 const NOT_ON_SCREEN =
   'That control is not on the screen that was looked at (or it is scrolled out of view), so nothing was marked.';
 const COVERED =
@@ -487,8 +490,11 @@ export function createUiTools(host: UiToolsHost): UiTools {
           if (taken !== null) return takeoverFailure(taskId, ctx, taken);
           // A window that could not be read says nothing of the control: it is not said to be gone.
           if (got.read.unreadable) return host.failure(ctx, NOT_READABLE_MARK);
-          const fresh = relocate(old, got.read.controls);
+          const fresh = relocate(old, got.read.controls, kept.window.controls);
           if (fresh === null) {
+            if (hasTwin(old, kept.window.controls)) {
+              return host.failure(ctx, TWIN_OF_THE_CONTROL);
+            }
             // A read that was left short may only lack it.
             return host.failure(
               ctx,

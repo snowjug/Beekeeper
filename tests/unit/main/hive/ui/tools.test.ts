@@ -844,6 +844,50 @@ describe('pointing at a control', () => {
       expect(desktop.shown).toHaveLength(1);
     });
 
+    describe('with another control of the same kind and name in the read that it was pointed at from', () => {
+      const LEFT = { x: 200, y: 300, width: 80, height: 24 };
+      const RIGHT = { x: 400, y: 300, width: 80, height: 24 };
+
+      async function twinsRead(ids: [string, string]) {
+        const made = await started();
+        made.reader.answers = [
+          readOf([
+            control('Save', 'button', { id: ids[0], rect: LEFT }),
+            control('Save', 'button', { id: ids[1], rect: RIGHT }),
+          ]),
+        ];
+        expect((await made.run(made.task, 'look_at_screen')).status).toBe('done');
+        expect((await made.run(made.task, 'read_window')).status).toBe('done');
+        return made;
+      }
+
+      it('is not drawn at the one that is left when the one that was meant is gone: it may be the other', async () => {
+        const made = await twinsRead(['', '']);
+        made.reader.answers = [readOf([control('Save', 'button', { rect: RIGHT })])];
+        const outcome = await made.run(made.task, 'highlight_control', { control: 'r1.1' });
+        expect(outcome.status).toBe('failed');
+        expect(outcome.observation).toContain('cannot be told');
+        expect(outcome.observation).not.toContain('not in the window any more');
+        expect(made.desktop.shown).toEqual([]);
+      });
+
+      it('is drawn at the one that the program still gives the id that it had', async () => {
+        const made = await twinsRead(['7.1', '7.2']);
+        made.reader.answers = [readOf([control('Save', 'button', { id: '7.2', rect: RIGHT })])];
+        const outcome = await made.run(made.task, 'highlight_control', { control: 'r1.2' });
+        expect(outcome.status).toBe('done');
+        expect(made.desktop.shown).toHaveLength(1);
+      });
+
+      it('is not drawn at one that has the id of the other: an id is the control that has it, and no other', async () => {
+        const made = await twinsRead(['7.1', '7.2']);
+        made.reader.answers = [readOf([control('Save', 'button', { id: '7.2', rect: RIGHT })])];
+        const outcome = await made.run(made.task, 'highlight_control', { control: 'r1.1' });
+        expect(outcome.status).toBe('failed');
+        expect(made.desktop.shown).toEqual([]);
+      });
+    });
+
     it('for a control whose long name was cut short for display, and is another name now that is cut to the same', async () => {
       const shown = `Open ${'x'.repeat(100)}\u2026`;
       const made = await started();
