@@ -1307,8 +1307,9 @@ describe('whatever the helper says', () => {
           expect(text.rect.width).toBeGreaterThan(0);
           expect(text.rect.height).toBeGreaterThan(0);
         }
+        // The rows are counted from the top of the window, as the reader counts them: moving the window is no matter to them.
         const rows = window.controls.map((one) =>
-          Math.floor((one.rect.y + one.rect.height / 2) / 12),
+          Math.floor((one.rect.y - window.rect.y + one.rect.height / 2) / 12),
         );
         expect([...rows].sort((a, b) => a - b)).toEqual(rows);
       } catch (error) {

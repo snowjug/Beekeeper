@@ -96,7 +96,11 @@ const WORD_KINDS: readonly string[] = ['edit box', 'document'];
 const MAX_NAME_KEPT = 300;
 /** No screen is bigger than this: a control of another size is not a control that can be pointed at. */
 const MAX_EXTENT_PX = 20_000;
-/** Controls whose middles are this close in height are on one row of the window. */
+/**
+ * Controls whose middles are this close in height are on one row of the window. The rows are bands of this height counted from
+ * the top of the window, and not from the top of the screen: a window that is dragged takes its controls with it, and where the
+ * bands would lie on the screen is no matter to which of them a control is in.
+ */
 const ROW_PX = 12;
 /** A reply with more entries than this is not from the helper that was asked for far fewer. */
 const MAX_ENTRIES = 5000;
@@ -255,8 +259,9 @@ function samePlace(read: UiRect, probed: UiRect): boolean {
   );
 }
 
-const rowOf = (control: UiControl): number =>
-  Math.floor((control.rect.y + control.rect.height / 2) / ROW_PX);
+/** The row of the window that a control is on, counted from the top of the window (`top`, in the pixels of the screen). */
+const rowOf = (control: UiControl, top: number): number =>
+  Math.floor((control.rect.y - top + control.rect.height / 2) / ROW_PX);
 
 function cut(text: string, max: number): string {
   const characters = Array.from(text);
@@ -358,7 +363,8 @@ function controlsOf(
       ...foreignPids(entry.pids, reply.window.pid),
     });
   }
-  controls.sort((a, b) => rowOf(a) - rowOf(b) || a.rect.x - b.rect.x);
+  const top = rectOf(reply.window).y;
+  controls.sort((a, b) => rowOf(a, top) - rowOf(b, top) || a.rect.x - b.rect.x);
   const truncated = reply.truncated || controls.length > MAX_UI_CONTROLS;
   return { controls: controls.slice(0, MAX_UI_CONTROLS), truncated };
 }
