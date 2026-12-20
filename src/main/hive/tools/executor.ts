@@ -17,9 +17,11 @@ import type {
   CommandServices,
   CommandSettings,
   ConfirmRequest,
+  MemoryService,
   RunContext,
 } from '../../commands/types';
 import type { GateRequest, GateRun, GuardTask } from '../../guardian/gate';
+import { isBrowserRequest } from '../../memory/typed';
 import { watchReadOnly } from '../../assistant/readOnlyServices';
 import { guardServices } from './guarded';
 import { observationOf } from './observation';
@@ -235,6 +237,17 @@ interface Handover {
 }
 
 /**
+ * The name that a step that opens an app is checked for and opened under: what the model said, but for "my browser", which is the
+ * browser that the memory says when it says one (a name from a fixed list). The memory is asked once, here, so that what is checked is
+ * what opens, whatever is taught in between; when it says none the name stays, which no app has, and nothing is opened for it.
+ */
+function browserNamed(query: string, memory: MemoryService | undefined): string {
+  if (!isBrowserRequest(query)) return query;
+  const preference = memory?.browser();
+  return preference?.state === 'known' ? preference.browser : query;
+}
+
+/**
  * What Guardian is asked about a step, and what the command is told to do. A step that hands something to Windows, to
  * be opened in the program that the user chose for it, is about that program: it is added to the step, so that the rules
  * for apps hold for it as they do for an app that is named. So is a step that starts the app that a name comes closest
@@ -247,6 +260,7 @@ async function gateOf(
   planned: Extract<ToolPlan, { ok: true }>,
   handlers: HandlerPort | undefined,
   system: CommandServices['system'],
+  memory: MemoryService | undefined,
 ): Promise<{ gate: GateRequest | null; slots: unknown; handover?: Handover }> {
   const { gate, opens, launches, closes } = planned;
   if (gate === null) return { gate, slots: planned.slots };
@@ -272,12 +286,15 @@ async function gateOf(
       },
     };
   }
-  const launch = launches === undefined ? undefined : await launchOf(launches, system);
+  const launchedAs = launches === undefined ? undefined : browserNamed(launches, memory);
+  const launch = launchedAs === undefined ? undefined : await launchOf(launchedAs, system);
   const slots =
     launch === undefined
       ? planned.slots
       : {
           ...(planned.slots as object),
+          // "my browser" is checked, and opened, as the browser that the memory says.
+          ...(launchedAs === launches ? {} : { query: launchedAs }),
           // An app that could not be looked for is no app that was checked: none is opened for the name unless it was.
           expect: launch.kind === 'app' ? launch.key : null,
           // What was checked is that app (the shortcut file, the packaged app), and not another one of the same name.
@@ -387,10 +404,10 @@ export function createToolRunner(deps: ExecutorDeps): ToolRunner {
     const readOnly = watchReadOnly(services, deps.readOnly);
     // What Guardian is asked, and what the command is told, are settled before anything else: the program that a
     // step starts is looked for first, and it is that one that the command is told to open. A stop does not wait for it.
-    const prepared = await untilStopped(
-      () => gateOf(planned, deps.handlers, deps.services().system),
-      task.signal,
-    );
+    const prepared = await untilStopped(() => {
+      const { system, memory } = deps.services();
+      return gateOf(planned, deps.handlers, system, memory);
+    }, task.signal);
     if (prepared === STOPPED) {
       return outcome(
         name,
