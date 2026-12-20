@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { INPUT_SIZE, type Win32Input } from '@main/system/inputInjector';
-import { letGoOfHeldInput } from '@main/system/inputRelease';
+import { createInputRelease, letGoOfHeldInput } from '@main/system/inputRelease';
+import type { KoffiLike } from '@main/system/win32';
 
 const VK_LBUTTON = 0x01;
 const VK_RBUTTON = 0x02;
@@ -78,5 +79,71 @@ describe('letting go of what a program that was killed left pressed', () => {
     expect(sent[0]?.count).toBe(2);
     expect(inputAt(buffer, 0)).toMatchObject({ type: 0, mouseFlags: 0x0004 });
     expect(inputAt(buffer, 1)).toMatchObject({ type: 1, vk: VK_LSHIFT, keyFlags: 0x0002 });
+  });
+});
+
+/** koffi as the two functions of user32 are bound through it: `SendInput` is the one that records what is sent. */
+function fakeKoffi(states: Readonly<Record<number, number>>) {
+  const sent: { count: number; inputs: Buffer; size: number }[] = [];
+  const libraries: string[] = [];
+  const koffi: KoffiLike = {
+    load: (library) => {
+      libraries.push(library);
+      return {
+        func: (definition) =>
+          definition.includes('SendInput')
+            ? (count: number, inputs: Buffer, size: number) => {
+                sent.push({ count, inputs, size });
+                return count;
+              }
+            : (vk: number) => states[vk] ?? UP,
+      };
+    },
+  };
+  return { koffi, sent, libraries };
+}
+
+describe('the release that the screen engine is given', () => {
+  it('loads the native module at the first call and lets go of what Windows says is down, through user32', async () => {
+    const { koffi, sent, libraries } = fakeKoffi({ [VK_LSHIFT]: DOWN, [VK_LBUTTON]: DOWN });
+    let loaded = 0;
+    const release = createInputRelease({
+      platform: 'win32',
+      load: () => {
+        loaded += 1;
+        return Promise.resolve(koffi);
+      },
+    });
+    expect(loaded).toBe(0);
+
+    await release();
+
+    expect(loaded).toBe(1);
+    expect(libraries).toEqual(['user32.dll']);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.count).toBe(2);
+  });
+
+  it('does nothing, and loads nothing, where it is not Windows: nothing is held by an injected event there', async () => {
+    let loaded = 0;
+    const release = createInputRelease({
+      platform: 'linux',
+      load: () => {
+        loaded += 1;
+        return Promise.reject(new Error('there is no native module here'));
+      },
+    });
+
+    await expect(release()).resolves.toBeUndefined();
+    expect(loaded).toBe(0);
+  });
+
+  it('fails the call when the native module cannot be loaded, so that the engine can say that nothing was let go of', async () => {
+    const release = createInputRelease({
+      platform: 'win32',
+      load: () => Promise.reject(new Error('the native module is blocked')),
+    });
+
+    await expect(release()).rejects.toThrow('the native module is blocked');
   });
 });

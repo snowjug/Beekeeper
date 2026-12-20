@@ -92,6 +92,7 @@ import { createSystemApi } from './system';
 import { programsOf } from './system/appPrograms';
 import { createLazyAttributesPort } from './system/attributes';
 import { createLazyHandlerPort } from './system/handlers';
+import { createInputRelease } from './system/inputRelease';
 import { createLazyWindowProbe } from './system/windowProbe';
 import { readTaskbarTheme, TrayController } from './tray';
 import { TrayStateMachine } from './trayState';
@@ -652,6 +653,8 @@ export function bootstrap(mainDir: string): AppContext {
     logger,
     version: DESKDIVE_VERSION,
     appVersion: app.getVersion(),
+    // A program that Windows ended in the middle of a step cannot let go of the key or the button that the step holds down.
+    releaseInput: createInputRelease(),
   });
   stop.register(screenEngineStop(screenEngine, logger));
   registerDriveHandlers({ router, engines, release: () => screenEngine.terminate() });

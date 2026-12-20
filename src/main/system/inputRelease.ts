@@ -5,7 +5,14 @@
  * what Windows says is down is touched: nothing is sent for a key or a button that is up, so with nothing held this does
  * nothing at all.
  */
-import { encodeEvents, INPUT_SIZE, type KeyEvent, type Win32Input } from './inputInjector';
+import {
+  bindWin32Input,
+  encodeEvents,
+  INPUT_SIZE,
+  type KeyEvent,
+  type Win32Input,
+} from './inputInjector';
+import { loadKoffi, type KoffiLoader } from './win32';
 
 const INPUT_MOUSE = 0;
 const KEYEVENTF_EXTENDEDKEY = 0x0001;
@@ -64,4 +71,24 @@ export function letGoOfHeldInput(win32: Win32Input): LetGoOfInput {
     INPUT_SIZE,
   );
   return { keys: keys.length, buttons: buttons.length };
+}
+
+export interface InputReleaseOptions {
+  /** Default: this machine's. */
+  platform?: string;
+  /** Default: the real koffi. */
+  load?: KoffiLoader;
+}
+
+/**
+ * What the screen engine calls when its program was ended in the middle of a step. The native module is loaded at the first call
+ * (a module that is missing fails that call, which the engine reports, and never keeps the app from starting), and where it is not
+ * Windows nothing is held by an injected event, so nothing is done.
+ */
+export function createInputRelease(options: InputReleaseOptions = {}): () => Promise<void> {
+  if ((options.platform ?? process.platform) !== 'win32') return () => Promise.resolve();
+  const load = options.load ?? loadKoffi;
+  return async () => {
+    letGoOfHeldInput(bindWin32Input(await load()));
+  };
 }
