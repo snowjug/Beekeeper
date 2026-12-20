@@ -5,6 +5,7 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -1058,6 +1059,72 @@ describe('the record of where the log begins and ends', () => {
     );
   });
 
+  // A record that is not there is another matter, and is made again (below): that it could not be looked at is not that it
+  // was not there.
+  describe('when the record cannot be read', () => {
+    it('holds the log as failed, and makes no record over it, so that what was cut off the end is not forgotten', () => {
+      const logger = loggerOf();
+      const { log, storage, open } = setup({ logger });
+      add(log);
+      add(log);
+      add(log);
+      const kept = storage.anchor;
+      cutOffTheEnd(storage);
+      storage.failAnchorReads = true;
+      logger.warn.mockClear();
+
+      const reopened = open();
+
+      expect(reopened.status().healthy).toBe(false);
+      expect(reopened.verify()).toMatchObject({ ok: false, problem: 'failed-before' });
+      expect(logger.warn).toHaveBeenCalledTimes(1);
+      expect(logger.warn).toHaveBeenCalledWith(
+        expect.stringContaining('could not be read, so the log is held as failed'),
+        expect.any(String),
+      );
+      // What it could not read is left as it is, and no note says that a record was made.
+      expect(storage.anchor).toBe(kept);
+      expect(reopened.recent(10)).toHaveLength(2);
+
+      // The record named the entry that was cut off: when it can be read again, that is found.
+      storage.failAnchorReads = false;
+      expect(open().verify()).toMatchObject({ ok: false, problem: 'truncated' });
+    });
+
+    it('holds a log that has nothing in it as well', () => {
+      const { storage, open } = setup();
+      storage.failAnchorReads = true;
+      expect(open().status().healthy).toBe(false);
+    });
+
+    it('goes on writing entries, beyond a record that it leaves as it is, as a log that failed its check does', () => {
+      const { log, storage, open } = setup();
+      add(log);
+      const kept = storage.anchor;
+      storage.failAnchorReads = true;
+      const reopened = open();
+
+      expect(add(reopened).seq).toBe(2);
+      expect(storage.anchor).toBe(kept);
+      expect(reopened.status()).toMatchObject({ healthy: false, entries: 2 });
+    });
+
+    it('ends when the log is cleared, whatever could not be read, and the record is made with the first entry', () => {
+      const { log, storage, open } = setup();
+      add(log);
+      storage.failAnchorReads = true;
+      const reopened = open();
+      expect(reopened.status().healthy).toBe(false);
+
+      reopened.clear();
+
+      expect(reopened.status()).toMatchObject({ healthy: true, problem: null, entries: 1 });
+      storage.failAnchorReads = false;
+      expect(open().verify()).toMatchObject({ ok: true, entries: 1 });
+      expect(open().status().healthy).toBe(true);
+    });
+  });
+
   describe.each([
     ['missing', null],
     ['not a record', 'this is not json'],
@@ -1422,17 +1489,21 @@ describe('the folder on disk', () => {
     expect(() => storage.removeAnchor()).not.toThrow();
   });
 
-  it('opens a log whose record can be neither read nor written, says so, and writes no entry that the record could not name', () => {
+  it('holds a log whose record can be neither read nor written as failed, says so, and leaves the record as it is', () => {
     const dir = join(folder(), 'audit');
     // A folder where the file of the record would be: it can be neither read nor replaced.
     mkdirSync(join(dir, 'audit-anchor.json'), { recursive: true });
     const logger = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() };
     const log = new AuditLog({ storage: createFolderAuditStorage(dir), now: () => START, logger });
     expect(logger.warn).toHaveBeenCalledTimes(1);
-    expect(() => log.append({ type: 'system', note: 'one' })).toThrow(AuditWriteError);
-    expect(logger.warn).toHaveBeenCalledTimes(2);
-    expect(log.verify()).toMatchObject({ ok: true, entries: 0 });
-    expect(readFileSync(join(dir, 'audit-000001.jsonl'), 'utf8')).toBe('');
+    expect(log.status().healthy).toBe(false);
+
+    // It goes on writing, beyond a record that is left alone, as a log that failed its check does.
+    log.append({ type: 'system', note: 'one' });
+    expect(logger.warn).toHaveBeenCalledTimes(1);
+    expect(log.verify()).toMatchObject({ ok: false, problem: 'failed-before' });
+    expect(readFileSync(join(dir, 'audit-000001.jsonl'), 'utf8')).toContain('"one"');
     expect(readdirSync(dir).sort()).toEqual(['audit-000001.jsonl', 'audit-anchor.json']);
+    expect(statSync(join(dir, 'audit-anchor.json')).isDirectory()).toBe(true);
   });
 });

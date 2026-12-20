@@ -35,7 +35,8 @@ export interface AuditStorage {
   remove(name: string): void;
   /**
    * What the log remembers of where it begins and ends, kept apart from the files that it is checked against, so that
-   * entries taken off either end while Beekeeper was closed are found: null when there is none.
+   * entries taken off either end while Beekeeper was closed are found: null only when there is none. An error when there
+   * is one that cannot be read: that is not the same, and the log is held as failed for it.
    */
   readAnchor(): string | null;
   /**
@@ -47,7 +48,8 @@ export interface AuditStorage {
   removeAnchor(): void;
   /**
    * What the log remembers of a check that it failed, kept apart from the files and from the record of the ends: what was
-   * found stays found when the files are put back as they were, and when Beekeeper is started again. Null when there is none.
+   * found stays found when the files are put back as they were, and when Beekeeper is started again. Null only when there
+   * is none, and an error when there is one that cannot be read, as for the record of the ends.
    */
   readFailure(): string | null;
   /** Replaces it as a whole, as the record of the ends is replaced. */
@@ -188,10 +190,11 @@ type Failed = Extract<AuditVerification, { ok: false }>;
 const PROBLEMS: ReadonlySet<string> = new Set(Object.keys(AUDIT_PROBLEM_MESSAGES));
 
 /**
- * What a record of a failure that cannot be understood, or cannot be read at all, stands for: that the log may have failed a
- * check, which is held against it, and nothing more is known.
+ * What a record that the log keeps beside its files stands for when it cannot be read (or, for what the log found failing,
+ * cannot be understood): that the log may have failed a check, or lost an end, which is held against it, and nothing more
+ * is known.
  */
-const UNREADABLE_FAILURE: Failed = {
+const UNREADABLE_RECORD: Failed = {
   ok: false,
   problem: 'failed-before',
   file: '',
@@ -516,11 +519,11 @@ export class AuditLog implements AuditSink {
         'What the Guardian audit log found failing could not be read, so the log is held as failed until it is cleared',
         failureForLog(error),
       );
-      this.holdAsFailed(UNREADABLE_FAILURE);
+      this.holdAsFailed(UNREADABLE_RECORD);
       return;
     }
     if (text === null) return;
-    const failure = parseFailure(text) ?? UNREADABLE_FAILURE;
+    const failure = parseFailure(text) ?? UNREADABLE_RECORD;
     const { problem } = failure;
     this.holdAsFailed(failure);
     this.logger.warn(
@@ -537,7 +540,7 @@ export class AuditLog implements AuditSink {
     this.healthy = false;
     this.failure = failure;
     this.problem =
-      failure === UNREADABLE_FAILURE
+      failure === UNREADABLE_RECORD
         ? failure.message
         : `${failure.message} (${failure.file}, line ${failure.line})`;
   }
@@ -769,16 +772,22 @@ export class AuditLog implements AuditSink {
     }
   }
 
-  /** What was written down of the ends of the log; null when nothing was, or what was is not a record. */
+  /**
+   * What was written down of the ends of the log; null when nothing was, or what was is not a record (it is made again). A
+   * record that could not be read is not one that is not there: it may name an end that the files no longer have, and a
+   * record made over it would forget that. The log is held as failed, as it is for what was found failing that cannot be
+   * read, and the record is left as it is.
+   */
   private loadAnchor(): Anchor | null {
     let text: string | null;
     try {
       text = this.storage.readAnchor();
     } catch (error) {
       this.logger.warn(
-        'The record of the ends of the Guardian audit log could not be read',
+        'The record of the ends of the Guardian audit log could not be read, so the log is held as failed until it is cleared',
         failureForLog(error),
       );
+      this.holdAsFailed(UNREADABLE_RECORD);
       return null;
     }
     if (text === null) return null;

@@ -59,12 +59,15 @@ export class MemoryAuditStorage implements AuditStorage {
   failNextAnchorWrite = false;
   /** Every write of that record fails, for as long as this is on (a file that is read-only, or one that something else holds). */
   failAnchorWrites = false;
+  /** Every read of that record fails, though it is there (a file that may not be opened); a record that is not there is null. */
+  failAnchorReads = false;
   /** Called before each file is removed, with the record as it is then: what a stop in between would leave. */
   beforeRemove: ((name: string) => void) | null = null;
   /** Called before the record is written, with the files as they are then: what a stop in between would leave. */
   beforeWriteAnchor: (() => void) | null = null;
 
   readAnchor(): string | null {
+    if (this.failAnchorReads) throw new Error('EACCES: permission denied');
     return this.anchor;
   }
 

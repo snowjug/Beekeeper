@@ -464,4 +464,17 @@ describe('a log that a check has found failing, in the folder on disk', () => {
       expect(readdirSync(dir)).toEqual([]);
     },
   );
+
+  it.each(RECORDS)(
+    'throws for the record $which when it is there and cannot be read, and gives null only when it is not there',
+    ({ name, read }) => {
+      const dir = folder();
+      const storage = createFolderAuditStorage(dir);
+      expect(read(storage)).toBeNull();
+
+      // A folder where the file of the record would be: it is there, and a folder is not read as a file is.
+      mkdirSync(join(dir, name), { recursive: true });
+      expect(() => read(storage)).toThrow();
+    },
+  );
 });
