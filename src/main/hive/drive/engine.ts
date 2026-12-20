@@ -304,7 +304,7 @@ export class DeskDiveEngine implements DesktopPort {
    */
   interruptions(): string | null {
     const heard = this.heard;
-    if (heard === null || heard.client.closed) return null;
+    if (heard === null || heard.client.closed || this.letGo.has(heard.client)) return null;
     return this.markOf(heard.client, heard.generation);
   }
 
@@ -513,7 +513,7 @@ export class DeskDiveEngine implements DesktopPort {
   private async goOn(client: RpcClient, stopped: SessionStatus, asked: number): Promise<void> {
     // Looked at as the request goes, with nothing in between: a stop that was asked for after the engine's own was decided
     // on is the user's, and is not undone by it even if they went on again themselves.
-    if (this.stoppedOnPurpose || this.stops !== asked) return;
+    if (this.stoppedOnPurpose || this.stops !== asked || this.letGo.has(client)) return;
     try {
       const raw = await client.request(
         'tools/call',
@@ -556,7 +556,7 @@ export class DeskDiveEngine implements DesktopPort {
     this.release();
   }
 
-  /** Ends the program for now. It is started again when it is next asked for. */
+  /** Ends the program for now, once it has been asked to stop (see `retire`). It is started again when it is next asked for. */
   release(): void {
     this.letGoOfAll();
   }
@@ -588,7 +588,8 @@ export class DeskDiveEngine implements DesktopPort {
 
   /**
    * Ends every program there is, the one in use and the one that is starting, and tells what is starting that it is
-   * not wanted any more. What was waiting for them is not held against the program, and not tried again.
+   * not wanted any more. What was waiting for them is not held against the program, and not tried again. The one in use
+   * is asked to stop first (see `retire`); the one that is starting has done nothing yet.
    */
   private letGoOfAll(): void {
     this.generation += 1;
@@ -604,14 +605,38 @@ export class DeskDiveEngine implements DesktopPort {
       if (one === null) continue;
       this.counted.add(one);
       this.letGo.add(one);
-      this.retire(one);
+      this.retire(one, one === client);
     }
   }
 
-  /** Ends a program, and remembers it until it has really gone: until then its file cannot be deleted. */
-  private retire(client: RpcClient): void {
+  /**
+   * Ends a program, and remembers it until it has really gone: until then its file cannot be deleted. Windows ends a
+   * program at once, and nothing of it can run after that: a key or a button that it holds down stays down. So one that
+   * shook hands is asked to stop first, which lets go of every one, and is ended when it has said that it did, or when
+   * the time for a stop is over. Not one that is gone, one that is known to be stopped already, and not one that is
+   * ended because it failed (`drop`): that one did not confirm a stop, or cannot.
+   */
+  private retire(client: RpcClient, stopFirst = false): void {
     this.retiring.add(client);
     void client.gone.then(() => this.retiring.delete(client));
+    if (stopFirst && !client.closed && !this.knownStopped(client)) void this.stopThenClose(client);
+    else client.close();
+  }
+
+  private knownStopped(client: RpcClient): boolean {
+    return this.heard?.client === client && this.heard.state === 'stopped';
+  }
+
+  private async stopThenClose(client: RpcClient): Promise<void> {
+    try {
+      await client.request(
+        'tools/call',
+        { name: 'session_stop', arguments: {} },
+        { timeoutMs: this.timeouts.stopMs },
+      );
+    } catch {
+      // It did not say that it stopped, in time or at all: it is ended all the same, as one that does not confirm a stop is.
+    }
     client.close();
   }
 

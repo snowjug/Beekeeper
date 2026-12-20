@@ -131,6 +131,7 @@ export function createSpawnLauncher(options: SpawnLauncherOptions = {}): Sidecar
           const running = child;
           if (running === null || exited !== null) return;
           running.stdin?.destroy();
+          // On Windows this is an unconditional end, not a signal that the program can catch: nothing of it runs after it.
           running.kill('SIGTERM');
           setTimeout(() => {
             if (exited === null) running.kill('SIGKILL');

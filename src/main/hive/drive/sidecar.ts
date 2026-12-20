@@ -12,7 +12,11 @@ export interface SidecarProcess {
   onLog(listener: (text: string) => void): void;
   /** The program ended, or could not start. Told once. */
   onExit(listener: (reason: string) => void): void;
-  /** Ends the program. Safe to call again. */
+  /**
+   * Ends the program. Safe to call again. On Windows it is ended at once and nothing of it can run after that: a key or a
+   * button that it holds down stays down, so whoever lets go of a program that may hold one asks it to stop first (the
+   * engine does).
+   */
   kill(): void;
 }
 

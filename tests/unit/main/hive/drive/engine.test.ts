@@ -1111,10 +1111,12 @@ describe('a stop that the engine asks for itself', () => {
     await vi.waitFor(() => expect(deskdive.called('session_stop')).toHaveLength(1));
     const program = launcher.last;
     engine.release();
-    expect(program.killed).toBe(true);
-    expect(program.exited).toBeNull();
+    // The release asked the program to stop, and ends it when it has answered: that is the answer that is held now too.
+    expect(deskdive.called('session_stop')).toHaveLength(2);
     deskdive.releaseHeld();
     await settle();
+    expect(program.killed).toBe(true);
+    expect(program.exited).toBeNull();
     expect(deskdive.called('session_resume')).toHaveLength(0);
     // Nothing is said of a program that did not go on: it was ended by somebody else, and is not in the way.
     expect(logger.warn.mock.calls.map(([text]) => String(text)).join('\n')).not.toContain(
@@ -1369,6 +1371,10 @@ describe('which stop or takeover the session is in', () => {
     const before = engine.interruptions();
     const generation = deskdive.generation;
     engine.release();
+    // The stop that the release asked for was for the program that was let go of: the next has a session of its own, in
+    // the generation that the first was in.
+    deskdive.state = 'ready';
+    deskdive.generation = generation;
     await engine.state(signal);
     expect(deskdive.generation).toBe(generation);
     expect(engine.interruptions()).not.toBeNull();
@@ -1769,16 +1775,19 @@ describe('the state, resuming and stopping', () => {
     const { engine, launcher, signal } = setup();
     await engine.state(signal);
     engine.shutdown();
+    await settle();
     expect(launcher.last.killed).toBe(true);
     expect(await codeOf(engine.state(signal))).toBe('unavailable');
     expect(launcher.started).toHaveLength(1);
   });
 
   it('can end the program for a while, as removing its file needs, and starts it again when asked, with no failure counted', async () => {
-    const { engine, launcher, signal } = setup();
+    const { engine, deskdive, launcher, signal } = setup();
     for (let round = 0; round < 5; round += 1) {
       await engine.state(signal);
       engine.release();
+      deskdive.state = 'ready';
+      await settle();
       expect(launcher.last.killed).toBe(true);
     }
     await expect(engine.state(signal)).resolves.toBe('ready');
@@ -1793,6 +1802,8 @@ describe('the state, resuming and stopping', () => {
       const failed = codeOf(engine.observe(signal));
       await settle();
       engine.release();
+      // The stop that the release asked for was for the program that was let go of: the next has a session of its own.
+      deskdive.state = 'ready';
       expect(await failed).toBe('unavailable');
     }
     deskdive.silent.clear();
@@ -1810,6 +1821,7 @@ describe('the state, resuming and stopping', () => {
     expect(deskdive.called('desktop_observe')).toHaveLength(1);
 
     engine.release();
+    deskdive.state = 'ready';
     // The new program has to be shown the screen, by a look, before it can place a box: it never looks by itself.
     expect(await codeOf(engine.show(box, signal))).toBe('rejected');
     expect(deskdive.called('desktop_observe')).toHaveLength(1);
@@ -1877,6 +1889,8 @@ describe('letting the program go, and when it may not start', () => {
       const previous = launcher.last;
       previous.reply(previous.idOf(), { content: [] });
       engine.release();
+      // The stop that the release asked for was for the program that was let go of: the next has a session of its own.
+      deskdive.state = 'ready';
       deskdive.silent.delete('desktop_observe');
       const next = engine.state(signal);
 
@@ -2049,6 +2063,7 @@ describe('letting the program go, and when it may not start', () => {
       await engine.state(signal);
       const proc = launcher.last;
       engine.release();
+      await settle();
       expect(proc.killed).toBe(true);
       let finished = false;
       const done = engine.terminate().then(() => {
@@ -2176,5 +2191,128 @@ describe('what the engine writes to the log', () => {
     expect(await codeOf(engine.observe(signal))).toBe('unavailable');
     expect(loggedText(logger)).toContain('could not be started');
     leaksNothing(loggedText(logger));
+  });
+});
+
+describe('letting the program go while it may hold a key or a button down', () => {
+  /**
+   * On Windows a program that is ended is ended at once: nothing of it runs after that, and a key or a button that it
+   * holds down stays down. It is asked to stop first, which lets go of all of them, and is ended when it has said that
+   * it did, or when the time for a stop is over.
+   */
+  async function running() {
+    const world = setup();
+    await world.engine.state(world.signal);
+    return world;
+  }
+
+  it('asks the program to stop, and ends it only once it has said that it did', async () => {
+    const { engine, deskdive, launcher } = await running();
+    deskdive.hold.add('session_stop');
+    engine.release();
+    await settle();
+    expect(deskdive.called('session_stop')).toHaveLength(1);
+    expect(launcher.last.killed).toBe(false);
+
+    deskdive.releaseHeld();
+    await settle();
+    expect(launcher.last.killed).toBe(true);
+  });
+
+  it('ends a program that does not say that it stopped once the time for a stop is over, and not before', async () => {
+    vi.useFakeTimers();
+    const { engine, deskdive, launcher } = await running();
+    deskdive.silent.add('session_stop');
+    engine.release();
+    await vi.advanceTimersByTimeAsync(499);
+    expect(launcher.last.killed).toBe(false);
+    await vi.advanceTimersByTimeAsync(2);
+    expect(launcher.last.killed).toBe(true);
+  });
+
+  it('ends a program that is still shaking hands at once: it holds nothing down, and there is nobody to ask', async () => {
+    const { engine, launcher, signal } = setup();
+    launcher.mute = true;
+    const waiting = codeOf(engine.state(signal));
+    await settle();
+    const proc = launcher.last;
+    engine.release();
+    expect(proc.killed).toBe(true);
+    expect(JSON.stringify(proc.written)).not.toContain('session_stop');
+    expect(await waiting).toBe('unavailable');
+  });
+
+  it('does not ask a program that is known to be stopped already: that stop let go of everything', async () => {
+    const { engine, deskdive, launcher, signal } = await running();
+    deskdive.userStops();
+    await expect(engine.peek(signal)).resolves.toBe('stopped');
+    engine.release();
+    await settle();
+    expect(deskdive.called('session_stop')).toHaveLength(0);
+    expect(launcher.last.killed).toBe(true);
+  });
+
+  it('does not ask again a program that was ended because it did not confirm a stop', async () => {
+    const { engine, deskdive, launcher } = await running();
+    deskdive.stopAnswer = 'error';
+    await engine.stop();
+    await settle();
+    expect(launcher.last.killed).toBe(true);
+    expect(deskdive.called('session_stop')).toHaveLength(1);
+  });
+
+  it('does the same at the quit of the app, and starts nothing again', async () => {
+    const { engine, deskdive, launcher, signal } = await running();
+    deskdive.hold.add('session_stop');
+    engine.shutdown();
+    await settle();
+    expect(launcher.last.killed).toBe(false);
+
+    deskdive.releaseHeld();
+    await settle();
+    expect(launcher.last.killed).toBe(true);
+    expect(deskdive.called('session_stop')).toHaveLength(1);
+    expect(await codeOf(engine.state(signal))).toBe('unavailable');
+    expect(launcher.started).toHaveLength(1);
+  });
+
+  it('is waited for by terminate, which is done when the program has gone and not before', async () => {
+    const { engine, deskdive, launcher } = await running();
+    deskdive.hold.add('session_stop');
+    let finished = false;
+    const done = engine.terminate().then(() => {
+      finished = true;
+    });
+    await settle();
+    expect(finished).toBe(false);
+    expect(launcher.last.killed).toBe(false);
+
+    deskdive.releaseHeld();
+    await done;
+    expect(launcher.last.killed).toBe(true);
+  });
+
+  it('does not make terminate wait for a program that does not answer longer than the time for a stop', async () => {
+    vi.useFakeTimers();
+    const { engine, deskdive, launcher } = await running();
+    deskdive.silent.add('session_stop');
+    const done = engine.terminate();
+    await vi.advanceTimersByTimeAsync(501);
+    await expect(done).resolves.toBeUndefined();
+    expect(launcher.last.killed).toBe(true);
+  });
+
+  it('does not ask the program that took its place to stop, nor end it, when the one that was let go is answered', async () => {
+    const { engine, deskdive, launcher, signal } = await running();
+    deskdive.hold.add('session_stop');
+    engine.release();
+    await engine.state(signal);
+    expect(launcher.started).toHaveLength(2);
+
+    deskdive.releaseHeld();
+    await settle();
+    expect(launcher.started[0]?.proc.killed).toBe(true);
+    expect(launcher.started[1]?.proc.killed).toBe(false);
+    expect(deskdive.called('session_stop')).toHaveLength(1);
   });
 });
