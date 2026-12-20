@@ -1072,6 +1072,111 @@ describe('previewing a decision', () => {
   });
 });
 
+describe('the words of the audit log, as against those of the question', () => {
+  const SECRET = 'Priya divorce settlement';
+  /** A step on the screen: the label is what a model wrote, and the words that were read there are what the screen showed. */
+  const labelled: GateRequest = {
+    kind: 'input.click',
+    summary: `Click "${SECRET}"`,
+    audit: 'Click in notepad',
+    detail: `Read there on this PC: "${SECRET}".`,
+    target: { app: 'notepad', label: SECRET, seen: SECRET },
+  };
+
+  it('writes the words that the tool gives for the log, and not the summary that the user is asked about, though the user declines', async () => {
+    const { guardian, approvals, entries } = setup();
+    approvals.autoAnswer = 'declined';
+    const task = guardian.beginTask({ taskId: 't', actor: 'queen' });
+
+    expect(await task.run(labelled, () => Promise.resolve(1))).toMatchObject({
+      status: 'declined',
+    });
+
+    // The user is asked with the words of the step: they need them to answer.
+    expect(approvals.asked[0]?.prompt.title).toBe(`Click "${SECRET}"`);
+    expect(approvals.asked[0]?.prompt.detail).toContain(SECRET);
+    // The log says what kind of step it was, and nothing that it was about.
+    const decision = entries().find((entry) => entry.type === 'decision');
+    expect(decision).toMatchObject({
+      kind: 'input.click',
+      verdict: 'ask',
+      summary: 'Click in notepad',
+    });
+    expect(JSON.stringify(entries())).not.toContain('Priya');
+  });
+
+  it('does the same for a step that runs, whether on its own or after a yes', async () => {
+    const own = setup(allowNotepad);
+    const ownTask = own.guardian.beginTask({ taskId: 't', actor: 'queen' });
+    expect(await ownTask.run(labelled, () => Promise.resolve(1))).toMatchObject({
+      status: 'done',
+      approvedBy: 'policy',
+    });
+    expect(JSON.stringify(own.entries())).not.toContain('Priya');
+
+    const asked = setup();
+    asked.approvals.autoAnswer = 'approved';
+    const askedTask = asked.guardian.beginTask({ taskId: 't', actor: 'queen' });
+    expect(await askedTask.run(labelled, () => Promise.resolve(1))).toMatchObject({
+      status: 'done',
+      approvedBy: 'user',
+    });
+    expect(JSON.stringify(asked.entries())).not.toContain('Priya');
+    expect(asked.entries().filter((entry) => entry.type === 'decision')).toMatchObject([
+      { summary: 'Click in notepad' },
+    ]);
+  });
+
+  it('writes them again when the step is asked about a second time', async () => {
+    const { guardian, approvals, change, entries } = setup();
+    approvals.onAsk = (asked) => {
+      // While the first question is open the user says that Notepad is one to ask about.
+      if (approvals.asked.length === 1) change({ appRules: [{ app: 'notepad', access: 'ask' }] });
+      asked.answer('approved');
+    };
+    const task = guardian.beginTask({ taskId: 't', actor: 'queen' });
+
+    expect(await task.run(labelled, () => Promise.resolve(1))).toMatchObject({ status: 'done' });
+
+    expect(approvals.asked).toHaveLength(2);
+    expect(entries().filter((entry) => entry.type === 'decision')).toMatchObject([
+      { code: 'ask-every-time', summary: 'Click in notepad' },
+      { code: 'app-ask', summary: 'Click in notepad' },
+    ]);
+    expect(JSON.stringify(entries())).not.toContain('Priya');
+  });
+
+  it('writes the summary when the tool gives no other words, as the steps of the commands do', async () => {
+    const { guardian, entries } = setup(allowNotepad);
+    const task = guardian.beginTask({ taskId: 't', actor: 'queen' });
+    await task.run(click, () => Promise.resolve(1));
+    expect(entries().find((entry) => entry.type === 'decision')).toMatchObject({
+      summary: 'Click "Save" in Notepad',
+    });
+  });
+
+  it('keeps them out of a private session with the rest of what the step was about', async () => {
+    const { guardian, state, entries } = setup(allowNotepad);
+    state.private = true;
+    const task = guardian.beginTask({ taskId: 't', actor: 'queen' });
+    await task.run(labelled, () => Promise.resolve(1));
+    expect(entries().find((entry) => entry.type === 'decision')).not.toHaveProperty('summary');
+  });
+
+  it.each(['', '  ', 'x'.repeat(121)])(
+    'refuses words for the log that are empty or too long, as it does a summary (%#)',
+    async (audit) => {
+      const { guardian, entries } = setup(allowNotepad);
+      const task = guardian.beginTask({ taskId: 't', actor: 'queen' });
+      const execute = vi.fn(() => Promise.resolve(1));
+      const result = await task.run({ ...labelled, audit }, execute);
+      expect(result).toMatchObject({ status: 'denied', decision: { code: 'invalid-request' } });
+      expect(execute).not.toHaveBeenCalled();
+      expect(JSON.stringify(entries())).not.toContain('Priya');
+    },
+  );
+});
+
 describe('the question that what a tool says of a step is shown in', () => {
   const typing = (detail: string): GateRequest => ({
     kind: 'input.type',

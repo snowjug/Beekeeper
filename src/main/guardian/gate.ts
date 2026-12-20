@@ -33,8 +33,13 @@ import {
 /** What a tool asks for. The kind is one of the catalogue; the rest describes this one step. */
 export interface GateRequest {
   kind: ActionKind;
-  /** One line for the confirmation card and the audit log, written by the tool. */
+  /** One line for the confirmation card, written by the tool; the audit log has it too unless `audit` is given. */
   summary: string;
+  /**
+   * What the audit log says in place of the summary, when the summary holds text that a model wrote or that the screen
+   * showed: fixed words that say what kind of step it is. The user is asked with the summary all the same.
+   */
+  audit?: string;
   detail?: string;
   target?: ActionTarget;
 }
@@ -372,7 +377,7 @@ class Task implements GuardTask {
       verdict: decision.verdict,
       code: decision.code,
       risk: decision.risk,
-      summary: action.summary,
+      summary: action.audit ?? action.summary,
       ...(decision.warnings.length > 0 ? { note: decision.warnings.join(' ') } : {}),
     });
     // No audit, no action: a step that cannot be written down does not happen.
@@ -479,7 +484,7 @@ class Task implements GuardTask {
         verdict: again.verdict,
         code: again.code,
         risk: again.risk,
-        summary: action.summary,
+        summary: action.audit ?? action.summary,
         ...(again.warnings.length > 0 ? { note: again.warnings.join(' ') } : {}),
       });
       if (!audited) return { status: 'denied', decision: synthetic('audit-failed', again.risk) };

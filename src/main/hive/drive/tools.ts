@@ -11,7 +11,7 @@
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import type { CommandResult, Picture, TextCard } from '@shared/cards';
-import type { ActionKind } from '@shared/guardian/actions';
+import { specOf, type ActionKind } from '@shared/guardian/actions';
 import { RISKY_LABEL, type ActionTarget } from '@shared/guardian/policy';
 import { asRead } from '@shared/guardian/text';
 import {
@@ -469,6 +469,19 @@ function keyWords(text: string): string {
   return pressed.length === 0 ? '' : ` (${pressed.join(' and ')})`;
 }
 
+/**
+ * What the audit log says of a step on the screen: what kind of step it is and, when it is known, the program it is in,
+ * as the system names it. Nothing that a model wrote (what it calls a control, the text it types, why it works the
+ * screen) and nothing that the screen showed (a title, a word read there): the log is a file on the disk, and the
+ * question is where the user sees what the step is about.
+ */
+function auditWords(kind: ActionKind, target: ActionTarget | undefined): string {
+  const words = specOf(kind).label;
+  return target?.app === undefined
+    ? words
+    : `${words} in ${shorten(target.app, MAX_APP_SHOWN_CHARS)}`;
+}
+
 function request(
   kind: ActionKind,
   summary: string,
@@ -477,6 +490,7 @@ function request(
   return {
     kind,
     summary,
+    audit: auditWords(kind, extra.target),
     ...(extra.detail === undefined ? {} : { detail: extra.detail }),
     ...(extra.target === undefined ? {} : { target: extra.target }),
   };

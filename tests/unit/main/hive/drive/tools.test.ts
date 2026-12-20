@@ -4,6 +4,7 @@
  */
 import { describe, expect, it, vi } from 'vitest';
 import type { Picture } from '@shared/cards';
+import type { AuditEntry } from '@shared/guardian/audit';
 import { GuardianSchema, type GuardianSettings } from '@shared/guardian/policy';
 import type { DesktopAction, EngineState, ScreenView, Shape, WindowInfo } from '@shared/hive/drive';
 import type { UiWindow } from '@shared/hive/ui';
@@ -256,13 +257,14 @@ function setup(
   approvals.onAsk = (asked) => {
     asked.answer(answer(asked));
   };
+  const audit = new AuditLog({ storage: new MemoryAuditStorage(), now: () => NOW.getTime() });
   const guardian = new Guardian({
     settings: () =>
       GuardianSchema.parse({
         ...options.guardian,
         ...(options.readOnly === undefined ? {} : { readOnly: options.readOnly() }),
       }),
-    audit: new AuditLog({ storage: new MemoryAuditStorage(), now: () => NOW.getTime() }),
+    audit,
     stop: new EmergencyStop(),
     approvals,
     privateMode: () => false,
@@ -343,6 +345,7 @@ function setup(
     windows,
     approvals,
     guardian,
+    audit,
     begin,
     run,
     sleep,
@@ -5784,5 +5787,162 @@ describe('what a model is told about the engine', () => {
       );
     }
     expect(describeDesktopError(new Error('ENOENT C:\\Users\\me\\x'))).toContain('stopped working');
+  });
+});
+
+describe('what the audit log holds of a step on the screen', () => {
+  // What a model calls a control, the text it types, why it works the screen and what the screen showed can all be about
+  // something that must not be on the disk: the log is a file, and the user is asked in the bar.
+  const SECRET = 'Priya divorce settlement';
+  const here = placeAt(512, 360);
+  /** The user lets Beekeeper look at the screen, and says no to each step. */
+  const refusesSteps = (asked: AskedPrompt): 'approved' | 'declined' =>
+    asked.prompt.title.startsWith('Let Beekeeper') ? 'approved' : 'declined';
+  /** Everything that the log holds, read as Settings > Guardian reads it. */
+  const logged = (audit: AuditLog): string => JSON.stringify(audit.recent(500));
+  const decisions = (audit: AuditLog): AuditEntry[] =>
+    audit
+      .recent(500)
+      .reverse()
+      .filter((entry) => entry.type === 'decision');
+
+  it('holds neither what the model called the control nor what the screen said there, though the user is asked and declines', async () => {
+    const { run, begin, approvals, desktop, audit } = setup({
+      answers: refusesSteps,
+      reading: readingOf(wordAt('Priya', 500, 352)),
+    });
+    const task = begin();
+    await run(task, 'look_at_screen');
+    approvals.asked.length = 0;
+
+    const outcome = await run(task, 'click', { ...here, what: SECRET });
+
+    expect(outcome.status).toBe('declined');
+    expect(desktop.acts).toEqual([]);
+    // The user is asked with the words of the step: they need them to answer.
+    expect(approvals.asked).toHaveLength(1);
+    expect(approvals.asked[0]?.prompt.title).toContain(SECRET);
+    expect(approvals.asked[0]?.prompt.detail).toContain('Priya');
+    // The log says what kind of step it was and in which program.
+    expect(decisions(audit).at(-1)).toMatchObject({
+      kind: 'input.click',
+      verdict: 'ask',
+      summary: 'Click in notepad',
+    });
+    expect(logged(audit)).not.toMatch(/priya|divorce|settlement/i);
+  });
+
+  it.each<[string, Partial<GuardianSettings>]>([
+    ['on its own', { autonomy: 'allow-list', appRules: [{ app: 'notepad', access: 'allow' }] }],
+    ['after a yes', {}],
+  ])('holds neither of them when the step runs %s', async (_how, guardian) => {
+    const { run, begin, desktop, audit } = setup({
+      guardian,
+      reading: readingOf(wordAt('Priya', 500, 352)),
+    });
+    const task = begin();
+    await run(task, 'look_at_screen');
+
+    expect((await run(task, 'click', { ...here, what: SECRET })).status).toBe('done');
+
+    expect(desktop.acts).toHaveLength(1);
+    expect(decisions(audit).at(-1)).toMatchObject({ summary: 'Click in notepad' });
+    expect(logged(audit)).not.toMatch(/priya|divorce|settlement/i);
+  });
+
+  it.each([
+    ['a click', 'click', { ...here, what: SECRET }, 'Click in notepad'],
+    ['a double click', 'click', { ...here, what: SECRET, double: true }, 'Click in notepad'],
+    [
+      'a drag',
+      'drag',
+      { fromX: 0.1, fromY: 0.2, toX: 0.6, toY: 0.5, what: SECRET },
+      'Drag in notepad',
+    ],
+    ['typed text', 'type_text', { text: SECRET }, 'Type text in notepad'],
+    ['a scroll', 'scroll', { x: 0.5, y: 0.5, amount: 3, what: SECRET }, 'Scroll in notepad'],
+    [
+      'a move of the pointer',
+      'move_pointer',
+      { x: 0.5, y: 0.5, what: SECRET },
+      'Move the pointer in notepad',
+    ],
+    ['keys', 'press_keys', { keys: ['ctrl', 's'] }, 'Press keys in notepad'],
+    [
+      'marks with a label',
+      'point_at',
+      { shapes: [{ type: 'label', x: 0.2, y: 0.2, text: SECRET }] },
+      'Point at something on the screen',
+    ],
+  ] as const)(
+    'says of %s only what kind of step it is, and the program when there is one',
+    async (_what, tool, args, words) => {
+      const { run, begin, audit } = setup({ answers: refusesSteps });
+      const task = begin();
+      await run(task, 'look_at_screen');
+
+      await run(task, tool, args);
+
+      expect(decisions(audit).at(-1)).toMatchObject({ summary: words });
+      expect(logged(audit)).not.toMatch(/priya|divorce|settlement/i);
+      expect(logged(audit)).not.toContain('ctrl');
+    },
+  );
+
+  it('holds not why the screen is used, which the user is asked', async () => {
+    const { run, begin, approvals, audit } = setup({ answers: refusesSteps });
+
+    await run(begin(), 'use_screen', { reason: SECRET });
+
+    expect(approvals.asked[0]?.prompt.detail ?? '').toContain(SECRET);
+    expect(decisions(audit).at(-1)).toMatchObject({
+      kind: 'task.screen',
+      summary: 'Use the screen for this task',
+    });
+    expect(logged(audit)).not.toMatch(/priya|divorce|settlement/i);
+  });
+
+  it('names the program that the step is in and not the title of its window, which is what the window shows', async () => {
+    const title = `Inbox - ${SECRET} - Mail`;
+    const { run, begin, approvals, audit } = setup({
+      answers: refusesSteps,
+      screens: [screen('one', { title, app: 'mail' })],
+    });
+    const task = begin();
+    await run(task, 'look_at_screen');
+    approvals.asked.length = 0;
+
+    await run(task, 'click', { ...here, what: 'Open' });
+
+    expect(approvals.asked[0]?.prompt.detail ?? '').toContain(SECRET);
+    expect(decisions(audit).at(-1)).toMatchObject({ summary: 'Click in mail' });
+    expect(logged(audit)).not.toMatch(/priya|divorce|settlement/i);
+  });
+
+  it('holds the same of a step that is asked about a second time', async () => {
+    const settings: Partial<GuardianSettings> = {};
+    const { run, begin, approvals, audit } = setup({
+      guardian: settings,
+      reading: readingOf(wordAt('Priya', 500, 352)),
+      answers: (asked) => {
+        // While the question about the click is open the user says that Notepad is one to ask about, and answers yes.
+        if (asked.prompt.title.startsWith('Click')) {
+          settings.appRules = [{ app: 'notepad', access: 'ask' }];
+        }
+        return 'approved';
+      },
+    });
+    const task = begin();
+    await run(task, 'look_at_screen');
+    approvals.asked.length = 0;
+
+    expect((await run(task, 'click', { ...here, what: SECRET })).status).toBe('done');
+
+    expect(approvals.asked).toHaveLength(2);
+    expect(decisions(audit).slice(-2)).toMatchObject([
+      { code: 'ask-every-time', summary: 'Click in notepad' },
+      { code: 'app-ask', summary: 'Click in notepad' },
+    ]);
+    expect(logged(audit)).not.toMatch(/priya|divorce|settlement/i);
   });
 });

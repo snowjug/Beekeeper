@@ -269,8 +269,14 @@ export type ActionTarget = z.infer<typeof ActionTargetSchema>;
 const requestShape = {
   /** Checked against the catalogue by the policy: an unknown kind is refused and audited. */
   kind: z.string().min(1).max(60),
-  /** One line for the confirmation card and the audit log, written by the tool. */
+  /** One line for the confirmation card, written by the tool; the audit log has it too unless `audit` is given. */
   summary: z.string().trim().min(1).max(300),
+  /**
+   * What the audit log says of the step in place of the summary, for a step whose summary holds words that a model wrote
+   * or that the screen showed: the log is a file on the disk, the question is where the user sees them. Fixed words that
+   * say what kind of step it is, from the tool.
+   */
+  audit: z.string().trim().min(1).max(120).optional(),
   detail: z.string().max(2000).optional(),
   target: ActionTargetSchema.optional(),
 };
