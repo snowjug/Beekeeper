@@ -33,7 +33,12 @@ export function registerGuardianHandlers(deps: GuardianHandlerDeps): void {
 
   router.handle('guardian:stop', () => {
     const result = stop.trigger('ui');
-    return { cancelled: cancelledTotal(result), durationMs: result.durationMs };
+    // What could not be wound down all the way is not over: the window says so and does not report a success.
+    return {
+      cancelled: cancelledTotal(result),
+      incomplete: result.failed.length > 0,
+      durationMs: result.durationMs,
+    };
   });
 
   router.handle('guardian:preview', ({ kind, target }) =>

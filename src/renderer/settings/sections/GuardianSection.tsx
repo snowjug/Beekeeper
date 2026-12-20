@@ -42,6 +42,9 @@ const LOOKS = [
   description: string;
 }>;
 
+/** A warning that a stop did not end all of what it reached stays longer than a usual toast: it is about something that may still be running. */
+const INCOMPLETE_STOP_TOAST_MS = 10_000;
+
 export function GuardianSection() {
   const controller = useController();
   const { guardian } = useView();
@@ -53,6 +56,21 @@ export function GuardianSection() {
       bridge.invoke('guardian:stop'),
     );
     if (result === undefined) return;
+    if (result.incomplete) {
+      // What the stop reached was asked to stop, and some of it could not be wound down (the programs of the screen engine, when what they started
+      // could not be ended): it may run still, which is not a success, and the next stop tries it again.
+      const reached =
+        result.cancelled > 0
+          ? `${pluralize(result.cancelled, 'thing')} cancelled in ${result.durationMs} ms, but something may still be running.`
+          : 'Something may still be running.';
+      showToast({
+        title: 'Not everything could be stopped',
+        message: `${reached} Press Stop now again, and if it stays, restart Beekeeper.`,
+        tone: 'warning',
+        durationMs: INCOMPLETE_STOP_TOAST_MS,
+      });
+      return;
+    }
     showToast({
       title:
         result.cancelled > 0

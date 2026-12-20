@@ -109,14 +109,34 @@ describe('Guardian IPC handlers', () => {
       cancelled: { confirmations: 1, 'task:7f3a': 1, speech: 0 },
       durationMs: 3,
     });
-    expect(call('guardian:stop', 'assistant')).toEqual({ cancelled: 2, durationMs: 3 });
+    expect(call('guardian:stop', 'assistant')).toEqual({
+      cancelled: 2,
+      incomplete: false,
+      durationMs: 3,
+    });
     expect(stop.trigger).toHaveBeenCalledTimes(1);
     expect(stop.trigger).toHaveBeenCalledWith('ui');
   });
 
   it('answers a stop with nothing to stop', () => {
     const { call } = setup();
-    expect(call('guardian:stop')).toEqual({ cancelled: 0, durationMs: 0 });
+    expect(call('guardian:stop')).toEqual({ cancelled: 0, incomplete: false, durationMs: 0 });
+  });
+
+  // c-wire 222913 F2: an operation that could not wind down all that it reached (the programs of the screen engine, when what they started could not be
+  // ended) is in `failed`, and the answer to the window must say so: what it reached was asked to stop, and some of it may run still.
+  it.each([
+    [
+      'one that reached something and could not end all of it',
+      { 'screen-engine': 1 },
+      ['screen-engine'],
+      1,
+    ],
+    ['one that threw before it could say what it reached', {}, ['speech'], 0],
+    ['one among others that ended', { confirmations: 1, 'screen-engine': 2 }, ['screen-engine'], 3],
+  ])('says that it is not all over when there is %s', (_what, cancelled, failed, reached) => {
+    const { call } = setup({ cancelled, failed, durationMs: 4 });
+    expect(call('guardian:stop')).toEqual({ cancelled: reached, incomplete: true, durationMs: 4 });
   });
 });
 

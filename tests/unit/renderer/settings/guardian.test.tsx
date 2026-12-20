@@ -2,6 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Decision } from '@shared/guardian/policy';
+import { useToastStore } from '@renderer/components/Toast';
 import { applyPatch } from '@renderer/settings/lib/patch';
 import { GuardianSection } from '@renderer/settings/sections/GuardianSection';
 import {
@@ -643,7 +644,7 @@ describe('Guardian page: emergency stop', () => {
       section: 'guardian',
       handlers: {
         'guardian:preview': () => ASK,
-        'guardian:stop': () => ({ cancelled: 2, durationMs: 3 }),
+        'guardian:stop': () => ({ cancelled: 2, incomplete: false, durationMs: 3 }),
       },
     });
     renderWithController(<GuardianSection />, h.controller);
@@ -651,6 +652,7 @@ describe('Guardian page: emergency stop', () => {
     await user.click(screen.getByRole('button', { name: 'Stop now' }));
 
     await waitFor(() => expect(toastTitles()).toEqual(['Stopped: 2 things cancelled in 3 ms']));
+    expect(useToastStore.getState().toasts[0]?.tone).toBe('success');
     expect(h.inputsOf('guardian:stop')).toHaveLength(1);
     h.stop();
   });
@@ -661,7 +663,7 @@ describe('Guardian page: emergency stop', () => {
       section: 'guardian',
       handlers: {
         'guardian:preview': () => ASK,
-        'guardian:stop': () => ({ cancelled: 0, durationMs: 0 }),
+        'guardian:stop': () => ({ cancelled: 0, incomplete: false, durationMs: 0 }),
       },
     });
     renderWithController(<GuardianSection />, h.controller);
@@ -669,6 +671,41 @@ describe('Guardian page: emergency stop', () => {
     await waitFor(() => expect(toastTitles()).toEqual(['Nothing was running']));
     h.stop();
   });
+
+  // c-wire 222913 F2: a stop that reached something and could not end all of it (the programs of the screen engine, when what they started could not be
+  // ended) is not a success: what it reached was asked to stop, and some of it may run still. It is said as a warning that stays long enough to be read,
+  // and says what to do, since the next stop tries again.
+  it.each([
+    [
+      'cancelled something',
+      { cancelled: 2, incomplete: true, durationMs: 3 },
+      '2 things cancelled in 3 ms, but something may still be running. Press Stop now again, and if it stays, restart Beekeeper.',
+    ],
+    [
+      'cancelled nothing that it could count',
+      { cancelled: 0, incomplete: true, durationMs: 1 },
+      'Something may still be running. Press Stop now again, and if it stays, restart Beekeeper.',
+    ],
+  ])(
+    'warns that not all of it could be stopped, and does not say that it stopped or that nothing was running, when it %s',
+    async (_what, answer, message) => {
+      const user = userEvent.setup();
+      const h = await startController({
+        section: 'guardian',
+        handlers: { 'guardian:preview': () => ASK, 'guardian:stop': () => answer },
+      });
+      renderWithController(<GuardianSection />, h.controller);
+
+      await user.click(screen.getByRole('button', { name: 'Stop now' }));
+
+      await waitFor(() => expect(toastTitles()).toEqual(['Not everything could be stopped']));
+      const toast = useToastStore.getState().toasts[0];
+      expect(toast?.tone).toBe('warning');
+      expect(toast?.message).toBe(message);
+      expect(toast?.durationMs).toBeGreaterThan(4_000);
+      h.stop();
+    },
+  );
 
   it('reports a stop that could not be issued', async () => {
     const user = userEvent.setup();

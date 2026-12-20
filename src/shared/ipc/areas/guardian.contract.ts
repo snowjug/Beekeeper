@@ -11,6 +11,11 @@ const out = <T>() => z.custom<T>();
 export interface GuardianStopResult {
   /** Things that were cancelled (confirmations, streamed answers, agent tasks). */
   cancelled: number;
+  /**
+   * True when something that the stop reached could not be wound down all the way, or could not be asked to stop (the programs of the screen engine,
+   * when what they started could not be ended): it was asked to stop, and may run still. A stop that comes again tries it again.
+   */
+  incomplete: boolean;
   /** Milliseconds from the trigger until every cancel had been issued. */
   durationMs: number;
 }
