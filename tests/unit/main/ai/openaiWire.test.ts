@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ProviderInfo } from '@shared/ai/providers';
 import type { ChatEvent, ChatRequest } from '@main/ai/chat';
 import { AiError } from '@main/ai/errors';
+import { streamWithFallback, type RunEvent } from '@main/ai/fallback';
 import {
   createWireProvider,
   toWireBody,
@@ -647,6 +648,122 @@ describe('a refusal, and what goes wrong after it', () => {
     );
     expect((await collect(harness)).error).toMatchObject({ kind: 'server' });
   });
+});
+
+describe('a frame that says that the answer was declined', () => {
+  const words = 'words that were declined';
+  const wordsDeclined = event({
+    choices: [{ index: 0, delta: { content: words }, finish_reason: 'content_filter' }],
+  });
+  const texts = (events: readonly ChatEvent[]): ChatEvent[] =>
+    events.filter((item) => item.type === 'text');
+
+  it('hands over none of its words, though the reason that they were declined is in the same choice', async () => {
+    const harness = setup(() => sseResponse([wordsDeclined, DONE]));
+    const { events, error } = await collect(harness);
+    expect(error).toMatchObject({ kind: 'content-filter' });
+    expect(texts(events)).toEqual([]);
+    // They were written, and billed, all the same.
+    expect(events).toEqual([{ type: 'withheld', characters: words.length }]);
+  });
+
+  it('hands over none of its words when the reason is in another choice of the frame', async () => {
+    const frame = event({
+      choices: [
+        { index: 0, delta: { content: 'first' } },
+        { index: 1, delta: {}, finish_reason: 'content_filter' },
+      ],
+    });
+    const harness = setup(() => sseResponse([frame, DONE]));
+    const { events, error } = await collect(harness);
+    expect(error).toMatchObject({ kind: 'content-filter' });
+    expect(texts(events)).toEqual([]);
+    expect(events).toEqual([{ type: 'withheld', characters: 'first'.length }]);
+  });
+
+  it('hands over no call that it started, and still counts what the same frame says it used', async () => {
+    const call = { index: 0, id: 'c', function: { name: 'open_app', arguments: '{}' } };
+    const frame = event({
+      choices: [{ index: 0, delta: { tool_calls: [call] }, finish_reason: 'content_filter' }],
+      usage: { prompt_tokens: 100, completion_tokens: 20 },
+    });
+    const harness = setup(() => sseResponse([frame, DONE]));
+    const { events, error } = await collect(harness);
+    expect(error).toMatchObject({ kind: 'content-filter' });
+    expect(events).toEqual([
+      { type: 'usage', inputTokens: 100, outputTokens: 20 },
+      { type: 'withheld', characters: 'open_app'.length + '{}'.length },
+    ]);
+  });
+
+  describe('with an error of the server that is none of a filter', () => {
+    const boom = { message: 'boom', code: 500 };
+    const frame = event({
+      error: boom,
+      choices: [{ index: 0, delta: { content: words }, finish_reason: 'content_filter' }],
+      usage: { prompt_tokens: 100, completion_tokens: 20 },
+    });
+
+    it('is the refusal, and no failure of the server: nothing is handed over, and what it used is counted', async () => {
+      const harness = setup(() => sseResponse([frame, DONE]));
+      const { events, error } = await collect(harness);
+      expect(error).toMatchObject({ kind: 'content-filter' });
+      expect(texts(events)).toEqual([]);
+      expect(events).toEqual([
+        { type: 'usage', inputTokens: 100, outputTokens: 20 },
+        { type: 'withheld', characters: words.length },
+      ]);
+    });
+
+    it('is not asked again of another provider: what was refused stays refused', async () => {
+      const refusing = setup(() => sseResponse([frame, DONE]));
+      const other = setup(() => sseResponse([delta('Another answer'), finish('stop'), DONE]), {
+        info: { ...INFO, id: 'other', label: 'Other', model: 'other-model' },
+      });
+      const events: RunEvent[] = [];
+      let failure: unknown;
+      try {
+        const run = streamWithFallback(
+          [refusing.provider.info, other.provider.info],
+          REQUEST,
+          new AbortController().signal,
+          { open: (info) => (info.id === INFO.id ? refusing.provider : other.provider) },
+        );
+        for await (const item of run) events.push(item);
+      } catch (error) {
+        failure = error;
+      }
+      expect(failure).toMatchObject({ kind: 'content-filter' });
+      expect(other.fetchMock).not.toHaveBeenCalled();
+      expect(events.some((item) => item.type === 'text' || item.type === 'fallback')).toBe(false);
+    });
+  });
+
+  it.each([
+    ['in a choice that says nothing else', { delta: { refusal: 'I cannot help with that.' } }],
+    ['beside words', { delta: { content: 'Sure', refusal: 'No.' } }],
+    ['in a choice that cannot be read otherwise', { delta: { content: 5, refusal: 'No.' } }],
+  ])('is a refusal when the model declined in the answer itself: %s', async (_what, choice) => {
+    const frame = event({ choices: [{ index: 0, ...choice }] });
+    const harness = setup(() => sseResponse([frame, finish('stop'), DONE]));
+    const { events, error } = await collect(harness);
+    expect(error).toMatchObject({ kind: 'content-filter' });
+    expect(events.some((item) => item.type === 'text' || item.type === 'done')).toBe(false);
+  });
+
+  it.each([[null], ['']])(
+    'is no refusal when the refusal of the choice is nothing (%j): an ordinary answer says so in every piece',
+    async (nothing) => {
+      const frame = event({
+        choices: [{ index: 0, delta: { content: 'Hello', refusal: nothing } }],
+      });
+      const harness = setup(() => sseResponse([frame, finish('stop'), DONE]));
+      const { events, error } = await collect(harness);
+      expect(error).toBeNull();
+      expect(events).toContainEqual({ type: 'text', delta: 'Hello' });
+      expect(events.at(-1)).toEqual({ type: 'done', reason: 'stop' });
+    },
+  );
 });
 
 describe('a frame with something wrong in it', () => {

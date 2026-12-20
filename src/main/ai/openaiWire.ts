@@ -146,27 +146,44 @@ const FrameSchema = z.object({
   error: z.unknown().optional(),
 });
 
-const RefusalSchema = z.object({ finish_reason: z.literal('content_filter') });
+/**
+ * What a choice says when the answer was declined: that it stopped because a filter declined it, or that it holds a refusal of
+ * the model (the field is `null` in every ordinary answer, and nothing but words is one). Read from the choice as it is, so that
+ * it stands whatever else in the choice or the frame is broken.
+ */
+const RefusalSchema = z.union([
+  z.object({ finish_reason: z.literal('content_filter') }),
+  z.object({ delta: z.object({ refusal: z.string().min(1) }) }),
+]);
 
 /**
  * The choices of a frame. None, or null, is a frame with no answer in it (the one that only counts tokens). Anything
- * else that cannot be read is said so, with whether a choice says that a filter declined the answer: that is read on its
- * own, so that it stands whatever else in the same choice or frame is broken.
+ * else that cannot be read is said so: the choices that can be read are kept, and what cannot is not passed over.
  */
-function readChoices(raw: unknown): { list: Choice[]; unreadable: boolean; refused: boolean } {
-  if (raw === undefined || raw === null) return { list: [], unreadable: false, refused: false };
+function readChoices(raw: unknown): { list: Choice[]; unreadable: boolean } {
+  if (raw === undefined || raw === null) return { list: [], unreadable: false };
   const items = z.array(z.unknown()).safeParse(raw);
-  if (!items.success) return { list: [], unreadable: true, refused: false };
+  if (!items.success) return { list: [], unreadable: true };
   const list: Choice[] = [];
   let unreadable = false;
-  let refused = false;
   for (const item of items.data) {
     const choice = ChoiceSchema.safeParse(item);
     if (choice.success) list.push(choice.data);
     else unreadable = true;
-    if (RefusalSchema.safeParse(item).success) refused = true;
   }
-  return { list, unreadable, refused };
+  return { list, unreadable };
+}
+
+/**
+ * Whether anything in a frame says that the answer was declined: a filter that says so as an error (how Azure refuses a
+ * prompt), a choice that stopped because a filter declined it, or one that holds a refusal of the model. Every choice is
+ * looked at, whether it can be read or not, and the whole frame before any of it is handed over: a refusal is the answer,
+ * and nothing else in the same frame can take it back or be shown before it.
+ */
+function declined(chunk: { choices?: unknown; error?: unknown }): boolean {
+  if (errorCodeOf(chunk.error) === 'content_filter') return true;
+  const items = z.array(z.unknown()).safeParse(chunk.choices);
+  return items.success && items.data.some((item) => RefusalSchema.safeParse(item).success);
 }
 
 /** The code that a server gives an error, when it gives one that can be read. */
@@ -200,6 +217,8 @@ class Assembler {
   private settled = false;
   private readonly handedOver = new Set<number>();
   private characters = 0;
+  /** What the frames that were declined had in their words: written and billed, and handed over to no one. */
+  private declinedChars = 0;
 
   constructor(private readonly label: string) {}
 
@@ -233,27 +252,25 @@ class Assembler {
       }
     }
 
-    if (chunk.error !== undefined && chunk.error !== null) {
-      // A filter that says so as an error (how Azure refuses a prompt) is the same refusal as a finish reason of
-      // "content_filter": the request was answered, so it is raised when the stream ends, once what may still follow
-      // it has been read. Any other error ends the answer at once.
-      if (errorCodeOf(chunk.error) === 'content_filter') {
-        this.filtered = true;
-        return;
-      }
-      throw new AiError('server', failureMessage('server', this.label));
-    }
-    // A refused answer is over: whatever the server goes on to say is not handed over.
+    // A refused answer is over: whatever the server goes on to say is not handed over, and no error of it is a failure.
     if (this.filtered) return;
 
-    // What cannot be read is not passed over: a piece that is lost may be one of a call, or the reason why the answer
-    // stopped. Only a refusal outlives it, since a refusal is the answer; the rest of the frame is then not handed over.
-    const choices = readChoices(chunk.choices);
-    if (choices.unreadable) {
-      if (!choices.refused) throw new AiError('server', failureMessage('server', this.label));
-      this.filtered = true;
+    // Whether the frame says that the answer was declined is settled before anything else in it is looked at: its words and
+    // its calls are not handed over, and an error that comes with the refusal is the refusal, which nobody else is asked to
+    // take back. The refusal is raised when the stream ends, so that the count that may still follow it is read.
+    if (declined(chunk)) {
+      this.decline(readChoices(chunk.choices).list);
       return;
     }
+
+    if (chunk.error !== undefined && chunk.error !== null) {
+      throw new AiError('server', failureMessage('server', this.label));
+    }
+
+    // What cannot be read is not passed over: a piece that is lost may be one of a call, or the reason why the answer
+    // stopped. (A refusal has been taken out of the frame by now, so nothing in it is a refusal that cannot be read.)
+    const choices = readChoices(chunk.choices);
+    if (choices.unreadable) throw new AiError('server', failureMessage('server', this.label));
 
     for (const choice of choices.list) {
       const delta = choice.delta;
@@ -264,16 +281,22 @@ class Assembler {
       for (const call of delta?.tool_calls ?? []) this.addToolCall(call);
       if (choice.finish_reason) {
         this.finish = finishReasonOf(choice.finish_reason, this.calls.size > 0);
-        // A filtered answer is a refusal: calls that were started in it are not run, and it is not "done". The
-        // refusal is raised when the stream ends, so that the count that may still follow it is read.
-        if (this.finish === 'filtered') {
-          this.filtered = true;
-          return;
-        }
         // A call that was cut off is not complete, whatever it looks like (no arguments are `{}`): only an answer
         // that ended in its calls has calls to hand over.
         if (this.finish !== 'length') yield* this.flushCalls();
       }
+    }
+  }
+
+  /**
+   * The answer was declined: what the frame wrote is counted as written and handed over to no one (no word of it, no call
+   * of it), and the answer is a refusal from here on.
+   */
+  private decline(choices: readonly Choice[]): void {
+    this.filtered = true;
+    for (const choice of choices) {
+      this.declinedChars += choice.delta?.content?.length ?? 0;
+      for (const call of choice.delta?.tool_calls ?? []) this.addToolCall(call);
     }
   }
 
@@ -296,7 +319,7 @@ class Assembler {
   *withhold(): Generator<ChatEvent> {
     if (this.settled) return;
     this.settled = true;
-    let characters = 0;
+    let characters = this.declinedChars;
     for (const [index, pending] of this.calls) {
       if (!this.handedOver.has(index)) characters += pending.name.length + pending.args.length;
     }
