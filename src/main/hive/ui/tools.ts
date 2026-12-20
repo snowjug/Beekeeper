@@ -571,9 +571,9 @@ export function createUiTools(host: UiToolsHost): UiTools {
           );
           if (there === null || !sameWindow(there, got.window)) return host.failure(ctx, COVERED);
           // That window was held to the rules when it was read, and it is held to them once more as it is now, right before
-          // something is drawn over it: the screen may have been switched off since, or its title may have become one that is
-          // never looked at.
-          const verdict = admit(there);
+          // something is drawn over it: the screen may have been switched off since, or its title, or what the read called it,
+          // may have become one that is never looked at.
+          const verdict = stillAllowed({ window: there, read: got.read });
           if (!verdict.ok) return host.failure(ctx, verdict.message);
           const shapes: Shape[] = [
             { type: 'box', from: box.from, to: box.to },
