@@ -93,6 +93,46 @@ describe('SecureKeys', () => {
     expect(keys.mask('speech')).toBeNull();
   });
 
+  it('says that a key was not written to the disk, with nothing of the key and of the disk in what it says, when the disk would not take it', async () => {
+    writeFileSync(join(dir, 'Priya-blocker'), 'x', 'utf8');
+    const keys = new SecureKeys({
+      filePath: join(dir, 'Priya-blocker', 'secrets.json'),
+      cipher: fakeCipher(),
+      retryMs: 3_600_000,
+    });
+    const failure = await keys.set('openai', 'super-secret-key-1234').then(
+      () => new Error('it was not refused'),
+      (error: unknown) => error as Error,
+    );
+    expect(failure.message).toMatch(/could not write the keys/);
+    expect(failure.message).not.toContain('super-secret-key-1234');
+    expect(failure.message).not.toContain('Priya');
+    // The key holds for this session, and is written when the disk is back.
+    expect(keys.get('openai')).toBe('super-secret-key-1234');
+    rmSync(join(dir, 'Priya-blocker'), { force: true });
+    await keys.flush();
+    expect(
+      new SecureKeys({
+        filePath: join(dir, 'Priya-blocker', 'secrets.json'),
+        cipher: fakeCipher(),
+      }).get('openai'),
+    ).toBe('super-secret-key-1234');
+  });
+
+  it('says the same when the removal of a key could not be written: a key that was deleted is not to come back without the user being told', async () => {
+    const folder = join(dir, 'keys');
+    const filePath = join(folder, 'secrets.json');
+    const keys = new SecureKeys({ filePath, cipher: fakeCipher(), retryMs: 3_600_000 });
+    await keys.set('openai', 'super-secret-key-1234');
+    rmSync(folder, { recursive: true, force: true });
+    writeFileSync(folder, 'x', 'utf8');
+    await expect(keys.delete('openai')).rejects.toThrow(/could not write the keys/);
+    expect(keys.get('openai')).toBeNull();
+    rmSync(folder, { force: true });
+    await keys.flush();
+    expect(new SecureKeys({ filePath, cipher: fakeCipher() }).get('openai')).toBeNull();
+  });
+
   it('refuses to store anything when encryption is unavailable', async () => {
     const keys = new SecureKeys({ filePath: join(dir, 's.json'), cipher: fakeCipher(false) });
     expect(keys.encryptionAvailable).toBe(false);

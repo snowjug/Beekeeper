@@ -2,6 +2,7 @@ import { app, clipboard, nativeTheme, shell } from 'electron';
 import type { HistoryEntry } from '@shared/cards';
 import type { ConfirmResult, VoiceModelState } from '@shared/ipc/types';
 import type { ModelProgress } from '@shared/models';
+import type { SettingsPatch } from '@shared/settings';
 import { parseSafeExternalUrl } from '@shared/url';
 import type { AppContext } from '../context';
 import { cancelledTotal } from '../guardian/stopReport';
@@ -11,6 +12,23 @@ import { toVoiceModelState } from './modelState';
 import type { IpcRouter } from './router';
 
 const MIC_PRIVACY_URI = 'ms-settings:privacy-microphone';
+
+/** Said to the page when a setting that restricts could not be written to the disk. Nothing of the setting or of the disk is in it. */
+const NOT_SAVED =
+  'Beekeeper could not save that setting to your disk. It is changed for now, and it may go back when Beekeeper is started again. Try again in a moment.';
+
+/**
+ * Whether a change is of what restricts what Beekeeper may keep or do: the memory, Guardian, the privacy settings and "keep questions on
+ * this PC". A change of these that does not reach the disk is a protection that comes back off, or a memory that comes back on.
+ */
+function restricts(patch: SettingsPatch): boolean {
+  return (
+    patch.memory !== undefined ||
+    patch.guardian !== undefined ||
+    patch.privacy !== undefined ||
+    patch.ai?.localOnly !== undefined
+  );
+}
 
 /** Handlers for app basics, settings, windows, hotkeys, the assistant bar, voice model and updates. */
 export function registerCoreHandlers(router: IpcRouter, ctx: AppContext): void {
@@ -70,9 +88,11 @@ export function registerCoreHandlers(router: IpcRouter, ctx: AppContext): void {
   router.handle('settings:get', () => ctx.settingsView());
   router.handle('settings:update', async (patch) => {
     ctx.settings.update(patch);
-    // That the memory is turned off is on disk before the page is told: the settings are written a moment after a change, and a crash in
-    // that moment would bring back a memory that was turned off.
-    if (patch.memory !== undefined) await ctx.settings.flush();
+    // What turns something off is on disk before the page is told (the settings are written a moment after a change, and a write that fails
+    // or a crash in that moment would bring back, at the next start, a memory that was turned off, or a protection that was turned on). When it
+    // could not be written the page is told so: the setting holds for this session, which is the safe way for a switch that restricts, and
+    // the change is written again by itself when the disk takes it.
+    if (restricts(patch) && !(await ctx.settings.flush())) throw new Error(NOT_SAVED);
     return ctx.settingsView();
   });
   router.handle('hotkeys:status', () => ctx.hotkeys.status());

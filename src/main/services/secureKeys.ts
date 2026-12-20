@@ -9,6 +9,10 @@ export type SecretName = 'speech' | 'openai' | 'elevenlabs' | `llm:${string}`;
 
 const FIXED_NAMES: readonly string[] = ['speech', 'openai', 'elevenlabs'];
 
+/** Said when a key (or its removal) could not be written to the disk: the change holds until Beekeeper is closed, and may not after. Nothing of the key is in it. */
+const NOT_WRITTEN =
+  'Beekeeper could not write the keys to your disk, so that change may be gone when Beekeeper is started again. Try again.';
+
 export function isSecretName(name: string): name is SecretName {
   return FIXED_NAMES.includes(name) || LLM_KEY_PATTERN.test(name);
 }
@@ -44,6 +48,8 @@ export interface SecureKeysOptions {
    * the address holds at once. Without it no key is bound to an address.
    */
   originOf?: (name: SecretName) => string | null | undefined;
+  /** How long before a write that failed is tried again (see `JsonStore`). */
+  retryMs?: number;
   logger?: Logger;
 }
 
@@ -92,6 +98,7 @@ export class SecureKeys {
       defaults: () => ({ version: 1, entries: {}, origins: {} }),
       parse: parseSecretsFile,
       debounceMs: 50,
+      ...(options.retryMs === undefined ? {} : { retryMs: options.retryMs }),
       logger: this.logger,
     });
   }
@@ -101,11 +108,11 @@ export class SecureKeys {
   }
 
   /** Writes what is waiting to be written, such as where a key was first used. */
-  flush(): Promise<void> {
-    return this.store.flush();
+  async flush(): Promise<void> {
+    await this.store.flush();
   }
 
-  /** Stores a key encrypted. Throws when the OS cannot encrypt (never falls back to plaintext). */
+  /** Stores a key encrypted. Throws when the OS cannot encrypt (never falls back to plaintext), or when the key could not be written to disk. */
   async set(name: SecretName, value: string): Promise<void> {
     if (!this.cipher.isEncryptionAvailable()) {
       throw new Error('Secure storage is not available on this system, so the key was not saved.');
@@ -116,7 +123,7 @@ export class SecureKeys {
       // A new key is a new key: it is for the address that it is first used for, whatever the old one was for.
       if (file.origins !== undefined) delete file.origins[name];
     });
-    await this.store.flush();
+    if (!(await this.store.flush())) throw new Error(NOT_WRITTEN);
   }
 
   private stored(name: SecretName): string | null {
@@ -164,7 +171,7 @@ export class SecureKeys {
       delete file.entries[name];
       if (file.origins !== undefined) delete file.origins[name];
     });
-    await this.store.flush();
+    if (!(await this.store.flush())) throw new Error(NOT_WRITTEN);
   }
 
   /** "••••••••abcd" for the UI. */
