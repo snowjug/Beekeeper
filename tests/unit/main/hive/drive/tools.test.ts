@@ -3669,6 +3669,28 @@ describe('each way of working the screen', () => {
     ]);
   });
 
+  it.each([
+    ['a line break at its end', 'Hello\n', 'Type "Hello" and press Enter'],
+    ['line breaks inside it', 'hello\nthere', 'Type "hello there" (its line breaks press Enter)'],
+    [
+      'more than one line break at its end',
+      'Hello\n\n',
+      'Type "Hello" (its line breaks press Enter)',
+    ],
+    [
+      'a line break inside it and one at its end',
+      'a\nb\n',
+      'Type "a b" (its line breaks press Enter)',
+    ],
+  ])(
+    'says in the question that the line breaks of a text press Enter: %s',
+    async (_why, text, title) => {
+      const { run, task, approvals } = await looked();
+      await run(task, 'type_text', { text });
+      expect(approvals.asked[0]?.prompt.title).toBe(title);
+    },
+  );
+
   it('does not type a text of nothing but blanks, which is for the keys', async () => {
     const { run, task, desktop, approvals } = await looked();
     for (const text of [' ', '   ', '\n', ' \t\n ']) {
@@ -4926,6 +4948,9 @@ describe('keys and text that send a message', () => {
       'declined',
     );
     expect(world.desktop.acts).toEqual([]);
+    expect(world.approvals.asked[0]?.prompt.title).toBe(
+      'Type "hello there" (its line breaks press Enter) (sends a message)',
+    );
     world.approvals.asked.length = 0;
     expect((await world.run(world.task, 'type_text', { text: 'hello' })).status).toBe('done');
     expect(world.approvals.asked).toEqual([]);
@@ -4937,7 +4962,9 @@ describe('keys and text that send a message', () => {
     expect((await world.run(world.task, 'type_text', { text: 'hello\n' })).status).toBe('declined');
     expect(world.desktop.acts).toEqual([]);
     expect(world.approvals.asked).toHaveLength(1);
-    expect(world.approvals.asked[0]?.prompt.title).toBe('Type "hello" (sends a message)');
+    expect(world.approvals.asked[0]?.prompt.title).toBe(
+      'Type "hello" and press Enter (sends a message)',
+    );
   });
 
   it('does not ask for the same keys where they send nothing: Enter and Alt+S in a text editor, Enter in a mail composer', async () => {

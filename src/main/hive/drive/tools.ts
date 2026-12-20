@@ -441,6 +441,18 @@ function shorten(text: string, max = MAX_SHOWN_CHARS): string {
   return flat.length > max ? `${flat.slice(0, max - 1)}\u2026` : flat;
 }
 
+/**
+ * What the question says of the line breaks of a text that is typed: each of them presses Enter, which a question that
+ * is shown on one line hides. A single one at the end is the Enter that follows the text.
+ */
+function enterWords(text: string): string {
+  const breaks = (text.match(/\n/g) ?? []).length;
+  if (breaks === 0) return '';
+  return breaks === 1 && text.endsWith('\n')
+    ? ' and press Enter'
+    : ' (its line breaks press Enter)';
+}
+
 function request(
   kind: ActionKind,
   summary: string,
@@ -1399,7 +1411,7 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
         ? {
             action: { type: 'type', text },
             kind: 'input.type',
-            summary: `Type "${shorten(text)}"`,
+            summary: `Type "${shorten(text)}"${enterWords(text)}`,
             detail: text,
             edit: { kind: 'type', text },
             done: 'Typed it.',
