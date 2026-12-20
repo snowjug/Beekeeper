@@ -362,6 +362,74 @@ describe('records with no blank line between them', () => {
     stream.close();
   });
 
+  // A line that is no object cannot be the start of a frame, so the records that come after it do not wait for a blank line that a
+  // server of this kind does not send: they are given as they come, and what was held before them (a keep-alive, a banner) is given first.
+  it.each(['ping', '"ping"', '123', 'true', '[1,2]', '[PROCESSING]'])(
+    'are given as they come after a keep-alive that is no object, which is given before them: %s',
+    async (banner) => {
+      const stream = fed();
+      await stream.feed(`data: {"a":1}\ndata: ${banner}\n`);
+      expect(stream.given).toEqual(['{"a":1}']);
+      await stream.feed('data: {"b":2}\n');
+      expect(stream.given).toEqual(['{"a":1}', banner, '{"b":2}']);
+      await stream.feed('data: {"c":3}\n');
+      expect(stream.given).toEqual(['{"a":1}', banner, '{"b":2}', '{"c":3}']);
+      stream.close();
+    },
+  );
+
+  it('give the lines that came before a record, and were no start of a frame, as one event before it', async () => {
+    const stream = fed();
+    await stream.feed('data: ping\ndata: ping\ndata: {"a":1}\ndata: ping\ndata: {"b":2}\n');
+    expect(stream.given).toEqual(['ping\nping', '{"a":1}', 'ping', '{"b":2}']);
+    stream.close();
+  });
+
+  it('still hold a keep-alive for the blank line when nothing follows it', async () => {
+    const stream = fed();
+    await stream.feed('data: ping\n');
+    expect(stream.given).toEqual([]);
+    await stream.feed('\n');
+    expect(stream.given).toEqual(['ping']);
+    stream.close();
+  });
+
+  it('read a frame that is spread over lines after a keep-alive, which is no part of it', async () => {
+    const stream = fed();
+    await stream.feed('data: ping\ndata: {"a":\n');
+    expect(stream.given).toEqual(['ping']);
+    await stream.feed('data: 1}\n');
+    expect(stream.given).toEqual(['ping']);
+    await stream.feed('\n');
+    expect(stream.given).toEqual(['ping', '{"a":\n1}']);
+    stream.close();
+  });
+
+  it('hold what follows the start of a frame as a part of it, a keep-alive and a whole object included', async () => {
+    const stream = fed();
+    await stream.feed('data: {"a":[\ndata: ping\ndata: {}\n');
+    expect(stream.given).toEqual([]);
+    await stream.feed('data: ]}\n\n');
+    expect(stream.given).toEqual(['{"a":[\nping\n{}\n]}']);
+    stream.close();
+  });
+
+  it('are given as they come again after a frame that was spread over lines has ended', async () => {
+    const stream = fed();
+    await stream.feed('data: {"a":[\ndata: 1]}\n\n');
+    expect(stream.given).toEqual(['{"a":[\n1]}']);
+    await stream.feed('data: {"b":2}\n');
+    expect(stream.given).toEqual(['{"a":[\n1]}', '{"b":2}']);
+    stream.close();
+  });
+
+  it('end at [DONE] with what was held before it given first', async () => {
+    const stream = fed();
+    await stream.feed('data: {"a":1}\ndata: ping\ndata: [DONE]\ndata: {"after":1}\n');
+    expect(stream.given).toEqual(['{"a":1}', 'ping']);
+    expect(stream.state()).toBe('ended');
+  });
+
   it('are read to the end of a stream that is longer than an event may be: a record that is whole is not held', async () => {
     const { body } = lazyBody(64, () => `data: {"a":"${'y'.repeat(600_000)}"}\n`);
     expect(await eventsOf(body)).toHaveLength(64);
@@ -528,6 +596,117 @@ describe('an answer whose frames are spread over several lines', () => {
         ...words.map((word) => ({ type: 'text', delta: word })),
         { type: 'done', reason: 'stop' },
       ]);
+    });
+
+    // A server that sends a keep-alive that is no JSON between its frames, and leaves out the blank lines: the frames that come after the
+    // keep-alive are given as they come, and run out no timer, as the ones before it did not. The first frame is 55 ms behind at the end, so a
+    // timer that only it had run on again would have run out at 50 ms; each frame after it runs it on again.
+    it('does not run out the idle timer while whole frames go on coming after a keep-alive, and gives each as it comes', async () => {
+      vi.useFakeTimers();
+      let controller!: ReadableStreamDefaultController<Uint8Array>;
+      const body = new ReadableStream<Uint8Array>({
+        start(opened) {
+          controller = opened;
+        },
+      });
+      const provider = createWireProvider({
+        info: OLLAMA,
+        url: 'http://localhost:11434/v1/chat/completions',
+        headers: () => ({}),
+        idleTimeoutMs: 50,
+        fetch: (_url, init) => {
+          // The request that the timer gave up on is the one that fails: the body does not go on waiting for what will not come.
+          init?.signal?.addEventListener(
+            'abort',
+            () => controller.error(new DOMException('aborted', 'AbortError')),
+            { once: true },
+          );
+          return Promise.resolve(new Response(body));
+        },
+      });
+      const events: ChatEvent[] = [];
+      let failure: unknown = null;
+      const run = (async () => {
+        try {
+          for await (const item of provider.stream(
+            { messages: [{ role: 'user', content: 'Hello there' }] },
+            new AbortController().signal,
+          )) {
+            events.push(item);
+          }
+        } catch (error) {
+          failure = error;
+        }
+      })();
+      try {
+        controller.enqueue(encoder.encode(`data: ${frame('first')}\ndata: ping\n`));
+        await vi.advanceTimersByTimeAsync(0);
+        expect(events).toContainEqual({ type: 'text', delta: 'first' });
+        for (const word of ['second', 'third']) {
+          await vi.advanceTimersByTimeAsync(20);
+          controller.enqueue(encoder.encode(`data: ${frame(word)}\n`));
+          await vi.advanceTimersByTimeAsync(0);
+          expect(events).toContainEqual({ type: 'text', delta: word });
+        }
+        await vi.advanceTimersByTimeAsync(15);
+        expect(failure).toBeNull();
+      } finally {
+        if (failure === null) {
+          controller.enqueue(encoder.encode('data: [DONE]\n'));
+          controller.close();
+        }
+        await run;
+      }
+    });
+
+    it('still runs the idle timer on again for a keep-alive that is an event of its own, and runs it out when nothing comes after it', async () => {
+      vi.useFakeTimers();
+      let controller!: ReadableStreamDefaultController<Uint8Array>;
+      const body = new ReadableStream<Uint8Array>({
+        start(opened) {
+          controller = opened;
+        },
+      });
+      const provider = createWireProvider({
+        info: OLLAMA,
+        url: 'http://localhost:11434/v1/chat/completions',
+        headers: () => ({}),
+        idleTimeoutMs: 50,
+        fetch: (_url, init) => {
+          init?.signal?.addEventListener(
+            'abort',
+            () => controller.error(new DOMException('aborted', 'AbortError')),
+            { once: true },
+          );
+          return Promise.resolve(new Response(body));
+        },
+      });
+      const events: ChatEvent[] = [];
+      let failure: unknown = null;
+      const run = (async () => {
+        try {
+          for await (const item of provider.stream(
+            { messages: [{ role: 'user', content: 'Hello there' }] },
+            new AbortController().signal,
+          )) {
+            events.push(item);
+          }
+        } catch (error) {
+          failure = error;
+        }
+      })();
+      controller.enqueue(encoder.encode(`data: ${frame('first')}\n\n`));
+      for (let beat = 0; beat < 3; beat += 1) {
+        await vi.advanceTimersByTimeAsync(30);
+        controller.enqueue(encoder.encode('data: ping\n\n'));
+        await vi.advanceTimersByTimeAsync(0);
+        expect(failure).toBeNull();
+      }
+      // Three keep-alives, 30 ms apart: 90 ms since the first frame, and no timeout. Then nothing comes, and the 50 ms run out.
+      await vi.advanceTimersByTimeAsync(60);
+      await run;
+      expect(failure).toMatchObject({ kind: 'timeout' });
+      expect(events).toEqual([{ type: 'text', delta: 'first' }]);
     });
 
     it('still gives each frame', async () => {

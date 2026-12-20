@@ -34,8 +34,8 @@ const dataOf = (line: string): string | null =>
 
 /**
  * Whether a line is a whole JSON object by itself. Nothing can go on after it, so it is not the first line of a frame that is
- * spread over several. Of a line that is not one the answer is only found out by trying it, which is why only the first line of
- * an event is tried (see `readSseEvents`).
+ * spread over several. Of a line that begins as an object the answer is only found out by trying it, which is why only the lines
+ * that begin as an object are tried, and no line of a frame that is under way (see `readSseEvents`).
  */
 function isWholeObject(text: string): boolean {
   if (!text.startsWith('{')) return false;
@@ -58,11 +58,16 @@ function isWholeObject(text: string): boolean {
  * longer than `MAX_SSE_LINE_CHARS`, and an event whose data is longer than `MAX_SSE_EVENT_CHARS`, are a failure of the server
  * (`label` is what the message calls it), and the body is given up on.
  *
- * A server that leaves out the blank line between its records is read as they come, as it was before events were read: the
- * first line of an event that is a whole JSON object by itself is given at once, and the lines after it are the next event.
- * Only that line is tried, once: a line that is not a whole object (a keep-alive, the start of a frame that goes on in the
- * next line) is held for the blank line with the lines that follow it, and a hostile event of many lines costs no more than one
- * try. A record that is given at once is not held, so it does not count towards `MAX_SSE_EVENT_CHARS`.
+ * A server that leaves out the blank line between its records is read as they come, as it was before events were read: a line
+ * that is a whole JSON object by itself is given at once, and the lines after it are the next event. A line that begins as an
+ * object and is not whole is the start of a frame that goes on in the lines after it, and is held for the blank line with them,
+ * whatever they are: a hostile event of many lines costs no more than one try, since a line that is tried is either given or
+ * begins a frame, and the lines of a frame are not tried.
+ * A line that does not begin as an object (a keep-alive, a banner, a JSON that is no object) can be no start of a frame, and is
+ * held for the blank line when nothing follows it; but a line that begins an object ends what was held before it, which is
+ * given first, in its order, as an event of its own: the records that come after a keep-alive are given as they come, as they
+ * are without one, and the blank line that a server of this kind does not send is not waited for. A record that is given at
+ * once is not held, so it does not count towards `MAX_SSE_EVENT_CHARS`.
  */
 export async function* readSseEvents(
   body: ReadableStream<Uint8Array>,
@@ -74,6 +79,9 @@ export async function* readSseEvents(
   // What the lines of the event under way said, each followed by a line feed, and how long that comes to joined.
   let held = '';
   let heldChars = 0;
+  // The event under way began with a line that begins as an object and is not whole: the lines after it may be the rest of that frame,
+  // and are held with it, whatever they are. Without that, what is held is no part of a frame (see `readSseEvents`).
+  let frameUnderWay = false;
   // The last line read ended with a carriage return that was the last of what was read: a line feed that comes next is the
   // second half of that line end, and not an empty line, which would end the event.
   let pairOpen = false;
@@ -87,6 +95,7 @@ export async function* readSseEvents(
     const event = held.trim();
     held = '';
     heldChars = 0;
+    frameUnderWay = false;
     return event === '' ? null : event;
   };
   try {
@@ -114,12 +123,19 @@ export async function* readSseEvents(
           if (event !== null) yield event;
           if (said === DONE) return;
         } else if (said !== null) {
-          if (held === '') {
-            // The first line of an event. An empty one says nothing, and a whole object needs no blank line to be one.
-            if (said === '') continue;
-            if (isWholeObject(said)) {
-              yield said;
-              continue;
+          if (!frameUnderWay) {
+            // An empty line says nothing at the start of an event. A line that begins as an object is a record, or the start of one:
+            // what was held before it is no part of it (a keep-alive, a banner), and is given first, in its order. A whole object needs
+            // no blank line to be one, and is given at once; one that is not whole is held, and so are the lines after it.
+            if (said === '' && held === '') continue;
+            if (said.startsWith('{')) {
+              const before = release();
+              if (before !== null) yield before;
+              if (isWholeObject(said)) {
+                yield said;
+                continue;
+              }
+              frameUnderWay = true;
             }
           }
           hold(said);
