@@ -1729,6 +1729,22 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
       let marked = false;
       // The step reached the engine: what comes after it, a picture that cannot be taken, does not undo that.
       let happened = false;
+      // The step was done and what came of it is not shown: the model is told so, or it may do it again.
+      const doneUnseen = (why: string): CommandResult => {
+        looks.lose(
+          taskId,
+          'The last step was done, but what came of it could not be seen, so what you saw may be out of date.',
+        );
+        return {
+          cards: [
+            note(
+              ctx,
+              `${done} What came of it could not be seen: ${why} Look at the screen before you do anything more.`,
+            ),
+          ],
+          stepNote: 'done; what came of it could not be seen',
+        };
+      };
       // The engine is doing the step: if the call ends in doubt, the step may or may not have been done.
       let acting = false;
       // Read-only mode was switched on while it was.
@@ -1845,6 +1861,9 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
           };
         }
         const settled = await settle(taskId, ctx.signal);
+        // The user may take over while the picture is taken and its words are read: a picture that was begun before a
+        // takeover is not given on, as one of a look is not.
+        const takeoversAtPicture = looks.takeoverCount();
         const seenAfter = await seeWindows(taskId, ctx.signal);
         const after = seenAfter.view;
         if (seenAfter.frontHidden) {
@@ -1911,6 +1930,9 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
         // The picture that goes to the model has its words read first, like that of a look: an instruction that shows
         // only after the step is found here, and a picture that cannot be read is handed over as unchecked.
         const afterRead = changed ? await readScreen(after, ctx.signal) : null;
+        // The user took over meanwhile: the picture is of a screen that may be no more, and neither it nor its words go
+        // on. The step was done, and the model is told that what came of it is not shown.
+        if (looks.takeoverCount() !== takeoversAtPicture) return doneUnseen(ENGINE_WORDS.paused);
         if (afterRead !== null) looks.setReading(taskId, afterHash, afterRead.reading);
         const afterWords = afterRead === null ? '' : afterRead.text;
         if (changed && deps.mayCapture?.() === false) throw new ScreenOff();
@@ -1953,19 +1975,7 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
         if (happened) {
           // The engine did the step and only what came of it could not be seen (the user took over, or a look failed):
           // the step was done, and the model is told so, or it may do it again.
-          looks.lose(
-            taskId,
-            'The last step was done, but what came of it could not be seen, so what you saw may be out of date.',
-          );
-          return {
-            cards: [
-              note(
-                ctx,
-                `${done} What came of it could not be seen: ${describeDesktopError(error)} Look at the screen before you do anything more.`,
-              ),
-            ],
-            stepNote: 'done; what came of it could not be seen',
-          };
+          return doneUnseen(describeDesktopError(error));
         }
         looks.lose(
           taskId,

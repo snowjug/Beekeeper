@@ -3873,6 +3873,99 @@ describe('a takeover between the plan of a step and the step, or while a look is
     expect(pixels(outcome)).toHaveLength(1);
   });
 
+  it.each([false, true])(
+    'tells a step whose result was still being read when the user took over as done, with neither the picture nor the words (the task stepped before: %s)',
+    async (steppedBefore) => {
+      const { run, begin, desktop, read, interrupted } = setup({
+        screenText: 'Order sent to Priya',
+      });
+      const task = begin('task-1');
+      await run(task, 'look_at_screen');
+      if (steppedBefore) expect((await run(task, 'click', open)).status).toBe('done');
+      // The step is done and the picture of its result is taken; the words on it are read on this PC, which takes a while.
+      let words: (text: string) => void = () => undefined;
+      read.mockImplementationOnce(
+        () =>
+          new Promise<string>((resolve) => {
+            words = resolve;
+          }),
+      );
+      const reads = read.mock.calls.length;
+      const stepping = run(task, 'click', open);
+      await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(reads + 1));
+      interrupted('task-1');
+      words('Order sent to Priya');
+
+      const outcome = await stepping;
+
+      // The step was done, and the model is told so, or it may do it again; of the screen it is told nothing.
+      expect(outcome.status).toBe('done');
+      expect(desktop.acts).toHaveLength(steppedBefore ? 2 : 1);
+      expect(outcome.observation).toContain('could not be seen');
+      expect(outcome.observation).toContain('took over the mouse or keyboard');
+      expect(outcome.observation).toContain('before you do anything more');
+      expect(outcome.observation).not.toContain('Order sent to Priya');
+      expect(outcome.summary).toContain('done; what came of it could not be seen');
+      expect(pixels(outcome)).toEqual([]);
+      // Nothing is acted on until the task looks again.
+      const blind = await run(task, 'click', open);
+      expect(blind.status).toBe('refused');
+      expect(blind.observation).toContain('look_at_screen');
+      expect(desktop.acts).toHaveLength(steppedBefore ? 2 : 1);
+      expect((await run(task, 'look_at_screen')).status).toBe('done');
+      expect((await run(task, 'click', open)).status).toBe('done');
+    },
+  );
+
+  it('gives the picture of a step whose takeover came before the picture was taken, however long its words take', async () => {
+    const { run, begin, desktop, read, interrupted } = setup({ screenText: 'Order sent to Priya' });
+    const task = begin('task-1');
+    await run(task, 'look_at_screen');
+    // The user takes over while the step is done: the picture that follows is of the screen as it is after that.
+    desktop.whileActing = () => {
+      desktop.whileActing = null;
+      interrupted('task-1');
+    };
+    let words: (text: string) => void = () => undefined;
+    read.mockImplementationOnce(
+      () =>
+        new Promise<string>((resolve) => {
+          words = resolve;
+        }),
+    );
+    const stepping = run(task, 'click', open);
+    await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+    words('Order sent to Priya');
+
+    const outcome = await stepping;
+
+    expect(outcome.status).toBe('done');
+    expect(pixels(outcome)).toHaveLength(1);
+    expect(outcome.observation).toContain('Order sent to Priya');
+  });
+
+  it('does not drop the picture of a step for a takeover of another task while its words were read', async () => {
+    const { run, begin, read, interrupted } = setup({ screenText: 'Order sent to Priya' });
+    const task = begin('task-1');
+    await run(task, 'look_at_screen');
+    let words: (text: string) => void = () => undefined;
+    read.mockImplementationOnce(
+      () =>
+        new Promise<string>((resolve) => {
+          words = resolve;
+        }),
+    );
+    const stepping = run(task, 'click', open);
+    await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+    interrupted('another-task');
+    words('Order sent to Priya');
+
+    const outcome = await stepping;
+
+    expect(outcome.status).toBe('done');
+    expect(pixels(outcome)).toHaveLength(1);
+  });
+
   it('does not drop a look because another task was taken over while it was taken', async () => {
     const { run, begin, desktop, interrupted } = setup();
     const task = begin('task-1');
