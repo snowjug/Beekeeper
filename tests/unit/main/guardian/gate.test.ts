@@ -1071,3 +1071,53 @@ describe('previewing a decision', () => {
     expect(approvals.asked).toHaveLength(0);
   });
 });
+
+describe('the question that what a tool says of a step is shown in', () => {
+  const typing = (detail: string): GateRequest => ({
+    kind: 'input.type',
+    summary: 'Type "a long text"',
+    detail,
+    target: { app: 'notepad' },
+  });
+
+  it('keeps the end of what the tool says as well as its start when it does not fit, and the words of Guardian whole', async () => {
+    const { guardian, approvals } = setup();
+    approvals.autoAnswer = 'declined';
+    const task = guardian.beginTask({ taskId: 't', actor: 'queen' });
+    await task.authorize(typing(`FIRST ${'filler '.repeat(280)}LAST`));
+
+    const detail = approvals.asked[0]?.prompt.detail ?? '';
+    expect(Array.from(detail).length).toBeLessThanOrEqual(600);
+    expect(detail.startsWith('Your autonomy level is "Ask every time". FIRST')).toBe(true);
+    expect(detail.endsWith('LAST')).toBe(true);
+    expect(detail).toContain('\u2026');
+  });
+
+  it('leaves what fits as it is', async () => {
+    const { guardian, approvals } = setup();
+    approvals.autoAnswer = 'declined';
+    const task = guardian.beginTask({ taskId: 't', actor: 'queen' });
+    await task.authorize(typing('FIRST middle LAST'));
+    expect(approvals.asked[0]?.prompt.detail).toBe(
+      'Your autonomy level is "Ask every time". FIRST middle LAST',
+    );
+  });
+
+  it('gives what the tool says the room that the words of Guardian leave, whatever the warnings take', async () => {
+    const { guardian, approvals } = setup();
+    approvals.autoAnswer = 'declined';
+    const task = guardian.beginTask({ taskId: 't', actor: 'queen' });
+    // A launcher with a sign-in page in it: the warnings are long, and the text that is typed is not left out for them.
+    await task.authorize({
+      kind: 'input.type',
+      summary: 'Type "a long text"',
+      detail: `FIRST ${'filler '.repeat(280)}LAST`,
+      target: { app: 'explorer', title: 'Sign in' },
+    });
+    const detail = approvals.asked[0]?.prompt.detail ?? '';
+    expect(detail).toContain('This window can start programs');
+    expect(detail).toContain('looks like a sign-in');
+    expect(Array.from(detail).length).toBeLessThanOrEqual(600);
+    expect(detail.endsWith('LAST')).toBe(true);
+  });
+});

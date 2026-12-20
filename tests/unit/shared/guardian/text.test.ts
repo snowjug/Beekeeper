@@ -5,6 +5,7 @@ import {
   countHidden,
   isInvisibleCodePoint,
   singleLine,
+  singleLineEnds,
   stripHidden,
 } from '@shared/guardian/text';
 
@@ -124,5 +125,40 @@ describe('singleLine', () => {
 
   it('copes with a limit of zero', () => {
     expect(singleLine('abc', 0)).toBe('\u2026');
+  });
+});
+
+describe('singleLineEnds', () => {
+  it('leaves a text that fits as singleLine does', () => {
+    expect(singleLineEnds('  one\n\ntwo\t three  ', 50)).toBe('one two three');
+    expect(singleLineEnds('abcdef', 6)).toBe('abcdef');
+  });
+
+  it('keeps the beginning and the end of a longer text with one ellipsis between, in no more than the limit', () => {
+    const text = `START ${'x'.repeat(300)} END`;
+    const cut = singleLineEnds(text, 100);
+    expect(Array.from(cut).length).toBeLessThanOrEqual(100);
+    expect(cut.startsWith('START x')).toBe(true);
+    expect(cut.endsWith('x END')).toBe(true);
+    expect(cut.split('\u2026')).toHaveLength(2);
+  });
+
+  it('gives the beginning the larger share, since what it begins with says where the rest belongs', () => {
+    const cut = singleLineEnds('a'.repeat(50) + 'b'.repeat(50), 21);
+    expect(cut).toBe(`${'a'.repeat(12)}\u2026${'b'.repeat(8)}`);
+  });
+
+  it('removes hidden characters before it counts, and never splits an emoji', () => {
+    expect(singleLineEnds('a\u200bb\u202ec', 3)).toBe('abc');
+    const cut = singleLineEnds('\ud83d\udc1d'.repeat(20), 7);
+    expect(cut).toBe(`${'\ud83d\udc1d'.repeat(4)}\u2026${'\ud83d\udc1d'.repeat(2)}`);
+    expect(cut).not.toMatch(/[\ud800-\udbff](?![\udc00-\udfff])/);
+  });
+
+  it.each([0, 1, 2])('copes with a limit of %i', (max) => {
+    expect(() => singleLineEnds('abcdefghij', max)).not.toThrow();
+    expect(Array.from(singleLineEnds('abcdefghij', max)).length).toBeLessThanOrEqual(
+      Math.max(1, max),
+    );
   });
 });

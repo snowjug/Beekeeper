@@ -4160,6 +4160,42 @@ describe('each way of working the screen', () => {
     },
   );
 
+  it.each([
+    ['a tab inside it', 'name\tvalue', 'Type "name value" (its tabs press Tab)'],
+    ['several tabs', 'a\tb\tc', 'Type "a b c" (its tabs press Tab)'],
+    ['a tab at its end', 'Hello\t', 'Type "Hello" (its tabs press Tab)'],
+    [
+      'a tab and a line break at its end',
+      'Hello\t\n',
+      'Type "Hello" (its line breaks press Enter and its tabs press Tab)',
+    ],
+    [
+      'tabs and line breaks inside it',
+      'a\tb\nc',
+      'Type "a b c" (its line breaks press Enter and its tabs press Tab)',
+    ],
+  ])('says in the question that the tabs of a text press Tab: %s', async (_why, text, title) => {
+    const { run, task, approvals } = await looked();
+    await run(task, 'type_text', { text });
+    expect(approvals.asked[0]?.prompt.title).toBe(title);
+  });
+
+  it('shows the end of a text that does not fit under the question as well as its start, with the window that it goes to first', async () => {
+    const title = `${'A long name '.repeat(12)}- Notepad`;
+    const { run, task, approvals } = await looked({
+      screens: [screen('one', { title, app: 'notepad' })],
+    });
+    const text = `BEGIN ${'abcdefghij '.repeat(44)}FINISH`;
+    expect((await run(task, 'type_text', { text })).status).toBe('done');
+    const detail = approvals.asked[0]?.prompt.detail ?? '';
+    expect(Array.from(detail).length).toBeLessThanOrEqual(600);
+    // It says where the text goes before anything of the text, and keeps the start and the end of it.
+    expect(detail).toContain('In the window "A long name');
+    expect(detail.indexOf('In the window')).toBeLessThan(detail.indexOf('BEGIN'));
+    expect(detail.endsWith('FINISH')).toBe(true);
+    expect(detail.slice(detail.indexOf('BEGIN'))).toContain('\u2026');
+  });
+
   it('does not type a text of nothing but blanks, which is for the keys', async () => {
     const { run, task, desktop, approvals } = await looked();
     for (const text of [' ', '   ', '\n', ' \t\n ']) {

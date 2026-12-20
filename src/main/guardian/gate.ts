@@ -17,7 +17,7 @@ import {
   type DecisionCode,
   type GuardianSettings,
 } from '@shared/guardian/policy';
-import { singleLine } from '@shared/guardian/text';
+import { singleLine, singleLineEnds } from '@shared/guardian/text';
 import { silentLogger, type Logger } from '@shared/logger';
 import type { AuditSink } from './audit';
 import { decide } from './policy';
@@ -160,6 +160,8 @@ const COUNTDOWN_KINDS: ReadonlySet<string> = new Set([
   'power.shutdown',
 ]);
 const POWER_COUNTDOWN_SECONDS = 10;
+/** How much of what is said under a question is shown. */
+const DETAIL_CHARS = 600;
 const STOPPED = Symbol('stopped');
 
 function randomNonce(): string {
@@ -209,20 +211,26 @@ function promptFor(action: ActionRequest, decision: Decision): ApprovalPrompt {
   if (decision.capability !== undefined && decision.code === 'capability-ask') {
     return {
       title: CAPABILITY_QUESTIONS[decision.capability],
-      detail: singleLine(`${action.summary} ${decision.message}`, 600),
+      detail: singleLine(`${action.summary} ${decision.message}`, DETAIL_CHARS),
       confirmLabel: 'Allow',
       danger: false,
     };
   }
-  const detail = [
+  // What Guardian itself says comes first and whole. What the tool says of the step takes the room that is left, and a
+  // text that is longer than that is cut in the middle: its end is what a long text can hide a request in.
+  const says = [
     decision.message,
     ...decision.warnings,
     ...(decision.capability === undefined ? [] : [CAPABILITY_NOTES[decision.capability]]),
-    ...(action.detail === undefined ? [] : [action.detail]),
+  ].join(' ');
+  const room = DETAIL_CHARS - Array.from(says).length - 1;
+  const detail = [
+    says,
+    ...(action.detail === undefined ? [] : [singleLineEnds(action.detail, room)]),
   ].join(' ');
   return {
     title: singleLine(action.summary, 140),
-    detail: singleLine(detail, 600),
+    detail: singleLine(detail, DETAIL_CHARS),
     confirmLabel: 'Allow',
     danger: decision.risk === 'high' || decision.risk === 'critical',
     ...(COUNTDOWN_KINDS.has(action.kind) ? { countdownSeconds: POWER_COUNTDOWN_SECONDS } : {}),

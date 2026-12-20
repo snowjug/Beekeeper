@@ -68,6 +68,24 @@ export function singleLine(text: string, max: number): string {
   return singleLineCut(text, max).text;
 }
 
+/**
+ * One short line like `singleLine`, but a text that is longer than `max` keeps its end as well as its beginning, with an
+ * ellipsis between them: the end of a text can say as much as the start, and a cut that leaves only the start hides it.
+ */
+export function singleLineEnds(text: string, max: number): string {
+  const flat = stripHidden(text).replace(/\s+/g, ' ').trim();
+  const characters = Array.from(flat);
+  if (characters.length <= max) return flat;
+  const room = Math.max(0, max - 1);
+  // What a text begins with says where the rest of it belongs: the beginning gets the larger share.
+  const head = Math.ceil(room * 0.6);
+  const tail = room - head;
+  return `${characters.slice(0, head).join('').trimEnd()}\u2026${characters
+    .slice(characters.length - tail)
+    .join('')
+    .trimStart()}`;
+}
+
 /** The same as `singleLine`, and whether anything of the text was left off: what was cut cannot be read any more. */
 export function singleLineCut(text: string, max: number): { text: string; cut: boolean } {
   const flat = stripHidden(text).replace(/\s+/g, ' ').trim();
