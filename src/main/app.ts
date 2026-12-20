@@ -537,6 +537,7 @@ export function bootstrap(mainDir: string): AppContext {
 
   const wake = new WakeWordController({
     getSettings: () => settings.get(),
+    wakePhrase: () => settings.get().voice.wakePhrase,
     modelUrl: () => (models.isReady() ? `${APP_ORIGIN}${getModelUrlPath()}` : null),
     worker: {
       run: (config, paused) => {

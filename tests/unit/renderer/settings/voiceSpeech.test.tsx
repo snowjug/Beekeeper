@@ -172,6 +172,77 @@ describe('Voice section: wake word and voice model', () => {
   });
 });
 
+describe('Voice section: the wake phrase', () => {
+  const FIELD = 'Wake phrase';
+  const READY = makeModel({ state: 'ready' });
+
+  it('has a field that is empty, with the built-in phrase as its example, and names the built-in phrase on the wake word', async () => {
+    const { h } = await mount({ model: READY });
+    const field = screen.getByRole('textbox', { name: FIELD });
+    expect(field).toHaveValue('');
+    expect(field).toHaveAttribute('placeholder', 'Hey Beekeeper');
+    expect(screen.getByRole('switch', { name: WAKE })).toBeInTheDocument();
+    h.stop();
+  });
+
+  it('saves a phrase that may wake Beekeeper, trimmed, and changes nothing else: the wake word stays as it is', async () => {
+    const user = userEvent.setup();
+    const { h } = await mount({ model: READY });
+    await user.type(screen.getByRole('textbox', { name: FIELD }), '  Okay Hive {Enter}');
+    expect(h.inputsOf('settings:update')).toEqual([{ voice: { wakePhrase: 'Okay Hive' } }]);
+    h.stop();
+  });
+
+  it.each([
+    ['beekeeper', 'Use two to four words'],
+    ['a bee keeper in the hive', 'Use two to four words'],
+    ['hey bee2', 'Use letters only'],
+    ['hey okay', 'said too often'],
+    ['hey stop it', 'cannot be part of the phrase'],
+  ])('does not save %s, and says why', async (phrase, reason) => {
+    const user = userEvent.setup();
+    const { h } = await mount({ model: READY });
+    const field = screen.getByRole('textbox', { name: FIELD });
+    await user.type(field, `${phrase}{Enter}`);
+    expect(field).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByRole('alert')).toHaveTextContent(reason);
+    expect(h.inputsOf('settings:update')).toEqual([]);
+    h.stop();
+  });
+
+  it('goes back to the built-in phrase when the field is emptied', async () => {
+    const user = userEvent.setup();
+    const { h } = await mount({
+      model: READY,
+      view: makeView((view) => {
+        view.voice.wakePhrase = 'okay hive';
+      }),
+    });
+    const field = screen.getByRole('textbox', { name: FIELD });
+    expect(field).toHaveValue('okay hive');
+    await user.clear(field);
+    await user.keyboard('{Enter}');
+    expect(h.inputsOf('settings:update')).toEqual([{ voice: { wakePhrase: '' } }]);
+    h.stop();
+  });
+
+  it('names the phrase that is listened for, on the wake word and in what the worker says', async () => {
+    const { h } = await mount({
+      model: READY,
+      view: makeView((view) => {
+        view.voice.wakeWord = true;
+        view.voice.wakePhrase = 'okay hive';
+      }),
+    });
+    expect(
+      screen.getByRole('switch', { name: 'Wake word \u201cokay hive\u201d' }),
+    ).toBeInTheDocument();
+    h.emit('voice:wakeStatus', { state: 'armed' });
+    expect(await screen.findByText(/Listening for \u201cokay hive\u201d/)).toBeInTheDocument();
+    h.stop();
+  });
+});
+
 describe('Voice section: recognition engine and toggles', () => {
   it('Azure Speech can only be chosen once it is set up, and points to the AI section until then', async () => {
     const user = userEvent.setup();

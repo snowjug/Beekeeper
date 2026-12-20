@@ -357,8 +357,18 @@ export interface WakeSummary {
   detail: string | null;
 }
 
+/** The phrase as the user reads it: the one they chose, or the built-in one. */
+export function shownWakePhrase(phrase: string): string {
+  const chosen = phrase.trim();
+  return chosen === '' ? 'Hey Beekeeper' : chosen;
+}
+
 /** Wake-word worker state; null while the worker has not reported yet. */
-export function describeWake(status: WorkerStatus | null, enabled: boolean): WakeSummary | null {
+export function describeWake(
+  status: WorkerStatus | null,
+  enabled: boolean,
+  phrase = '',
+): WakeSummary | null {
   if (!enabled) return { tone: 'neutral', label: 'Off', detail: null };
   if (!status) return null;
   const detail = status.message ?? null;
@@ -368,7 +378,11 @@ export function describeWake(status: WorkerStatus | null, enabled: boolean): Wak
     case 'loading':
       return { tone: 'info', label: 'Loading', detail };
     case 'armed':
-      return { tone: 'success', label: 'Listening for \u201cHey Beekeeper\u201d', detail };
+      return {
+        tone: 'success',
+        label: `Listening for \u201c${shownWakePhrase(phrase)}\u201d`,
+        detail,
+      };
     case 'paused':
       return { tone: 'warning', label: 'Paused', detail };
     case 'error':

@@ -71,6 +71,33 @@ describe('SettingsPatchSchema', () => {
   });
 });
 
+describe('the wake phrase', () => {
+  it('is empty by default, which is the built-in phrase, and choosing one never turns the wake word on', () => {
+    expect(DEFAULT_SETTINGS.voice.wakePhrase).toBe('');
+    const next = applySettingsPatch(DEFAULT_SETTINGS, { voice: { wakePhrase: 'okay hive' } });
+    expect(next.voice.wakePhrase).toBe('okay hive');
+    expect(next.voice.wakeWord).toBe(false);
+  });
+
+  it('is kept trimmed, and is at most 80 characters', () => {
+    const trimmed = SettingsPatchSchema.safeParse({ voice: { wakePhrase: '  okay hive  ' } });
+    expect(trimmed.success && trimmed.data.voice?.wakePhrase).toBe('okay hive');
+    expect(SettingsPatchSchema.safeParse({ voice: { wakePhrase: 'a'.repeat(80) } }).success).toBe(
+      true,
+    );
+    expect(SettingsPatchSchema.safeParse({ voice: { wakePhrase: 'a'.repeat(81) } }).success).toBe(
+      false,
+    );
+    expect(SettingsPatchSchema.safeParse({ voice: { wakePhrase: 5 } }).success).toBe(false);
+  });
+
+  it('is filled in for settings that were saved before it existed', () => {
+    const restored = parseStoredSettings({ voice: { wakeWord: true } });
+    expect(restored.voice.wakePhrase).toBe('');
+    expect(restored.voice.wakeWord).toBe(true);
+  });
+});
+
 describe('applySettingsPatch', () => {
   it('merges section by section without touching the original', () => {
     const next = applySettingsPatch(DEFAULT_SETTINGS, {

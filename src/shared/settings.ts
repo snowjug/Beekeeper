@@ -48,6 +48,12 @@ export const VoiceSchema = z.object({
   ttsRate: z.number().min(0.5).max(2).default(1),
   pushToTalk: z.boolean().default(false),
   wakeWord: z.boolean().default(false),
+  /**
+   * The phrase that wakes Beekeeper when the wake word is on; empty is the built-in "hey beekeeper". Two to four words of
+   * letters (see `normalizePhrase` in shared/wake/phrase.ts, which decides). It is only a phrase: choosing one never turns
+   * the wake word on. A phrase that is not valid is kept as it is and not listened for, and the wake word says so.
+   */
+  wakePhrase: z.string().trim().max(80).default(''),
   wakeWordPauseOnBatterySaver: z.boolean().default(true),
   earcons: z.boolean().default(true),
   /** whisper = on-device Whisper (accents + Hindi), offline = Vosk (small), azure = cloud. */
