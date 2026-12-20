@@ -21,7 +21,7 @@ import {
 } from '@renderer/lib/voice/recognizer';
 import { WhisperRecognitionSession } from '@renderer/lib/voice/whisperSession';
 import { smoothTowards } from '@renderer/motion/math';
-import type { EarconKind, VoiceHooks } from '../controller';
+import type { EarconKind, VoiceHooks, VoiceReply } from '../controller';
 import { useAssistantStore } from '../store';
 import {
   AzureRecognitionSession,
@@ -47,15 +47,21 @@ export interface VoiceSystem {
   /** Smoothed mic level 0..1 for the orb and waveform. */
   levelRef: MutableRefObject<number>;
   toggleListening: () => void;
+  /** Begins a conversation (the loop listens again after every answer, until it is ended), or ends the one that is on. */
+  toggleConversation: () => void;
   dispose: () => void;
 }
 
 export interface VoiceSystemDeps {
   bridge: Bridge<'assistant'>;
-  submit: (text: string) => Promise<void>;
+  /** Sends a request, and answers with the words to say once its answer is whole (see `VoiceReply`). */
+  submit: (text: string) => Promise<VoiceReply>;
 }
 
 const PTT_SILENCE_MS = 2600;
+/** What an answer may take to be said at the least, and for each character of it: a speech that is longer than this is given up. */
+const SPEECH_BASE_MS = 15_000;
+const SPEECH_PER_CHAR_MS = 150;
 const UPGRADE_NOTICE_KEY = 'bk.voiceUpgrade11';
 
 interface ListeningSession {
@@ -109,6 +115,12 @@ export function createVoiceSystem({ bridge, submit }: VoiceSystemDeps): VoiceSys
   let startedBy: AssistantShowEvent['source'] = 'api';
   /** A microphone that has opened and waits for the machine to say whether its capture is still the one that asked. */
   let arrived: MicSession | null = null;
+  /** The words of the answer that the machine is about to ask to be played: it is only ever set while that answer is being told. */
+  let said: string | null = null;
+  /** Ends the speech of an answer that an engine never says to have finished. */
+  let speechWatch: ReturnType<typeof setTimeout> | null = null;
+  /** Wakes the machine at the end of the wait for the next request, or of the conversation: a hidden window runs no frame. */
+  let tickTimer: ReturnType<typeof setTimeout> | null = null;
   /** Counts what ends or replaces speech: a reply still being prepared is then not spoken. */
   let speechEpoch = 0;
   /** The end callback of a reply that waits for its Azure token: a stop calls it. */
@@ -200,6 +212,8 @@ export function createVoiceSystem({ bridge, submit }: VoiceSystemDeps): VoiceSys
   /** Ends the speech of every voice, also a reply that is still being prepared. */
   const cancelSpeech = (): void => {
     speechEpoch += 1;
+    if (speechWatch !== null) clearTimeout(speechWatch);
+    speechWatch = null;
     const waiting = pendingSpeechEnd;
     pendingSpeechEnd = null;
     speaker.cancel();
@@ -363,13 +377,49 @@ export function createVoiceSystem({ bridge, submit }: VoiceSystemDeps): VoiceSys
     else drop(session);
   };
 
-  /** The request goes to the assistant; when it is answered the loop is over. */
+  /** The request goes to the assistant; when it is answered the loop says the answer, or goes on to what comes after it. */
   const send = async (epoch: number, text: string): Promise<void> => {
+    let speech: string | null = null;
     try {
-      await submit(text);
-    } finally {
-      dispatch({ type: 'answered', epoch, spoken: false, now: Date.now() });
+      speech = (await submit(text)).speech;
+    } catch {
+      // What went wrong is shown in the bar: the request is over.
     }
+    // Nothing is said of an answer with no words in it: there would be no end of it to wait for.
+    const words = speech?.trim() ? speech : null;
+    // The words are for the `speak` that this answer leads to, if the machine still wants them: after a stop it does not.
+    said = words;
+    try {
+      dispatch({ type: 'answered', epoch, spoken: words !== null, now: Date.now() });
+    } finally {
+      said = null;
+    }
+  };
+
+  /**
+   * Says the words of an answer, and tells the machine when they have been said. A speech that was cut is not an answer that was
+   * said: whatever cut it (a stop, a newer reply) says what happens next. An engine that never says that it is done is given up
+   * after a time, so that the loop is not held for ever.
+   */
+  const sayAnswer = (epoch: number, text: string): void => {
+    let over = false;
+    const end = (cut: boolean): void => {
+      if (over) return;
+      over = true;
+      if (speechWatch !== null) clearTimeout(speechWatch);
+      speechWatch = null;
+      if (!cut) dispatch({ type: 'spoken', epoch, now: Date.now() });
+    };
+    speakAloud(text, end);
+    if (over) return;
+    speechWatch = setTimeout(
+      () => {
+        speechWatch = null;
+        end(false);
+        cancelSpeech();
+      },
+      SPEECH_BASE_MS + SPEECH_PER_CHAR_MS * text.length,
+    );
   };
 
   /** What the machine answered. */
@@ -394,9 +444,12 @@ export function createVoiceSystem({ bridge, submit }: VoiceSystemDeps): VoiceSys
       case 'stopSpeaking':
         cancelSpeech();
         return;
-      case 'speak':
-        // The answer is spoken by whoever gives it (`hooks.speak`): the loop does not ask for it yet.
+      case 'speak': {
+        const words = said;
+        said = null;
+        sayAnswer(effect.epoch, words ?? '');
         return;
+      }
       case 'notice':
         // A microphone that could not be opened is told, in words of its own, where it failed.
         if (effect.kind === 'mic-failed') return;
@@ -409,7 +462,24 @@ export function createVoiceSystem({ bridge, submit }: VoiceSystemDeps): VoiceSys
   const dispatch = (event: VoiceEvent): void => {
     const step = voiceStep(loop, event);
     loop = step.state;
+    const conversing = loop.mode === 'conversation';
+    if (store.getState().conversation !== conversing) store.getState().setConversation(conversing);
     for (const effect of step.effects) perform(effect);
+    armTick();
+  };
+
+  /** The machine is woken when the wait for the next request or the conversation runs out while the microphone is open. */
+  const armTick = (): void => {
+    if (tickTimer !== null) clearTimeout(tickTimer);
+    tickTimer = null;
+    if (loop.capture === 'closed') return;
+    const deadlines = [loop.followUpUntil, loop.endsAt].filter((at): at is number => at !== null);
+    if (deadlines.length === 0) return;
+    const wait = Math.max(0, Math.min(...deadlines) - Date.now());
+    tickTimer = setTimeout(() => {
+      tickTimer = null;
+      dispatch({ type: 'tick', now: Date.now() });
+    }, wait);
   };
 
   /** The end of what the user says (or the press that ends it): what was heard is read, and becomes the request. */
@@ -574,78 +644,91 @@ export function createVoiceSystem({ bridge, submit }: VoiceSystemDeps): VoiceSys
   };
 
   /** Asks to listen: the machine says whether that is a start, and the microphone is opened if it is. */
-  const startListening = async (source: AssistantShowEvent['source']): Promise<void> => {
+  const startListening = async (
+    source: AssistantShowEvent['source'],
+    mode: 'one-shot' | 'conversation' = 'one-shot',
+  ): Promise<void> => {
     startedBy = source;
     starting = Promise.resolve();
-    dispatch({ type: 'activate', mode: 'one-shot', now: Date.now() });
+    dispatch({ type: 'activate', mode, now: Date.now() });
     await starting;
+  };
+
+  /** Says a reply with the voice of the settings. `onDone` runs when it is over: said to the end (`cut` is false), cut, or never begun. */
+  const speakAloud = (text: string, onDone: (cut: boolean) => void): void => {
+    const settings = store.getState().settings;
+    const voice = settings?.voice;
+    if (!voice?.ttsEnabled) {
+      onDone(false);
+      return;
+    }
+    // A reply replaces the one before it, also when that one is not playing yet.
+    cancelSpeech();
+    const epoch = speechEpoch;
+    const { setSpeaking, setOrb, pulseOrb } = store.getState();
+    const callbacks = {
+      onStart: () => {
+        setSpeaking(true);
+        setOrb('speaking');
+      },
+      onBoundary: () => pulseOrb(),
+      onEnd: () => {
+        setSpeaking(false);
+        if (!store.getState().listening) setOrb('idle');
+        // A cut (`cancelSpeech`) moves the count on before it ends the speech that is playing.
+        onDone(epoch !== speechEpoch);
+      },
+    };
+    const speakWithSystemVoice = (): void => {
+      void speaker.speak(text, {
+        voiceUri: voice.ttsVoiceUri,
+        rate: voice.ttsRate,
+        ...callbacks,
+      });
+    };
+
+    const azureReady = Boolean(settings?.ai.useAzureSpeech && settings.secrets.speechKey);
+    const engines = resolveEngines(voice, availability(false, azureReady));
+    if (engines.tts === 'natural' || engines.tts === 'elevenlabs') {
+      // Any problem with the natural voice (model missing, engine busy) falls back to Windows.
+      naturalSpeaker.speak(text, callbacks).catch(speakWithSystemVoice);
+      return;
+    }
+
+    if (engines.tts !== 'azure' || !settings?.ai.useAzureSpeech) {
+      speakWithSystemVoice();
+      return;
+    }
+    // Azure neural voice; any problem falls back to the installed Windows voice.
+    pendingSpeechEnd = callbacks.onEnd;
+    void prepareAzure().then((azure) => {
+      // Stopped, or replaced by a newer reply, while the token was fetched.
+      if (epoch !== speechEpoch) return;
+      pendingSpeechEnd = null;
+      if (!azure) {
+        speakWithSystemVoice();
+        return;
+      }
+      try {
+        azureSpeaker.speak(azure.sdk, azure.token, text, {
+          voice: voice.azureVoice,
+          rate: voice.ttsRate,
+          ...callbacks,
+        });
+      } catch {
+        speakWithSystemVoice();
+      }
+    });
   };
 
   const hooks: VoiceHooks = {
     speak(text) {
-      const settings = store.getState().settings;
-      const voice = settings?.voice;
-      if (!voice?.ttsEnabled) return;
-      // A reply replaces the one before it, also when that one is not playing yet.
-      cancelSpeech();
-      const epoch = speechEpoch;
-      const { setSpeaking, setOrb, pulseOrb } = store.getState();
-      const callbacks = {
-        onStart: () => {
-          setSpeaking(true);
-          setOrb('speaking');
-        },
-        onBoundary: () => pulseOrb(),
-        onEnd: () => {
-          setSpeaking(false);
-          if (!store.getState().listening) setOrb('idle');
-        },
-      };
-      const speakWithSystemVoice = (): void => {
-        void speaker.speak(text, {
-          voiceUri: voice.ttsVoiceUri,
-          rate: voice.ttsRate,
-          ...callbacks,
-        });
-      };
-
-      const azureReady = Boolean(settings?.ai.useAzureSpeech && settings.secrets.speechKey);
-      const engines = resolveEngines(voice, availability(false, azureReady));
-      if (engines.tts === 'natural' || engines.tts === 'elevenlabs') {
-        // Any problem with the natural voice (model missing, engine busy) falls back to Windows.
-        naturalSpeaker.speak(text, callbacks).catch(speakWithSystemVoice);
-        return;
-      }
-
-      if (engines.tts !== 'azure' || !settings?.ai.useAzureSpeech) {
-        speakWithSystemVoice();
-        return;
-      }
-      // Azure neural voice; any problem falls back to the installed Windows voice.
-      pendingSpeechEnd = callbacks.onEnd;
-      void prepareAzure().then((azure) => {
-        // Stopped, or replaced by a newer reply, while the token was fetched.
-        if (epoch !== speechEpoch) return;
-        pendingSpeechEnd = null;
-        if (!azure) {
-          speakWithSystemVoice();
-          return;
-        }
-        try {
-          azureSpeaker.speak(azure.sdk, azure.token, text, {
-            voice: voice.azureVoice,
-            rate: voice.ttsRate,
-            ...callbacks,
-          });
-        } catch {
-          speakWithSystemVoice();
-        }
-      });
+      speakAloud(text, () => undefined);
     },
     stopSpeaking() {
       cancelSpeech();
     },
-    startListening,
+    startListening: (source) => startListening(source),
     stopListening(submitText) {
       // The end of what the user says (the hotkey let go, the button) sends what was heard; anything else is a stop. The words
       // that are being read are not taken back by it: only a stop that takes the request back does that.
@@ -655,6 +738,16 @@ export function createVoiceSystem({ bridge, submit }: VoiceSystemDeps): VoiceSys
     playEarcon,
   };
 
+  // Voice is never a way to approve anything: while a question of Guardian is open the loop ends and nothing that is heard is
+  // sent, and it is the card in the bar that is the question.
+  const asking = (cards: readonly { kind: string }[]): boolean =>
+    cards.some((card) => card.kind === 'confirm');
+  const offCards = store.subscribe((state, previous) => {
+    const open = asking(state.cards);
+    if (open !== asking(previous.cards)) dispatch({ type: 'gate', open });
+  });
+  if (asking(store.getState().cards)) dispatch({ type: 'gate', open: true });
+
   return {
     hooks,
     levelRef,
@@ -662,10 +755,17 @@ export function createVoiceSystem({ bridge, submit }: VoiceSystemDeps): VoiceSys
       if (loop.capture === 'listening') endCapture();
       else void startListening('api');
     },
+    toggleConversation() {
+      const wasConversation = loop.mode === 'conversation';
+      // What the user asked for before (a request that is under way) gives way to what they ask for now.
+      if (loop.mode !== 'idle') dispatch({ type: 'stop' });
+      if (!wasConversation) void startListening('api', 'conversation');
+    },
     dispose() {
       progressOff?.();
       offSpeechState();
       offShow();
+      offCards();
       dispatch({ type: 'stop' });
       cancelSpeech();
       void naturalSpeaker.dispose();

@@ -5,8 +5,10 @@ import type {
   SynthesizeResult,
   VoiceModelState,
 } from '@shared/ipc/types';
+import type { ConfirmCard } from '@shared/cards';
 import type { SettingsView } from '@shared/settings';
 import type { SpeechPackId } from '@shared/speech/packs';
+import type { VoiceReply } from '@renderer/assistant/controller';
 import { useAssistantStore } from '@renderer/assistant/store';
 import type { AzureSpeakOptions } from '@renderer/assistant/voice/azure';
 import { createVoiceSystem, type VoiceSystem } from '@renderer/assistant/voice/system';
@@ -206,7 +208,9 @@ async function boot(options: BootOptions = {}) {
     ...options.handlers,
   });
   store().setSettings(options.settings ?? VIEW);
-  const submit = vi.fn<(text: string) => Promise<void>>(() => Promise.resolve());
+  const submit = vi.fn<(text: string) => Promise<VoiceReply>>(() =>
+    Promise.resolve({ speech: null }),
+  );
   const system = createVoiceSystem({ bridge: fake.bridge, submit });
   systems.push(system);
   await settle();
@@ -382,7 +386,7 @@ describe('the voice system: an ordinary turn', () => {
 
   it('starts a capture of its own when listening is asked for again while the first request is being answered, and what the first answer says late changes nothing', async () => {
     const bed = await boot();
-    const answer = deferred();
+    const answer = deferred<VoiceReply>();
     bed.submit.mockImplementationOnce(() => answer.promise);
     const first = await bed.listen();
     bed.utter(first);
@@ -394,7 +398,7 @@ describe('the voice system: an ordinary turn', () => {
     expect(hoisted.openMic).toHaveBeenCalledTimes(2);
     expect(ui()).toMatchObject({ listening: true, orb: 'listening' });
 
-    answer.resolve();
+    answer.resolve({ speech: null });
     await settle();
     expect(ui().listening).toBe(true);
     expect(second.stop).not.toHaveBeenCalled();
@@ -1052,6 +1056,432 @@ describe('the voice system: the natural voice', () => {
   });
 });
 
+describe('the voice system: a conversation', () => {
+  const ASK: ConfirmCard = {
+    kind: 'confirm',
+    id: 'card-1',
+    createdAt: 1,
+    confirmId: 'confirm-1',
+    action: 'agent-action',
+    title: 'Click "Send" in Mail',
+    confirmLabel: 'Allow',
+    danger: true,
+  };
+
+  /** Asks for a conversation and lets its microphone open. */
+  const converse = async (bed: Bed): Promise<FakeMic> => {
+    bed.system.toggleConversation();
+    await settle();
+    const mic = bed.open(bed.opens.length - 1);
+    await settle();
+    return mic;
+  };
+
+  /** The user says `text` on the capture `mic`, which the `index`th recognizer reads, and the request is sent. */
+  const say = async (bed: Bed, mic: FakeMic, index: number, text: string): Promise<void> => {
+    bed.utter(mic);
+    recognition(index).decoded(text);
+    await settle();
+  };
+
+  it('begins when the user asks for it, with the microphone and the indicator of any capture, and tells the bar', async () => {
+    const bed = await boot();
+    expect(store().conversation).toBe(false);
+
+    await converse(bed);
+
+    expect(hoisted.openMic).toHaveBeenCalledTimes(1);
+    expect(ui()).toMatchObject({ listening: true, orb: 'listening' });
+    expect(store().conversation).toBe(true);
+  });
+
+  it('says the answer, and opens the microphone for the next request only when it has been said', async () => {
+    const bed = await boot({ settings: SYSTEM_VOICE });
+    bed.submit.mockResolvedValueOnce({ speech: 'It is ten o clock.' });
+    const first = await converse(bed);
+
+    await say(bed, first, 0, 'what time is it');
+
+    expect(bed.submit).toHaveBeenCalledWith('what time is it');
+    expect(bed.synth.speak).toHaveBeenCalledTimes(1);
+    const utterance = bed.synth.speak.mock.calls[0]?.[0];
+    expect(utterance?.text).toBe('It is ten o clock.');
+    utterance?.onstart?.();
+    expect(ui()).toMatchObject({ listening: false, speaking: true, orb: 'speaking' });
+    expect(hoisted.openMic).toHaveBeenCalledTimes(1);
+
+    utterance?.onend?.();
+    await settle();
+    expect(hoisted.openMic).toHaveBeenCalledTimes(2);
+    bed.open(1);
+    await settle();
+    expect(ui()).toMatchObject({ listening: true, speaking: false });
+    expect(store().conversation).toBe(true);
+  });
+
+  it('goes on to the next request at once when the answer has nothing to say', async () => {
+    const bed = await boot({ settings: SYSTEM_VOICE });
+    const first = await converse(bed);
+
+    await say(bed, first, 0, 'open notepad');
+
+    expect(bed.synth.speak).not.toHaveBeenCalled();
+    expect(hoisted.openMic).toHaveBeenCalledTimes(2);
+  });
+
+  it('goes on to the next request when the voice is switched off while the answer is said: there is nothing to wait for', async () => {
+    const bed = await boot({
+      settings: settingsWith((view) => {
+        view.voice.ttsEnabled = false;
+      }),
+    });
+    bed.submit.mockResolvedValueOnce({ speech: 'It is ten o clock.' });
+    const first = await converse(bed);
+
+    await say(bed, first, 0, 'what time is it');
+
+    expect(bed.synth.speak).not.toHaveBeenCalled();
+    expect(hoisted.openMic).toHaveBeenCalledTimes(2);
+  });
+
+  it('ends with a notice when nobody speaks in the time that it waits for the next request, and the microphone is let go of', async () => {
+    const bed = await boot();
+    const first = await converse(bed);
+    await say(bed, first, 0, 'open notepad');
+    const second = bed.open(1);
+    await settle();
+
+    bed.frames.run(79);
+    expect(second.stop).not.toHaveBeenCalled();
+    bed.frames.run(1);
+    await settle();
+
+    expect(second.stop).toHaveBeenCalledTimes(1);
+    expect(store().notice?.text).toBe('The conversation is over.');
+    expect(store().conversation).toBe(false);
+    expect(ui().listening).toBe(false);
+    expect(hoisted.openMic).toHaveBeenCalledTimes(2);
+  });
+
+  it('is ended by the user with the same button, and says nothing of it', async () => {
+    const bed = await boot();
+    const mic = await converse(bed);
+
+    bed.system.toggleConversation();
+    await settle();
+
+    expect(mic.stop).toHaveBeenCalledTimes(1);
+    expect(store().conversation).toBe(false);
+    expect(store().notice).toBeNull();
+    expect(ui().listening).toBe(false);
+    expect(bed.submit).not.toHaveBeenCalled();
+  });
+
+  it('is ended by a stop while the answer is said: the speech is cut, and the microphone does not open again', async () => {
+    const bed = await boot({ settings: SYSTEM_VOICE });
+    bed.submit.mockResolvedValueOnce({ speech: 'It is ten o clock.' });
+    const first = await converse(bed);
+    await say(bed, first, 0, 'what time is it');
+    const utterance = bed.synth.speak.mock.calls[0]?.[0];
+    utterance?.onstart?.();
+
+    // What the bar does for Escape and for "stop": the speech first, and then the loop.
+    bed.hooks.stopSpeaking();
+    expect(hoisted.openMic).toHaveBeenCalledTimes(1);
+    bed.hooks.stopListening(false);
+    await settle();
+
+    expect(bed.synth.cancel).toHaveBeenCalled();
+    expect(store().conversation).toBe(false);
+    expect(ui()).toMatchObject({ listening: false, speaking: false });
+    expect(hoisted.openMic).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not go on listening when the speech is cut and nothing says that the conversation is over: the loop waits for the stop', async () => {
+    const bed = await boot({ settings: SYSTEM_VOICE });
+    bed.submit.mockResolvedValueOnce({ speech: 'It is ten o clock.' });
+    const first = await converse(bed);
+    await say(bed, first, 0, 'what time is it');
+
+    bed.hooks.stopSpeaking();
+    await settle();
+
+    expect(hoisted.openMic).toHaveBeenCalledTimes(1);
+    expect(store().conversation).toBe(true);
+  });
+
+  it('does not say an answer that comes after a stop, and does not listen again', async () => {
+    const bed = await boot({ settings: SYSTEM_VOICE });
+    const answer = deferred<VoiceReply>();
+    bed.submit.mockImplementationOnce(() => answer.promise);
+    const first = await converse(bed);
+    await say(bed, first, 0, 'what time is it');
+
+    bed.hooks.stopListening(false);
+    answer.resolve({ speech: 'It is ten o clock.' });
+    await settle();
+
+    expect(bed.synth.speak).not.toHaveBeenCalled();
+    expect(hoisted.openMic).toHaveBeenCalledTimes(1);
+    expect(store().conversation).toBe(false);
+  });
+
+  it('begins in the middle of a request by voice by ending that request first: its answer is not said, and one microphone is open', async () => {
+    const bed = await boot({ settings: SYSTEM_VOICE });
+    const answer = deferred<VoiceReply>();
+    bed.submit.mockImplementationOnce(() => answer.promise);
+    const first = await bed.listen();
+    await say(bed, first, 0, 'what time is it');
+
+    bed.system.toggleConversation();
+    await settle();
+    bed.open(1);
+    await settle();
+    answer.resolve({ speech: 'It is ten o clock.' });
+    await settle();
+
+    expect(bed.synth.speak).not.toHaveBeenCalled();
+    expect(store().conversation).toBe(true);
+    expect(ui().listening).toBe(true);
+    expect(hoisted.openMic).toHaveBeenCalledTimes(2);
+  });
+
+  it('is ended by a question of Guardian, and does not begin while it is open: voice is never a way to answer it', async () => {
+    const bed = await boot();
+    const mic = await converse(bed);
+
+    store().addCards([ASK]);
+    await settle();
+
+    expect(mic.stop).toHaveBeenCalledTimes(1);
+    expect(store().conversation).toBe(false);
+    expect(store().notice?.text).toBe('Please look at the screen.');
+
+    bed.system.toggleConversation();
+    await settle();
+    expect(hoisted.openMic).toHaveBeenCalledTimes(1);
+    expect(store().conversation).toBe(false);
+
+    store().replaceCard((card) => card.id === ASK.id, null);
+    bed.system.toggleConversation();
+    await settle();
+    expect(hoisted.openMic).toHaveBeenCalledTimes(2);
+    expect(store().conversation).toBe(true);
+  });
+
+  it('goes on to the next request when there are no words in the answer to say: there would be no end of them to wait for', async () => {
+    const bed = await boot({ settings: SYSTEM_VOICE });
+    bed.submit.mockResolvedValueOnce({ speech: '  ' });
+    const first = await converse(bed);
+
+    await say(bed, first, 0, 'what time is it');
+
+    expect(bed.synth.speak).not.toHaveBeenCalled();
+    expect(hoisted.openMic).toHaveBeenCalledTimes(2);
+  });
+
+  it('goes on to the next request when the request could not be sent: what went wrong is shown by the bar', async () => {
+    const bed = await boot({ settings: SYSTEM_VOICE });
+    bed.submit.mockRejectedValueOnce(new Error('the main process is not there'));
+    const first = await converse(bed);
+
+    await say(bed, first, 0, 'what time is it');
+
+    expect(hoisted.openMic).toHaveBeenCalledTimes(2);
+    expect(store().conversation).toBe(true);
+  });
+
+  it('does not begin while a question of Guardian was already open when the system was made', async () => {
+    store().addCards([ASK]);
+    const bed = await boot();
+
+    bed.system.toggleConversation();
+    await settle();
+
+    expect(hoisted.openMic).not.toHaveBeenCalled();
+    expect(store().conversation).toBe(false);
+    expect(store().notice?.text).toBe('Please look at the screen.');
+  });
+
+  describe('and the clock', () => {
+    const flush = async (): Promise<void> => {
+      await vi.advanceTimersByTimeAsync(0);
+    };
+
+    /** Fake timers from here on, for the timers of the system, and `Date`, which they are measured against. */
+    const watchClock = (): void => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    };
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('goes on to the next request when the engine never says that the speech is over, after the time that it may take', async () => {
+      const bed = await boot({ settings: SYSTEM_VOICE });
+      bed.submit.mockResolvedValueOnce({ speech: 'It is ten o clock.' });
+      watchClock();
+      bed.system.toggleConversation();
+      await flush();
+      const first = bed.open(0);
+      await flush();
+      bed.utter(first);
+      recognition(0).decoded('what time is it');
+      await flush();
+      expect(bed.synth.speak).toHaveBeenCalledTimes(1);
+      const utterance = bed.synth.speak.mock.calls[0]?.[0];
+      utterance?.onstart?.();
+
+      // Fifteen seconds and a hundred and fifty milliseconds for each of its eighteen characters.
+      await vi.advanceTimersByTimeAsync(17_699);
+      expect(hoisted.openMic).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(1);
+
+      expect(hoisted.openMic).toHaveBeenCalledTimes(2);
+      expect(bed.synth.cancel).toHaveBeenCalled();
+      expect(ui().speaking).toBe(false);
+    });
+
+    it('cuts the speech of a request by voice that no engine ends, after the time that it may take, and the bar is quiet', async () => {
+      const bed = await boot({ settings: SYSTEM_VOICE });
+      bed.submit.mockResolvedValueOnce({ speech: 'It is ten o clock.' });
+      watchClock();
+      void bed.hooks.startListening('hotkey');
+      await flush();
+      const mic = bed.open(0);
+      await flush();
+      bed.utter(mic);
+      recognition(0).decoded('what time is it');
+      await flush();
+      const utterance = bed.synth.speak.mock.calls[0]?.[0];
+      utterance?.onstart?.();
+      expect(ui().speaking).toBe(true);
+
+      await vi.advanceTimersByTimeAsync(17_700);
+
+      expect(bed.synth.cancel).toHaveBeenCalled();
+      expect(ui()).toMatchObject({ speaking: false, orb: 'idle' });
+      expect(hoisted.openMic).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not wait for a speech that was said to the end: its time is not counted again', async () => {
+      const bed = await boot({ settings: SYSTEM_VOICE });
+      bed.submit.mockResolvedValueOnce({ speech: 'It is ten o clock.' });
+      watchClock();
+      bed.system.toggleConversation();
+      await flush();
+      const first = bed.open(0);
+      await flush();
+      bed.utter(first);
+      recognition(0).decoded('what time is it');
+      await flush();
+      const utterance = bed.synth.speak.mock.calls[0]?.[0];
+      utterance?.onstart?.();
+      utterance?.onend?.();
+      await flush();
+      expect(hoisted.openMic).toHaveBeenCalledTimes(2);
+      bed.synth.cancel.mockClear();
+
+      await vi.advanceTimersByTimeAsync(60_000);
+
+      expect(bed.synth.cancel).not.toHaveBeenCalled();
+    });
+
+    it('is not cut in the middle of an answer that is being said when its ten minutes end: it ends when the answer has been said', async () => {
+      const bed = await boot({ settings: SYSTEM_VOICE });
+      bed.submit.mockResolvedValueOnce({ speech: 'It is ten o clock.' });
+      watchClock();
+      bed.system.toggleConversation();
+      await flush();
+      const first = bed.open(0);
+      await flush();
+      // The user says their request just before the conversation is over, and the answer is still being said when it is.
+      await vi.advanceTimersByTimeAsync(10 * 60_000 - 5_000);
+      bed.utter(first);
+      recognition(0).decoded('what time is it');
+      await flush();
+      const utterance = bed.synth.speak.mock.calls[0]?.[0];
+      utterance?.onstart?.();
+
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(ui().speaking).toBe(true);
+      expect(store().conversation).toBe(true);
+      expect(store().notice).toBeNull();
+
+      utterance?.onend?.();
+      await flush();
+      expect(store().notice?.text).toBe('The conversation is over.');
+      expect(store().conversation).toBe(false);
+      expect(hoisted.openMic).toHaveBeenCalledTimes(1);
+    });
+
+    it('arms no timer for the end of the conversation while the microphone is closed: there is nothing to end then, and a timer that is due at once would run for ever', async () => {
+      const timersWhileAnswered = async (conversation: boolean): Promise<number> => {
+        resetWorld();
+        const bed = await boot();
+        bed.submit.mockImplementationOnce(() => deferred<VoiceReply>().promise);
+        watchClock();
+        if (conversation) bed.system.toggleConversation();
+        else void bed.hooks.startListening('hotkey');
+        await flush();
+        const mic = bed.open(0);
+        await flush();
+        bed.utter(mic);
+        recognition(0).decoded('open notepad');
+        await flush();
+        const count = vi.getTimerCount();
+        vi.useRealTimers();
+        return count;
+      };
+
+      const oneRequest = await timersWhileAnswered(false);
+      const conversation = await timersWhileAnswered(true);
+
+      expect(conversation).toBe(oneRequest);
+    });
+
+    it('ends the wait for the next request when its time is over even though no frame runs (a window that is hidden runs none)', async () => {
+      const bed = await boot();
+      watchClock();
+      bed.system.toggleConversation();
+      await flush();
+      const first = bed.open(0);
+      await flush();
+      bed.utter(first);
+      recognition(0).decoded('open notepad');
+      await flush();
+      const second = bed.open(1);
+      await flush();
+      expect(ui().listening).toBe(true);
+
+      await vi.advanceTimersByTimeAsync(7_999);
+      expect(second.stop).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+
+      expect(second.stop).toHaveBeenCalledTimes(1);
+      expect(store().notice?.text).toBe('The conversation is over.');
+      expect(store().conversation).toBe(false);
+    });
+
+    it('is over ten minutes after it began, whatever is said in it, and the microphone is let go of', async () => {
+      const bed = await boot();
+      watchClock();
+      bed.system.toggleConversation();
+      await flush();
+      const mic = bed.open(0);
+      await flush();
+
+      await vi.advanceTimersByTimeAsync(10 * 60_000 - 1);
+      expect(mic.stop).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+
+      expect(mic.stop).toHaveBeenCalledTimes(1);
+      expect(store().notice?.text).toBe('The conversation is over.');
+      expect(store().conversation).toBe(false);
+    });
+  });
+});
+
 describe('the voice system: every walk through it', () => {
   propertyAsync(
     'never has two microphones open, shows the indicator only while one is open, sends each request once, and sends none that a stop took back',
@@ -1060,9 +1490,9 @@ describe('the voice system: every walk through it', () => {
       const bed = await boot();
       /** Every microphone that was handed to the system, and the requests that are still being answered. */
       const mics: FakeMic[] = [];
-      const answers: Array<Deferred<void>> = [];
+      const answers: Array<Deferred<VoiceReply>> = [];
       bed.submit.mockImplementation(() => {
-        const answer = deferred();
+        const answer = deferred<VoiceReply>();
         answers.push(answer);
         return answer.promise;
       });
@@ -1109,7 +1539,7 @@ describe('the voice system: every walk through it', () => {
           bed.hooks.stopListening(false);
         },
         () => bed.system.toggleListening(),
-        () => random.pick(answers).resolve(),
+        () => random.pick(answers).resolve({ speech: null }),
       ];
       // What can be done now: an action that waits for something that is not there is not chosen.
       const possible = (index: number): boolean => {

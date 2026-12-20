@@ -5,8 +5,16 @@ import type {
   StreamEvent,
   TimerFiredEvent,
 } from '@shared/ipc/types';
-import type { Card, CardAction, ConfirmCard, StatusCard, TimerCard } from '@shared/cards';
+import type {
+  AnswerCard,
+  Card,
+  CardAction,
+  ConfirmCard,
+  StatusCard,
+  TimerCard,
+} from '@shared/cards';
 import { isTaskFinished, taskCardOf, type TaskControl, type TaskView } from '@shared/hive/task';
+import { spokenAnswer } from '@shared/speech/text';
 import { showToast } from '@renderer/components/Toast';
 import { describeCard, useAssistantStore } from './store';
 
@@ -20,6 +28,19 @@ export interface VoiceHooks {
   /** `submit` sends the recognised text as a command, otherwise it is discarded. */
   stopListening(submit: boolean): void;
   playEarcon(kind: EarconKind): void;
+}
+
+/** What a request by voice is answered with, once its answer is whole: the words that the voice loop says, or none. */
+export interface VoiceReply {
+  speech: string | null;
+}
+
+const NO_REPLY: VoiceReply = { speech: null };
+
+/** The answer of a model that is still being made, in the cards of an answer to a request. */
+function streamingAnswer(cards: readonly Card[]): AnswerCard | null {
+  const found = cards.find((card): card is AnswerCard => card.kind === 'answer' && card.streaming);
+  return found ?? null;
 }
 
 const AUTO_CLOSE_SETTLE_MS = 250;
@@ -66,6 +87,8 @@ export class AssistantController {
    * spoken, as it always was.
    */
   private stopEpoch = 0;
+  /** The requests by voice in a conversation that wait for the answer of a model to be whole, to say it. */
+  private readonly wholeWaiters = new Set<{ cardId: string; resolve: (whole: boolean) => void }>();
   private voice: VoiceHooks;
 
   constructor(
@@ -87,7 +110,12 @@ export class AssistantController {
         (event) => void this.voice.startListening(event.source),
       ),
       bridge.on('assistant:stopListening', (event) => this.voice.stopListening(event.submit)),
-      bridge.on('assistant:stopSpeaking', () => this.voice.stopSpeaking()),
+      // Every stop (Esc, "stop", a Stop button) says this to the bar: the voice loop ends with the speech, and a conversation
+      // does not go on listening.
+      bridge.on('assistant:stopSpeaking', () => {
+        this.voice.stopSpeaking();
+        this.voice.stopListening(false);
+      }),
       bridge.on('assistant:stream', (event) => this.onStream(event)),
       bridge.on('assistant:timerFired', (event) => this.onTimerFired(event)),
       bridge.on('assistant:cardUpdate', (event) => this.onCardUpdate(event)),
@@ -142,6 +170,7 @@ export class AssistantController {
       for (const off of offs) off();
       offSpeaking();
       this.clearAutoClose();
+      this.releaseWaiters();
     };
   }
 
@@ -154,6 +183,7 @@ export class AssistantController {
 
   private async onShow(event: AssistantShowEvent): Promise<void> {
     this.clearAutoClose();
+    this.releaseWaiters();
     const state = this.store.getState();
     state.reset();
     state.noteShown(event);
@@ -182,6 +212,7 @@ export class AssistantController {
     if (reason !== 'blur') this.stopEpoch += 1;
     this.hiddenAt = Date.now();
     this.clearAutoClose();
+    this.releaseWaiters();
     this.voice.stopListening(false);
     this.voice.stopSpeaking();
     this.store.getState().setVisible(false);
@@ -192,6 +223,7 @@ export class AssistantController {
     this.hideEpoch += 1;
     this.stopEpoch += 1;
     this.clearAutoClose();
+    this.releaseWaiters();
     // Main is asked first. Ending the speech here tells main that the bar stopped speaking, and the stop that Esc asks
     // for has to find the bar speaking to count it; the messages arrive in the order that they were sent.
     const closing = this.bridge.invoke('assistant:close', { reason });
@@ -212,12 +244,19 @@ export class AssistantController {
 
   async submitInput(): Promise<void> {
     const text = this.store.getState().input;
+    // A request that is typed ends what the voice loop was doing: a conversation does not go on beside it.
+    if (text.trim().length > 0) this.voice.stopListening(false);
     await this.submit(text, 'text');
   }
 
-  async submit(text: string, source: 'text' | 'voice' | 'chip' | 'circle'): Promise<void> {
+  /**
+   * Sends a request. A request by voice is answered with the words that the voice loop says (`VoiceReply`), once its answer is
+   * whole: the loop plays them when it is its turn, and a stop before that drops them. A request from anywhere else is spoken
+   * by the bar itself, and its reply has nothing in it.
+   */
+  async submit(text: string, source: 'text' | 'voice' | 'chip' | 'circle'): Promise<VoiceReply> {
     const trimmed = text.trim();
-    if (trimmed.length === 0) return;
+    if (trimmed.length === 0) return NO_REPLY;
     this.clearAutoClose();
     this.recallOffset = -1;
     const state = this.store.getState();
@@ -233,28 +272,40 @@ export class AssistantController {
       // The bar was closed or stopped while the request was under way (Esc, a click on the backdrop, the hotkey): the answer is
       // not for this bar any more. It is not spoken, shown or acted on: the next showing starts empty, and the request is in
       // the history. (A click away only hides the bar: the answer is still spoken, and is not held back by it.)
-      if (epoch !== this.stopEpoch) return;
+      if (epoch !== this.stopEpoch) return NO_REPLY;
       const next = this.store.getState();
       next.setPending(false);
       next.setTranscript({ partial: '' });
       next.addCards(result.cards);
       if (result.pin) await this.setPinned(true);
       // The pin takes a round trip to the main process, in which the bar can be closed too.
-      if (epoch !== this.stopEpoch) return;
+      if (epoch !== this.stopEpoch) return NO_REPLY;
 
+      const byVoice = source === 'voice';
       const wantsSpeech = next.settings?.voice.ttsEnabled ?? true;
+      // The answer of a model stays text, unless the user is in a conversation: then it is said, once it is whole.
+      const making =
+        byVoice && wantsSpeech && this.store.getState().conversation
+          ? streamingAnswer(result.cards)
+          : null;
+      let reply = NO_REPLY;
       if (result.speech && wantsSpeech) {
-        this.voice.speak(result.speech);
-      } else {
+        if (byVoice) reply = { speech: result.speech };
+        else this.voice.speak(result.speech);
+      } else if (making === null) {
         next.setOrb('idle');
       }
       if (result.closeNow) {
         await this.close('command');
-      } else if (result.autoCloseMs && !result.pin) {
+        return NO_REPLY;
+      }
+      // In a conversation the next request is on its way: the bar stays.
+      if (result.autoCloseMs && !result.pin && !this.store.getState().conversation) {
         this.scheduleAutoClose(result.autoCloseMs);
       }
+      return making === null ? reply : await this.sayWhole(making.id, epoch);
     } catch (error) {
-      if (epoch !== this.stopEpoch) return;
+      if (epoch !== this.stopEpoch) return NO_REPLY;
       const failed = this.store.getState();
       failed.setPending(false);
       failed.setOrb('error');
@@ -268,6 +319,39 @@ export class AssistantController {
       ]);
       this.voice.playEarcon('error');
       window.setTimeout(() => this.store.getState().setOrb('idle'), 900);
+      return NO_REPLY;
+    }
+  }
+
+  /** The words of the answer of a model once it is whole, for a conversation to say: none when it failed, was only code, or was stopped. */
+  private async sayWhole(cardId: string, epoch: number): Promise<VoiceReply> {
+    const whole = await this.untilWhole(cardId);
+    if (!whole || epoch !== this.stopEpoch) return NO_REPLY;
+    const card = this.store.getState().cards.find((candidate) => candidate.id === cardId);
+    const speech = card?.kind === 'answer' && !card.error ? spokenAnswer(card.markdown) : '';
+    if (speech === '') {
+      this.store.getState().setOrb('idle');
+      return NO_REPLY;
+    }
+    return { speech };
+  }
+
+  /** Resolves with true when the answer is whole (or failed), and with false when nobody wants it any more. */
+  private untilWhole(cardId: string): Promise<boolean> {
+    const card = this.store.getState().cards.find((candidate) => candidate.id === cardId);
+    // It can be whole already: the pin takes a round trip in which the rest of the answer comes.
+    if (card?.kind !== 'answer' || !card.streaming) return Promise.resolve(card?.kind === 'answer');
+    return new Promise((resolve) => {
+      this.wholeWaiters.add({ cardId, resolve });
+    });
+  }
+
+  /** What waits for the answer `cardId` is let go of (for any answer when none is named): `whole` says whether it is whole, or the wait is given up. */
+  private releaseWaiters(cardId?: string, whole = false): void {
+    for (const waiter of [...this.wholeWaiters]) {
+      if (cardId !== undefined && waiter.cardId !== cardId) continue;
+      this.wholeWaiters.delete(waiter);
+      waiter.resolve(whole);
     }
   }
 
@@ -506,6 +590,7 @@ export class AssistantController {
     if (event.done || event.error) {
       state.finishAnswer(event.cardId, event.error);
       if (event.error) this.voice.playEarcon('error');
+      this.releaseWaiters(event.cardId, true);
     }
   }
 
@@ -585,8 +670,8 @@ export class AssistantController {
     this.clearAutoClose();
     const attempt = (): void => {
       const state = this.store.getState();
-      // Never close while the user is talking, listening or the bar is pinned.
-      if (state.pinned || state.listening || state.pending) return;
+      // Never close while the user is talking, listening or the bar is pinned, and not in the middle of a conversation.
+      if (state.pinned || state.listening || state.pending || state.conversation) return;
       if (state.speaking || state.input.length > 0) {
         this.autoCloseTimer = window.setTimeout(attempt, AUTO_CLOSE_SETTLE_MS * 4);
         return;
