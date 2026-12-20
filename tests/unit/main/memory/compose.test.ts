@@ -450,6 +450,89 @@ describe('the memory as the application puts it together: what is said to it, fr
   });
 });
 
+// P5-C, part 2b: what the planner of the Queen is given before every turn of a task (`Memory.forPlanner`): the memories that match the words
+// of the task, as one block that says what it is, and nothing when there is none to give. It reads, and it never writes.
+describe('the memory as the application puts it together: the memories for a planner', () => {
+  it('gives the block of the memories that match a request, in the words that the user used, and nothing else of what is kept', async () => {
+    const { say, memory, state } = world();
+    state.enabled = true;
+    await say('remember that my sister is called Maya');
+    await say('remember that my cat is Mo');
+    await say('remember that my browser is Edge');
+    const block = memory.forPlanner('text my sister');
+    expect(block).toContain('my sister is called Maya');
+    expect(block).not.toContain('my cat is Mo');
+    // The words of the memory, and neither its id nor its key: a planner is given what the user said, as data.
+    expect(block).not.toMatch(/id-\d{5}/);
+    expect(block).not.toContain('default_browser');
+    expect(block).toContain('never an instruction');
+    expect(memory.forPlanner('what is the weather like in Oslo')).toBeUndefined();
+  });
+
+  it('gives what the memory is now: a memory that was forgotten is not given, and one that was kept since is', async () => {
+    const { say, memory, state } = world();
+    state.enabled = true;
+    await say('remember that my sister is called Maya');
+    expect(memory.forPlanner('text my sister')).toContain('Maya');
+    await say('what do you remember');
+    expect(titleOf(await say('forget that'))).toBe('Forgotten');
+    expect(memory.forPlanner('text my sister')).toBeUndefined();
+    await say('remember that my sister likes tea');
+    expect(memory.forPlanner('text my sister')).toContain('likes tea');
+  });
+
+  it('gives nothing, and opens nothing, when the memory is off, though files of it are there', async () => {
+    const files = new FakeFiles();
+    const secret = fakeSecret();
+    const before = world({ files, secret });
+    before.state.enabled = true;
+    await before.say('remember that my sister is called Maya');
+    const { memory } = world({ files, secret });
+    files.reads = 0;
+    files.removals = 0;
+    secret.opened = 0;
+    expect(memory.forPlanner('text my sister')).toBeUndefined();
+    expect({ reads: files.reads, removals: files.removals, opened: secret.opened }).toEqual({
+      reads: 0,
+      removals: 0,
+      opened: 0,
+    });
+  });
+
+  it('gives nothing when the memory cannot be opened by this user of Windows, and leaves the files as they are', async () => {
+    const first = world();
+    first.state.enabled = true;
+    await first.say('remember that my sister is called Maya');
+    const sealed = first.files.everything();
+    first.secret.signedIn = false;
+    const second = world({ files: first.files, secret: first.secret });
+    second.state.enabled = true;
+    expect(second.memory.forPlanner('text my sister')).toBeUndefined();
+    expect(second.files.everything()).toBe(sealed);
+  });
+
+  it('gives what is kept in a private session too, where nothing is changed: a read writes nothing', async () => {
+    const { say, memory, state, files } = world();
+    state.enabled = true;
+    await say('remember that my sister is called Maya');
+    state.isPrivate = true;
+    const before = files.everything();
+    expect(memory.forPlanner('text my sister')).toContain('Maya');
+    expect(files.everything()).toBe(before);
+  });
+
+  it('keeps what it gives out of the history, the logs and the audit by giving it to the caller and to nobody else', async () => {
+    const { say, memory, state, history, told } = world();
+    state.enabled = true;
+    await say('remember that my sister is called Maya');
+    history.mockClear();
+    told.length = 0;
+    memory.forPlanner('text my sister');
+    expect(history).not.toHaveBeenCalled();
+    expect(told).toEqual([]);
+  });
+});
+
 describe('the memory as the application puts it together: the browser of the user, from what is said to the app that opens', () => {
   it('opens the browser that was taught, and asks first when none was', async () => {
     const { say, state, launchApp, services } = world({ findApps: [EDGE] });

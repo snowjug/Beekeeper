@@ -725,6 +725,10 @@ export function bootstrap(mainDir: string): AppContext {
     services: () => services,
     commandSettings: () => toCommandSettings(settings.get(), ai.isConfigured()),
     turns: () => assistantService.getTurns(),
+    // The memories of the user that match a task are given to the model that plans it, before every turn of the task (a memory that is off, or
+    // holds nothing that matches, gives none), and only to a model on this PC: the chat runner gives them to a provider in the cloud only when
+    // it is told that it may.
+    memory: (request) => memory.forPlanner(request),
     isPrivate: () => privateSession.isOn(),
     logger,
     newId: randomUUID,

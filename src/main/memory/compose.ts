@@ -13,11 +13,13 @@ import type { MemoryService } from '../commands/types';
 import type { IpcRouter } from '../ipc/router';
 import type { SecretCipher } from '../services/secureKeys';
 import { MemoryAssistant } from './assistant';
+import { memoryBlock } from './block';
 import { createMemoryCipher } from './cipher';
 import { createDiskMemoryFiles } from './diskFiles';
 import { registerMemoryHandlers } from './handlers';
 import { MemoryFile } from './memoryFile';
 import type { MemoryFiles } from './ports';
+import { recall } from './recall';
 import { MemoryStore } from './store';
 import { preferredBrowser } from './typed';
 
@@ -49,6 +51,13 @@ export interface Memory {
   assistant: MemoryPort;
   /** What a command may know: the browser of the user, and nothing else. */
   commands: MemoryService;
+  /**
+   * The memories that match the words of a task, as the one block that its planner is given (`memoryBlock`), or nothing when there is none
+   * to give: the memory is off (the files are then not opened), cannot be opened by this user of Windows, is damaged, or holds nothing that
+   * matches. It is asked before every turn of a task, so that what was forgotten, or switched off, meanwhile is not given again. It reads, it
+   * never writes (a private session may read), and it never gives an id, a key or a value: only the words that the user used.
+   */
+  forPlanner: (request: string) => string | undefined;
   /** Answers the four channels of the page of the settings. */
   handle: (router: Pick<IpcRouter, 'handle'>) => void;
 }
@@ -74,6 +83,13 @@ export function createMemory(deps: MemoryDeps): Memory {
     // A memory that is off is not opened to be asked: the files are not read, nothing is decrypted, and no stale file is removed.
     commands: {
       browser: () => (store.mode().enabled ? preferredBrowser(store.view()) : { state: 'off' }),
+    },
+    forPlanner: (request) => {
+      if (!store.mode().enabled) return undefined;
+      const view = store.view();
+      if (view.state !== 'ready') return undefined;
+      const block = memoryBlock(recall(view.items, request).items);
+      return block === '' ? undefined : block;
     },
     handle: (router) => registerMemoryHandlers({ router, store }),
   };

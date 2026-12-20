@@ -103,4 +103,16 @@ describe('app.ts puts the memory in', () => {
       cancel: '() => assistantService.cancelMemory()',
     });
   });
+
+  it('gives the Queen the memories that match a task, from the memory that it made, so that the planner is given them before every turn (P5-C)', () => {
+    const queens = givenTo('createQueen');
+    expect(queens).toHaveLength(1);
+    expect(queens[0]?.memory).toBe('(request) => memory.forPlanner(request)');
+  });
+
+  it('does not say that a provider in the cloud may have the memories: the runner gives them to a model on this PC alone until the cloud switch of the settings is built', () => {
+    const runners = givenTo('createChatRunner');
+    expect(runners).toHaveLength(1);
+    expect(runners[0]).not.toHaveProperty('memoryAllowed');
+  });
 });
