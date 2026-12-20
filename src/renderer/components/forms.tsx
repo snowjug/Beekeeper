@@ -46,7 +46,7 @@ export function SettingsGroup({ title, footer, children, className = '' }: Setti
       {title ? (
         <h2
           id={titleId}
-          className="mb-2 px-1 text-[12px] font-semibold tracking-wide text-fg-muted uppercase"
+          className="mb-2 px-1 text-[12px] font-semibold tracking-wide text-fg-muted uppercase [overflow-wrap:anywhere]"
         >
           {title}
         </h2>
