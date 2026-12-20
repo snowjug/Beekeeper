@@ -79,6 +79,25 @@ describe('ui-tree.ps1', () => {
     expect(CODE).toContain('SetProcessDpiAwarenessContext(new IntPtr(-4))');
   });
 
+  it('goes on only when it is aware of the scaling of every monitor, judged by the awareness that it has and not by what the calls that ask for it return, and never falls back on the scaling of the system', () => {
+    // A call that is refused does not say that the process is not aware (it is refused for one that was made aware before, by its
+    // manifest or by another call), and a call that is accepted is not the end of it: what the process is, is asked for.
+    expect(CODE).toContain(
+      'return GetAwarenessFromDpiAwarenessContext(GetThreadDpiAwarenessContext());',
+    );
+    expect(CODE).not.toContain('SetProcessDPIAware');
+    expect(CODE).not.toMatch(/if \(SetProcessDpiAwarenessContext/);
+    // A window that is on a monitor whose scaling is not the one of the system would be read in other pixels than the probe's: no
+    // rectangle is given then, and the caller is told that reading is not available.
+    const asked = CODE.indexOf('$scaling = [Beekeeper.UiDpi]::Aware()');
+    const judged = CODE.indexOf("if ($scaling -ne 2) {\n  Exit-Failure 'unsupported'");
+    expect(asked).toBeGreaterThan(0);
+    expect(judged).toBeGreaterThan(asked);
+    expect(judged).toBeLessThan(
+      CODE.indexOf('[System.Windows.Automation.AutomationElement]::FromHandle'),
+    );
+  });
+
   it('reads the words that are in view and not the whole of a document', () => {
     expect(CODE).toContain('GetVisibleRanges()');
     expect(CODE).not.toContain('DocumentRange');

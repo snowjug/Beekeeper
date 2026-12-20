@@ -65,25 +65,33 @@ namespace Beekeeper
     public static class UiDpi
     {
         [DllImport("user32.dll")] private static extern bool SetProcessDpiAwarenessContext(IntPtr value);
-        [DllImport("user32.dll")] private static extern bool SetProcessDPIAware();
+        [DllImport("user32.dll")] private static extern IntPtr GetThreadDpiAwarenessContext();
+        [DllImport("user32.dll")] private static extern int GetAwarenessFromDpiAwarenessContext(IntPtr value);
 
-        // Rectangles of other programs are asked for in physical pixels: this process must not be scaled by Windows.
-        public static void Aware()
+        // Rectangles of other programs are asked for in the physical pixels of the monitor that they are on: this process must not
+        // be scaled by Windows. What it is asked for is the awareness of every monitor, and what comes back is the awareness that it
+        // has in the end (0 none, 1 of the system's scaling only, 2 of every monitor, -1 when that cannot be told), whatever the
+        // call that asks for it said: it says no for a process that was made aware before, which is as it should be.
+        public static int Aware()
         {
-            try
-            {
-                if (SetProcessDpiAwarenessContext(new IntPtr(-4))) { return; }
-            }
+            try { SetProcessDpiAwarenessContext(new IntPtr(-4)); }
             catch (EntryPointNotFoundException) { }
-            try { SetProcessDPIAware(); } catch (EntryPointNotFoundException) { }
+            try { return GetAwarenessFromDpiAwarenessContext(GetThreadDpiAwarenessContext()); }
+            catch (EntryPointNotFoundException) { return -1; }
         }
     }
 }
 '@
+$scaling = -1
 try {
   Import-CachedType -Name 'UiDpi' -Source $dpiSource -CacheDir $CacheDir
-  [Beekeeper.UiDpi]::Aware()
+  $scaling = [Beekeeper.UiDpi]::Aware()
 } catch {
+  Exit-Failure 'unsupported' 'The screen scaling could not be read.'
+}
+# A window on a monitor whose scaling is not the system's would be read in other pixels than the caller's (which it judges the
+# window by): no rectangle is given for it.
+if ($scaling -ne 2) {
   Exit-Failure 'unsupported' 'The screen scaling could not be read.'
 }
 
