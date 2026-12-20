@@ -20,21 +20,11 @@ import type { SystemApi } from '../system/types';
 
 export type { Logger } from '@shared/logger';
 import type { Logger } from '@shared/logger';
+// What the engine reads of a text (see text.ts) is in the shared folder: the assistant bar reads what it hears the same way.
+export type { NormalizedInput } from '@shared/assistant/normalize';
+import type { NormalizedInput } from '@shared/assistant/normalize';
 
 export type CommandGroup = 'apps-web' | 'info' | 'productivity' | 'system' | 'assistant';
-
-/** User text after normalisation (see text.ts). */
-export interface NormalizedInput {
-  /** Original text exactly as received. */
-  raw: string;
-  /**
-   * Lower-cased, wake phrase / politeness fillers removed, whitespace collapsed,
-   * trailing punctuation removed. Keeps %, :, ., ', + - * / ^ ( ) inside the text.
-   */
-  text: string;
-  /** `text` split on whitespace. */
-  tokens: string[];
-}
 
 export interface ParseContext {
   now: Date;
