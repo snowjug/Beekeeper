@@ -331,7 +331,7 @@ describe.skipIf(!available)('the real DeskDive, on a display of its own', () => 
     const engine = engineFor(launcher);
     await engine.observe(signal);
     const gone = new Promise<void>((resolve) => started[0]?.onExit(() => resolve()));
-    started[0]?.kill();
+    void started[0]?.kill();
     await gone;
     await expect(engine.observe(signal)).resolves.toMatchObject({ width: SCREEN.width });
     expect(started).toHaveLength(2);

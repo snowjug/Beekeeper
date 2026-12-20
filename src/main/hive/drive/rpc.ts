@@ -67,6 +67,8 @@ export class RpcClient {
   private readonly pending = new Map<number, Pending>();
   /** Settles when the program has really ended, which is later than it being asked to: ending it takes a moment. */
   readonly gone: Promise<void>;
+  /** What the program was asked to end besides itself (what it started): done once it has been, failed when it could not be. */
+  private teardown: Promise<void> = Promise.resolve();
 
   constructor(
     private readonly proc: SidecarProcess,
@@ -88,6 +90,14 @@ export class RpcClient {
   /** Why the program is gone, or null while it is not. */
   get closedReason(): string | null {
     return this.reason;
+  }
+
+  /**
+   * Settles when the program is gone and what it started has been ended too, which can take longer than the program (`gone`
+   * is the program alone). It rejects when what it started could not be ended.
+   */
+  get finished(): Promise<void> {
+    return this.gone.then(() => this.teardown);
   }
 
   request(method: string, params?: unknown, options: RequestOptions = {}): Promise<unknown> {
@@ -139,7 +149,14 @@ export class RpcClient {
   /** Ends the program and fails what waits for it. */
   close(): void {
     this.end('it was closed by Beekeeper', 'closed');
-    this.proc.kill();
+    this.kill();
+  }
+
+  /** Has the program ended, and remembers what that asks of the system besides it: `finished` tells when it is done. */
+  private kill(): void {
+    this.teardown = Promise.all([this.teardown, this.proc.kill()]).then(() => undefined);
+    // Whoever waits for `finished` is told of a failure; nobody else is troubled by it.
+    this.teardown.catch(() => undefined);
   }
 
   private send(message: unknown): void {
@@ -172,7 +189,7 @@ export class RpcClient {
   private tooLong(): void {
     this.options.logger.warn('DeskDive wrote a line longer than any reply, so it was ended');
     this.end('it wrote a line that is too long', 'protocol');
-    this.proc.kill();
+    this.kill();
   }
 
   private receive(text: string): void {

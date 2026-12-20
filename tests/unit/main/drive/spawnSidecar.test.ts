@@ -30,7 +30,7 @@ async function until(done: () => boolean, ms = 5000): Promise<void> {
 }
 
 afterEach(() => {
-  for (const proc of started.splice(0)) proc.kill();
+  for (const proc of started.splice(0)) void proc.kill();
 });
 
 describe('the environment a program is given', () => {
@@ -105,9 +105,9 @@ describe('a program that is started', () => {
   it('is ended by kill, and kill can be said again', async () => {
     const { proc, exit } = start('setInterval(()=>{},1000)');
     await new Promise((resolve) => setTimeout(resolve, 100));
-    proc.kill();
+    void proc.kill();
     expect(await exit).toMatch(/ended by SIGTERM|exited with code/);
-    proc.kill();
+    void proc.kill();
   });
 
   it('cannot be written to once it has ended', async () => {
@@ -159,7 +159,7 @@ describe('ending a program and what it started', () => {
       endTree,
     });
     await until(() => text().trim() !== '');
-    proc.kill();
+    void proc.kill();
     expect(await exit).toBe('ended by SIGKILL');
     expect(ended).toEqual([Number(text().trim())]);
   });
@@ -170,7 +170,7 @@ describe('ending a program and what it started', () => {
     });
     await until(() => text().trim() !== '');
     const asked = Date.now();
-    proc.kill();
+    void proc.kill();
     expect(await exit).toBe('ended by SIGKILL');
     // Not after the time that a program that was asked to end is given.
     expect(Date.now() - asked).toBeLessThan(1500);
@@ -208,6 +208,26 @@ describe('taskkill', () => {
     const run: ExecFileLike = (_file, _args, _options, done) => done(new Error('Access denied'));
     await expect(taskkillTree(1, run, { SystemRoot: 'C:\\Windows' })).rejects.toThrow(
       'Access denied',
+    );
+  });
+
+  it('does not say so when the process was not there to be ended (taskkill ends with 128): it ended by itself, and nothing is left for taskkill', async () => {
+    const run: ExecFileLike = (_file, _args, _options, done) =>
+      done(Object.assign(new Error('The process "1" not found.'), { code: 128 }));
+    await expect(taskkillTree(1, run, { SystemRoot: 'C:\\Windows' })).resolves.toBeUndefined();
+  });
+
+  it.each([
+    ['taskkill was refused (it ends with 1)', { code: 1 }],
+    [
+      'taskkill itself was ended for taking too long',
+      { code: null, killed: true, signal: 'SIGTERM' },
+    ],
+  ])('says so when %s', async (_what, fields) => {
+    const run: ExecFileLike = (_file, _args, _options, done) =>
+      done(Object.assign(new Error('taskkill failed'), fields));
+    await expect(taskkillTree(1, run, { SystemRoot: 'C:\\Windows' })).rejects.toThrow(
+      'taskkill failed',
     );
   });
 });

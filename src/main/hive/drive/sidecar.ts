@@ -13,11 +13,12 @@ export interface SidecarProcess {
   /** The program ended, or could not start. Told once. */
   onExit(listener: (reason: string) => void): void;
   /**
-   * Ends the program. Safe to call again. On Windows it is ended at once and nothing of it can run after that: a key or a
-   * button that it holds down stays down, so whoever lets go of a program that may hold one asks it to stop first (the
-   * engine does).
+   * Ends the program, and what it started. Safe to call again. On Windows the program is ended at once and nothing of it can
+   * run after that: a key or a button that it holds down stays down, so whoever lets go of a program that may hold one asks it
+   * to stop first (the engine does). What it started is ended on its own time, and what is returned settles when that is done:
+   * it rejects when that could not be done. A program that has nothing to end for it returns nothing.
    */
-  kill(): void;
+  kill(): void | Promise<void>;
 }
 
 export interface SidecarLauncher {

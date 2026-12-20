@@ -3,7 +3,7 @@
  * the one place that starts DeskDive: no shell, the arguments as a list, and an environment that holds only what a
  * program needs to run (nothing of Beekeeper's own, so no key or token can reach a program that was downloaded).
  */
-import { execFile, spawn, type ChildProcess } from 'node:child_process';
+import { execFile, spawn, type ChildProcess, type ExecFileException } from 'node:child_process';
 import { win32 } from 'node:path';
 import type { SidecarLauncher, SidecarProcess } from '../hive/drive/sidecar';
 
@@ -53,6 +53,13 @@ export type ExecFileLike = (
   done: (error: Error | null) => void,
 ) => unknown;
 
+/** taskkill ends with 128 when the process is not there (any more): it ended by itself first, and there is nothing left to end. */
+const TASKKILL_NO_SUCH_PROCESS = 128;
+
+function nothingLeftToEnd(error: Error): boolean {
+  return (error as ExecFileException).code === TASKKILL_NO_SUCH_PROCESS;
+}
+
 /**
  * Ends a process and everything that it started, by the id of the process: the signal that Node sends on Windows ends that
  * one process alone, and what it started stays, holding its files. Rejects when taskkill could not do it.
@@ -68,7 +75,7 @@ export function taskkillTree(
       taskkill,
       ['/PID', String(pid), '/T', '/F'],
       { windowsHide: true, timeout: END_TREE_TIMEOUT_MS },
-      (error) => (error === null ? resolve() : reject(error)),
+      (error) => (error === null || nothingLeftToEnd(error) ? resolve() : reject(error)),
     );
   });
 }
@@ -113,6 +120,8 @@ export function createSpawnLauncher(options: SpawnLauncherOptions = {}): Sidecar
       const logs: Array<(text: string) => void> = [];
       const exits: Array<(reason: string) => void> = [];
       let exited: string | null = null;
+      /** The end of the tree, once it was asked for: what `kill` settles with. */
+      let teardown: Promise<void> | null = null;
       const finish = (reason: string): void => {
         if (exited !== null) return;
         exited = reason;
@@ -167,23 +176,34 @@ export function createSpawnLauncher(options: SpawnLauncherOptions = {}): Sidecar
           if (exited !== null) listener(exited);
         },
         kill() {
+          // Asked again while it is being done: it is the same end, and taskkill is not run twice.
+          if (teardown !== null) return teardown;
           const running = child;
-          if (running === null || exited !== null) return;
+          if (running === null || exited !== null) return undefined;
           running.stdin?.destroy();
           const { pid } = running;
           if (endTree !== undefined && pid !== undefined) {
             // The signal ends this process alone on Windows: what it started would stay, and keep its files held. A tree that
-            // could not be ended is ended as the process alone is, at once.
-            new Promise<void>((resolve) => resolve(endTree(pid))).catch(() => {
-              if (exited === null) running.kill('SIGKILL');
-            });
+            // could not be ended is ended as the process alone is, at once; and the end of it fails, for whoever waits for it.
+            teardown = new Promise<void>((resolve) => resolve(endTree(pid))).catch(
+              (error: unknown) => {
+                if (exited === null) running.kill('SIGKILL');
+                throw error;
+              },
+            );
           } else {
             // On Windows this is an unconditional end, not a signal that the program can catch: nothing of it runs after it.
             running.kill('SIGTERM');
+            teardown = Promise.resolve();
           }
+          // Whoever does not wait for it is not troubled by a failure of it.
+          teardown.catch(() => undefined);
+          // The program alone is ended in the end, whatever taskkill is still doing: its own end is told as soon as it comes,
+          // and the end of what it started is what `kill` settles with.
           setTimeout(() => {
             if (exited === null) running.kill('SIGKILL');
           }, KILL_AFTER_MS).unref();
+          return teardown;
         },
       };
     },

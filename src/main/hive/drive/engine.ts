@@ -689,16 +689,32 @@ export class DeskDiveEngine implements DesktopPort {
     if (!this.retiring.has(client)) {
       const over = this.untilOver(client);
       this.retiring.set(client, over);
-      void over.then(() => this.retiring.delete(client));
+      // Whoever waits for it is told if it failed (`terminate`), and the log was (`untilOver`): it is not an unhandled one.
+      const forget = (): void => {
+        this.retiring.delete(client);
+      };
+      over.then(forget, forget);
     }
     if (stopFirst && !client.closed && !this.knownStopped(client)) void this.stopThenClose(client);
     else client.close();
   }
 
-  /** Settles when the program is gone and what it held down is let go of. It never fails. */
+  /**
+   * Settles when the program is gone, what it held down is let go of, and what it started has been ended. It fails when what
+   * it started could not be ended, which whoever waits for the end is told: its file may be held by it, and what is left
+   * running is not a program that is gone.
+   */
   private async untilOver(client: RpcClient): Promise<void> {
     await client.gone;
-    await this.letGoOfInput(client);
+    // What it held down is let go of as soon as it is gone, whatever it started is still doing.
+    const [, tree] = await Promise.allSettled([this.letGoOfInput(client), client.finished]);
+    if (tree.status === 'rejected') {
+      this.deps.logger.warn(
+        'What DeskDive started could not be ended, so it may still be running',
+        failureForLog(tree.reason),
+      );
+      throw new Error('The screen engine could not end everything that it started.');
+    }
   }
 
   private knownStopped(client: RpcClient): boolean {
