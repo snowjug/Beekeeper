@@ -189,6 +189,42 @@ const usable = (rect: UiRect): boolean =>
   Math.abs(rect.x) <= MAX_EXTENT_PX * 5 &&
   Math.abs(rect.y) <= MAX_EXTENT_PX * 5;
 
+/** Whether a place lies wholly inside another, the borders included (the same place is inside). */
+const within = (inner: UiRect, outer: UiRect): boolean =>
+  inner.x >= outer.x &&
+  inner.y >= outer.y &&
+  inner.x + inner.width <= outer.x + outer.width &&
+  inner.y + inner.height <= outer.y + outer.height;
+
+/** What a control is, in plain words, as it is told. */
+const kindOf = (entry: { kind: string }): string =>
+  singleLine(kindOfControlType(entry.kind), MAX_KIND_CHARS) || 'control';
+
+/**
+ * Where the boxes lie that this reader judges to hold a secret, by the names that the helper gave of them, once more and by its own
+ * words, and whether there is any. The helper does not walk under a box that it judges to hold a secret. When its judgment and this
+ * one differ (its list lags behind, or its matching goes wrong), it walked on under the box, and what it found there (the controls,
+ * the words) came with the reply and cannot be told from what is not under it but by where it lies: what is inside such a place is
+ * left out as the box is. A box whose place cannot be told is one of them all the same, though nothing can be left out by it.
+ */
+function secretPlaces(reply: Reply): { places: UiRect[]; found: boolean } {
+  const places: UiRect[] = [];
+  let found = false;
+  for (const entry of reply.controls) {
+    if (!WORD_KINDS.includes(kindOf(entry)) || !namesSecret(entry.name)) continue;
+    found = true;
+    const where = rectOf(entry);
+    if (usable(where)) places.push(where);
+  }
+  for (const entry of reply.texts) {
+    if (![entry.control, ...entry.named].some(namesSecret)) continue;
+    found = true;
+    const where = rectOf(entry);
+    if (usable(where)) places.push(where);
+  }
+  return { places, found };
+}
+
 /** Whether the window that was read is where the probe saw it, give or take the borders that are not drawn. */
 function samePlace(read: UiRect, probed: UiRect): boolean {
   if (read.width <= 0 || read.height <= 0) return false;
@@ -253,12 +289,13 @@ function stateOf(said: string): UiState {
 function controlsOf(
   reply: Reply,
   hidden: Concealed,
+  places: readonly UiRect[],
 ): { controls: UiControl[]; truncated: boolean } {
   const controls: UiControl[] = [];
   for (const entry of reply.controls) {
     const rect = rectOf(entry);
     if (!usable(rect)) continue;
-    const kind = singleLine(kindOfControlType(entry.kind), MAX_KIND_CHARS) || 'control';
+    const kind = kindOf(entry);
     // The helper gives no name and no id for a box that holds a secret (some providers put what is typed in the name). A box that
     // it gave a name that says so all the same (its list of words lags behind, or its matching went wrong) is given none here
     // either, as it is judged once more by the very words that the reader holds: only what is generic of it is told.
@@ -276,6 +313,8 @@ function controlsOf(
       }
       continue;
     }
+    // What lies inside such a box is left out too: the helper walked on under it.
+    if (places.some((place) => within(rect, place))) continue;
     const name = oneLine(entry.name, MAX_UI_NAME_CHARS, hidden);
     // What is shown of a name is cut short; the whole of it (as far as the helper kept it) is what two controls are told apart by.
     const whole = singleLine(entry.name, MAX_NAME_KEPT);
@@ -301,7 +340,11 @@ function controlsOf(
   return { controls: controls.slice(0, MAX_UI_CONTROLS), truncated };
 }
 
-function textsOf(reply: Reply, hidden: Concealed): { texts: UiText[]; cut: boolean } {
+function textsOf(
+  reply: Reply,
+  hidden: Concealed,
+  places: readonly UiRect[],
+): { texts: UiText[]; cut: boolean } {
   const texts: UiText[] = [];
   let left = reply.textCut;
   for (const entry of reply.texts) {
@@ -309,6 +352,11 @@ function textsOf(reply: Reply, hidden: Concealed): { texts: UiText[]; cut: boole
     // of the name was hidden from it, or its matching went wrong), its words are not passed on: every name that the helper
     // looked at is read as a person reads it.
     if ([entry.control, ...entry.named].some(namesSecret)) {
+      left = true;
+      continue;
+    }
+    // The words of a box that lies inside one that holds a secret are left out too: the helper walked on under it.
+    if (places.some((place) => within(rectOf(entry), place))) {
       left = true;
       continue;
     }
@@ -399,9 +447,13 @@ export function createWindowReader(deps: WindowReaderDeps): WindowReader {
         deps.logger.warn('The window that was read had another title when the reading was over');
         throw new UiReadError('changed');
       }
-      const { controls, truncated } = controlsOf(parsed.data, hidden);
-      const { texts, cut: textCut } = textsOf(parsed.data, hidden);
+      const secret = secretPlaces(parsed.data);
+      const { controls, truncated } = controlsOf(parsed.data, hidden, secret.places);
+      const { texts, cut: textCut } = textsOf(parsed.data, hidden, secret.places);
       const app = window.app == null ? '' : singleLine(window.app, MAX_APP_CHARS);
+      // A box that this reader judges to hold a secret and the helper did not is something that was left out on purpose, as the
+      // helper says of one that it judges: the read is not one that a wait can say that nothing changed on.
+      const left = secret.found;
       return {
         handle: window.handle,
         pid: window.pid,
@@ -412,8 +464,8 @@ export function createWindowReader(deps: WindowReaderDeps): WindowReader {
         texts,
         concealed: hidden.text(),
         truncated,
-        failed: parsed.data.failed,
-        ...(parsed.data.withheld ? { withheld: true as const } : {}),
+        failed: parsed.data.failed || left,
+        ...(parsed.data.withheld || left ? { withheld: true as const } : {}),
         textCut,
         unreadable: parsed.data.unreadable,
       };

@@ -31,6 +31,8 @@ const rect = (x: number, y: number, width = 80, height = 24) => ({ x, y, width, 
 const WHERE = rect(100, 80, 900, 600);
 /** Where a box of words lies in the window: no matter to what is held here, but every box has a place. */
 const BOX = rect(120, 100, 600, 400);
+/** A box that lies beside it (below it): what is inside a box that holds a secret is left out, and what lies beside it is not. */
+const NOTES_BOX = rect(120, 520, 600, 60);
 const TARGET: ReadTarget = { id: '197432', pid: 4242, bounds: WHERE };
 
 const control = (
@@ -631,12 +633,12 @@ describe('what an app chose to call things', () => {
           block('Security\u3164 code', '123'),
           block('\uff30\uff29\uff2e', '9911'),
           block('API\udb40\udc20 key', 'sk-abc'),
-          block('Notes', 'visible words'),
+          { ...block('Notes', 'visible words'), ...NOTES_BOX },
         ],
       }),
     );
     const window = await reader.read(TARGET, SIGNAL);
-    expect(window.texts).toEqual([{ control: 'Notes', text: 'visible words', rect: BOX }]);
+    expect(window.texts).toEqual([{ control: 'Notes', text: 'visible words', rect: NOTES_BOX }]);
     expect(window.textCut).toBe(true);
     expect(window.concealed).toBe('');
   });
@@ -652,12 +654,12 @@ describe('what an app chose to call things', () => {
           block('Security\r\ncode', '123'),
           block('Card  number', '4111'),
           block('P\u0130N', '4821'),
-          block('Notes', 'visible words'),
+          { ...block('Notes', 'visible words'), ...NOTES_BOX },
         ],
       }),
     );
     const window = await reader.read(TARGET, SIGNAL);
-    expect(window.texts).toEqual([{ control: 'Notes', text: 'visible words', rect: BOX }]);
+    expect(window.texts).toEqual([{ control: 'Notes', text: 'visible words', rect: NOTES_BOX }]);
     expect(window.textCut).toBe(true);
     expect(JSON.stringify(window)).not.toContain('visible-sensitive-value');
   });
@@ -677,12 +679,15 @@ describe('what an app chose to call things', () => {
           block('Field', ['Field', '', 'Your API key', ''], 'sk-abc'),
           block('Field', ['Field', 'txtApiKey', '', ''], 'sk-abd'),
           block('Field', ['Field', '', '', 'Security\ncode'], '123'),
-          block('Notes', ['Notes', 'notesBox', 'Free text', 'Your notes'], 'visible words'),
+          {
+            ...block('Notes', ['Notes', 'notesBox', 'Free text', 'Your notes'], 'visible words'),
+            ...NOTES_BOX,
+          },
         ],
       }),
     );
     const window = await reader.read(TARGET, SIGNAL);
-    expect(window.texts).toEqual([{ control: 'Notes', text: 'visible words', rect: BOX }]);
+    expect(window.texts).toEqual([{ control: 'Notes', text: 'visible words', rect: NOTES_BOX }]);
     expect(window.textCut).toBe(true);
   });
 
@@ -709,12 +714,15 @@ describe('what an app chose to call things', () => {
           block('Recovery key', ['Recovery key', '', '', ''], 'one two three'),
           block('Field', ['Field', '', '', 'API\u2011key'], 'sk-abc'),
           block('Field', ['Field', 'one\u2011time code', '', ''], '123456'),
-          block('Notes', ['Notes', 'notesBox', 'Free text', 'Your notes'], 'visible words'),
+          {
+            ...block('Notes', ['Notes', 'notesBox', 'Free text', 'Your notes'], 'visible words'),
+            ...NOTES_BOX,
+          },
         ],
       }),
     );
     const window = await reader.read(TARGET, SIGNAL);
-    expect(window.texts).toEqual([{ control: 'Notes', text: 'visible words', rect: BOX }]);
+    expect(window.texts).toEqual([{ control: 'Notes', text: 'visible words', rect: NOTES_BOX }]);
     expect(window.textCut).toBe(true);
     expect(JSON.stringify(window)).not.toMatch(/one two three|sk-abc|123456/);
   });
@@ -794,6 +802,128 @@ describe('what an app chose to call things', () => {
     it('is not listed at all for a document: a document without a name says nothing', async () => {
       const { reader } = setup(reply({ controls: [entry('Recovery key', 'Document')] }));
       expect((await reader.read(TARGET, SIGNAL)).controls).toEqual([]);
+    });
+  });
+
+  // The helper judges each box by the names that it reads, and does not walk under one that holds a secret; the reader judges the
+  // names once more, by its own words. When the two differ (the list of the helper lags behind, or its matching goes wrong: a
+  // mark of the second plane, which .NET does not see, was one such), the helper has walked on under a box that the reader knows
+  // to hold a secret, and what it found under it came with the reply: it is left out here as the box is.
+  describe('what lies inside a box that the reader judges to hold a secret, though the helper walked on under it', () => {
+    const NAMED = 'pa\ud834\udd65ssword';
+    const PAGE = { x: 200, y: 150, width: 400, height: 300 };
+    const page = control(NAMED, 'Document', PAGE, { id: '9.1' });
+    const inside = (name: string, kind: string, where: Partial<typeof PAGE> = {}) =>
+      control(name, kind, { x: 220, y: 200, width: 100, height: 30, ...where }, { id: '9.2' });
+    const words = (name: string, text: string, where: Partial<typeof PAGE> = {}) => ({
+      control: name,
+      named: [name],
+      text,
+      ...rect(220, 200, 100, 30),
+      ...where,
+    });
+
+    it('leaves out the controls and the words that lie inside it, and keeps what lies beside it or only in part over it, and says that something was left out on purpose', async () => {
+      const { reader } = setup(
+        reply({
+          controls: [
+            page,
+            inside('Inside button', 'Button'),
+            inside('Inside edit', 'Edit'),
+            inside('Fills the page', 'Pane', PAGE),
+            control('Beside button', 'Button', { x: 650, y: 200, width: 100, height: 30 }),
+            control('Straddling button', 'Button', { x: 550, y: 200, width: 100, height: 30 }),
+            control('Around button', 'Button', { x: 150, y: 100, width: 600, height: 400 }),
+          ],
+          texts: [
+            words('Inside edit', 'SECRET-CHILD-WORDS'),
+            words('Beside notes', 'beside words', { x: 650, y: 400 }),
+          ],
+        }),
+      );
+      const window = await reader.read(TARGET, SIGNAL);
+      expect(window.controls.map((one) => one.name).sort()).toEqual([
+        'Around button',
+        'Beside button',
+        'Straddling button',
+      ]);
+      expect(window.texts.map((one) => one.control)).toEqual(['Beside notes']);
+      expect(window).toMatchObject({ failed: true, withheld: true, textCut: true });
+      expect(JSON.stringify(window)).not.toMatch(/Inside|SECRET-CHILD|Fills the page|pa\S*ssword/);
+    });
+
+    it('does the same for a box of words that the reader judges by the names that the helper gave of its words', async () => {
+      const { reader } = setup(
+        reply({
+          controls: [
+            inside('Inside button', 'Button'),
+            control('Beside', 'Button', { x: 650, y: 200 }),
+          ],
+          texts: [
+            {
+              control: 'Field',
+              named: ['Field', 'txt_pin', '', ''],
+              text: '4821',
+              ...rect(200, 150, 400, 300),
+            },
+          ],
+        }),
+      );
+      const window = await reader.read(TARGET, SIGNAL);
+      expect(window.controls.map((one) => one.name)).toEqual(['Beside']);
+      expect(window.texts).toEqual([]);
+      expect(window).toMatchObject({ failed: true, withheld: true });
+    });
+
+    it('leaves out what lies inside a box that is listed as a generic control, as it is for a box of words that is judged here', async () => {
+      const { reader } = setup(
+        reply({
+          controls: [
+            control(NAMED, 'Edit', PAGE, { id: '9.1' }),
+            inside('Inside text', 'Text'),
+            inside('Inside button', 'Button'),
+          ],
+        }),
+      );
+      const window = await reader.read(TARGET, SIGNAL);
+      expect(window.controls).toEqual([
+        expect.objectContaining({ id: '', name: '', kind: 'edit box' }),
+      ]);
+      expect(window).toMatchObject({ failed: true, withheld: true });
+    });
+
+    it.each([
+      ['has no size', { x: 200, y: 150, width: 0, height: 0 }],
+      ['is larger than any screen', { x: 0, y: 0, width: 1e9, height: 1e9 }],
+    ])(
+      'says that something was left out for a box whose place cannot be told (it %s), though nothing can be left out by it',
+      async (_why, where) => {
+        const { reader } = setup(
+          reply({
+            controls: [control(NAMED, 'Document', where), inside('Inside button', 'Button')],
+          }),
+        );
+        const window = await reader.read(TARGET, SIGNAL);
+        expect(window.controls.map((one) => one.name)).toEqual(['Inside button']);
+        expect(window).toMatchObject({ failed: true, withheld: true });
+      },
+    );
+
+    it('leaves nothing out, and says nothing of it, when no name says that a box holds a secret', async () => {
+      const { reader } = setup(
+        reply({
+          controls: [control('Account page', 'Document', PAGE), inside('Inside button', 'Button')],
+          texts: [words('Inside edit', 'visible words')],
+        }),
+      );
+      const window = await reader.read(TARGET, SIGNAL);
+      expect(window.controls.map((one) => one.name).sort()).toEqual([
+        'Account page',
+        'Inside button',
+      ]);
+      expect(window.texts.map((one) => one.control)).toEqual(['Inside edit']);
+      expect(window).toMatchObject({ failed: false, textCut: false });
+      expect(window).not.toHaveProperty('withheld');
     });
   });
 
