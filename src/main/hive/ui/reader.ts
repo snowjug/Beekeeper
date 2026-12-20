@@ -90,6 +90,8 @@ const LIMITS = {
 
 const MAX_APP_CHARS = 260;
 const MAX_KIND_CHARS = 30;
+/** The kinds of control whose words are read, and that are told from one that holds a secret (as the helper tells them). */
+const WORD_KINDS: readonly string[] = ['edit box', 'document'];
 /** What the helper keeps of a name (`$maxNameChars` of ui-tree.ps1): what is more of one is never seen. */
 const MAX_NAME_KEPT = 300;
 /** No screen is bigger than this: a control of another size is not a control that can be pointed at. */
@@ -244,10 +246,27 @@ function controlsOf(
   for (const entry of reply.controls) {
     const rect = rectOf(entry);
     if (!usable(rect)) continue;
+    const kind = singleLine(kindOfControlType(entry.kind), MAX_KIND_CHARS) || 'control';
+    // The helper gives no name and no id for a box that holds a secret (some providers put what is typed in the name). A box that
+    // it gave a name that says so all the same (its list of words lags behind, or its matching went wrong) is given none here
+    // either, as it is judged once more by the very words that the reader holds: only what is generic of it is told.
+    if (WORD_KINDS.includes(kind) && namesSecret(entry.name)) {
+      if (INTERACTIVE_KINDS.includes(kind)) {
+        controls.push({
+          id: '',
+          name: '',
+          kind,
+          rect,
+          enabled: entry.enabled,
+          focused: entry.focused,
+          state: '',
+        });
+      }
+      continue;
+    }
     const name = oneLine(entry.name, MAX_UI_NAME_CHARS, hidden);
     // What is shown of a name is cut short; the whole of it (as far as the helper kept it) is what two controls are told apart by.
     const whole = singleLine(entry.name, MAX_NAME_KEPT);
-    const kind = singleLine(kindOfControlType(entry.kind), MAX_KIND_CHARS) || 'control';
     // A button without a name is still a button; a pane or a picture without one says nothing.
     if (name === '' && !INTERACTIVE_KINDS.includes(kind)) continue;
     controls.push({

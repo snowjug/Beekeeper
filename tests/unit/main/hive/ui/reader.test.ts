@@ -568,6 +568,73 @@ describe('what an app chose to call things', () => {
     expect(window.textCut).toBe(false);
   });
 
+  it('does not pass on the words of a box named recovery key, or by an api key with a non-breaking hyphen, in its name or in the names that the helper judged it by', async () => {
+    const block = (control: string, named: string[], text: string) => ({ control, named, text });
+    const { reader } = setup(
+      reply({
+        texts: [
+          block('Recovery key', ['Recovery key', '', '', ''], 'one two three'),
+          block('Field', ['Field', '', '', 'API\u2011key'], 'sk-abc'),
+          block('Field', ['Field', 'one\u2011time code', '', ''], '123456'),
+          block('Notes', ['Notes', 'notesBox', 'Free text', 'Your notes'], 'visible words'),
+        ],
+      }),
+    );
+    const window = await reader.read(TARGET, SIGNAL);
+    expect(window.texts).toEqual([{ control: 'Notes', text: 'visible words' }]);
+    expect(window.textCut).toBe(true);
+    expect(JSON.stringify(window)).not.toMatch(/one two three|sk-abc|123456/);
+  });
+
+  describe('the control of a box that holds a secret', () => {
+    const entry = (name: string, kind = 'Edit') =>
+      control(name, kind, { x: 110, y: 130 }, { id: '42.7' });
+    const generic = {
+      id: '',
+      name: '',
+      kind: 'edit box',
+      rect: rect(110, 130),
+      enabled: true,
+      focused: false,
+      state: '',
+    };
+
+    it.each([
+      ['recovery key', 'Recovery key'],
+      ['an api key with a non-breaking hyphen', 'API\u2011key'],
+      ['a PIN with a dotted capital I', 'P\u0130N'],
+      ['a password', 'Password'],
+      ['a password with a hidden character in it', 'Pass\u200bword'],
+    ])(
+      'has no name and no id when its name says %s: the helper judged it, and the name is judged here once more',
+      async (_what, name) => {
+        const { reader } = setup(reply({ controls: [entry(name)] }));
+        const window = await reader.read(TARGET, SIGNAL);
+        expect(window.controls).toEqual([generic]);
+        expect(JSON.stringify(window)).not.toContain(name);
+        expect(window.concealed).toBe('');
+      },
+    );
+
+    it('keeps the name and the id of a box that is no secret', async () => {
+      const { reader } = setup(reply({ controls: [entry('Search')] }));
+      expect((await reader.read(TARGET, SIGNAL)).controls).toEqual([
+        { ...generic, id: '42.7', name: 'Search' },
+      ]);
+    });
+
+    it('keeps the name of a control that is no box that holds words, though the name says password: only a box is judged', async () => {
+      const { reader } = setup(reply({ controls: [entry('Reset password', 'Button')] }));
+      const [one] = (await reader.read(TARGET, SIGNAL)).controls;
+      expect(one).toMatchObject({ name: 'Reset password', id: '42.7', kind: 'button' });
+    });
+
+    it('is not listed at all for a document: a document without a name says nothing', async () => {
+      const { reader } = setup(reply({ controls: [entry('Recovery key', 'Document')] }));
+      expect((await reader.read(TARGET, SIGNAL)).controls).toEqual([]);
+    });
+  });
+
   it('takes an id that the program gave only if it is made of digits, dots and minus signs, and no state that it does not know', async () => {
     const { reader } = setup(
       reply({

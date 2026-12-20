@@ -111,7 +111,8 @@ describe('the walk of ui-tree.ps1', () => {
     "if ($null -eq $windowPlace) { throw 'The window cannot be read.' }",
     "if ($null -eq $windowProcess) { throw 'The window cannot be read.' }",
     "if ($null -eq $nameNow) { throw 'The window cannot be read.' }",
-    'if ($null -eq $password -or $password) { return $true }',
+    'if ($null -eq $password) {',
+    "if ($null -eq $one) { throw 'A name cannot be read.' }",
     "if ($null -eq $labelInfo.Name) { throw 'A label cannot be read.' }",
   ])('checks for $null what a read gives: %s', (line) => {
     expect(CODE).toContain(line);

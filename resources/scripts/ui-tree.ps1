@@ -14,7 +14,8 @@ param(
 # (the caller got both from the window probe, and refuses a reply that is not about them). The title, the controls
 # (name, kind, rectangle, state, the id that the program gives it for as long as it is there) and the words that its
 # documents and edit boxes SHOW (only what is visible: the text that was scrolled out of sight is not read). A password
-# box, and a box whose name says it holds a secret, is listed but its words are never read. The numbers bound what comes
+# box, a box whose name says it holds a secret, and a box that cannot be told from one that does (a property that it is told
+# by cannot be read) is listed by its kind, its place and whether it is enabled alone: no name, no id and no words. The numbers bound what comes
 # back: `truncated` says that the window held more controls than were read (more than the limit of controls, or than were
 # visited, or the time ran out, or the depth that is gone to was reached with something under it): the ones near the end of
 # the list are missing. `failed` says that a step of the walk failed (a node that could not be read, a first child or a next
@@ -83,7 +84,7 @@ $maxNameChars = 300
 $deadline = [DateTime]::UtcNow.AddSeconds(7)
 $walker = [System.Windows.Automation.TreeWalker]::ControlViewWalker
 $secretName = [System.Text.RegularExpressions.Regex]::new(
-  'pass[\s_.-]*(word|code|phrase)|secret|(?<![a-z])(pin|cvv|cvc)(?![a-z])|pin[\s_.-]*(code|number)|security[\s_.-]*code|card[\s_.-]*number|api[\s_.-]*key|token',
+  'pass[\s_.\u2010-\u2015\u2212-]*(word|code|phrase)|secret|(?<![a-z])(pin|cvv|cvc|otp)(?![a-z])|pin[\s_.\u2010-\u2015\u2212-]*(code|number)|security[\s_.\u2010-\u2015\u2212-]*code|card[\s_.\u2010-\u2015\u2212-]*number|api[\s_.\u2010-\u2015\u2212-]*key|token|recovery[\s_.\u2010-\u2015\u2212-]*(key|code|phrase)|private[\s_.\u2010-\u2015\u2212-]*key|seed[\s_.\u2010-\u2015\u2212-]*(phrase|words?)|mnemonic|backup[\s_.\u2010-\u2015\u2212-]*(code|key)|one[\s_.\u2010-\u2015\u2212-]*time[\s_.\u2010-\u2015\u2212-]*(code|pass)|verification[\s_.\u2010-\u2015\u2212-]*code|auth(entication)?[\s_.\u2010-\u2015\u2212-]*(code|key)|credential',
   [System.Text.RegularExpressions.RegexOptions]::IgnoreCase -bor [System.Text.RegularExpressions.RegexOptions]::CultureInvariant)
 # What cannot be seen when text is drawn, as Unicode defines it: the characters that are to be ignored (zero-width and direction
 # marks, variation selectors, the fillers of Hangul and Khmer, tags), the format characters and the control characters. They are
@@ -201,13 +202,16 @@ function Split-Camel {
 }
 
 # Everything that names an edit box or a document: what it is called, the id that the program gives it, its help text and the name
-# of the label that it is bound to.
+# of the label that it is bound to. PowerShell gives $null, and no error, for a property that cannot be read, and a name, an id and
+# a help text are text (empty when there is none): one that gave nothing is one that cannot be read, and so is a label's.
 function Get-Names {
   param($Info)
   $names = @($Info.Name, $Info.AutomationId, $Info.HelpText)
+  foreach ($one in $names) {
+    if ($null -eq $one) { throw 'A name cannot be read.' }
+  }
   $label = $Info.LabeledBy
   if ($null -ne $label) {
-    # PowerShell gives $null, and no error, for a property that cannot be read: a label that gave nothing is told by that.
     $labelInfo = $label.Current
     if ($null -eq $labelInfo.Name) { throw 'A label cannot be read.' }
     $names += $labelInfo.Name
@@ -216,13 +220,26 @@ function Get-Names {
 }
 
 # Whether an edit box or a document holds a secret, by everything that names it, as a person reads the names, over the whole name
-# and not the part that is kept. What cannot be asked is a box that is left alone.
+# and not the part that is kept. What cannot be asked is a box that is left alone: it is told to hold a secret. When that is
+# because a property that it is told by cannot be read, $script:secretUnread says so: that is a step that failed, and not a box
+# that holds a secret.
 function Test-Secret {
   param($Info)
+  $script:secretUnread = $false
   try {
     $password = $Info.IsPassword
-    if ($null -eq $password -or $password) { return $true }
-    foreach ($text in (Get-Names $Info)) {
+    if ($null -eq $password) {
+      $script:secretUnread = $true
+      return $true
+    }
+    if ($password) { return $true }
+    $names = $null
+    try { $names = Get-Names $Info } catch { }
+    if ($null -eq $names) {
+      $script:secretUnread = $true
+      return $true
+    }
+    foreach ($text in $names) {
       if ([string]::IsNullOrEmpty($text)) { continue }
       $plain = Get-Plain ([string]$text)
       # As it is written, and with the words of camel case written apart (an id is rarely written with spaces).
@@ -325,16 +342,33 @@ while (($queue.Count -gt 0 -or $later.Count -gt 0) -and -not $truncated) {
           if ($null -eq $enabled) { throw 'A node cannot be read.' }
           $focused = $info.HasKeyboardFocus
           if ($null -eq $focused) { throw 'A node cannot be read.' }
-          $nameCut = $name.Length -gt $maxNameChars
-          $name = Cut-Text $name $maxNameChars
+          # An edit box or a document is told from one that holds a secret before anything of it is kept. A box that holds one, or
+          # of which a property that it is told by cannot be read (so that it is not known to hold none), gives only what is
+          # generic of it: what kind of control it is, where it is, whether it is enabled and has the keys. Not its name (some
+          # providers put what is typed in the name), not its id, not its words. Of one that cannot be told, the read says that
+          # a step failed.
+          $holdsWords = ($kind -eq 'ControlType.Edit') -or ($kind -eq 'ControlType.Document')
+          $secret = $false
+          if ($holdsWords) {
+            $secret = Test-Secret $info
+            if ($script:secretUnread) { $partial = $true }
+          }
+          $idText = ''
+          $nameCut = $false
           $state = ''
-          if ($stateKinds -contains $kind) { $state = Get-State $child }
-          $controls.Add('{"id":' + (ConvertTo-JsonString (Get-RuntimeId $child)) + ',"name":' + (ConvertTo-JsonString $name) +
+          if ($secret) {
+            $name = ''
+          } else {
+            $idText = Get-RuntimeId $child
+            $nameCut = $name.Length -gt $maxNameChars
+            $name = Cut-Text $name $maxNameChars
+            if ($stateKinds -contains $kind) { $state = Get-State $child }
+          }
+          $controls.Add('{"id":' + (ConvertTo-JsonString $idText) + ',"name":' + (ConvertTo-JsonString $name) +
             ',"kind":' + (ConvertTo-JsonString $kind) + ',' + (Get-RectJson $rect) +
             ',"enabled":' + (ConvertTo-JsonBool $enabled) + ',"focused":' + (ConvertTo-JsonBool $focused) +
             ',"state":' + (ConvertTo-JsonString $state) + ',"nameCut":' + (ConvertTo-JsonBool $nameCut) + '}')
-          $holdsWords = ($kind -eq 'ControlType.Edit') -or ($kind -eq 'ControlType.Document')
-          if ($holdsWords -and -not (Test-Secret $info)) {
+          if ($holdsWords -and -not $secret) {
             if ($texts.Count -lt $textLimit) {
               $script:wordsLeft = $false
               $words = Read-Words $child

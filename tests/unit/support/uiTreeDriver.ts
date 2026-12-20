@@ -59,6 +59,8 @@ export interface SecretCase {
   help?: string;
   labeledBy?: string;
   password?: boolean;
+  /** What PowerShell gives, and no error, for a property that cannot be read: `$null` for this one, and the empty text for the others. */
+  nothing?: 'name' | 'id' | 'help' | 'password';
   secret: boolean;
   /** A case about what the shell does (the password flag, a half of a pair of units), which a name in text cannot say. */
   shellOnly?: boolean;
@@ -213,6 +215,69 @@ export const SECRET_CASES: readonly SecretCase[] = [
     secret: false,
   },
   { key: 'a name with an emoji and its selector', name: 'Notes \u2764\ufe0f', secret: false },
+  // PowerShell gives $null, and no error, for a property that cannot be read: a box of which one of the properties that it is
+  // told by cannot be read is not one that holds no secret.
+  {
+    key: 'a box whose name cannot be read is left alone',
+    nothing: 'name',
+    secret: true,
+    shellOnly: true,
+  },
+  {
+    key: 'a box whose id cannot be read is left alone, whatever it is called',
+    name: 'Search',
+    nothing: 'id',
+    secret: true,
+    shellOnly: true,
+  },
+  {
+    key: 'a box whose help text cannot be read is left alone, whatever it is called',
+    name: 'Search',
+    nothing: 'help',
+    secret: true,
+    shellOnly: true,
+  },
+  {
+    key: 'a box that cannot be asked whether it holds a password is left alone, whatever it is called',
+    name: 'Search',
+    nothing: 'password',
+    secret: true,
+    shellOnly: true,
+  },
+  // The words of a name may be apart by any dash of Unicode: a non-breaking hyphen is written as the hyphen of Unicode by the
+  // plain form of a name, and that, an en dash and a minus sign are dashes as much as the one of the keyboard.
+  { key: 'api key with a non-breaking hyphen', name: 'API\u2011key', secret: true },
+  { key: 'api key with the hyphen of Unicode', name: 'api\u2010key', secret: true },
+  { key: 'api key with an en dash', name: 'API\u2013key', secret: true },
+  { key: 'api key with a minus sign', name: 'api\u2212key', secret: true },
+  { key: 'a password with a non-breaking hyphen', name: 'Pass\u2011word', secret: true },
+  { key: 'a recovery key', name: 'Recovery key', secret: true },
+  {
+    key: 'a recovery key with a non-breaking hyphen, in the label',
+    name: 'Field',
+    labeledBy: 'Recovery\u2011key',
+    secret: true,
+  },
+  { key: 'a recovery code, in the id', name: 'Field', id: 'recoveryCode', secret: true },
+  { key: 'a recovery phrase', name: 'Recovery phrase', secret: true },
+  { key: 'a private key', name: 'Private key', secret: true },
+  { key: 'a seed phrase', name: 'Seed phrase', secret: true },
+  { key: 'the words of a seed', name: 'Seed words', secret: true },
+  { key: 'a mnemonic', name: 'Mnemonic', secret: true },
+  { key: 'a backup code', name: 'Backup code', secret: true },
+  { key: 'a one-time code with a non-breaking hyphen', name: 'One\u2011time code', secret: true },
+  { key: 'a one time password', name: 'One time password', secret: true },
+  { key: 'OTP', name: 'OTP', secret: true },
+  { key: 'OTP after a prefix in camel case, in the id', name: 'Field', id: 'txtOtp', secret: true },
+  { key: 'a verification code', name: 'Verification code', secret: true },
+  { key: 'an authentication key', name: 'Authentication key', secret: true },
+  { key: 'credentials', name: 'Credentials', secret: true },
+  { key: 'recovery options', name: 'Recovery options', secret: false },
+  { key: 'private browsing', name: 'Private browsing', secret: false },
+  { key: 'seed packets', name: 'Seed packets', secret: false },
+  { key: 'a backup folder', name: 'Backup folder', secret: false },
+  { key: 'otp inside a longer word', name: 'Footprint', secret: false },
+  { key: 'a one way street', name: 'One way street', secret: false },
 ];
 
 export interface WordsCase {
@@ -314,7 +379,7 @@ export interface WalkNode {
   /**
    * Properties of what the node gives that fail one by one, as the properties of a real node do when it is gone or does not
    * answer: `Name`, `IsOffscreen`, `BoundingRectangle`, `ControlType`, `ProgrammaticName` (of the type), `IsEnabled`,
-   * `HasKeyboardFocus`, `IsPassword`. The script is given `$null` for each, as for `Current`.
+   * `HasKeyboardFocus`, `IsPassword`, `AutomationId`, `HelpText`. The script is given `$null` for each, as for `Current`.
    */
   fails?: readonly string[];
   /** The label that the box is bound to cannot be read (its `Current` fails). */
@@ -404,6 +469,8 @@ export interface WalkCase {
   key: string;
   nodes: readonly WalkNode[];
   setup?: WalkSetup;
+  /** The case is run on a PC of Turkish settings (in which a capital I is not the capital of i), as the secret cases are twice. */
+  turkish?: boolean;
   facts: WalkFacts;
 }
 
@@ -413,6 +480,17 @@ const place = (x: number, y: number, width: number, height: number): WalkRect =>
   width,
   height,
 });
+
+/** What a box that holds a secret, or cannot be told from one that does, gives of itself: no name, no id, no state. */
+const GENERIC_BOX: Partial<WalkControl> = {
+  id: '',
+  name: '',
+  kind: 'ControlType.Edit',
+  enabled: true,
+  focused: false,
+  state: '',
+  nameCut: false,
+};
 const DEFAULT_PLACE = place(0, 0, 100, 20);
 const names = (prefix: string, count: number): string[] =>
   Array.from({ length: count }, (_, at) => `${prefix}${String(at + 1)}`);
@@ -862,7 +940,7 @@ export const WALK_CASES: readonly WalkCase[] = [
     facts: { listed: ['fine', 'under1', 'under2', 'under3', 'under4', 'under5'] },
   },
   {
-    key: 'a box named like a secret, or with a password, is listed and not read; the other boxes and a document give their words with the names that they were judged by',
+    key: 'a box named like a secret, or with a password, gives only what is generic of it (its kind, its place, whether it is enabled): no name, no id and no words; the other boxes and a document give their names and their words with the names that they were judged by',
     nodes: [
       { id: 'PIN', parent: 'root', kind: 'Edit', ranges: ['1234'] },
       {
@@ -887,7 +965,15 @@ export const WALK_CASES: readonly WalkCase[] = [
       { id: 'Card', parent: 'root', kind: 'Edit', labeledBy: 'Card number', ranges: ['4111'] },
     ],
     facts: {
-      listed: ['PIN', 'Notes', 'Search', 'Doc', 'Entry', 'Card'],
+      listed: ['', 'Notes', '', 'Doc', '', ''],
+      controls: [
+        GENERIC_BOX,
+        { id: '42.2', name: 'Notes', kind: 'ControlType.Edit' },
+        GENERIC_BOX,
+        { id: '42.4', name: 'Doc', kind: 'ControlType.Document' },
+        GENERIC_BOX,
+        GENERIC_BOX,
+      ],
       texts: [
         {
           control: 'Notes',
@@ -897,6 +983,55 @@ export const WALK_CASES: readonly WalkCase[] = [
         { control: 'Doc', named: ['Doc'], text: 'A page\n' },
       ],
       asked: { PIN: [], Notes: ['text'], Pass: [], Doc: ['text'], Entry: [], Card: [] },
+    },
+  },
+  {
+    key: 'a password box whose name is what was typed gives no name: a provider may put the value in the name',
+    nodes: [
+      {
+        id: 'Pass',
+        parent: 'root',
+        name: 'hunter2',
+        kind: 'Edit',
+        password: true,
+        ranges: ['hunter2'],
+      },
+    ],
+    facts: { listed: [''], controls: [GENERIC_BOX], asked: { Pass: [] } },
+  },
+  {
+    key: 'a box named recovery key, or labelled api key with a non-breaking hyphen, or with the id apiKey, gives only what is generic of it',
+    nodes: [
+      { id: 'Recovery', parent: 'root', name: 'Recovery key', kind: 'Edit', ranges: ['one two'] },
+      {
+        id: 'Field',
+        parent: 'root',
+        kind: 'Edit',
+        labeledBy: 'API\u2011key',
+        ranges: ['sk-0123'],
+      },
+      { id: 'Shown', parent: 'root', kind: 'Edit', automationId: 'apiKey', ranges: ['sk-4567'] },
+      { id: 'Next', parent: 'root' },
+    ],
+    facts: {
+      listed: ['', '', '', 'Next'],
+      controls: [GENERIC_BOX, GENERIC_BOX, GENERIC_BOX, { id: '42.4', name: 'Next' }],
+      asked: { Recovery: [], Field: [], Shown: [] },
+    },
+  },
+  {
+    key: 'on a PC of Turkish settings, a box named PIN, or with a dotted capital I in it, gives only what is generic of it, and a box that is no secret gives its name and its words',
+    turkish: true,
+    nodes: [
+      { id: 'PIN', parent: 'root', kind: 'Edit', ranges: ['1234'] },
+      { id: 'Dotted', parent: 'root', name: 'P\u0130N', kind: 'Edit', ranges: ['5678'] },
+      { id: 'Notes', parent: 'root', kind: 'Edit', ranges: ['hello'] },
+    ],
+    facts: {
+      listed: ['', '', 'Notes'],
+      controls: [GENERIC_BOX, GENERIC_BOX, { id: '42.3', name: 'Notes' }],
+      texts: [{ control: 'Notes', named: ['Notes'], text: 'hello\n' }],
+      asked: { PIN: [], Dotted: [], Notes: ['text'] },
     },
   },
   {
@@ -911,15 +1046,31 @@ export const WALK_CASES: readonly WalkCase[] = [
       asked: { Label: [], Field: ['text'] },
     },
   },
+  // PowerShell gives $null, and no error, for a property that cannot be read. The password flag, the name, the id, the help text and
+  // the label of a box say whether it holds a secret: one of which a property cannot be read is a box that is not known to hold
+  // none. It gives only what is generic of it, as a box that holds one does, and the read says that a step failed.
   {
-    key: 'a box that cannot be asked whether it holds a password is left alone: it is listed and not read',
+    key: 'a box that cannot be asked whether it holds a password gives only what is generic of it, and the read says that a step failed',
     nodes: [
-      { id: 'Pass', parent: 'root', kind: 'Edit', fails: ['IsPassword'], ranges: ['hunter2'] },
+      {
+        id: 'Pass',
+        parent: 'root',
+        name: 'Search',
+        kind: 'Edit',
+        fails: ['IsPassword'],
+        ranges: ['hunter2'],
+      },
+      { id: 'Next', parent: 'root' },
     ],
-    facts: { listed: ['Pass'], asked: { Pass: [] } },
+    facts: {
+      listed: ['', 'Next'],
+      controls: [GENERIC_BOX, {}],
+      failed: true,
+      asked: { Pass: [] },
+    },
   },
   {
-    key: 'a box whose label cannot be read is left alone: it is listed and not read',
+    key: 'a box whose label cannot be read gives only what is generic of it, and the read says that a step failed',
     nodes: [
       {
         id: 'Card',
@@ -929,8 +1080,54 @@ export const WALK_CASES: readonly WalkCase[] = [
         labelFails: true,
         ranges: ['4111'],
       },
+      { id: 'Next', parent: 'root' },
     ],
-    facts: { listed: ['Card'], asked: { Card: [] } },
+    facts: {
+      listed: ['', 'Next'],
+      controls: [GENERIC_BOX, {}],
+      failed: true,
+      asked: { Card: [] },
+    },
+  },
+  ...(['AutomationId', 'HelpText'] as const).map((property): WalkCase => ({
+    key: `a box whose ${property} cannot be read gives only what is generic of it, what is under it is walked, and the read says that a step failed`,
+    nodes: [
+      {
+        id: 'Search',
+        parent: 'root',
+        kind: 'Edit',
+        fails: [property],
+        automationId: 'search',
+        help: 'Search the notes',
+        ranges: ['private words'],
+      },
+      { id: 'Inner', parent: 'Search' },
+      { id: 'Next', parent: 'root' },
+    ],
+    facts: {
+      listed: ['', 'Next', 'Inner'],
+      controls: [GENERIC_BOX, {}, {}],
+      failed: true,
+      asked: { Search: [] },
+    },
+  })),
+  {
+    key: 'a box whose id and help text are empty, as they are for a box that has none, is read',
+    nodes: [
+      {
+        id: 'Search',
+        parent: 'root',
+        kind: 'Edit',
+        automationId: '',
+        help: '',
+        ranges: ['seen words'],
+      },
+    ],
+    facts: {
+      listed: ['Search'],
+      texts: [{ control: 'Search', named: ['Search'], text: 'seen words\n' }],
+      asked: { Search: ['text'] },
+    },
   },
   {
     key: 'words that fill more than the limit of characters are cut, and the read says that words were left out',
@@ -1106,6 +1303,7 @@ function walkSpecOf(one: WalkCase): object {
   return {
     key: one.key,
     ...one.setup,
+    turkish: one.turkish === true,
     title,
     rootName: one.setup?.rootName ?? title,
     nodes: one.nodes.map((node, at) => ({
@@ -1307,8 +1505,8 @@ namespace Fixture
     public class Info
     {
         public string NameText;
-        public string AutomationId;
-        public string HelpText;
+        public string AutomationIdText;
+        public string HelpTextText;
         public bool Offscreen;
         public bool Enabled;
         public bool Focused;
@@ -1323,6 +1521,9 @@ namespace Fixture
             if (Fails.IndexOf("," + property + ",") >= 0) { throw new System.InvalidOperationException("the property " + property + " cannot be read"); }
         }
         public string Name { get { Check("Name"); return NameText; } }
+        // A node that is fine gives the empty text for an id or a help text that it has none of, and never nothing.
+        public string AutomationId { get { Check("AutomationId"); return AutomationIdText ?? ""; } }
+        public string HelpText { get { Check("HelpText"); return HelpTextText ?? ""; } }
         public bool IsOffscreen { get { Check("IsOffscreen"); return Offscreen; } }
         public bool IsEnabled { get { Check("IsEnabled"); return Enabled; } }
         public bool HasKeyboardFocus { get { Check("HasKeyboardFocus"); return Focused; } }
@@ -1448,8 +1649,8 @@ function New-StandInTree {
     if ($null -ne $one.enabled) { $info.Enabled = [bool]$one.enabled }
     $info.Focused = [bool]$one.focused
     $info.Password = [bool]$one.password
-    $info.AutomationId = $one.automationId
-    $info.HelpText = $one.help
+    $info.AutomationIdText = $one.automationId
+    $info.HelpTextText = $one.help
     $info.Place = New-StandInRect $one.rect
     $info.Fails = Get-FailList $one.fails
     if ($null -ne $one.labeledBy) {
@@ -1523,7 +1724,12 @@ export function buildDriver(script: string, common: string): string {
     '  $label = $null',
     '  if ($null -ne $case.labeledBy) { $label = [pscustomobject]@{ Current = [pscustomobject]@{ Name = [string]$case.labeledBy } } }',
     `  $name = $case.name; if ($null -ne $name) { $name = $name.Replace('${LONE}', $lone) }`,
-    '  $info = [pscustomobject]@{ IsPassword = [bool]$case.password; Name = $name; AutomationId = $case.id; HelpText = $case.help; LabeledBy = $label }',
+    // A node that is fine gives the empty text for a name, an id or a help text that it has none of, and never nothing.
+    '  $info = [pscustomobject]@{ IsPassword = [bool]$case.password; Name = [string]$name; AutomationId = [string]$case.id; HelpText = [string]$case.help; LabeledBy = $label }',
+    "  if ($case.nothing -eq 'name') { $info.Name = $null }",
+    "  if ($case.nothing -eq 'id') { $info.AutomationId = $null }",
+    "  if ($case.nothing -eq 'help') { $info.HelpText = $null }",
+    "  if ($case.nothing -eq 'password') { $info.IsPassword = $null }",
     `  $result.${into}[$case.key] = [bool](Test-Secret $info)`,
     '}',
   ];
@@ -1605,25 +1811,32 @@ export function buildDriver(script: string, common: string): string {
     '  $words = Read-Words $element',
     '  $result.words[$case.key] = [ordered]@{ words = $words; left = [bool]$script:wordsLeft; asked = @($element.Asked) }',
     '}',
-    // A case that goes wrong in the program itself is told of, and does not end the others that share this PowerShell.
-    'foreach ($case in $cases.walk) {',
-    '  $script:walkReply = $null',
-    '  $script:walkExit = $null',
-    '  $script:walkNodes = [ordered]@{}',
-    '  $failure = $null',
-    '  try {',
-    '    $null = Invoke-StandInWalk $case',
-    '  } catch {',
-    '    $text = [string]$_.Exception.Message',
-    "    if (-not $text.StartsWith('exit-failure:')) { $failure = $text }",
+    // A case that goes wrong in the program itself is told of, and does not end the others that share this PowerShell. The cases
+    // of a PC of Turkish settings are run once the culture is Turkish, after the others.
+    'function Invoke-WalkCases {',
+    '  param([bool]$Turkish)',
+    '  foreach ($case in $cases.walk) {',
+    '    if ([bool]$case.turkish -ne $Turkish) { continue }',
+    '    $script:walkReply = $null',
+    '    $script:walkExit = $null',
+    '    $script:walkNodes = [ordered]@{}',
+    '    $failure = $null',
+    '    try {',
+    '      $null = Invoke-StandInWalk $case',
+    '    } catch {',
+    '      $text = [string]$_.Exception.Message',
+    "      if (-not $text.StartsWith('exit-failure:')) { $failure = $text }",
+    '    }',
+    '    $asked = [ordered]@{}',
+    '    foreach ($key in $script:walkNodes.Keys) { $asked[$key] = @($script:walkNodes[$key].Asked) }',
+    '    $result.walk[$case.key] = [ordered]@{ reply = $script:walkReply; exit = $script:walkExit; asked = $asked; failure = $failure }',
     '  }',
-    '  $asked = [ordered]@{}',
-    '  foreach ($key in $script:walkNodes.Keys) { $asked[$key] = @($script:walkNodes[$key].Asked) }',
-    '  $result.walk[$case.key] = [ordered]@{ reply = $script:walkReply; exit = $script:walkExit; asked = $asked; failure = $failure }',
     '}',
+    'Invoke-WalkCases $false',
     "[System.Threading.Thread]::CurrentThread.CurrentCulture = [System.Globalization.CultureInfo]::GetCultureInfo('tr-TR')",
     secretName,
     ...secretPass('secretTurkish'),
+    'Invoke-WalkCases $true',
     '$result | ConvertTo-Json -Depth 8 -Compress',
   ].join('\n');
 }
@@ -1669,13 +1882,14 @@ export function runUiTreeCases(options: UiTreeRunOptions): UiTreeOutcome {
     writeFileSync(
       cases,
       JSON.stringify({
-        secret: SECRET_CASES.map(({ key, name, id, help, labeledBy, password }) => ({
+        secret: SECRET_CASES.map(({ key, name, id, help, labeledBy, password, nothing }) => ({
           key,
           name,
           id,
           help,
           labeledBy,
           password,
+          nothing,
         })),
         words: WORDS_CASES.map(({ key, ranges, value, fails }) => ({ key, ranges, value, fails })),
         walk: (options.walk ?? WALK_CASES).map(walkSpecOf),

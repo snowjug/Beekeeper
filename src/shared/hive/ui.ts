@@ -19,14 +19,16 @@ export const MAX_UI_TITLE_CHARS = 300;
 export const MAX_UI_VISITS = 3000;
 
 /**
- * What the name of an edit box or a document says when the box holds a secret: the words of such a box are never read. The
- * helper script holds this very list, and a test holds the two to each other. A name is matched as a person reads it, with
- * what cannot be seen taken out and look-alike forms written plainly (see `namesSecret`). The words of a name of two words
- * may be a line, a tab, a run of spaces, a dash, a dot or an underscore apart, or not apart at all (an id is often written
- * "apiKey" or "pincode"), and a short word like "pin" is only a word if no letter comes before or after it.
+ * What the name of an edit box or a document says when the box holds a secret: the words of such a box are never read, and
+ * neither are its name and its id exported. The helper script holds this very list, and a test holds the two to each other. A
+ * name is matched as a person reads it, with what cannot be seen taken out and look-alike forms written plainly (see
+ * `namesSecret`). The words of a name of two words may be a line, a tab, a run of spaces, a dash (of any of the dashes of
+ * Unicode: a non-breaking hyphen is written as the hyphen of Unicode by that), a dot or an underscore apart, or not apart at
+ * all (an id is often written "apiKey" or "pincode"), and a short word like "pin" is only a word if no letter comes before or
+ * after it.
  */
 export const SECRET_NAME =
-  /pass[\s_.-]*(word|code|phrase)|secret|(?<![a-z])(pin|cvv|cvc)(?![a-z])|pin[\s_.-]*(code|number)|security[\s_.-]*code|card[\s_.-]*number|api[\s_.-]*key|token/i;
+  /pass[\s_.\u2010-\u2015\u2212-]*(word|code|phrase)|secret|(?<![a-z])(pin|cvv|cvc|otp)(?![a-z])|pin[\s_.\u2010-\u2015\u2212-]*(code|number)|security[\s_.\u2010-\u2015\u2212-]*code|card[\s_.\u2010-\u2015\u2212-]*number|api[\s_.\u2010-\u2015\u2212-]*key|token|recovery[\s_.\u2010-\u2015\u2212-]*(key|code|phrase)|private[\s_.\u2010-\u2015\u2212-]*key|seed[\s_.\u2010-\u2015\u2212-]*(phrase|words?)|mnemonic|backup[\s_.\u2010-\u2015\u2212-]*(code|key)|one[\s_.\u2010-\u2015\u2212-]*time[\s_.\u2010-\u2015\u2212-]*(code|pass)|verification[\s_.\u2010-\u2015\u2212-]*code|auth(entication)?[\s_.\u2010-\u2015\u2212-]*(code|key)|credential/i;
 
 /**
  * Where the words of a name in camel case start, as patterns: after a small letter or a digit that is followed by a capital

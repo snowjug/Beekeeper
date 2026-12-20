@@ -72,14 +72,28 @@ describe('ui-tree.ps1', () => {
     expect(CODE).not.toContain('DocumentRange');
   });
 
-  it('never reads the words of a password box, or of a box whose name says that it holds a secret', () => {
-    expect(CODE).toMatch(/if \(\$holdsWords -and -not \(Test-Secret \$info\)\)/);
-    expect(CODE).toContain('if ($null -eq $password -or $password) { return $true }');
+  it('never reads the words of a password box, or of a box whose name says that it holds a secret, and says nothing of its name or its id', () => {
+    expect(CODE).toContain('if ($holdsWords -and -not $secret) {');
+    expect(CODE).toContain('$secret = Test-Secret $info');
+    // The box is told from one that holds a secret before anything of it is kept: its name and its id are not given for one that
+    // does, nor for one that cannot be told (which the read says is a step that failed).
+    expect(CODE.indexOf('$secret = Test-Secret $info')).toBeLessThan(
+      CODE.indexOf('$controls.Add('),
+    );
+    expect(CODE).toContain('if ($script:secretUnread) { $partial = $true }');
+    expect(CODE).toMatch(
+      /if \(\$secret\) \{\s*\$name = ''\s*\} else \{\s*\$idText = Get-RuntimeId \$child/,
+    );
+    expect(CODE).toContain(
+      `'{"id":' + (ConvertTo-JsonString $idText) + ',"name":' + (ConvertTo-JsonString $name)`,
+    );
+    expect(CODE).toContain('if ($password) { return $true }');
     for (const word of [
-      'pass[\\s_.-]*(word|code|phrase)',
+      'pass[\\s_.\\u2010-\\u2015\\u2212-]*(word|code|phrase)',
       'secret',
-      '(?<![a-z])(pin|cvv|cvc)(?![a-z])',
-      'card[\\s_.-]*number',
+      '(?<![a-z])(pin|cvv|cvc|otp)(?![a-z])',
+      'card[\\s_.\\u2010-\\u2015\\u2212-]*number',
+      'recovery[\\s_.\\u2010-\\u2015\\u2212-]*(key|code|phrase)',
       'token',
     ]) {
       expect(CODE).toContain(word);
@@ -98,7 +112,8 @@ describe('ui-tree.ps1', () => {
       expect(names).toContain(source);
     }
     const body = /function Test-Secret \{[\s\S]*?\n\}/.exec(CODE)?.[0] ?? '';
-    expect(body).toContain('foreach ($text in (Get-Names $Info))');
+    expect(body).toContain('foreach ($text in $names)');
+    expect(body).toContain('try { $names = Get-Names $Info } catch { }');
     // The names are matched as they read (and with the words of camel case written apart), and never as they are written.
     expect(body).toContain('$plain = Get-Plain ([string]$text)');
     expect(body).toContain(
