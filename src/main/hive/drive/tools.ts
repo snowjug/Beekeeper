@@ -1035,31 +1035,50 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
   }
 
   /**
+   * Whether a mark of ours may be on the screen. The overlay is one for all the tasks, and so is this. A mark that was
+   * drawn is up until it is taken away; a call that ends in doubt (no answer, or stopped) may have drawn one, or taken
+   * one away; only a refusal tells that the engine did not do it, and the marks are then as they were. A press is read
+   * from a picture of the screen, and a mark that is up is in the picture: what it covers would be read through it.
+   */
+  let marksMayBeUp = false;
+
+  /** Every change of the marks is made here, so that it is known whether one may be up. */
+  async function showMarks(marks: readonly Shape[], signal: AbortSignal): Promise<void> {
+    const before = marksMayBeUp;
+    // A draw that ends in doubt may have been done.
+    if (marks.length > 0) marksMayBeUp = true;
+    try {
+      await desktop.show(marks, signal);
+    } catch (error) {
+      // Refused, whether the old marks were taken away first is not told: they are up as they were, if they were.
+      if (refusedByEngine(error)) marksMayBeUp = before;
+      throw error;
+    }
+    marksMayBeUp = marks.length > 0;
+  }
+
+  /**
    * Shows where a step will land, for a moment, before it does. A mark is a courtesy and never stops a step, except
-   * when it is the user who took over meanwhile: then the step does not happen. Says whether a mark may be on the screen
-   * (it was drawn, or the draw ended in doubt: the answer may have been lost), which is what a press must know before it
-   * reads what is at its place: a mark that is still there is read with it. Only a refusal tells that nothing was drawn.
+   * when it is the user who took over meanwhile: then the step does not happen. Says whether it asked for a mark; what
+   * may be on the screen after it is `marksMayBeUp`.
    */
   async function preview(
     action: DesktopAction,
     words: string,
     signal: AbortSignal,
-  ): Promise<'drawn' | 'failed' | 'none'> {
+  ): Promise<boolean> {
     const marks = marksFor(action, words);
-    if (marks.length === 0) return 'none';
-    let drawn = false;
+    if (marks.length === 0) return false;
     try {
-      await desktop.show(marks, signal);
-      drawn = true;
+      await showMarks(marks, signal);
       await deps.sleep(MARK_MS, signal);
     } catch (error) {
       if (signal.aborted) throw error;
       if (error instanceof DesktopError && (error.code === 'paused' || error.code === 'stopped')) {
         throw error;
       }
-      if (!refusedByEngine(error)) drawn = true;
     }
-    return drawn ? 'drawn' : 'failed';
+    return true;
   }
 
   /**
@@ -1070,7 +1089,7 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
   async function clearMarks(shown: boolean, signal: AbortSignal, strict = false): Promise<void> {
     if (!shown) return;
     try {
-      await desktop.show([], signal);
+      await showMarks([], signal);
     } catch (error) {
       if (strict) throw error;
     }
@@ -1565,7 +1584,7 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
       : createUiTools({
           reader: deps.ui.reader,
           windows: deps.windows,
-          desktop,
+          desktop: { show: showMarks },
           mayLookAt: (window) => deps.mayLookAt?.(window) !== false,
           mayCapture: () => deps.mayCapture?.() !== false,
           sleep: deps.sleep,
@@ -1738,14 +1757,13 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
           // when the step is done. The user is shown where it will land first, and the mark is taken away before that
           // picture: showing it takes a moment, and what is read afterwards must be what is there at the step, not
           // what was there before the wait.
-          const shown = await preview(action, mark, ctx.signal);
-          marked = shown !== 'none';
+          marked = await preview(action, mark, ctx.signal);
           // The mark was on the screen for a moment: the user may have taken the screen back in that time.
           if (deps.mayCapture?.() === false) throw new ScreenOff();
-          // A mark that may be on the screen (it was drawn, or the draw ended in doubt) and cannot be taken away stays in
-          // the picture that the words are read from: the step is not done on what is read through it. One that the
-          // engine refused to draw leaves nothing to take away.
-          await clearMarks(marked, ctx.signal, shown === 'drawn');
+          // A mark that may be on the screen (this step's, or one that an earlier call put there and is not known to have
+          // been taken away) and cannot be taken away stays in the picture that the words are read from: the step is not
+          // done on what is read through it.
+          await clearMarks(marked, ctx.signal, marksMayBeUp);
           marked = false;
           const windowsBefore = (await survey(ctx.signal)).windows;
           now = await see(taskId, ctx.signal);
@@ -1764,7 +1782,7 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
           }
         }
         if (!pressing) {
-          marked = (await preview(action, mark, ctx.signal)) !== 'none';
+          marked = await preview(action, mark, ctx.signal);
           // The mark was on the screen for a moment: the user may have taken the screen back in that time.
           if (deps.mayCapture?.() === false) throw new ScreenOff();
         }
@@ -1973,7 +1991,7 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
         const { marks, taskId } = slots as { marks: Shape[]; taskId: string };
         try {
           await engage(taskId, ctx.signal);
-          await desktop.show(marks, ctx.signal);
+          await showMarks(marks, ctx.signal);
         } catch (error) {
           met(taskId, error, ctx.signal);
           // The engine does not know where the screen is (it was started afresh): a look tells it.

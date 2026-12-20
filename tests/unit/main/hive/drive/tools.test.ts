@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Picture } from '@shared/cards';
 import { GuardianSchema, type GuardianSettings } from '@shared/guardian/policy';
 import type { DesktopAction, EngineState, ScreenView, Shape, WindowInfo } from '@shared/hive/drive';
+import type { UiWindow } from '@shared/hive/ui';
 import { allCommands } from '@main/commands';
 import { AuditLog } from '@main/guardian/audit';
 import { Guardian } from '@main/guardian/gate';
@@ -32,7 +33,7 @@ import {
 import type { ProbedWindow } from '@main/hive/drive/windows';
 import { createToolRunner, type StepOutcome } from '@main/hive/tools/executor';
 import { Toolbox } from '@main/hive/tools/toolbox';
-import type { WindowReader } from '@main/hive/ui/reader';
+import type { ReadTarget, WindowReader } from '@main/hive/ui/reader';
 import { createScreenText, MAX_READ_WORDS } from '@main/capture/screenText';
 import type { OcrWord } from '@main/capture/ocr';
 import { createFakeLogger, createFakeServices, NOW } from '../../commands/helpers';
@@ -3332,6 +3333,127 @@ describe('showing where the next step lands', () => {
     });
     expect(outcome.status).toBe('failed');
     expect(desktop.acts).toEqual([]);
+  });
+
+  describe('a mark that an earlier call put on the screen, and that the next press cannot be sure to find taken away', () => {
+    const circle = { shapes: [{ type: 'circle', x: 0.2, y: 0.2 }] };
+    const open = { x: 0.5, y: 0.5, what: 'Open' };
+    const slider = { fromX: 0.1, fromY: 0.2, toX: 0.6, toY: 0.5, what: 'the slider' };
+    const refused = (): DesktopError => new DesktopError('rejected', 'raw');
+    const fullLooks = (desktop: FakeDesktop): number =>
+      desktop.observed.filter((options) => options?.small !== true).length;
+
+    it.each([
+      ['a click', 'click', open],
+      ['a drag', 'drag', slider],
+    ] as const)(
+      'does not read the place of %s through it when the engine refuses both the new mark and the taking away, and does nothing',
+      async (_what, tool, args) => {
+        const { run, task, desktop } = await ready();
+        expect((await run(task, 'point_at', circle)).status).toBe('done');
+        desktop.showError = refused();
+
+        const outcome = await run(task, tool, args);
+
+        expect(outcome.status).toBe('failed');
+        expect(desktop.acts).toEqual([]);
+        // Only the look that came before the point_at: the picture that the words are read from was not taken.
+        expect(fullLooks(desktop)).toBe(1);
+      },
+    );
+
+    it('does the step once the old mark is taken away, though the engine refused the new one', async () => {
+      const { run, task, desktop } = await ready();
+      await run(task, 'point_at', circle);
+      desktop.drawError = refused();
+
+      const outcome = await run(task, 'click', open);
+
+      expect(outcome.status).toBe('done');
+      // The old mark goes before the place is read, and the click comes after.
+      expect(desktop.log.slice(0, 3)).toEqual(['show:1', 'show:0', 'act:click']);
+    });
+
+    it('does the step when the old mark was taken away with point_at itself', async () => {
+      const { run, task, desktop } = await ready();
+      await run(task, 'point_at', circle);
+      await run(task, 'point_at', { shapes: [] });
+      desktop.showError = refused();
+
+      const outcome = await run(task, 'click', open);
+
+      expect(outcome.status).toBe('done');
+      expect(desktop.acts).toHaveLength(1);
+    });
+
+    it('does the step when the mark of the step before was taken away', async () => {
+      const { run, task, desktop } = await ready();
+      expect((await run(task, 'click', open)).status).toBe('done');
+      desktop.showError = refused();
+
+      const outcome = await run(task, 'click', open);
+
+      expect(outcome.status).toBe('done');
+      expect(desktop.acts).toHaveLength(2);
+    });
+
+    it('does not read the place of a click through the mark of a step before that could not be taken away', async () => {
+      const { run, task, desktop } = await ready();
+      // A scroll reads nothing through its mark: it is done, and the mark may be up when it is over.
+      desktop.clearError = new DesktopError('timeout', 'raw');
+      const scrolled = await run(task, 'scroll', { x: 0.5, y: 0.5, amount: 3, what: 'the list' });
+      expect(scrolled.status).toBe('done');
+      desktop.clearError = null;
+      desktop.showError = refused();
+
+      const outcome = await run(task, 'click', open);
+
+      expect(outcome.status).toBe('failed');
+      expect(desktop.acts).toHaveLength(1);
+    });
+
+    it('does not read the place of a click through the mark that highlight_control drew either', async () => {
+      const reader: WindowReader = {
+        read: (target: ReadTarget): Promise<UiWindow> =>
+          Promise.resolve({
+            handle: target.id,
+            pid: target.pid,
+            title: NOTEPAD.title,
+            app: NOTEPAD.app,
+            rect: target.bounds,
+            controls: [
+              {
+                id: '1.1',
+                name: 'Open',
+                kind: 'button',
+                rect: { x: 300, y: 300, width: 80, height: 24 },
+                enabled: true,
+                focused: false,
+                state: '',
+              },
+            ],
+            texts: [],
+            concealed: '',
+            truncated: false,
+            failed: false,
+            textCut: false,
+            unreadable: false,
+          }),
+      };
+      const { run, begin, desktop } = setup({ ui: { reader } });
+      const task = begin('task-1');
+      await run(task, 'look_at_screen');
+      expect((await run(task, 'read_window')).status).toBe('done');
+      expect((await run(task, 'highlight_control', { control: 'r1.1' })).status).toBe('done');
+      desktop.showError = refused();
+      const looks = fullLooks(desktop);
+
+      const outcome = await run(task, 'click', open);
+
+      expect(outcome.status).toBe('failed');
+      expect(desktop.acts).toEqual([]);
+      expect(fullLooks(desktop)).toBe(looks);
+    });
   });
 
   describe('a mark whose drawing ended in doubt (the answer was lost: it may be on the screen)', () => {
