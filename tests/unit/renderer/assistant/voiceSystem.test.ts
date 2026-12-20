@@ -1528,6 +1528,35 @@ describe('the voice system: a conversation', () => {
       expect(conversation).toBe(oneRequest);
     });
 
+    it('does not end the wait for the next request in the middle of what the user says: the time is for the start of it', async () => {
+      const bed = await boot();
+      watchClock();
+      bed.system.toggleConversation();
+      await flush();
+      const first = bed.open(0);
+      await flush();
+      bed.utter(first);
+      recognition(0).decoded('open notepad');
+      await flush();
+      const second = bed.open(1);
+      await flush();
+
+      // The user begins one second before the wait is over, and goes on well past it.
+      await vi.advanceTimersByTimeAsync(7_000);
+      second.hear();
+      second.level = 0.1;
+      bed.frames.run(3);
+      await vi.advanceTimersByTimeAsync(3_000);
+      expect(second.stop).not.toHaveBeenCalled();
+      expect(store().notice?.text).not.toBe('The conversation is over.');
+
+      second.level = 0;
+      bed.frames.run(12);
+      recognition(1).decoded('and a calculator');
+      await flush();
+      expect(bed.submit).toHaveBeenLastCalledWith('and a calculator', expect.any(Function));
+    });
+
     it('ends the wait for the next request when its time is over even though no frame runs (a window that is hidden runs none)', async () => {
       const bed = await boot();
       watchClock();

@@ -707,6 +707,8 @@ export function createVoiceSystem({ bridge, submit, answer }: VoiceSystemDeps): 
         0.2,
       );
       const event = session.detector.push(rms, dtMs);
+      // The wait for the next request is for the start of what the user says, not for the end of it.
+      if (event === 'speech-start') dispatch({ type: 'speechStarted', epoch });
       if (event === 'speech-end' || event === 'max-duration' || event === 'no-speech') {
         endCapture();
         return;
