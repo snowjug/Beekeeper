@@ -12,6 +12,7 @@ import {
   describeWindow,
   matchControls,
   MAX_FOUND,
+  NAMES_TOO_LONG,
   NOT_WHOLE,
   NOT_WHOLE_WORDS,
   parseRef,
@@ -557,6 +558,75 @@ describe('what changed between two reads of a window', () => {
       'Gone: button "Save".',
       'New: menu item "Options".',
     ]);
+  });
+
+  describe('when the name of a control was cut short, for what is shown of it or by the helper', () => {
+    const shown = `Open ${'x'.repeat(100)}\u2026`;
+    const named = (whole: string, y: number, extra: Partial<UiControl> = {}): UiControl =>
+      control(shown, 'check box', { y }, { fullName: `${shown} ${whole}`, ...extra });
+    const cut = (y: number, extra: Partial<UiControl> = {}): UiControl =>
+      control('x'.repeat(100), 'button', { y }, { nameCut: true, ...extra });
+
+    it('does not take a control for one whose name differs from it past the end of what is shown: the first is gone and the other is new', () => {
+      const { strong } = changesBetween(
+        windowOf([named('draft', 10)]),
+        windowOf([named('archived copy', 10)]),
+      );
+      expect(strong).toHaveLength(2);
+      expect(strong[0]).toContain('Gone:');
+      expect(strong[1]).toContain('New:');
+    });
+
+    it('says that a control is called something else now when the program gives its id to a name that differs past the end of what is shown', () => {
+      const { strong } = changesBetween(
+        windowOf([named('draft', 10, { id: '3.1' })]),
+        windowOf([named('archived copy', 10, { id: '3.1' })]),
+      );
+      expect(strong).toEqual([expect.stringContaining('is called something else now')]);
+    });
+
+    it('tells which of two controls that are called alike up to the end of what is shown is the one that changed', () => {
+      const { strong } = changesBetween(
+        windowOf([
+          named('draft', 10, { state: 'off' }),
+          named('archived copy', 50, { state: 'on' }),
+        ]),
+        windowOf([
+          named('draft', 10, { state: 'on' }),
+          named('archived copy', 50, { state: 'off' }),
+        ]),
+      );
+      expect(strong).toHaveLength(2);
+      expect(strong.join('\n')).toContain('is now on.');
+      expect(strong.join('\n')).toContain('is now off.');
+    });
+
+    it('is the same control when the whole of its name is the same, and the names are cut short in the shown form only', () => {
+      const changes = changesBetween(
+        windowOf([named('draft', 10, { state: 'off' })]),
+        windowOf([named('draft', 10, { state: 'off' })]),
+      );
+      expect(changes).toMatchObject({ strong: [], weak: [] });
+    });
+
+    it('cannot tell controls apart whose names the helper cut short, and says so and not that nothing changed', () => {
+      const changes = changesBetween(windowOf([cut(10)]), windowOf([cut(10)]));
+      expect(changes.strong).toEqual([]);
+      expect(changes.weak).toEqual([NAMES_TOO_LONG]);
+    });
+
+    it('does not take a name that the helper cut short for the whole name that begins the same: one is gone and one is new', () => {
+      const whole = control('x'.repeat(100), 'button', { y: 10 });
+      const { strong, weak } = changesBetween(windowOf([cut(10)]), windowOf([whole]));
+      expect(strong).toHaveLength(2);
+      expect(weak).toEqual([]);
+    });
+
+    it('says that a control is called something else when the names that the helper cut short differ in what is left of them', () => {
+      const other = { ...cut(10, { id: '3.1' }), name: 'y'.repeat(100) };
+      const { strong } = changesBetween(windowOf([cut(10, { id: '3.1' })]), windowOf([other]));
+      expect(strong).toEqual([expect.stringContaining('is called')]);
+    });
   });
 
   describe('when a read was cut short or could not be made', () => {

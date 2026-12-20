@@ -148,6 +148,19 @@ function sameName(left: UiControl, right: UiControl): boolean {
   return plain(left.fullName ?? left.name) === plain(right.fullName ?? right.name);
 }
 
+/**
+ * How a control that was paired with another of a later read is called there: not the same when what is shown differs, or when
+ * the whole of the name does, and not known when the helper cut either of the two short and what is left of them is the same.
+ */
+function compareNames(
+  earlier: UiControl,
+  later: UiControl,
+): 'same' | 'renamed' | 'past what is shown' | 'unknown' {
+  if (plain(earlier.name) !== plain(later.name)) return 'renamed';
+  if (earlier.nameCut === true || later.nameCut === true) return 'unknown';
+  return sameName(earlier, later) ? 'same' : 'past what is shown';
+}
+
 // ---------------------------------------------------------------------------------------------------------------------
 // What a model is told of a window
 // ---------------------------------------------------------------------------------------------------------------------
@@ -345,7 +358,11 @@ function pairUp(
     takenAfter.add(now);
   }
 
-  const keyOf = (control: UiControl): string => `${control.kind}\u0000${plain(control.name)}`;
+  // By the whole of the name, as far as it was kept: what is shown of a long name is cut short, and two names that differ past the
+  // end of it are two names. A name that the helper cut short is a key of its own: it is the same as another of its kind only
+  // up to where it was cut, which is not told apart from a name that is whole.
+  const keyOf = (control: UiControl): string =>
+    `${control.kind}\u0000${control.nameCut === true ? 'cut' : 'whole'}\u0000${plain(control.fullName ?? control.name)}`;
   const groupsBefore = new Map<string, number[]>();
   const groupsAfter = new Map<string, number[]>();
   before.forEach((control, at) => {
@@ -407,6 +424,10 @@ export const NOT_WHOLE =
 export const NOT_WHOLE_WORDS =
   'Not all of the words of the window were read, so words that came or went cannot be told.';
 
+/** What is said when two controls are called the same only up to where the helper cut their names short: what was cut tells nothing. */
+export const NAMES_TOO_LONG =
+  'The names of some controls were too long to be read whole, so a control that was replaced by another that begins the same cannot be told.';
+
 /**
  * What is different in a window that was read twice. A control is told by what it is called, never by an id alone. A
  * window that could not be read says nothing (it has no controls to compare), and one that was read in part does not say
@@ -429,6 +450,7 @@ export function changesBetween(before: UiWindow, after: UiWindow): Changes {
   // is missing may be what was not read (the text read was cut, or the control that holds it was not reached).
   const wordsKnown = whole && !before.textCut && !after.textCut;
   let wordsUnknown = false;
+  let namesUnknown = false;
   const strong: string[] = [];
   const weak: string[] = [];
   /** What the lines leave out and a change is told by: the words that the words of a control changed to. */
@@ -451,10 +473,17 @@ export function changesBetween(before: UiWindow, after: UiWindow): Changes {
   for (const [was, now] of pairs) {
     const earlier = before.controls[was] as UiControl;
     const later = after.controls[now] as UiControl;
-    if (plain(earlier.name) !== plain(later.name)) {
+    const named = compareNames(earlier, later);
+    if (named === 'renamed') {
       strong.push(
         `${labelOf(earlier)} is called ${later.name === '' ? '(no name)' : quote(later.name)} now.`,
       );
+    } else if (named === 'past what is shown') {
+      strong.push(
+        `${labelOf(earlier)} is called something else now: its name differs past the end of what is shown.`,
+      );
+    } else if (named === 'unknown') {
+      namesUnknown = true;
     }
     if (earlier.state !== later.state) {
       strong.push(
@@ -512,6 +541,7 @@ export function changesBetween(before: UiWindow, after: UiWindow): Changes {
     }
   }
   if (wordsUnknown) weak.push(NOT_WHOLE_WORDS);
+  if (namesUnknown) weak.push(NAMES_TOO_LONG);
 
   if (whole) {
     for (const at of gone) strong.push(`Gone: ${labelOf(before.controls[at] as UiControl)}.`);
