@@ -135,6 +135,43 @@ const ChoiceSchema = z.object({
 type Choice = z.infer<typeof ChoiceSchema>;
 
 /**
+ * One piece of a tool call, as far as it can be read: each field on its own, so that one that is broken (an index that is no
+ * number, arguments that are no text) takes none of the others with it. What cannot be read at all is a piece that says nothing.
+ */
+const WrittenToolCallSchema = z
+  .object({
+    index: z.number().int().min(0).nullish().catch(undefined),
+    id: z.string().nullish().catch(undefined),
+    function: z
+      .object({
+        name: z.string().nullish().catch(undefined),
+        arguments: z.string().nullish().catch(undefined),
+      })
+      .nullish()
+      .catch(undefined),
+  })
+  .catch({});
+
+/**
+ * What a choice wrote, as far as it can be read, field by field: `ChoiceSchema` takes the whole choice when one field of it is
+ * broken, and its words go with it. This is for counting what an answer wrote and does not hand over (what comes with a
+ * refusal, and a frame that is lost), where the words were billed whether or not the rest of their frame is well made, and a
+ * server that wants them left out of the count has only to break a field beside them. It is never for what is handed over or run.
+ */
+const WrittenChoiceSchema = z
+  .object({
+    delta: z
+      .object({
+        content: z.string().nullish().catch(undefined),
+        refusal: z.string().nullish().catch(undefined),
+        tool_calls: z.array(WrittenToolCallSchema).nullish().catch(undefined),
+      })
+      .nullish()
+      .catch(undefined),
+  })
+  .catch({});
+
+/**
  * What every frame may carry, read before the answer in it is: what the server used, and what it says of itself. Neither
  * depends on the choices being readable. The choices are read after them, one at a time (see `readChoices`).
  */
@@ -175,6 +212,15 @@ function readChoices(raw: unknown): { list: Choice[]; unreadable: boolean } {
     else unreadable = true;
   }
   return { list, unreadable };
+}
+
+/**
+ * What the choices of a frame wrote, each as far as it can be read (see `WrittenChoiceSchema`): the words, the refusal and the
+ * pieces of calls of a choice that `readChoices` would not give, too. What is not a list of choices wrote nothing that can be read.
+ */
+function writtenIn(raw: unknown): Choice[] {
+  const items = z.array(z.unknown()).safeParse(raw);
+  return items.success ? items.data.map((item) => WrittenChoiceSchema.parse(item)) : [];
 }
 
 /**
@@ -220,8 +266,11 @@ class Assembler {
   private settled = false;
   private readonly handedOver = new Set<number>();
   private characters = 0;
-  /** What the answer wrote from its refusal on, and in the frame that declined it: written and billed, and handed over to no one. */
-  private declinedChars = 0;
+  /**
+   * What the answer wrote in words and never handed over, which was written and billed all the same: its refusal, what came
+   * after it, and what could be read in a frame that was lost.
+   */
+  private heldBackChars = 0;
 
   constructor(private readonly label: string) {}
 
@@ -264,7 +313,7 @@ class Assembler {
     // A refused answer is over: whatever the server goes on to say is not handed over, and no error of it is a failure. What
     // it goes on to write was written, and billed, all the same: how much of it is counted, and nothing else of it is told.
     if (this.filtered) {
-      this.decline(readChoices(chunk.choices).list);
+      this.decline(chunk.choices);
       return;
     }
 
@@ -272,7 +321,7 @@ class Assembler {
     // its calls are not handed over, and an error that comes with the refusal is the refusal, which nobody else is asked to
     // take back. The refusal is raised when the stream ends, so that the count that may still follow it is read.
     if (declined(chunk)) {
-      this.decline(readChoices(chunk.choices).list);
+      this.decline(chunk.choices);
       return;
     }
 
@@ -281,9 +330,13 @@ class Assembler {
     }
 
     // What cannot be read is not passed over: a piece that is lost may be one of a call, or the reason why the answer
-    // stopped. (A refusal has been taken out of the frame by now, so nothing in it is a refusal that cannot be read.)
+    // stopped. (A refusal has been taken out of the frame by now, so nothing in it is a refusal that cannot be read.) What can
+    // be read in a frame that is lost was written all the same, and is counted.
     const choices = readChoices(chunk.choices);
-    if (choices.unreadable) throw new AiError('server', failureMessage('server', this.label));
+    if (choices.unreadable) {
+      this.account(writtenIn(chunk.choices));
+      throw new AiError('server', failureMessage('server', this.label));
+    }
 
     for (const choice of choices.list) {
       const delta = choice.delta;
@@ -304,13 +357,19 @@ class Assembler {
   /**
    * The answer was declined, or goes on after it was: what a frame wrote is counted as written and handed over to no one (no
    * word of it, no refusal, no call of it), and the answer is a refusal from here on. What is counted is how much was
-   * written, up to the same bound as any answer: a server that goes on after a refusal does not go on for ever.
+   * written, up to the same bound as any answer: a server that goes on after a refusal does not go on for ever. The frame is
+   * read as far as it can be (see `writtenIn`): a field of it that is broken does not take the words beside it out of the count.
    */
-  private decline(choices: readonly Choice[]): void {
+  private decline(choices: unknown): void {
     this.filtered = true;
+    this.account(writtenIn(choices));
+  }
+
+  /** Counts what choices wrote, and hands none of it over: not a word, not a refusal, not a call. */
+  private account(choices: readonly Choice[]): void {
     for (const choice of choices) {
       const written = (choice.delta?.content?.length ?? 0) + (choice.delta?.refusal?.length ?? 0);
-      this.declinedChars += written;
+      this.heldBackChars += written;
       this.count(written);
       for (const call of choice.delta?.tool_calls ?? []) this.addToolCall(call);
     }
@@ -330,13 +389,13 @@ class Assembler {
 
   /**
    * Says how much the model wrote that was never handed over: calls that were cut off, and the words and the calls of an
-   * answer that was declined (its refusal, and what came after it, included). It was produced and billed all the same.
-   * Nothing is said when there is nothing to say, except for a refusal, which is a request that was answered.
+   * answer that was declined (its refusal, and what came after it, included) or of a frame that was lost. It was produced and
+   * billed all the same. Nothing is said when there is nothing to say, except for a refusal, which is a request that was answered.
    */
   *withhold(): Generator<ChatEvent> {
     if (this.settled) return;
     this.settled = true;
-    let characters = this.declinedChars;
+    let characters = this.heldBackChars;
     for (const [index, pending] of this.calls) {
       if (!this.handedOver.has(index)) characters += pending.name.length + pending.args.length;
     }

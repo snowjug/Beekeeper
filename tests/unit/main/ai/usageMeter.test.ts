@@ -827,6 +827,38 @@ describe('an answer that was declined and went on being written', () => {
     expect(meter.summary().total).toMatchObject({ requests: 1, inputTokens: 50, outputTokens: 3 });
     expect(() => meter.assertAllowed(CLOUD)).not.toThrow();
   });
+
+  // The words are billed whether or not the rest of their frame is well made: a field that is broken beside them (a list of
+  // calls that is no list) takes nothing out of the count. The refusal and what follows it are 402 characters, which are 101
+  // tokens as an estimate.
+  it.each([
+    [
+      'in a frame after the refusal',
+      [frame({ refusal: 'No' }), frame({ content: 'x'.repeat(400), tool_calls: {} })],
+    ],
+    [
+      'in the frame of the refusal',
+      [frame({ content: 'x'.repeat(400), refusal: 'No', tool_calls: 'invalid' })],
+    ],
+    [
+      'in pieces of the refusal',
+      [frame({ refusal: 'No' }), frame({ refusal: 'x'.repeat(400), tool_calls: [7] })],
+    ],
+  ])(
+    'counts what was written %s beside a field that is broken, and keeps the next cloud request out',
+    async (_where, frames) => {
+      const { meter, seen, failure } = await ran([...frames, frame({}, 'content_filter')], 0.0005);
+      expect(failure).toMatchObject({ kind: 'content-filter' });
+      expect(seen.some((event) => event.type === 'text' || event.type === 'tool-call')).toBe(false);
+      expect(seen).toContainEqual({ type: 'withheld', characters: 402 });
+      expect(meter.summary().total).toMatchObject({
+        requests: 1,
+        inputTokens: 100,
+        outputTokens: 101,
+      });
+      expect(() => meter.assertAllowed(CLOUD)).toThrow(/monthly spending limit/i);
+    },
+  );
 });
 
 describe('a count the provider gives only in part, or wrongly', () => {
