@@ -3,6 +3,8 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { AuditEntry, AuditStatus } from '@shared/guardian/audit';
 import { AuditGroup } from '@renderer/settings/sections/guardian/AuditGroup';
+import { AuditLog } from '@main/guardian/audit';
+import { MemoryAuditStorage } from '../../main/guardian/support';
 import {
   clearToasts,
   renderWithController,
@@ -404,6 +406,43 @@ describe('Audit log group: clearing', () => {
     expect(await screen.findByText('Failed its check')).toBeInTheDocument();
     expect(screen.getByRole('alert')).toHaveTextContent('The log does not begin where it did');
     expect(screen.queryByText(/The chain is intact/)).toBeNull();
+    h.stop();
+  });
+
+  it('is offered again, and succeeds, when the log that a clear left has no entry and has failed: the files went and what was found could not be taken away', async () => {
+    const user = userEvent.setup();
+    const storage = new MemoryAuditStorage();
+    const log = new AuditLog({ storage, now: () => Date.UTC(2026, 11, 18, 14) });
+    for (const note of ['one', 'two', 'three']) log.append({ type: 'system', note });
+    const file = storage.list()[0] ?? '';
+    storage.files.set(file, storage.read(file).replace('"two"', '"changed"'));
+    expect(log.verify().ok).toBe(false);
+    const h = await startController({
+      section: 'guardian',
+      handlers: {
+        'guardian:audit': () => ({ entries: log.recent(100), status: log.status() }),
+        'guardian:clearAudit': () => ({ removed: log.clear() }),
+      },
+    });
+    renderWithController(<AuditGroup />, h.controller);
+    expect(await screen.findByText('Failed its check')).toBeInTheDocument();
+
+    storage.failFailureRemoval = true;
+    await user.click(screen.getByRole('button', { name: 'Clear log' }));
+    await user.click(screen.getByRole('button', { name: 'Yes, clear it' }));
+    await waitFor(() => expect(toastTitles()).toEqual(['Could not clear the audit log']));
+    expect(await screen.findByText('Nothing has been recorded yet.')).toBeInTheDocument();
+    expect(screen.getByText('Failed its check')).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Clear log' })).toBeEnabled();
+
+    clearToasts();
+    storage.failFailureRemoval = false;
+    await user.click(screen.getByRole('button', { name: 'Clear log' }));
+    await user.click(screen.getByRole('button', { name: 'Yes, clear it' }));
+    await waitFor(() => expect(toastTitles()).toEqual(['Audit log cleared']));
+    expect(await screen.findByText('The audit log was cleared by the user.')).toBeInTheDocument();
+    expect(screen.getByText('Intact at start')).toBeInTheDocument();
+    expect(screen.queryByText('Failed its check')).toBeNull();
     h.stop();
   });
 });
