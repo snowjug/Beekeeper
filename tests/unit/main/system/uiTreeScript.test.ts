@@ -1,12 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import {
-  LETTER_FORMS,
-  MARKS,
-  isControlCodePoint,
-  isInvisibleCodePoint,
-} from '@shared/guardian/text';
+import { LETTER_FORMS, isControlCodePoint, isInvisibleCodePoint } from '@shared/guardian/text';
 import { CAMEL_BREAKS, SECRET_NAME } from '@shared/hive/ui';
 import type { UiReadArgs } from '@main/hive/ui/reader';
 
@@ -216,12 +211,34 @@ describe('ui-tree.ps1', () => {
     expect(SECRET_NAME.flags).toBe('i');
   });
 
-  it('takes the marks off a letter and writes the letters with a stroke or a hook as the letters that they are forms of, by the very pattern and list of the reader, one for both', () => {
-    const marks =
+  it('takes off exactly the marks of Unicode, those beyond the first plane as well (a pair of units, which the category M of .NET does not see): every code point of Unicode, by the pattern that the script holds', () => {
+    const pattern =
       /^\$marks = \[System\.Text\.RegularExpressions\.Regex\]::new\('([^'\n]+)'\)$/m.exec(
         CODE,
       )?.[1];
-    expect(marks).toBe(MARKS);
+    expect(pattern).toBeDefined();
+    // The same pattern, as a regular expression over UTF-16 units, which is how .NET reads it: one whole character, or a run.
+    const marks = new RegExp(`^${pattern ?? ''}$`);
+    const wrong: string[] = [];
+    for (let codePoint = 0; codePoint <= 0x10ffff; codePoint += 1) {
+      if (codePoint >= 0xd800 && codePoint <= 0xdfff) continue;
+      const character = String.fromCodePoint(codePoint);
+      if (marks.test(character) !== /^\p{M}$/u.test(character)) {
+        wrong.push(`U+${codePoint.toString(16).toUpperCase()}`);
+        if (wrong.length === 10) break;
+      }
+    }
+    expect(wrong).toEqual([]);
+    // A character that is half of a pair is no mark by itself; a run of marks, of both kinds, is taken off as one.
+    expect(marks.test('\ud834')).toBe(false);
+    expect(marks.test('\udd65')).toBe(false);
+    expect(marks.test('\u0301\ud834\udd65\u0302')).toBe(true);
+  }, 60_000);
+
+  it('takes the marks off a letter and writes the letters with a stroke or a hook as the letters that they are forms of, by the very list of the reader, one for both', () => {
+    expect(CODE).toMatch(
+      /^\$marks = \[System\.Text\.RegularExpressions\.Regex\]::new\('[^'\n]+'\)$/m,
+    );
     expect(
       /^\$letterForms = \[System\.Collections\.Generic\.Dictionary\[string, string\]\]::new\(\)$/m.test(
         CODE,

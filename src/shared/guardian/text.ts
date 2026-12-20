@@ -65,9 +65,13 @@ export function asRead(text: string): string {
   return asShown(text).replace(TURKISH_I, (letter) => (letter === '\u0130' ? 'I' : 'i'));
 }
 
-/** What sits on a letter and is no letter itself, as Unicode names it: an accent, a ring, a hook below, a stroke through it, a mark that encloses it. */
-export const MARKS = String.raw`\p{M}+`;
-const MARKS_PATTERN = new RegExp(MARKS, 'gu');
+/**
+ * What sits on a letter and is no letter itself, as Unicode names it: an accent, a ring, a hook below, a stroke through it, a mark
+ * that encloses it, a stem of a musical sign. The helper script holds a pattern of its own, written out by code point and in UTF-16
+ * (the category M of .NET does not see a mark beyond the first plane, which this one does); a test holds it to this one over every
+ * code point of Unicode.
+ */
+const MARKS_PATTERN = /\p{M}+/gu;
 
 /**
  * The Latin letters that carry a stroke, a bar or a hook, the small capitals and the ligatures: no normal form takes them apart
