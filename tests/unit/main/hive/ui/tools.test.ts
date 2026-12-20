@@ -414,6 +414,30 @@ describe('reading the window in front', () => {
     expect(reader.calls).toHaveLength(0);
   });
 
+  it('reads no window when Windows does not say which has the keys: none is guessed at from the order of the windows', async () => {
+    const windows = new FakeWindows([win('notepad', 'Untitled - Notepad'), win('mail', 'Inbox')]);
+    windows.front = null;
+    const { run, task, reader } = await started({ windows });
+    const outcome = await run(task, 'read_window');
+    expect(outcome.status).toBe('failed');
+    expect(outcome.observation).toContain('cannot tell which window is in front');
+    expect(reader.calls).toHaveLength(0);
+  });
+
+  it('drops a read when Windows no longer says which window has the keys once it was read: two guesses are no agreement', async () => {
+    const { run, task, windows, reader } = await started();
+    if (windows === null) throw new Error('no probe');
+    let looks = 0;
+    windows.whenAsked = (what) => {
+      if (what === 'foreground' && (looks += 1) === 2) windows.front = null;
+    };
+    const outcome = await run(task, 'read_window');
+    expect(outcome.status).toBe('failed');
+    expect(outcome.observation).toContain('changed while it was read');
+    expect(outcome.observation).not.toContain('Save');
+    expect(reader.calls).toHaveLength(1);
+  });
+
   it('reads a window that is always on top when it is the one that has the keys, and not the one behind it', async () => {
     const bar = win('beekeeper', 'Beekeeper', SCREEN_BOUNDS, { own: true, topmost: true });
     const taskbar = win('explorer', 'Taskbar', SCREEN_BOUNDS, { topmost: true });

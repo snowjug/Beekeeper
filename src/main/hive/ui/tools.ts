@@ -162,7 +162,8 @@ export function createUiTools(host: UiToolsHost): UiTools {
    * The window that the user is working in: the one that has the keys when it is a window of the user's (it may lie over the
    * others, as a pinned calculator does), and otherwise the first that is not Beekeeper's own, a mark that lets every click
    * through, or a bar that lies over the rest. While a window of Beekeeper's own has the keys (a question that is open), what
-   * the user was working in is not known, and the first window that does not lie over the others is the one.
+   * the user was working in is not known, and the first window that does not lie over the others is the one. When Windows
+   * does not say which window has the keys, no window is: nothing is read.
    *
    * The window that has the keys is asked for after the list of windows, and what that look shows of it (its title above all)
    * is what it is by now: it is that record that is judged, and never the entry of the older list. When the two looks do not
@@ -173,8 +174,11 @@ export function createUiTools(host: UiToolsHost): UiTools {
     if (visible === null) return { ok: false, message: NO_WINDOW };
     const usable = visible.filter((window) => !window.own && window.clickThrough !== true);
     const keys = await host.windows.foreground(signal);
-    const listed = keys === null ? undefined : usable.find((window) => window.id === keys.id);
-    if (keys !== null && listed !== undefined) {
+    // Which window has the keys is what everything here rests on: when Windows does not say, no window is guessed at from the
+    // order of the windows (a guess that is made twice, before and after a read, is no agreement).
+    if (keys === null) return { ok: false, message: NO_WINDOW };
+    const listed = usable.find((window) => window.id === keys.id);
+    if (listed !== undefined) {
       if (!sameWindow(keys, listed) || keys.own || keys.clickThrough === true) {
         return { ok: false, message: CHANGED_WHILE_READ };
       }
@@ -182,7 +186,7 @@ export function createUiTools(host: UiToolsHost): UiTools {
     }
     // A window of the user's has the keys and the list does not have it: it took them after the list was made, and no
     // other window is read for it.
-    if (keys !== null && !keys.own && keys.clickThrough !== true) {
+    if (!keys.own && keys.clickThrough !== true) {
       return { ok: false, message: CHANGED_WHILE_READ };
     }
     const front = usable.find((window) => window.topmost !== true);
