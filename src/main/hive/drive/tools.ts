@@ -13,7 +13,7 @@ import { z } from 'zod';
 import type { CommandResult, Picture, TextCard } from '@shared/cards';
 import { specOf, type ActionKind } from '@shared/guardian/actions';
 import { RISKY_LABEL, type ActionTarget } from '@shared/guardian/policy';
-import { asRead } from '@shared/guardian/text';
+import { asMatched } from '@shared/guardian/text';
 import {
   chordKind,
   MAX_LABEL_CHARS,
@@ -679,7 +679,7 @@ const RISKY_WORDS = new RegExp(RISKY_LABEL.source, `${RISKY_LABEL.flags.replace(
  * installs or pastes, and not only the first, since a second may be what a place came to say.
  */
 function risksOfPlace(read: PlaceReading): ReadonlySet<string> {
-  const words = asRead(read.seen);
+  const words = asMatched(read.seen);
   const risks = new Set<string>();
   for (const match of words.matchAll(RISKY_WORDS)) risks.add(match[0].toLowerCase());
   if (PASTE_LABEL.test(words)) risks.add('paste');
@@ -1246,8 +1246,8 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
         // a drag by itself), and what the model calls the step.
         const pastes =
           pressing &&
-          (PASTE_LABEL.test(asRead(step.label ?? '')) ||
-            (places ?? []).some((place) => PASTE_LABEL.test(asRead(place.seen))));
+          (PASTE_LABEL.test(asMatched(step.label ?? '')) ||
+            (places ?? []).some((place) => PASTE_LABEL.test(asMatched(place.seen))));
         const kind: ActionKind = sends ? 'message.send' : pastes ? 'clipboard.paste' : step.kind;
         const summary = sends ? `${step.summary} (sends a message)` : step.summary;
         // A paste puts in what is on the clipboard, which the field cannot tell, whether it is a chord or a control that

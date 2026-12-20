@@ -136,6 +136,9 @@ describe('app rules', () => {
     ['a zero-width character inside', 'Confi\u200bdential'],
     ['a soft hyphen inside', 'Conf\u00ADidential'],
     ['a full-width letter', '\uff23onfidential plans'],
+    ['an accent on a letter', 'Confid\u00e9ntial'],
+    ['an accent that stands apart from its letter', 'Confidenti\u0301al'],
+    ['a stroke through a letter', 'Confi\u0111ential'],
     [
       'all of it full-width',
       '\uff23\uff4f\uff4e\uff46\uff49\uff44\uff45\uff4e\uff54\uff49\uff41\uff4c',
@@ -154,6 +157,10 @@ describe('app rules', () => {
     expect(matchAppAccess(hidden, { app: 'chrome', title: 'Confidential plans' })).toBe('never');
     const wide: AppRule[] = [{ app: 'chrome', title: '\uff23onfidential', access: 'ask' }];
     expect(matchAppAccess(wide, { app: 'chrome', title: 'my confidential file' })).toBe('ask');
+    // A rule that was written with an accent holds for a title that has none, and the other way round.
+    const accent: AppRule[] = [{ app: 'chrome', title: 'Confid\u00e9ntial', access: 'never' }];
+    expect(matchAppAccess(accent, { app: 'chrome', title: 'my confidential file' })).toBe('never');
+    expect(matchAppAccess(accent, { app: 'chrome', title: 'Confid\u00e9ntial' })).toBe('never');
     // Words that are nothing once read as a person reads them are not a reason to let every window of the program go.
     const nothing: AppRule[] = [{ app: 'chrome', title: '\u200b\u200b', access: 'allow' }];
     expect(matchAppAccess(nothing, { app: 'chrome', title: 'Anything' })).toBeNull();

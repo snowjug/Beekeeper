@@ -561,16 +561,21 @@ describe('risk that depends on what is clicked', () => {
     ['the other direction of writing inside', 'De\u202elete'],
     ['full-width letters', '\uff33\uff45\uff4e\uff44'],
     ['a soft hyphen', 'Del\u00adete'],
+    ['an accent on a letter', 'D\u00e9lete'],
+    ['an accent that stands apart from its letter', 'Se\u0301nd'],
+    ['the small capitals of a word', '\ua731\u1d07\u0274\u1d05'],
   ])('reads a label as it looks, with %s: a click on it is still high risk', (_why, label) => {
     const result = run({ kind: 'input.click', target: { app: 'mail', label } }, allowListed);
     expect(result).toMatchObject({ verdict: 'ask', code: 'always-ask', risk: 'high' });
   });
 
-  it('reads the title of a window as it looks too', () => {
-    const result = run(
-      { kind: 'input.click', target: { app: 'mail', title: 'Sign\u200b in - Contoso' } },
-      allowListed,
-    );
+  it.each([
+    ['a hidden character', 'Sign\u200b in - Contoso'],
+    ['an accent on a letter', 'S\u00edgn in - Contoso'],
+    ['an accent that stands apart from its letter', 'Sign\u0301 in - Contoso'],
+    ['a letter with a hook', '\u0253ank of Contoso'],
+  ])('reads the title of a window as it looks too, with %s', (_why, title) => {
+    const result = run({ kind: 'input.click', target: { app: 'mail', title } }, allowListed);
     expect(result).toMatchObject({ verdict: 'ask', code: 'always-ask', risk: 'high' });
   });
 
@@ -699,11 +704,12 @@ describe('what is written where a step lands, as against what the model says it 
     }
   });
 
-  it('reads those words as a person does: hidden characters are dropped, full-width letters are ordinary ones', () => {
+  it('reads those words as a person does: hidden characters are dropped, full-width letters are ordinary ones, an accent is no other word', () => {
     expect(click({ label: 'Continue', seen: 'Se\u200Bnd' }).verdict).toBe('ask');
     expect(click({ label: 'Continue', seen: '\uFF24\uFF45\uFF4C\uFF45\uFF54\uFF45' }).verdict).toBe(
       'ask',
     );
+    expect(click({ label: 'Continue', seen: 'D\u00e9l\u00e9te' }).verdict).toBe('ask');
   });
 
   it.each(["Don't Save", 'Don\u2019t Save', 'Dont Save', 'Run anyway', 'Sign out', 'Log out'])(

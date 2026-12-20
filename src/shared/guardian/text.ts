@@ -53,11 +53,13 @@ export function asShown(text: string): string {
 const TURKISH_I = /[\u0130\u0131]/g;
 
 /**
- * The text as it is matched: what `asShown` gives, and the dotted capital I and the dotless i of Turkish written as I and
- * i. What is matched against a word list (a button that pastes or sends, a window that asks for a password, a secret, the
- * name of a credential) is matched on this, so that a word cannot be made to slip past by a character that is not seen, or
- * by one that looks like a letter of it. Look-alike letters of other alphabets (a Cyrillic "a") are not made plain by it.
- * A text that is shown is not read through this: it would turn a Turkish "kapı" into "kapi".
+ * The text as it is read: what `asShown` gives, and the dotted capital I and the dotless i of Turkish written as I and
+ * i. A word of a list that is matched against a text is matched on `asMatched`, which goes on from this (the marks off the
+ * letters, the letters with a stroke written plainly), so that a word cannot be made to slip past by a character that is not
+ * seen, or by one that looks like a letter of it. This keeps the accents: it is for what is compared as it was written (two
+ * texts of a window, a phrase that was said) and for the letters of Turkish. Look-alike letters of other alphabets (a
+ * Cyrillic "a") are not made plain by either. A text that is shown is not read through this: it would turn a Turkish
+ * "kapı" into "kapi".
  */
 export function asRead(text: string): string {
   return asShown(text).replace(TURKISH_I, (letter) => (letter === '\u0130' ? 'I' : 'i'));

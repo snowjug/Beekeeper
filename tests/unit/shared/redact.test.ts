@@ -73,6 +73,38 @@ describe('redactString, against a secret that is written to look like something 
     expect(redactString(text)).toBe(text);
   });
 
+  // The name of a credential written with an accent on a letter, or a stroke through it, is the same name.
+  it.each([
+    ['p\u00e1ssword=NotARealCredential123456', 'password=[redacted]'],
+    ['api_k\u00e9y: NotARealCredential123456', 'api_key=[redacted]'],
+    ['pa\u0301ssword=NotARealCredential123456', 'password=[redacted]'],
+    ['s\u00e9cret=NotARealCredential123456', 'secret=[redacted]'],
+    ['acc\u00e9ss-t\u00f8ken=NotARealCredential123456', 'access-token=[redacted]'],
+  ])('redacts a credential whose name has an accent on a letter: %j', (input, expected) => {
+    expect(redactString(input)).toBe(expected);
+  });
+
+  it('keeps the accents of a text in which it finds a secret as it is written, and changes none of a text that holds none', () => {
+    expect(redactString('Gr\u00f6\u00dfe: password=NotARealCredential123456')).toBe(
+      'Gr\u00f6\u00dfe: password=[redacted]',
+    );
+    const text = 'Caf\u00e9 \u00f8re, r\u00e9sum\u00e9, \u00c5ngstr\u00f6m: p\u00e1ssport';
+    expect(redactString(text)).toBe(text);
+  });
+
+  it('redacts under a sensitive key whose name has an accent on a letter', () => {
+    const result = redactValue({
+      'p\u00e1ssword': 'abc',
+      'cr\u00e9dential': 'abc',
+      'to\u0301ken': 'abc',
+    });
+    expect(Object.values(result as Record<string, unknown>)).toEqual([
+      '[redacted]',
+      '[redacted]',
+      '[redacted]',
+    ]);
+  });
+
   // Built here, so that no key-shaped text is committed.
   const FILLER = 'abcdefghijklmnopqrstuvwxyz1234';
   const SECRETS = [

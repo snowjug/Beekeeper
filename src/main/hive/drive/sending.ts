@@ -5,7 +5,7 @@
  * title of the window, so that the step is the one that sends a message, which always asks.
  */
 import { normalizeAppName } from '@shared/guardian/policy';
-import { asRead } from '@shared/guardian/text';
+import { asMatched } from '@shared/guardian/text';
 
 export interface SendingWindow {
   app: string | null;
@@ -73,10 +73,10 @@ const programOf = (window: SendingWindow): string =>
   window.app === null ? '' : normalizeAppName(window.app);
 
 const isMail = (window: SendingWindow): boolean =>
-  MAIL_PROGRAMS.has(programOf(window)) || MAIL_TITLE.test(asRead(window.title));
+  MAIL_PROGRAMS.has(programOf(window)) || MAIL_TITLE.test(asMatched(window.title));
 
 const isChat = (window: SendingWindow): boolean =>
-  CHAT_PROGRAMS.has(programOf(window)) || CHAT_TITLE.test(asRead(window.title));
+  CHAT_PROGRAMS.has(programOf(window)) || CHAT_TITLE.test(asMatched(window.title));
 
 /**
  * Whether pressing these keys sends a message. Ctrl+Enter does in every program that sends with it (mail, chat, the

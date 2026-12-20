@@ -4,7 +4,7 @@
  * really at the place are Beekeeper's own reading, and they may only make a step more careful, never less.
  */
 import type { Point } from '@shared/hive/drive';
-import { asRead } from '@shared/guardian/text';
+import { asMatched } from '@shared/guardian/text';
 import { RISKY_LABEL } from '@shared/guardian/policy';
 import type { ScreenReading, ScreenWord } from './ports';
 
@@ -95,9 +95,9 @@ function wordsNextTo(words: readonly ScreenWord[], index: number): number[] {
 /** Whether two words, one after the other, say a risky thing that neither of them says alone ("Don't" "Save"). */
 function completesRiskyPhrase(first: string, second: string): boolean {
   return (
-    RISKY_LABEL.test(asRead(`${first} ${second}`)) &&
-    !RISKY_LABEL.test(asRead(first)) &&
-    !RISKY_LABEL.test(asRead(second))
+    RISKY_LABEL.test(asMatched(`${first} ${second}`)) &&
+    !RISKY_LABEL.test(asMatched(first)) &&
+    !RISKY_LABEL.test(asMatched(second))
   );
 }
 

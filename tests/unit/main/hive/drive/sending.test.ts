@@ -73,9 +73,20 @@ describe('Enter', () => {
     expect(sendsByKeys(['alt', 'enter'], TEAMS)).toBe(false);
   });
 
-  it('is told by the title as a person reads it: a hidden character or a full-width letter does not hide a chat', () => {
+  it('is told by the title as a person reads it: a hidden character, a full-width letter or an accent does not hide a chat', () => {
     expect(sendsByKeys(['enter'], window('chrome', 'Sl\u200back | general'))).toBe(true);
     expect(sendsByKeys(['enter'], window('chrome', '\uff33lack | general'))).toBe(true);
+    expect(sendsByKeys(['enter'], window('chrome', 'Sl\u00e1ck | general'))).toBe(true);
+    expect(sendsByKeys(['enter'], window('chrome', 'Slack\u0301 | general'))).toBe(true);
+  });
+
+  it('is told by the title of a window for mail as a person reads it too: an accent does not hide Gmail or Outlook', () => {
+    expect(sendsByKeys(['alt', 's'], window('chrome', 'Gm\u00e1il - Google Chrome'))).toBe(true);
+    expect(sendsByKeys(['f9'], window('msedge', 'Ou\u0301tlook'))).toBe(true);
+    // The words of a title with no mail in it are no mail with an accent either.
+    expect(sendsByKeys(['alt', 's'], window('chrome', 'Gr\u00e9at weather - Google Search'))).toBe(
+      false,
+    );
   });
 
   it('does not take a word for a part of another: a title without the words is no chat', () => {

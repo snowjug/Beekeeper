@@ -19,7 +19,7 @@
  * Pure: a step is `check`ed, which changes nothing, and `apply`ed only when it is about to be done, so that a step
  * that is declined, denied or never done leaves no trace.
  */
-import { asRead } from '@shared/guardian/text';
+import { asMatched, asRead } from '@shared/guardian/text';
 import { redactString } from '@shared/redact';
 
 /** What one step does to the field. */
@@ -60,8 +60,12 @@ const DIGIT = /^[0-9]$/;
 
 const looksSecret = (text: string): boolean => redactString(text) !== text;
 
-/** Text without what could stand between the pieces of a secret and be deleted: spaces, dots, every sign but - _ = :. */
-const squash = (text: string): string => text.replace(/[^A-Za-z0-9_=:-]/g, '');
+/**
+ * Text without what could stand between the pieces of a secret and be deleted: spaces, dots, every sign but - _ = :. The
+ * marks come off the letters first ("pássword" is "password"): a letter with an accent is no letter of the name, and
+ * would be taken out with the signs.
+ */
+const squash = (text: string): string => asMatched(text).replace(/[^A-Za-z0-9_=:-]/g, '');
 
 /** Whether `piece` put into `text` at any place, with the text around it, looks like a secret. */
 function anywhereSecret(text: string, piece: string): boolean {

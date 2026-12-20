@@ -120,6 +120,8 @@ describe('a phrase that makes a step risky and is split over two words', () => {
       ['Log', 'out'],
       ['Don\u2019t', 'Save'],
       ['Dont', 'Save'],
+      ['Sign', 'o\u00fat'],
+      ['Ru\u0301n', 'anyway'],
     ] as const) {
       const reading = picture(word(first, 100, 100, 40), word(second, 148, 100, 50));
       expect(readPlaces(reading, [at(170, 108)]).seen).toBe(`${first} ${second}`);
@@ -138,6 +140,13 @@ describe('a phrase that makes a step risky and is split over two words', () => {
     const row = picture(word('Cancel', 100, 100, 60), word('Delete', 176, 100, 50));
     expect(readPlaces(row, [at(120, 108)]).seen).toBe('Cancel');
     expect(readPlaces(row, [at(190, 108)]).seen).toBe('Delete');
+    // A word that says it with an accent on a letter says it all the same, so it needs no neighbour either.
+    const accent = picture(word('Cancel', 100, 100, 60), word('D\u00e9lete', 176, 100, 50));
+    expect(readPlaces(accent, [at(120, 108)]).seen).toBe('Cancel');
+    expect(readPlaces(accent, [at(190, 108)]).seen).toBe('D\u00e9lete');
+    const before = picture(word('D\u00e9lete', 100, 100, 50), word('Cancel', 160, 100, 60));
+    expect(readPlaces(before, [at(180, 108)]).seen).toBe('Cancel');
+    expect(readPlaces(before, [at(120, 108)]).seen).toBe('D\u00e9lete');
   });
 
   it('takes the neighbour on each side, so that a word in the middle of a longer line is read with the one that completes it', () => {

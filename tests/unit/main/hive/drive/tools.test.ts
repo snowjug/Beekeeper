@@ -2321,6 +2321,8 @@ describe('pasting what is on the clipboard', () => {
     ['the other direction of writing in it', 'Pa\u202este'],
     ['full-width letters', '\uff30\uff41\uff53\uff54\uff45'],
     ['a soft hyphen', 'Pas\u00adte in the Edit menu'],
+    ['an accent on a letter', 'P\u00e1ste in the Edit menu'],
+    ['an accent that stands apart from its letter', 'Pas\u0301te'],
   ])('does not click a control that says it pastes with %s in it either', async (_label, what) => {
     const { run, task, desktop } = await ready({});
     const outcome = await run(task, 'click', { x: 0.2, y: 0.1, what });
@@ -2469,6 +2471,17 @@ describe('what is at the place of a click, as against what the model calls it', 
     async (what) => {
       const { run, task, approvals, desktop } = await ready(readingOf(wordAt('Paste', 500, 352)));
       const outcome = await run(task, 'click', { ...here, what });
+      expect(outcome.status).toBe('denied');
+      expect(approvals.asked).toEqual([]);
+      expect(desktop.acts).toEqual([]);
+    },
+  );
+
+  it.each(['P\u00e1ste', 'Pas\u0301te'])(
+    'treats a click at a place that reads %s, with an accent on a letter, as a paste too: off is off',
+    async (reads) => {
+      const { run, task, approvals, desktop } = await ready(readingOf(wordAt(reads, 500, 352)));
+      const outcome = await run(task, 'click', { ...here, what: 'Continue' });
       expect(outcome.status).toBe('denied');
       expect(approvals.asked).toEqual([]);
       expect(desktop.acts).toEqual([]);
@@ -2813,6 +2826,12 @@ describe('a control that changed between the look and the click', () => {
   it.each([
     ['says Paste where the look said Save', 'Save', 'Paste'],
     ['says Delete where the look said Send, which the user was asked about', 'Send', 'Delete'],
+    ['says Paste with an accent on a letter where the look said Save', 'Save', 'P\u00e1ste'],
+    [
+      'says Delete with an accent apart from its letter where the look said Send, which the user was asked about',
+      'Send',
+      'Dele\u0301te',
+    ],
     ['reads nothing any more where the look read Save', 'Save', null],
   ])('is not clicked when it %s', async (_why, first, later) => {
     const { run, task, approvals, desktop } = await ready(saying(first, later));

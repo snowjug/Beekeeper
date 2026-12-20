@@ -2,9 +2,10 @@
  * Secret redaction used by the logger (spec 6: "keys never logged, redact in logger") and by the audit log.
  * Pure so it can be unit-tested; main wires it into electron-log hooks.
  */
-import { asRead } from './guardian/text';
+import { asMatched, asRead } from './guardian/text';
 
 const REDACTED = '[redacted]';
+const BEYOND_ASCII = /[\u0080-\uffff]/;
 
 const SENSITIVE_KEY = /key|token|secret|password|passwd|authorization|credential|subscription/i;
 
@@ -31,7 +32,14 @@ export function redactString(input: string): string {
   // A secret that is written with a zero-width character inside its name or its value is not matched as written, and
   // is whole again the moment anything takes the character out. Text that hides a secret is therefore shown as read;
   // any other text keeps every character it had (an emoji sequence, a soft hyphen).
-  return redacted === plain ? input : redacted;
+  if (redacted !== plain) return redacted;
+  // So is a name written with an accent on a letter or a stroke through it ("pássword=..."): it is matched with those off,
+  // and a text that holds one is shown as it was matched. A text with accents and no secret in it is not touched, and a text
+  // that is all ASCII has no accent to take off (it is tried a great many times by the field that a step types into).
+  if (!BEYOND_ASCII.test(input)) return input;
+  const matched = asMatched(input);
+  const redactedMatched = redactPlain(matched);
+  return redactedMatched === matched ? input : redactedMatched;
 }
 
 /** Deeply redacts strings and values stored under sensitive keys. Never mutates the input. */
@@ -49,7 +57,7 @@ export function redactValue(value: unknown, depth = 0): unknown {
     const result: Record<string, unknown> = {};
     for (const [key, entry] of Object.entries(value)) {
       result[key] =
-        SENSITIVE_KEY.test(asRead(key)) && entry !== null && entry !== undefined && entry !== ''
+        SENSITIVE_KEY.test(asMatched(key)) && entry !== null && entry !== undefined && entry !== ''
           ? REDACTED
           : redactValue(entry, depth + 1);
     }

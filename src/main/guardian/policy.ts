@@ -30,7 +30,7 @@ import {
   type GuardianSettings,
   type Verdict,
 } from '@shared/guardian/policy';
-import { asRead } from '@shared/guardian/text';
+import { asMatched } from '@shared/guardian/text';
 
 export interface PolicyInput {
   /** Checked against the catalogue here: anything else is refused. */
@@ -150,7 +150,7 @@ function escalate(
   if (
     LABELLED_KINDS.has(kind) &&
     [target?.label, target?.seen].some(
-      (words) => words !== undefined && RISKY_LABEL.test(asRead(words)),
+      (words) => words !== undefined && RISKY_LABEL.test(asMatched(words)),
     )
   ) {
     risk = maxRisk(risk, 'high');
@@ -169,7 +169,7 @@ function escalate(
   if (
     target?.title !== undefined &&
     WINDOW_INPUT_KINDS.has(kind) &&
-    SENSITIVE_TITLE.test(asRead(target.title))
+    SENSITIVE_TITLE.test(asMatched(target.title))
   ) {
     risk = maxRisk(risk, 'high');
     warnings.push('This window looks like a sign-in, payment or banking page.');

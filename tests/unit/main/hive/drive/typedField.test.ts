@@ -54,6 +54,27 @@ describe('a secret that is typed in pieces', () => {
     expect(run(new TypedField(), [type('kap\u0131 \u0130stanbul')])).toEqual({ stoppedAt: null });
   });
 
+  it('refuses a credential whose name is written with an accent on a letter, as it refuses one that is written without', () => {
+    for (const name of ['ap\u00ed_key=', 'p\u00e1ssword=', 'pa\u0301ssword=', 'secr\u00e9t=']) {
+      expect(run(new TypedField(), [type(name), type('NotARealCredential123456')]), name).toEqual({
+        stoppedAt: 1,
+        why: 'secret',
+      });
+    }
+    // What stands between the pieces of the name may be deleted afterwards: the name is tried without it, accent or none.
+    expect(run(new TypedField(), [type('api . k\u00e9y = NotARealCredential123456')])).toEqual({
+      stoppedAt: 0,
+      why: 'secret',
+    });
+    expect(
+      run(new TypedField(), [LOST, type('p\u00e1ss'), type('word=NotARealCredential123456')]),
+    ).toEqual({ stoppedAt: 2, why: 'secret' });
+    // A text with accents that holds no secret goes on.
+    expect(run(new TypedField(), [type('Caf\u00e9 cr\u00e8me, \u00e0 la carte')])).toEqual({
+      stoppedAt: null,
+    });
+  });
+
   it('is refused when invisible characters pad it out, however many: the field holds them, a reader does not see them', () => {
     expect(
       run(new TypedField(), [type('sk-'), type(ZERO_WIDTH.repeat(200)), type(FILLER)]),
@@ -311,6 +332,12 @@ describe('deleting when the cursor is lost', () => {
     field.apply(LOST);
     return field;
   };
+
+  it('is refused when one character is all that keeps a credential whose name has an accent from being one, wherever the cursor is', () => {
+    const field = lostAfter('api . k\u00e9yX = NotARealCredential123456');
+    expect(field.check(erase('back'))).toBe('secret');
+    expect(field.check(erase('forward'))).toBe('secret');
+  });
 
   it.each([
     ['a colon that stands between the pieces', `sk-:${FILLER}`],
