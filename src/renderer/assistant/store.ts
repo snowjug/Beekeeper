@@ -34,6 +34,8 @@ export interface AssistantState {
   speaking: boolean;
   /** The voice loop is a conversation: it listens again after every answer until it is ended. The voice system keeps this in step with it. */
   conversation: boolean;
+  /** The voice loop listens for the answer to this question of a task (the next words are that answer, and no request). */
+  answering: { taskId: string; questionId: number } | null;
   pending: boolean;
   pinned: boolean;
   transcript: TranscriptState;
@@ -61,6 +63,7 @@ export interface AssistantActions {
   setListening: (listening: boolean) => void;
   setSpeaking: (speaking: boolean) => void;
   setConversation: (conversation: boolean) => void;
+  setAnswering: (answering: AssistantState['answering']) => void;
   setPending: (pending: boolean) => void;
   setPinned: (pinned: boolean) => void;
   setTranscript: (transcript: Partial<TranscriptState>) => void;
@@ -117,6 +120,7 @@ const initial: AssistantState = {
   listening: false,
   speaking: false,
   conversation: false,
+  answering: null,
   pending: false,
   pinned: false,
   transcript: { partial: '', final: '' },
@@ -141,6 +145,7 @@ export const useAssistantStore = create<AssistantState & AssistantActions>()((se
   setListening: (listening) => set({ listening }),
   setSpeaking: (speaking) => set({ speaking }),
   setConversation: (conversation) => set({ conversation }),
+  setAnswering: (answering) => set({ answering }),
   setPending: (pending) => set({ pending }),
   setPinned: (pinned) => set({ pinned }),
   setTranscript: (transcript) =>

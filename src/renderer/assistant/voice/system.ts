@@ -1,4 +1,6 @@
 import type { MutableRefObject } from 'react';
+import type { Card } from '@shared/cards';
+import { MAX_ANSWER_CHARS } from '@shared/hive/task';
 import type { Bridge } from '@shared/ipc/bridge';
 import type {
   AssistantShowEvent,
@@ -59,6 +61,35 @@ export interface VoiceSystemDeps {
    * loop has gone on since (a new request, a stop): the answer then acts on nothing.
    */
   submit: (text: string, superseded: () => boolean) => Promise<VoiceReply>;
+  /** Gives the words that the user said to the question of a task, and says whether the task took them. */
+  answer: (taskId: string, questionId: number, text: string) => Promise<boolean>;
+}
+
+/** The question of a task that the loop listens for the answer to. */
+interface Question {
+  taskId: string;
+  questionId: number;
+}
+
+/** What the loop listens for, and the capture that it is for: only that capture is an answer. */
+interface AnswerRoute extends Question {
+  epoch: number;
+}
+
+/** Whether the bar still shows this question, which is what its button is on. */
+function questionOpen(cards: readonly Card[], question: Question): boolean {
+  return cards.some(
+    (card) =>
+      card.kind === 'task' &&
+      card.task.id === question.taskId &&
+      card.task.question !== undefined &&
+      card.task.questionId === question.questionId,
+  );
+}
+
+/** What the user said, as much of it as an answer may hold (the main process refuses more). */
+function asAnswer(text: string): string {
+  return text.slice(0, MAX_ANSWER_CHARS).trimEnd();
 }
 
 const PTT_SILENCE_MS = 2600;
@@ -102,7 +133,7 @@ function endpointOptionsFor(pushToTalk: boolean): EndpointOptions {
  * the words, giving the answer) is the machine's (machine.ts): this code tells it what happened and does what it answers, and
  * what comes back for a capture that is over is dropped by its epoch.
  */
-export function createVoiceSystem({ bridge, submit }: VoiceSystemDeps): VoiceSystem {
+export function createVoiceSystem({ bridge, submit, answer }: VoiceSystemDeps): VoiceSystem {
   const store = useAssistantStore;
   const levelRef: MutableRefObject<number> = { current: 0 };
   const earcons = new Earcons();
@@ -112,6 +143,8 @@ export function createVoiceSystem({ bridge, submit }: VoiceSystemDeps): VoiceSys
   const models = new ModelHost();
   let active: ListeningSession | null = null;
   let loop: VoiceState = idleVoice();
+  /** The question of a task that the capture in `route.epoch` is for: what it hears is that answer, and no request. */
+  let route: AnswerRoute | null = null;
   /** The start that the machine asked for (its pre-flight, and the opening of the microphone). */
   let starting: Promise<void> = Promise.resolve();
   /** What asked for the start that is under way: the hotkey, the button, the wake word. */
@@ -399,6 +432,18 @@ export function createVoiceSystem({ bridge, submit }: VoiceSystemDeps): VoiceSys
     }
   };
 
+  /** The words go to the question that the capture was for, and the loop is over: there is nothing to say of them. */
+  const reply = async (epoch: number, text: string, to: Question): Promise<void> => {
+    try {
+      await answer(to.taskId, to.questionId, asAnswer(text));
+    } catch {
+      // What went wrong is shown in the bar: the answer is over.
+    }
+    // A stop, or a capture of its own, that came while the answer was on its way owns the orb now.
+    if (loop.epoch === epoch) store.getState().setOrb('idle');
+    dispatch({ type: 'answered', epoch, spoken: false, now: Date.now() });
+  };
+
   /**
    * Says the words of an answer, and tells the machine when they have been said. A speech that was cut is not an answer that was
    * said: whatever cut it (a stop, a newer reply) says what happens next. An engine that never says that it is done is given up
@@ -441,9 +486,17 @@ export function createVoiceSystem({ bridge, submit }: VoiceSystemDeps): VoiceSys
       case 'cancelRecognition':
         abandon();
         return;
-      case 'submit':
-        void send(effect.epoch, effect.text);
+      case 'submit': {
+        // The capture that was asked for as the answer to a question is heard once: its words are that answer, whatever they say.
+        // A route is only ever for the capture that is current (`dispatch` drops it when the epoch moves), as these words are.
+        const to = route;
+        if (to === null) void send(effect.epoch, effect.text);
+        else {
+          setRoute(null);
+          void reply(effect.epoch, effect.text, to);
+        }
         return;
+      }
       case 'stopSpeaking':
         cancelSpeech();
         return;
@@ -462,9 +515,26 @@ export function createVoiceSystem({ bridge, submit }: VoiceSystemDeps): VoiceSys
     }
   };
 
+  /** Says whom the next capture is for, and tells the bar. */
+  const setRoute = (next: AnswerRoute | null): void => {
+    route = next;
+    const shown = store.getState().answering;
+    if (
+      next === null
+        ? shown !== null
+        : shown?.taskId !== next.taskId || shown.questionId !== next.questionId
+    ) {
+      store
+        .getState()
+        .setAnswering(next === null ? null : { taskId: next.taskId, questionId: next.questionId });
+    }
+  };
+
   const dispatch = (event: VoiceEvent): void => {
     const step = voiceStep(loop, event);
     loop = step.state;
+    // A stop or a capture of its own moves the epoch: what was asked for with the one before is not for the next.
+    if (route !== null && route.epoch !== loop.epoch) setRoute(null);
     const conversing = loop.mode === 'conversation';
     if (store.getState().conversation !== conversing) store.getState().setConversation(conversing);
     for (const effect of step.effects) perform(effect);
@@ -650,10 +720,15 @@ export function createVoiceSystem({ bridge, submit }: VoiceSystemDeps): VoiceSys
   const startListening = async (
     source: AssistantShowEvent['source'],
     mode: 'one-shot' | 'conversation' = 'one-shot',
+    answering: Question | null = null,
   ): Promise<void> => {
     startedBy = source;
     starting = Promise.resolve();
+    const before = loop.epoch;
     dispatch({ type: 'activate', mode, now: Date.now() });
+    // Only a capture that begins is for the question: a press that the loop did not take (it is busy, or a question of Guardian
+    // is open) leaves what is under way as it was.
+    if (answering !== null && loop.epoch !== before) setRoute({ ...answering, epoch: loop.epoch });
     await starting;
   };
 
@@ -738,6 +813,19 @@ export function createVoiceSystem({ bridge, submit }: VoiceSystemDeps): VoiceSys
       if (submitText && loop.capture === 'listening') endCapture();
       else if (!(submitText && loop.turn === 'recognizing')) dispatch({ type: 'stop' });
     },
+    async listenForAnswer(taskId, questionId) {
+      const question = { taskId, questionId };
+      // The bar shows the question that its button is on: one that is gone is nothing to answer.
+      if (!questionOpen(store.getState().cards, question)) return;
+      // A press while the loop listens for this very question is "that is all": what was heard is the answer.
+      if (route?.taskId === taskId && route.questionId === questionId) {
+        if (loop.capture === 'listening') endCapture();
+        return;
+      }
+      // The user asks for this now, so what was under way (a request, a conversation) gives way to it.
+      if (loop.mode !== 'idle') dispatch({ type: 'stop' });
+      await startListening('api', 'one-shot', question);
+    },
     playEarcon,
   };
 
@@ -748,6 +836,10 @@ export function createVoiceSystem({ bridge, submit }: VoiceSystemDeps): VoiceSys
   const offCards = store.subscribe((state, previous) => {
     const open = asking(state.cards);
     if (open !== asking(previous.cards)) dispatch({ type: 'gate', open });
+    // The words that are heard for a question are not for one that is gone (answered by typing, the task ended, the bar cleared).
+    if (route !== null && state.cards !== previous.cards && !questionOpen(state.cards, route)) {
+      dispatch({ type: 'stop' });
+    }
   });
   if (asking(store.getState().cards)) dispatch({ type: 'gate', open: true });
 

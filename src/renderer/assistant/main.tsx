@@ -37,6 +37,7 @@ window.addEventListener('unhandledrejection', (event) =>
 const voice = createVoiceSystem({
   bridge,
   submit: (text, superseded) => controller.submit(text, 'voice', superseded),
+  answer: (taskId, questionId, text) => controller.answerTask(taskId, questionId, text),
 });
 const controller: AssistantController = new AssistantController(bridge, voice.hooks);
 void controller.start();

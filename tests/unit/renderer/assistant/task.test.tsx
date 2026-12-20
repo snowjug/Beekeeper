@@ -349,6 +349,30 @@ describe('tasks in the controller of the bar', () => {
   });
 });
 
+describe('the answer to a question of a task, by voice', () => {
+  it('is asked of the voice loop with the task and the number of the question, and the controller sends nothing itself', async () => {
+    const answered: unknown[] = [];
+    const listenForAnswer = vi.fn((_taskId: string, _questionId: number) => Promise.resolve());
+    const fake = createBridge(
+      baseHandlers({
+        'hive:answer': (input) => {
+          answered.push(input);
+          return { ok: true };
+        },
+      }),
+    );
+    const controller = new AssistantController(fake.bridge, { ...voice(), listenForAnswer });
+    const stop = await controller.start();
+
+    await controller.answerByVoice('t1', 2);
+
+    expect(listenForAnswer).toHaveBeenCalledTimes(1);
+    expect(listenForAnswer).toHaveBeenCalledWith('t1', 2);
+    expect(answered).toEqual([]);
+    stop();
+  });
+});
+
 describe('a bar that comes back while a task went on', () => {
   const show = { listen: false, source: 'hotkey' } as const;
 
@@ -490,6 +514,7 @@ function renderCard(task: TaskView, taken: () => boolean = () => true) {
     answerTask: vi.fn((_id: string, _questionId: number, _text: string | null) =>
       Promise.resolve(taken()),
     ),
+    answerByVoice: vi.fn((_id: string, _questionId: number) => Promise.resolve()),
     runAction: vi.fn(),
     copyCard: vi.fn(),
     openUrl: vi.fn(),
@@ -902,6 +927,50 @@ describe('the question of a task', () => {
     await user.type(field, 'Friday{Enter}');
     expect(controller.answerTask).toHaveBeenCalledTimes(1);
     expect(controller.answerTask).toHaveBeenCalledWith('t1', 2, 'Friday');
+  });
+
+  it('can be answered out loud: the button asks the voice loop to listen for this question, and says so while it does', async () => {
+    const user = userEvent.setup();
+    const controller = renderCard(view({ question: 'Which Priya?', questionId: 7 }));
+    const button = screen.getByRole('button', { name: 'Answer by voice' });
+    expect(button).toHaveAttribute('aria-pressed', 'false');
+
+    await user.click(button);
+    expect(controller.answerByVoice).toHaveBeenCalledTimes(1);
+    expect(controller.answerByVoice).toHaveBeenLastCalledWith('t1', 7);
+    // The loop does not send the words from here: they go to the question, and the card sends nothing of its own.
+    expect(controller.answerTask).not.toHaveBeenCalled();
+
+    // The loop listens for this question: the button is "that is all", and pressing it says so to the loop again.
+    act(() => useAssistantStore.getState().setAnswering({ taskId: 't1', questionId: 7 }));
+    const done = screen.getByRole('button', { name: 'Done speaking' });
+    expect(done).toHaveAttribute('aria-pressed', 'true');
+    await user.click(done);
+    expect(controller.answerByVoice).toHaveBeenCalledTimes(2);
+    expect(controller.answerByVoice).toHaveBeenLastCalledWith('t1', 7);
+  });
+
+  it('does not say that it listens when the loop listens for another question or another task', () => {
+    renderCard(view({ question: 'Which Priya?', questionId: 7 }));
+    act(() => useAssistantStore.getState().setAnswering({ taskId: 't1', questionId: 6 }));
+    expect(screen.getByRole('button', { name: 'Answer by voice' })).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    );
+    act(() => useAssistantStore.getState().setAnswering({ taskId: 't2', questionId: 7 }));
+    expect(screen.getByRole('button', { name: 'Answer by voice' })).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    );
+  });
+
+  it('cannot be answered out loud once an answer was sent', async () => {
+    const user = userEvent.setup();
+    const controller = renderCard(view({ question: 'Which Priya?', questionId: 7 }));
+    await user.type(screen.getByLabelText('Which Priya?'), 'Rao{Enter}');
+    expect(screen.getByRole('button', { name: 'Answer by voice' })).toBeDisabled();
+    await user.click(screen.getByRole('button', { name: 'Answer by voice' }));
+    expect(controller.answerByVoice).not.toHaveBeenCalled();
   });
 
   it('breaks a long file name in the question, so that it can be read in the narrow bar, and leaves the focus ring of the field to the page', () => {

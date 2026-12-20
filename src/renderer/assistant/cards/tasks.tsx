@@ -12,6 +12,7 @@ import { Button } from '@renderer/components/Button';
 import { Icon, type IconName } from '@renderer/components/Icon';
 import { useController } from '../context';
 import { Markdown } from '../Markdown';
+import { useAssistantStore } from '../store';
 import { CardShell } from './CardShell';
 
 const HEADLINE: Record<TaskState, string> = {
@@ -139,6 +140,10 @@ function Question({
   const [answer, setAnswer] = useState('');
   // One answer for a question, whatever is pressed after it: the form is new for the next question (see the key of the card).
   const [sent, setSent] = useState(false);
+  // The voice loop listens for the answer to this question: the next words that it hears are that answer.
+  const listening = useAssistantStore(
+    (state) => state.answering?.taskId === taskId && state.answering.questionId === questionId,
+  );
 
   useEffect(() => {
     field.current?.focus();
@@ -186,6 +191,17 @@ function Question({
           Skip
         </Button>
       </div>
+      <Button
+        className="mt-2"
+        size="sm"
+        variant={listening ? 'primary' : 'secondary'}
+        icon={listening ? 'stop' : 'mic'}
+        aria-pressed={listening}
+        disabled={sent}
+        onClick={() => void controller.answerByVoice(taskId, questionId)}
+      >
+        {listening ? 'Done speaking' : 'Answer by voice'}
+      </Button>
     </form>
   );
 }

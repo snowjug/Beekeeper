@@ -27,6 +27,12 @@ export interface VoiceHooks {
   startListening(source: AssistantShowEvent['source']): Promise<void>;
   /** `submit` sends the recognised text as a command, otherwise it is discarded. */
   stopListening(submit: boolean): void;
+  /**
+   * Listens once for the answer to the question of a task: the words that are heard are that answer, and no request. Whatever
+   * the loop was doing (a request, a conversation) is ended first, and a press while it listens for that same question ends
+   * the capture. The loop gives the words up if the question is no longer open.
+   */
+  listenForAnswer(taskId: string, questionId: number): Promise<void>;
   playEarcon(kind: EarconKind): void;
 }
 
@@ -509,6 +515,11 @@ export class AssistantController {
       .catch(() => false);
     if (!ok) showToast({ title: 'That question is not open any more', tone: 'warning' });
     return ok;
+  }
+
+  /** The user answers the question of a task out loud: what the voice loop hears next is that answer. */
+  async answerByVoice(taskId: string, questionId: number): Promise<void> {
+    await this.voice.listenForAnswer(taskId, questionId);
   }
 
   /** Starts or ends a private session: while it lasts, what you ask is not saved. */

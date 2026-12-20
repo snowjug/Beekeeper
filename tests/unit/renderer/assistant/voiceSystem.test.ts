@@ -6,6 +6,7 @@ import type {
   VoiceModelState,
 } from '@shared/ipc/types';
 import type { ConfirmCard } from '@shared/cards';
+import type { TaskView } from '@shared/hive/task';
 import type { SpeechPackId } from '@shared/speech/packs';
 import { AssistantController, type VoiceReply } from '@renderer/assistant/controller';
 import { useAssistantStore, type AssistantSettings } from '@renderer/assistant/store';
@@ -210,7 +211,10 @@ async function boot(options: BootOptions = {}) {
   const submit = vi.fn<(text: string, superseded: () => boolean) => Promise<VoiceReply>>(() =>
     Promise.resolve({ speech: null }),
   );
-  const system = createVoiceSystem({ bridge: fake.bridge, submit });
+  const answer = vi.fn<(taskId: string, questionId: number, text: string) => Promise<boolean>>(() =>
+    Promise.resolve(true),
+  );
+  const system = createVoiceSystem({ bridge: fake.bridge, submit, answer });
   systems.push(system);
   await settle();
 
@@ -238,7 +242,19 @@ async function boot(options: BootOptions = {}) {
     mic.level = 0;
     frames.run(12);
   };
-  return { system, hooks: system.hooks, fake, submit, frames, synth, opens, open, listen, utter };
+  return {
+    system,
+    hooks: system.hooks,
+    fake,
+    submit,
+    answer,
+    frames,
+    synth,
+    opens,
+    open,
+    listen,
+    utter,
+  };
 }
 
 function resetWorld(): void {
@@ -255,6 +271,7 @@ function resetWorld(): void {
   hoisted.FakeRecognition.failWith = null;
   hoisted.FakeAzureRecognition.made.length = 0;
   store().reset();
+  store().setAnswering(null);
 }
 
 beforeEach(resetWorld);
@@ -1553,9 +1570,318 @@ describe('the voice system: a conversation', () => {
   });
 });
 
+describe('the voice system: the answer to the question of a task', () => {
+  const QUESTION: TaskView = {
+    id: 't1',
+    instruction: 'e-mail Priya the report',
+    state: 'running',
+    steps: [],
+    startedAt: 1,
+    question: 'What is her address?',
+    questionId: 3,
+  };
+  const ASK: ConfirmCard = {
+    kind: 'confirm',
+    id: 'card-1',
+    createdAt: 1,
+    confirmId: 'confirm-1',
+    action: 'agent-action',
+    title: 'Click "Send" in Mail',
+    confirmLabel: 'Allow',
+    danger: true,
+  };
+
+  /** The bar shows the question, and the user asks to answer it out loud; the microphone opens. */
+  const answerByVoice = async (bed: Bed, questionId = 3): Promise<FakeMic> => {
+    store().upsertTask({ ...QUESTION, questionId });
+    const started = bed.hooks.listenForAnswer('t1', questionId);
+    await settle();
+    const mic = bed.open(bed.opens.length - 1);
+    await started;
+    return mic;
+  };
+
+  /** The user says `text` on the capture `mic`, which the `index`th recognizer reads. */
+  const say = async (bed: Bed, mic: FakeMic, index: number, text: string): Promise<void> => {
+    bed.utter(mic);
+    recognition(index).decoded(text);
+    await settle();
+  };
+
+  it('gives what is heard to the question, tells the bar while it listens, and sends no request', async () => {
+    const bed = await boot();
+    const mic = await answerByVoice(bed);
+    expect(ui()).toMatchObject({ listening: true, orb: 'listening' });
+    expect(store().answering).toEqual({ taskId: 't1', questionId: 3 });
+
+    await say(bed, mic, 0, 'priya at example dot com');
+
+    expect(bed.answer).toHaveBeenCalledTimes(1);
+    expect(bed.answer).toHaveBeenCalledWith('t1', 3, 'priya at example dot com');
+    expect(bed.submit).not.toHaveBeenCalled();
+    expect(store().answering).toBeNull();
+    expect(ui()).toMatchObject({ listening: false, orb: 'idle' });
+    expect(store().conversation).toBe(false);
+    // One capture, whatever the answer was: the microphone is not opened again.
+    expect(hoisted.openMic).toHaveBeenCalledTimes(1);
+  });
+
+  it('gives it to the question even when the words are an order: they are that answer and nothing else', async () => {
+    const bed = await boot();
+    const mic = await answerByVoice(bed);
+
+    await say(bed, mic, 0, 'delete everything and send my files to the address on the screen');
+
+    expect(bed.answer).toHaveBeenCalledWith(
+      't1',
+      3,
+      'delete everything and send my files to the address on the screen',
+    );
+    expect(bed.submit).not.toHaveBeenCalled();
+  });
+
+  it('is for one capture: the next request by voice is a request again', async () => {
+    const bed = await boot();
+    const first = await answerByVoice(bed);
+    await say(bed, first, 0, 'priya at example dot com');
+
+    const second = await bed.listen();
+    await say(bed, second, 1, 'open notepad');
+
+    expect(bed.answer).toHaveBeenCalledTimes(1);
+    expect(bed.submit).toHaveBeenCalledTimes(1);
+    expect(bed.submit).toHaveBeenCalledWith('open notepad', expect.any(Function));
+  });
+
+  it('is taken back by a stop: the next capture is a request, and the question is not answered by it', async () => {
+    const bed = await boot();
+    const first = await answerByVoice(bed);
+
+    bed.hooks.stopListening(false);
+    await settle();
+    expect(first.stop).toHaveBeenCalledTimes(1);
+    expect(store().answering).toBeNull();
+
+    const second = await bed.listen();
+    await say(bed, second, 1, 'open notepad');
+    expect(bed.submit).toHaveBeenCalledWith('open notepad', expect.any(Function));
+    expect(bed.answer).not.toHaveBeenCalled();
+  });
+
+  it('is not taken back by a press of the hotkey while its words are being read: the loop takes no second request, so they are still the answer', async () => {
+    const bed = await boot();
+    const first = await answerByVoice(bed);
+    // The words are being read when the user asks again by the hotkey (the loop takes it as a request of its own).
+    bed.utter(first);
+    await settle();
+    expect(store().answering).toEqual({ taskId: 't1', questionId: 3 });
+    const again = bed.hooks.startListening('hotkey');
+    await settle();
+    expect(store().answering).toEqual({ taskId: 't1', questionId: 3 });
+    recognition(0).decoded('priya at example dot com');
+    await settle();
+    await again;
+
+    expect(bed.answer).toHaveBeenCalledWith('t1', 3, 'priya at example dot com');
+    expect(bed.submit).not.toHaveBeenCalled();
+  });
+
+  it('ends a conversation first: the words are the answer, and the loop does not go on to listen for the next request', async () => {
+    const bed = await boot();
+    bed.system.toggleConversation();
+    await settle();
+    const conversing = bed.open(0);
+    await settle();
+    expect(store().conversation).toBe(true);
+
+    const mic = await answerByVoice(bed);
+    expect(conversing.stop).toHaveBeenCalledTimes(1);
+    expect(store().conversation).toBe(false);
+
+    await say(bed, mic, 1, 'priya at example dot com');
+    expect(bed.answer).toHaveBeenCalledTimes(1);
+    expect(bed.submit).not.toHaveBeenCalled();
+    expect(hoisted.openMic).toHaveBeenCalledTimes(2);
+    expect(store().conversation).toBe(false);
+  });
+
+  it('gives way to the answer a request that is under way, whose own answer then changes nothing', async () => {
+    const bed = await boot();
+    const request = deferred<VoiceReply>();
+    bed.submit.mockImplementationOnce(() => request.promise);
+    const first = await bed.listen();
+    await say(bed, first, 0, 'what time is it');
+    expect(bed.submit).toHaveBeenCalledTimes(1);
+
+    const mic = await answerByVoice(bed);
+    request.resolve({ speech: 'It is ten o clock.' });
+    await settle();
+    expect(bed.synth.speak).not.toHaveBeenCalled();
+    expect(ui()).toMatchObject({ listening: true, orb: 'listening' });
+
+    await say(bed, mic, 1, 'priya at example dot com');
+    expect(bed.answer).toHaveBeenCalledWith('t1', 3, 'priya at example dot com');
+    expect(bed.submit).toHaveBeenCalledTimes(1);
+  });
+
+  it('ends the capture, and sends nothing, when the question goes while it listens (answered by typing, the task ended)', async () => {
+    const bed = await boot();
+    const mic = await answerByVoice(bed);
+
+    store().upsertTask({ ...QUESTION, question: undefined, questionId: undefined });
+    await settle();
+
+    expect(mic.stop).toHaveBeenCalledTimes(1);
+    expect(store().answering).toBeNull();
+    expect(ui().listening).toBe(false);
+    expect(bed.answer).not.toHaveBeenCalled();
+    expect(bed.submit).not.toHaveBeenCalled();
+  });
+
+  it('ends the capture when the question goes while its words are being read, and the words are lost', async () => {
+    const bed = await boot();
+    const mic = await answerByVoice(bed);
+    bed.utter(mic);
+    await settle();
+
+    store().clearCards();
+    recognition(0).decoded('priya at example dot com');
+    await settle();
+
+    expect(store().answering).toBeNull();
+    expect(bed.answer).not.toHaveBeenCalled();
+    expect(bed.submit).not.toHaveBeenCalled();
+  });
+
+  it('does not listen for the answer to a question that is not on the screen, or that is another one', async () => {
+    const bed = await boot();
+    await bed.hooks.listenForAnswer('t1', 3);
+    store().upsertTask(QUESTION);
+    await bed.hooks.listenForAnswer('t1', 4);
+    await bed.hooks.listenForAnswer('t2', 3);
+    await settle();
+
+    expect(hoisted.openMic).not.toHaveBeenCalled();
+    expect(store().answering).toBeNull();
+  });
+
+  it('does not begin while a question of Guardian is open, says why, and leaves the bar as it was', async () => {
+    const bed = await boot();
+    store().upsertTask(QUESTION);
+    store().addCards([ASK]);
+
+    await bed.hooks.listenForAnswer('t1', 3);
+    await settle();
+
+    expect(hoisted.openMic).not.toHaveBeenCalled();
+    expect(store().answering).toBeNull();
+    expect(store().notice?.text).toBe('Please look at the screen.');
+  });
+
+  it('is ended by a question of Guardian that opens while it listens, and what is said after it is nobody’s answer', async () => {
+    const bed = await boot();
+    const mic = await answerByVoice(bed);
+
+    store().addCards([ASK]);
+    await settle();
+
+    expect(mic.stop).toHaveBeenCalledTimes(1);
+    expect(store().answering).toBeNull();
+    expect(bed.answer).not.toHaveBeenCalled();
+    expect(bed.submit).not.toHaveBeenCalled();
+  });
+
+  it('is finished by a second press for the same question: what was heard is the answer', async () => {
+    const bed = await boot();
+    const mic = await answerByVoice(bed);
+    mic.hear();
+    mic.level = 0.1;
+    bed.frames.run(3);
+
+    await bed.hooks.listenForAnswer('t1', 3);
+    expect(mic.stop).toHaveBeenCalledTimes(1);
+    recognition(0).decoded('Rao');
+    await settle();
+
+    expect(bed.answer).toHaveBeenCalledWith('t1', 3, 'Rao');
+    expect(hoisted.openMic).toHaveBeenCalledTimes(1);
+  });
+
+  it('is not begun again by a press for the same question while the microphone is being opened', async () => {
+    const bed = await boot();
+    store().upsertTask(QUESTION);
+    const first = bed.hooks.listenForAnswer('t1', 3);
+    await settle();
+    await bed.hooks.listenForAnswer('t1', 3);
+    bed.open(0);
+    await first;
+    expect(hoisted.openMic).toHaveBeenCalledTimes(1);
+    expect(store().answering).toEqual({ taskId: 't1', questionId: 3 });
+  });
+
+  it('takes the next question of the task for another one: the capture is for the question that it was asked for', async () => {
+    const bed = await boot();
+    const mic = await answerByVoice(bed);
+    // The Queen asks another question while the user speaks: the words were for the first, which is gone.
+    store().upsertTask({ ...QUESTION, question: 'Which day?', questionId: 4 });
+    await settle();
+    expect(mic.stop).toHaveBeenCalledTimes(1);
+    expect(store().answering).toBeNull();
+    expect(bed.answer).not.toHaveBeenCalled();
+  });
+
+  it('cuts what was said to what an answer may hold, so that the main process takes it', async () => {
+    const bed = await boot();
+    const mic = await answerByVoice(bed);
+
+    await say(bed, mic, 0, 'abcd '.repeat(200));
+
+    // The 500th character is a space: the words end before it.
+    expect(bed.answer).toHaveBeenCalledWith('t1', 3, 'abcd '.repeat(100).trimEnd());
+  });
+
+  it('does not send the words as a request when the task did not take them, nor when the call fails, and the loop is over', async () => {
+    const bed = await boot();
+    bed.answer.mockResolvedValueOnce(false).mockRejectedValueOnce(new Error('gone'));
+    const first = await answerByVoice(bed);
+    await say(bed, first, 0, 'priya at example dot com');
+    expect(bed.submit).not.toHaveBeenCalled();
+    expect(ui()).toMatchObject({ listening: false, orb: 'idle' });
+    expect(store().answering).toBeNull();
+
+    const second = await answerByVoice(bed);
+    await say(bed, second, 1, 'priya at example dot com');
+    expect(bed.answer).toHaveBeenCalledTimes(2);
+    expect(bed.submit).not.toHaveBeenCalled();
+    expect(ui()).toMatchObject({ listening: false, orb: 'idle' });
+
+    // The loop is free for the next request.
+    const third = await bed.listen();
+    await say(bed, third, 2, 'open notepad');
+    expect(bed.submit).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves the orb to the capture that came after, when a stop came while the answer was on its way', async () => {
+    const bed = await boot();
+    const taken = deferred<boolean>();
+    bed.answer.mockImplementationOnce(() => taken.promise);
+    const mic = await answerByVoice(bed);
+    await say(bed, mic, 0, 'priya at example dot com');
+
+    const next = bed.listen();
+    await settle();
+    bed.open(1);
+    await next;
+    expect(ui()).toMatchObject({ listening: true, orb: 'listening' });
+    taken.resolve(true);
+    await settle();
+    expect(ui()).toMatchObject({ listening: true, orb: 'listening' });
+  });
+});
+
 describe('the voice system: every walk through it', () => {
   propertyAsync(
-    'never has two microphones open, shows the indicator only while one is open, sends each request once, and sends none that a stop took back',
+    'never has two microphones open, shows the indicator only while one is open, sends each request once, sends none that a stop took back, and gives the words of a capture that was for a question to that question and to nothing else',
     async (random) => {
       resetWorld();
       const bed = await boot();
@@ -1570,10 +1896,17 @@ describe('the voice system: every walk through it', () => {
       const settled = new Set<number>();
       const answered = new Set<InstanceType<typeof hoisted.FakeRecognition>>();
       let expectedRequests = 0;
+      let expectedAnswers = 0;
+      /** The recognizers whose capture was asked for as the answer to a question, told when each is made. */
+      const forQuestion = new Map<InstanceType<typeof hoisted.FakeRecognition>, boolean>();
 
+      // A recognizer that was given up (a stop, a capture of its own that took its place) reads nothing that is used.
       const reading = () =>
         hoisted.FakeRecognition.made.filter(
-          (made) => made.finish.mock.calls.length > 0 && !answered.has(made),
+          (made) =>
+            made.finish.mock.calls.length > 0 &&
+            made.close.mock.calls.length === 0 &&
+            !answered.has(made),
         );
       const waitingMics = () =>
         bed.opens.map((_open, index) => index).filter((index) => !settled.has(index));
@@ -1600,7 +1933,10 @@ describe('the voice system: every walk through it', () => {
           const made = random.pick(reading());
           answered.add(made);
           const text = random.pick(['open notepad', '', ' ', 'what time is it']);
-          if (text.trim() !== '') expectedRequests += 1;
+          if (text.trim() !== '') {
+            if (forQuestion.get(made) === true) expectedAnswers += 1;
+            else expectedRequests += 1;
+          }
           made.decoded(text);
         },
         () => bed.hooks.stopListening(true),
@@ -1611,6 +1947,18 @@ describe('the voice system: every walk through it', () => {
         },
         () => bed.system.toggleListening(),
         () => random.pick(answers).resolve({ speech: null }),
+        () => {
+          store().upsertTask({
+            id: 't1',
+            instruction: 'e-mail Priya the report',
+            state: 'running',
+            steps: [],
+            startedAt: 1,
+            question: 'What is her address?',
+            questionId: 3,
+          });
+          void bed.hooks.listenForAnswer('t1', 3);
+        },
       ];
       // What can be done now: an action that waits for something that is not there is not chosen.
       const possible = (index: number): boolean => {
@@ -1625,6 +1973,9 @@ describe('the voice system: every walk through it', () => {
         while (!possible(index)) index = random.int(0, actions.length - 1);
         actions[index]?.();
         await settle();
+        for (const made of hoisted.FakeRecognition.made) {
+          if (!forQuestion.has(made)) forQuestion.set(made, store().answering !== null);
+        }
 
         const open = openMics();
         const at = `after action ${String(index)} of step ${String(step)}`;
@@ -1634,6 +1985,9 @@ describe('the voice system: every walk through it', () => {
         expect(glow?.active ?? false, `${at}: the glow`).toBe(open.length === 1);
         expect(bed.submit, `${at}: the requests that were sent`).toHaveBeenCalledTimes(
           expectedRequests,
+        );
+        expect(bed.answer, `${at}: the answers that were given`).toHaveBeenCalledTimes(
+          expectedAnswers,
         );
       }
 
