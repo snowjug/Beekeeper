@@ -1533,7 +1533,8 @@ You need the cloud model of AI-01 step 7 (any OpenAI-compatible key) next to "Qu
    model a long question and press Stop before the first word: **Refresh** shows one more request on that model, with a
    small count of tokens in and none out. Turn the network off and ask again: no request is added (nothing could be sent).
    Turn it on and point the address of the cloud model at one that answers with a redirect (a page that sends you on to
-   another address): the answer fails and no request is added. Write down what **Refresh** shows after the network was off:
+   another address) or with an error below 500 (a wrong key, a model that is not there): the answer fails and no request is
+   added. Point it at one that answers 500 or 503 (a service that is down): the answer fails and one request is added. Write down what **Refresh** shows after the network was off:
    how Windows words a connection that could not be made may differ from what Beekeeper knows as such, and a request that is
    counted for it is the known limit (the estimate errs on the side of counting).
 

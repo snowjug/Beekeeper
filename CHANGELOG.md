@@ -724,7 +724,7 @@ All notable changes to Beekeeper are documented here. The format follows
 - **A request that was sent to a cloud model and failed before anything came of it counts toward the monthly limit.** A model
   may bill for what it was sent when a cancel, a timeout, a cut connection, or an answer that breaks off or cannot be read
   comes before a word, and that never moved the limit. It is now counted as an estimate of what it sent (4 characters a token,
-  800 for a picture, and no answer). It is not counted when the model answered with an error status or with a redirect, when it
+  800 for a picture, and no answer). It is not counted when the model answered with a status below 500 or with a redirect, when it
   was cancelled or timed out before it was sent, when the model is not set up, or when no connection could be made (no address,
   refused, no network, a certificate that is not accepted); a model on this PC is never counted. These are estimates, not the
   bill; how Windows words a failed connection was not checked on a PC, and one that is worded otherwise is counted (AI-10 step
@@ -767,7 +767,17 @@ All notable changes to Beekeeper are documented here. The format follows
 - **A reply whose JSON is spread over several `data:` lines is read.** A frame that a provider or a proxy wraps over the
   `data:` lines of one server-sent event, which the standard allows, is read as one frame and no longer refused as damaged; an
   event, like a line, may not be longer than a million characters. A server that leaves out the blank line between its frames is
-  read as before, but gives them when its stream ends.
+  read as before: a line that is a whole JSON object is given as it comes, so that the answer streams, the idle timer is not run
+  out while it goes on arriving, and a long answer is not refused at the length of one event; a frame that is spread over several
+  lines still waits for its blank line, and the lines that follow a keep-alive line (`data: ping`) wait with it until the blank
+  line, `[DONE]` or the end of the stream.
+- **A request that a cloud model answered with a status of 500 or more counts toward the monthly limit, and what a model goes on
+  to write for a call that was already handed over does too.** A status of 500 or more (a server that failed, a gateway that gave
+  up) does not say that the model did not take the request, since a gateway can answer so after the model took it, so it now
+  counts as an estimate of what it sent; a status below 500 (a bad key, a missing model, a limit) still counts for nothing. The
+  arguments that a model writes for a call after the answer had said that its calls were over (after a refusal, or in a frame that
+  is lost) were counted by nothing, so a server could move the limit by nothing while writing a great deal: they are now counted as
+  written output, an estimate at four characters a token, and none of it is shown or run.
 - **A wait for a change no longer takes a list in another order for a change.** Boxes of words that have no name (or the same
   name), and controls that are called the same and have no id, are paired by what they hold and where they lie in the window, and
   not by where they come in the list that a program gives, so a box whose words changed, that came or that went is still told, and

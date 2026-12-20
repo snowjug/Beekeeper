@@ -103,7 +103,8 @@ architecture is built around "renderers cannot do anything the main process has 
   the limit (a request that is alone may still finish a little over, because its length is not known in advance). A request that
   was sent to a cloud model and fails before anything comes of it (a cancel, a timeout, a connection that was cut, an answer that
   breaks off or cannot be read) is counted as an estimate of what it sent (4 characters a token and 800 for a picture, and no
-  answer); it is not counted when the model answered with an error status or with a redirect, when it was cancelled or timed
+  answer); it is not counted when the model answered with a status below 500 or with a redirect (a status of 500 or more is, since
+  a gateway can answer so after the model took the request), when it was cancelled or timed
   out before it was sent, when the model is not set up, or when no connection could be made (no address, refused, no network,
   a certificate that is not accepted), and a model on this PC is never counted. These are estimates, not the bill. What a
   declined answer goes on to write is counted field by field: a frame that has a field beside its words that cannot be read (a
