@@ -377,6 +377,31 @@ describe('confirm with a countdown', () => {
       expect(seen).toEqual([false]);
       expect(service.endRunning()).toBe(0);
     });
+
+    it('counts what a stop would reach: what waits for a click, counts down or runs, and not what is over', async () => {
+      const { service, clock } = setup();
+      expect(service.activeCount()).toBe(0);
+      const finished = service.request(build().request);
+      await service.confirm(finished.confirmId);
+      expect(service.activeCount()).toBe(0);
+      const { run } = working();
+      const running = service.request(build({ run }).request);
+      void service.confirm(running.confirmId);
+      await flush();
+      expect(service.activeCount()).toBe(1);
+      const waiting = service.request(build().request);
+      expect(service.activeCount()).toBe(2);
+      const counting = service.request(build({ action: 'shutdown', countdownSeconds: 10 }).request);
+      await service.confirm(counting.confirmId);
+      expect(service.activeCount()).toBe(3);
+      // What is cancelled, and what is ended, is no longer counted.
+      expect(service.cancel(waiting.confirmId)).toBe(true);
+      expect(service.activeCount()).toBe(2);
+      clock.advance(1_000);
+      expect(service.stopAll()).toBe(2);
+      await flush();
+      expect(service.activeCount()).toBe(0);
+    });
   });
 
   it('reports a failing action after the countdown', async () => {

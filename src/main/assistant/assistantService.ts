@@ -61,6 +61,12 @@ export interface AssistantServiceDeps {
   /** The planner of tasks. A request no command matches goes to her when she takes it. */
   queen?: QueenPort | null;
   /**
+   * Whether something besides a task of the Queen is under way that a stop would end and that must not be left to the memory: a question
+   * that waits for a click, a restart that counts down, an action that runs (the confirmations of the application). While there is, a
+   * request that is no more than a stop is the stop, as it is while a task is under way. Not given: nothing is known of them.
+   */
+  stoppable?: () => boolean;
+  /**
    * The memory. What is said to it ("remember that ...", "forget that", "what do you remember") is answered by it before anything else: the
    * words that are to be remembered, or forgotten, are written in no history, no turn, no log, and go to no command, no task, no model and
    * no search of the web.
@@ -323,14 +329,15 @@ export class AssistantService {
    * they are not its to answer) and the request goes on. What it answers is not a turn: it is kept in no history and in no "copy that", and
    * the words are in no log, so a thing that was to be remembered, or forgotten, is on the card of the bar and in the memory, and nowhere else.
    *
-   * A complete request to stop is not its to answer while a task is under way, though its words are a request of the memory as well ("forget
-   * that", when a list was shown): it would forget a memory, or ask which one, or say that read-only mode is on, and the stop would never run.
-   * The stop of the user wins over whatever else the words could mean; the memory is asked again by number or by the button of its card.
+   * A complete request to stop is not its to answer while something is under way that the stop would end, though its words are a request of the
+   * memory as well ("forget that", when a list was shown): it would forget a memory, or ask which one, or say that read-only mode is on, and the
+   * stop would never run: the task would go on, or the PC would restart when its countdown ended. The stop of the user wins over whatever else
+   * the words could mean; the memory is asked again by number or by the button of its card.
    */
   private async answerFromMemory(text: string, at: Date): Promise<SubmitResult | null> {
     const memory = this.deps.memory;
     if (memory === undefined || memory === null) return null;
-    if (isStopRequest(text) && this.taskIsUnderWay()) return null;
+    if (isStopRequest(text) && this.somethingToStop()) return null;
     const request = parseMemoryRequest(text);
     if (request === null) return null;
     const answered = await memory.answer(request, at);
@@ -343,10 +350,14 @@ export class AssistantService {
     };
   }
 
-  /** Whether a task of the Queen is under way. What cannot be told is taken as a task that is: a stop is never given to the memory on a guess. */
-  private taskIsUnderWay(): boolean {
+  /**
+   * Whether something is under way that a stop would end and that must not be left to the memory: a task of the Queen (it runs, is paused or
+   * waits for the user), or a confirmation (it waits for a click, counts down or runs). What cannot be told is taken as under way: a stop is
+   * never given to the memory on a guess.
+   */
+  private somethingToStop(): boolean {
     try {
-      return this.deps.queen?.active?.() ?? false;
+      return this.deps.queen?.active?.() === true || this.deps.stoppable?.() === true;
     } catch {
       return true;
     }

@@ -5,8 +5,10 @@ import type { CommandServices } from '@main/commands/types';
 import { AssistantService, type QueenPort } from '@main/assistant/assistantService';
 import { createUiBridge, type UiBridgeDeps } from '@main/assistant/uiBridge';
 import { EmergencyStop, StopError, type StopResult } from '@main/guardian/stop';
+import { STOP_OPERATIONS } from '@main/guardian/stopReport';
 import { createMemory } from '@main/memory/compose';
 import type { MemoryFileName, MemoryFiles } from '@main/memory/ports';
+import { ConfirmationServiceImpl } from '@main/services/confirmation';
 import type { SecretCipher } from '@main/services/secureKeys';
 import { createFakeLogger, createFakeServices, NOW } from '../commands/helpers';
 
@@ -53,6 +55,10 @@ interface WorldOptions {
    * who does not say (the port has no such function).
    */
   active?: (() => boolean) | null;
+  /** The confirmations of the application (a restart that counts down, a question that waits for a click): the real service, registered with the stop. */
+  confirmations?: boolean;
+  /** What is asked, besides the Queen, of whether something that a stop would end is under way. By default the confirmations say it. */
+  stoppable?: () => boolean;
 }
 
 /**
@@ -90,6 +96,7 @@ function world(options: WorldOptions = {}) {
   let counter = 0;
   const newId = (): string => `id-${String((counter += 1)).padStart(5, '0')}`;
   const state = { readOnly: false, running: false };
+  const files = new FakeFiles();
   const memory =
     options.memory === true
       ? createMemory({
@@ -101,7 +108,7 @@ function world(options: WorldOptions = {}) {
           changed: () => undefined,
           newId,
           now: () => NOW.getTime(),
-          files: new FakeFiles(),
+          files,
         })
       : null;
   const queen: QueenPort | null =
@@ -112,6 +119,18 @@ function world(options: WorldOptions = {}) {
           ...(options.active === null ? {} : { active: options.active ?? (() => state.running) }),
         }
       : null;
+  // A real service of the confirmations, as app.ts builds it, with timers that the test holds in its own hand: a countdown does not end by itself.
+  const confirmations =
+    options.confirmations === true
+      ? new ConfirmationServiceImpl({
+          newId,
+          setTimer: (fn) => ({ fn }),
+          clearTimer: () => undefined,
+        })
+      : null;
+  const stoppable =
+    options.stoppable ??
+    (confirmations === null ? undefined : () => confirmations.activeCount() > 0);
   const service = new AssistantService({
     engine: createCommandEngine({ modules: allCommands, logger }),
     getServices: () => services,
@@ -121,16 +140,21 @@ function world(options: WorldOptions = {}) {
     emitStream: vi.fn(),
     ...(memory === null ? {} : { memory: memory.assistant }),
     ...(queen === null ? {} : { queen }),
+    ...(stoppable === undefined ? {} : { stoppable }),
     now: () => NOW,
     newId,
   });
   late.service = service;
+  // As app.ts registers it: the emergency stop reaches the confirmations.
+  if (confirmations !== null) {
+    stop.register({ id: STOP_OPERATIONS.confirmations, cancel: () => confirmations.stopAll() });
+  }
   /** A task of the Queen begins: the emergency stop can end it, and she says that one is under way. */
   const begin = (id: string) => {
     state.running = true;
     return stop.begin(id);
   };
-  return { service, stop, stopped, sent, memory, state, begin };
+  return { service, stop, stopped, sent, memory, files, confirmations, state, begin };
 }
 
 // c-docs 163326 F1 [P0]: the bar sends the words of a stop that was said as the answer to a question as a request, so that this is what
@@ -181,20 +205,22 @@ describe('a spoken stop, through everything that the bar relies on', () => {
   });
 });
 
+// The helpers of the describes that follow.
+type World = ReturnType<typeof world>;
+const flush = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
+/** The memory holds these, and the last thing that was shown to the user is the list of them. */
+const showMemories = async (w: World, facts: readonly string[]): Promise<void> => {
+  for (const fact of facts) await w.service.submit(`remember that ${fact}`, 'text');
+  await w.service.submit('what do you remember', 'text');
+};
+/** What the memory holds, as the words of its memories in order. */
+const kept = (w: World): string[] =>
+  (w.memory?.store.view().items ?? []).map((item) => item.text).sort();
+
 // c-sec 181040 F1 [P0]: "forget that" is a request of the memory when a list was shown, and it is a stop in the same words. The memory is
 // asked first, so it took the words: it forgot a memory, or asked which one, or said that read-only mode is on, and the stop command never
 // ran: a task that the user told to stop went on. While a task is under way a complete stop is the stop, whoever else could take the words.
 describe('a stop that is also a request of the memory, while a task is under way', () => {
-  type World = ReturnType<typeof world>;
-
-  /** The memory holds these, and the last thing that was shown to the user is the list of them. */
-  const showMemories = async (w: World, facts: readonly string[]): Promise<void> => {
-    for (const fact of facts) await w.service.submit(`remember that ${fact}`, 'text');
-    await w.service.submit('what do you remember', 'text');
-  };
-  const kept = (w: World): string[] =>
-    (w.memory?.store.view().items ?? []).map((item) => item.text).sort();
-
   it.each(['forget that', 'Forget that.', 'please forget that'])(
     'is the stop for %j: the task is cancelled, the emergency stop is triggered with the voice as its source, and the memory is as it was',
     async (words) => {
@@ -299,4 +325,127 @@ describe('a stop that is also a request of the memory, while a task is under way
       expect(kept(w)).toEqual(expected);
     },
   );
+});
+
+// A review of the fix of c-sec 181040 F1 [P0], by a reviewer of my own: the guard knew only the tasks of the Queen. The emergency stop reaches the
+// confirmations too, and a restart that is counting down ("you can cancel it") is one that a stop must end: "forget that", said then, was taken by the
+// memory, the stop never ran, and the PC restarted when the countdown ended.
+describe('a stop that is also a request of the memory, while a confirmation waits, counts down or runs', () => {
+  const confirmation = (
+    run: (signal: AbortSignal) => Promise<void>,
+    countdownSeconds?: number,
+  ) => ({
+    action: 'restart' as const,
+    title: 'Restart the PC?',
+    confirmLabel: 'Restart',
+    danger: true,
+    ...(countdownSeconds === undefined ? {} : { countdownSeconds }),
+    run,
+  });
+  /** An action that goes on until the stop ends it, as the helper that closes a program does. */
+  const untilStopped = (signal: AbortSignal): Promise<void> =>
+    new Promise((_resolve, reject) => {
+      signal.addEventListener('abort', () => reject(new Error('stopped')));
+    });
+  const confirmationsOf = (w: World) => {
+    if (w.confirmations === null) throw new Error('no confirmations in this world');
+    return w.confirmations;
+  };
+
+  it.each(['forget that', 'please forget that'])(
+    'cancels the countdown of a restart for %j, so that the PC is not restarted, and leaves the memory as it was',
+    async (words) => {
+      const w = await showWorld();
+      const run = vi.fn(() => Promise.resolve());
+      const card = confirmationsOf(w).request(confirmation(run, 10));
+      expect(await confirmationsOf(w).confirm(card.confirmId)).toMatchObject({
+        status: 'countdown',
+      });
+
+      const result = await w.service.submit(words, 'voice');
+
+      expect(result).toMatchObject({ cards: [], closeNow: true });
+      expect(w.stopped.map((one) => one.source)).toEqual(['voice']);
+      expect(w.stopped[0]?.cancelled).toEqual({ confirmations: 1 });
+      expect(confirmationsOf(w).activeCount()).toBe(0);
+      expect(run).not.toHaveBeenCalled();
+      expect(kept(w)).toEqual(['my cat is Mo']);
+    },
+  );
+
+  it('cancels a question that waits for a click, which the stop would cancel: the memory is not asked either', async () => {
+    const w = await showWorld();
+    const run = vi.fn(() => Promise.resolve());
+    confirmationsOf(w).request(confirmation(run));
+
+    const result = await w.service.submit('forget that', 'voice');
+
+    expect(result).toMatchObject({ cards: [], closeNow: true });
+    expect(w.stopped[0]?.cancelled).toEqual({ confirmations: 1 });
+    expect(run).not.toHaveBeenCalled();
+    expect(kept(w)).toEqual(['my cat is Mo']);
+  });
+
+  it('ends an action that is running, which the stop would end', async () => {
+    const w = await showWorld();
+    const card = confirmationsOf(w).request(confirmation(untilStopped));
+    const outcome = confirmationsOf(w).confirm(card.confirmId);
+    await flush();
+    expect(confirmationsOf(w).activeCount()).toBe(1);
+
+    const result = await w.service.submit('forget that', 'voice');
+
+    expect(result).toMatchObject({ cards: [], closeNow: true });
+    expect(w.stopped[0]?.cancelled).toEqual({ confirmations: 1 });
+    expect(await outcome).toMatchObject({ status: 'stopped' });
+    expect(kept(w)).toEqual(['my cat is Mo']);
+  });
+
+  it('is the request of the memory once nothing waits, counts down or runs: what was shown is forgotten and nothing is stopped', async () => {
+    const w = await showWorld();
+    const card = confirmationsOf(w).request(confirmation(() => Promise.resolve()));
+    expect(await confirmationsOf(w).confirm(card.confirmId)).toEqual({ status: 'executed' });
+    expect(confirmationsOf(w).activeCount()).toBe(0);
+
+    const result = await w.service.submit('forget that', 'voice');
+
+    expect(result.cards[0]).toMatchObject({ kind: 'status', title: 'Forgotten' });
+    expect(w.stopped).toEqual([]);
+    expect(kept(w)).toEqual([]);
+  });
+
+  it('is the stop when what is asked of the confirmations cannot be told: a stop is never given to the memory on a guess', async () => {
+    const w = world({
+      memory: true,
+      stoppable: () => {
+        throw new Error('The confirmations cannot be read.');
+      },
+    });
+    await showMemories(w, ['my cat is Mo']);
+
+    const result = await w.service.submit('forget that', 'voice');
+
+    expect(result).toMatchObject({ cards: [], closeNow: true });
+    expect(w.stopped.map((one) => one.source)).toEqual(['voice']);
+    expect(kept(w)).toEqual(['my cat is Mo']);
+  });
+
+  it('leaves every other request of the memory to the memory while a restart counts down', async () => {
+    const w = await showWorld();
+    const card = confirmationsOf(w).request(confirmation(() => Promise.resolve(), 10));
+    await confirmationsOf(w).confirm(card.confirmId);
+
+    const result = await w.service.submit('what do you remember', 'voice');
+
+    expect(result.closeNow).toBeUndefined();
+    expect(w.stopped).toEqual([]);
+    expect(confirmationsOf(w).activeCount()).toBe(1);
+  });
+
+  /** The memory holds one thing and it was just shown, and the confirmations are there: no task of the Queen. */
+  async function showWorld() {
+    const w = world({ memory: true, confirmations: true });
+    await showMemories(w, ['my cat is Mo']);
+    return w;
+  }
 });

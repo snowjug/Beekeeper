@@ -246,6 +246,15 @@ export class ConfirmationServiceImpl implements ConfirmationService {
     return count;
   }
 
+  /** Requests that a stop would reach: waiting for a click, counting down, or running (an action that was agreed to and has not ended). */
+  activeCount(): number {
+    let count = 0;
+    for (const entry of this.entries.values()) {
+      if (entry.phase !== 'settled') count += 1;
+    }
+    return count;
+  }
+
   private countdownMs(request: ConfirmRequest): number {
     const seconds = request.countdownSeconds;
     return seconds !== undefined && Number.isFinite(seconds) && seconds > 0 ? seconds * 1000 : 0;

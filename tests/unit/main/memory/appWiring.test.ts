@@ -84,6 +84,11 @@ describe('app.ts puts the memory in', () => {
     expect(service?.queen).toContain('active: () => queen?.port.active() ?? false');
   });
 
+  it('tells the assistant whether a confirmation waits, counts down or runs, so that a stop is not given to the memory while one does: a restart that counts down is ended by it', () => {
+    const [service] = givenTo('AssistantService');
+    expect(service?.stoppable).toBe('() => confirmations.activeCount() > 0');
+  });
+
   it('gives the commands what they may know of it: the browser of the user, and nothing else', () => {
     expect(declaredAs('services')).toMatchObject({ memory: 'memory.commands' });
   });
