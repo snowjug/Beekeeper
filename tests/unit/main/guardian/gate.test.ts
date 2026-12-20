@@ -226,6 +226,48 @@ describe('a step the policy allows', () => {
     expect(entries()[0]?.summary).toBe('password=[redacted]');
   });
 
+  // c-adv 191843 F3 and F4 (P0): a private key longer than 12,000 characters, and a value in quotes longer than 100,000, were each hidden as far as
+  // what was read and no further, and what came after that point (which the cut of the audit to 200 characters could then bring into view) went
+  // into the log. F3 (the armour of a PGP key, whose header has a version in it with dots, and whose end is cut off) was not reproduced on the
+  // code of the time: its pair of cases is here to keep it so.
+  it.each([
+    ['the end of the block there', true],
+    ['the end of the block cut off', false],
+  ])(
+    'does not write the body of the armour of a PGP key with a version in its header into the audit log, %s',
+    (_what, closed) => {
+      const begin = ['-----BEGIN PGP', 'PRIVATE KEY BLOCK-----'].join(' ');
+      const end = ['-----END PGP', 'PRIVATE KEY BLOCK-----'].join(' ');
+      const body = 'FakePrivateKeyBody987654'.repeat(8);
+      const instruction = `${begin}\nVersion: GnuPG v2.4.5\n\n${body}${closed ? `\n${end}` : ''}`;
+      const { guardian, entries } = setup(allowNotepad);
+      guardian.beginTask({ taskId: 't1', actor: 'queen', instruction });
+      expect(entries()[0]?.summary).toBe('[redacted]');
+      expect(JSON.stringify(entries())).not.toContain('FakePrivateKeyBody987654');
+    },
+  );
+
+  it.each([
+    [
+      'a value in quotes of more than 100,000 characters',
+      JSON.stringify({ password: `${'x'.repeat(100_000)}PrivateSuffix987654`, user: 'bob' }),
+    ],
+    [
+      'a private key of more than 12,000 characters',
+      [
+        ['-----BEGIN RSA', 'PRIVATE KEY-----'].join(' '),
+        // The old cut fell just before the end of the key, which was then within what the audit keeps of a summary (200 characters).
+        `${'A'.repeat(11_999)}PrivateSuffix987654`,
+        ['-----END RSA', 'PRIVATE KEY-----'].join(' '),
+      ].join('\n'),
+    ],
+  ])('does not write the end of %s into the audit log', (_what, instruction) => {
+    const { guardian, entries } = setup(allowNotepad);
+    guardian.beginTask({ taskId: 't1', actor: 'queen', instruction });
+    expect(entries()[0]?.summary).toContain('[redacted]');
+    expect(JSON.stringify(entries())).not.toContain('PrivateSuffix987654');
+  });
+
   it('records which task and agent asked, and how long the step took', async () => {
     let time = 0;
     const clock = () => {

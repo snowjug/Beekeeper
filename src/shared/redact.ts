@@ -45,15 +45,16 @@ const CREDENTIAL_WORD =
  */
 const KEY_NAME = new RegExp(
   `(?<![A-Za-z0-9])([A-Za-z0-9_.-]{0,40}?${CREDENTIAL_WORD}[A-Za-z0-9_.-]{0,40})` +
-    `(?:\\\\{0,8}[${QUOTES}])?\\s*[=:]\\s*`,
+    `(?:\\\\*[${QUOTES}])?\\s*[=:]\\s*`,
   'gi',
 );
 const OPENAI_STYLE = /\bsk-[A-Za-z0-9_-]{16,}\b/g;
 /**
- * A private key in PEM form (or the armour of a PGP one): the whole block when its end is there, and, when the end was cut off
- * (a text is cut to a length before it is kept), all that there is after the beginning of it, as far as a block may go. The
- * body is not made of letters alone: it holds the headers of an encrypted key (`Proc-Type: 4,ENCRYPTED`) and the armour of a PGP
- * key (`Version: GnuPG v2.0.22 (GNU/Linux)`), blank lines, and the line breaks that JSON writes as `\n`.
+ * A private key in PEM form (or the armour of a PGP one): the whole block when its end is there, however long it is, and, when the end was
+ * cut off (a text is cut to a length before it is kept), all that there is after the beginning of it. No length is a bound of a block: a
+ * secret that is longer than what is read of it for its end is all of it the secret, and to take the part that was read and leave the rest
+ * shows the rest. The body is not made of letters alone: it holds the headers of an encrypted key (`Proc-Type: 4,ENCRYPTED`) and the armour
+ * of a PGP key (`Version: GnuPG v2.0.22 (GNU/Linux)`), blank lines, and the line breaks that JSON writes as `\n`.
  */
 const PEM_LABEL = '[A-Z ]{0,30}PRIVATE KEY(?: BLOCK)?';
 /**
@@ -68,8 +69,8 @@ const KNOWN_TOKEN = new RegExp(
     '\\bxox[abprs]-[A-Za-z0-9-]{10,}(?![A-Za-z0-9-])',
     '\\bAIza[0-9A-Za-z_-]{35}(?![0-9A-Za-z_-])',
     '\\beyJ[A-Za-z0-9_-]{8,}\\.eyJ[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]*',
-    `-{5}BEGIN ${PEM_LABEL}-{5}[\\s\\S]{0,12000}?-{5}END ${PEM_LABEL}-{5}`,
-    `-{5}BEGIN ${PEM_LABEL}-{5}[\\s\\S]{0,12000}`,
+    `-{5}BEGIN ${PEM_LABEL}-{5}[\\s\\S]*?-{5}END ${PEM_LABEL}-{5}`,
+    `-{5}BEGIN ${PEM_LABEL}-{5}[\\s\\S]*`,
   ].join('|'),
   'g',
 );
@@ -77,12 +78,12 @@ const ACCOUNT_KEY = /AccountKey=[A-Za-z0-9+/=]{20,}/g;
 // Azure Cognitive Services keys are 32 hex characters.
 const HEX_KEY = /\b[a-f0-9]{32}\b/gi;
 
-/** The most that a value in quotes is read for its closing quote when the line goes on: a bound on the work, and on what one value may hold. */
-const MAX_QUOTED_VALUE = 100_000;
-/** How many line breaks a value in quotes may have before its closing quote (YAML has quoted values of several lines). */
+/**
+ * How many line breaks a value in quotes may have before its closing quote (YAML has quoted values of several lines). It is the one bound on
+ * what is read for the end of a value, and it ends a value that is not closed within it at the end of its first line: a quote that is not
+ * closed is far more often an apostrophe than a secret of twenty lines. A value that has no line break has no other bound than the text.
+ */
 const MAX_QUOTED_LINES = 20;
-/** The most backslashes that stand before a quote (a string inside a string inside a string): how deep JSON in JSON is read. */
-const MAX_QUOTE_ESCAPES = 8;
 /**
  * What a value that is not in quotes is made of: any character but a space, a quote and what ends a field (a comma, a semicolon, an ampersand),
  * and a backslash too, unless it stands before a quote, where it is the escape of the quote that ends the string that holds the value
@@ -117,18 +118,19 @@ const PASSWORD_NAME = /pass(?:word|wd|phrase)/i;
 
 /**
  * Where the value that begins at `start` ends, or -1 when there is no value to take: one that is not in quotes and has fewer than
- * `SHORTEST_VALUE` characters (a password has no least), or an empty string. A value in quotes is all of it the value, as a quoted string is read: a quote that is escaped is not its
- * end (`"ab\"cd"`, and in a string inside a string `\"ab\\\"cd\"`), nor is one that is doubled (`'ab''cd'` of YAML, `"ab""cd"` of
- * SQL and CSV), whatever is in it and however long it is, and it may go on over several lines (YAML). One whose quote is not closed, or
- * not within `MAX_QUOTED_LINES` lines, goes on to the end of its first line (or as far as `MAX_QUOTED_VALUE`), since what is not known
- * to be outside it is in it. A quote that was written as an escape (`ESCAPED_DOUBLE`) is one that stands behind no more backslashes than
- * the one that opened the value, and is not doubled: it is the way that a string in a string writes its quotes, with no backslash of its own.
- * A value that is a mark is taken already (the text was read before, and a mark is what that reading left): there is nothing to take
- * unless characters of a value go on from it, and then they are part of it.
+ * `SHORTEST_VALUE` characters (a password has no least), or an empty string. A value in quotes is all of it the value, as a quoted string is
+ * read: a quote that is escaped is not its end (`"ab\"cd"`, and in a string inside a string `\"ab\\\"cd\"`), nor is one that is doubled
+ * (`'ab''cd'` of YAML, `"ab""cd"` of SQL and CSV), whatever is in it and however long it is, and it may go on over several lines (YAML). One
+ * whose quote is not closed, or not within `MAX_QUOTED_LINES` lines, goes on to the end of its first line (to the end of the text when it has
+ * no line break, whatever the length of the line), since what is not known to be outside it is in it. A quote that was written as an escape
+ * (`ESCAPED_DOUBLE`) is one that stands behind no more backslashes than the one that opened the value (however many that are: a string in a
+ * string in a string has a quote behind seven, and one more level behind fifteen), and is not doubled: it is the way that a string in a
+ * string writes its quotes, with no backslash of its own. A value that is a mark is taken already (the text was read before, and a mark is
+ * what that reading left): there is nothing to take unless characters of a value go on from it, and then they are part of it.
  */
 function valueEnd(text: string, start: number, password: boolean): number {
   let at = start;
-  while (at - start < MAX_QUOTE_ESCAPES && text[at] === '\\') at += 1;
+  while (text[at] === '\\') at += 1;
   const escapes = at - start;
   const quote = text[at];
   if (quote === undefined || !QUOTES.includes(quote)) {
@@ -145,10 +147,9 @@ function valueEnd(text: string, start: number, password: boolean): number {
   }
   const plain = quote === '"' || quote === "'";
   const first = at + 1;
-  const limit = Math.min(text.length, first + MAX_QUOTED_VALUE);
   let lineEnd = -1;
   let lines = 0;
-  for (let i = first; i < limit; i += 1) {
+  for (let i = first; i < text.length; i += 1) {
     const char = text[i];
     if (char === '\n' || char === '\r') {
       if (lineEnd < 0) lineEnd = i;
@@ -179,7 +180,7 @@ function valueEnd(text: string, start: number, password: boolean): number {
       return i - escapes > first ? i + 1 : -1;
     }
   }
-  const end = lineEnd >= 0 ? lineEnd : limit;
+  const end = lineEnd >= 0 ? lineEnd : text.length;
   return end > first ? end : -1;
 }
 

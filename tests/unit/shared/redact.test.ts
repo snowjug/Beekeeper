@@ -1360,6 +1360,99 @@ describe('redactString, against a password that is short, or that has a backslas
   );
 });
 
+// c-adv 191843 F4 (P0): the quoted value that was read for its closing quote as far as 100,000 characters, and the private key that was taken as
+// far as 12,000, were ended there, as if the limit were the end of the secret. What is read for its end and has none is all of it.
+describe('redactString, against a secret that is longer than what is read to find its end', () => {
+  const SUFFIX = 'PrivateSuffix987654';
+  const begin = ['-----BEGIN RSA', 'PRIVATE KEY-----'].join(' ');
+  const end = ['-----END RSA', 'PRIVATE KEY-----'].join(' ');
+
+  it.each([99_999, 100_000, 100_001, 250_000])(
+    'hides a value in quotes of %i characters to the quote that closes it, and keeps what is after it',
+    (size) => {
+      const written = JSON.stringify({ password: `${'x'.repeat(size)}${SUFFIX}`, user: 'bob' });
+      expect(redactString(written)).toBe('{"password=[redacted],"user":"bob"}');
+    },
+  );
+
+  it.each([
+    ['at the end of the text', ''],
+    ['and a line after it', '\nnext line'],
+  ])(
+    'hides all of the line of a value in quotes that is never closed and is longer than what is read, %s',
+    (_what, after) => {
+      const written = `password="${'x'.repeat(150_000)}${SUFFIX}${after}`;
+      expect(redactString(written)).toBe(`password=[redacted]${after}`);
+    },
+  );
+
+  it.each([12_000, 13_000, 100_000, 1_000_000])(
+    'hides a private key of %i characters whole, and not what comes after its end',
+    (size) => {
+      const block = `${begin}\n${'A'.repeat(size)}${SUFFIX}\n${end}`;
+      expect(redactString(`${block}\nthe next step`)).toBe('[redacted]\nthe next step');
+    },
+  );
+
+  it.each([12_000, 13_000, 100_000, 1_000_000])(
+    'hides all that there is after the beginning of a private key of %i characters whose end is cut off',
+    (size) => {
+      expect(redactString(`note ${begin}\n${'A'.repeat(size)}${SUFFIX}`)).toBe('note [redacted]');
+    },
+  );
+
+  // c-adv 191843 F3 (P0, not reproduced: the range ended before the PEM pattern took any character, and a version header has dots in it).
+  it.each([true, false])(
+    'hides the body of the armour of a PGP private key whose header holds a version, the end of the block there: %s',
+    (closed) => {
+      const pgpBegin = ['-----BEGIN PGP', 'PRIVATE KEY BLOCK-----'].join(' ');
+      const pgpEnd = ['-----END PGP', 'PRIVATE KEY BLOCK-----'].join(' ');
+      const body = 'FakePrivateKeyBody987654'.repeat(8);
+      const written = `${pgpBegin}\nVersion: GnuPG v2.4.5\n\n${body}${closed ? `\n${pgpEnd}` : ''}`;
+      expect(redactString(written)).toBe('[redacted]');
+    },
+  );
+
+  // A string in a string in a string, as deep as the text has them: the quotes of the innermost one stand behind 2^n - 1 backslashes. A name
+  // that is no password's is tried too: the value of a password that is not in quotes goes to the next space, and would hide the end of a bound.
+  it.each([1, 2, 3, 4, 5, 6, 7].flatMap((levels) => [`password:${levels}`, `api_key:${levels}`]))(
+    'hides a value in JSON that is held in strings, however many backslashes its quotes stand behind: %s levels',
+    (which) => {
+      const [name = 'password', depth = '1'] = which.split(':');
+      let wrapped = JSON.stringify({ [name]: SUFFIX, user: 'bob' });
+      let nested = wrapped;
+      for (let level = 0; level < Number(depth); level += 1) {
+        wrapped = JSON.stringify({ body: wrapped });
+        nested = JSON.stringify(nested);
+      }
+      for (const text of [wrapped, nested]) {
+        expect(redactString(text), text).not.toContain(SUFFIX);
+        expect(redactString(text), text).toContain('[redacted]');
+      }
+    },
+  );
+
+  it('is not made slow by many beginnings of a private key that has no end, or by many blocks that each have one', () => {
+    for (const text of [begin.repeat(20_000), `${begin}\nAAAA\n${end}\n`.repeat(5_000)]) {
+      const started = performance.now();
+      expect(redactString(text)).toContain('[redacted]');
+      expect(performance.now() - started).toBeLessThan(4_000);
+    }
+  });
+
+  it('is not made slow by a value that is not in quotes and has a very long run of backslashes in it, or by many that have a few', () => {
+    for (const [text, hidden] of [
+      [`password=${'\\'.repeat(500_000)}x`, true],
+      ['password=ab\\cd '.repeat(50_000), true],
+      [`${'password'.repeat(20_000)}${'\\'.repeat(300_000)}`, false],
+    ] as const) {
+      const started = performance.now();
+      expect(redactString(text).includes('[redacted]')).toBe(hidden);
+      expect(performance.now() - started).toBeLessThan(4_000);
+    }
+  });
+});
+
 describe('redactValue', () => {
   it('redacts values under sensitive keys at any depth without mutating the input', () => {
     const input = {
