@@ -87,6 +87,12 @@ export interface DriveToolsDeps {
    * look does. Without it the screen is always allowed.
    */
   mayCapture?: () => boolean;
+  /**
+   * Whether the model that runs the task can be shown a picture, right now: asked when the text that opens the tools is
+   * made, not before, since which model runs a task can change. For one that cannot, that text does not name the tools
+   * that bring or need a picture (`seeing`), and does not tell it to begin with a look. Without it a model can see.
+   */
+  canSee?: () => boolean;
   /** Waits; the engine needs a moment to show what a step did. */
   sleep: (milliseconds: number, signal: AbortSignal) => Promise<void>;
   /** The first look of a task worked: from now on the task works the screen, and what the user does to it matters. */
@@ -132,6 +138,12 @@ export interface DriveTools {
   acting: string[];
   /** The tools that move the pointer or press keys: with them Beekeeper works the screen in the place of the user. */
   hands: string[];
+  /**
+   * The tools that bring a picture of the screen, or need one: every one of them begins with a look, and a step brings the
+   * picture of what it did. A task whose model cannot be shown a picture has none of them, and keeps the others: the way
+   * in, `wait` and the tools that read a window.
+   */
+  seeing: string[];
   /** The tool that opens the way: the others are for a task that has called it (see `unlocked`). */
   gateway: string;
   /** Whether the task asked to work the screen, and the user allowed it, so that its tools may be offered. */
@@ -1583,12 +1595,19 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
     pointAt,
     ...(ui?.tools ?? []),
   ].map((tool) => tool.name);
+  const seeing = [lookAtScreen, click, movePointer, scroll, drag, typeText, pressKeys, pointAt].map(
+    (tool) => tool.name,
+  );
 
   const modules: AnyCommandModule[] = [
     hidden('screen-use', 114, 'Use the screen', (slots, ctx): Promise<CommandResult> => {
       const { taskId } = slots as { taskId: string };
       if (taskId !== '') looks.unlock(taskId);
-      const words = `You can now use ${opened.join(', ')}. Begin with look_at_screen: you may only act on what you have seen.`;
+      // Asked now, and not when the tools were made: which model runs the task can change.
+      const words =
+        deps.canSee?.() === false
+          ? `You can now use ${opened.filter((name) => !seeing.includes(name)).join(', ')}. This model cannot be shown a picture of the screen, so the tools that need one are not given: use these, or say what you could not do.`
+          : `You can now use ${opened.join(', ')}. Begin with look_at_screen: you may only act on what you have seen.`;
       return Promise.resolve({ cards: [note(ctx, words)] });
     }),
     hidden('screen-look', 110, 'Look at the screen', async (slots, ctx): Promise<CommandResult> => {
@@ -1997,6 +2016,7 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
     modules: [...modules, ...(ui?.modules ?? [])],
     acting: [click, scroll, drag, typeText, pressKeys].map((tool) => tool.name),
     hands: [click, movePointer, scroll, drag, typeText, pressKeys].map((tool) => tool.name),
+    seeing,
     gateway: useScreen.name,
     unlocked: (taskId) => looks.unlocked(taskId),
     forget: (taskId) => {

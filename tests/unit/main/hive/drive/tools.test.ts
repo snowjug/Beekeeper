@@ -19,6 +19,7 @@ import {
   MARK_RADIUS_PX,
   SETTLE_LOOKS,
   SETTLE_MS,
+  type DriveToolsDeps,
 } from '@main/hive/drive/tools';
 import {
   DesktopError,
@@ -31,6 +32,7 @@ import {
 import type { ProbedWindow } from '@main/hive/drive/windows';
 import { createToolRunner, type StepOutcome } from '@main/hive/tools/executor';
 import { Toolbox } from '@main/hive/tools/toolbox';
+import type { WindowReader } from '@main/hive/ui/reader';
 import { createScreenText, MAX_READ_WORDS } from '@main/capture/screenText';
 import type { OcrWord } from '@main/capture/ocr';
 import { createFakeLogger, createFakeServices, NOW } from '../../commands/helpers';
@@ -242,6 +244,10 @@ function setup(
     reading?: FakeScreenTextOptions['reading'] | 'absent';
     /** The reading of the words as a whole, in place of the fake one: for a test that runs the real one. */
     find?: ScreenTextPort['find'];
+    /** Whether the model can be shown a picture: asked when the text that opens the tools is made. */
+    canSee?: () => boolean;
+    /** The tools that read a window: absent, the task has none of them. */
+    ui?: DriveToolsDeps['ui'];
   } = {},
 ) {
   const approvals = new FakeApprovals();
@@ -280,7 +286,7 @@ function setup(
   const onWorking = vi.fn((_taskId: string) => undefined);
   const onEngaged = vi.fn((_taskId: string): void | Promise<void> => undefined);
   const onTakeover = vi.fn((_taskId: string, _what: 'paused' | 'stopped'): void => undefined);
-  const { tools, modules, acting, hands, unlocked, gateway, interrupted, forget } =
+  const { tools, modules, acting, hands, seeing, unlocked, gateway, interrupted, forget } =
     createDriveTools({
       desktop: options.engine ?? desktop,
       screenText: {
@@ -297,6 +303,8 @@ function setup(
       ...(windows === null ? {} : { windows }),
       ...(options.mayLookAt === undefined ? {} : { mayLookAt: options.mayLookAt }),
       ...(options.mayCapture === undefined ? {} : { mayCapture: options.mayCapture }),
+      ...(options.canSee === undefined ? {} : { canSee: options.canSee }),
+      ...(options.ui === undefined ? {} : { ui: options.ui }),
       ...(options.engineAtStart === undefined
         ? {}
         : { engineAtStart: () => Promise.resolve(options.engineAtStart?.() ?? null) }),
@@ -341,6 +349,7 @@ function setup(
     toolNames,
     acting,
     hands,
+    seeing,
     unlocked,
     gateway,
     interrupted,
@@ -360,6 +369,62 @@ const afterTheStop = (): Promise<void> => new Promise((resolve) => setImmediate(
 /** How many times the tools waited for the screen to settle (not for a mark to be seen). */
 const settlePauses = (sleep: { mock: { calls: ReadonlyArray<readonly unknown[]> } }): number =>
   sleep.mock.calls.filter(([milliseconds]) => milliseconds === SETTLE_MS).length;
+
+describe('the tools that need a picture, for a model that cannot be shown one', () => {
+  const reason = { reason: 'no command can click the Save button' };
+  /** The tools that read a window are there when there is a reader; what it reads is not the matter here. */
+  const reader: WindowReader = {
+    read: () => Promise.reject(new Error('nothing is read in this test')),
+  };
+  const textOnly = ['wait', 'read_window', 'highlight_control', 'wait_for_change'];
+
+  it('lists the tools that bring a picture or need one, and none of the others', () => {
+    const { seeing, toolNames } = setup({ ui: { reader } });
+    expect(seeing).toEqual([
+      'look_at_screen',
+      'click',
+      'move_pointer',
+      'scroll',
+      'drag',
+      'type_text',
+      'press_keys',
+      'point_at',
+    ]);
+    for (const name of seeing) expect(toolNames).toContain(name);
+    // The way in, the wait and the tools that read a window need no picture.
+    for (const name of ['use_screen', ...textOnly]) {
+      expect(toolNames).toContain(name);
+      expect(seeing).not.toContain(name);
+    }
+  });
+
+  it('does not tell it to begin with a look, nor name a tool that it is not given, and keeps the others', async () => {
+    const { run, begin, seeing } = setup({ ui: { reader }, canSee: () => false });
+    const outcome = await run(begin(), 'use_screen', reason);
+    expect(outcome.status).toBe('done');
+    expect(outcome.observation).toContain(`You can now use ${textOnly.join(', ')}.`);
+    expect(outcome.observation).toContain('cannot be shown a picture');
+    expect(outcome.observation).not.toContain('Begin with');
+    expect(outcome.observation).not.toMatch(new RegExp(`\\b(${seeing.join('|')})\\b`));
+  });
+
+  it('names only what there is when the task has no tool that reads a window', async () => {
+    const { run, begin, seeing } = setup({ canSee: () => false });
+    const outcome = await run(begin(), 'use_screen', reason);
+    expect(outcome.observation).toContain('You can now use wait.');
+    expect(outcome.observation).not.toMatch(new RegExp(`\\b(${seeing.join('|')})\\b`));
+  });
+
+  it('asks whether the model can be shown a picture when the text is made, and not before', async () => {
+    const sees = { value: false };
+    const { run, begin } = setup({ canSee: () => sees.value });
+    const first = await run(begin('task-1'), 'use_screen', reason);
+    expect(first.observation).not.toContain('look_at_screen');
+    sees.value = true;
+    const second = await run(begin('task-2'), 'use_screen', reason);
+    expect(second.observation).toContain('Begin with look_at_screen');
+  });
+});
 
 describe('switching to the screen', () => {
   const reason = { reason: 'no command can click the Save button' };
