@@ -957,6 +957,32 @@ All notable changes to Beekeeper are documented here. The format follows
   after it, and a name that was longer was no name (`aaaa...password=...` with sixty letters before the word, or `password` with sixty
   characters after it): the value went into the log. The run of the characters that a name is made of is read as far as it goes, in a time
   that grows with the length of the text and not with its square.
+- **A password of nothing but commas and semicolons, and one that begins with the word `[redacted]`, are redacted whole.** `password=;;;`
+  was taken for no password (a comma or a semicolon that ends a password is left out of it, and nothing was left), and a password that
+  begins with the word that the redaction writes in the place of a value (`password=[redacted]&...`) was taken for a value that was hidden
+  already, so what came after the word stayed in the log unless it was made of the characters that a value is made of. A password is all
+  of what has no space in it, and the marks that the redaction writes are told from that word by a character that no text holds, which is
+  taken out of every text and off the marks when the redaction is done. A password that is the word and nothing but brackets, quotes,
+  commas, semicolons, ampersands or backslashes after it is still taken for a mark that an earlier redaction left, and is shown.
+- **Pointing at a control does not tell its name after the screen was taken back.** `highlight_control` told the model the name of the
+  control after the mark was drawn and after the engine was asked whether you took over, with no look at the rules since: switching the
+  screen off, or adding a rule for the program or the title of the window, in that time did not stop it. The rules are held once more as
+  the last thing before the name is told, and the mark that was drawn stays until it goes away by itself.
+- **Dragging a window does not change the order of its controls.** They were put in rows counted from the top of the screen, so two
+  buttons a pixel apart fell in one row or in two depending on where the window stood, and a wait took the move of a window for a change
+  of focus. The rows are counted from the top of the window.
+- **An emergency stop reaches a screen engine whose programs could not all be ended.** After the end of a program's tree failed, Stop
+  (and Settings > Guardian > **Stop now**) said "Nothing was running" and left no line in the audit log; it now counts those programs,
+  writes that not all of it was cancelled, and ends them again behind the stop.
+- **Words written beside an error of a model server are counted.** A frame that tells of an error and also holds words or calls was
+  failed before they were counted, so the spending estimate of a server that gives no count of its own left them out; they are counted as
+  written output now (they may be billed) and handed over to no one.
+- **An answer with more than one choice is the first choice.** A compatible server that sends more than one choice though one was asked
+  for had them read as one answer: two calls became one call with both arguments, two texts one text. The others are counted and never
+  shown, run or put together with it.
+- **Spending of a fraction of a microdollar adds up.** The running sum was rounded to a millionth of a dollar at every request, so ten
+  thousand requests of a ten-millionth each were counted as nothing and a small monthly limit was never reached; the sum is kept to a
+  picodollar.
 
 ## [1.1.1] - 2026-11-11
 

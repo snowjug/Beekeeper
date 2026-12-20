@@ -263,8 +263,10 @@ architecture is built around "renderers cannot do anything the main process has 
   string is read, all of it, with an escaped or a doubled quote inside it (`'alpha''bravo'` of YAML), over up to 20 line breaks and
   however long it is, and in a string in a string at any depth (a quote that is not closed is taken to the end of its line); a value
   that is not in quotes is taken to the space after it when it is a password (`password`, `passwd`, `passphrase`: of any length, with
-  a comma, a semicolon, an ampersand, a quote, a bracket or a backslash in it, and what goes with it that is no password is hidden
-  too), and when it is the value of another name it has six characters at the least and ends at a space, a quote, a comma, a semicolon
+  a comma, a semicolon, an ampersand, a quote, a bracket or a backslash in it, or made of nothing but commas and semicolons, and what
+  goes with it that is no password is hidden too; one that begins with the word `[redacted]` is hidden whole, unless nothing but what
+  closes or ends a field follows the word, which is taken for the mark of an earlier redaction), and when it is the value of another
+  name it has six characters at the least and ends at a space, a quote, a comma, a semicolon
   or an ampersand (a backslash is a part of it unless it stands before a quote); but a secret that has neither a name nor such a shape
   is not found, nor is a name written with another form of
   escape (`\x70`, `&#x70;`, `%70`) or with an escape at the inner level of a string in a string (`p\\u0061ssword`), nor a name that is split
