@@ -702,6 +702,10 @@ export function createUiTools(host: UiToolsHost): UiTools {
             { x: Math.round((left + right) / 2), y: Math.round((top + bottom) / 2) },
             ctx.signal,
           );
+          // The user may have taken over, and given the screen back, while Windows was asked. This comes before the rules are held
+          // once more, which is what comes right before the mark is drawn: nothing is asked in between.
+          const takenAgain = await takenOver(ctx.signal, since);
+          if (takenAgain !== null) return takeoverFailure(taskId, ctx, takenAgain);
           if (there === null || !sameWindow(there, got.window)) return host.failure(ctx, COVERED);
           // That window was held to the rules when it was read, and it is held to them once more as it is now, right before
           // something is drawn over it: the screen may have been switched off since, or its title, or what the read called it,
@@ -729,6 +733,10 @@ export function createUiTools(host: UiToolsHost): UiTools {
             }
             throw error;
           }
+          // The mark may have been drawn after the user took over, and gave the screen back, while it was being drawn: the read that
+          // it points from, and what that read held back, are not handed on then.
+          const takenWhileDrawing = await takenOver(ctx.signal, since);
+          if (takenWhileDrawing !== null) return takeoverFailure(taskId, ctx, takenWhileDrawing);
           return {
             cards: [
               host.note(
@@ -870,6 +878,11 @@ export function createUiTools(host: UiToolsHost): UiTools {
             cutOff = true;
           }
           if (cutOff) {
+            // The read that the end of the wait cut short is the one that would have told of a takeover in its time, and what the
+            // reads before it showed is not told of a wait that the user took part of. The engine is asked first and the rules are
+            // held once more after it, as for every read: nothing is told when the screen was taken back while it was asked.
+            const taken = await takenOver(ctx.signal, since);
+            if (taken !== null) return takeoverFailure(taskId, ctx, taken);
             // The signal of the wait has ended: the task's own is the one that a stop of the task reaches.
             const still = await stillHolds(ctx.signal, base.probed, called, shown);
             if (!still.ok) return host.failure(ctx, still.message);
