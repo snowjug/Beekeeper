@@ -19,6 +19,7 @@ function info(id: string, overrides: Partial<ProviderInfo> = {}): ProviderInfo {
     tier: 'balanced',
     capabilities: ['tools'],
     price: { inputPerMillion: 1, outputPerMillion: 4 },
+    endpoint: `https://${id}.example/v1`,
     ...overrides,
   };
 }
@@ -232,6 +233,9 @@ describe('a provider that is not the one the route was made for', () => {
     ['a price that is another', { price: { inputPerMillion: 0, outputPerMillion: 0 } }],
     ['a model that is another', { model: 'another-model' }],
     ['capabilities that are fewer', { capabilities: [] }],
+    ['an address that is another', { endpoint: 'https://elsewhere.example/v1' }],
+    ['a path that is another on the same server', { endpoint: 'https://b.example/another' }],
+    ['no address to say where its requests go', { endpoint: undefined }],
   ] as const)('is not used either with %s', async (_label, changed) => {
     const edited = scripted({ ...B, ...changed }, [text('x'), done]);
     const { options } = setup({ b: edited });

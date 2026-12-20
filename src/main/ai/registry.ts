@@ -56,6 +56,7 @@ export function createRegistry(deps: RegistryDeps): Registry {
       tier: settings.ai.azureTier,
       capabilities: capabilitiesOf({ tools: true, vision: settings.ai.azureVision }),
       price: settings.ai.azurePrice,
+      endpoint: config.endpoint,
     };
   };
 
@@ -75,6 +76,7 @@ export function createRegistry(deps: RegistryDeps): Registry {
       tier: provider.tier,
       capabilities: capabilitiesOf(provider),
       price: provider.price,
+      endpoint: base,
     };
   };
 

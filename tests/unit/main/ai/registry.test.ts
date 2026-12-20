@@ -99,6 +99,7 @@ describe('the providers that can be used', () => {
           tier: 'balanced',
           capabilities: ['tools', 'vision'],
           price: null,
+          endpoint: 'https://contoso.openai.azure.com',
         },
       ]);
     });
@@ -164,6 +165,7 @@ describe('the providers that can be used', () => {
           tier: 'fast',
           capabilities: ['tools', 'vision'],
           price: { inputPerMillion: 0.15, outputPerMillion: 0.6 },
+          endpoint: 'https://api.openai.com/v1',
         },
       ]);
     });
@@ -347,6 +349,41 @@ describe('opening a provider', () => {
     expect(registry.open(info).info.capabilities).toEqual(['tools']);
     configure({ ...AZURE_AI, azureVision: true });
     expect(registry.open(info).info.capabilities).toEqual(['tools', 'vision']);
+  });
+
+  it('makes a provider that says where it goes as the address is set now, so that an entry for another address can be told', () => {
+    const { registry, configure } = setup(
+      { llmProviders: [OPENAI, OLLAMA] },
+      { 'llm:openai': 'sk-key' },
+    );
+    const [cloud, here] = registry.list();
+    if (cloud === undefined || here === undefined) throw new Error('both should be listed');
+    expect(cloud.endpoint).toBe('https://api.openai.com/v1');
+    expect(here.endpoint).toBe('http://localhost:11434/v1');
+    expect(registry.open(cloud).info.endpoint).toBe(cloud.endpoint);
+    expect(registry.open(here).info.endpoint).toBe(here.endpoint);
+    configure({
+      llmProviders: [
+        { ...OPENAI, baseUrl: 'https://elsewhere.example/v1' },
+        { ...OLLAMA, baseUrl: 'http://localhost:9999/v1' },
+      ],
+    });
+    expect(registry.open(cloud).info.endpoint).toBe('https://elsewhere.example/v1');
+    expect(registry.open(here).info.endpoint).toBe('http://localhost:9999/v1');
+    // The same place written another way is the same place.
+    configure({ llmProviders: [{ ...OPENAI, baseUrl: 'HTTPS://API.OpenAI.com:443/v1//' }] });
+    expect(registry.open(cloud).info.endpoint).toBe(cloud.endpoint);
+  });
+
+  it('makes Azure saying where it goes as the endpoint is set now', () => {
+    const { registry, configure } = setup(AZURE_AI, { openai: 'azure-key' });
+    const info = registry.list()[0];
+    if (info === undefined) throw new Error('Azure should be listed');
+    expect(registry.open(info).info.endpoint).toBe(info.endpoint);
+    configure({ ...AZURE_AI, openAiEndpoint: 'https://replacement.example' });
+    expect(registry.open(info).info.endpoint).toBe('https://replacement.example');
+    configure({ ...AZURE_AI, openAiEndpoint: 'https://CONTOSO.openai.azure.com/' });
+    expect(registry.open(info).info.endpoint).toBe(info.endpoint);
   });
 });
 

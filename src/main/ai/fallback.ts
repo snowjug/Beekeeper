@@ -93,7 +93,8 @@ function reportedFailure(failures: readonly Failure[]): AiError {
 /**
  * Whether a provider that was made now is the one the route was made for. The route, the local-only rule and the
  * spending check were decided for the entry as it was listed; a provider is made from the settings as they are when
- * it is opened, and they may have been edited in between (a server on this PC changed to one in the cloud). Only what
+ * it is opened, and they may have been edited in between (a server on this PC changed to one in the cloud, or the
+ * address of one in the cloud changed to another: the question, its picture and the key would go there). Only what
  * those decisions rest on has to be the same: a new name or tier decides nothing.
  */
 function sameRoute(planned: ProviderInfo, actual: ProviderInfo): boolean {
@@ -103,6 +104,7 @@ function sameRoute(planned: ProviderInfo, actual: ProviderInfo): boolean {
     planned.kind === actual.kind &&
     planned.model === actual.model &&
     planned.local === actual.local &&
+    planned.endpoint === actual.endpoint &&
     JSON.stringify(planned.price) === JSON.stringify(actual.price) &&
     abilities(planned) === abilities(actual)
   );

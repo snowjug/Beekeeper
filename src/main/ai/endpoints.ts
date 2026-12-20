@@ -64,6 +64,7 @@ export function createOpenAiCompatibleProvider(config: OpenAiCompatibleConfig): 
     tier: config.tier,
     capabilities: config.capabilities,
     price: config.price,
+    endpoint: base,
   };
   return createWireProvider({
     info,
@@ -98,6 +99,7 @@ export function createAzureProvider(config: AzureProviderConfig): ChatProvider {
     tier: config.tier,
     capabilities: config.capabilities,
     price: config.price,
+    endpoint: base,
   };
   return createWireProvider({
     info,

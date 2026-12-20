@@ -593,6 +593,101 @@ describe('a provider that is edited while an earlier one is still being asked', 
   });
 });
 
+describe('a provider whose address is edited while an earlier one is still being asked', () => {
+  const sse = `data: ${JSON.stringify({ choices: [{ delta: { content: 'Cloud' }, finish_reason: 'stop' }] })}\n\ndata: [DONE]\n\n`;
+  const PICTURE: ChatRequest = {
+    messages: [
+      {
+        role: 'user',
+        content: [
+          { type: 'text', text: 'What is on my screen?' },
+          { type: 'image', mimeType: 'image/png', data: 'iVBORw0KGgo=' },
+        ],
+      },
+    ],
+  };
+
+  function withBackupEditedTo(baseUrl: string) {
+    let current = SettingsSchema.parse({
+      ai: {
+        llmProviders: [
+          {
+            id: 'first',
+            label: 'First',
+            model: 'm',
+            baseUrl: 'https://first.example/v1',
+            vision: true,
+          },
+          {
+            id: 'backup',
+            label: 'Backup',
+            model: 'm',
+            baseUrl: 'https://backup.example/v1',
+            vision: true,
+          },
+        ],
+      },
+    });
+    const asked: string[] = [];
+    const logger = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() };
+    const registry = createRegistry({
+      settings: () => current,
+      keys: {
+        get: (name) => (name === 'llm:first' || name === 'llm:backup' ? 'test-only-key' : null),
+      },
+      env: {},
+      logger,
+      fetch: (input) => {
+        const url =
+          typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+        asked.push(url);
+        if (url.startsWith('https://first.example/')) {
+          // The user edits the fallback while the first server is being asked.
+          current = SettingsSchema.parse({
+            ...current,
+            ai: {
+              ...current.ai,
+              llmProviders: current.ai.llmProviders.map((provider) =>
+                provider.id === 'backup' ? { ...provider, baseUrl } : provider,
+              ),
+            },
+          });
+          return Promise.reject(new TypeError('The first server is unreachable'));
+        }
+        return Promise.resolve(new Response(sse));
+      },
+    });
+    const meter = new UsageMeter({
+      store: new MemoryStore(),
+      limitUsd: () => current.ai.monthlyLimitUsd,
+    });
+    const runner = createChatRunner({ registry, meter, settings: () => current, logger });
+    return { runner, asked };
+  }
+
+  const askWithPicture = (runner: ReturnType<typeof createChatRunner>) =>
+    collect(runner.run(PICTURE, new AbortController().signal, { needs: ['vision'] }));
+
+  it('is not sent the picture: a question stays with the address it was made for', async () => {
+    const { runner, asked } = withBackupEditedTo('https://elsewhere.example/v1');
+    const { events, error } = await askWithPicture(runner);
+    expect(asked).toEqual(['https://first.example/v1/chat/completions']);
+    expect(error?.kind).toBe('unconfigured');
+    expect(events.filter((event) => event.type === 'text')).toEqual([]);
+  });
+
+  it('is still asked when its address was only written another way', async () => {
+    const { runner, asked } = withBackupEditedTo('HTTPS://Backup.Example:443/v1/');
+    const { events, error } = await askWithPicture(runner);
+    expect(error).toBeNull();
+    expect(asked).toEqual([
+      'https://first.example/v1/chat/completions',
+      'https://backup.example/v1/chat/completions',
+    ]);
+    expect(events).toContainEqual({ type: 'text', delta: 'Cloud' });
+  });
+});
+
 describe('questions that are set to stay on this PC while a server on it is being asked', () => {
   const sse = `data: ${JSON.stringify({ choices: [{ delta: { content: 'Cloud' }, finish_reason: 'stop' }] })}\n\ndata: [DONE]\n\n`;
 

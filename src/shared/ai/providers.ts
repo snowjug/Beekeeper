@@ -34,6 +34,12 @@ export interface ProviderInfo {
   capabilities: readonly ModelCapability[];
   /** Null when the user has not said what it costs: its cost cannot be estimated. */
   price: ModelPrice | null;
+  /**
+   * Where its requests go, written the way `safeBaseUrl` writes an address, so that one place is always written the same
+   * way. A route entry is for this address and no other: a provider that was made later from edited settings for another
+   * address is not the entry that was chosen and allowed. The providers of the registry always say it.
+   */
+  endpoint?: string;
 }
 
 /**

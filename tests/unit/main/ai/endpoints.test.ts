@@ -105,7 +105,17 @@ describe('an OpenAI-compatible provider', () => {
       tier: 'fast',
       capabilities: ['tools', 'vision'],
       price: PRICE,
+      endpoint: 'https://api.openai.com/v1',
     });
+  });
+
+  it('names the address its requests go to, written the way one place is always written', async () => {
+    const { config, fetchMock } = compatible({ baseUrl: 'HTTPS://API.OpenAI.com:443/v1//' });
+    const provider = createOpenAiCompatibleProvider(config);
+    expect(provider.info.endpoint).toBe('https://api.openai.com/v1');
+    await run(provider);
+    const [url] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe(`${provider.info.endpoint}/chat/completions`);
   });
 
   it('counts a server on this PC as local, and needs no key from it', async () => {
@@ -222,7 +232,17 @@ describe('an Azure OpenAI provider', () => {
       tier: 'balanced',
       capabilities: ['tools', 'vision'],
       price: PRICE,
+      endpoint: 'https://contoso.openai.azure.com',
     });
+  });
+
+  it('names the endpoint its requests go to, written the way one place is always written', async () => {
+    const { config, fetchMock } = azure({ endpoint: 'HTTPS://Contoso.OpenAI.Azure.com:443//' });
+    const provider = createAzureProvider(config);
+    expect(provider.info.endpoint).toBe('https://contoso.openai.azure.com');
+    await run(provider);
+    const [url] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url.startsWith(`${provider.info.endpoint}/openai/deployments/`)).toBe(true);
   });
 
   it('needs https, and a deployment', () => {
