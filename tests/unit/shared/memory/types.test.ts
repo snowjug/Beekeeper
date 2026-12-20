@@ -143,13 +143,31 @@ describe('what a window may ask of the memory', () => {
     );
   });
 
-  it.each([
-    ['forget everything', everything],
-    ['start afresh', fresh],
-  ])('says that it means it, to %s', (_what, schema) => {
-    expect(schema.safeParse({ confirm: true }).success).toBe(true);
-    expect(schema.safeParse({ confirm: false }).success).toBe(false);
-    expect(schema.safeParse({}).success).toBe(false);
-    expect(schema.safeParse(undefined).success).toBe(false);
+  it('says that it means it, to start afresh', () => {
+    expect(fresh.safeParse({ confirm: true }).success).toBe(true);
+    expect(fresh.safeParse({ confirm: false }).success).toBe(false);
+    expect(fresh.safeParse({}).success).toBe(false);
+    expect(fresh.safeParse(undefined).success).toBe(false);
+  });
+
+  // p5-code-review P0 #5: a request to forget all of it names the list that the user confirmed, by its snapshot, so that what was kept after the
+  // list was shown is not forgotten unseen.
+  it('says that it means it, and names the list that it forgets all of, to forget everything', () => {
+    const snapshot = 'a1b2c3d4e5f60718293a4b5c6d7e8f90';
+    expect(everything.safeParse({ confirm: true, snapshot }).success).toBe(true);
+    for (const bad of [
+      { confirm: true },
+      { snapshot },
+      { confirm: false, snapshot },
+      { confirm: true, snapshot: 'abc' },
+      { confirm: true, snapshot: snapshot.toUpperCase() },
+      { confirm: true, snapshot: `${snapshot}0` },
+      { confirm: true, snapshot: 42 },
+      { confirm: true, snapshot, extra: 1 },
+      {},
+      undefined,
+    ]) {
+      expect(everything.safeParse(bad).success, JSON.stringify(bad)).toBe(false);
+    }
   });
 });

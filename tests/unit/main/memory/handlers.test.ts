@@ -2,10 +2,13 @@ import { describe, expect, it, vi } from 'vitest';
 import type { MemoryResult, MemoryView } from '@shared/memory/types';
 import { registerMemoryHandlers } from '../../../../src/main/memory/handlers';
 
+const SNAPSHOT = 'a1b2c3d4e5f60718293a4b5c6d7e8f90';
+
 const VIEW: MemoryView = {
   state: 'ready',
   enabled: true,
   private: false,
+  snapshot: SNAPSHOT,
   items: [
     {
       id: 'memory-aaaa',
@@ -31,7 +34,7 @@ function setup() {
   const store = {
     view: vi.fn(() => VIEW),
     forget: vi.fn((_id: string, _version: number) => Promise.resolve<MemoryResult>(done)),
-    forgetAll: vi.fn(() => Promise.resolve<MemoryResult>(done)),
+    forgetAll: vi.fn((_snapshot?: string) => Promise.resolve<MemoryResult>(done)),
     startFresh: vi.fn(() => Promise.resolve<MemoryResult>(done)),
   };
   registerMemoryHandlers({ router: router as never, store });
@@ -78,7 +81,7 @@ describe('the channels of the memory', () => {
       ok: false,
       reason: 'stale',
     });
-    expect(await call('memory:forgetAll', { confirm: true })).toEqual({
+    expect(await call('memory:forgetAll', { confirm: true, snapshot: SNAPSHOT })).toEqual({
       ok: false,
       reason: 'private',
     });
@@ -90,9 +93,18 @@ describe('the channels of the memory', () => {
 
   it('forgets all of it, and starts afresh, each by one call of the store', async () => {
     const { call, store } = setup();
-    expect(await call('memory:forgetAll', { confirm: true })).toEqual({ ok: true });
+    expect(await call('memory:forgetAll', { confirm: true, snapshot: SNAPSHOT })).toEqual({
+      ok: true,
+    });
     expect(await call('memory:startFresh', { confirm: true })).toEqual({ ok: true });
     expect(store.forgetAll).toHaveBeenCalledTimes(1);
     expect(store.startFresh).toHaveBeenCalledTimes(1);
+  });
+
+  it('forgets all of the list that the page confirmed: the snapshot that it sent is what the store is asked to match, and the store is given nothing else', async () => {
+    const { call, store } = setup();
+    await call('memory:forgetAll', { confirm: true, snapshot: SNAPSHOT });
+    expect(store.forgetAll).toHaveBeenCalledWith(SNAPSHOT);
+    expect(store.forgetAll.mock.calls[0]).toEqual([SNAPSHOT]);
   });
 });

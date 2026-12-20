@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -36,13 +37,23 @@ function item(id: string, text: string, overrides: Partial<MemoryItem> = {}): Me
   return { id, version: 1, kind: 'note', text, createdAt: at, updatedAt: at, ...overrides };
 }
 
-const view = (overrides: Partial<MemoryView> = {}): MemoryView => ({
-  state: 'ready',
-  enabled: true,
-  private: false,
-  items: [],
-  ...overrides,
-});
+/** What the main process says the list is, as a digest of the ids and versions in it: another list, another snapshot. */
+const snapshotOf = (items: readonly MemoryItem[]): string =>
+  createHash('sha256')
+    .update(JSON.stringify(items.map((one) => [one.id, one.version])))
+    .digest('hex')
+    .slice(0, 32);
+
+const view = (overrides: Partial<MemoryView> = {}): MemoryView => {
+  const shown: Omit<MemoryView, 'snapshot'> = {
+    state: 'ready',
+    enabled: true,
+    private: false,
+    items: [],
+    ...overrides,
+  };
+  return { ...shown, snapshot: overrides.snapshot ?? snapshotOf(shown.items) };
+};
 
 const CAT = item('mem-cat-0001', 'my cat is Mo', { version: 7, updatedAt: ago(2 * HOUR) });
 const TEA = item('mem-tea-0002', 'I take tea without sugar', { updatedAt: ago(5 * MINUTE) });
@@ -57,12 +68,15 @@ const NOT_SAVED =
 function holding(items: MemoryItem[], overrides: Partial<MemoryView> = {}) {
   const main = { view: view({ items, ...overrides }) };
   const handlers: Handlers = {
-    'memory:view': () => main.view,
+    // The snapshot is of what is held now: a test that changes the list changes it.
+    'memory:view': () => ({ ...main.view, snapshot: snapshotOf(main.view.items) }),
     'memory:forget': ({ id }) => {
       main.view = { ...main.view, items: main.view.items.filter((one) => one.id !== id) };
       return { ok: true };
     },
-    'memory:forgetAll': () => {
+    // As the main process does: it forgets all of the list that the page confirmed, and of no other.
+    'memory:forgetAll': ({ snapshot }) => {
+      if (snapshot !== snapshotOf(main.view.items)) return { ok: false, reason: 'stale' };
       main.view = { ...main.view, items: [] };
       return { ok: true };
     },
@@ -839,7 +853,9 @@ describe('Memory page: forgetting all of it', () => {
     release.open();
 
     expect(await screen.findByText(/Nothing yet\./)).toBeInTheDocument();
-    expect(h.inputsOf('memory:forgetAll')).toEqual([{ confirm: true }]);
+    expect(h.inputsOf('memory:forgetAll')).toEqual([
+      { confirm: true, snapshot: snapshotOf([CAT, TEA]) },
+    ]);
     h.stop();
   });
 
@@ -895,11 +911,54 @@ describe('Memory page: forgetting all of it', () => {
       }),
     );
 
-    expect(h.inputsOf('memory:forgetAll')).toEqual([{ confirm: true }]);
+    expect(h.inputsOf('memory:forgetAll')).toEqual([
+      { confirm: true, snapshot: snapshotOf([CAT, TEA, BUS]) },
+    ]);
     expect(await screen.findByText(/Nothing yet\./)).toBeInTheDocument();
     expect(screen.getByText('Everything was forgotten.').closest('[role="status"]')).not.toBeNull();
     await waitFor(() => expect(heading()).toHaveFocus());
     expect(screen.getByRole('button', { name: 'Forget all' })).toBeDisabled();
+    h.stop();
+  });
+
+  // p5-code-review P0 #5: the page confirms the list that it shows, and what was kept after that list was shown is not forgotten unseen.
+  it('forgets nothing, says that the memory changed, and shows the list as it is now, when something was kept after the list that the user confirmed was shown', async () => {
+    const user = userEvent.setup();
+    const held = holding([CAT, TEA]);
+    const h = await mount({ handlers: held.handlers });
+    await screen.findByText('my cat is Mo');
+
+    await user.click(screen.getByRole('button', { name: 'Forget all' }));
+    // The assistant keeps one more while the question is open, and the page has not been told yet.
+    held.main.view = { ...held.main.view, items: [...held.main.view.items, BUS] };
+    await user.click(
+      within(screen.getByRole('group', { name: /Forget all 2 things/ })).getByRole('button', {
+        name: 'Forget all',
+      }),
+    );
+
+    expect(
+      await screen.findByText(
+        /The memory changed while you were deciding, so nothing was forgotten/,
+      ),
+    ).toBeInTheDocument();
+    expect(h.inputsOf('memory:forgetAll')).toEqual([
+      { confirm: true, snapshot: snapshotOf([CAT, TEA]) },
+    ]);
+    expect(await screen.findByText('my bus is the 42')).toBeInTheDocument();
+    expect(held.main.view.items).toHaveLength(3);
+    // With the list that it shows now, the user can decide again.
+    await user.click(screen.getByRole('button', { name: 'Forget all' }));
+    await user.click(
+      within(screen.getByRole('group', { name: /Forget all 3 things/ })).getByRole('button', {
+        name: 'Forget all',
+      }),
+    );
+    expect(await screen.findByText(/Nothing yet\./)).toBeInTheDocument();
+    expect(h.inputsOf('memory:forgetAll')[1]).toEqual({
+      confirm: true,
+      snapshot: snapshotOf([CAT, TEA, BUS]),
+    });
     h.stop();
   });
 

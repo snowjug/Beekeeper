@@ -1,6 +1,11 @@
 /** IPC schemas and payload types of the memory. */
 import { z } from 'zod';
-import { MemoryIdSchema, type MemoryResult, type MemoryView } from '../../memory/types';
+import {
+  MemoryIdSchema,
+  MemorySnapshotSchema,
+  type MemoryResult,
+  type MemoryView,
+} from '../../memory/types';
 
 const out = <T>() => z.custom<T>();
 
@@ -17,7 +22,13 @@ export const memoryInvokeSchemas = {
     output: out<MemoryResult>(),
   },
   'memory:forgetAll': {
-    input: z.object({ confirm: z.literal(true) }).strict(),
+    input: z
+      .object({
+        confirm: z.literal(true),
+        /** The snapshot of the list that the user confirmed (`MemoryView.snapshot`): the memory forgets all of it only while it is that list. */
+        snapshot: MemorySnapshotSchema,
+      })
+      .strict(),
     output: out<MemoryResult>(),
   },
   'memory:startFresh': {

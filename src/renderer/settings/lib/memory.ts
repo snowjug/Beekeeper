@@ -65,6 +65,17 @@ export function forgetRefusal(reason: MemoryRefusal): string {
 }
 
 /**
+ * What the page tells the user when a request to forget all of the memory was not done: as for one thing, but a list that is not the one that the user
+ * confirmed any more (something was kept, forgotten or edited after it was shown) is said as it is, with what to do.
+ */
+export function forgetAllRefusal(reason: MemoryRefusal): string {
+  if (reason === 'stale') {
+    return 'The memory changed while you were deciding, so nothing was forgotten. The list is up to date now: forget all again if you still want to.';
+  }
+  return forgetRefusal(reason);
+}
+
+/**
  * What the page tells the user when a request to start with a new, empty memory was not done. The reasons that it is never refused
  * with, and any that is added to the memory later, have one sentence, which says only that it was not done.
  */

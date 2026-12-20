@@ -41,6 +41,8 @@ const memoryText = (max: number) =>
   z.string().refine((text) => isMemoryText(text, max), { message: 'Not one line of text' });
 
 export const MemoryIdSchema = z.string().regex(/^[A-Za-z0-9_-]{8,64}$/);
+/** What the memory held, as a digest of the ids and versions of its memories (`MemoryView.snapshot`): 32 lower case hexadecimal digits. */
+export const MemorySnapshotSchema = z.string().regex(/^[0-9a-f]{32}$/);
 const memoryKey = z.string().regex(/^[a-z][a-z0-9_]{0,63}$/);
 
 export const MemoryItemSchema = z
@@ -116,5 +118,11 @@ export interface MemoryView {
   enabled: boolean;
   /** A private session is on: nothing is written, and nothing is forgotten either. */
   private: boolean;
+  /**
+   * What the memory holds, as a digest of the ids and versions of its memories, and no word of them. A request to forget all of it names the
+   * snapshot of the list that the user confirmed, and is refused when the memory is not that list any more (something was kept, or forgotten,
+   * after the list was shown): what the user never saw is not forgotten for them.
+   */
+  snapshot: string;
   items: MemoryItem[];
 }

@@ -40,6 +40,7 @@ class FakeStore implements MemoryStorePort {
       state: this.state,
       enabled: this.enabled,
       private: this.private,
+      snapshot: '0'.repeat(32),
       items: this.state === 'ready' ? [...this.items] : [],
     };
   }

@@ -102,7 +102,13 @@ const REFUSALS = ['locked', 'damaged', 'unavailable'] as const;
 describe('MemoryStore: what it holds', () => {
   it('has nothing, and has not been written, until something is remembered', () => {
     const { store, file } = setup();
-    expect(store.view()).toEqual({ state: 'absent', enabled: true, private: false, items: [] });
+    expect(store.view()).toEqual({
+      state: 'absent',
+      enabled: true,
+      private: false,
+      items: [],
+      snapshot: expect.stringMatching(/^[0-9a-f]{32}$/) as string,
+    });
     expect(file.commits).toEqual([]);
   });
 
@@ -502,6 +508,111 @@ describe('MemoryStore: forgetting', () => {
     const { store, file } = setup();
     expect(await store.forgetAll()).toEqual({ ok: true });
     expect(file.commits).toEqual([]);
+  });
+
+  // p5-code-review P0 #5: the page asks to forget all of the list that the user confirmed, and what was kept after that list was shown is not that
+  // list. The snapshot is what the memory holds as a digest, taken when the memory is shown, and it is looked at when the turn of the change comes.
+  describe('forgetting all of it as it was shown', () => {
+    async function waitingForThree() {
+      const world = await withThree();
+      let open: () => void = () => undefined;
+      const gate = new Promise<void>((resolve) => {
+        open = resolve;
+      });
+      return {
+        ...world,
+        hold: () => {
+          world.file.held = gate;
+        },
+        release: () => {
+          world.file.held = null;
+          open();
+        },
+      };
+    }
+
+    it('gives a snapshot that is a digest of what is kept, the same for the same memories and another for any other, with no word of them in it', async () => {
+      const { store, kept } = await withThree();
+      const shown = store.view().snapshot;
+      expect(shown).toMatch(/^[0-9a-f]{32}$/);
+      expect(store.view().snapshot).toBe(shown);
+      for (const item of kept) expect(shown).not.toContain(item.text);
+
+      await store.remember('four');
+      const four = store.view().snapshot;
+      expect(four).not.toBe(shown);
+      await store.forget(kept[0]?.id ?? '', 1);
+      expect(store.view().snapshot).not.toBe(four);
+      expect(store.view().snapshot).not.toBe(shown);
+    });
+
+    it('gives the same snapshot for no memory at all, whether it was never written or was emptied', async () => {
+      const never = setup();
+      const emptied = await withThree();
+      await emptied.store.forgetAll();
+      expect(emptied.store.view().snapshot).toBe(never.store.view().snapshot);
+    });
+
+    it('forgets all of it when the snapshot is the one of the memory as it stands', async () => {
+      const { store, file } = await withThree();
+      expect(await store.forgetAll(store.view().snapshot)).toEqual({ ok: true });
+      expect(file.commits).toEqual([[]]);
+      expect(store.view().items).toEqual([]);
+    });
+
+    it.each([
+      [
+        'a thing was kept',
+        (store: MemoryStore, _kept: MemoryItem[]) => store.remember('four').then(() => undefined),
+      ],
+      [
+        'a thing was forgotten',
+        (store: MemoryStore, kept: MemoryItem[]) =>
+          store.forget(kept[0]?.id ?? '', 1).then(() => undefined),
+      ],
+    ])(
+      'forgets nothing, and says that it changed, when %s after the snapshot was taken',
+      async (_what, change) => {
+        const { store, file, kept } = await withThree();
+        const shown = store.view().snapshot;
+        await change(store, kept);
+        file.commits = [];
+        const before = store.view().items.map((item) => item.text);
+        expect(await store.forgetAll(shown)).toEqual({ ok: false, reason: 'stale' });
+        expect(file.commits).toEqual([]);
+        expect(store.view().items.map((item) => item.text)).toEqual(before);
+      },
+    );
+
+    it('looks at the snapshot when the turn of the change comes, and not when it was asked for: what is kept behind a change that waits is not forgotten unseen', async () => {
+      const { store, file, hold, release } = await waitingForThree();
+      const shown = store.view().snapshot;
+      hold();
+      const remembering = store.remember('four');
+      const forgetting = store.forgetAll(shown);
+      release();
+      expect((await remembering).ok).toBe(true);
+      expect(await forgetting).toEqual({ ok: false, reason: 'stale' });
+      expect(store.view().items.map((item) => item.text)).toEqual(['one', 'two', 'three', 'four']);
+      expect(file.commits.at(-1)).toHaveLength(4);
+    });
+
+    it('is refused for the state of the memory before it is looked at: a private session, a memory that cannot be opened', async () => {
+      const world = await withThree();
+      const shown = world.store.view().snapshot;
+      world.mode.isPrivate = true;
+      expect(await world.store.forgetAll(shown)).toEqual({ ok: false, reason: 'private' });
+      world.mode.isPrivate = false;
+      world.file.load_ = { state: 'locked' };
+      const locked = new MemoryStore({
+        file: world.file,
+        newId: () => 'memory-999999',
+        now: () => 1,
+        enabled: () => true,
+        isPrivate: () => false,
+      });
+      expect(await locked.forgetAll(shown)).toEqual({ ok: false, reason: 'locked' });
+    });
   });
 
   it('says the number of the generation before the file is changed, so that what was made from the memory is stale by then', async () => {

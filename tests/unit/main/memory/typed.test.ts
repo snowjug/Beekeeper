@@ -92,6 +92,7 @@ const view = (items: MemoryItem[], extra: Partial<MemoryView> = {}): MemoryView 
   state: 'ready',
   enabled: true,
   private: false,
+  snapshot: '0'.repeat(32),
   items,
   ...extra,
 });

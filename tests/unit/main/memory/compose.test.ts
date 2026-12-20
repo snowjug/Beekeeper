@@ -575,7 +575,8 @@ describe('the memory as the application puts it together: whether a block that w
     [
       'everything is forgotten from the page of the settings',
       async (made: Awaited<ReturnType<typeof gave>>) => {
-        await made.ask('settings', 'memory:forgetAll', { confirm: true });
+        const { snapshot } = (await made.ask('settings', 'memory:view')) as MemoryView;
+        await made.ask('settings', 'memory:forgetAll', { confirm: true, snapshot });
       },
     ],
     [
@@ -817,12 +818,16 @@ describe('the memory as the application puts it together: the page of the settin
     const { say, ask, state, files } = world();
     state.enabled = true;
     await say('remember that my cat is Mo');
+    const { snapshot } = (await ask('settings', 'memory:view')) as MemoryView;
     const refusals = [
       ...['memory:forgetAll', 'memory:startFresh'].flatMap((channel) => [
         () => ask('settings', channel, {}),
         () => ask('settings', channel, { confirm: false }),
         () => ask('settings', channel, { confirm: true, more: 1 }),
       ]),
+      // To forget all of it, a request names the list that was confirmed: without it, or with what is not a snapshot, it is not a request.
+      () => ask('settings', 'memory:forgetAll', { confirm: true }),
+      () => ask('settings', 'memory:forgetAll', { confirm: true, snapshot: 'everything' }),
       () => ask('settings', 'memory:forget', { id: 'x', version: 'one' }),
     ];
     for (const call of refusals) {
@@ -832,9 +837,36 @@ describe('the memory as the application puts it together: the page of the settin
       expect(message).not.toBe('');
     }
     expect(((await ask('settings', 'memory:view')) as MemoryView).items).toHaveLength(1);
-    expect(await ask('settings', 'memory:forgetAll', { confirm: true })).toEqual({ ok: true });
+    expect(await ask('settings', 'memory:forgetAll', { confirm: true, snapshot })).toEqual({
+      ok: true,
+    });
     expect(((await ask('settings', 'memory:view')) as MemoryView).items).toEqual([]);
     expect(files.moved).toBe(0);
+  });
+
+  // p5-code-review P0 #5: the page confirms the list that it shows, and what was kept after that is not forgotten unseen.
+  it('forgets nothing, and says that the memory changed, when something was kept after the list that the page confirmed was shown', async () => {
+    const { say, ask, state } = world();
+    state.enabled = true;
+    await say('remember that my cat is Mo');
+    const shown = (await ask('settings', 'memory:view')) as MemoryView;
+    // The assistant keeps something while the page asks, as it does when the user says so in the bar.
+    await say('remember that my dog is Bo');
+    expect(
+      await ask('settings', 'memory:forgetAll', { confirm: true, snapshot: shown.snapshot }),
+    ).toEqual({
+      ok: false,
+      reason: 'stale',
+    });
+    const now = (await ask('settings', 'memory:view')) as MemoryView;
+    expect(now.items.map((item) => item.text)).toEqual(['my cat is Mo', 'my dog is Bo']);
+    // With the list that it shows now, the page forgets all of it.
+    expect(
+      await ask('settings', 'memory:forgetAll', { confirm: true, snapshot: now.snapshot }),
+    ).toEqual({
+      ok: true,
+    });
+    expect(((await ask('settings', 'memory:view')) as MemoryView).items).toEqual([]);
   });
 
   it('lists what is there when the switch is off, and forgets it, but keeps nothing new', async () => {
@@ -846,7 +878,11 @@ describe('the memory as the application puts it together: the page of the settin
     expect(view).toMatchObject({ enabled: false });
     expect(view.items).toHaveLength(1);
     expect(titleOf(await say('remember that I like tea'))).toBe('Memory is off');
-    expect(await ask('settings', 'memory:forgetAll', { confirm: true })).toEqual({ ok: true });
+    expect(
+      await ask('settings', 'memory:forgetAll', { confirm: true, snapshot: view.snapshot }),
+    ).toEqual({
+      ok: true,
+    });
   });
 
   it('puts the old memory aside and begins again, when the key cannot be opened, and only then', async () => {

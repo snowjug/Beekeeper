@@ -5,7 +5,7 @@ import { spring } from '@renderer/motion/tokens';
 import { useController } from '../../context';
 import { useMemoryView } from '../../hooks/useMemoryView';
 import { pluralize } from '../../lib/format';
-import { forgetRefusal, newestFirst, startFreshRefusal } from '../../lib/memory';
+import { forgetAllRefusal, forgetRefusal, newestFirst, startFreshRefusal } from '../../lib/memory';
 import { InlineNotice } from '../../ui/InlineNotice';
 import { InlineConfirm } from './InlineConfirm';
 import { MemoryProblem } from './MemoryProblem';
@@ -119,13 +119,18 @@ export function MemoryBody({ off, focusOnMount }: { off: boolean; focusOnMount: 
   };
 
   const forgetAll = async (): Promise<void> => {
+    // The list that the user confirmed is the one that is on the page: the main process forgets all of it only while the memory is that list.
+    if (view === null) return;
     const first = items[0];
     if (first !== undefined) plan.current = { gone: first.id, next: null, answered: false };
     setProblem(null);
     try {
-      const result = await controller.bridge.invoke('memory:forgetAll', { confirm: true });
+      const result = await controller.bridge.invoke('memory:forgetAll', {
+        confirm: true,
+        snapshot: view.snapshot,
+      });
       if (result.ok) announce('Everything was forgotten.');
-      else setProblem(forgetRefusal(result.reason));
+      else setProblem(forgetAllRefusal(result.reason));
     } catch (error) {
       controller.report('memory:forgetAll', error);
       setProblem(forgetRefusal('unknown-outcome'));

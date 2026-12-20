@@ -129,7 +129,13 @@ describe('Settings window', () => {
     const h = await startController({
       section: 'privacy',
       handlers: {
-        'memory:view': () => ({ state: 'absent', enabled: false, private: false, items: [] }),
+        'memory:view': () => ({
+          state: 'absent',
+          enabled: false,
+          private: false,
+          snapshot: '0'.repeat(32),
+          items: [],
+        }),
       },
     });
     renderWithController(<App />, h.controller);

@@ -26,6 +26,7 @@ import {
   type MemoryLoad,
   type MemoryStorePort,
 } from './ports';
+import { snapshotOf } from './snapshot';
 
 export interface MemoryStoreDeps {
   file: MemoryFileApi;
@@ -86,11 +87,13 @@ export class MemoryStore implements MemoryStorePort {
   view(): MemoryView {
     this.noteMode();
     const load = this.known();
+    const items = load.state === 'ready' ? [...load.items] : [];
     return {
       state: load.state,
       enabled: this.deps.enabled(),
       private: this.deps.isPrivate(),
-      items: load.state === 'ready' ? [...load.items] : [],
+      snapshot: snapshotOf(items),
+      items,
     };
   }
 
@@ -177,7 +180,7 @@ export class MemoryStore implements MemoryStorePort {
     }
   }
 
-  async forgetAll(): Promise<MemoryResult> {
+  async forgetAll(snapshot?: string): Promise<MemoryResult> {
     this.asked += 1;
     this.forgettingAll += 1;
     try {
@@ -185,6 +188,9 @@ export class MemoryStore implements MemoryStorePort {
         if (this.deps.isPrivate()) return refused('private');
         const items = this.itemsToChange();
         if ('reason' in items) return items;
+        // The user confirmed the list that they were shown: what was kept since, behind a change that was waiting or by the assistant, is not forgotten
+        // unseen. It is looked at now, when the turn of the change comes, and not when it was asked for.
+        if (snapshot !== undefined && snapshotOf(items) !== snapshot) return refused('stale');
         this.changes += 1;
         // A memory with nothing in it has nothing to forget, and no file is made for that.
         return items.length === 0 ? { ok: true } : this.put([], { ok: true });

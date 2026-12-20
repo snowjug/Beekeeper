@@ -110,8 +110,13 @@ export interface MemoryStorePort {
    * asked first of all when the turn of the change comes, and what it says is the refusal.
    */
   forget(id: string, version: number, guard?: MemoryGuard): Promise<MemoryResult>;
-  /** Forgets all of them in one write, which is the only way that is not done one by one. Same refusals as `forget`. */
-  forgetAll(): Promise<MemoryResult>;
+  /**
+   * Forgets all of them in one write, which is the only way that is not done one by one. Same refusals as `forget`. Given the snapshot of the list
+   * that the user confirmed (`MemoryView.snapshot`), it forgets them only while the memory is that list, and is refused as `stale` when something
+   * was kept, forgotten or edited since: it is asked when the turn of the change comes. Without one it forgets whatever is there, for the code that
+   * has no list that anyone confirmed.
+   */
+  forgetAll(snapshot?: string): Promise<MemoryResult>;
   /** For a memory that is locked or damaged: its files are put aside (never deleted) and it begins again. Refused in a private session. */
   startFresh(): Promise<MemoryResult>;
   /**
