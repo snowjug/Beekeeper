@@ -462,7 +462,13 @@ export function createVoiceSystem({ bridge, submit, answer, barge }: VoiceSystem
     try {
       answer = await download.ask();
     } catch {
-      if (!over) put({ text: DOWNLOAD_FAILED, tone: 'error' });
+      // The user is told that the download could not be asked for: it is not followed any more, or a later state of the same channel (a
+      // download that Settings began, a pack that is installed) would clear that notice, and a ready one would open the microphone for a
+      // capture that the user was told had failed.
+      if (!over) {
+        end();
+        put({ text: DOWNLOAD_FAILED, tone: 'error' });
+      }
       return;
     }
     settle(answer);

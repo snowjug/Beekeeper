@@ -1002,6 +1002,56 @@ describe('the voice system: the download of the speech model', () => {
     expect(hoisted.openMic).not.toHaveBeenCalled();
   });
 
+  // c-cor 173024 F1: the request failed and the user was told so; the download that it asked for is no longer followed, so that nothing that
+  // comes later on the same channel (a download that Settings began, a pack that is installed) clears the notice or opens the microphone.
+  it.each([
+    [
+      'the speech packs',
+      () =>
+        boot({
+          packs: [],
+          handlers: { 'speech:ensurePack': () => Promise.reject(new Error('offline')) },
+        }),
+      (bed: Bed, state: 'downloading' | 'ready') =>
+        bed.fake.emit(
+          'speech:state',
+          state === 'ready' ? speechState(['whisper-small']) : speechDownloading(),
+        ),
+    ],
+    [
+      'the small offline model',
+      () =>
+        boot({
+          packs: [],
+          settings: settingsWith((view) => {
+            view.voice.sttEngine = 'offline';
+          }),
+          handlers: { 'voice:modelEnsure': () => Promise.reject(new Error('offline')) },
+        }),
+      (bed: Bed, state: 'downloading' | 'ready') =>
+        bed.fake.emit('voice:modelProgress', modelStatus(state)),
+    ],
+  ])(
+    'does not go on following the download of %s after its request failed: a later state keeps the notice of the failure, and a ready one does not open the microphone',
+    async (_name, make, emit) => {
+      const bed = await make();
+      await bed.hooks.startListening('hotkey');
+      store().notice?.onAction?.();
+      await settle();
+      const failure = store().notice;
+      expect(failure?.text).toContain('could not be downloaded');
+
+      emit(bed, 'downloading');
+      await settle();
+      expect(store().notice).toBe(failure);
+
+      emit(bed, 'ready');
+      await settle();
+      expect(store().notice).toBe(failure);
+      expect(hoisted.openMic).not.toHaveBeenCalled();
+    },
+  );
+
   // c-adv 123644 F3: a download that was stopped went on to write its notices, over the ones of a newer capture.
   it('keeps the notice of a newer microphone failure when the request for a download that was stopped fails late', async () => {
     const downloading = deferred<SpeechState>();
