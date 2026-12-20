@@ -1307,6 +1307,23 @@ describe('a failure in the answer', () => {
     expect(error).toMatchObject({ kind: 'server' });
   });
 
+  it('ends an answer at the bound of what an answer may hold, and hands over none of the words that cross it', async () => {
+    // Each frame is under the length that a line may have, and three of them are more than an answer may hold in all.
+    const big = 'x'.repeat(900_000);
+    const { body, state } = lazyBody(10, (index) => delta(index < 3 ? big : 'never read'));
+    const harness = setup(() => new Response(body, { status: 200 }));
+    const { events, error } = await collect(harness);
+    expect(error).toMatchObject({ kind: 'server' });
+    expect(error?.message).toContain('Ollama llama3.2');
+    // The two frames that fit were handed over; the third went over the bound and is not, and nothing comes after it.
+    expect(events.map((item) => (item.type === 'text' ? item.delta.length : item.type))).toEqual([
+      big.length,
+      big.length,
+    ]);
+    expect(state.cancelled).toBe(true);
+    expect(state.made).toBeLessThan(10);
+  });
+
   it('ends a server that never ends a line, and stops reading it: what it sends is not kept for ever', async () => {
     const { body, state } = lazyBody(
       64,
