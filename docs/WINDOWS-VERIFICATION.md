@@ -367,6 +367,15 @@ seconds and then click the button on the page`, and let the task look before the
     then asks for is one that asks you first ("Send" is read at the place). A button that does not change is clicked
     as before, without a question. This relies on the words of a fresh picture being read before every click, which
     has never been run on Windows: note how much longer a click takes than before.
+20. Typing keeps the blanks at the ends of a text. Open Notepad and ask `in Notepad, type Dear and a space, and then,
+as a second piece, type Priya`: the window shows `Dear Priya`, with the space between the words. A model may type
+    it in one piece: then ask for the same with two pieces, or note that it did. The unit tests hold the pieces (`Dear `
+    then `Priya` are typed as they are given, not joined without the space). Then ask `in Notepad, type Hello and press
+Enter`: if the model types `Hello` and a line break in one piece, the question reads `Type "Hello" and press Enter`.
+21. With thirty or more windows open (many of them Explorer, Chrome and Notepad windows), a task that looks at the screen
+    is not slow to start and Escape still stops it at once: the list of windows no longer reads the 13 MB engine file for
+    each window (it used to read about 400 MB for a survey of thirty). Note how long the first look takes, and whether
+    the bar answers to Escape during it.
 
 ### DR-04: Understand live screen changes during execution
 
@@ -450,7 +459,7 @@ on its own line`) and move the mouse while it types. The task stops moving the p
    program's `generation_id` grows by one at every stop, takeover and double Escape, and not at a resume): it was read
    in the program's source and measured on Linux, and not on Windows.
 7. A stop that reaches only the program is written down. Let a screen task finish, and within the minute before
-   `deskdive.exe` goes press **Stop** in Settings > Guardian (or Esc): the toast does not say "Nothing was running", and
+   `deskdive.exe` goes press **Stop now** in Settings > Guardian (or Esc): the toast does not say "Nothing was running", and
    the audit log has a line "cancelled screen-engine 1". Press it again once the program is gone: no new line.
 8. A second stop is not undone by the task that comes after the first. Press Escape twice with no task running (the
    program stops). Ask for something that uses the screen, and press Escape twice again while you answer the first
@@ -459,6 +468,27 @@ on its own line`) and move the mouse while it types. The task stops moving the p
    from the first stop and looks. This relies on the program counting a stop of a session that is stopped as another stop
    (its `generation_id` grows), which was checked against the pinned 0.3.0 on Linux with a second `session_stop`
    (`tests/unit/main/drive/live.test.ts`), and not with a real Escape or on Windows: if the first case looks, say so.
+9. A step that was planned before you took over is not done after it. Set Settings > Guardian to **Ask every time** and
+   start the task of DR-02 step 2 (a click). While the card asks for permission to click, touch the mouse (the card
+   says that you took over, and the task is held), press **Resume**, and only then press **Allow** on the card that is still
+   there (it may have gone: a question that nobody can answer is declined, which is also right). The click is not done: the
+   step reads "The user took over the mouse or keyboard after this step was planned, so nothing was done", and the task
+   looks at the screen again before it acts. This is held by the unit tests; note whether you could do it in time.
+10. A task that you cancel while it waits for the engine does not stop anything else. Start a task that ends with a step the
+    engine holds for you to confirm (DR-02 step 9 shows how), and at once start another that uses the screen: its first look
+    waits for the clean-up of the first. **Cancel** it at that moment. Nothing else is stopped (a speech that is on its way
+    goes on, the audit log has no line for an emergency stop), and about a minute after the last task that used the screen
+    `deskdive.exe` is gone from Task Manager. This too is held by the unit tests, which hold the clean-up at that moment;
+    note whether you could do it.
+11. The screen is switched off while a task is held. Take over with the mouse during a task that works the screen, so that
+    the task is held; then switch **Let tasks use the screen** off in Settings > AI and press **Resume**. The task goes on
+    without the screen (it does not stay held with "could not be let go on", and no program is started), and it ends by
+    saying that it cannot use the screen. Switch the setting on again: a new task works the screen as before.
+12. A program that ended while a task was held. Take over with the mouse so that the task is held, end `deskdive.exe` in
+    Task Manager, and press **Resume** while you keep moving the mouse: the task stays held and says "You took over the
+    mouse or keyboard" again. Press **Resume** again with the mouse still: it goes on from that pause (a program that is
+    started afresh has seen none of the earlier screen, so the task looks again first). The unit tests hold the fake
+    program's side of this; note what the real one did.
 
 ### DR-10: Automatically detect failed actions and attempt recovery
 
@@ -496,6 +526,11 @@ Same set-up as DR-02, with a model that follows instructions well enough to answ
    in the cloud) and then press **Allow**: the answer ends with "(I could not check the result.)", the timeline has the
    line "Could not check the result" in the colour of a failure, and the task is not reported as failed.
 4. Press Esc while the check is running: the task stops ("Stopped. Nothing more was done.").
+5. A check is not made on a picture from before the last step. Ask for a click whose result cannot be seen, which is hard
+   to arrange on a real PC (the unit tests hold it: the last step ended in doubt, or no picture was taken after it). What
+   to watch for is the wording: when a step ends with "may have been done" or "could not be seen", the model looks at the
+   screen again before it says "Checked:", and when it does not, the answer ends with "(I could not check the result.)".
+   Note whether you ever see "Checked:" on a result that the screen does not show.
 
 ### DR-12: Intelligent selection between direct system actions and visual computer control
 
@@ -694,7 +729,9 @@ with Beekeeper.
    or Font). It does not click anything. It asks you to tell it when you have done the step, or waits for the window to
    change; once you have, it reads the window again, and shows the next step. While it waits, what it said about the step is
    on the task card under the status line (it is gone when the task ends, and the answer stays), and a screen reader says
-   each new instruction once. **Show steps** lists a mark with its reference (`Marked button "Save" (r1.1)...`) and a wait
+   each new instruction once, also the ones that come after you answered the question about using the screen (the answer
+   is a card that comes after the task card, and the bar announces what changed last, not the card that is last: with
+   Narrator on, the instruction after "Allowed" must be read, and "Allowed" must not be read again in its place). **Show steps** lists a mark with its reference (`Marked button "Save" (r1.1)...`) and a wait
    as "Something changed..." or "Nothing changed...", and a mark that could not be placed says why.
 2. At a step where the control that is needed is not yet in the window (a menu that is closed), the task says where to look
    in words and does not point at something else.
@@ -702,6 +739,20 @@ with Beekeeper.
    in a drawing program, for instance): the box is on the control that you would use at each step, or the task says that it
    cannot tell. Write down how many steps were right.
 4. At a step press Esc twice: the task stops and the box goes away.
+
+## The assistant bar: cards and the keyboard
+
+These checks are about how the bar looks and is read on Windows, with the fonts and the scaling of that PC. Do them in the
+light and in the dark theme, at 100, 125 and 150 percent scaling. The unit tests hold the markup (which classes wrap and
+break, which ring is kept); only a window can show that it looks right.
+
+1. Choices that do not fit. On a PC with two or three versions of one program (Visual Studio, for example) say `open visual
+studio`. The card "Which one did you mean?" lists every choice in full: the buttons go under the words when there is no
+   room on the line, none is cut off at the edge of the card, and the words keep a column that can be read. Then say `open`
+   followed by forty letters with no space: the name breaks into lines instead of running into the button "Search the web".
+2. Where the keyboard is. Open the bar and press Tab through it: every button shows a ring, and so does the field "Ask
+   Beekeeper" (the blinking caret is not the indicator). Open History (the clock button): the search field shows a ring
+   around its box when it has the keyboard.
 
 ## HiveLive
 

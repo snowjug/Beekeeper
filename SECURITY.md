@@ -76,7 +76,15 @@ architecture is built around "renderers cannot do anything the main process has 
   to the connection test of the Azure client up to 64 KB, both through a reader that also stops asking the server for more,
   and what a tool call keeps while it is put together (its id, its name and the call itself) counts against the 2,000,000
   characters of an answer like its arguments. A cancel stops an answer where it is: what the server had already sent is not
-  handed over after it, and a cancel is a cancel even when a failure of the server was waiting behind it.
+  handed over after it, and a cancel is a cancel even when a failure of the server was waiting behind it. A refusal in a
+  frame is read before anything else in it, so a field of the same frame that is broken or null (the list of choices, the
+  delta) cannot take it back, and a last delta that is null still says why the answer stopped; a frame that has an answer in
+  it and cannot be read ends the answer as a failure of the server and is not passed over, since what is lost could be a
+  piece of a tool call or the reason why the answer stopped. A line of the stream may end with a line feed, a carriage
+  return and a line feed, or a carriage return alone, and the 1,000,000-character limit holds for each. The monthly
+  spending limit also counts the requests that are under way: a cloud request promises what its input is expected to cost
+  from the moment it is let in until what it used is counted, so requests that run together are not all let in just under
+  the limit (a request that is alone may still finish a little over, because its length is not known in advance).
 - **Files.** The custom protocol serves only the bundled renderer, the voice model file and
   in-memory captures; path traversal is rejected. Paths received from the UI are checked against
   Beekeeper-owned folders; the Capture Studio only ever touches files it created itself.
@@ -148,19 +156,28 @@ architecture is built around "renderers cannot do anything the main process has 
   closed, without `verify()` pointing at it. For that the log keeps a small file of its own beside it
   (`audit-anchor.json`): the entry that the retained log begins with and the newest entry that it wrote. The start moves
   only when the limit on the number of files lets the oldest go, and is written down before that file goes, so that a
-  stop in between is not taken for entries that were cut off. A log that has failed its check (when it was opened, or
-  when you pressed Check) stays failed, and its record is not moved, not even when the limit on the number of files takes
-  away the file that held what was found, until it is cleared. An entry counts as written only once that file names it:
+  stop in between is not taken for entries that were cut off. The file goes only once that record is written: when it cannot
+  be (a full disk) the file stays, one more than the limit for a while, and the next entry tries again. A log that has failed
+  its check (when it was opened, or when you pressed Check) stays failed, and its record is not moved, not even when the limit
+  on the number of files takes away the file that held what was found, until it is cleared: what the check found first (kind,
+  file, line) is also written to `audit-failed.json` beside the record, so the log is still failed when the changed bytes are
+  put back and when Beekeeper starts again, and Check says what was found. Only clearing removes it, and clearing does nothing
+  when it cannot. An entry counts as written only once that file names it:
   when the file cannot be written (it is read-only, another program holds it, the disk is full) the entry is taken back,
   as a write that fails halfway is, and the step that waited for it does not run, so that no step runs on an entry that
   could be cut off the end of the log without `verify()` finding it. (A stop between the entry and the file leaves the
-  file one entry behind: no step ran on that entry, and the log brings the file up to date when it is opened.) That file
-  is not a seal: whoever can change it as well as the log can make a shorter log look whole, and a record that is missing
+  file one entry behind: no step ran on that entry, and the log brings the file up to date when it is opened. Only that one
+  entry is taken up: more entries after the newest one that the record names fail the check ("Entries were added to the end
+  of the log that it did not write") and the record is not moved, and while Beekeeper runs no entry may follow the newest
+  one.) That file
+  is not a seal: whoever can change it as well as the log can make a shorter log look whole, whoever can also delete
+  `audit-failed.json` can make a failed log look right, and a record that is missing
   is made again from what is there, with a note in the log saying that entries cut off its ends before then cannot be
   told.
   A write that fails halfway (a full disk) is taken back at once, and the half of an entry that a crash leaves at the end
   of a file is taken off when the log is opened, with a note in the log saying so; while that cannot be done nothing is
-  written, so no step runs on a log whose next entry could not be read.
+  written, so no step runs on a log whose next entry could not be read. The log is shown as failed meanwhile, and not written
+  down as a failure: the next entry tries again, and the log is put right, without a restart, once the half comes off.
   Settings > Guardian shows the newest entries and runs that check.
 - **One gate, and questions you can see.** Every step a task takes on your PC passes a single
   gate in code (not a prompt) that allows, asks or refuses, writes the decision to the audit log before anything runs,
@@ -411,7 +428,22 @@ architecture is built around "renderers cannot do anything the main process has 
   is asked as the task begins, without starting it). A Resume that has to start the program afresh (it ended while the task
   was held) goes on only when the new program is free: one that is found stopped is your stop, which is carried out and not
   undone, and one that is found paused or held keeps the task held; what the first look of the new program answers is never
-  taken for the pause that you saw. A double Escape becomes
+  taken for the pause that you saw. A task that is cancelled while it waits for the program (the clean-up of the task before
+  it is under way) is not watched, and does not count among the tasks that keep the program from being let go of, when the
+  wait ends. A step that was planned before you took over the mouse or keyboard is never done after it, even when you answer
+  its question after you went on again (it is refused, and the task is told to look at the screen again), and a look that was
+  begun before a takeover is dropped, the first look of a task included. A look that fails leaves no picture to act on: the
+  picture from before it is dropped. A mark whose drawing ended in doubt (the program's answer was lost) counts as drawn, so
+  it is taken away strictly before a click or a drag is read, and the step is not done on what is read through a mark that
+  cannot be taken away. Text that a task types is typed exactly as it was given, the blanks and line breaks at its ends
+  included; a text of only blanks is refused, and a line break at the end of a text typed in a chat window asks as a send.
+  An answer of the program that cannot be understood ends that program and no other: the one that took its place after a
+  release is not ended for it, and does not take its word for where the screen is. A task that worked the screen is not said
+  to have been checked on a picture that is older than its last step that may have changed the screen: the model is asked
+  to look again first, and a verdict that was given without a new look is told as not checked. A task that was held for a
+  takeover and is let go on after the screen was switched off goes on without the screen, and no program is started for it.
+  When the program that is started afresh for a Resume is found paused by you, the task stays held and says so, and the
+  next press of Resume lets it go on from that pause. A double Escape becomes
   Beekeeper's own emergency stop,
   for everything. A real person's hands were not tried on a virtual display, so the pause itself is the program's own
   word until it is checked on Windows. Honest limits: the Windows build of DeskDive is not code signed, it runs with

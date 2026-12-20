@@ -291,7 +291,7 @@ All notable changes to Beekeeper are documented here. The format follows
   after it too.
 - A stop that reached only the screen engine is now written in the audit log. For the minute after the last task that
   worked the screen the program is still up while no task is left to cancel, and a stop then (Esc, "stop", Settings >
-  Guardian > Stop) did stop it but counted as one that reached nothing: no line in the log, and the Settings button said
+  Guardian > Stop now) did stop it but counted as one that reached nothing: no line in the log, and the Settings button said
   "Nothing was running". The engine now counts as one thing that the stop reached when a program is running (or still
   starting), and not when there is none; a stop that fails later is told in the log.
 - Changing or removing one of several rules for the same program in Settings > Guardian is now written in the audit
@@ -404,6 +404,77 @@ All notable changes to Beekeeper are documented here. The format follows
   cannot say which pause it is in, nothing is resumed. A Resume that was sent to the engine and then given up (the task was
   stopped, or the engine did not answer in time) ends the engine, so that a late answer cannot make it ready again over a
   stop. Cancel followed by Resume or Pause on a task that is still on its way out no longer sends the engine anything.
+- A task that you cancelled while it waited for the screen engine (the clean-up of the task before it was still under way)
+  is no longer taken up when the wait ends. It was watched for a takeover and counted among the tasks that keep the engine
+  from being let go of after it had ended, so the engine was never let go, and when the engine was asked about it the stop of
+  its own request was taken for yours and stopped everything. Only the task that runs is taken up.
+- A step on the screen that was planned before you took over the mouse or keyboard is never done after it, even when you
+  answer its question after you went on again: it is refused, and the task is told to look at the screen again. A look
+  that was begun before a takeover is dropped, the first look of a task included, and a look that fails leaves no picture
+  to act on (the task looks again before it clicks, types or drags). A mark whose drawing ended in doubt (the engine's
+  answer was lost) counts as drawn: it is taken away strictly before a click or a drag is read, and the step is not done
+  on what is read through a mark that cannot be taken away.
+- Text that a task types is typed exactly as it was given: the spaces, tabs and line breaks at its ends are no longer
+  trimmed (a task that typed "Dear " and then "Priya" wrote "DearPriya"). A text of only blanks is refused, the blanks count
+  in the 500 characters, and a line break at the end of a text typed in a chat window asks as a send.
+- An answer of the screen engine that cannot be understood, and that comes in the moment the program is let go of, no longer
+  ends the program that took its place, and no longer tells that program where the screen is.
+- A survey of the windows no longer reads and checksums the 13 MB screen engine program once for each window: the engine's
+  windows are told by where its program is (the file is still checked where the program is started), and the list of
+  Beekeeper's own programs is asked for once for each survey. With thirty windows open the survey read about 400 MB on the
+  thread that also runs the emergency stop.
+- The card of a result with choices ("Which one did you mean?" with three versions of an app) lets the choices go under
+  the words when they do not fit on a line, breaks a name that has no space in it, and cuts a label that is wider than the
+  card (the button is still named in full). Before, the third choice was clipped and the words were squeezed into a column
+  of a few letters.
+- The field of the assistant bar shows the focus ring that the page draws for every field again, and the search field of
+  the history draws it around its box. Settings > AI no longer says "The usage could not be read right now." next to "Usage
+  cleared" when the usage was cleared after a read that had failed.
+- The bar announces what changed last, and not the card that is last in the list. The instructions that a task gives while
+  it works the screen were not announced once the question about the screen was answered, because the answer took the place
+  of the question in a card after the task, and the card of the task is updated where it stands.
+- A bar that was hidden or closed no longer sounds the error of an answer that was still streaming, and a showing that was
+  ended while the main process was asked for the task no longer puts that task back on the bar. What a voice session hears
+  or fails to hear reaches the bar only while that session has the microphone, so a session that was cancelled cannot
+  overwrite the notice of the next one.
+- A refusal from a model server is no longer erased by a malformed field in the same frame (a list of choices that is null, a
+  delta that is not an object), and a last delta that is null no longer hides that an answer was cut off or refused. A frame
+  with an answer in it that cannot be read now ends the answer as a failure of the server, and is no longer passed over:
+  what was lost could be a piece of a tool call, or the reason why the answer stopped.
+- Model servers that end the lines of a stream with a carriage return alone are read (and one that is cut between the carriage
+  return and the line feed). The limit of 1,000,000 characters for a line holds for every way a line can end.
+- The monthly spending limit now sees the requests that are already under way: a cloud request promises what its input is
+  expected to cost from the moment it is let in until what it used is counted, so requests that run together are no longer
+  all let in just under the limit. A request that is alone may still finish a little over, because its length is not known
+  in advance.
+- A task that worked the screen is not said to have been checked on a picture that is older than its last step. When the
+  last step that may have changed the screen (one that ended in doubt, or whose picture could not be taken) left the model
+  no picture of what came of it, the check asks it to look at the screen again first, and a verdict that was given without
+  a new look is told as "I could not check the result" and is not taken for "Checked".
+- A task that was held because you took over the mouse or keyboard no longer stays stuck when the screen was switched off
+  (Settings > AI > Let tasks use the screen, or the program removed) before you pressed Resume: it goes on without the
+  screen, whose tools are not offered any more, and what it saw of the screen is forgotten. Before, the screen engine was
+  asked to start for it, which it refuses while the switch is off, and the task stayed held with "could not be let go on".
+- When the screen engine that was started afresh for a Resume (the program had ended while the task was held) is found
+  paused by a touch of yours, the task stays held and says "You took over the mouse or keyboard" again, instead of "could not
+  be let go on", and the next press of Resume, which you were told about, lets it go on from that pause.
+- Settings > AI: a double click on "Try again" for the screen engine's state no longer hides the card when the first read
+  said that nothing is downloaded and the second failed (an answer older than the last read is not taken), and a read
+  that fails clears what an earlier one found, so that the card says that the state cannot be read and offers to try again.
+- Entries that are added to the end of the audit log are no longer taken up as crash recovery, except the single one that a
+  stop can leave: Check now says "Entries were added to the end of the log that it did not write", and while Beekeeper runs
+  no entry may follow the newest one that the log wrote.
+- Rotation takes the oldest audit file only after the record of where the log begins has been written. When the record
+  cannot be written (a full disk) the file stays for a while and the next entry tries again; before, the file was taken and
+  the next start found the log failed.
+- A failed audit log stays failed across a restart: what the check found first is kept in `audit-failed.json` beside the
+  record of the ends, and only Clear removes it (and Clear does nothing when it cannot remove it). Before, putting the
+  changed bytes back, or starting Beekeeper again, made the log look healthy.
+- A file search asks about at most 300 matches, also inside one folder that holds more of them; before, one large folder
+  went past the limit.
+- Settings > Guardian > Try it no longer shows what Guardian said under the old settings (or for the step as it was before
+  you typed) while it is asked again: the answer goes away at once and the row says "Asking...", where before "Runs on its
+  own" stayed on the page for as long as the new answer was on its way, after read-only mode had been switched on.
 
 ## [1.1.1] - 2026-11-11
 
