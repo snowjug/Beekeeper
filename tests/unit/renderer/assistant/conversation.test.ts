@@ -1,8 +1,12 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { act } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AnswerCard, StatusCard } from '@shared/cards';
 import type { SubmitResult } from '@shared/ipc/types';
 import {
+  ANSWER_FIRST_MS,
+  ANSWER_IDLE_MS,
   AssistantController,
   type VoiceHooks,
   type VoiceReply,
@@ -736,6 +740,123 @@ describe('the answer of a model whose words reach the bar before its card does',
       // The wait is over, and no timer of it is left to run.
       expect(vi.getTimerCount()).toBe(0);
       bar.stop();
+    });
+
+    // c-cor 142909 F2: the wait for the words of an answer to begin is as long as a provider is given to begin it (a model on this PC is
+    // loaded from disk on the first question: two minutes are allowed for that), and only what comes after the first words is waited
+    // out by the time between words.
+    describe('before its first words, and after them', () => {
+      const ask = async () => {
+        vi.useFakeTimers();
+        const bar = await startBar({
+          conversation: true,
+          handlers: { 'assistant:submit': () => MODEL_ANSWER },
+        });
+        const asked = watch(bar.controller.submit('why is the sky blue', 'voice'));
+        await vi.advanceTimersByTimeAsync(0);
+        return { bar, asked };
+      };
+
+      it('waits for the first words longer than the time between words: an answer that begins after 65 seconds is said', async () => {
+        const { bar, asked } = await ask();
+
+        await vi.advanceTimersByTimeAsync(65_000);
+        expect(asked.done).toBe(false);
+        bar.stream({ cardId: 'answer-1', delta: 'Blue.', done: true });
+        await vi.advanceTimersByTimeAsync(0);
+
+        expect(asked.value).toEqual({ speech: 'Blue.' });
+        bar.stop();
+      });
+
+      it('gives up a stream that never begins after the time that a provider is given to answer, and some more, and not before', async () => {
+        const { bar, asked } = await ask();
+
+        await vi.advanceTimersByTimeAsync(ANSWER_FIRST_MS - 1);
+        expect(asked.done).toBe(false);
+        await vi.advanceTimersByTimeAsync(1);
+
+        expect(asked.done).toBe(true);
+        expect(asked.value).toEqual({ speech: null });
+        expect(card('answer-1')).toMatchObject({ streaming: true });
+        bar.stop();
+      });
+
+      it('does not take the notice of the model that was chosen for the first words: the wait for them goes on', async () => {
+        const { bar, asked } = await ask();
+
+        await vi.advanceTimersByTimeAsync(1_000);
+        bar.stream({ cardId: 'answer-1', model: 'llama3.2', notice: 'The first model was busy.' });
+        await vi.advanceTimersByTimeAsync(ANSWER_IDLE_MS + 5_000);
+        expect(asked.done).toBe(false);
+        bar.stream({ cardId: 'answer-1', delta: 'Blue.', done: true });
+        await vi.advanceTimersByTimeAsync(0);
+
+        expect(asked.value).toEqual({ speech: 'Blue.' });
+        bar.stop();
+      });
+
+      it('gives up a stream that stalls after its first words when the time between words has passed, and not before', async () => {
+        const { bar, asked } = await ask();
+
+        await vi.advanceTimersByTimeAsync(70_000);
+        bar.stream({ cardId: 'answer-1', delta: 'The sky ' });
+        await vi.advanceTimersByTimeAsync(ANSWER_IDLE_MS - 1);
+        expect(asked.done).toBe(false);
+        await vi.advanceTimersByTimeAsync(1);
+
+        expect(asked.done).toBe(true);
+        expect(asked.value).toEqual({ speech: null });
+        bar.stop();
+      });
+
+      it('does not cut a stream that keeps producing, however long it goes on: it is said whole', async () => {
+        const { bar, asked } = await ask();
+
+        for (let part = 0; part < 8; part += 1) {
+          await vi.advanceTimersByTimeAsync(ANSWER_IDLE_MS - 10_000);
+          bar.stream({ cardId: 'answer-1', delta: `part${part} ` });
+        }
+        expect(asked.done).toBe(false);
+        bar.stream({ cardId: 'answer-1', delta: 'end.', done: true });
+        await vi.advanceTimersByTimeAsync(0);
+
+        expect(asked.value?.speech).toMatch(/^part0 part1 .* part7 end\.$/);
+        bar.stop();
+      });
+
+      it('counts the words that came before the bar began to wait as the beginning of the answer: the time between words is waited out', async () => {
+        vi.useFakeTimers();
+        const pin = deferred();
+        const bar = await startBar({
+          conversation: true,
+          handlers: {
+            'assistant:submit': () => MODEL_ANSWER,
+            'assistant:setPinned': () => pin.promise,
+          },
+        });
+        const asked = watch(bar.controller.submit('why is the sky blue', 'voice'));
+        await vi.advanceTimersByTimeAsync(0);
+        bar.stream({ cardId: 'answer-1', delta: 'The sky ' });
+        pin.resolve();
+        await vi.advanceTimersByTimeAsync(ANSWER_IDLE_MS - 1);
+        expect(asked.done).toBe(false);
+        await vi.advanceTimersByTimeAsync(1);
+
+        expect(asked.done).toBe(true);
+        expect(asked.value).toEqual({ speech: null });
+        bar.stop();
+      });
+
+      it('waits for the first words at least as long as any provider is given to answer a request', () => {
+        const wire = readFileSync(resolve('src/main/ai/openaiWire.ts'), 'utf8');
+        const given = [...wire.matchAll(/HEADER_TIMEOUT_MS = ([\d_]+);/g)].map((found) =>
+          Number((found[1] ?? '').replaceAll('_', '')),
+        );
+
+        expect(given.length).toBeGreaterThan(0);
+        expect(ANSWER_FIRST_MS).toBeGreaterThan(Math.max(...given));
+      });
     });
   });
 });

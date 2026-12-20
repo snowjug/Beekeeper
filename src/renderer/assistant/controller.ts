@@ -77,17 +77,28 @@ function joined(before: StreamEvent, next: StreamEvent): StreamEvent {
   };
 }
 
-/** A request by voice in a conversation that waits for the answer `cardId` of a model to be whole. `timer` gives the wait up when nothing comes. */
+/**
+ * A request by voice in a conversation that waits for the answer `cardId` of a model to be whole. `timer` gives the wait up when nothing
+ * comes; `begun` says that words of the answer have come, which changes how long it is waited for: see `giveUpLater`.
+ */
 interface Waiter {
   cardId: string;
   resolve: (whole: boolean) => void;
   timer: number;
+  begun: boolean;
 }
 
 /** How many answers of a model are kept that came before their cards did: the newest ones. */
 const EARLY_ANSWERS = 8;
-/** How long a conversation waits for the next word of an answer that is being made: a stream that is lost would hold it for ever. */
-const ANSWER_IDLE_MS = 60_000;
+/** How long a conversation waits for the next word of an answer that has begun: a stream that is lost would hold it for ever. */
+export const ANSWER_IDLE_MS = 60_000;
+/**
+ * The longest that a provider on this PC is given to answer a request (`LOCAL_HEADER_TIMEOUT_MS` in src/main/ai/openaiWire.ts): its
+ * model is loaded from disk on the first question, which can take a minute on a slow PC.
+ */
+const LOCAL_PROVIDER_ANSWER_MS = 120_000;
+/** How long a conversation waits for an answer to begin: what a provider is given to answer, and a margin for it to reach the bar. */
+export const ANSWER_FIRST_MS = LOCAL_PROVIDER_ANSWER_MS + 30_000;
 
 const AUTO_CLOSE_SETTLE_MS = 250;
 let cardCounter = 0;
@@ -469,19 +480,27 @@ export class AssistantController {
       return Promise.resolve(card?.kind === 'answer');
     }
     return new Promise((resolve) => {
-      const waiter: Waiter = { cardId, resolve, timer: 0 };
+      // The words that came while the bar did not wait yet (the pin takes a round trip) are words of the answer: it has begun.
+      const waiter: Waiter = { cardId, resolve, timer: 0, begun: card.markdown !== '' };
       this.wholeWaiters.add(waiter);
       this.giveUpLater(waiter);
     });
   }
 
-  /** The wait for an answer is given up when nothing has come for it for a long time: a stream that was lost would hold a conversation for ever. */
+  /**
+   * The wait for an answer is given up when nothing has come for it for a long time: a stream that was lost would hold a conversation
+   * for ever. Before its first words the time is the one that a provider is given to begin an answer (a model on this PC is loaded from
+   * disk on the first question); after them, the time between words.
+   */
   private giveUpLater(waiter: Waiter): void {
     window.clearTimeout(waiter.timer);
-    waiter.timer = window.setTimeout(() => {
-      this.wholeWaiters.delete(waiter);
-      waiter.resolve(false);
-    }, ANSWER_IDLE_MS);
+    waiter.timer = window.setTimeout(
+      () => {
+        this.wholeWaiters.delete(waiter);
+        waiter.resolve(false);
+      },
+      waiter.begun ? ANSWER_IDLE_MS : ANSWER_FIRST_MS,
+    );
   }
 
   /** What waits for the answer `cardId` is let go of (for any answer when none is named): `whole` says whether it is whole, or the wait is given up. */
@@ -758,7 +777,11 @@ export class AssistantController {
       return;
     }
     for (const waiter of this.wholeWaiters) {
-      if (waiter.cardId === event.cardId) this.giveUpLater(waiter);
+      if (waiter.cardId !== event.cardId) continue;
+      // The model that was chosen, and the notice of a fallback, come before the provider has answered: only words show that the
+      // answer has begun. What an end or an error does is to release the wait, below.
+      if (event.delta) waiter.begun = true;
+      this.giveUpLater(waiter);
     }
     if (event.model || event.notice) {
       state.noteAnswerSource(event.cardId, {
