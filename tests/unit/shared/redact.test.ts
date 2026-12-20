@@ -1307,10 +1307,14 @@ describe('redactString, against a password that is short, or that has a backslas
     },
   );
 
-  it.each(['password=,', 'password=;;;', 'password=, next'])(
-    'takes no password from what is nothing but commas and semicolons: %j',
-    (text) => {
-      expect(redactString(text)).toBe(text);
+  it.each([
+    ['password=,', 'password=[redacted]'],
+    ['password=;;;', 'password=[redacted]'],
+    ['password=, next', 'password=[redacted] next'],
+  ])(
+    'takes a password that is nothing but commas and semicolons for what it is (c-cor 212413 F1): %j',
+    (text, expected) => {
+      expect(redactString(text)).toBe(expected);
     },
   );
 
@@ -1357,6 +1361,108 @@ describe('redactString, against a password that is short, or that has a backslas
       expect(shown.endsWith(' end'), written).toBe(true);
     },
     { runs: 400 },
+  );
+});
+
+// c-cor 212413 F1 (P0): a password that is nothing but commas and semicolons (`password=;;;`) was taken for no password, and one that begins with
+// the word that the redaction writes in the place of a value (`password=[redacted]&PrivateSuffix987654`) was taken for a value that was taken
+// already, and what went on from it was left in the text unless it was made of the characters that a value is made of (an ampersand is not one).
+// A password is whatever a person types up to the space after it. The marks that the redaction itself leaves in a text are another thing, and
+// they are told apart by a character that no text holds: the word `[redacted]` that a person wrote is only a word.
+describe('redactString, against a password that is only punctuation, and one that begins with the word of the mark (c-cor 212413 F1)', () => {
+  const SUFFIX = 'PrivateSuffix987654';
+
+  it.each([
+    'password=[redacted]&',
+    'password=[redacted],',
+    'password=[redacted];',
+    'password=[redacted]}',
+    'password=[redacted])',
+    'password=[redacted]"',
+    'password=[redacted]\\',
+  ])(
+    'leaves the word of the mark with only what closes or ends a field after it alone, as the marks of a text that was hidden before: %j',
+    (text) => {
+      expect(redactString(text)).toBe(text);
+      expect(redactString(`${text} next`)).toBe(`${text} next`);
+    },
+  );
+
+  it.each([
+    `password=[redacted]&${SUFFIX}`,
+    `password=[redacted],${SUFFIX}`,
+    `password=[redacted];${SUFFIX}`,
+    `password=[redacted]}${SUFFIX}`,
+    `password=[redacted])${SUFFIX}`,
+    `password=[redacted]"${SUFFIX}`,
+    `password=[redacted]'${SUFFIX}`,
+    `password=[redacted]\\${SUFFIX}`,
+    `password=[redacted]${SUFFIX}`,
+    `password=[redacted]&&&${SUFFIX}&&&`,
+  ])('hides all of a password that begins with the word of the mark: %j', (text) => {
+    expect(redactString(text)).toBe('password=[redacted]');
+    expect(redactString(`${text} next`)).toBe('password=[redacted] next');
+    expect(redactString(`run --${text} --verbose`)).toBe('run --password=[redacted] --verbose');
+  });
+
+  it('ends the value of any other name at the field that follows the word of the mark, as it ends every value', () => {
+    expect(redactString('api_key=[redacted]&state=1')).toBe('api_key=[redacted]&state=1');
+    expect(redactString(`api_key=[redacted]${SUFFIX}&state=1`)).toBe('api_key=[redacted]&state=1');
+  });
+
+  it('is not told a mark by a text that holds the character that the redaction writes its own marks with: it is taken out first', () => {
+    expect(redactString(`password=[redacted]\ufdd2&${SUFFIX}`)).toBe('password=[redacted]');
+    expect(redactString(`password=\ufdd2[redacted]&${SUFFIX}`)).toBe('password=[redacted]');
+    expect(redactString('a\ufdd2b')).toBe('ab');
+  });
+
+  // The marks that the first reading leaves are read by the second as values that were taken, whatever stands after them: the fields of a
+  // JSON text that has a password in quotes and a letter beyond ASCII in it keep their place.
+  it('keeps the fields that follow a password in quotes, in a text that has a letter beyond ASCII in it', () => {
+    const value = 'FakeCredential123456';
+    expect(redactString(`{"password":"${value}","title":"caf\u00e9"}`)).toBe(
+      '{"password=[redacted],"title":"caf\u00e9"}',
+    );
+    expect(redactString(`{"password":"${value}","title":"caf\\u00e9"}`)).toBe(
+      '{"password=[redacted],"title":"caf\\u00e9"}',
+    );
+    expect(redactString(`password="${value}"&title=caf\u00e9 next`)).toBe(
+      'password=[redacted]&title=caf\u00e9 next',
+    );
+  });
+
+  property(
+    'hides all of a password that is written after the word of the mark, whatever it holds',
+    (random) => {
+      const marker = `Zq${random.text(6, 9, [...'abcdefghijklmnopqrstuvwxyz0123456789'])}`;
+      const specials = [
+        ',',
+        ';',
+        '&',
+        "'",
+        '"',
+        '[',
+        ']',
+        '{',
+        '}',
+        '<',
+        '>',
+        ')',
+        '(',
+        '\\',
+        '/',
+        '!',
+        '$',
+      ];
+      const before = random.list(0, 3, () => random.pick(specials)).join('');
+      const after = random.list(0, 3, () => random.pick(specials)).join('');
+      const written = `note: password${random.pick(['=', ': ', ' = '])}[redacted]${before}${marker}${after} end`;
+      const shown = redactString(written);
+      expect(shown, written).not.toContain(marker);
+      expect(shown, written).toContain('password=[redacted]');
+      expect(shown.endsWith(' end'), written).toBe(true);
+    },
+    { runs: 300 },
   );
 });
 

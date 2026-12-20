@@ -18,8 +18,17 @@ const SENSITIVE_KEY = /key|token|secret|password|passwd|authorization|credential
  */
 const ESCAPED_DOUBLE = '\ufdd0';
 const ESCAPED_SINGLE = '\ufdd1';
-const ESCAPED_QUOTES = /[\ufdd0\ufdd1]/g;
 const QUOTES = `"'${ESCAPED_DOUBLE}${ESCAPED_SINGLE}`;
+/**
+ * The mark that the redaction writes in the place of a value is the word `[redacted]` and, after it, this character, which no text for
+ * people holds (`redactString` takes out every one that a text has, and takes out the ones that it wrote when it is done). The marks are
+ * read by the readings that come after the one that wrote them as a value that was taken already, so that a bracket that ended what the
+ * value was in stays in the text; the word `[redacted]` that a person wrote, with no such character after it, is only a word, and what a
+ * person writes after it is as much a part of a password as the rest of it is.
+ */
+const MARK_CHAR = '\ufdd2';
+const OWN_CHARACTERS = new RegExp(`[${ESCAPED_DOUBLE}${ESCAPED_SINGLE}${MARK_CHAR}]`, 'g');
+const MARKED = `${REDACTED}${MARK_CHAR}`;
 
 const BEARER = /\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{12,}/gi;
 /**
@@ -91,19 +100,26 @@ const MAX_QUOTED_LINES = 20;
  */
 const UNQUOTED_VALUE = /(?:[^\s"',;&\\\ufdd0\ufdd1]|\\+(?!["'\ufdd0\ufdd1]))+/y;
 /**
- * What a password that is not in quotes is made of: anything but a space, and not a comma or a semicolon that ends it (in a list or a line of
- * prose it follows the password and is no part of it: `password=abc, api_key=def`). People choose passwords, and a comma, a semicolon, an
- * ampersand, an apostrophe or a bracket is as likely to stand in one as a letter is; with no quotes round it nothing tells where it ends but
- * the space after it, and to end it at a mark that a field or a string would have is to leave what came after the mark in the text. What goes
- * with it that is no password (the fields that follow in `password=a&user=b`, the quote that closes the string that holds it) is hidden too:
- * the audit of a task is read for what was done, and not for what was left of a line that had a password in it.
+ * What a password that is not in quotes is made of: anything but a space. A comma or a semicolon that ENDS it is no part of it (in a list or a
+ * line of prose it follows the password: `password=abc, api_key=def`), unless there is nothing else in it (`password=;;;` is a password, and
+ * what is not hidden of it is shown). People choose passwords, and a comma, a semicolon, an ampersand, an apostrophe or a bracket is as likely
+ * to stand in one as a letter is; with no quotes round it nothing tells where it ends but the space after it, and to end it at a mark that a
+ * field or a string would have is to leave what came after the mark in the text. What goes with it that is no password (the fields that
+ * follow in `password=a&user=b`, the quote that closes the string that holds it) is hidden too: the audit of a task is read for what was
+ * done, and not for what was left of a line that had a password in it. `passwordEnd` says where it ends.
  */
-const UNQUOTED_PASSWORD = /\S*[^\s,;]/y;
+const UNQUOTED_PASSWORD = /\S+/y;
 /**
  * What goes on from a mark, as the rest of the value that it stands for: the characters that a value is made of, and not the bracket that
  * closes what the value was in (the quote that ended the value is gone with the value, and the bracket would look like a part of it).
  */
 const MARKED_TAIL = /(?:[^\s"',;&\\\ufdd0\ufdd1\]})>]|\\+(?!["'\ufdd0\ufdd1]))+/y;
+/**
+ * What stands after the word `[redacted]` that a person wrote, when it is all that a value that was hidden before leaves after the word: what
+ * closes the structure that the value was in or ends its field, up to the space after it. A text that was hidden by a redaction before this one
+ * has these after its marks, and is left as it is; any other character after the word is a character of a value that begins with it.
+ */
+const ONLY_WHERE_A_VALUE_WAS = /[\]})>,;&"'\\\ufdd0\ufdd1]*(?=\s|$)/y;
 /** A backslash that an escape writes, at the end of what is tested. */
 const ESCAPED_BACKSLASH_BEFORE = /\\u005c$/i;
 /**
@@ -113,6 +129,19 @@ const ESCAPED_BACKSLASH_BEFORE = /\\u005c$/i;
  */
 const SHORTEST_VALUE = 6;
 const PASSWORD_NAME = /pass(?:word|wd|phrase)/i;
+
+/**
+ * Where a password that is not in quotes ends, from where it begins: at the space after it, or at the end of the text. A comma or a semicolon
+ * that ends it follows it and is not a part of it, unless the password is nothing but commas and semicolons.
+ */
+function passwordEnd(text: string, start: number): number {
+  UNQUOTED_PASSWORD.lastIndex = start;
+  if (!UNQUOTED_PASSWORD.test(text)) return -1;
+  const run = UNQUOTED_PASSWORD.lastIndex;
+  let end = run;
+  while (end > start && (text[end - 1] === ',' || text[end - 1] === ';')) end -= 1;
+  return end > start ? end : run;
+}
 
 /**
  * Where the value that begins at `start` ends, or -1 when there is no value to take: one that is not in quotes and has fewer than
@@ -132,15 +161,26 @@ function valueEnd(text: string, start: number, password: boolean): number {
   const escapes = at - start;
   const quote = text[at];
   if (quote === undefined || !QUOTES.includes(quote)) {
-    if (text.startsWith(REDACTED, at)) {
-      MARKED_TAIL.lastIndex = at + REDACTED.length;
+    if (text.startsWith(MARKED, at)) {
+      MARKED_TAIL.lastIndex = at + MARKED.length;
       return MARKED_TAIL.test(text) ? MARKED_TAIL.lastIndex : -1;
     }
+    if (text.startsWith(REDACTED, at)) {
+      // The word that a person wrote, or that another redaction left: with only what ends a value after it, it is a value that was hidden.
+      const after = at + REDACTED.length;
+      ONLY_WHERE_A_VALUE_WAS.lastIndex = after;
+      if (ONLY_WHERE_A_VALUE_WAS.test(text)) return -1;
+      // Any other character after it is a character of the value that begins with the word: a password is all of what goes on from it.
+      if (!password) {
+        MARKED_TAIL.lastIndex = after;
+        return MARKED_TAIL.test(text) ? MARKED_TAIL.lastIndex : -1;
+      }
+    }
     // The backslashes before a value that has no quote are a part of it.
-    const unquoted = password ? UNQUOTED_PASSWORD : UNQUOTED_VALUE;
-    unquoted.lastIndex = start;
-    return unquoted.test(text) && unquoted.lastIndex - start >= (password ? 1 : SHORTEST_VALUE)
-      ? unquoted.lastIndex
+    if (password) return passwordEnd(text, start);
+    UNQUOTED_VALUE.lastIndex = start;
+    return UNQUOTED_VALUE.test(text) && UNQUOTED_VALUE.lastIndex - start >= SHORTEST_VALUE
+      ? UNQUOTED_VALUE.lastIndex
       : -1;
   }
   const plain = quote === '"' || quote === "'";
@@ -228,7 +268,7 @@ function redactNamed(input: string): string {
       from = found.valueAt;
       continue;
     }
-    output += `${input.slice(copied, found.index)}${found.name}=${REDACTED}`;
+    output += `${input.slice(copied, found.index)}${found.name}=${MARKED}`;
     copied = end;
     from = end;
   }
@@ -242,11 +282,11 @@ function redactNamed(input: string): string {
  */
 function redactPlain(input: string): string {
   const shaped = input
-    .replace(BEARER, (_match, scheme: string) => `${scheme} ${REDACTED}`)
-    .replace(OPENAI_STYLE, REDACTED)
-    .replace(KNOWN_TOKEN, REDACTED)
-    .replace(ACCOUNT_KEY, `AccountKey=${REDACTED}`);
-  return redactNamed(shaped).replace(HEX_KEY, REDACTED);
+    .replace(BEARER, (_match, scheme: string) => `${scheme} ${MARKED}`)
+    .replace(OPENAI_STYLE, MARKED)
+    .replace(KNOWN_TOKEN, MARKED)
+    .replace(ACCOUNT_KEY, `AccountKey=${MARKED}`);
+  return redactNamed(shaped).replace(HEX_KEY, MARKED);
 }
 
 /**
@@ -329,10 +369,19 @@ function withQuoteEscapes(text: string): string {
   return text.replaceAll(ESCAPED_DOUBLE, '\\u0022').replaceAll(ESCAPED_SINGLE, '\\u0027');
 }
 
+/** The text with every secret in it hidden: the name of the credential, and the mark `[redacted]` in place of what it holds. */
 export function redactString(input: string): string {
-  // The characters that stand for the quotes of escapes are the readings' own. Any that the text holds are left out of every reading (a
-  // text for people has none): one that was put in would end a value early, or split the run of a value that has none to end it.
-  const text = input.replace(ESCAPED_QUOTES, '');
+  const shown = redactWithMarks(input);
+  // The character that the readings mark what they hid with is taken off last: it is how a reading tells what another one hid from the word
+  // `[redacted]` in a text, and it is no part of what is shown.
+  return shown.includes(MARK_CHAR) ? shown.replaceAll(MARK_CHAR, '') : shown;
+}
+
+function redactWithMarks(input: string): string {
+  // The characters that stand for the quotes of escapes, and for the marks, are the readings' own. Any that the text holds are left out of
+  // every reading (a text for people has none): one that was put in would end a value early, split the run of a value that has none to end
+  // it, or make the word `[redacted]` that a person wrote a mark that the readings that come after it leave as it is.
+  const text = input.replace(OWN_CHARACTERS, '');
   if (!HAS_UNICODE_ESCAPE.test(text)) {
     const only = redactReadings(text);
     return only === text ? input : only;

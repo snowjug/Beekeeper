@@ -226,6 +226,23 @@ describe('a step the policy allows', () => {
     expect(entries()[0]?.summary).toBe('password=[redacted]');
   });
 
+  // c-cor 212413 F1 (P0): `password=;;;` (a password that is nothing but punctuation) and `password=[redacted]&PrivateSuffix987654` (a password
+  // that begins with the word that the redaction writes in the place of a value) went into the audit log with the instruction of the task.
+  it.each([
+    'password=;;;',
+    'password=,',
+    'password=[redacted]&PrivateSuffix987654',
+    'Password: [redacted],PrivateSuffix987654 next',
+  ])(
+    'does not write a password that is only punctuation, or that begins with the word of the mark, into the audit log from the instruction of a task: %j',
+    (instruction) => {
+      const { guardian, entries } = setup(allowNotepad);
+      guardian.beginTask({ taskId: 't1', actor: 'queen', instruction });
+      expect(entries()[0]?.summary).toMatch(/^password=\[redacted\]/i);
+      expect(JSON.stringify(entries())).not.toMatch(/PrivateSuffix987654|;;;|=,/);
+    },
+  );
+
   // c-adv 191843 F3 and F4 (P0): a private key longer than 12,000 characters, and a value in quotes longer than 100,000, were each hidden as far as
   // what was read and no further, and what came after that point (which the cut of the audit to 200 characters could then bring into view) went
   // into the log. F3 (the armour of a PGP key, whose header has a version in it with dots, and whose end is cut off) was not reproduced on the
