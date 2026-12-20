@@ -561,6 +561,21 @@ describe('BargeDetector: the echo of the answer is never a cut', () => {
     expect(candidates / frames).toBeLessThan(0.005);
   }, 600_000);
 
+  it('a room with a tail of 400 ms leaves an echo that is not a voice, though more of its frames look like one', () => {
+    let frames = 0;
+    let candidates = 0;
+    const cuts = failing(20, 9500, (seed) => {
+      const { verdicts } = drive(scenario(seed, { room: { taps: 12, spanMs: 400 } }));
+      frames += verdicts.length;
+      candidates += count(verdicts, 'candidate');
+      return verdicts.includes('cut');
+    });
+    expect(cuts).toEqual([]);
+    // Measured: 3.6 % of the frames looked like a voice, against 0.05 % in the rooms of the 300 runs (a tail of 20 ms):
+    // a fit of 16 ms does not describe a tail like that. What a real room does is for a real PC to say.
+    expect(candidates / frames).toBeLessThan(0.08);
+  }, 600_000);
+
   it('what is played being louder or weaker from one moment on is not a voice either', () => {
     const cuts = failing(100, 2000, (seed) => {
       const factor = seed % 2 === 0 ? 4 : 0.25;
