@@ -10,6 +10,9 @@ export function isPlain(text: string): boolean {
 export const line = (max: number) =>
   z.string().trim().min(1).max(max).refine(isPlain, 'Use one line of plain text.');
 
+/** Whether a text has no control characters but line breaks and tabs, which a few lines of text may have. */
+const isPlainLines = (text: string): boolean => isPlain(text.replace(/[\n\t]/g, ' '));
+
 /** A few lines of text: line breaks and tabs are fine, other control characters are not. */
 export const paragraph = (max: number) =>
   z
@@ -17,7 +20,16 @@ export const paragraph = (max: number) =>
     .trim()
     .min(1)
     .max(max)
-    .refine(
-      (text) => isPlain(text.replace(/[\n\t]/g, ' ')),
-      'Use plain text without control characters.',
-    );
+    .refine(isPlainLines, 'Use plain text without control characters.');
+
+/**
+ * Text that is used exactly as it is given, as what is typed is: its blanks and line breaks, at the ends too, are part
+ * of it, so it is not trimmed, and they count in its length. It is a few lines of plain text, and not only blanks.
+ */
+export const literal = (max: number) =>
+  z
+    .string()
+    .min(1)
+    .max(max)
+    .refine(isPlainLines, 'Use plain text without control characters.')
+    .refine((text) => text.trim() !== '', 'Use text with more in it than blanks.');

@@ -3368,6 +3368,45 @@ describe('each way of working the screen', () => {
     expect(approvals.asked[0]?.prompt.detail).toContain('Hello, Priya');
   });
 
+  it.each(['Hello ', '  indented', '\tfirst\n', ' between \n'])(
+    'types %j exactly as it was given: the blanks and line breaks at its ends are part of it',
+    async (text) => {
+      const { run, task, desktop } = await looked();
+      const outcome = await run(task, 'type_text', { text });
+      expect(outcome.status).toBe('done');
+      expect(desktop.acts).toEqual([{ type: 'type', text }]);
+    },
+  );
+
+  it('does not join what is typed in pieces: the space that ends a piece is typed', async () => {
+    const { run, task, desktop } = await looked(changing());
+    await run(task, 'type_text', { text: 'Dear ' });
+    await run(task, 'type_text', { text: 'Priya' });
+    expect(desktop.acts.map((act) => (act.type === 'type' ? act.text : ''))).toEqual([
+      'Dear ',
+      'Priya',
+    ]);
+  });
+
+  it('does not type a text of nothing but blanks, which is for the keys', async () => {
+    const { run, task, desktop, approvals } = await looked();
+    for (const text of [' ', '   ', '\n', ' \t\n ']) {
+      const outcome = await run(task, 'type_text', { text });
+      expect(outcome.status, JSON.stringify(text)).toBe('refused');
+      expect(outcome.observation).toContain('"text"');
+    }
+    expect(desktop.acts).toEqual([]);
+    expect(approvals.asked).toEqual([]);
+  });
+
+  it('counts the blanks in the length of a text: 500 characters and a space is one too many', async () => {
+    const { run, task, desktop } = await looked();
+    expect((await run(task, 'type_text', { text: `${'a'.repeat(500)} ` })).status).toBe('refused');
+    expect(desktop.acts).toEqual([]);
+    expect((await run(task, 'type_text', { text: ` ${'a'.repeat(499)}` })).status).toBe('done');
+    expect(desktop.acts).toHaveLength(1);
+  });
+
   it('never types what looks like a password or a key', async () => {
     const { run, task, desktop, approvals } = await looked();
     const key = `sk-${'x'.repeat(24)}`;
@@ -4574,6 +4613,15 @@ describe('keys and text that send a message', () => {
     world.approvals.asked.length = 0;
     expect((await world.run(world.task, 'type_text', { text: 'hello' })).status).toBe('done');
     expect(world.approvals.asked).toEqual([]);
+  });
+
+  it('asks before the line break that ends a text typed in a chat: it was asked for, and it sends', async () => {
+    const world = await inFront('slack', 'general - Slack', allowed('slack'));
+    world.approvals.onAsk = (asked) => asked.answer('declined');
+    expect((await world.run(world.task, 'type_text', { text: 'hello\n' })).status).toBe('declined');
+    expect(world.desktop.acts).toEqual([]);
+    expect(world.approvals.asked).toHaveLength(1);
+    expect(world.approvals.asked[0]?.prompt.title).toBe('Type "hello" (sends a message)');
   });
 
   it('does not ask for the same keys where they send nothing: Enter and Alt+S in a text editor, Enter in a mail composer', async () => {

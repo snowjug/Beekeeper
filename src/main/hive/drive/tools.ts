@@ -36,7 +36,7 @@ import { redactString } from '@shared/redact';
 import { statusCard } from '../../commands/lib/status';
 import type { AnyCommandModule, RunContext } from '../../commands/types';
 import type { GateRequest } from '../../guardian/gate';
-import { line, paragraph } from '../tools/text';
+import { line, literal } from '../tools/text';
 import { defineTool, type HiveTool, type ToolPlan } from '../tools/types';
 import {
   DesktopError,
@@ -1330,8 +1330,8 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
 
   const typeText = actionTool({
     name: 'type_text',
-    description: `Type text where the keyboard focus is (click the field first). At most ${MAX_TYPED_CHARS} characters. Never type a password, a key or any other secret: the user does that.`,
-    args: z.object({ text: paragraph(MAX_TYPED_CHARS) }).strict(),
+    description: `Type text where the keyboard focus is (click the field first). It is typed exactly as given, spaces and line breaks too (a line break presses Enter). At most ${MAX_TYPED_CHARS} characters. Never type a password, a key or any other secret: the user does that.`,
+    args: z.object({ text: literal(MAX_TYPED_CHARS) }).strict(),
     step: ({ text }) =>
       redactString(text) === text
         ? {
