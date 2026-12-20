@@ -43,13 +43,28 @@ const hoisted = vi.hoisted(() => {
         }),
     );
 
-    constructor() {
+    constructor(
+      _transcribe?: unknown,
+      readonly handlers: {
+        onText: (text: string) => void;
+        onError: (message: string) => void;
+      } = { onText: () => undefined, onError: () => undefined },
+    ) {
       if (FakeRecognition.failWith) throw FakeRecognition.failWith;
       FakeRecognition.made.push(this);
     }
 
     decoded(text: string): void {
       this.decodeEnds(text);
+    }
+
+    /** What the recognizer says while it listens: words that are not final yet, or a problem. */
+    heard(text: string): void {
+      this.handlers.onText(text);
+    }
+
+    failed(message: string): void {
+      this.handlers.onError(message);
     }
   }
 
@@ -573,6 +588,64 @@ describe('the voice system: the download of the speech model', () => {
 });
 
 describe('the voice system: a stop while the utterance is being decoded', () => {
+  it('shows what the recognizer says while the utterance is decoded, and a problem that it reports', async () => {
+    const bed = await boot();
+    const mic = await bed.listen();
+    recognition().heard('open note');
+    expect(store().transcript).toEqual({ partial: 'open note', final: '' });
+    bed.utter(mic);
+    recognition().failed('the model failed');
+    expect(store().notice).toMatchObject({
+      text: 'Speech recognition problem: the model failed',
+      tone: 'error',
+    });
+  });
+
+  it('shows nothing of what the recognizer says after the stop: neither words nor a problem', async () => {
+    const bed = await boot();
+    const mic = await bed.listen();
+    bed.utter(mic);
+    bed.hooks.stopListening(false);
+
+    recognition().heard('open notepad');
+    recognition().failed('the decode failed');
+    await settle();
+    expect(store()).toMatchObject({
+      notice: null,
+      transcript: { partial: '', final: '' },
+    });
+  });
+
+  it('shows no problem that a recognizer reports after its utterance was sent', async () => {
+    const bed = await boot();
+    const mic = await bed.listen();
+    bed.utter(mic);
+    recognition().decoded('what time is it');
+    await settle();
+    expect(bed.submit).toHaveBeenCalledWith('what time is it');
+
+    recognition().failed('the recognizer went on after the end');
+    expect(store().notice).toBeNull();
+  });
+
+  it('leaves the notice of the next session as it is when the decode of the one before fails later', async () => {
+    const bed = await boot();
+    const first = await bed.listen();
+    bed.utter(first);
+    bed.hooks.stopListening(false);
+
+    // The next start cannot open the microphone: its notice is the one that the user has to see.
+    const second = bed.hooks.startListening('hotkey');
+    await settle();
+    bed.opens[1]?.reject(new MicError('denied', 'no'));
+    await second;
+    const notice = store().notice;
+    expect(notice).toMatchObject({ tone: 'error' });
+
+    recognition(0).failed('the decode failed');
+    await settle();
+    expect(store().notice).toEqual(notice);
+  });
   it('takes the request back: nothing is sent, no notice appears, and the recognizer is closed at once', async () => {
     const bed = await boot();
     const mic = await bed.listen();

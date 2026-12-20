@@ -161,7 +161,7 @@ export class AssistantController {
     const epoch = this.hideEpoch;
 
     // The bar was away while a task went on: it comes back to the task, not to an empty bar.
-    await this.restoreTask();
+    await this.restoreTask(epoch);
     // Hidden or closed again before it was ready (Esc, the key pressed twice, a click away): what this showing was to do is
     // not wanted any more.
     if (epoch !== this.hideEpoch) return;
@@ -492,6 +492,10 @@ export class AssistantController {
 
   private onStream(event: StreamEvent): void {
     const state = this.store.getState();
+    // The words of an answer are for the card that they were made for, on the bar that is open: what comes for a card that is not
+    // there (an older bar, a request that was stopped) or after the bar went away is nobody's, and makes no sound.
+    if (!state.visible) return;
+    if (!state.cards.some((card) => card.kind === 'answer' && card.id === event.cardId)) return;
     if (event.model || event.notice) {
       state.noteAnswerSource(event.cardId, {
         ...(event.model ? { model: event.model } : {}),
@@ -560,8 +564,11 @@ export class AssistantController {
   }
 
   /** A task that still goes on, or that ended while the bar was away, is shown again, and keeps the bar open. */
-  private async restoreTask(): Promise<void> {
+  private async restoreTask(epoch: number): Promise<void> {
     const tasks = await this.bridge.invoke('hive:tasks').catch(() => []);
+    // The bar went away while the main process was asked: this showing is over, and what it was told is no more than a view of
+    // the task from before, which must not be put in front of the one that the next showing gets.
+    if (epoch !== this.hideEpoch) return;
     const task = tasks[0];
     if (task === undefined) return;
     if (!isTaskFinished(task.state) || this.endedAfterBarLeft(task)) {

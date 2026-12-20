@@ -35,6 +35,8 @@ beforeEach(() => {
   act(() => {
     useAssistantStore.getState().reset();
     useAssistantStore.getState().addCards([ANSWER, OTHER]);
+    // The bar is open, with these cards: the answer streams to a bar that is there.
+    useAssistantStore.getState().setVisible(true);
   });
 });
 

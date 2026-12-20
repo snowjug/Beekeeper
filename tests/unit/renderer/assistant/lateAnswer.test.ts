@@ -1,6 +1,6 @@
 import { act } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { HistoryEntry, StatusCard } from '@shared/cards';
+import type { AnswerCard, HistoryEntry, StatusCard } from '@shared/cards';
 import type { TaskView } from '@shared/hive/task';
 import type { SubmitResult } from '@shared/ipc/types';
 import { AssistantController, type VoiceHooks } from '@renderer/assistant/controller';
@@ -20,6 +20,15 @@ const ANSWER: StatusCard = {
 function answerWith(extra: Partial<SubmitResult> = {}): SubmitResult {
   return { turnId: 'turn-1', cards: [ANSWER], speech: 'It is ten o clock.', ...extra };
 }
+
+/** A task that goes on, as the main process lists it. */
+const RUNNING: TaskView = {
+  id: 't1',
+  instruction: 'open the report',
+  state: 'running',
+  steps: [],
+  startedAt: 1,
+};
 
 /** The controller of the bar on a fake bridge, with voice hooks that tell what they were asked. */
 async function startBar(extra: Record<string, Handler> = {}) {
@@ -179,6 +188,49 @@ describe('the answer to a request that was under way when the bar was closed', (
 });
 
 describe('a showing of the bar that was closed before it was ready', () => {
+  it('does not put a task back, or pin the bar, when the bar was closed while the tasks were asked for', async () => {
+    const tasks = deferred<TaskView[]>();
+    const bar = await startBar({
+      'hive:tasks': () => tasks.promise,
+      'assistant:setPinned': () => undefined,
+    });
+    bar.emit('assistant:show', { listen: false, source: 'hotkey' });
+    await bar.controller.close('escape');
+
+    tasks.resolve([RUNNING]);
+    await settle();
+
+    expect(cards()).toEqual([]);
+    expect(bar.inputsOf('assistant:setPinned')).toEqual([]);
+    bar.stop();
+  });
+
+  it('keeps the fresh view of a task when a showing that was closed gets its answer late: the old view is not put in first', async () => {
+    const late = deferred<TaskView[]>();
+    const fresh = deferred<TaskView[]>();
+    const answers = [late, fresh];
+    const bar = await startBar({
+      'hive:tasks': () => answers.shift()?.promise ?? Promise.resolve([]),
+      'assistant:setPinned': () => undefined,
+    });
+    bar.emit('assistant:show', { listen: false, source: 'hotkey' });
+    await bar.controller.close('escape');
+    bar.emit('assistant:hide', { reason: 'escape' });
+    bar.emit('assistant:show', { listen: false, source: 'hotkey' });
+    await settle();
+
+    late.resolve([{ ...RUNNING, question: 'Which Priya?', questionId: 1 }]);
+    await settle();
+    fresh.resolve([RUNNING]);
+    await settle();
+
+    const shown = cards();
+    expect(shown).toHaveLength(1);
+    expect(shown[0]).toMatchObject({ kind: 'task', task: { id: 't1' } });
+    expect(shown[0]?.kind === 'task' ? shown[0].task.question : 'not a task').toBeUndefined();
+    bar.stop();
+  });
+
   it('opens the microphone when nothing closed the bar', async () => {
     const tasks = deferred<TaskView[]>();
     const bar = await startBar({ 'hive:tasks': () => tasks.promise });
@@ -258,6 +310,75 @@ describe('a showing of the bar that was closed before it was ready', () => {
     await settle();
 
     expect(bar.inputsOf('assistant:submit')).toEqual([]);
+    bar.stop();
+  });
+});
+
+describe('the answer that streams to a bar that is not there any more', () => {
+  const STREAMING: AnswerCard = {
+    kind: 'answer',
+    id: 'answer-1',
+    createdAt: 1,
+    markdown: '',
+    streaming: true,
+    model: 'llama3.2',
+  };
+  const FAILED = { cardId: 'answer-1', error: 'The answer could not be completed.' };
+
+  /** The bar is shown, and an answer is streaming to it. */
+  async function streaming() {
+    const bar = await startBar();
+    bar.emit('assistant:show', { listen: false, source: 'hotkey' });
+    await settle();
+    act(() => useAssistantStore.getState().addCards([STREAMING]));
+    return bar;
+  }
+
+  it('sounds the error of an answer that is on the bar that is open', async () => {
+    const bar = await streaming();
+    bar.emit('assistant:stream', FAILED);
+    expect(bar.playEarcon).toHaveBeenCalledWith('error');
+    bar.stop();
+  });
+
+  it.each(['blur', 'hotkey'] as const)(
+    'sounds nothing for an error that comes after the bar was hidden (%s)',
+    async (reason) => {
+      const bar = await streaming();
+      bar.emit('assistant:hide', { reason });
+      bar.emit('assistant:stream', FAILED);
+      expect(bar.playEarcon).not.toHaveBeenCalled();
+      bar.stop();
+    },
+  );
+
+  it('sounds nothing for an error of an answer that is not on the bar: an older bar, or another request', async () => {
+    const bar = await streaming();
+    bar.emit('assistant:stream', {
+      cardId: 'answer-0',
+      error: 'The answer could not be completed.',
+    });
+    expect(bar.playEarcon).not.toHaveBeenCalled();
+    bar.stop();
+  });
+
+  it('sounds nothing for the error of a card that is not an answer', async () => {
+    const bar = await streaming();
+    act(() => useAssistantStore.getState().addCards([ANSWER]));
+    bar.emit('assistant:stream', {
+      cardId: ANSWER.id,
+      error: 'The answer could not be completed.',
+    });
+    expect(bar.playEarcon).not.toHaveBeenCalled();
+    bar.stop();
+  });
+
+  it('goes on adding the words of an answer that is on the bar that is open', async () => {
+    const bar = await streaming();
+    bar.emit('assistant:stream', { cardId: 'answer-1', delta: 'It is ' });
+    bar.emit('assistant:stream', { cardId: 'answer-1', delta: 'ten.', done: true });
+    const card = cards().find((candidate) => candidate.id === 'answer-1');
+    expect(card).toMatchObject({ markdown: 'It is ten.', streaming: false });
     bar.stop();
   });
 });

@@ -411,9 +411,17 @@ export function createVoiceSystem({ bridge, submit }: VoiceSystemDeps): VoiceSys
 
       const pushToTalk = store.getState().settings?.voice.pushToTalk ?? false;
       const detector = new EndpointDetector(endpointOptionsFor(pushToTalk));
+      // What a recognizer says is for the session that made it, while that session is the one that listens or decodes: after a
+      // stop (which frees `active`), or once the session was sent or the next one has begun, it is nobody's and must not write
+      // over what the bar shows now.
+      let owner: ListeningSession | null = null;
+      const speaksForTheBar = (): boolean => owner === null || active === owner;
       const handlers: RecognitionHandlers = {
-        onText: (text) => store.getState().setTranscript({ partial: text, final: '' }),
+        onText: (text) => {
+          if (speaksForTheBar()) store.getState().setTranscript({ partial: text, final: '' });
+        },
         onError: (message) => {
+          if (!speaksForTheBar()) return;
           store
             .getState()
             .setNotice({ text: `Speech recognition problem: ${message}`, tone: 'error' });
@@ -451,6 +459,7 @@ export function createVoiceSystem({ bridge, submit }: VoiceSystemDeps): VoiceSys
         cancelled: false,
       };
       active = session;
+      owner = session;
 
       const next = store.getState();
       next.setListening(true);
