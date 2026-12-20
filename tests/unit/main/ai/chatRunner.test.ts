@@ -30,7 +30,7 @@ const QUICK = info('quick', { tier: 'fast' });
 const CAREFUL = info('careful', { tier: 'deliberate', capabilities: ['tools', 'vision'] });
 const LOCAL = info('local', { local: true, price: null, tier: 'fast' });
 
-type Behaviour = readonly (ChatEvent | Error)[];
+type Behaviour = readonly (ChatEvent | Error | Promise<void>)[];
 
 type Configure = (next: Record<string, unknown>) => void;
 
@@ -83,6 +83,11 @@ function setup(
         hooks.onAsk?.(chosen.id, configure);
         for (const step of behaviours[chosen.id] ?? []) {
           if (step instanceof Error) throw step;
+          // Something the test holds back until it says so: the request is in flight until then.
+          if (step instanceof Promise) {
+            await step;
+            continue;
+          }
           yield await Promise.resolve(step);
         }
       },
@@ -446,6 +451,80 @@ describe('what an answer costs', () => {
     expect((await ask(harness)).error?.kind).toBe('budget');
     harness.configure({ monthlyLimitUsd: 10 });
     expect((await ask(harness)).error).toBeNull();
+  });
+});
+
+describe('requests that are in flight at the same time', () => {
+  // 400 characters at four to a token: 100 tokens in, at a dollar a million, is a promise of $0.0001 for each request.
+  const SENT: ChatRequest = { messages: [{ role: 'user', content: 'x'.repeat(400) }] };
+
+  function held(): { until: Promise<void>; release: () => void } {
+    let release!: () => void;
+    const until = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    return { until, release };
+  }
+
+  const run = (harness: ReturnType<typeof setup>) =>
+    collect(harness.runner.run(SENT, new AbortController().signal));
+
+  it('lets in only one of two requests when what is left covers only one of them', async () => {
+    const gate = held();
+    // $0.00015 is left: one promise of $0.0001 fits, and two do not.
+    const harness = setup(
+      [QUICK],
+      { quick: [gate.until, ...say('an answer')] },
+      { monthlyLimitUsd: 0.00015 },
+    );
+    const first = run(harness);
+    const second = run(harness);
+    gate.release();
+    expect((await second).error?.kind).toBe('budget');
+    expect((await first).error).toBeNull();
+    expect(harness.asked).toEqual(['quick']);
+  });
+
+  it('lets both in when what is left covers both', async () => {
+    const gate = held();
+    const harness = setup(
+      [QUICK],
+      { quick: [gate.until, ...say('an answer')] },
+      { monthlyLimitUsd: 0.0005 },
+    );
+    const together = Promise.all([run(harness), run(harness)]);
+    gate.release();
+    const [first, second] = await together;
+    expect(first.error).toBeNull();
+    expect(second.error).toBeNull();
+    expect(harness.asked).toEqual(['quick', 'quick']);
+  });
+
+  it('lets one in after another is over: what it promised is let go of, and what it used is counted once', async () => {
+    const harness = setup([QUICK], { quick: say('an answer') }, { monthlyLimitUsd: 0.00025 });
+    expect((await run(harness)).error).toBeNull();
+    // $0.000103 is spent. Had the promise of the first been kept as well, the next one would not fit in what is left.
+    expect((await run(harness)).error).toBeNull();
+  });
+
+  it('holds nothing back for a model that failed before it said anything: the next one is let in', async () => {
+    const harness = setup(
+      [QUICK, CAREFUL],
+      { quick: [new AiError('network', 'down')], careful: say('an answer') },
+      { monthlyLimitUsd: 0.00012 },
+    );
+    const { events, error } = await run(harness);
+    expect(error).toBeNull();
+    expect(harness.asked).toEqual(['quick', 'careful']);
+    expect(events).toContainEqual({ type: 'text', delta: 'an answer' });
+  });
+
+  it('holds nothing back for a request whose reader has gone', async () => {
+    const harness = setup([QUICK], { quick: say('an answer') }, { monthlyLimitUsd: 0.00012 });
+    for await (const event of harness.runner.run(SENT, new AbortController().signal)) {
+      if (event.type === 'provider') break;
+    }
+    expect((await run(harness)).error).toBeNull();
   });
 });
 

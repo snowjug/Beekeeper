@@ -38,7 +38,7 @@ export interface ChatRunner {
 
 export interface ChatRunnerDeps {
   registry: Pick<Registry, 'list' | 'open'>;
-  meter: Pick<UsageMeter, 'observe' | 'assertAllowed'>;
+  meter: Pick<UsageMeter, 'tally'>;
   settings: () => Settings;
   logger: Logger;
 }
@@ -68,7 +68,9 @@ export function createChatRunner(deps: ChatRunnerDeps): ChatRunner {
     async *run(request, signal, options) {
       const routed = route(options);
       if (!routed.ok) throw new AiError('no-provider', routed.message);
-      yield* deps.meter.observe(
+      // Every run is let in, provider by provider, against what is spent and what the runs in flight have promised.
+      const tally = deps.meter.tally(request);
+      yield* tally.observe(
         streamWithFallback(routed.providers, request, signal, {
           open: (info) => deps.registry.open(info),
           allow: (info) => {
@@ -77,11 +79,10 @@ export function createChatRunner(deps: ChatRunnerDeps): ChatRunner {
             if (deps.settings().ai.localOnly && !info.local) {
               throw new AiError('local-only', failureMessage('local-only', info.label));
             }
-            deps.meter.assertAllowed(info);
+            tally.admit(info);
           },
           logger: deps.logger,
         }),
-        request,
       );
     },
 

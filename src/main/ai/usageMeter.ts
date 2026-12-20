@@ -2,8 +2,10 @@
  * Counts what each language model is used for and keeps cloud spending under the user's monthly limit.
  * Only numbers are kept: how many requests, how many tokens, and an estimate in dollars from the prices
  * the user entered. The limit is a hard stop for new requests: once the estimate reaches it, no cloud
- * model is used until the next month or a higher limit (a request already running may finish and go a
- * little over, because its length is not known in advance).
+ * model is used until the next month or a higher limit. A request that is being answered counts before it is over: it
+ * promises what its input is expected to cost, from the moment it is let in until what it used is counted, so that
+ * requests that run together are not all let in just under the limit. A request that is alone may still finish and go a
+ * little over, because its length is not known in advance.
  */
 import { estimateCost, type ProviderInfo } from '@shared/ai/providers';
 import {
@@ -90,9 +92,16 @@ function believable(value: number | undefined): number | undefined {
   return whole >= 1 && whole <= MAX_TOKENS ? whole : undefined;
 }
 
+/** What a request that is being answered is expected to cost, in dollars, until what it used is counted. */
+export interface Reservation {
+  readonly usd: number;
+}
+
 export class UsageMeter {
   private readonly now: () => number;
   private readonly logger: Logger;
+  /** What the requests that are being answered right now are expected to cost: promised, and not spent yet. */
+  private readonly promised = new Set<Reservation>();
 
   constructor(private readonly deps: UsageMeterDeps) {
     this.now = deps.now ?? Date.now;
@@ -139,17 +148,47 @@ export class UsageMeter {
   }
 
   /**
-   * Throws an `AiError` when a cloud model may not be used now: of kind `budget` when the limit is reached, and of kind
-   * `unpriced` when it has no price. A model on this PC is free and always allowed; with a limit set, a cloud model with
-   * no price cannot be counted, so it is not allowed either (better a clear message than a limit that does not hold).
+   * Throws an `AiError` when a cloud model may not be used now: of kind `budget` when the limit is reached, what is
+   * promised by the requests that are being answered counted as spent, and of kind `unpriced` when it has no price. A
+   * model on this PC is free and always allowed; with a limit set, a cloud model with no price cannot be counted, so it
+   * is not allowed either (better a clear message than a limit that does not hold).
    */
   assertAllowed(info: ProviderInfo): void {
+    this.assertRoom(info, 0);
+  }
+
+  /**
+   * What `assertAllowed` asks, for a request that is about to be sent to `info`, and keeps back what its input is
+   * expected to cost until `release`. When other requests are in flight, it also has to fit in what is left: a request
+   * that is alone may go over by its own length, which is not known in advance, but requests that join each other may
+   * not go over by one each. Returns null when nothing is kept back: a model on this PC, or no limit.
+   */
+  reserve(info: ProviderInfo, request: ChatRequest): Reservation | null {
+    const limit = this.deps.limitUsd();
+    if (limit === null || info.local) return null;
+    const expected = estimateCost(info, estimateInputTokens(request), 0) ?? 0;
+    this.assertRoom(info, expected);
+    const reservation: Reservation = { usd: expected };
+    this.promised.add(reservation);
+    return reservation;
+  }
+
+  /** What a request promised is not promised any more: it was counted, or it was not made. */
+  release(reservation: Reservation): void {
+    this.promised.delete(reservation);
+  }
+
+  private assertRoom(info: ProviderInfo, expected: number): void {
     const limit = this.deps.limitUsd();
     if (limit === null || info.local) return;
     if (info.price === null) {
       throw new AiError('unpriced', failureMessage('unpriced', info.label));
     }
-    if (this.currentTotal().costUsd >= limit) {
+    let promised = 0;
+    for (const reservation of this.promised) promised += reservation.usd;
+    const spent = this.currentTotal().costUsd + promised;
+    const joining = this.promised.size > 0;
+    if (spent >= limit || (joining && spent + expected > limit)) {
       throw new AiError('budget', failureMessage('budget', info.label));
     }
   }
@@ -183,20 +222,20 @@ export class UsageMeter {
   }
 
   /**
+   * What one run is let in and counted by: `admit` for each provider it is about to ask, and `observe` for the events of
+   * the run, which counts what each provider used. The run is made once and used once.
+   */
+  tally(request: ChatRequest): Tally {
+    return new Tally(this, request, this.logger);
+  }
+
+  /**
    * Passes the events of a run through unchanged and counts what each provider used: what it reported or,
    * failing that, an estimate. A run that is cancelled, or fails after part of the answer, still counts
    * what was used; a provider that failed before saying anything counts for nothing.
    */
-  async *observe(events: AsyncIterable<RunEvent>, request: ChatRequest): AsyncGenerator<RunEvent> {
-    const tally = new Tally(this, request, this.logger);
-    try {
-      for await (const event of events) {
-        tally.note(event);
-        yield event;
-      }
-    } finally {
-      tally.finish();
-    }
+  observe(events: AsyncIterable<RunEvent>, request: ChatRequest): AsyncGenerator<RunEvent> {
+    return this.tally(request).observe(events);
   }
 
   private currentTotal(): UsageCounts {
@@ -204,12 +243,16 @@ export class UsageMeter {
   }
 }
 
-/** What the provider that is answering right now has used so far. */
-class Tally {
+/**
+ * What one run is let in and counted by. It holds what its request is expected to cost for the provider that is asked
+ * now, from `admit` until that provider's use is counted or the run is over, and it counts what each provider used.
+ */
+export class Tally {
   private info: ProviderInfo | null = null;
   private characters = 0;
   private spoke = false;
   private reported: { inputTokens?: number; outputTokens?: number } = {};
+  private held: { info: ProviderInfo; reservation: Reservation } | null = null;
 
   constructor(
     private readonly meter: UsageMeter,
@@ -217,7 +260,30 @@ class Tally {
     private readonly logger: Logger,
   ) {}
 
-  note(event: RunEvent): void {
+  /**
+   * Lets a provider in, or throws what `assertAllowed` throws (and a budget error when the request does not fit among
+   * the ones in flight). A run holds what it asks of one provider at a time: what it held for the one before is let go.
+   */
+  admit(info: ProviderInfo): void {
+    this.letGo();
+    const reservation = this.meter.reserve(info, this.request);
+    if (reservation !== null) this.held = { info, reservation };
+  }
+
+  /** Passes the events of the run through, counting as it goes; whatever way it ends, nothing is held any more. */
+  async *observe(events: AsyncIterable<RunEvent>): AsyncGenerator<RunEvent> {
+    try {
+      for await (const event of events) {
+        this.note(event);
+        yield event;
+      }
+    } finally {
+      this.finish();
+      this.letGo();
+    }
+  }
+
+  private note(event: RunEvent): void {
     if (event.type === 'provider') {
       this.finish();
       this.info = event.info;
@@ -257,22 +323,31 @@ class Tally {
     }
   }
 
-  finish(): void {
+  /** Counts what the provider that was asked used, and lets go of what was held for it: it is not both at once. */
+  private finish(): void {
     const { info, spoke, reported, characters } = this;
     this.info = null;
     this.characters = 0;
     this.spoke = false;
     this.reported = {};
+    if (info === null) return;
     const said = reported.inputTokens !== undefined || reported.outputTokens !== undefined;
-    if (info === null || (!spoke && !said)) return;
-    try {
-      this.meter.record(info, {
-        inputTokens: believable(reported.inputTokens) ?? estimateInputTokens(this.request),
-        outputTokens: believable(reported.outputTokens) ?? estimateTokens(characters),
-      });
-    } catch (error) {
-      // Counting must never take the answer down with it.
-      this.logger.warn('The usage of a language model could not be counted', error);
+    if (spoke || said) {
+      try {
+        this.meter.record(info, {
+          inputTokens: believable(reported.inputTokens) ?? estimateInputTokens(this.request),
+          outputTokens: believable(reported.outputTokens) ?? estimateTokens(characters),
+        });
+      } catch (error) {
+        // Counting must never take the answer down with it.
+        this.logger.warn('The usage of a language model could not be counted', error);
+      }
     }
+    if (this.held?.info === info) this.letGo();
+  }
+
+  private letGo(): void {
+    if (this.held !== null) this.meter.release(this.held.reservation);
+    this.held = null;
   }
 }

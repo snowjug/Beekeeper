@@ -370,6 +370,191 @@ describe('the spending limit', () => {
   });
 });
 
+describe('requests that are in flight', () => {
+  // The request is 100 tokens, which at $2 a million is a promise of $0.0002 for each request that is let in.
+  const OTHER = info('other');
+  const failure = (attempt: () => void): unknown => {
+    try {
+      attempt();
+    } catch (error) {
+      return error;
+    }
+    return undefined;
+  };
+
+  it('keeps a request out when the ones in flight have promised what is left, though it would have been let in alone', () => {
+    const { meter } = setup(0.0003); // one promise fits, and two do not
+    const first = meter.tally(REQUEST);
+    const second = meter.tally(REQUEST);
+    first.admit(CLOUD);
+    expect(failure(() => second.admit(CLOUD))).toBeInstanceOf(AiError);
+    expect(failure(() => second.admit(CLOUD))).toMatchObject({ kind: 'budget' });
+    expect(() => second.admit(CLOUD)).toThrow(/monthly spending limit is reached/);
+  });
+
+  it('lets requests in together while what is left covers all that they promised', () => {
+    const { meter } = setup(0.0005);
+    meter.tally(REQUEST).admit(CLOUD);
+    meter.tally(REQUEST).admit(CLOUD); // $0.0004 is promised
+    expect(() => meter.tally(REQUEST).admit(CLOUD)).toThrow(/spending limit/); // $0.0006 would not fit
+  });
+
+  it('counts what was spent and what is promised together', () => {
+    const { meter } = setup(0.0005);
+    meter.record(CLOUD, { inputTokens: 100, outputTokens: 0 }); // $0.0002 spent
+    meter.tally(REQUEST).admit(CLOUD);
+    expect(() => meter.tally(REQUEST).admit(CLOUD)).toThrow(/spending limit/);
+  });
+
+  it('lets a request that is alone through though it promises more than is left: its length is not known in advance', () => {
+    const { meter } = setup(0.0001);
+    expect(() => meter.tally(REQUEST).admit(CLOUD)).not.toThrow();
+  });
+
+  it('keeps every request out, from a plain check too, once what is in flight has promised the limit', () => {
+    const { meter } = setup(0.00015);
+    meter.tally(REQUEST).admit(CLOUD);
+    expect(() => meter.assertAllowed(CLOUD)).toThrow(/spending limit/);
+    expect(() => meter.tally(REQUEST).admit(OTHER)).toThrow(/spending limit/);
+  });
+
+  it('promises nothing for a model on this PC, and nothing when there is no limit', () => {
+    const unlimited = setup(null);
+    for (let count = 0; count < 5; count += 1) unlimited.meter.tally(REQUEST).admit(CLOUD);
+    // A limit that is set later finds nothing promised before it: the first request is alone.
+    unlimited.limitUsd.value = 0.0001;
+    expect(() => unlimited.meter.tally(REQUEST).admit(CLOUD)).not.toThrow();
+
+    const limited = setup(0.0001).meter;
+    limited.tally(REQUEST).admit(LOCAL);
+    limited.tally(REQUEST).admit(LOCAL);
+    expect(() => limited.tally(REQUEST).admit(CLOUD)).not.toThrow();
+  });
+
+  it('keeps a model with no price out as before, and promises nothing for it', () => {
+    const { meter } = setup(5);
+    expect(failure(() => meter.tally(REQUEST).admit(NO_PRICE))).toMatchObject({ kind: 'unpriced' });
+    expect(() => meter.tally(REQUEST).admit(CLOUD)).not.toThrow();
+    expect(() => meter.tally(REQUEST).admit(CLOUD)).not.toThrow();
+  });
+
+  it('lets go of the promise when the run is over, and counts what it used instead, once', async () => {
+    const { meter } = setup(0.0001);
+    const run = meter.tally(REQUEST);
+    run.admit(CLOUD);
+    await drain(run.observe(events([provider(CLOUD), text('hi'), usage(10, 1), done])));
+    // 10 tokens in and 1 out is $0.000028: under the limit once the promise of $0.0002 is gone.
+    expect(meter.summary().total).toMatchObject({ requests: 1, inputTokens: 10, outputTokens: 1 });
+    expect(() => meter.assertAllowed(CLOUD)).not.toThrow();
+  });
+
+  it('lets go of the promise when the run fails after the provider said how much it used', async () => {
+    const { meter } = setup(0.0001);
+    async function* failing(): AsyncGenerator<RunEvent> {
+      yield provider(CLOUD);
+      yield usage(10, 1);
+      await Promise.resolve();
+      throw new AiError('network', 'cut off');
+    }
+    const run = meter.tally(REQUEST);
+    run.admit(CLOUD);
+    await expect(drain(run.observe(failing()))).rejects.toThrow('cut off');
+    expect(() => meter.assertAllowed(CLOUD)).not.toThrow();
+  });
+
+  it('lets go of the promise when the one who reads the run stops', async () => {
+    const { meter } = setup(0.0001);
+    const run = meter.tally(REQUEST);
+    run.admit(CLOUD);
+    for await (const event of run.observe(
+      events([provider(CLOUD), usage(10, 1), text('read'), text('never read')]),
+    )) {
+      if (event.type === 'text') break;
+    }
+    expect(() => meter.assertAllowed(CLOUD)).not.toThrow();
+  });
+
+  it('lets go of the promise of a provider that said nothing, and of one that was never asked', async () => {
+    const { meter } = setup(0.0001);
+    const silent = meter.tally(REQUEST);
+    silent.admit(CLOUD);
+    await drain(silent.observe(events([provider(CLOUD)])));
+    expect(meter.summary().total.requests).toBe(0);
+    expect(() => meter.assertAllowed(CLOUD)).not.toThrow();
+
+    const unopened = meter.tally(REQUEST);
+    unopened.admit(CLOUD);
+    await drain(unopened.observe(events([])));
+    expect(() => meter.assertAllowed(CLOUD)).not.toThrow();
+  });
+
+  it('holds only what a run asks of the provider it asks now: it does not keep itself out with the one before', () => {
+    const { meter } = setup(0.0001);
+    const run = meter.tally(REQUEST);
+    run.admit(CLOUD);
+    expect(() => run.admit(OTHER)).not.toThrow();
+    expect(() => meter.tally(REQUEST).admit(CLOUD)).toThrow(/spending limit/);
+  });
+
+  it('lets go of the promise of a provider that failed as soon as it is counted, not when the run is over', async () => {
+    const { meter } = setup(0.0001);
+    const run = meter.tally(REQUEST);
+    run.admit(CLOUD);
+    let meanwhile: unknown = 'not seen';
+    const list: RunEvent[] = [
+      provider(CLOUD),
+      { type: 'attempt-failed', info: CLOUD },
+      provider(OTHER),
+      text('hi'),
+      done,
+    ];
+    for await (const event of run.observe(events(list))) {
+      if (event.type === 'attempt-failed') meanwhile = failure(() => meter.assertAllowed(CLOUD));
+    }
+    expect(meanwhile).toBeUndefined();
+  });
+
+  it('keeps what it holds for the provider it let in next when it counts the one before', async () => {
+    const { meter } = setup(0.0001);
+    const run = meter.tally(REQUEST);
+    run.admit(CLOUD);
+    let meanwhile: unknown = 'not seen';
+    const list = [provider(CLOUD), provider(OTHER), text('hi'), done];
+    for await (const event of run.observe(events(list))) {
+      // The next provider is let in before it is announced, as a run does.
+      if (event.type === 'provider' && event.info.id === 'cloud') run.admit(OTHER);
+      if (event.type === 'provider' && event.info.id === 'other') {
+        meanwhile = failure(() => meter.assertAllowed(OTHER));
+      }
+    }
+    expect(meanwhile).toMatchObject({ kind: 'budget' });
+  });
+
+  it('lets go of the promise of the provider that failed before it lets in the next', async () => {
+    const { meter } = setup(0.00025);
+    const open = (chosen: ProviderInfo): ChatProvider => ({
+      info: chosen,
+      async *stream() {
+        await Promise.resolve();
+        if (chosen.id === 'cloud') throw new AiError('network', 'down');
+        yield { type: 'text', delta: 'From the other' } as const;
+        yield { type: 'done', reason: 'stop' } as const;
+      },
+    });
+    const run = meter.tally(REQUEST);
+    const seen = await drain(
+      run.observe(
+        streamWithFallback([CLOUD, OTHER], REQUEST, new AbortController().signal, {
+          open,
+          allow: (chosen) => run.admit(chosen),
+        }),
+      ),
+    );
+    expect(seen).toContainEqual({ type: 'text', delta: 'From the other' });
+    expect(meter.summary().byProvider.map((entry) => entry.id)).toEqual(['other']);
+  });
+});
+
 describe('what the user is told when the meter keeps a model out of a run', () => {
   async function switchFrom(favourite: ProviderInfo, meter: UsageMeter) {
     const asked: string[] = [];
