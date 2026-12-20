@@ -102,7 +102,7 @@ export function App({ levelRef, onToggleListening, onToggleConversation }: AppPr
             ) : (
               <AutoHeight
                 maxHeight={CONTENT_MAX_HEIGHT}
-                followCount={cards.length}
+                followKey={cards[cards.length - 1]?.id}
                 followSelector="[data-card-kind]"
               >
                 <div className="flex flex-col gap-2.5 px-3 pt-3 pb-3 empty:hidden">

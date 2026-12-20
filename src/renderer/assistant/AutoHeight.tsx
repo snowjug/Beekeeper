@@ -8,8 +8,11 @@ export interface AutoHeightProps {
   /** CSS max-height; content scrolls beyond it. */
   maxHeight: string;
   className?: string;
-  /** When this count grows, the newest `followSelector` element is brought into view. */
-  followCount?: number;
+  /**
+   * What the newest item is: when it changes to another, the newest `followSelector` element is brought into view. A count would
+   * stop at the cap of the list, where a new item takes the place of the oldest and the count stays the same.
+   */
+  followKey?: string;
   followSelector?: string;
 }
 
@@ -25,12 +28,12 @@ export function AutoHeight({
   children,
   maxHeight,
   className = '',
-  followCount,
+  followKey,
   followSelector,
 }: AutoHeightProps) {
   const scroller = useRef<HTMLDivElement>(null);
   const inner = useRef<HTMLDivElement>(null);
-  const previousCount = useRef(followCount);
+  const previousKey = useRef(followKey);
   const pendingFollow = useRef(false);
   const [height, setHeight] = useState<number | 'auto'>('auto');
   const reduceMotion = useReduceMotion();
@@ -63,9 +66,9 @@ export function AutoHeight({
   }, [followSelector, reduceMotion]);
 
   useEffect(() => {
-    const before = previousCount.current ?? 0;
-    previousCount.current = followCount;
-    if (followCount === undefined || followCount <= before) return undefined;
+    const before = previousKey.current;
+    previousKey.current = followKey;
+    if (followKey === undefined || followKey === before) return undefined;
     // The spring may still be resizing the container: follow again once it settles.
     pendingFollow.current = true;
     const frame = requestAnimationFrame(followLatest);
@@ -76,7 +79,7 @@ export function AutoHeight({
       cancelAnimationFrame(frame);
       window.clearTimeout(expire);
     };
-  }, [followCount, followLatest]);
+  }, [followKey, followLatest]);
 
   return (
     <motion.div
