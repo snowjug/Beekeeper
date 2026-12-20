@@ -251,8 +251,11 @@ export function createVoiceSystem({ bridge, submit, answer, barge }: VoiceSystem
   let tickTimer: ReturnType<typeof setTimeout> | null = null;
   /** Counts what ends or replaces speech: a reply still being prepared is then not spoken. */
   let speechEpoch = 0;
-  /** The end callback of a reply that waits for its Azure token: a stop calls it. */
-  let pendingSpeechEnd: (() => void) | null = null;
+  /**
+   * The reply that waits for its Azure token. `end` is what a stop calls; `withdraw` takes the reply back for good, because the settings
+   * no longer let it go to Azure: it is not said, by any voice, and the loop goes on as when a reply is over.
+   */
+  let pendingSpeech: { end: () => void; withdraw: () => void } | null = null;
   let progressOff: (() => void) | null = null;
 
   // What the on-device speech engine has installed (downloaded packs); kept fresh by main.
@@ -356,12 +359,12 @@ export function createVoiceSystem({ bridge, submit, answer, barge }: VoiceSystem
     speechEpoch += 1;
     if (speechWatch !== null) clearTimeout(speechWatch);
     speechWatch = null;
-    const waiting = pendingSpeechEnd;
-    pendingSpeechEnd = null;
+    const waiting = pendingSpeech;
+    pendingSpeech = null;
     speaker.cancel();
     azureSpeaker.cancel();
     naturalSpeaker.cancel();
-    waiting?.();
+    waiting?.end();
   };
 
   const setNoticeForMicError = (error: MicError): void => {
@@ -1140,6 +1143,16 @@ export function createVoiceSystem({ bridge, submit, answer, barge }: VoiceSystem
   // Turned off, or the voice changed to one that cannot be listened over, while the microphone listens over an answer: nothing
   // that was asked for by the user stays open. The machine ignores the word when no microphone listens over an answer.
   const unwatchSettings = store.subscribe((state, before) => {
+    // A reply that waits for its Azure token is taken back when the settings no longer let it go to Azure (the voice is turned off, or is
+    // another one, the switch of Azure Speech is off, or its key is gone): the token that comes later does not bring it back, not even
+    // when the settings are as they were by then.
+    if (
+      state.settings !== before.settings &&
+      pendingSpeech !== null &&
+      !(state.settings?.voice.ttsEnabled && azureVoiceWanted())
+    ) {
+      pendingSpeech.withdraw();
+    }
     // Azure Speech no longer wanted while it hears a capture, or reads the words of one: nothing more of the microphone goes to it, and
     // what it holds is given up, as in any stop. The switch of Azure Speech is also the one of Azure's voice, so it can stay on when the
     // user changes the recognition to another engine: that is no consent either.
@@ -1183,7 +1196,10 @@ export function createVoiceSystem({ bridge, submit, answer, barge }: VoiceSystem
     return resolveEngines(settings.voice, availability(false, azureReady)).tts === 'azure';
   };
 
-  /** Says a reply with the voice of the settings. `onDone` runs when it is over: said to the end (`cut` is false), cut, or never begun. */
+  /**
+   * Says a reply with the voice of the settings. `onDone` runs when it is over: said to the end (`cut` is false), cut, or never begun
+   * (the voice is off, or the settings took the reply back before it could go to Azure: `cut` is false then too).
+   */
   const speakAloud = (
     text: string,
     onDone: (cut: boolean) => void,
@@ -1198,6 +1214,7 @@ export function createVoiceSystem({ bridge, submit, answer, barge }: VoiceSystem
     // A reply replaces the one before it, also when that one is not playing yet.
     cancelSpeech();
     const epoch = speechEpoch;
+    let withdrawn = false;
     const { setSpeaking, setOrb, pulseOrb } = store.getState();
     const callbacks = {
       onStart: () => {
@@ -1210,8 +1227,9 @@ export function createVoiceSystem({ bridge, submit, answer, barge }: VoiceSystem
         if (!store.getState().listening) setOrb('idle');
         // What was played has no use once the speech is over, whether it was said to its end or cut.
         forgetPlayed();
-        // A cut (`cancelSpeech`) moves the count on before it ends the speech that is playing.
-        onDone(epoch !== speechEpoch);
+        // A cut (`cancelSpeech`) moves the count on before it ends the speech that is playing. A reply that was taken back is over, and not
+        // cut: no stop and no newer reply says what happens next.
+        onDone(epoch !== speechEpoch && !withdrawn);
       },
     };
     const speakWithSystemVoice = (): void => {
@@ -1241,18 +1259,26 @@ export function createVoiceSystem({ bridge, submit, answer, barge }: VoiceSystem
     }
     // Azure neural voice; any problem falls back to the installed Windows voice. The SDK plays it itself: nothing is known of its sound,
     // and it is never listened over (`bargeInAvailable`).
-    pendingSpeechEnd = callbacks.onEnd;
+    pendingSpeech = {
+      end: callbacks.onEnd,
+      withdraw: () => {
+        withdrawn = true;
+        cancelSpeech();
+      },
+    };
     void prepareAzure().then((azure) => {
-      // Stopped, or replaced by a newer reply, while the token was fetched.
+      // Stopped, replaced by a newer reply, or taken back, while the token was fetched.
       if (epoch !== speechEpoch) return;
-      pendingSpeechEnd = null;
-      // The settings can change while the token is fetched: nothing is said when the voice was turned off, and the text goes to Azure
-      // only while Azure's is still the voice that is chosen and its switch is on.
-      if (!store.getState().settings?.voice.ttsEnabled) {
-        onDone(false);
+      pendingSpeech = null;
+      // The settings can change while the token is fetched, and the page can be told late: they are read again right before the text
+      // goes. Nothing is said when the voice was turned off, or when Azure's is no longer the voice that is chosen or its switch is off:
+      // the reply is over as when it is taken back, and is not handed to another voice. The fall back below is for an Azure that does
+      // not answer.
+      if (!store.getState().settings?.voice.ttsEnabled || !azureVoiceWanted()) {
+        callbacks.onEnd();
         return;
       }
-      if (!azure || !azureVoiceWanted()) {
+      if (!azure) {
         speakWithSystemVoice();
         return;
       }

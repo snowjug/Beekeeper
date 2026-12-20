@@ -1908,9 +1908,10 @@ describe('the voice system: the Azure voice', () => {
     expect(hoisted.azureSpeak).not.toHaveBeenCalled();
   });
 
-  // The switch of Azure Speech, the voice that was chosen, or the voice itself can change while the token is awaited: the text of the reply
-  // goes to Azure only if it is still Azure's voice that is wanted. The system voice says it then, as it does when there is no token, and
-  // nothing is said when the voice was turned off.
+  // c-adv 213635 F1: the permission to send the text of a reply to Azure Speech (its switch, its key, the choice of its voice, speaking itself)
+  // can be taken back while the reply waits for the token. The reply that waits is then withdrawn at once, and not when the token comes: it is
+  // not sent, it is not said by any other voice either (the user did not choose that voice for it: the card has the words, and the next reply
+  // is said as the settings say), and what waits for it is told that it is over, so that the bar does not stay on "speaking".
   it.each([
     [
       'the switch of Azure Speech is turned off',
@@ -1919,7 +1920,14 @@ describe('the voice system: the Azure voice', () => {
         view.ai.useAzureSpeech = false;
         view.keysSaved.speechKey = true;
       }),
-      ['The weather is fine.'],
+    ],
+    [
+      'the key of Azure Speech is deleted',
+      settingsWith((view) => {
+        view.voice.ttsEngine = 'azure';
+        view.ai.useAzureSpeech = true;
+        view.keysSaved.speechKey = false;
+      }),
     ],
     [
       'the voice is changed to another',
@@ -1928,7 +1936,6 @@ describe('the voice system: the Azure voice', () => {
         view.ai.useAzureSpeech = true;
         view.keysSaved.speechKey = true;
       }),
-      ['The weather is fine.'],
     ],
     [
       'speaking is turned off',
@@ -1938,27 +1945,192 @@ describe('the voice system: the Azure voice', () => {
         view.ai.useAzureSpeech = true;
         view.keysSaved.speechKey = true;
       }),
-      [],
     ],
   ])(
-    'does not send the text to Azure when %s while the token is awaited',
-    async (_what, changed, said) => {
+    'withdraws the reply that waits for its token when %s: nothing is sent to Azure, no other voice takes it over, and the orb goes quiet at once',
+    async (_what, changed) => {
       const token = deferred<SpeechTokenResult | null>();
       const bed = await boot({
         settings: AZURE_VOICE,
         handlers: { 'ai:speechToken': () => token.promise },
       });
+      store().setOrb('thinking');
       bed.hooks.speak('The weather is fine.');
       await settle();
 
       store().setSettings(changed);
+      expect(ui()).toEqual({ listening: false, orb: 'idle', speaking: false });
       token.resolve(TOKEN);
       await settle();
 
       expect(hoisted.azureSpeak).not.toHaveBeenCalled();
-      expect(bed.synth.speak.mock.calls.map(([utterance]) => utterance.text)).toEqual(said);
+      expect(bed.synth.speak).not.toHaveBeenCalled();
+      expect(ui()).toEqual({ listening: false, orb: 'idle', speaking: false });
     },
   );
+
+  it('says the next reply as the settings say after a reply was withdrawn, and the token that comes late is for no one', async () => {
+    const token = deferred<SpeechTokenResult | null>();
+    const bed = await boot({
+      settings: AZURE_VOICE,
+      handlers: { 'ai:speechToken': () => token.promise },
+    });
+    bed.hooks.speak('The first reply.');
+    await settle();
+    store().setSettings(SYSTEM_VOICE);
+
+    bed.hooks.speak('The second reply.');
+    await settle();
+    token.resolve(TOKEN);
+    await settle();
+
+    expect(hoisted.azureSpeak).not.toHaveBeenCalled();
+    expect(bed.synth.speak.mock.calls.map(([utterance]) => utterance.text)).toEqual([
+      'The second reply.',
+    ]);
+  });
+
+  it('withdraws the reply for good when the permission is taken back and given again before the token comes: what was asked for before the permission was taken back is not sent', async () => {
+    const token = deferred<SpeechTokenResult | null>();
+    const bed = await boot({
+      settings: AZURE_VOICE,
+      handlers: { 'ai:speechToken': () => token.promise },
+    });
+    bed.hooks.speak('The weather is fine.');
+    await settle();
+
+    store().setSettings(
+      settingsWith((view) => {
+        view.voice.ttsEngine = 'azure';
+        view.ai.useAzureSpeech = false;
+        view.keysSaved.speechKey = true;
+      }),
+    );
+    store().setSettings(AZURE_VOICE);
+    token.resolve(TOKEN);
+    await settle();
+
+    expect(hoisted.azureSpeak).not.toHaveBeenCalled();
+    expect(bed.synth.speak).not.toHaveBeenCalled();
+  });
+
+  it('goes on to Azure when something else of the settings changes while the token is awaited: only the permission withdraws the reply', async () => {
+    const token = deferred<SpeechTokenResult | null>();
+    const bed = await boot({
+      settings: AZURE_VOICE,
+      handlers: { 'ai:speechToken': () => token.promise },
+    });
+    bed.hooks.speak('The weather is fine.');
+    await settle();
+
+    store().setSettings(
+      settingsWith((view) => {
+        view.voice.ttsEngine = 'azure';
+        view.voice.earcons = false;
+        view.ai.useAzureSpeech = true;
+        view.keysSaved.speechKey = true;
+      }),
+    );
+    token.resolve(TOKEN);
+    await settle();
+
+    expect(hoisted.azureSpeak).toHaveBeenCalledTimes(1);
+    expect(hoisted.azureSpeak.mock.calls[0]?.[2]).toBe('The weather is fine.');
+  });
+
+  it('does not cut a reply that is already being said when the settings change: only the reply that still waits for its token is taken back', async () => {
+    const bed = await boot({ settings: AZURE_VOICE, handlers: { 'ai:speechToken': () => TOKEN } });
+    bed.hooks.speak('The weather is fine.');
+    await settle();
+    hoisted.azureSpeak.mock.calls[0]?.[3]?.onStart();
+    // Every new reply cancels what came before it, so the speaker has been told to cancel once already.
+    const cancelled = hoisted.azureCancel.mock.calls.length;
+
+    store().setSettings(SYSTEM_VOICE);
+
+    expect(hoisted.azureCancel).toHaveBeenCalledTimes(cancelled);
+    expect(ui().speaking).toBe(true);
+  });
+
+  it.each([
+    [
+      'the switch of Azure Speech is turned off',
+      (view: AssistantSettings) => {
+        view.ai.useAzureSpeech = false;
+      },
+    ],
+    [
+      'the key of Azure Speech is deleted',
+      (view: AssistantSettings) => {
+        view.keysSaved.speechKey = false;
+      },
+    ],
+    [
+      'the voice is changed to another',
+      (view: AssistantSettings) => {
+        view.voice.ttsEngine = 'system';
+      },
+    ],
+    [
+      'speaking is turned off',
+      (view: AssistantSettings) => {
+        view.voice.ttsEnabled = false;
+      },
+    ],
+  ])(
+    'looks at the permission once more right before the text goes, though nothing told the voice system that it changed: %s',
+    async (_what, change) => {
+      const token = deferred<SpeechTokenResult | null>();
+      const wired = settingsWith((view) => {
+        view.voice.ttsEngine = 'azure';
+        view.ai.useAzureSpeech = true;
+        view.keysSaved.speechKey = true;
+      });
+      const bed = await boot({
+        settings: wired,
+        handlers: { 'ai:speechToken': () => token.promise },
+      });
+      store().setOrb('thinking');
+      bed.hooks.speak('The weather is fine.');
+      await settle();
+
+      // The settings change under the voice system: the store does not say so.
+      change(wired);
+      token.resolve(TOKEN);
+      await settle();
+
+      expect(hoisted.azureSpeak).not.toHaveBeenCalled();
+      expect(bed.synth.speak).not.toHaveBeenCalled();
+      expect(ui()).toEqual({ listening: false, orb: 'idle', speaking: false });
+    },
+  );
+
+  it('tells the loop that the answer that waits for the token is over when the permission is taken back, so that a conversation goes on and does not wait for a speech that was withdrawn', async () => {
+    const token = deferred<SpeechTokenResult | null>();
+    const bed = await boot({
+      settings: AZURE_VOICE,
+      handlers: { 'ai:speechToken': () => token.promise },
+    });
+    bed.submit.mockResolvedValue({ speech: 'It is ten o clock.' });
+    bed.system.toggleConversation();
+    await settle();
+    const first = bed.open(0);
+    await settle();
+    bed.utter(first);
+    recognition(0).decoded('what time is it');
+    await settle();
+    expect(bed.fake.inputsOf('ai:speechToken')).toHaveLength(1);
+    expect(hoisted.openMic).toHaveBeenCalledTimes(1);
+
+    store().setSettings(SYSTEM_VOICE);
+    await settle();
+
+    // The conversation listens for the next request, as it does when an answer has been said.
+    expect(hoisted.openMic).toHaveBeenCalledTimes(2);
+    expect(store().conversation).toBe(true);
+    expect(bed.synth.speak).not.toHaveBeenCalled();
+    expect(hoisted.azureSpeak).not.toHaveBeenCalled();
+  });
 });
 
 describe('the voice system: the natural voice', () => {

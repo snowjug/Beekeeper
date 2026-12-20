@@ -181,6 +181,9 @@ export class AiService implements AnswerStreamer {
   async speechToken(): Promise<SpeechTokenResult | null> {
     if (!this.deps.settings().ai.useAzureSpeech) return null;
     const result = await this.fetchSpeechToken(false);
+    // The request to Azure takes seconds, and the switch can be turned off, or the key deleted, in them: what is handed over is what is
+    // allowed when it is handed over, and not what was allowed when the request was made.
+    if (!this.deps.settings().ai.useAzureSpeech || !this.deps.keys.get('speech')) return null;
     return typeof result === 'string' ? null : result;
   }
 

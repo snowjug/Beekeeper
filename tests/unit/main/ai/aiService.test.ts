@@ -784,6 +784,57 @@ describe('Azure Speech token', () => {
     expect(bad.message).toMatch(/region/i);
   });
 
+  // c-adv 213635 F1: a request to Azure takes seconds, and the user can take the permission back in them. What is handed over is what is
+  // allowed when it is handed over, and not what was allowed when the request was made.
+  describe('when the permission is taken back while the token is asked for', () => {
+    /** The answer of Azure, which the test gives when it wants; and the settings and the key, which it changes. */
+    function pending() {
+      let answer: (response: Response) => void = () => undefined;
+      const response = new Promise<Response>((resolve) => {
+        answer = resolve;
+      });
+      const options = {
+        ai: { speechRegion: 'westeurope' } as Partial<Settings['ai']>,
+        keys: { ...keys } as Partial<Record<'speech' | 'openai', string>>,
+      };
+      const fetchMock = vi.fn(() => response);
+      const { ai } = service({ ...options, fetch: fetchMock });
+      return { ai, options, fetchMock, answer: (token: string) => answer(new Response(token)) };
+    }
+
+    it('hands over no token when the switch is turned off before it arrives', async () => {
+      const { ai, options, fetchMock, answer } = pending();
+      const asked = ai.speechToken();
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+
+      options.ai.useAzureSpeech = false;
+      answer('token-abc');
+
+      await expect(asked).resolves.toBeNull();
+    });
+
+    it('hands over no token when the key is deleted before it arrives', async () => {
+      const { ai, options, answer } = pending();
+      const asked = ai.speechToken();
+
+      delete options.keys.speech;
+      answer('token-abc');
+
+      await expect(asked).resolves.toBeNull();
+    });
+
+    it('hands over the token when nothing was taken back, and when the switch was turned off and on again, which is what is allowed now', async () => {
+      const { ai, options, answer } = pending();
+      const asked = ai.speechToken();
+
+      options.ai.useAzureSpeech = false;
+      options.ai.useAzureSpeech = true;
+      answer('token-abc');
+
+      await expect(asked).resolves.toMatchObject({ token: 'token-abc', region: 'westeurope' });
+    });
+  });
+
   it('test() explains rejected keys and network failures', async () => {
     const rejected = service({
       ai: { speechRegion: 'westeurope' },
