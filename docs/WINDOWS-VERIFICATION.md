@@ -1035,7 +1035,9 @@ The question that a task asks (an address, a choice) has an **Answer by voice** 
     `what do you remember` still lists "my cat is Mo" (it was not forgotten, and Beekeeper did not ask "Which one?"). Do the same by
     typing `forget that` in the bar while a task runs or waits for you: the task is stopped and the memory is as it was. Then, with
     no task, say `what do you remember` and `forget that`: the memory is forgotten ("Forgotten"). While a task runs,
-    `forget number 1` and the **Forget it** button of the card still forget it (they are only the memory's).
+    `forget number 1` and the **Forget it** button of the card still forget it (they are only the memory's). With a memory shown,
+    say `put the PC to sleep` and press the button of its card: while its countdown of ten seconds runs, say `forget that`: the
+    countdown is cancelled and the PC does not go to sleep, and the memory is as it was.
 
 ## HiveGuardian
 

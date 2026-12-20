@@ -864,12 +864,13 @@ All notable changes to Beekeeper are documented here. The format follows
   the question stays on its card. What says more than the stop words (`stop at the second one`, `close the window`) or something
   else (`Chrome`) is still the answer. A stop that the recognizer hears wrongly is an answer, and so are the stop words of other
   languages than English.
-- **"Forget that" stops a task that you told to stop, also when Beekeeper has just shown what it remembers.** The memory is asked first
-  of what is said, and "forget that" is a request of the memory when it has just shown you a list: it forgot a memory, or asked which
-  one, or said that read-only mode is on, and the stop never ran, so the task went on. While a task runs, is paused or waits for you, a
-  request that is no more than a stop (`stop`, `cancel`, `never mind`, `forget that`) is the stop, typed or spoken, and the memory is
-  not asked; forget a memory then with `forget number 2` or the button of its card. What you say to the question of a task and that is
-  a stop is sent as `stop`, and not as the words that were said.
+- **"Forget that" stops a task that you told to stop, or a restart that counts down, also when Beekeeper has just shown what it remembers.**
+  The memory is asked first of what is said, and "forget that" is a request of the memory when it has just shown you a list: it forgot a
+  memory, or asked which one, or said that read-only mode is on, and the stop never ran, so the task went on, or the PC restarted when the
+  countdown of its restart ended. While a task runs, is paused or waits for you, or while a question waits for a click, a restart or a shutdown
+  counts down or an action runs, a request that is no more than a stop (`stop`, `cancel`, `never mind`, `forget that`) is the stop, typed or
+  spoken, and the memory is not asked; forget a memory then with `forget number 2` or the button of its card. What you say to the question
+  of a task and that is a stop is sent as `stop`, and not as the words that were said.
 
 ## [1.1.1] - 2026-11-11
 

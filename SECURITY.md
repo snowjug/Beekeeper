@@ -183,13 +183,14 @@ architecture is built around "renderers cannot do anything the main process has 
   recognizer hears wrongly is an answer, and so are the stop words of other languages than English (the command reads Hindi words
   in the main process, which the bar cannot ask). It is also ended, with nothing sent, by any stop and by the question going away
   (answered by typing, the task ended, the bar cleared), and it goes to the question whose button was pressed, by its number.
-- **While a task is under way, a stop is the stop, whoever else could take its words.** "Forget that" is a request to the memory when
-  it has just shown you a list, and a stop in the same words. The memory is asked first of what is said, so it would have forgotten a
-  memory (or asked which one, or said that read-only mode is on) and the stop would never have run. While a task runs, is paused or
-  waits for you (the Queen says so), a request that is no more than a stop (`stop`, `cancel`, `never mind`, `forget that`, as the
-  `stop` command reads them) is not given to the memory: it goes to the `stop` command, typed or spoken. Everything else that is said
-  to the memory (`remember that ...`, `what do you remember`, `forget number 2`, the Forget button of a card) is its own as before.
-  If the Queen cannot say whether a task is under way, a stop is taken as one that is.
+- **While something is under way that a stop would end, a stop is the stop, whoever else could take its words.** "Forget that" is a request
+  to the memory when it has just shown you a list, and a stop in the same words. The memory is asked first of what is said, so it would have
+  forgotten a memory (or asked which one, or said that read-only mode is on) and the stop would never have run. While a task runs, is paused
+  or waits for you (the Queen says so), or while a confirmation waits for a click, counts down (a restart, a shutdown, sleep: ten seconds
+  that you can cancel) or runs (the confirmations of the application say so), a request that is no more than a stop (`stop`, `cancel`,
+  `never mind`, `forget that`, as the `stop` command reads them) is not given to the memory: it goes to the `stop` command, typed or
+  spoken, which ends all of them. Everything else that is said to the memory (`remember that ...`, `what do you remember`,
+  `forget number 2`, the Forget button of a card) is its own as before. If what is under way cannot be told, a stop is taken as one that is.
 - **Dangerous actions need confirmation.** Shutdown, restart, sleep, empty recycle bin and force
   close always ask first; power actions add a 10 second cancel countdown.
 - **One emergency stop.** Esc and the `stop` command end everything that runs on your behalf
