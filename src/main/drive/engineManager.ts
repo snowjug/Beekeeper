@@ -17,7 +17,6 @@ import {
 } from '@shared/hive/engine';
 import { failureForLog } from '@shared/failure';
 import type { Logger } from '@shared/logger';
-import { failureForLog } from '@shared/failure';
 import { describeDownloadError, DownloadError, downloadVerified } from '../speech/download';
 
 export type ArchiveExtractor = (

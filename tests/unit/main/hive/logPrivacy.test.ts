@@ -20,8 +20,6 @@ const LOOKED_AT = ['src/main'];
  * the test below fails when it has none, so that a file that was mended is taken off this list.
  */
 const LEFT_OUT: Readonly<Record<string, string>> = {
-  'src/main/app.ts':
-    'the composition root: five of its calls still hand over an error or a reason; its owner changes them',
   'src/main/ipc/handlers.ts':
     'app:log writes the message and the stack that a window sends as they come: the senders in src/renderer give kinds first',
 };

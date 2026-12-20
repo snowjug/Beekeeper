@@ -18,6 +18,7 @@ import {
 } from 'electron';
 import type { StatusCard } from '@shared/cards';
 import { emptyUsageFile, UsageFileSchema, type UsageFile } from '@shared/ai/usage';
+import { failureForLog, listed } from '@shared/failure';
 import { DESKDIVE_VERSION, engineSpecFor } from '@shared/hive/engine';
 import type { UpdateState } from '@shared/ipc/types';
 import { APP_ID } from '@shared/constants';
@@ -407,7 +408,7 @@ export function bootstrap(mainDir: string): AppContext {
   });
   const startCircle = (source: string): void => {
     // The OCR engine sleeps when idle: wake it while the screen is being captured.
-    ocr.warmUp().catch((error: unknown) => logger.warn('OCR warm-up failed', error));
+    ocr.warmUp().catch((error: unknown) => logger.warn('OCR warm-up failed', failureForLog(error)));
     void circle.toggle(source);
   };
   // Feature modules (speech, Capture Studio, dictation) are created after the IPC router exists.
@@ -802,7 +803,7 @@ export function bootstrap(mainDir: string): AppContext {
 
   // ---- resilience: sleep/resume, display changes, crashes -------------------------------------------
   const recover = (reason: string): void => {
-    logger.info(`Re-registering hotkeys and timers after ${reason}`);
+    logger.info(`Re-registering hotkeys and timers after ${listed(reason, ['resume', 'unlock'])}`);
     hotkeys.refresh();
     timers.start();
     assistant.reposition();
@@ -818,9 +819,11 @@ export function bootstrap(mainDir: string): AppContext {
   screen.on('display-added', () => assistant.reposition());
   screen.on('display-removed', () => assistant.reposition());
   screen.on('display-metrics-changed', () => assistant.reposition());
-  process.on('uncaughtException', (error) => logger.error('Uncaught exception (recovered)', error));
+  process.on('uncaughtException', (error) =>
+    logger.error('Uncaught exception (recovered)', failureForLog(error)),
+  );
   process.on('unhandledRejection', (reason) =>
-    logger.error('Unhandled rejection (recovered)', reason),
+    logger.error('Unhandled rejection (recovered)', failureForLog(reason)),
   );
   app.on('window-all-closed', () => {
     // Beekeeper lives in the tray: closing windows must not quit the app.
@@ -869,7 +872,9 @@ export function bootstrap(mainDir: string): AppContext {
   setTimeout(() => {
     system
       .refreshApps()
-      .catch((error: unknown) => logger.warn('Indexing the installed apps failed', error));
+      .catch((error: unknown) =>
+        logger.warn('Indexing the installed apps failed', failureForLog(error)),
+      );
   }, 3000);
   if (!settings.get().onboarding.completed) openers.openOnboarding();
   updates.start();
