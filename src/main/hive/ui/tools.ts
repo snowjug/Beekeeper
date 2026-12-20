@@ -744,6 +744,11 @@ export function createUiTools(host: UiToolsHost): UiTools {
           // it points from, and what that read held back, are not handed on then.
           const takenWhileDrawing = await takenOver(ctx.signal, since);
           if (takenWhileDrawing !== null) return takeoverFailure(taskId, ctx, takenWhileDrawing);
+          // The screen may have been taken back, or a rule changed, while the mark was drawn and the engine was asked after it: the
+          // name of the control comes from a read that was held to the rules before that, and it is held to them once more as the last
+          // thing before it is handed on, as the reads are (`ui-read`). The mark stays until it goes away by itself.
+          const lastWord = stillAllowed({ window: there, read: got.read, programs: got.programs });
+          if (!lastWord.ok) return host.failure(ctx, lastWord.message);
           return {
             cards: [
               host.note(
