@@ -727,7 +727,10 @@ const DOWNLOADS: Array<[string, () => Promise<{ bed: Bed; finish: () => void }>]
 ];
 
 /** What the main process reports of the speech packs while the pack of Whisper is being downloaded: `received` tenths of it are there. */
-function speechDownloading(received = 1): SpeechState {
+function speechDownloading(
+  received = 1,
+  phase: 'downloading' | 'verifying' | 'extracting' = 'downloading',
+): SpeechState {
   const base = speechState([]);
   return {
     ...base,
@@ -735,13 +738,57 @@ function speechDownloading(received = 1): SpeechState {
       ...base.packs,
       'whisper-small': {
         ...base.packs['whisper-small'],
-        state: 'downloading',
+        state: phase,
         receivedBytes: received,
         totalBytes: 10,
       },
     },
   };
 }
+
+/** What the main process reports of the small offline model while it is downloaded: `received` tenths of it are there. */
+const modelDownloading = (received = 1): VoiceModelState => ({
+  ...modelStatus('downloading'),
+  receivedBytes: received,
+  totalBytes: 10,
+});
+
+/**
+ * The two downloads as the bar finds them when the user asks to listen and one that Settings began is under way already: what is on the
+ * bar is its progress, with no button; `finish` is the end of the download.
+ */
+const RUNNING: Array<[string, () => Promise<{ bed: Bed; finish: () => void }>]> = [
+  [
+    'the speech packs',
+    async () => {
+      const bed = await boot({
+        packs: [],
+        handlers: { 'speech:status': () => speechDownloading(3) },
+      });
+      return { bed, finish: () => bed.fake.emit('speech:state', speechState(['whisper-small'])) };
+    },
+  ],
+  [
+    'the small offline model',
+    async () => {
+      let status = modelDownloading(3);
+      const bed = await boot({
+        packs: [],
+        settings: settingsWith((view) => {
+          view.voice.sttEngine = 'offline';
+        }),
+        handlers: { 'voice:modelStatus': () => status },
+      });
+      return {
+        bed,
+        finish: () => {
+          status = modelStatus('ready');
+          bed.fake.emit('voice:modelProgress', status);
+        },
+      };
+    },
+  ],
+];
 
 /** The two downloads, where the first answer to the request for them is that all of it is there already (it was installed meanwhile): no event says so. */
 const INSTALLED_MEANWHILE: Array<[string, () => Promise<Bed>]> = [
@@ -1059,6 +1106,193 @@ describe('the voice system: the download of the speech model', () => {
     await settle();
 
     expect(store().notice).toBe(other);
+  });
+
+  // c-adv 123644 F2, and the review of the download that Settings began: a download that is under way already is the one that the capture
+  // waits for. Nobody has to press anything, the bar shows its progress, and the capture goes on when it is over.
+  describe('that was under way already when the user asked to listen', () => {
+    it.each(RUNNING)(
+      'opens the microphone by itself when the download of %s finishes, and has asked for nothing to begin',
+      async (_name, make) => {
+        const { bed, finish } = await make();
+        await bed.hooks.startListening('hotkey');
+        expect(store().notice?.text).toMatch(/^Downloading .* 30%$/);
+        expect(store().notice?.actionLabel).toBeUndefined();
+        await settle();
+        expect(hoisted.openMic).not.toHaveBeenCalled();
+
+        finish();
+        await settle();
+
+        expect(hoisted.openMic).toHaveBeenCalledTimes(1);
+        expect(store().notice).toBeNull();
+        expect(bed.fake.inputsOf('speech:ensurePack')).toEqual([]);
+        expect(bed.fake.inputsOf('voice:modelEnsure')).toEqual([]);
+      },
+    );
+
+    it.each(['verifying', 'extracting'] as const)(
+      'shows the progress of the pack with no button while it is %s, and goes on when it is ready',
+      async (phase) => {
+        const bed = await boot({
+          packs: [],
+          handlers: { 'speech:status': () => speechDownloading(3, phase) },
+        });
+        await bed.hooks.startListening('hotkey');
+        expect(store().notice).toMatchObject({
+          text: 'Downloading the voice recognition model... 30%',
+          tone: 'info',
+        });
+        expect(store().notice?.actionLabel).toBeUndefined();
+
+        bed.fake.emit('speech:state', speechDownloading(6, phase));
+        expect(store().notice?.text).toBe('Downloading the voice recognition model... 60%');
+        bed.fake.emit('speech:state', speechState(['whisper-small']));
+        await settle();
+
+        expect(hoisted.openMic).toHaveBeenCalledTimes(1);
+      },
+    );
+
+    it.each(RUNNING)(
+      'does not open the microphone when the download of %s finishes after a stop',
+      async (_name, make) => {
+        const { bed, finish } = await make();
+        await bed.hooks.startListening('hotkey');
+        bed.hooks.stopListening(false);
+
+        finish();
+        await settle();
+
+        expect(hoisted.openMic).not.toHaveBeenCalled();
+        expect(store().notice).toBeNull();
+      },
+    );
+
+    it.each(RUNNING)(
+      'goes on as the conversation that was asked for when the download of %s finishes',
+      async (_name, make) => {
+        const { bed, finish } = await make();
+        bed.system.toggleConversation();
+        await settle();
+        expect(store().notice?.actionLabel).toBeUndefined();
+
+        finish();
+        await settle();
+
+        expect(hoisted.openMic).toHaveBeenCalledTimes(1);
+        expect(store().conversation).toBe(true);
+      },
+    );
+
+    // The download that was cancelled in Settings meanwhile is not begun again by the bar: the user did not ask for it.
+    it.each([
+      [
+        'the speech packs',
+        () => {
+          let asked = 0;
+          return boot({
+            packs: [],
+            handlers: {
+              'speech:status': () => {
+                asked += 1;
+                return asked === 1 ? speechDownloading(3) : speechState([]);
+              },
+            },
+          });
+        },
+      ],
+      [
+        'the small offline model',
+        () => {
+          let asked = 0;
+          return boot({
+            packs: [],
+            settings: settingsWith((view) => {
+              view.voice.sttEngine = 'offline';
+            }),
+            handlers: {
+              'voice:modelStatus': () => {
+                asked += 1;
+                return asked === 1 ? modelDownloading(3) : modelStatus('missing');
+              },
+            },
+          });
+        },
+      ],
+    ])(
+      'offers the download of %s again, and begins none, when it is gone by the time its state is asked',
+      async (_name, make) => {
+        const bed = await make();
+        await bed.hooks.startListening('hotkey');
+        await settle();
+
+        expect(store().notice?.actionLabel).toBe('Download');
+        expect(bed.fake.inputsOf('speech:ensurePack')).toEqual([]);
+        expect(bed.fake.inputsOf('voice:modelEnsure')).toEqual([]);
+        expect(hoisted.openMic).not.toHaveBeenCalled();
+      },
+    );
+
+    // The download ends between the moment that the bar saw it under way and the moment that it asks for its state: no event comes for it.
+    it.each([
+      [
+        'the speech packs',
+        () => {
+          let asked = 0;
+          return boot({
+            packs: [],
+            handlers: {
+              'speech:status': () => {
+                asked += 1;
+                return asked === 1 ? speechDownloading(3) : speechState(['whisper-small']);
+              },
+            },
+          });
+        },
+      ],
+      [
+        'the small offline model',
+        () => {
+          let asked = 0;
+          return boot({
+            packs: [],
+            settings: settingsWith((view) => {
+              view.voice.sttEngine = 'offline';
+            }),
+            handlers: {
+              'voice:modelStatus': () => {
+                asked += 1;
+                return asked === 1 ? modelDownloading(3) : modelStatus('ready');
+              },
+            },
+          });
+        },
+      ],
+    ])(
+      'goes on when the answer to the request for the state of %s is that it is there already',
+      async (_name, make) => {
+        const bed = await make();
+        await bed.hooks.startListening('hotkey');
+        await settle();
+
+        expect(hoisted.openMic).toHaveBeenCalledTimes(1);
+        expect(store().notice).toBeNull();
+      },
+    );
+
+    it.each(DOWNLOADS)(
+      'asks for no more than the offer needs when nothing is under way for %s: the button begins it',
+      async (_name, make) => {
+        const { bed } = await make();
+        await bed.hooks.startListening('hotkey');
+        await settle();
+
+        // The state of the packs at the start of the page, and the state of the small model when the capture is asked for.
+        expect(bed.fake.inputsOf('speech:status')).toHaveLength(1);
+        expect(bed.fake.inputsOf('voice:modelStatus')).toHaveLength(1);
+      },
+    );
   });
 });
 
@@ -3843,6 +4077,46 @@ describe('the voice system: the answer to the question of a task', () => {
         startedAt: 1,
       });
       store().notice?.onAction?.();
+      await settle();
+
+      expect(hoisted.openMic).not.toHaveBeenCalled();
+      expect(store().answering).toBeNull();
+    },
+  );
+
+  // The download that Settings began is under way already when the user asks to answer the question out loud.
+  it.each(RUNNING)(
+    'goes on for the question when the download of %s that was under way already finishes: what is said then is its answer, and no request',
+    async (_name, make) => {
+      const { bed, finish } = await make();
+      store().upsertTask(QUESTION);
+      await bed.hooks.listenForAnswer('t1', 3);
+      expect(store().notice?.actionLabel).toBeUndefined();
+
+      finish();
+      await settle();
+
+      expect(hoisted.openMic).toHaveBeenCalledTimes(1);
+      expect(store().answering).toEqual({ taskId: 't1', questionId: 3 });
+    },
+  );
+
+  it.each(RUNNING)(
+    'does not listen when the download of %s that was under way already finishes after the question was answered some other way',
+    async (_name, make) => {
+      const { bed, finish } = await make();
+      store().upsertTask(QUESTION);
+      await bed.hooks.listenForAnswer('t1', 3);
+      // The user types the answer meanwhile: the question is gone.
+      store().upsertTask({
+        id: 't1',
+        instruction: QUESTION.instruction,
+        state: 'running',
+        steps: [],
+        startedAt: 1,
+      });
+
+      finish();
       await settle();
 
       expect(hoisted.openMic).not.toHaveBeenCalled();

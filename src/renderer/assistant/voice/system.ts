@@ -4,11 +4,12 @@ import { MAX_ANSWER_CHARS } from '@shared/hive/task';
 import type { Bridge } from '@shared/ipc/bridge';
 import type {
   AssistantShowEvent,
+  SpeechPackState,
   SpeechState,
   SpeechTokenResult,
   VoiceModelState,
 } from '@shared/ipc/types';
-import { SPEECH_PACK_IDS, whisperPackFor } from '@shared/speech/packs';
+import { SPEECH_PACK_IDS, whisperPackFor, type SpeechPackId } from '@shared/speech/packs';
 import { bargeInAvailable, resolveEngines, type EngineAvailability } from '@shared/voiceEngines';
 import {
   EndpointDetector,
@@ -107,6 +108,13 @@ const DOWNLOAD_FAILED =
 /** Whether Azure Speech may hear the user: it is the engine that was chosen, and the switch that lets what is heard go to it is on. */
 function azureWanted(settings: AssistantSettings | null): boolean {
   return settings?.voice.sttEngine === 'azure' && settings.ai.useAzureSpeech;
+}
+
+/** Whether a pack is being downloaded, checked or unpacked: the bar has nothing to offer for it, only to wait for it. */
+function packWorking(entry: SpeechPackState | undefined): boolean {
+  return (
+    entry?.state === 'downloading' || entry?.state === 'verifying' || entry?.state === 'extracting'
+  );
 }
 
 /** Whether the bar still shows this question, which is what its button is on. */
@@ -452,13 +460,20 @@ export function createVoiceSystem({ bridge, submit, answer, barge }: VoiceSystem
     settle(answer);
   };
 
-  const startModelDownload = (restart: Restart): Promise<void> =>
+  /** The download of the small offline model, followed from the answer to `ask`: to the request for it, or to the request for its state. */
+  const followModelDownload = (
+    restart: Restart,
+    ask: () => Promise<VoiceModelState>,
+  ): Promise<void> =>
     followDownload<VoiceModelState>(restart, {
       follow: (onState) => bridge.on('voice:modelProgress', onState),
-      ask: () => bridge.invoke('voice:modelEnsure'),
+      ask,
       done: (state) => state.state === 'ready',
       notice: (state) => modelNotice(state, restart),
     });
+
+  const startModelDownload = (restart: Restart): Promise<void> =>
+    followModelDownload(restart, () => bridge.invoke('voice:modelEnsure'));
 
   const whisperPack = () =>
     whisperPackFor(store.getState().settings?.voice.whisperModel ?? 'small');
@@ -466,7 +481,7 @@ export function createVoiceSystem({ bridge, submit, answer, barge }: VoiceSystem
   /** What the bar says of the download of the speech pack: the offer of it, its progress, or its failure. */
   const speechNotice = (state: SpeechState | null, restart: Restart): Notice => {
     const entry = state?.packs[whisperPack()];
-    const downloading = entry?.state === 'downloading' || entry?.state === 'verifying';
+    const downloading = packWorking(entry);
     const percent =
       entry && entry.totalBytes > 0
         ? Math.round((entry.receivedBytes / entry.totalBytes) * 100)
@@ -488,12 +503,16 @@ export function createVoiceSystem({ bridge, submit, answer, barge }: VoiceSystem
     };
   };
 
-  const startSpeechDownload = (restart: Restart): Promise<void> => {
+  /** The download of the speech pack, followed from the answer to `ask`: to the request for it, or to the request for the state of the packs. */
+  const followSpeechDownload = (
+    restart: Restart,
+    ask: (pack: SpeechPackId) => Promise<SpeechState>,
+  ): Promise<void> => {
     const pack = whisperPack();
     return followDownload<SpeechState>(restart, {
       follow: (onState) => bridge.on('speech:state', onState),
       ask: async () => {
-        const state = await bridge.invoke('speech:ensurePack', { pack });
+        const state = await ask(pack);
         // A pack that is installed already is answered as ready and no event says so: what is known of the packs has to know it
         // before the capture goes on.
         if (state.packs[pack].state === 'ready') speechState = state;
@@ -503,6 +522,9 @@ export function createVoiceSystem({ bridge, submit, answer, barge }: VoiceSystem
       notice: (state) => speechNotice(state, restart),
     });
   };
+
+  const startSpeechDownload = (restart: Restart): Promise<void> =>
+    followSpeechDownload(restart, (pack) => bridge.invoke('speech:ensurePack', { pack }));
 
   /** Nothing is heard and nothing is read: the bar is quiet again. */
   const quiet = (): void => {
@@ -794,14 +816,19 @@ export function createVoiceSystem({ bridge, submit, answer, barge }: VoiceSystem
             ? { taskId: route.taskId, questionId: route.questionId }
             : null,
       };
+      const offline = settings?.voice.sttEngine === 'offline';
       store
         .getState()
-        .setNotice(
-          settings?.voice.sttEngine === 'offline'
-            ? modelNotice(status, restart)
-            : speechNotice(speechState, restart),
-        );
+        .setNotice(offline ? modelNotice(status, restart) : speechNotice(speechState, restart));
       dispatch({ type: 'micFailed', epoch });
+      // A download that is under way already (the user began it in Settings) is what this capture waits for: it goes on when that one is
+      // over, and the bar shows its progress meanwhile. Only the state of the download is asked for: one that was cancelled meanwhile is
+      // not begun again for the user.
+      if (offline && status.state === 'downloading') {
+        void followModelDownload(restart, () => bridge.invoke('voice:modelStatus'));
+      } else if (!offline && packWorking(speechState?.packs[whisperPack()])) {
+        void followSpeechDownload(restart, () => bridge.invoke('speech:status'));
+      }
       return null;
     }
     if (engine === 'whisper') warmUp({ listening: true });
