@@ -1,0 +1,596 @@
+import { describe, expect, it } from 'vitest';
+import type { Card, StatusCard, TextCard } from '@shared/cards';
+import {
+  MEMORY_LIMITS,
+  type MemoryItem,
+  type MemoryKind,
+  type MemoryRefusal,
+  type MemoryResult,
+  type MemoryState,
+  type MemoryView,
+} from '@shared/memory/types';
+import { MemoryAssistant } from '../../../../src/main/memory/assistant';
+import type { MemoryStorePort } from '../../../../src/main/memory/ports';
+import { parseMemoryRequest, type MemoryRequest } from '../../../../src/main/memory/grammar';
+
+/** A store that keeps its memories in a list, and that any call may be made to refuse. */
+class FakeStore implements MemoryStorePort {
+  items: MemoryItem[] = [];
+  state: MemoryState = 'ready';
+  enabled = true;
+  private = false;
+  generation = 0;
+  refuse: MemoryRefusal | null = null;
+  readonly calls: string[] = [];
+  private count = 0;
+
+  view(): MemoryView {
+    return {
+      state: this.state,
+      enabled: this.enabled,
+      private: this.private,
+      items: this.state === 'ready' ? [...this.items] : [],
+    };
+  }
+
+  add(text: string, version = 1): MemoryItem {
+    this.count += 1;
+    const item: MemoryItem = {
+      id: `memory-${String(this.count).padStart(4, '0')}`,
+      version,
+      kind: 'fact',
+      text,
+      createdAt: 1_000 * this.count,
+      updatedAt: 1_000 * this.count,
+    };
+    this.items.push(item);
+    return item;
+  }
+
+  remember(text: string, kind: MemoryKind = 'fact'): Promise<MemoryResult<{ item: MemoryItem }>> {
+    this.calls.push(`remember ${text} ${kind}`);
+    if (this.refuse !== null) return Promise.resolve({ ok: false, reason: this.refuse });
+    if (!this.enabled) return Promise.resolve({ ok: false, reason: 'off' });
+    if (this.private) return Promise.resolve({ ok: false, reason: 'private' });
+    return Promise.resolve({ ok: true, item: this.add(text) });
+  }
+
+  forget(id: string, version: number): Promise<MemoryResult> {
+    this.calls.push(`forget ${id} ${version}`);
+    if (this.refuse !== null) return Promise.resolve({ ok: false, reason: this.refuse });
+    if (this.private) return Promise.resolve({ ok: false, reason: 'private' });
+    const found = this.items.find((item) => item.id === id);
+    if (found === undefined) return Promise.resolve({ ok: false, reason: 'not-found' });
+    if (found.version !== version) return Promise.resolve({ ok: false, reason: 'stale' });
+    this.items = this.items.filter((item) => item.id !== id);
+    this.generation += 1;
+    return Promise.resolve({ ok: true });
+  }
+
+  forgetAll(): Promise<MemoryResult> {
+    this.calls.push('forgetAll');
+    return Promise.resolve({ ok: true });
+  }
+
+  startFresh(): Promise<MemoryResult> {
+    this.calls.push('startFresh');
+    return Promise.resolve({ ok: true });
+  }
+}
+
+const AT = new Date('2026-12-20T12:00:00Z');
+
+function setup() {
+  const store = new FakeStore();
+  const readOnly = { on: false };
+  let id = 0;
+  const assistant = new MemoryAssistant({
+    store,
+    readOnly: () => readOnly.on,
+    newId: () => `card-${(id += 1)}`,
+  });
+  /** Says words to the memory, as the assistant does with what the user typed or said. */
+  const say = (words: string, at: Date = AT) => {
+    const request = parseMemoryRequest(words);
+    if (request === null) throw new Error(`not a request to the memory: ${words}`);
+    return assistant.answer(request, at);
+  };
+  return { store, assistant, readOnly, say };
+}
+
+const statusOf = (cards: readonly Card[]): StatusCard => {
+  const card = cards[0];
+  if (card?.kind !== 'status') throw new Error(`not a status card: ${JSON.stringify(card)}`);
+  return card;
+};
+const textOf = (cards: readonly Card[]): TextCard => {
+  const card = cards[0];
+  if (card?.kind !== 'text') throw new Error(`not a text card: ${JSON.stringify(card)}`);
+  return card;
+};
+
+describe('MemoryAssistant: remembering', () => {
+  it('keeps what was said as a fact, shows it, and says only that it was remembered', async () => {
+    const { store, say } = setup();
+    const answer = await say('remember that my sister is called Maya');
+    expect(store.calls).toEqual(['remember my sister is called Maya fact']);
+    const card = statusOf(answer?.cards ?? []);
+    expect(card).toMatchObject({
+      tone: 'success',
+      title: 'Remembered',
+      detail: 'my sister is called Maya',
+    });
+    expect(card.actions).toEqual([{ type: 'command', label: 'Forget it', text: 'forget that' }]);
+    expect(answer?.speech).toBe('Remembered.');
+    expect(card.createdAt).toBe(AT.getTime());
+  });
+
+  it('never says what it remembered aloud, and does not put it where "copy that" would find it', async () => {
+    const { say } = setup();
+    const answer = await say('remember that the gate code is the year of my birth');
+    expect(answer?.speech).not.toMatch(/gate|birth/);
+    expect(JSON.stringify(answer?.cards.map((card) => card.copyText))).not.toMatch(/gate|birth/);
+  });
+
+  it.each([
+    ['off', 'Memory is off', /Settings > Memory/],
+    ['private', 'This is a private session', /private/],
+    ['locked', 'I cannot open my memory', /start fresh/i],
+    ['damaged', 'My memory file is damaged', /start fresh/i],
+    ['unavailable', 'I cannot reach my memory right now', /try again/i],
+    ['full', 'My memory is full', /forget/i],
+    ['invalid', 'That is too long to remember', /300/],
+    ['write-failed', 'I could not save that', /nothing was changed/i],
+    ['unknown-outcome', 'I am not sure that was saved', /Settings > Memory/],
+  ] as const)(
+    'says why it did not remember, when the memory refuses with %s',
+    async (reason, title, detail) => {
+      const { store, say } = setup();
+      store.refuse = reason;
+      const answer = await say('remember that the printer is on the second floor');
+      const card = statusOf(answer?.cards ?? []);
+      expect(card.title).toBe(title);
+      expect(card.detail).toMatch(detail);
+      expect(card.tone).not.toBe('success');
+      // What was said is not repeated in a refusal, on the card or aloud.
+      expect(JSON.stringify(answer)).not.toContain('printer');
+      expect(answer?.speech).toBeTruthy();
+    },
+  );
+
+  it('does not offer to forget what was not kept: a "forget that" after a refusal is not the memory\'s', async () => {
+    const { store, say } = setup();
+    store.refuse = 'full';
+    await say('remember that the printer is on the second floor');
+    store.refuse = null;
+    expect(await say('forget that')).toBeNull();
+  });
+});
+
+describe('MemoryAssistant: asking what is remembered', () => {
+  it('says that there is nothing yet, and how to teach it', async () => {
+    const { say } = setup();
+    const answer = await say('what do you remember');
+    expect(statusOf(answer?.cards ?? [])).toMatchObject({
+      title: 'I do not remember anything yet',
+      detail: expect.stringContaining('remember that') as string,
+    });
+    expect(answer?.speech).toBe('I do not remember anything yet.');
+  });
+
+  it('lists the newest first, numbered, and says only how many aloud', async () => {
+    const { store, say } = setup();
+    store.add('I prefer Edge');
+    store.add('my cat is Mo');
+    store.add('the printer is on the second floor');
+    const answer = await say('what do you remember');
+    const card = textOf(answer?.cards ?? []);
+    expect(card.title).toBe('What I remember');
+    expect(card.markdown).toBe(
+      '1. the printer is on the second floor\n2. my cat is Mo\n3. I prefer Edge',
+    );
+    expect(answer?.speech).toBe('I remember 3 things.');
+    expect(answer?.speech).not.toMatch(/Edge|Mo|printer/);
+  });
+
+  it('says one thing in the singular', async () => {
+    const { store, say } = setup();
+    store.add('I prefer Edge');
+    expect((await say('what do you remember'))?.speech).toBe('I remember 1 thing.');
+  });
+
+  it('shows ten at most and says how many more there are, where they are', async () => {
+    const { store, say } = setup();
+    for (let n = 1; n <= 13; n += 1) store.add(`thing number ${n}`);
+    const card = textOf((await say('what do you remember'))?.cards ?? []);
+    const lines = card.markdown.split('\n');
+    expect(lines.slice(0, 10).every((line, at) => line.startsWith(`${at + 1}. thing number`))).toBe(
+      true,
+    );
+    expect(lines[0]).toBe('1. thing number 13');
+    expect(card.markdown).not.toContain('thing number 3\n');
+    expect(card.markdown).toMatch(/3 more in Settings > Memory/);
+  });
+
+  it('writes the words of the user so that the card shows them as they are: no list, heading or link is made of them', async () => {
+    const { store, say } = setup();
+    store.add('# my plan [click](https://example.test) *now* <b>x</b> 2. done');
+    const card = textOf((await say('what do you remember'))?.cards ?? []);
+    expect(card.markdown).toBe(
+      '1. \\# my plan \\[click\\]\\(https://example\\.test\\) \\*now\\* \\<b\\>x\\</b\\> 2\\. done',
+    );
+  });
+
+  it.each([...'\\`*_{}[]()#+-.!|<>~'])(
+    'writes %j in the words of the user so that Markdown takes it for the character that it is',
+    async (special) => {
+      const { store, say } = setup();
+      store.add(`a${special}b`);
+      expect(textOf((await say('what do you remember'))?.cards ?? []).markdown).toBe(
+        `1. a\\${special}b`,
+      );
+    },
+  );
+
+  it('lists what was made at one time with the one that is kept later first', async () => {
+    const { store, say } = setup();
+    store.add('first kept');
+    store.add('second kept');
+    for (const item of store.items) item.createdAt = 5_000;
+    const card = textOf((await say('what do you remember'))?.cards ?? []);
+    expect(card.markdown).toBe('1. second kept\n2. first kept');
+  });
+
+  it('drops the list that it showed when the memory is empty the next time: "forget that" is not about it', async () => {
+    const { store, say } = setup();
+    store.add('I prefer Edge');
+    await say('what do you remember');
+    store.items = [];
+    await say('what do you remember');
+    expect(await say('forget that')).toBeNull();
+    expect(store.calls).toEqual([]);
+  });
+
+  it('works in a private session, which only forbids changes', async () => {
+    const { store, say } = setup();
+    store.add('I prefer Edge');
+    store.private = true;
+    expect(textOf((await say('what do you remember'))?.cards ?? []).markdown).toBe(
+      '1. I prefer Edge',
+    );
+  });
+
+  it.each([
+    ['locked', 'I cannot open my memory'],
+    ['damaged', 'My memory file is damaged'],
+    ['unavailable', 'I cannot reach my memory right now'],
+  ] as const)('says that it cannot read a memory that is %s', async (state, title) => {
+    const { store, say } = setup();
+    store.add('I prefer Edge');
+    store.state = state;
+    const answer = await say('what do you remember');
+    expect(statusOf(answer?.cards ?? []).title).toBe(title);
+    expect(JSON.stringify(answer)).not.toContain('Edge');
+  });
+});
+
+describe('MemoryAssistant: forgetting', () => {
+  it('forgets what it has just remembered, when asked to forget that', async () => {
+    const { store, say } = setup();
+    await say('remember that my sister is called Maya');
+    const answer = await say('forget that');
+    expect(store.calls.at(-1)).toBe('forget memory-0001 1');
+    expect(store.items).toEqual([]);
+    expect(statusOf(answer?.cards ?? [])).toMatchObject({ tone: 'success', title: 'Forgotten' });
+    expect(answer?.speech).toBe('Forgotten.');
+  });
+
+  it('forgets a thing once: the second "forget that" is not about it', async () => {
+    const { store, say } = setup();
+    await say('remember that my sister is called Maya');
+    await say('forget that');
+    expect(await say('forget that')).toBeNull();
+    expect(store.calls.filter((call) => call.startsWith('forget '))).toHaveLength(1);
+  });
+
+  it('leaves "forget that" to the rest of the assistant when nothing was shown: it is what the user says to dismiss the bar', async () => {
+    const { store, say } = setup();
+    store.add('I prefer Edge');
+    expect(await say('forget that')).toBeNull();
+    expect(store.calls).toEqual([]);
+  });
+
+  it('asks which one when what was shown is several, and forgets none until it is told', async () => {
+    const { store, say } = setup();
+    store.add('I prefer Edge');
+    store.add('my cat is Mo');
+    await say('what do you remember');
+    const answer = await say('forget that');
+    expect(store.calls).toEqual([]);
+    const card = textOf(answer?.cards ?? []);
+    expect(card.title).toBe('Which one?');
+    expect(card.markdown).toBe(
+      '1. my cat is Mo\n2. I prefer Edge\n\nSay "forget number" and its number.',
+    );
+    expect(card.actions?.map((action) => action.label)).toEqual(['Forget 1', 'Forget 2']);
+    expect(answer?.speech).toBe('Which one should I forget? Say forget number, and its number.');
+    // The list is still the one that it showed: the number is of that list.
+    const forgot = await say('forget number 2');
+    expect(store.calls).toEqual(['forget memory-0001 1']);
+    expect(statusOf(forgot?.cards ?? []).title).toBe('Forgotten');
+  });
+
+  it('forgets the one thing that was listed, when it is the only one', async () => {
+    const { store, say } = setup();
+    store.add('I prefer Edge');
+    await say('what do you remember');
+    await say('forget that');
+    expect(store.calls).toEqual(['forget memory-0001 1']);
+  });
+
+  it('forgets the number of the list that was shown, and not of the memory as it is now', async () => {
+    const { store, say } = setup();
+    store.add('one');
+    store.add('two');
+    store.add('three');
+    await say('what do you remember');
+    // The list shown is 1 three, 2 two, 3 one; the memory changes behind it.
+    store.add('four');
+    await say('forget the third one');
+    expect(store.calls).toEqual(['forget memory-0001 1']);
+  });
+
+  it('does not forget a thing that was edited after it was shown, and says so', async () => {
+    const { store, say } = setup();
+    const item = store.add('I prefer Edge');
+    await say('what do you remember');
+    item.version = 2;
+    const answer = await say('forget number 1');
+    expect(statusOf(answer?.cards ?? []).title).toBe('That has changed');
+    expect(store.items).toHaveLength(1);
+  });
+
+  it('says that a thing is already gone, when the page forgot it first', async () => {
+    const { store, say } = setup();
+    store.add('I prefer Edge');
+    await say('what do you remember');
+    store.items = [];
+    expect(statusOf((await say('forget number 1'))?.cards ?? []).title).toBe('Already forgotten');
+  });
+
+  it('does not keep the list that it showed once a forget of it went wrong: the numbers of it are not good any more', async () => {
+    const { store, say } = setup();
+    const item = store.add('I prefer Edge');
+    await say('what do you remember');
+    item.version = 2;
+    expect(statusOf((await say('forget number 1'))?.cards ?? []).title).toBe('That has changed');
+    expect(statusOf((await say('forget number 1'))?.cards ?? []).title).toBe('Which one?');
+    expect(store.calls).toHaveLength(1);
+  });
+
+  it('forgets one thing by a number once: the numbers of the list that was shown are not good any more', async () => {
+    const { store, say } = setup();
+    store.add('one');
+    store.add('two');
+    await say('what do you remember');
+    await say('forget number 1');
+    const again = await say('forget number 1');
+    expect(statusOf(again?.cards ?? []).title).toBe('Which one?');
+    expect(store.calls).toHaveLength(1);
+  });
+
+  it('says which number is not in the list, and forgets nothing', async () => {
+    const { store, say } = setup();
+    store.add('one');
+    store.add('two');
+    await say('what do you remember');
+    const answer = await say('forget number 3');
+    expect(statusOf(answer?.cards ?? [])).toMatchObject({
+      title: 'There is no number 3',
+      detail: 'The list has 2.',
+    });
+    expect((await say('forget number 0'))?.cards[0]).toMatchObject({
+      title: 'There is no number 0',
+    });
+    expect(store.calls).toEqual([]);
+  });
+
+  it('asks to be asked what it remembers first, when there is no list to take a number of', async () => {
+    const { store, say } = setup();
+    store.add('one');
+    const answer = await say('forget number 1');
+    expect(statusOf(answer?.cards ?? [])).toMatchObject({ title: 'Which one?' });
+    expect(statusOf(answer?.cards ?? []).detail).toMatch(/what do you remember/);
+    expect(store.calls).toEqual([]);
+  });
+
+  it('asks again for the list when one of the things that it listed is gone by the time that it is asked which', async () => {
+    const { store, say } = setup();
+    store.add('I prefer Edge');
+    store.add('my cat is Mo');
+    await say('what do you remember');
+    store.items.pop();
+    const answer = await say('forget that');
+    expect(statusOf(answer?.cards ?? []).title).toBe('That has changed');
+    expect(await say('forget that')).toBeNull();
+    expect(store.calls).toEqual([]);
+  });
+
+  it('forgets nothing of what was shown a while ago: the list is not good after five minutes', async () => {
+    const { store, say } = setup();
+    store.add('one');
+    await say('what do you remember', AT);
+    const later = new Date(AT.getTime() + 5 * 60_000 + 1);
+    expect(await say('forget that', later)).toBeNull();
+    expect(statusOf((await say('forget number 1', later))?.cards ?? []).title).toBe('Which one?');
+    expect(store.calls).toEqual([]);
+  });
+
+  it('still forgets what was shown five minutes ago, to the millisecond', async () => {
+    const { store, say } = setup();
+    store.add('one');
+    await say('what do you remember', AT);
+    await say('forget that', new Date(AT.getTime() + 5 * 60_000));
+    expect(store.calls).toEqual(['forget memory-0001 1']);
+  });
+
+  it('forgets nothing of what was shown before the memory changed in a way that matters: a forget, a private session, the switch', async () => {
+    const { store, say } = setup();
+    store.add('one');
+    await say('what do you remember');
+    store.generation += 1;
+    expect(await say('forget that')).toBeNull();
+    expect(store.calls).toEqual([]);
+  });
+
+  it.each([
+    ['private', 'This is a private session'],
+    ['locked', 'I cannot open my memory'],
+    ['write-failed', 'I could not forget that'],
+    ['unknown-outcome', 'I am not sure that was forgotten'],
+  ] as const)(
+    'says that it could not forget, when the memory refuses with %s',
+    async (reason, title) => {
+      const { store, say } = setup();
+      store.add('one');
+      await say('what do you remember');
+      store.refuse = reason;
+      const answer = await say('forget that');
+      expect(statusOf(answer?.cards ?? []).title).toBe(title);
+    },
+  );
+
+  it('does not forget everything from the bar: it says where that is done', async () => {
+    const { store, say } = setup();
+    store.add('one');
+    const answer = await say('forget everything');
+    expect(store.calls).toEqual([]);
+    expect(statusOf(answer?.cards ?? [])).toMatchObject({
+      title: 'Forgetting everything is done in Settings',
+      detail: expect.stringContaining('Settings > Memory') as string,
+    });
+  });
+});
+
+describe('MemoryAssistant: when memory is off', () => {
+  it.each([
+    'remember that my cat is Mo',
+    'what do you remember',
+    'remember I prefer Edge',
+    'forget number 1',
+  ])('says that it is off, and does nothing, for %j', async (words) => {
+    const { store, say } = setup();
+    store.enabled = false;
+    store.add('I prefer Edge');
+    const answer = await say(words);
+    expect(statusOf(answer?.cards ?? []).title).toBe('Memory is off');
+    expect(answer?.speech).toBe('Memory is off.');
+    // `remember` reaches the store, which refuses it; nothing else does.
+    expect(store.calls.filter((call) => !call.startsWith('remember'))).toEqual([]);
+    expect(store.items).toHaveLength(1);
+  });
+
+  it('leaves "forget that" to the rest of the assistant', async () => {
+    const { store, say } = setup();
+    store.enabled = false;
+    expect(await say('forget that')).toBeNull();
+  });
+});
+
+describe('MemoryAssistant: words that are not understood', () => {
+  it.each([
+    ['remember that', 'What should I remember?', /remember that/],
+    ['remember that I like tea. Then open notepad', 'One thing at a time', /on its own/],
+    ['remember that my password is hunter2', 'I do not keep secrets like that', /passwords/],
+    ['remember I prefer Edge', 'Say it like this', /remember that/],
+  ])('tells %j what to say, and does not pass it on', async (words, title, detail) => {
+    const { store, say } = setup();
+    const answer = await say(words);
+    const card = statusOf(answer?.cards ?? []);
+    expect(card.title).toBe(title);
+    expect(card.detail).toMatch(detail);
+    expect(store.calls).toEqual([]);
+    expect(JSON.stringify(answer)).not.toMatch(/hunter2|Edge|\btea\b|notepad/);
+  });
+});
+
+describe('MemoryAssistant: read-only mode', () => {
+  const READ_ONLY = 'Read-only mode is on';
+
+  it.each(['remember that my cat is Mo', 'forget number 1'])(
+    'does not change the memory for %j, says that read-only mode is on, and does not touch the memory',
+    async (words) => {
+      const { store, readOnly, say } = setup();
+      store.add('I prefer Edge');
+      await say('what do you remember');
+      readOnly.on = true;
+      const answer = await say(words);
+      expect(statusOf(answer?.cards ?? [])).toMatchObject({
+        title: READ_ONLY,
+        icon: 'lock',
+        tone: 'warning',
+      });
+      expect(answer?.speech).toBe("Read-only mode is on, so I can't do that.");
+      expect(store.calls).toEqual([]);
+      expect(store.items).toHaveLength(1);
+    },
+  );
+
+  it('does not forget what was shown, when "forget that" is said in read-only mode', async () => {
+    const { store, readOnly, say } = setup();
+    store.add('I prefer Edge');
+    await say('what do you remember');
+    readOnly.on = true;
+    expect(statusOf((await say('forget that'))?.cards ?? []).title).toBe(READ_ONLY);
+    expect(store.calls).toEqual([]);
+    // The list is still what it was when the mode is off again.
+    readOnly.on = false;
+    await say('forget that');
+    expect(store.calls).toEqual(['forget memory-0001 1']);
+  });
+
+  it('leaves "forget that" to the rest of the assistant when nothing was shown, read-only or not', async () => {
+    const { readOnly, say } = setup();
+    readOnly.on = true;
+    expect(await say('forget that')).toBeNull();
+  });
+
+  it('still lists the memory and tells how to forget everything, which are no change', async () => {
+    const { store, readOnly, say } = setup();
+    store.add('I prefer Edge');
+    readOnly.on = true;
+    expect(textOf((await say('what do you remember'))?.cards ?? []).markdown).toBe(
+      '1. I prefer Edge',
+    );
+    expect(statusOf((await say('forget everything'))?.cards ?? []).title).toBe(
+      'Forgetting everything is done in Settings',
+    );
+  });
+});
+
+describe('MemoryAssistant: what a request is made of', () => {
+  it('answers with cards that have an id and the time of the request, and never with a task or a stream', async () => {
+    const { say } = setup();
+    const answer = await say('remember that I prefer Edge');
+    expect(
+      answer?.cards.every((card) => card.id.startsWith('card-') && card.createdAt === AT.getTime()),
+    ).toBe(true);
+    expect(answer?.cards.every((card) => card.kind === 'status' || card.kind === 'text')).toBe(
+      true,
+    );
+  });
+
+  it('keeps a text that is as long as the memory allows, whole', async () => {
+    const { store, say } = setup();
+    const long = `${'word '.repeat(59)}abcde`;
+    expect(long).toHaveLength(MEMORY_LIMITS.textChars);
+    await say(`remember that ${long}`);
+    expect(store.calls).toEqual([`remember ${long} fact`]);
+  });
+
+  it('knows no request that is not one of the grammar', async () => {
+    const { assistant } = setup();
+    const odd = { type: 'something-else' } as unknown as MemoryRequest;
+    await expect(assistant.answer(odd, AT)).rejects.toThrow();
+  });
+});

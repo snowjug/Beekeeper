@@ -1,0 +1,385 @@
+/**
+ * What the assistant answers to the requests of the memory (see `grammar.ts`): the answers, and the short memory of what it showed last, so that
+ * "forget that" and "forget number 2" are about a thing that the user has seen. It is asked before the commands, the history and the model, and what it
+ * answers goes to none of them: the words that are kept, and the memories that are shown, reach the card of the bar and nothing else. What is said
+ * aloud never has them in it (a voice may be a service in the cloud): it says that something was remembered, and how many things there are.
+ */
+import type { Card, CardAction, StatusCard, TextCard } from '@shared/cards';
+import type { MemoryItem, MemoryRefusal } from '@shared/memory/types';
+import type { MemoryRequest, NotUnderstood } from './grammar';
+import type { MemoryStorePort } from './ports';
+
+export interface MemoryAnswer {
+  cards: Card[];
+  /** What is said aloud: never what is remembered. */
+  speech: string;
+}
+
+export interface MemoryAssistantDeps {
+  store: MemoryStorePort;
+  /** Read-only mode of Guardian is on: what changes the memory is not done, as what changes anything else on this PC is not. */
+  readOnly: () => boolean;
+  newId: () => string;
+}
+
+/** What was shown last, which the next "forget that" or "forget number 2" is about. */
+interface Shown {
+  /** The memories in the order of the list that the user saw, each with the version that was seen. */
+  items: Array<{ id: string; version: number }>;
+  at: number;
+  /** The generation of the store when it was shown: a forget or a change of mode since makes it a list that is no longer the user's. */
+  generation: number;
+}
+
+/** How long a list that was shown is what "forget that" is about. */
+const SHOWN_FOR_MS = 5 * 60_000;
+/** How many memories one card lists; the rest are in the settings. */
+const LISTED = 10;
+
+/** The characters that Markdown reads as something besides the text that they are in. */
+const MARKDOWN_SPECIAL = /[\\`*_{}[\]()#+\-.!|<>~]/g;
+const asPlainMarkdown = (text: string): string => text.replace(MARKDOWN_SPECIAL, '\\$&');
+
+interface Words {
+  title: string;
+  detail?: string;
+  /** Said aloud; the title when it is not given. */
+  speech?: string;
+  /** Warning for what could not be done, neutral for what is only told. */
+  tone?: StatusCard['tone'];
+  icon?: StatusCard['icon'];
+}
+
+/** The words of read-only mode that every other answer of the assistant to a request that changes something is in. */
+const READ_ONLY: Words = {
+  title: 'Read-only mode is on',
+  detail:
+    "I can look things up, but I won't change anything on this PC. You can turn read-only mode off in Settings > Guardian.",
+  speech: "Read-only mode is on, so I can't do that.",
+  tone: 'warning',
+  icon: 'lock',
+};
+
+const OFF: Words = {
+  title: 'Memory is off',
+  detail: 'Turn it on in Settings > Memory, and I will remember what you ask me to.',
+  speech: 'Memory is off.',
+  tone: 'warning',
+};
+
+/** Why a memory was not kept, forgotten or read, in words. */
+const REFUSED: Record<MemoryRefusal, Words> = {
+  off: OFF,
+  private: {
+    title: 'This is a private session',
+    detail: 'Nothing is remembered or forgotten in a private session.',
+    speech: 'This is a private session, so I did not change my memory.',
+    tone: 'warning',
+  },
+  locked: {
+    title: 'I cannot open my memory',
+    detail:
+      'It was made for another user of Windows, or on another PC, so I left it alone. You can start fresh in Settings > Memory.',
+    speech: 'I cannot open my memory.',
+    tone: 'warning',
+  },
+  damaged: {
+    title: 'My memory file is damaged',
+    detail: 'I left it as it is. You can start fresh in Settings > Memory.',
+    speech: 'My memory file is damaged.',
+    tone: 'warning',
+  },
+  unavailable: {
+    title: 'I cannot reach my memory right now',
+    detail: 'Another program may be using the file. Try again in a moment.',
+    speech: 'I cannot reach my memory right now.',
+    tone: 'warning',
+  },
+  full: {
+    title: 'My memory is full',
+    detail: 'Forget something first, in Settings > Memory.',
+    speech: 'My memory is full.',
+    tone: 'warning',
+  },
+  invalid: {
+    title: 'That is too long to remember',
+    detail: 'Keep it to one sentence of 300 characters at most.',
+    speech: 'That is too long for me to remember.',
+    tone: 'warning',
+  },
+  'not-found': { title: 'Already forgotten', speech: 'That is already forgotten.' },
+  stale: {
+    title: 'That has changed',
+    detail: 'It was edited after I showed it. Ask me what I remember to see it again.',
+    speech: 'That has changed since I showed it.',
+  },
+  'write-failed': {
+    title: 'I could not save that',
+    detail: 'Nothing was changed.',
+    speech: 'I could not save that.',
+    tone: 'warning',
+  },
+  'unknown-outcome': {
+    title: 'I am not sure that was saved',
+    detail: 'Open Settings > Memory to see what I remember.',
+    speech: 'I am not sure that was saved.',
+    tone: 'warning',
+  },
+};
+
+/** The refusals of a forget that are not the words of a remember. */
+const NOT_FORGOTTEN: Partial<Record<MemoryRefusal, Words>> = {
+  'write-failed': {
+    title: 'I could not forget that',
+    detail: 'Nothing was changed.',
+    speech: 'I could not forget that.',
+    tone: 'warning',
+  },
+  'unknown-outcome': {
+    title: 'I am not sure that was forgotten',
+    detail: 'Open Settings > Memory to check.',
+    speech: 'I am not sure that was forgotten.',
+    tone: 'warning',
+  },
+};
+
+const NOT_UNDERSTOOD: Record<NotUnderstood, Words> = {
+  empty: {
+    title: 'What should I remember?',
+    detail: 'Say "remember that" and then one thing.',
+  },
+  compound: {
+    title: 'One thing at a time',
+    detail: 'Say "remember that" and one sentence, on its own, and ask me the rest separately.',
+  },
+  secret: {
+    title: 'I do not keep secrets like that',
+    detail: 'I do not remember passwords, PINs, keys or anything that looks like one.',
+  },
+  unsupported: {
+    title: 'Say it like this',
+    detail: 'To teach me something, say "remember that" and then what to remember.',
+  },
+};
+
+export class MemoryAssistant {
+  private shown: Shown | null = null;
+
+  constructor(private readonly deps: MemoryAssistantDeps) {}
+
+  /**
+   * The answer to a request of the memory, or null when it is not the memory's to answer: "forget that" when nothing of it was shown is what the
+   * user says to dismiss the bar.
+   */
+  async answer(request: MemoryRequest, at: Date): Promise<MemoryAnswer | null> {
+    const now = at.getTime();
+    const { store } = this.deps;
+    switch (request.type) {
+      case 'forget-that':
+        return this.forgetThat(now);
+      case 'forget-all':
+        return this.say(now, {
+          title: 'Forgetting everything is done in Settings',
+          detail: 'Open Settings > Memory and choose Forget all. I do not do that from here.',
+        });
+      case 'remember':
+      case 'show':
+      case 'forget-number':
+      case 'not-understood':
+        if (!store.view().enabled) return this.say(now, OFF);
+        break;
+    }
+    switch (request.type) {
+      case 'remember':
+        return this.remember(request.text, now);
+      case 'show':
+        return this.show(now);
+      case 'forget-number':
+        return this.forgetNumber(request.number, now);
+      case 'not-understood':
+        return this.say(now, NOT_UNDERSTOOD[request.why]);
+      default:
+        throw new Error('Not a request of the memory');
+    }
+  }
+
+  private async remember(text: string, now: number): Promise<MemoryAnswer> {
+    if (this.deps.readOnly()) return this.say(now, READ_ONLY);
+    const result = await this.deps.store.remember(text, 'fact');
+    if (!result.ok) return this.say(now, REFUSED[result.reason]);
+    this.shown = {
+      items: [{ id: result.item.id, version: result.item.version }],
+      at: now,
+      generation: this.deps.store.generation,
+    };
+    return {
+      cards: [
+        this.status(now, {
+          tone: 'success',
+          icon: 'check',
+          title: 'Remembered',
+          detail: result.item.text,
+          actions: [{ type: 'command', label: 'Forget it', text: 'forget that' }],
+        }),
+      ],
+      speech: 'Remembered.',
+    };
+  }
+
+  private show(now: number): MemoryAnswer {
+    const view = this.deps.store.view();
+    if (view.state !== 'ready' && view.state !== 'absent')
+      return this.say(now, REFUSED[view.state]);
+    const newest = newestFirst(view.items);
+    if (newest.length === 0) {
+      this.shown = null;
+      return this.say(now, {
+        title: 'I do not remember anything yet',
+        detail: 'Say "remember that" and then what to remember.',
+      });
+    }
+    const listed = newest.slice(0, LISTED);
+    this.shown = {
+      items: listed.map(({ id, version }) => ({ id, version })),
+      at: now,
+      generation: this.deps.store.generation,
+    };
+    const more = newest.length - listed.length;
+    return {
+      cards: [
+        this.list(
+          now,
+          'What I remember',
+          listed,
+          more > 0 ? `${more} more in Settings > Memory.` : null,
+        ),
+      ],
+      speech: `I remember ${newest.length} ${newest.length === 1 ? 'thing' : 'things'}.`,
+    };
+  }
+
+  private async forgetThat(now: number): Promise<MemoryAnswer | null> {
+    const shown = this.currentList(now);
+    if (shown === null) return null;
+    if (this.deps.readOnly()) return this.say(now, READ_ONLY);
+    if (shown.items.length > 1) return this.which(now, shown);
+    const [only] = shown.items;
+    return only === undefined ? null : this.forget(only, now);
+  }
+
+  private async forgetNumber(number: number, now: number): Promise<MemoryAnswer> {
+    if (this.deps.readOnly()) return this.say(now, READ_ONLY);
+    const shown = this.currentList(now);
+    if (shown === null) {
+      return this.say(now, {
+        title: 'Which one?',
+        detail: 'Ask me "what do you remember", and then say "forget number" and its number.',
+        speech: 'Ask me what I remember first, and then say forget number, and its number.',
+      });
+    }
+    const chosen = shown.items[number - 1];
+    if (chosen === undefined) {
+      return this.say(now, {
+        title: `There is no number ${number}`,
+        detail: `The list has ${shown.items.length}.`,
+      });
+    }
+    return this.forget(chosen, now);
+  }
+
+  private async forget(
+    chosen: { id: string; version: number },
+    now: number,
+  ): Promise<MemoryAnswer> {
+    const result = await this.deps.store.forget(chosen.id, chosen.version);
+    // Whatever the answer is, the list that was shown is not what the numbers mean any more.
+    this.shown = null;
+    if (result.ok) return this.say(now, { title: 'Forgotten', speech: 'Forgotten.' }, 'success');
+    return this.say(now, NOT_FORGOTTEN[result.reason] ?? REFUSED[result.reason]);
+  }
+
+  /** What was shown, when it is still the list that the numbers mean; else it is dropped. */
+  private currentList(now: number): Shown | null {
+    const { shown } = this;
+    if (shown === null) return null;
+    if (now - shown.at > SHOWN_FOR_MS || shown.generation !== this.deps.store.generation) {
+      this.shown = null;
+      return null;
+    }
+    return shown;
+  }
+
+  /** Asks which of the memories that were shown is meant, listing them again as they were. */
+  private which(now: number, shown: Shown): MemoryAnswer {
+    const byId = new Map(this.deps.store.view().items.map((item) => [item.id, item]));
+    const items = shown.items.flatMap(({ id }) => byId.get(id) ?? []);
+    if (items.length !== shown.items.length) {
+      // What was listed is not all there any more: the list is asked for again.
+      this.shown = null;
+      return this.say(now, {
+        title: 'That has changed',
+        detail: 'Ask me what I remember to see it again.',
+        speech: 'That has changed since I showed it.',
+      });
+    }
+    return {
+      cards: [
+        {
+          ...this.list(now, 'Which one?', items, 'Say "forget number" and its number.'),
+          actions: items.map((_item, at): CardAction => ({
+            type: 'command',
+            label: `Forget ${at + 1}`,
+            text: `forget number ${at + 1}`,
+          })),
+        },
+      ],
+      speech: 'Which one should I forget? Say forget number, and its number.',
+    };
+  }
+
+  private list(
+    now: number,
+    title: string,
+    items: readonly MemoryItem[],
+    footer: string | null,
+  ): TextCard {
+    const lines = items.map((item, at) => `${at + 1}. ${asPlainMarkdown(item.text)}`);
+    return {
+      kind: 'text',
+      id: this.deps.newId(),
+      createdAt: now,
+      title,
+      markdown: footer === null ? lines.join('\n') : `${lines.join('\n')}\n\n${footer}`,
+    };
+  }
+
+  private say(now: number, words: Words, tone?: StatusCard['tone']): MemoryAnswer {
+    const { title, detail, speech } = words;
+    const shownTone = tone ?? words.tone ?? 'neutral';
+    return {
+      cards: [
+        this.status(now, {
+          tone: shownTone,
+          icon:
+            words.icon ??
+            (shownTone === 'success' ? 'check' : shownTone === 'warning' ? 'warning' : 'info'),
+          title,
+          ...(detail === undefined ? {} : { detail }),
+        }),
+      ],
+      speech: speech ?? `${title}.`,
+    };
+  }
+
+  private status(now: number, fields: Omit<StatusCard, 'kind' | 'id' | 'createdAt'>): StatusCard {
+    return { kind: 'status', id: this.deps.newId(), createdAt: now, ...fields };
+  }
+}
+
+/** The most recently made first; two made at one time in the order that they are kept in, the later first. */
+function newestFirst(items: readonly MemoryItem[]): MemoryItem[] {
+  return items
+    .map((item, order) => ({ item, order }))
+    .sort((a, b) => b.item.createdAt - a.item.createdAt || b.order - a.order)
+    .map(({ item }) => item);
+}
