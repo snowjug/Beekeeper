@@ -75,6 +75,7 @@ import { registerAiHandlers, registerCircleHandlers } from './ipc/circleHandlers
 import { registerCoreHandlers } from './ipc/handlers';
 import { IpcRouter } from './ipc/router';
 import { initLogging } from './logging';
+import { createMemory } from './memory/compose';
 import { resolveAppPaths } from './paths';
 import { registerAppProtocol } from './protocol';
 import { installSecurity, isTrustedUrl } from './security';
@@ -416,6 +417,19 @@ export function bootstrap(mainDir: string): AppContext {
   // The Queen needs Guardian, which needs the IPC router: she is built once both exist.
   let queen: Queen | null = null;
 
+  // What the user asked Beekeeper to remember: off until it is turned on, sealed with a key that only this user of Windows can open. The files are
+  // read when the memory is first used, and nothing is made on the disk for a user who never turns it on.
+  const memory = createMemory({
+    dir: join(paths.userData, 'memory'),
+    secret: safeStorage,
+    enabled: () => settings.get().memory.enabled,
+    readOnly: () => settings.get().guardian.readOnly,
+    isPrivate: () => privateSession.isOn(),
+    changed: (view) => windows.send('settings', 'memory:changed', view),
+    newId: randomUUID,
+    now: Date.now,
+  });
+
   const assistantService: AssistantService = new AssistantService({
     engine: createCommandEngine({ modules: allCommands, logger }),
     // Late-bound: the services (UI bridge) need the assistant service and vice versa.
@@ -434,6 +448,7 @@ export function bootstrap(mainDir: string): AppContext {
     },
     emitStream: (event) => windows.send('assistant', 'assistant:stream', event),
     isPrivate: () => privateSession.isOn(),
+    memory: memory.assistant,
     // What a stop could not undo (a picture that is still on the disk) is told in a notice when Esc has closed the bar.
     notify: ({ title, body }) => {
       if (Notification.isSupported()) new Notification({ title, body, silent: true }).show();
@@ -461,6 +476,7 @@ export function bootstrap(mainDir: string): AppContext {
     notes,
     timers,
     history,
+    memory: memory.commands,
     confirm: confirmations,
     ui: createUiBridge({
       windows,
@@ -709,6 +725,7 @@ export function bootstrap(mainDir: string): AppContext {
     newId: randomUUID,
   });
   registerHiveHandlers({ router, manager: queen.manager });
+  memory.handle(router);
   presentTasks({
     manager: queen.manager,
     send: (view) => windows.send('assistant', 'hive:task', view),

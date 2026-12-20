@@ -1,0 +1,89 @@
+/**
+ * `app.ts` is the one place where the memory is put into the application, and it is not run by any test: so what it must do is read from the file as it is,
+ * and a line that is taken out (or that is given to nothing) stops the test. The memory itself, with the router, the service and the files, is run by
+ * `compose.test.ts`; here is only that `app.ts` makes it from the right things and gives each of its parts to the one that uses it.
+ */
+import { readFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import ts from 'typescript';
+import { describe, expect, it } from 'vitest';
+
+const APP = join(resolve(__dirname, '..', '..', '..', '..'), 'src/main/app.ts');
+const app = ts.createSourceFile(APP, readFileSync(APP, 'utf8'), ts.ScriptTarget.Latest, true);
+
+function everyNode(node: ts.Node): ts.Node[] {
+  return [node, ...node.getChildren(app).flatMap(everyNode)];
+}
+
+/** What each property of an object is given, as it is written. Shorthand properties are not there: they have no value of their own. */
+function properties(object: ts.ObjectLiteralExpression): Record<string, string> {
+  return Object.fromEntries(
+    object.properties
+      .filter(ts.isPropertyAssignment)
+      .map((property) => [property.name.getText(app), property.initializer.getText(app)]),
+  );
+}
+
+/** The objects that are the first argument of every call (or `new`) of this function, as the properties that they give. */
+function givenTo(callee: string): Array<Record<string, string>> {
+  return everyNode(app).flatMap((node) => {
+    if (!ts.isCallExpression(node) && !ts.isNewExpression(node)) return [];
+    if (node.expression.getText(app) !== callee) return [];
+    const [first] = node.arguments ?? [];
+    return first !== undefined && ts.isObjectLiteralExpression(first) ? [properties(first)] : [];
+  });
+}
+
+/** The properties of the object that a variable is declared as. */
+function declaredAs(name: string): Record<string, string> {
+  const declaration = everyNode(app).find(
+    (node): node is ts.VariableDeclaration =>
+      ts.isVariableDeclaration(node) && node.name.getText(app) === name,
+  );
+  const initializer = declaration?.initializer;
+  if (initializer === undefined || !ts.isObjectLiteralExpression(initializer))
+    throw new Error(`${name} is not declared as an object in app.ts`);
+  return properties(initializer);
+}
+
+function callsOf(callee: string): string[][] {
+  return everyNode(app).flatMap((node) =>
+    ts.isCallExpression(node) && node.expression.getText(app) === callee
+      ? [node.arguments.map((argument) => argument.getText(app))]
+      : [],
+  );
+}
+
+describe('app.ts puts the memory in', () => {
+  it('makes it once, in the folder of the user data, sealed by the cipher of Windows, and from the switch, read-only mode and the private session as they are when it is used', () => {
+    const made = givenTo('createMemory');
+    expect(made).toHaveLength(1);
+    const [deps] = made;
+    expect(deps).toMatchObject({
+      dir: "join(paths.userData, 'memory')",
+      secret: 'safeStorage',
+      enabled: '() => settings.get().memory.enabled',
+      readOnly: '() => settings.get().guardian.readOnly',
+      isPrivate: '() => privateSession.isOn()',
+    });
+  });
+
+  it('tells the page of the settings, and no other window, of every change', () => {
+    const [deps] = givenTo('createMemory');
+    expect(deps?.changed).toBe("(view) => windows.send('settings', 'memory:changed', view)");
+  });
+
+  it('gives the assistant the words that it asks first, so that what is said to the memory is answered by it', () => {
+    const services = givenTo('AssistantService');
+    expect(services).toHaveLength(1);
+    expect(services[0]).toMatchObject({ memory: 'memory.assistant' });
+  });
+
+  it('gives the commands what they may know of it: the browser of the user, and nothing else', () => {
+    expect(declaredAs('services')).toMatchObject({ memory: 'memory.commands' });
+  });
+
+  it('answers the four channels of the page of the settings through the router, once', () => {
+    expect(callsOf('memory.handle')).toEqual([['router']]);
+  });
+});
