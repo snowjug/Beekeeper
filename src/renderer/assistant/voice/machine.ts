@@ -73,8 +73,14 @@ export type VoiceEvent =
   | { type: 'barge'; epoch: number; now: number }
   /** What is said can no longer be told apart from a voice over it (the voice changed to one that gives no reference). */
   | { type: 'monitorLost'; epoch: number }
-  /** Any stop: Esc, "stop", the toggle, the bar hidden, the end of the session, a revoked permission. */
+  /** Any stop: Esc, "stop", the toggle, the bar hidden by the hotkey, the end of the session, a revoked permission. */
   | { type: 'stop' }
+  /**
+   * The bar was hidden by a click away, which is no stop: what listens is let go of and a conversation ends, as in a stop, but the
+   * answer to a request by voice that was already sent goes on, and is said when it comes. Only a stop, or a request of its own,
+   * takes it back.
+   */
+  | { type: 'away' }
   | { type: 'tick'; now: number };
 
 export type VoiceNotice = 'mic-failed' | 'nothing-heard' | 'look-at-screen' | 'conversation-ended';
@@ -355,6 +361,12 @@ export function voiceStep(
     }
     case 'stop':
       return stopped(state);
+    case 'away': {
+      // The request was sent, and its answer is on its way: it is not taken back, and the capture is closed already. What listens, a
+      // conversation, and a request whose words are still being read or whose answer is being said, end as they do for a stop.
+      if (state.mode === 'one-shot' && state.turn === 'answering') return unchanged(state);
+      return stopped(state);
+    }
     case 'tick': {
       // The microphone never stays open past the end of a conversation or the wait for the next request. An answer that is
       // being given is not cut: the conversation ends when it is over (see `drained`), and the microphone that listens over

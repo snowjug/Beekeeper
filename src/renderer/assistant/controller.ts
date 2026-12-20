@@ -29,6 +29,11 @@ export interface VoiceHooks {
   /** `submit` sends the recognised text as a command, otherwise it is discarded. */
   stopListening(submit: boolean): void;
   /**
+   * The bar was hidden by a click away, which is no stop: what listens is let go of and a conversation ends, as in a stop, but the
+   * answer to a request by voice that was already sent is still said when it comes, until a stop, or a request of its own, takes it back.
+   */
+  clickAway(): void;
+  /**
    * Listens once for the answer to the question of a task: the words that are heard are that answer, and no request. Whatever
    * the loop was doing (a request, a conversation) is ended first, and a press while it listens for that same question ends
    * the capture. The loop gives the words up if the question is no longer open.
@@ -260,7 +265,10 @@ export class AssistantController {
     this.hiddenAt = Date.now();
     this.clearAutoClose();
     this.releaseWaiters();
-    this.voice.stopListening(false);
+    // What listens is let go of in any case. A stop ends what is under way as well; a click away does not take back the answer to a
+    // request by voice that was sent already.
+    if (reason === 'blur') this.voice.clickAway();
+    else this.voice.stopListening(false);
     this.voice.stopSpeaking();
     this.store.getState().setVisible(false);
   }

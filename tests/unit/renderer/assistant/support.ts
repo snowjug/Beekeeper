@@ -51,6 +51,7 @@ export function voice(): VoiceHooks {
     stopSpeaking: vi.fn(),
     startListening: vi.fn(() => Promise.resolve()),
     stopListening: vi.fn(),
+    clickAway: vi.fn(),
     listenForAnswer: vi.fn(() => Promise.resolve()),
     playEarcon: vi.fn(),
   };

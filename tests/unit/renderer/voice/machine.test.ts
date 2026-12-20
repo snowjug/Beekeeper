@@ -278,6 +278,89 @@ describe('a stop', () => {
   });
 });
 
+// p4-code-review CR#5: a click away from the bar was a stop, which took back the answer to a request by voice that was on its way.
+describe('a click away from the bar', () => {
+  const sent: VoiceEvent[] = [
+    { type: 'activate', mode: 'one-shot', now: 0 },
+    { type: 'micOpened', epoch: 1 },
+    { type: 'captureEnded', epoch: 1, hadSpeech: true },
+    { type: 'heard', epoch: 1, text: 'what is the weather' },
+  ];
+
+  it('leaves the answer to a request that was sent as it is: the answer is said when it comes', () => {
+    const waiting = run(sent);
+    const away = voiceStep(waiting.state, { type: 'away' }, CONFIG);
+    expect(away.state).toBe(waiting.state);
+    expect(away.effects).toEqual([]);
+
+    const said = run([
+      ...sent,
+      { type: 'away' },
+      { type: 'answered', epoch: 1, spoken: true, now: 5 },
+    ]);
+    expect(said.effects.at(-1)).toEqual({ type: 'speak', epoch: 1 });
+    expect(said.state).toMatchObject({ mode: 'one-shot', turn: 'speaking', epoch: 1 });
+  });
+
+  it.each([
+    ['the microphone is being asked for', [{ type: 'activate', mode: 'one-shot', now: 0 }]],
+    [
+      'the microphone is open',
+      [
+        { type: 'activate', mode: 'one-shot', now: 0 },
+        { type: 'micOpened', epoch: 1 },
+      ],
+    ],
+    ['the words are being read', sent.slice(0, 3)],
+    ['the answer is being said', [...sent, { type: 'answered', epoch: 1, spoken: true, now: 5 }]],
+    [
+      'a conversation waits for its answer',
+      [
+        { type: 'activate', mode: 'conversation', now: 0 },
+        { type: 'micOpened', epoch: 1 },
+        { type: 'captureEnded', epoch: 1, hadSpeech: true },
+        { type: 'heard', epoch: 1, text: 'what is the weather' },
+      ],
+    ],
+    [
+      'a conversation listens',
+      [
+        { type: 'activate', mode: 'conversation', now: 0 },
+        { type: 'micOpened', epoch: 1 },
+      ],
+    ],
+    ['nothing is going on', []],
+  ] as Array<[string, VoiceEvent[]]>)(
+    'is a stop for everything else: the same state and the same effects when %s',
+    (_when, events) => {
+      const away = run([...events, { type: 'away' }]);
+      const stop = run([...events, { type: 'stop' }]);
+      expect(away.state).toEqual(stop.state);
+      expect(away.effects).toEqual(stop.effects);
+    },
+  );
+
+  it('does not hold the answer against a stop, or a request of its own, that comes after it', () => {
+    const stopped = run([
+      ...sent,
+      { type: 'away' },
+      { type: 'stop' },
+      { type: 'answered', epoch: 1, spoken: true, now: 5 },
+    ]);
+    expect(kinds(stopped.effects)).not.toContain('speak');
+    expect(stopped.state).toMatchObject({ mode: 'idle', epoch: 2 });
+
+    const asked = run([
+      ...sent,
+      { type: 'away' },
+      { type: 'activate', mode: 'one-shot', now: 4 },
+      { type: 'answered', epoch: 1, spoken: true, now: 5 },
+    ]);
+    expect(kinds(asked.effects)).not.toContain('speak');
+    expect(asked.state).toMatchObject({ epoch: 2, capture: 'opening' });
+  });
+});
+
 describe('a question of Guardian', () => {
   it('is not to be answered by voice: it ends what is under way, drops what is heard, and a new request waits for the question', () => {
     const open = run([
@@ -649,6 +732,7 @@ class World {
     ended: 0,
     monitoring: 0,
     barged: 0,
+    awayKept: 0,
   };
   /** The end that each conversation was given when it began. */
   private cap: number | null = null;
@@ -720,6 +804,18 @@ class World {
       if (state.mode !== 'idle') fail('a stop left a mode');
       if (this.open.length > 0 || this.speaking !== null)
         fail('a stop left the microphone or the speech on');
+    }
+    if (event.type === 'away') {
+      if (before.mode === 'one-shot' && before.turn === 'answering') {
+        // The request was sent: its answer is not taken back by a click away.
+        if (state !== before) fail('a click away took back the answer to a request that was sent');
+        this.seen.awayKept += 1;
+      } else {
+        if (state.epoch <= before.epoch) fail('a click away that is a stop did not move the epoch');
+        if (state.mode !== 'idle') fail('a click away left a mode');
+        if (this.open.length > 0 || this.speaking !== null)
+          fail('a click away left the microphone or the speech on');
+      }
     }
     if (state.mode === 'idle') {
       if (state.capture !== 'closed' || state.turn !== 'none')
@@ -896,7 +992,7 @@ function nextEvent(world: World, random: Random): VoiceEvent {
       };
     }
   }
-  switch (random.int(0, 13)) {
+  switch (random.int(0, 14)) {
     case 0:
       return {
         type: 'activate',
@@ -932,6 +1028,8 @@ function nextEvent(world: World, random: Random): VoiceEvent {
       return { type: 'barge', epoch, now: world.now };
     case 11:
       return { type: 'monitorLost', epoch };
+    case 12:
+      return { type: 'away' };
     default:
       return { type: 'tick', now: world.now };
   }
@@ -978,6 +1076,7 @@ describe('every walk through the machine', () => {
       ended: 0,
       monitoring: 0,
       barged: 0,
+      awayKept: 0,
     };
     for (let seed = 1; seed <= 200; seed += 1) {
       const world = walk(new Random(seed), 120);

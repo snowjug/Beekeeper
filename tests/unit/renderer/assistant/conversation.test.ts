@@ -40,8 +40,16 @@ async function startBar(options: { conversation: boolean; handlers?: Record<stri
   const speak = vi.fn<VoiceHooks['speak']>();
   const stopSpeaking = vi.fn<VoiceHooks['stopSpeaking']>();
   const stopListening = vi.fn<VoiceHooks['stopListening']>();
+  const clickAway = vi.fn<VoiceHooks['clickAway']>();
   const playEarcon = vi.fn<VoiceHooks['playEarcon']>();
-  const hooks: VoiceHooks = { ...voice(), speak, stopSpeaking, stopListening, playEarcon };
+  const hooks: VoiceHooks = {
+    ...voice(),
+    speak,
+    stopSpeaking,
+    stopListening,
+    clickAway,
+    playEarcon,
+  };
   const fake = createBridge(
     baseHandlers({
       'assistant:close': () => undefined,
@@ -63,6 +71,7 @@ async function startBar(options: { conversation: boolean; handlers?: Record<stri
     speak,
     stopSpeaking,
     stopListening,
+    clickAway,
     playEarcon,
     stop,
     stream,
@@ -742,6 +751,34 @@ describe('a stop from the main process', () => {
 
     expect(bar.stopSpeaking).toHaveBeenCalledTimes(1);
     expect(bar.stopListening).toHaveBeenCalledWith(false);
+    bar.stop();
+  });
+});
+
+// p4-code-review CR#5: the voice loop is told that the bar went away by a click, which is not a stop of what was sent already.
+describe('the bar that is hidden', () => {
+  it.each(['hotkey', 'escape', 'api'] as const)(
+    'ends what listens and the answer that is under way, as a stop does, when it is hidden by %s',
+    async (reason) => {
+      const bar = await startBar({ conversation: true });
+
+      bar.emit('assistant:hide', { reason });
+
+      expect(bar.stopListening).toHaveBeenCalledTimes(1);
+      expect(bar.stopListening).toHaveBeenCalledWith(false);
+      expect(bar.clickAway).not.toHaveBeenCalled();
+      bar.stop();
+    },
+  );
+
+  it('tells the voice loop that it was a click away when the window lost the focus, and still cuts the speech', async () => {
+    const bar = await startBar({ conversation: true });
+
+    bar.emit('assistant:hide', { reason: 'blur' });
+
+    expect(bar.clickAway).toHaveBeenCalledTimes(1);
+    expect(bar.stopListening).not.toHaveBeenCalled();
+    expect(bar.stopSpeaking).toHaveBeenCalledTimes(1);
     bar.stop();
   });
 });

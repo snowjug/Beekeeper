@@ -1249,9 +1249,9 @@ describe('the voice system with the controller of the bar: a request that was as
   });
 });
 
-// p4-code-review CR#6 and CR#3: what the controller of the bar and the voice loop do to each other when the bar is stopped, or
-// answered with an error before its card is there.
-describe('the voice system with the controller of the bar: a stop and an answer that fails at once', () => {
+// p4-code-review CR#6, CR#5 and CR#3: what the controller of the bar and the voice loop do to each other when the bar is stopped, hidden
+// by a click away, or answered with an error before its card is there.
+describe('the voice system with the controller of the bar: a stop, a click away and an answer that fails at once', () => {
   /** The bar on a fake bridge whose requests are answered by `handlers`, and the voice system sending its requests to it. */
   async function withBar(bed: Bed, handlers: Record<string, Handler>) {
     const bar = createBridge(
@@ -1329,8 +1329,109 @@ describe('the voice system with the controller of the bar: a stop and an answer 
     stopController();
   });
 
+  /** A request by voice that is on its way: the user spoke, and the answer is held until the test lets it come. */
+  async function sent(options: { conversation: boolean }) {
+    const bed = await boot({ settings: SYSTEM_VOICE });
+    const answer = deferred<unknown>();
+    const world = await withBar(bed, { 'assistant:submit': () => answer.promise });
+    const mic = options.conversation ? await converse(bed) : await bed.listen();
+    await say(bed, mic, 0, 'what is the weather');
+    expect(world.bar.inputsOf('assistant:submit')).toHaveLength(1);
+    const comes = (): void => answer.resolve({ turnId: 't2', cards: [], speech: 'It is sunny.' });
+    return { bed, answer, comes, ...world };
+  }
+
   const said = (bed: Bed): string[] =>
     bed.synth.speak.mock.calls.map(([utterance]) => utterance.text);
+
+  it('still says the answer to a request by voice that was sent when the user clicked away from the bar, as the bar always said it of a typed one (CR#5)', async () => {
+    const { bed, bar, comes, stopController } = await sent({ conversation: false });
+
+    bar.emit('assistant:hide', { reason: 'blur' });
+    comes();
+    await settle();
+
+    expect(said(bed)).toEqual(['It is sunny.']);
+    stopController();
+  });
+
+  type World = Awaited<ReturnType<typeof sent>>;
+  it.each([
+    ['Escape', (world: World): Promise<void> => world.controller.close('escape')],
+    [
+      'the hotkey that hides the bar',
+      (world: World): Promise<void> => {
+        world.bar.emit('assistant:hide', { reason: 'hotkey' });
+        return Promise.resolve();
+      },
+    ],
+    [
+      'a stop that the main process sends',
+      (world: World): Promise<void> => {
+        world.bar.emit('assistant:stopSpeaking', {});
+        return Promise.resolve();
+      },
+    ],
+  ])(
+    'does not say the answer when %s came after the click away: a stop takes it back (CR#5)',
+    async (_name, stop) => {
+      const world = await sent({ conversation: false });
+
+      world.bar.emit('assistant:hide', { reason: 'blur' });
+      await stop(world);
+      world.comes();
+      await settle();
+
+      expect(said(world.bed)).toEqual([]);
+      world.stopController();
+    },
+  );
+
+  it('does not say the answer when the user asked again after the click away: the request of its own is the one that is heard (CR#5)', async () => {
+    const { bed, bar, comes, stopController } = await sent({ conversation: false });
+
+    bar.emit('assistant:hide', { reason: 'blur' });
+    const second = await bed.listen();
+    comes();
+    await settle();
+
+    expect(said(bed)).toEqual([]);
+    expect(second.stop).not.toHaveBeenCalled();
+    expect(ui().listening).toBe(true);
+    stopController();
+  });
+
+  it('ends a conversation that the user clicked away from: the answer is not said and the microphone does not open again (CR#5)', async () => {
+    const { bed, bar, comes, stopController } = await sent({ conversation: true });
+
+    bar.emit('assistant:hide', { reason: 'blur' });
+    comes();
+    await settle();
+
+    expect(said(bed)).toEqual([]);
+    expect(store().conversation).toBe(false);
+    expect(hoisted.openMic).toHaveBeenCalledTimes(1);
+    stopController();
+  });
+
+  it('lets go of the microphone that listens when the user clicks away, and sends nothing of what it heard (CR#5)', async () => {
+    const bed = await boot();
+    const { bar, stopController } = await withBar(bed, {
+      'assistant:submit': () => ({ turnId: 't3', cards: [] }),
+    });
+    const mic = await bed.listen();
+    mic.hear();
+    mic.level = 0.1;
+    bed.frames.run(3);
+
+    bar.emit('assistant:hide', { reason: 'blur' });
+    await settle();
+
+    expect(mic.stop).toHaveBeenCalledTimes(1);
+    expect(ui().listening).toBe(false);
+    expect(bar.inputsOf('assistant:submit')).toEqual([]);
+    stopController();
+  });
 
   it('goes on to the next request when the answer of a model failed before its card was on the bar: the conversation does not wait for ever (CR#3)', async () => {
     const bed = await boot({ settings: SYSTEM_VOICE });

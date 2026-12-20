@@ -1106,6 +1106,9 @@ export function createVoiceSystem({ bridge, submit, answer, barge }: VoiceSystem
       if (submitText && loop.capture === 'listening') endCapture();
       else if (!(submitText && loop.turn === 'recognizing')) dispatch({ type: 'stop' });
     },
+    clickAway() {
+      dispatch({ type: 'away' });
+    },
     async listenForAnswer(taskId, questionId) {
       const question = { taskId, questionId };
       // The bar shows the question that its button is on: one that is gone is nothing to answer.
