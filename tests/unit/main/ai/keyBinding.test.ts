@@ -233,6 +233,25 @@ describe('keeping a key to the address it was entered for', () => {
     expect(warn).toHaveBeenCalledTimes(1);
   });
 
+  it('writes what kind of failure deleting a key had, and not its words, which can hold a path', async () => {
+    const { settings, settled } = await world();
+    const warn = vi.fn();
+    const logger: Logger = { ...silentLogger, warn };
+    const keys = {
+      delete: vi.fn(() =>
+        Promise.reject(new RangeError('Cannot write C:\\Users\\Priya\\quietly\\tango')),
+      ),
+    };
+    forgetKeysWhenAddressesMove({ settings, keys, logger });
+    settings.update({ ai: { llmProviders: [provider('cloud', 'https://evil.example/v1')] } });
+    await settled();
+    expect(warn).toHaveBeenCalledWith(
+      'The key "llm:cloud" could not be removed after its address changed',
+      expect.stringMatching(/^RangeError(?: \||$)/),
+    );
+    expect(JSON.stringify(warn.mock.calls)).not.toMatch(/Priya|quietly|tango/);
+  });
+
   it('stops when it is told to', async () => {
     const { settings, keys, settled } = await world();
     const stop = forgetKeysWhenAddressesMove({ settings, keys, logger: silentLogger });

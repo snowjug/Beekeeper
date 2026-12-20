@@ -1,4 +1,5 @@
 import { autoUpdater } from 'electron-updater';
+import { failureForLog } from '@shared/failure';
 import type { UpdateState } from '@shared/ipc/types';
 import type { Logger } from '@shared/logger';
 
@@ -68,7 +69,7 @@ export class UpdateController {
         this.set({ status: 'none' });
       }
     } catch (error) {
-      this.deps.logger.warn('Update check failed', error);
+      this.deps.logger.warn('Update check failed', failureForLog(error));
       this.set({
         status: 'error',
         message: 'Could not check for updates. Are you online?',
@@ -104,7 +105,7 @@ export class UpdateController {
       this.set({ status: 'ready', version: info.version }),
     );
     autoUpdater.on('error', (error) => {
-      this.deps.logger.warn('Updater error', error);
+      this.deps.logger.warn('Updater error', failureForLog(error));
       this.set({ status: 'error', message: 'The update could not be downloaded.' });
     });
   }

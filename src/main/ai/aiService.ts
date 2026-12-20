@@ -1,4 +1,5 @@
 import type { ConversationTurn } from '@shared/cards';
+import { failureForLog } from '@shared/failure';
 import type { AiTestResult, SpeechTokenResult, StreamEvent } from '@shared/ipc/types';
 import type { Logger } from '@shared/logger';
 import type { Settings } from '@shared/settings';
@@ -215,12 +216,7 @@ export class AiService implements AnswerStreamer {
       onAbort();
       return;
     }
-    this.deps.logger.warn(
-      'AI request failed',
-      error instanceof AiError
-        ? `${error.kind} (${error.status ?? 'no status'})`
-        : 'unexpected error',
-    );
+    this.deps.logger.warn('AI request failed', failureForLog(error));
     onError(describeFailure(error));
   }
 

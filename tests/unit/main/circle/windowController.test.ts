@@ -209,6 +209,20 @@ describe('CircleWindowController window lifetime', () => {
     expect(loggerError).toHaveBeenCalled();
   });
 
+  it('writes what kind of failure the start had, and not its words, which can hold a path', async () => {
+    const { controller } = setup();
+    loggerError.mockClear();
+    capture.run.mockImplementation(() =>
+      Promise.reject(new RangeError('Cannot capture C:\\Users\\Priya\\quietly\\tango')),
+    );
+    await controller.toggle('hotkey');
+    expect(loggerError).toHaveBeenCalledWith(
+      'Circle to Search failed to start',
+      expect.stringMatching(/^RangeError(?: \||$)/),
+    );
+    expect(JSON.stringify(loggerError.mock.calls)).not.toMatch(/Priya|quietly|tango/);
+  });
+
   it('lets go of the capture when its window is closed from outside (Alt+F4), and opens again at the next hotkey', async () => {
     const { controller, windows, service, created } = setup();
     await open(controller);

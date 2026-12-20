@@ -15,6 +15,7 @@ import {
   type EngineSpec,
   type EngineStatus,
 } from '@shared/hive/engine';
+import { failureForLog } from '@shared/failure';
 import type { Logger } from '@shared/logger';
 import { failureForLog } from '@shared/failure';
 import { describeDownloadError, DownloadError, downloadVerified } from '../speech/download';
@@ -220,7 +221,12 @@ export class EngineManager {
         const cancelled = error instanceof DownloadError && error.kind === 'cancelled';
         this.state = cancelled ? 'missing' : 'error';
         this.message = cancelled ? undefined : this.describe(error);
-        if (!cancelled) this.options.logger.warn('The screen engine could not be installed', error);
+        if (!cancelled) {
+          this.options.logger.warn(
+            'The screen engine could not be installed',
+            failureForLog(error),
+          );
+        }
         // What is not a network failure will not get better by resuming: nothing of it is kept.
         if (!(error instanceof DownloadError)) {
           await rm(join(this.options.rootDir, WORK), { recursive: true, force: true });
@@ -372,7 +378,7 @@ export class EngineManager {
       await (this.options.extract ?? extractZipWithWindowsTar)(archivePath, unpacked, signal);
     } catch (error) {
       throwIfCancelled(signal);
-      this.options.logger.warn('The engine archive could not be unpacked', error);
+      this.options.logger.warn('The engine archive could not be unpacked', failureForLog(error));
       throw new EngineInstallError('The download could not be unpacked. Please try again.');
     }
 
@@ -465,7 +471,7 @@ export class EngineManager {
       try {
         listener();
       } catch (error) {
-        this.options.logger.warn('A listener of the engine status failed', error);
+        this.options.logger.warn('A listener of the engine status failed', failureForLog(error));
       }
     }
   }

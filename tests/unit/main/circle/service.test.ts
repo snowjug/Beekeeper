@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { emptyUsageFile, type UsageFile } from '@shared/ai/usage';
-import { silentLogger } from '@shared/logger';
+import { silentLogger, type Logger } from '@shared/logger';
 import { DEFAULT_SETTINGS, SettingsSchema } from '@shared/settings';
 import { AiService } from '@main/ai/aiService';
 import { AzureOpenAiClient } from '@main/ai/azureOpenAi';
@@ -17,6 +17,7 @@ import {
   type CircleImage,
 } from '@main/circle/service';
 import type { SecretName } from '@main/services/secureKeys';
+import { createFakeLogger, loggedText } from '../commands/helpers';
 
 class FakeImage implements CircleImage {
   readonly crops: Array<{ x: number; y: number; width: number; height: number }> = [];
@@ -68,7 +69,9 @@ function ocrResult(text: string): OcrResult {
   };
 }
 
-function setup(options: { canAskAboutImage?: boolean; text?: string; ai?: CircleAi } = {}) {
+function setup(
+  options: { canAskAboutImage?: boolean; text?: string; ai?: CircleAi; logger?: Logger } = {},
+) {
   const store = new CaptureStore();
   const recognize = vi.fn((_image: Uint8Array, _options?: unknown) =>
     Promise.resolve(ocrResult(options.text ?? 'Hello world')),
@@ -95,7 +98,7 @@ function setup(options: { canAskAboutImage?: boolean; text?: string; ai?: Circle
     ai: options.ai ?? { canAskAboutImage: () => options.canAskAboutImage ?? false, askAboutImage },
     settings: () => DEFAULT_SETTINGS,
     newId: () => 'session-12345678',
-    logger: silentLogger,
+    logger: options.logger ?? silentLogger,
   });
   return { service, store, recognize, mocks, askAboutImage };
 }
@@ -195,6 +198,23 @@ describe('CircleService OCR', () => {
     await Promise.resolve();
     expect(signals[0]?.aborted).toBe(true);
     expect(signals[1]?.aborted).toBe(false);
+  });
+
+  it('writes what kind of failure the reading had (its code), and not its words, which can hold the text of the picture', async () => {
+    const logger = createFakeLogger();
+    const { service, recognize } = setup({ logger });
+    const record = service.register(capture());
+    recognize.mockRejectedValueOnce(
+      Object.assign(new RangeError('Priya quietly tango'), { code: 'failed' }),
+    );
+    await expect(
+      service.recognize(record.id, { x: 0, y: 0, width: 100, height: 40 }),
+    ).rejects.toThrow('Priya quietly tango');
+    expect(logger.warn).toHaveBeenCalledWith(
+      'Circle to Search OCR failed',
+      expect.stringMatching(/^RangeError \(failed\)(?: \||$)/),
+    );
+    expect(loggedText(logger)).not.toMatch(/Priya|quietly|tango/);
   });
 });
 

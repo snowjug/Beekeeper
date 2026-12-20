@@ -1,4 +1,5 @@
 import { app, session, shell, type Session, type WebContents } from 'electron';
+import { failureForLog } from '@shared/failure';
 import type { Logger } from '@shared/logger';
 import { parseSafeExternalUrl } from '@shared/url';
 import { APP_ORIGIN, ROLE_PAGE, WINDOW_ROLES, type WindowRole } from '@shared/windows';
@@ -68,7 +69,7 @@ function lockDownContents(contents: WebContents, options: SecurityOptions): void
     const safe = parseSafeExternalUrl(url);
     if (safe) {
       void shell.openExternal(safe.href).catch((error: unknown) => {
-        options.logger.warn('openExternal failed', error);
+        options.logger.warn('openExternal failed', failureForLog(error));
       });
     } else {
       options.logger.warn('Blocked window.open to an unsafe URL');

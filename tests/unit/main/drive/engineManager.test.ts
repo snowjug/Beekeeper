@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DESKDIVE_WINDOWS_X64, engineSpecFor, type EngineSpec } from '@shared/hive/engine';
 import { EngineManager, type ArchiveExtractor } from '@main/drive/engineManager';
 import { DeskDiveEngine } from '@main/hive/drive/engine';
-import { createFakeLogger } from '../commands/helpers';
+import { createFakeLogger, loggedText } from '../commands/helpers';
 import { FakeDeskDive, FakeLauncher } from '../hive/drive/fakeDeskDive';
 
 const sha = (data: Buffer): string => createHash('sha256').update(data).digest('hex');
@@ -210,6 +210,32 @@ describe('installing', () => {
     fails = false;
     await engines.install();
     expect(engines.status().state).toBe('ready');
+  });
+
+  it('writes what kind of failure the unpacking, the install and a listener had, and not their words, which can hold a path', async () => {
+    const logger = createFakeLogger();
+    const engines = manager({
+      logger,
+      extract: () => Promise.reject(new RangeError('tar failed: C:\\Users\\Priya\\quietly\\tango')),
+    });
+    engines.onChange(() => {
+      throw new TypeError('Priya quietly tango');
+    });
+    await engines.install();
+
+    expect(logger.warn).toHaveBeenCalledWith(
+      'The engine archive could not be unpacked',
+      expect.stringMatching(/^RangeError(?: \||$)/),
+    );
+    expect(logger.warn).toHaveBeenCalledWith(
+      'The screen engine could not be installed',
+      expect.stringMatching(/^EngineInstallError(?: \||$)/),
+    );
+    expect(logger.warn).toHaveBeenCalledWith(
+      'A listener of the engine status failed',
+      expect.stringMatching(/^TypeError(?: \||$)/),
+    );
+    expect(loggedText(logger)).not.toMatch(/Priya|quietly|tango/);
   });
 
   it('says so in words when the download fails, and can be tried again', async () => {

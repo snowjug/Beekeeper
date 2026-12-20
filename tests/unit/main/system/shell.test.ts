@@ -91,6 +91,19 @@ describe('lockWorkstation', () => {
     expect(warn).toHaveBeenCalledTimes(1);
   });
 
+  it('logs what kind of failure it was, and not what the program said, which can hold a path or a name', async () => {
+    const { api, warn } = setup({
+      exec: () =>
+        Promise.reject(childProcessError({ code: 1, stderr: 'C:\\Users\\Priya\\quietly\\tango' })),
+    });
+    await expect(api.lockWorkstation()).rejects.toMatchObject({ code: 'failed' });
+    expect(warn).toHaveBeenCalledWith(
+      'Locking the PC failed',
+      expect.stringMatching(/^SystemError \(failed\)(?: \||$)/),
+    );
+    expect(JSON.stringify(warn.mock.calls)).not.toMatch(/Priya|quietly|tango/);
+  });
+
   it('refuses other platforms', async () => {
     const { api, execCalls } = setup({ platform: 'darwin' });
     await expect(api.lockWorkstation()).rejects.toMatchObject({ code: 'unsupported' });

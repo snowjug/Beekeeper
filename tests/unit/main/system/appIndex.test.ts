@@ -354,7 +354,45 @@ describe('AppIndex', () => {
     const apps = await index.snapshot();
     expect(names(apps)).toContain('Notepad');
     expect(apps.some((candidate) => candidate.kind === 'shortcut')).toBe(false);
-    expect(warn).toHaveBeenCalledWith('Scanning the Start menu failed', expect.any(Error));
+    // What kind of failure it was; its words are not written.
+    expect(warn).toHaveBeenCalledWith(
+      'Scanning the Start menu failed',
+      expect.stringMatching(/^TypeError(?: \||$)/),
+    );
+  });
+
+  it('writes what kind of failure a Start menu folder and the packaged apps had, and not their words, which can hold a path', async () => {
+    const words = (): Error => new RangeError('Cannot read C:\\Users\\Priya\\quietly\\tango');
+    const unreadable = {
+      ...createMemoryFs([...SHORTCUTS, ...REMOVABLE_PROGRAMS]),
+      readdir: () => Promise.reject(words()),
+    };
+    const debug = vi.fn();
+    const warn = vi.fn();
+    const { runner } = fakeRunner(() => Promise.reject(words()));
+    const index = new AppIndex({
+      runner,
+      fs: unreadable,
+      env: ENV,
+      logger: { ...silentLogger, debug, warn },
+      now: () => 0,
+      sleep: () => Promise.resolve(),
+    });
+    await index.snapshot();
+    await index.waitForUwp(1000);
+
+    const KIND = /^RangeError(?: \||$)/;
+    expect(debug).toHaveBeenCalledWith(
+      'A Start menu folder is not readable',
+      expect.stringMatching(KIND),
+    );
+    expect(warn).toHaveBeenCalledWith(
+      'Listing Start menu apps failed; packaged apps will not be found',
+      expect.stringMatching(KIND),
+    );
+    expect(JSON.stringify([...debug.mock.calls, ...warn.mock.calls])).not.toMatch(
+      /Priya|quietly|tango/,
+    );
   });
 
   it('knows which apps it may launch', async () => {

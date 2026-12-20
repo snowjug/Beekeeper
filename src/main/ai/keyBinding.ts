@@ -13,6 +13,7 @@
  */
 import { originOfAddress, safeBaseUrl } from '@shared/ai/providers';
 import { llmKeyName } from '@shared/ai/settings';
+import { failureForLog } from '@shared/failure';
 import type { Logger } from '@shared/logger';
 import type { Settings } from '@shared/settings';
 import type { AzureEnv } from '../env';
@@ -87,7 +88,10 @@ export function forgetKeysWhenAddressesMove(deps: KeyBindingDeps): () => void {
   return deps.settings.onChange((next, previous) => {
     for (const name of keysToForget(previous.ai, next.ai, deps.env?.openAiEndpoint ?? '')) {
       deps.keys.delete(name).catch((error: unknown) => {
-        deps.logger.warn(`The key "${name}" could not be removed after its address changed`, error);
+        deps.logger.warn(
+          `The key "${name}" could not be removed after its address changed`,
+          failureForLog(error),
+        );
       });
     }
   });

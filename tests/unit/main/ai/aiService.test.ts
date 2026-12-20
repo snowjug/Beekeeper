@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { ProviderInfo } from '@shared/ai/providers';
 import { emptyUsageFile, type UsageFile } from '@shared/ai/usage';
-import { silentLogger } from '@shared/logger';
+import { silentLogger, type Logger } from '@shared/logger';
 import { SettingsSchema, type Settings } from '@shared/settings';
 import { AiService } from '@main/ai/aiService';
 import { buildMessages, buildVisionMessages } from '@main/ai/prompt';
@@ -12,6 +12,7 @@ import { failureMessage } from '@main/ai/errors';
 import type { RunEvent } from '@main/ai/fallback';
 import { createRegistry } from '@main/ai/registry';
 import { UsageMeter, type UsageStore } from '@main/ai/usageMeter';
+import { createFakeLogger, loggedText } from '../commands/helpers';
 
 function settings(ai: Partial<Settings['ai']> = {}): Settings {
   return SettingsSchema.parse({ ai: { useAzureOpenAi: true, useAzureSpeech: true, ...ai } });
@@ -88,6 +89,7 @@ function service(options: {
   chat?: ChatRunner;
   fetch?: typeof fetch;
   now?: () => number;
+  logger?: Logger;
 }) {
   const test = vi.fn(() => Promise.resolve({ ok: true, message: 'ok' }));
   const client = { test } as unknown as AzureOpenAiClient;
@@ -119,7 +121,7 @@ function service(options: {
       settings: current,
       keys,
       env: options.env ?? {},
-      logger: silentLogger,
+      logger: options.logger ?? silentLogger,
       ...(options.now ? { now: options.now } : {}),
     }),
   };
@@ -372,6 +374,31 @@ describe('AiService streaming', () => {
     expect(events).toHaveLength(1);
     expect(events[0]?.error).toMatch(/problem answering/);
     expect(events[0]?.error).not.toContain('undefined');
+  });
+
+  it('writes what kind of failure an answer had (its kind and its status, or its name), and not its words', async () => {
+    const logger = createFakeLogger();
+    const stream = async (error: Error): Promise<void> => {
+      const { runner } = scripted([], error);
+      const { ai } = service({ chat: runner, logger });
+      await ai.stream(
+        { cardId: 'c', prompt: 'x', turns: [] },
+        new AbortController().signal,
+        () => undefined,
+      );
+    };
+    await stream(new AiError('rate-limit', 'Priya quietly tango', 429));
+    await stream(new TypeError('Priya quietly tango'));
+
+    expect(logger.warn).toHaveBeenCalledWith(
+      'AI request failed',
+      expect.stringMatching(/^AiError \(status 429, kind rate-limit\)(?: \||$)/),
+    );
+    expect(logger.warn).toHaveBeenCalledWith(
+      'AI request failed',
+      expect.stringMatching(/^TypeError(?: \||$)/),
+    );
+    expect(loggedText(logger)).not.toMatch(/Priya|quietly|tango/);
   });
 
   it('a cancelled stream finishes quietly', async () => {

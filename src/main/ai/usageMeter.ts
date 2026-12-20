@@ -21,6 +21,7 @@ import {
   type UsageFile,
   type UsageSummary,
 } from '@shared/ai/usage';
+import { failureForLog } from '@shared/failure';
 import { silentLogger, type Logger } from '@shared/logger';
 import type { ChatEvent, ChatRequest } from './chat';
 import { AiError, failureMessage } from './errors';
@@ -340,7 +341,10 @@ export class Tally {
         });
       } catch (error) {
         // Counting must never take the answer down with it.
-        this.logger.warn('The usage of a language model could not be counted', error);
+        this.logger.warn(
+          'The usage of a language model could not be counted',
+          failureForLog(error),
+        );
       }
     }
     if (this.held?.info === info) this.letGo();

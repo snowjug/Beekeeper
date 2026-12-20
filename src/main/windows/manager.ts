@@ -6,6 +6,7 @@ import {
   type BrowserWindowConstructorOptions,
   type WebContents,
 } from 'electron';
+import { failureForLog, listed } from '@shared/failure';
 import { canReceive, type EventChannel } from '@shared/ipc/channels';
 import type { EventPayload } from '@shared/ipc/schemas';
 import type { Logger } from '@shared/logger';
@@ -23,6 +24,18 @@ export interface WindowManagerDeps {
 }
 
 type Pending = Array<() => void>;
+
+/** What Electron says when the process of a page is gone: the log is given one of these, never a word that was made up. */
+const RENDERER_GONE_REASONS = [
+  'clean-exit',
+  'abnormal-exit',
+  'killed',
+  'crashed',
+  'oom',
+  'launch-failed',
+  'integrity-failure',
+  'memory-eviction',
+] as const;
 
 /**
  * Owns every BrowserWindow. Windows are created lazily (or pre-created hidden for instant show),
@@ -78,7 +91,10 @@ export class WindowManager {
       for (const flush of queue) flush();
     });
     win.webContents.on('render-process-gone', (_event, details) => {
-      this.deps.logger.error(`Renderer for ${role} gone`, details.reason);
+      this.deps.logger.error(
+        `Renderer for ${role} gone`,
+        listed(details.reason, RENDERER_GONE_REASONS),
+      );
       this.loaded.delete(role);
     });
     win.on('unresponsive', () => this.deps.logger.warn(`Window ${role} is unresponsive`));
@@ -90,7 +106,7 @@ export class WindowManager {
     });
 
     void win.loadURL(this.urlFor(role, query)).catch((error: unknown) => {
-      this.deps.logger.error(`Failed to load the ${role} window`, error);
+      this.deps.logger.error(`Failed to load the ${role} window`, failureForLog(error));
     });
     return win;
   }
@@ -156,7 +172,7 @@ export class WindowManager {
     });
     win.on('unresponsive', () => this.deps.logger.warn(`Window ${role} is unresponsive`));
     void win.loadURL(this.urlFor(role, query)).catch((error: unknown) => {
-      this.deps.logger.error(`Failed to load an extra ${role} window`, error);
+      this.deps.logger.error(`Failed to load an extra ${role} window`, failureForLog(error));
     });
     return win;
   }

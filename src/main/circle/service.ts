@@ -1,3 +1,4 @@
+import { failureForLog } from '@shared/failure';
 import type { Rect, Size } from '@shared/geometry';
 import type { Logger } from '@shared/logger';
 import type { CircleSession, OcrResultDto, SmartActionResult } from '@shared/ipc/types';
@@ -303,7 +304,7 @@ export class CircleService {
     } catch (error) {
       const code = (error as { code?: string }).code;
       if (code !== 'aborted' && code !== 'superseded') {
-        this.deps.logger.warn('Circle to Search OCR failed', code ?? 'unknown');
+        this.deps.logger.warn('Circle to Search OCR failed', failureForLog(error));
       }
       throw error;
     } finally {

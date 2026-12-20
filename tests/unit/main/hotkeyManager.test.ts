@@ -108,6 +108,19 @@ describe('HotkeyManager', () => {
     expect(manager.registerAll().assistant.registered).toBe(false);
   });
 
+  it('writes what kind of failure Electron had while it registered, and not its words', () => {
+    shortcuts.register.mockImplementationOnce(() => {
+      throw new RangeError('Priya quietly tango');
+    });
+    const { manager } = setup();
+    manager.registerAll();
+    expect(warn).toHaveBeenCalledWith(
+      'Hotkey Ctrl+Shift+Space threw while registering',
+      expect.stringMatching(/^RangeError(?: \||$)/),
+    );
+    expect(JSON.stringify(warn.mock.calls)).not.toMatch(/Priya|quietly|tango/);
+  });
+
   it('re-registers everything after sleep or unlock', () => {
     const { manager } = setup();
     manager.registerAll();

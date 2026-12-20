@@ -1,5 +1,6 @@
 import { join } from 'node:path';
 import log from 'electron-log/main';
+import { failureForLog } from '@shared/failure';
 import type { Logger } from '@shared/logger';
 import { redactValue } from '@shared/redact';
 import { rotateLogFile } from './logRotation';
@@ -21,7 +22,7 @@ export function initLogging(logsDir: string, isDev: boolean): AppLogger {
     try {
       rotateLogFile(file.path, MAX_FILES);
     } catch (error) {
-      console.warn('log rotation failed', error);
+      console.warn('log rotation failed', failureForLog(error));
     }
   };
   log.transports.file.level = 'info';

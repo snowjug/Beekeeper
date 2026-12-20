@@ -706,10 +706,12 @@ describe('counting a run, whatever way it ends', () => {
     };
     const list: RunEvent[] = [provider(CLOUD), text('Hello'), done];
     expect(await drain(meter.observe(events(list), REQUEST))).toEqual(list);
+    // What kind of failure it was; its words (a path, a name) are not written.
     expect(logger.warn).toHaveBeenCalledWith(
       'The usage of a language model could not be counted',
-      expect.any(Error),
+      expect.stringMatching(/^Error(?: \||$)/),
     );
+    expect(JSON.stringify(logger.warn.mock.calls)).not.toContain('disk full');
   });
 });
 

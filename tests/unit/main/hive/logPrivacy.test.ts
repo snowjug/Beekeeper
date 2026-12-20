@@ -1,10 +1,10 @@
 /**
- * What the agent layer, the guardian, the confirmations and the assistant may write to the log. The log stays on the disk,
- * also for a task of a private session, and what a task is about is not in it (PRIVACY.md): the message of an error may
- * carry it (a file name, a text that was typed, what a program of the screen said, a path with a user name), and so may
- * its cause. So a call of a logger in those places hands it text that is written in the code, and a failure only through
- * `failureForLog`, which says what kind of failure it was and nothing else (or `describeFailure`, whose words are
- * Beekeeper's own).
+ * What the main process may write to the log. The log stays on the disk, also for a task of a private session, and what a
+ * person asked, typed, dictated, looked up or has on the screen is not in it (PRIVACY.md): the message of an error may
+ * carry it (a file name, a text that was typed, a word that was looked up, what a program of the screen said, a path with a
+ * user name), and so may its cause. So a call of a logger anywhere in src/main hands it text that is written in the code,
+ * and a failure only through `failureForLog`, which says what kind of failure it was and nothing else (or
+ * `describeFailure`, whose words are Beekeeper's own), and a word that came from outside only through `listed`.
  *
  * The checker is tested on sample code first, so that a pass on the real tree means something.
  */
@@ -14,14 +14,17 @@ import { describe, expect, it } from 'vitest';
 
 const ROOT = resolve(__dirname, '..', '..', '..', '..');
 /** The folders and files whose calls of a logger are looked at. */
-const LOOKED_AT = [
-  'src/main/hive',
-  'src/main/guardian',
-  'src/main/assistant',
-  'src/main/services',
-  'src/main/ipc/router.ts',
-  'src/main/commands',
-];
+const LOOKED_AT = ['src/main'];
+/**
+ * What is not looked at, and why. A file is left out only while it still has a call that hands over a failure as it is:
+ * the test below fails when it has none, so that a file that was mended is taken off this list.
+ */
+const LEFT_OUT: Readonly<Record<string, string>> = {
+  'src/main/app.ts':
+    'the composition root: five of its calls still hand over an error or a reason; its owner changes them',
+  'src/main/ipc/handlers.ts':
+    'app:log writes the message and the stack that a window sends as they come: the senders in src/renderer give kinds first',
+};
 
 /** What names a failure, or its words: handed to a logger as it is, any of them is written to the disk. */
 const FAILURE_WORDS =
@@ -143,9 +146,9 @@ function sourcesIn(path: string): string[] {
 
 /** The files whose calls of a logger are looked at, as paths from the root of the repository. */
 function filesLookedAt(): string[] {
-  return LOOKED_AT.flatMap((path) => sourcesIn(join(ROOT, path))).map((file) =>
-    relative(ROOT, file).replaceAll('\\', '/'),
-  );
+  return LOOKED_AT.flatMap((path) => sourcesIn(join(ROOT, path)))
+    .map((file) => relative(ROOT, file).replaceAll('\\', '/'))
+    .filter((file) => !Object.hasOwn(LEFT_OUT, file));
 }
 
 describe('the checker of the calls of a logger', () => {
@@ -202,7 +205,7 @@ describe('the checker of the calls of a logger', () => {
   });
 });
 
-describe('the log of the agent layer, the guardian, the confirmations and the assistant', () => {
+describe('the log of the main process', () => {
   it('is given text that is written in the code, and failures only as what kind they were', () => {
     const found = filesLookedAt().flatMap((file) =>
       leaks(readFileSync(join(ROOT, file), 'utf8')).map((leak) => `${file}:${leak}`),
@@ -227,8 +230,34 @@ describe('the log of the agent layer, the guardian, the confirmations and the as
       'src/main/commands/info/battery.ts',
       'src/main/commands/productivity/copyThat.ts',
       'src/main/commands/system-control/screenshot.ts',
+      'src/main/capture/ocr.ts',
+      'src/main/capture/screen.ts',
+      'src/main/dictation/controller.ts',
+      'src/main/wake/controller.ts',
+      'src/main/speech/engine.ts',
+      'src/main/studio/controller.ts',
+      'src/main/system/wallpaper.ts',
+      'src/main/windows/manager.ts',
+      'src/main/circle/service.ts',
+      'src/main/drive/engineManager.ts',
+      'src/main/ai/aiService.ts',
+      'src/main/ai/realtime/session.ts',
+      'src/main/hotkeys.ts',
+      'src/main/logging.ts',
+      'src/main/protocol.ts',
+      'src/main/security.ts',
+      'src/main/updater.ts',
     ]) {
       expect(files).toContain(named);
+    }
+    for (const left of Object.keys(LEFT_OUT)) expect(files).not.toContain(left);
+  });
+
+  it('leaves out only files that exist and that still have a call that hands over a failure, each with its reason', () => {
+    for (const [file, reason] of Object.entries(LEFT_OUT)) {
+      expect(statSync(join(ROOT, file)).isFile(), file).toBe(true);
+      expect(reason.length, file).toBeGreaterThan(40);
+      expect(leaks(readFileSync(join(ROOT, file), 'utf8')), file).not.toEqual([]);
     }
   });
 });

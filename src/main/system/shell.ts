@@ -1,3 +1,4 @@
+import { failureForLog } from '@shared/failure';
 import type { Logger } from '@shared/logger';
 import {
   assertWindows,
@@ -64,7 +65,7 @@ export function createShellApi(options: ShellApiOptions): ShellApi {
       // A stop that ended the program is no failure of it: the caller is told what stopped it.
       signal?.throwIfAborted();
       const failure = toSystemError(error, what);
-      logger.warn(`${what} failed`, failure);
+      logger.warn(`${what} failed`, failureForLog(failure));
       throw failure;
     }
   }

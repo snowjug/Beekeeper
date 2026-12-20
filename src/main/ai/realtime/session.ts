@@ -161,6 +161,9 @@ interface QueuedInput {
 const isErrorKind = (value: unknown): value is RealtimeErrorKind =>
   REALTIME_ERROR_KINDS.some((kind) => kind === value);
 
+/** What the log of a session says, each a fixed text: it is given these, and kinds and counts, and nothing else. */
+type NotePhrase = 'could not open' | 'opened' | 'closed' | 'disconnected' | 'failed';
+
 const usableFormat = (format: unknown): format is AudioFormat => {
   if (typeof format !== 'object' || format === null) return false;
   const { encoding, channels, sampleRate } = format as Partial<AudioFormat>;
@@ -828,9 +831,12 @@ class Session implements RealtimeSession {
     }
   }
 
-  /** The log is given a fixed phrase, kinds and counts: never audio and never words. */
-  private note(message: string, ...detail: Array<string | number>): void {
-    this.deps.logger.info(`Real-time speech: ${message}`, ...detail);
+  /** The log is given a fixed phrase, kinds and counts: never audio and never words. The types hold it to that. */
+  private note(
+    phrase: NotePhrase,
+    ...facts: Array<RealtimeErrorKind | CloseReason | number>
+  ): void {
+    this.deps.logger.info(`Real-time speech: ${phrase}`, ...facts);
   }
 }
 

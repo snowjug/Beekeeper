@@ -60,7 +60,8 @@ vi.mock('electron', () => electron.module);
 
 const { installSecurity, isTrustedUrl } = await import('@main/security');
 
-const logger: Logger = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() };
+const warn = vi.fn();
+const logger: Logger = { debug: vi.fn(), info: vi.fn(), warn, error: vi.fn() };
 const DEV_ORIGIN = 'http://localhost:5173';
 
 describe('isTrustedUrl', () => {
@@ -216,6 +217,21 @@ describe('installSecurity', () => {
         expect(contents.open?.({ url })).toEqual({ action: 'deny' });
         expect(electron.openExternal).not.toHaveBeenCalled();
       }
+    });
+
+    it('writes what kind of failure opening a link had, and not its words, which can hold the link', async () => {
+      const contents = created();
+      electron.openExternal.mockRejectedValueOnce(
+        new RangeError('Cannot open https://example.com/Priya?quietly=tango'),
+      );
+      contents.open?.({ url: 'https://example.com/a?b=1' });
+      await vi.waitFor(() =>
+        expect(warn).toHaveBeenCalledWith(
+          'openExternal failed',
+          expect.stringMatching(/^RangeError(?: \||$)/),
+        ),
+      );
+      expect(JSON.stringify(warn.mock.calls)).not.toMatch(/Priya|quietly|tango/);
     });
   });
 });

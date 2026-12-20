@@ -1,4 +1,5 @@
 import { nativeImage, screen, type BrowserWindow, type Display } from 'electron';
+import { failureForLog } from '@shared/failure';
 import type { Logger } from '@shared/logger';
 import type { CircleSession, ToastEvent } from '@shared/ipc/types';
 import { captureDisplay } from '../capture/screen';
@@ -202,7 +203,7 @@ export class CircleWindowController {
   }
 
   private fail(error: unknown): void {
-    this.deps.logger.error('Circle to Search failed to start', error);
+    this.deps.logger.error('Circle to Search failed to start', failureForLog(error));
     this.deps.notify({
       title: 'Circle to Search could not start',
       message: error instanceof Error ? error.message : 'Windows did not allow a screenshot.',

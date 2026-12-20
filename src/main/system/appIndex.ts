@@ -1,4 +1,5 @@
 import { win32 } from 'node:path';
+import { failureForLog } from '@shared/failure';
 import type { Logger } from '@shared/logger';
 import { normalizeAppName } from './appAliases';
 import { presentBuiltinApps } from './builtinApps';
@@ -53,7 +54,7 @@ async function scanRoot(root: string, fs: SystemFs, logger: Logger): Promise<Sca
     try {
       entries = await fs.readdir(directory);
     } catch (error) {
-      logger.debug(`Start menu folder not readable: ${directory}`, error);
+      logger.debug('A Start menu folder is not readable', failureForLog(error));
       return;
     }
     const subfolders: Promise<void>[] = [];
@@ -224,7 +225,7 @@ export class AppIndex {
       const shortcuts = await scanStartMenu(startMenuRoots(env), fs, logger);
       return [...builtins, ...shortcuts.map(shortcutApp)];
     } catch (error) {
-      logger.warn('Scanning the Start menu failed', error);
+      logger.warn('Scanning the Start menu failed', failureForLog(error));
       return builtins;
     }
   }
@@ -235,7 +236,10 @@ export class AppIndex {
       const data = await runner.run('uwp-apps', {}, { timeoutMs: UWP_LIST_TIMEOUT_MS });
       return parseStartApps(data).map(uwpApp);
     } catch (error) {
-      logger.warn('Listing Start menu apps failed; packaged apps will not be found', error);
+      logger.warn(
+        'Listing Start menu apps failed; packaged apps will not be found',
+        failureForLog(error),
+      );
       return [];
     }
   }

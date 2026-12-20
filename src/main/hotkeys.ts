@@ -1,4 +1,5 @@
 import { globalShortcut } from 'electron';
+import { failureForLog } from '@shared/failure';
 import {
   formatAccelerator,
   isTypingCombo,
@@ -161,7 +162,7 @@ export class HotkeyManager {
     try {
       ok = globalShortcut.register(electronAccelerator, () => this.deps.trigger(id));
     } catch (error) {
-      this.deps.logger.warn(`Hotkey ${accelerator} threw while registering`, error);
+      this.deps.logger.warn(`Hotkey ${accelerator} threw while registering`, failureForLog(error));
     }
     this.entries.set(id, {
       accelerator,
