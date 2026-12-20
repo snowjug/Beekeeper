@@ -205,10 +205,14 @@ describe('a program that goes away', () => {
     expect(client.closed).toBe(true);
   });
 
-  it('does not keep what the program wrote as its log, beyond handing it to the log of Beekeeper', () => {
+  it('writes only how much the program wrote to its error output, never what it said, which can name a window or a control', () => {
     const { proc, logger } = setup();
-    proc.log('INFO capture started\n');
-    expect(logger.debug).toHaveBeenCalled();
+    const text = 'WARN could not click "Divorce papers - Notepad" (Edit, "Priya")\n';
+    proc.log(text);
+    expect(logger.debug).toHaveBeenCalledWith(
+      `DeskDive wrote ${text.length} characters to its error output`,
+    );
+    expect(JSON.stringify(logger.debug.mock.calls)).not.toMatch(/Divorce|Notepad|Priya|click/);
   });
 });
 

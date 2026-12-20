@@ -73,7 +73,10 @@ export class RpcClient {
     private readonly options: RpcClientOptions,
   ) {
     proc.onOutput((text) => this.receive(text));
-    proc.onLog((text) => options.logger.debug('DeskDive:', clip(text)));
+    // What the program writes to its error output can name a window or a control: the log is told how much, never what.
+    proc.onLog((text) =>
+      options.logger.debug(`DeskDive wrote ${text.length} characters to its error output`),
+    );
     proc.onExit((reason) => this.end(reason, 'closed'));
     this.gone = new Promise<void>((resolve) => proc.onExit(() => resolve()));
   }
