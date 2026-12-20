@@ -263,9 +263,17 @@ export function createQueen(deps: QueenDeps): Queen {
       try {
         from = pauseOf(desktop);
       } catch {
-        // Nothing is known of the session any more (the program ended while the task was held): asking it starts it afresh,
-        // and a program that was just started is not in the pause that the user saw. If it still cannot be told, it fails.
-        await desktop.state(signal);
+        // Nothing is known of the session any more (the program ended while the task was held): asking it starts it afresh.
+        // A program that was just started is not in the pause that the user saw, so it is gone on from only if it is free: a
+        // stop (a double Escape) or a touch of the user that came since is theirs, and the answer that says so is not taken
+        // for the pause that was seen. A stop is carried out, as the watch would, and nothing is resumed. If it still cannot
+        // be told which pause it is in, it fails.
+        const fresh = await desktop.state(signal);
+        if (fresh === 'stopped') {
+          deps.drive?.stopAll?.();
+          throw new Error('The screen engine was stopped by the user.');
+        }
+        if (fresh !== 'ready') throw new Error('The screen engine is not free to go on.');
         from = pauseOf(desktop);
       }
       await desktop.resume(signal, from);

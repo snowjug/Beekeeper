@@ -1347,8 +1347,10 @@ describe('the Queen and the screen', () => {
         deskdive.userTakesOver();
         await engine.peek(signal);
         expect(queen.manager.pauseForTakeover(started.view.id)).toBe(true);
-        // The program ends while the task is held: nothing is known of its session any more.
+        // The program ends while the task is held: nothing is known of its session any more, and the program that is started
+        // next has a session of its own, which is ready.
         launcher.last.exit('crashed');
+        deskdive.state = 'ready';
         await vi.waitFor(() => expect(engine.interruptions()).toBeNull());
         expect(queen.manager.control(started.view.id, 'resume')).toBe(true);
         await vi.waitFor(() => expect(queen.manager.current()?.state).toBe('running'));
@@ -1359,6 +1361,94 @@ describe('the Queen and the screen', () => {
         engine.shutdown();
       }
     });
+
+    it('does not take a stop that the user pressed on the program started for the recovery for the pause that it let go on: nothing is resumed, the stop is carried out and the task ends (c-sec 001243 F1)', async () => {
+      const { queen, deskdive, engine, approvals, launcher } = withEngine();
+      approvals.autoAnswer = null;
+      try {
+        const signal = new AbortController().signal;
+        await engine.state(signal);
+        const started = queen.port.start(REQUEST);
+        if (!started.ok) throw new Error('the task did not start');
+        await vi.waitFor(() => expect(approvals.asked).toHaveLength(1));
+        deskdive.userTakesOver();
+        await engine.peek(signal);
+        expect(queen.manager.pauseForTakeover(started.view.id)).toBe(true);
+        launcher.last.exit('crashed');
+        // The program that is started next has a session of its own, which is ready.
+        deskdive.state = 'ready';
+        await vi.waitFor(() => expect(engine.interruptions()).toBeNull());
+
+        // The program that is started for the first look of the recovery is busy: its answer comes late.
+        const looks = deskdive.called('session_status').length;
+        deskdive.defer.add('session_status');
+        expect(queen.manager.control(started.view.id, 'resume')).toBe(true);
+        await vi.waitFor(() => expect(launcher.started).toHaveLength(2));
+        await vi.waitFor(() =>
+          expect(deskdive.called('session_status').length).toBeGreaterThan(looks),
+        );
+        // The user presses Escape twice before it answers: the program stops itself, and the answer says so.
+        deskdive.userStops();
+        deskdive.defer.delete('session_status');
+        deskdive.releaseDeferred();
+
+        await queen.manager.idle();
+        expect(deskdive.called('session_resume')).toHaveLength(0);
+        expect(deskdive.state).toBe('terminated');
+        expect(queen.manager.list()[0]).toMatchObject({ state: 'cancelled' });
+      } finally {
+        engine.shutdown();
+      }
+    });
+
+    it.each(['takeOver', 'noneYet'] as const)(
+      'does not let a program go on from a pause that it was found in, when its first look finds it paused by a touch of the user (%s): the task stays held',
+      async (how) => {
+        const { queen, deskdive, engine, approvals, launcher } = withEngine();
+        approvals.autoAnswer = null;
+        try {
+          const signal = new AbortController().signal;
+          await engine.state(signal);
+          const started = queen.port.start(REQUEST);
+          if (!started.ok) throw new Error('the task did not start');
+          await vi.waitFor(() => expect(approvals.asked).toHaveLength(1));
+          deskdive.userTakesOver();
+          await engine.peek(signal);
+          expect(queen.manager.pauseForTakeover(started.view.id)).toBe(true);
+          launcher.last.exit('crashed');
+          // The program that is started next has a session of its own, which is ready.
+          deskdive.state = 'ready';
+          await vi.waitFor(() => expect(engine.interruptions()).toBeNull());
+
+          const looks = deskdive.called('session_status').length;
+          deskdive.defer.add('session_status');
+          expect(queen.manager.control(started.view.id, 'resume')).toBe(true);
+          await vi.waitFor(() =>
+            expect(deskdive.called('session_status').length).toBeGreaterThan(looks),
+          );
+          // The user touches the mouse before the program answers: it paused itself, and the answer says so.
+          if (how === 'takeOver') deskdive.userTakesOver();
+          deskdive.defer.delete('session_status');
+          deskdive.releaseDeferred();
+
+          if (how === 'takeOver') {
+            await vi.waitFor(() =>
+              expect(queen.manager.current()?.notice).toContain('could not be let go on'),
+            );
+            expect(deskdive.called('session_resume')).toHaveLength(0);
+            expect(queen.manager.current()?.state).toBe('paused');
+          } else {
+            // Nothing happened to it: the program is free, and the task goes on.
+            await vi.waitFor(() => expect(queen.manager.current()?.state).toBe('running'));
+            expect(deskdive.called('session_resume')).toHaveLength(1);
+          }
+          queen.manager.control(started.view.id, 'cancel');
+          await queen.manager.idle();
+        } finally {
+          engine.shutdown();
+        }
+      },
+    );
   });
 
   describe('a step that the engine holds for the user to confirm on the screen', () => {
