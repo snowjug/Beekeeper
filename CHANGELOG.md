@@ -651,7 +651,8 @@ All notable changes to Beekeeper are documented here. The format follows
   goes on past a poll that read a changed window and never says "nothing changed", or that a change that was seen still holds,
   after one; and a control is found again by its name only when both reads gave every control of the window.
 - **Smaller fixes.** The error orb of a newer failure is not put out by the timer of an older one. A file that was found not to be
-  the program of the screen engine is read again only when it has changed, and not at every window of a survey. The Welcome
+  the program of the screen engine is read again only when it has changed, and only when the state of the engine is asked for:
+  a survey of the windows no longer waits for it. The Welcome
   window can no longer change a shortcut (the change of a hotkey is for Settings only). The spending limit counts what a
   declined answer goes on to write, its refusal and everything after it, at about four characters to a token, and a count that
   a provider gives is the one that is used. "Thank you", "thanks" and "bye" are kept as the answer to a question of a task when
@@ -706,12 +707,71 @@ All notable changes to Beekeeper are documented here. The format follows
   be looked at, or that cannot be told, is left out of the read with its names and words, and the read says so. Programs that
   are not on your list are let in, so web views keep being read. It costs one more UI Automation call for each node; the limits
   are in SECURITY.md.
+- **A private key that a name is written beside is redacted, and so is a value in quotes that has a quote in it.** `private_key=`
+  and a PEM key (or the JSON of a file of a service account, where the line breaks are written as `\n`) left the body of the key in
+  the audit log and in the log file, since the value of a name was read up to the first space and what it left no longer looked
+  like a key; the keys of a block are now read before the names, as a whole (the headers of an encrypted key and the armour of a
+  PGP key too). A value in quotes was read up to the first quote, escaped or not, and no further than 200 characters, so a
+  password with a quote in it (`"ab\"cd"`) or a long passphrase with spaces was left in part; it is now read as a quoted string
+  is read: all of it, a quote that is escaped is not its end (also in JSON inside JSON), and one that is not closed goes on to the
+  end of the line. A secret with neither a name nor a shape that a service gives is still not found.
 - **Reading a window, sixth pass.** A value that cannot be read is told as words that were not read, never as none; controls
   that are called the same and have no id to tell them by are not compared by a state that could not be read, so a change that
   never happened is not told; two reads whose titles differ only past the end of what is shown are two; every window of a store
   app's frame is read, and not the first only. A wait no longer ends as failed at a poll when Windows does not say, for a moment,
   which window is in front (it happens while a dialog opens): that poll is given up and the wait goes on to the next, and a wait
   that gave one up says that it is not known whether anything changed, and not that nothing did.
+- **A request that was sent to a cloud model and failed before anything came of it counts toward the monthly limit.** A model
+  may bill for what it was sent when a cancel, a timeout, a cut connection, or an answer that breaks off or cannot be read
+  comes before a word, and that never moved the limit. It is now counted as an estimate of what it sent (4 characters a token,
+  800 for a picture, and no answer). It is not counted when the model answered with an error status or with a redirect, when it
+  was cancelled or timed out before it was sent, when the model is not set up, or when no connection could be made (no address,
+  refused, no network, a certificate that is not accepted); a model on this PC is never counted. These are estimates, not the
+  bill; how Windows words a failed connection was not checked on a PC, and one that is worded otherwise is counted (AI-10 step
+  7 in `docs/WINDOWS-VERIFICATION.md`).
+- **The words of a declined answer are counted field by field.** A frame with a field beside its words that cannot be read (a
+  list of calls that is no list) took the words out of the count: a server could write 400 characters after a refusal and be
+  counted for two. The readable words are now counted, as an estimate, whatever else is broken in the frame, and none of it is
+  shown or run; what is written in a frame that is lost is counted too.
+- **The Welcome window may choose only the speech engines that run on this PC** (Whisper or Vosk to listen, the natural voice or
+  the voice of Windows to speak). Azure and ElevenLabs belong to Settings, where the key and the note on what leaves the PC are.
+  A change that carries any other engine is refused whole, and the log names the field and not the value.
+- **When the provider says that an answer of a live conversation was interrupted, only that answer is cut.** Its sound is muted
+  and dropped, and the provider is told how much was played. An older answer that waits to be heard goes on, and a late report
+  about an answer that was played out does nothing. The interrupt of the owner still cuts every answer being heard or made.
+- **A link whose target holds a `..` is walked part by part.** The check that keeps Windows from signing in to another PC
+  collapsed the `..` of where a link leads before it asked about a single part, so a junction in front of the `..` that leads to
+  a share was never asked about. Each part is now asked about before the `..` takes it away, and a target that holds a `..` is
+  read with the `..` applied first as well, since it is not settled which way Windows applies it.
+- **Stopping an answer, closing the bar and clicking away in a voice conversation.** Stopping an answer with the Stop button of
+  its card no longer makes a conversation say what was already written of it, and that button ends only the answer of that card
+  (not a newer one that replaced it); the conversation goes on to the next request. Saying "stop" in a conversation closes the bar
+  again. Clicking away from the bar no longer silences the answer to a request that you spoke: only a stop, or a new request of
+  yours, takes it back (a click away still ends a conversation and lets go of the microphone). An answer that fails before its
+  card reaches the bar shows its error, and the conversation goes on; it gives up waiting for an answer after a minute of silence.
+  A download of a recognition model that a conversation waited for goes on as a conversation, and not as one request. Turning on
+  Interrupt by talking in the middle of a conversation applies from the next answer; a microphone that could not be opened for it
+  stays off for that conversation.
+- **The microphone, and Azure Speech.** Turning off Use Azure Speech ends a capture that Azure hears (or is about to hear) at
+  once: the microphone is let go of and nothing more is sent. A microphone that is being asked for is let go of as soon as its
+  capture is over, also while it is still being set up, and not when the whole set-up has finished.
+- **Answers that are code are not read aloud, and what is said ends at a sentence.** A fence of tildes, an indented block and a
+  fence that was cut off at the end of an answer count as code, like a closed fence of backticks; the spoken part of a long answer
+  ends at the end of a sentence of the text, and not in the middle of a long one. The bar keeps following the newest card when
+  twelve cards are on it.
+- **The screen engine: a Resume goes only to the program that was in the stop.** A Resume that is asked from a stop or a takeover
+  goes only to the program that was in it. If that program ended or was let go of while the Resume waited for the engine's own
+  stop, it fails as "not available" and no new program is started or stopped for it; a Resume that is not asked from a stop still
+  goes to whichever program is in use. A step that a program that was let go of holds for you to confirm no longer marks the
+  program that took its place as held, and the stop for a step that was given up or was late is for the program that had it.
+- **A reply whose JSON is spread over several `data:` lines is read.** A frame that a provider or a proxy wraps over the
+  `data:` lines of one server-sent event, which the standard allows, is read as one frame and no longer refused as damaged; an
+  event, like a line, may not be longer than a million characters. A server that leaves out the blank line between its frames is
+  read as before, but gives them when its stream ends.
+- **A wait for a change no longer takes a list in another order for a change.** Boxes of words that have no name (or the same
+  name), and controls that are called the same and have no id, are paired by what they hold and where they lie in the window, and
+  not by where they come in the list that a program gives, so a box whose words changed, that came or that went is still told, and
+  a control that only moved in the list no longer tells that the focus moved.
 - **Speech is said in the order in which it was asked for, and a sentence that cannot be played gives the speech to the voice
   of Windows.** The sentences of an answer from ElevenLabs could be said out of order when the audio of a long one was decoded
   after that of a short one that followed it, and a clip that could not be decoded let the sentences behind it go ahead of an earlier

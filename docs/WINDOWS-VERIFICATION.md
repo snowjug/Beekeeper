@@ -950,6 +950,15 @@ microphone and of the voice, so what only a real PC shows is here: whether the m
 9. Turn **Spoken replies** off in Settings > Voice: a conversation still listens again after each answer, and nothing is spoken.
 10. Turn the volume to the lowest and ask a question: an engine that never says that it has finished speaking does not hold the
     conversation for ever (it goes on after about a quarter of a minute, more for a long answer). Write down if you see it.
+11. Ask for a long answer (`explain how a car engine works in detail`) and press the **Stop** button of its card while it is
+    being written: the words that were written stay, nothing of them is spoken, and the conversation listens again for the next
+    request. Ask for another answer: it is spoken, and the Stop button of an older card does not stop it.
+12. Outside a conversation, ask by voice for something that takes a moment (`what is the weather in Oslo`, or any task) and click
+    on another window at once: the bar goes away, and the answer is still spoken when it comes. Ask again and press Esc, or the
+    hotkey of the bar, instead: it is not spoken.
+13. Begin a conversation with **Interrupt by talking** off, then turn it on in Settings > Voice (natural voice) in the middle of
+    it: the next answer can be talked over (LV-02). With Azure Speech as the recognizer (Settings > AI > **Use Azure Speech** on)
+    turn **Use Azure Speech** off while the bar listens: the glow and the microphone icon of the tray go off at once.
 
 ### LV-05: A stop wins over what is still on its way
 
@@ -1520,6 +1529,13 @@ You need the cloud model of AI-01 step 7 (any OpenAI-compatible key) next to "Qu
 6. The one exception: write `0` as the limit again and press **Test** on the cloud model in **Language models**. It
    still answers "Connected to ..." (one tiny question, a few tokens): a test is neither held back by the limit nor
    counted in **Refresh**. Empty the limit again.
+7. A request that was sent and ended before anything came of it is counted as what it sent. Clear the usage, ask the cloud
+   model a long question and press Stop before the first word: **Refresh** shows one more request on that model, with a
+   small count of tokens in and none out. Turn the network off and ask again: no request is added (nothing could be sent).
+   Turn it on and point the address of the cloud model at one that answers with a redirect (a page that sends you on to
+   another address): the answer fails and no request is added. Write down what **Refresh** shows after the network was off:
+   how Windows words a connection that could not be made may differ from what Beekeeper knows as such, and a request that is
+   counted for it is the known limit (the estimate errs on the side of counting).
 
 ### AI-11: Custom AI instructions and personalities
 

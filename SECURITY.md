@@ -25,7 +25,10 @@ architecture is built around "renderers cannot do anything the main process has 
   `sandbox: true` and `webSecurity` on. Preload scripts expose one typed bridge (`window.beekeeper`).
 - **Strict Content Security Policy per window**, no `unsafe-eval` in any document (`script-src 'self'
 'wasm-unsafe-eval'`). Only the assistant window may talk to Azure Speech endpoints, and only the
-  main process talks to Azure OpenAI. One documented exception: the Vosk WebAssembly worker
+  main process talks to Azure OpenAI. What the microphone hears goes to Azure Speech only while Settings > AI > Use Azure Speech
+  is on, and it is read again where it matters: after the token was asked for, before the microphone is given to the service, and
+  whenever the settings change, so that turning it off ends a capture that Azure hears (or is about to hear) at once. A microphone
+  that is being asked for is let go of as soon as its capture is over, also while it is still being set up. One documented exception: the Vosk WebAssembly worker
   (`vosk/vosk-worker.js`) is served with its own CSP that allows `unsafe-eval`, because its
   Emscripten glue uses `new Function`. The worker has no DOM, no network beyond the app origin and
   no nested workers; the documents that start it keep the strict policy.
@@ -53,7 +56,12 @@ architecture is built around "renderers cannot do anything the main process has 
   window is given all of it. Every other window (the bar, Circle, Capture Studio, the first-run tour and the rest) is given
   the fields that its page reads, and whether a key is saved, and nothing else. The main process makes that part for every
   answer of `settings:get` and every `settings:changed`, from one list that says what each page reads, and the type of what a
-  page is given is made from the list, so that a page that reads another field does not compile. It was tested against fakes
+  page is given is made from the list, so that a page that reads another field does not compile. A window that is not Settings
+  changes only the fields that its page changes, whatever it sends (the Welcome window: the voice fields), and of the two
+  speech engines only the ones that run on this PC (Whisper or Vosk to listen, the natural voice or the voice of Windows to
+  speak): Azure and ElevenLabs are chosen in Settings, where the key and the words that tell what leaves this PC are. A change
+  that carries any other field, or an engine in the cloud, is refused whole, nothing is changed, and the log names the field and
+  never the value. It was tested against fakes
   of the windows and of the router.
 - **Model addresses are checked twice.** An address typed for a language model, and the Azure OpenAI endpoint, must be
   `https://` (a language model's address may be `http://` when it points at this PC: `localhost`, `127.x.x.x`, `::1`); it may not carry a user name (the host of such an address is
@@ -92,7 +100,14 @@ architecture is built around "renderers cannot do anything the main process has 
   return and a line feed, or a carriage return alone, and the 1,000,000-character limit holds for each. The monthly
   spending limit also counts the requests that are under way: a cloud request promises what its input is expected to cost
   from the moment it is let in until what it used is counted, so requests that run together are not all let in just under
-  the limit (a request that is alone may still finish a little over, because its length is not known in advance). Where a
+  the limit (a request that is alone may still finish a little over, because its length is not known in advance). A request that
+  was sent to a cloud model and fails before anything comes of it (a cancel, a timeout, a connection that was cut, an answer that
+  breaks off or cannot be read) is counted as an estimate of what it sent (4 characters a token and 800 for a picture, and no
+  answer); it is not counted when the model answered with an error status or with a redirect, when it was cancelled or timed
+  out before it was sent, when the model is not set up, or when no connection could be made (no address, refused, no network,
+  a certificate that is not accepted), and a model on this PC is never counted. These are estimates, not the bill. What a
+  declined answer goes on to write is counted field by field: a frame that has a field beside its words that cannot be read (a
+  list of calls that is no list) still has its words counted, as an estimate, and none of it is shown or run. Where a
   request goes is part of what was chosen: a model whose address was edited while an earlier one was being asked is
   skipped, like one that changed from this PC to the cloud or to another price. The question, a picture in it and the key
   are never sent to another address than the one the route was made for; the same address written another way is the
@@ -197,7 +212,9 @@ architecture is built around "renderers cannot do anything the main process has 
   Turkish for an i; a credential is found by its name (password, secret, token, API key and the like, with more in the name:
   `client_secret`, `refreshToken`, `DB_PASSWORD`), also in the quoted form of JSON and YAML and in JSON written inside a string,
   and by the shape of the tokens that services give (OpenAI, GitHub, AWS, Slack and Google keys, a JSON Web Token, a private key
-  in PEM form), but a secret that has neither a name nor such a shape is not found; hidden is whatever
+  in PEM form: the whole block, also when a name is written beside it (`private_key=`), when its line breaks are written as `\n`
+  and when it has the headers of an encrypted key, and the armour of a PGP private key), and a value in quotes is taken as a quoted
+  string is read, all of it, with an escaped quote inside it and however long it is, but a secret that has neither a name nor such a shape is not found; hidden is whatever
   Unicode says is not drawn: zero-width and direction marks,
   variation selectors, fillers, tags, format and control characters). Changes of the Guardian settings are recorded
   there too. The log is tamper-evident, not
