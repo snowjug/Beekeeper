@@ -23,12 +23,21 @@ const QUOTES = `"'${ESCAPED_DOUBLE}${ESCAPED_SINGLE}`;
 
 const BEARER = /\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{12,}/gi;
 /**
+ * What may stand between the two words of the name of a credential (`API key`, `api-key`, `api_key`, `api.key`): any run of what is no letter
+ * and no digit, or nothing (`apiKey`). No list of the separators is kept, for a list that lacks one lets a secret through (a dash has dozens
+ * of forms in Unicode, and a person writes a space). It has no equals sign and no colon: they stand between a name and its value, and a name
+ * that took one would take the first word of the value for a part of itself (`secret=keyboard123`). The run is as long as eight characters,
+ * which keeps the words of a name near each other.
+ */
+const WORD_GAP = '[^A-Za-z0-9=:]{0,8}';
+/**
  * The words that make the name of a credential. The name may have more in it before and after them (client_secret, refreshToken,
  * db.password, password_hash): `KEY_NAME` takes the whole name, up to forty characters of the kinds that a name is made of on
  * each side of the word (a bound, so that a long run of them is not read in time that grows with its square).
  */
 const CREDENTIAL_WORD =
-  '(?:subscription[-_]?key|api[-_]?key|access[-_]?key|private[-_]?key|secret|password|passwd|passphrase|token|credential)';
+  `(?:(?:subscription|api|access|private|secret|signing|encryption|master|auth|account|shared|license|product|client|consumer)${WORD_GAP}key|` +
+  'secret|password|passwd|passphrase|token|credential)';
 /**
  * The name of a credential and what stands between it and its value: `name=`, `name: `, and the forms that JSON, YAML and a
  * program's own text give them (a name in quotes, `"password":`, also written with escaped quotes inside a string). Where its

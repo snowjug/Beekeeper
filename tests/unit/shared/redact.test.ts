@@ -1103,6 +1103,93 @@ describe('redactString, against a quote or a line break that is written as a \\u
   });
 });
 
+// c-adv 191843 F1 (P0): `Set API key: ...` kept its value in the audit log. The words of a name were joined by a dash, an underscore or
+// nothing (`api-key`, `api_key`, `apiKey`), and a person writes a space between them.
+describe('redactString, against the name of a credential that has more than one word, as a person writes it', () => {
+  const VALUE = 'FakeCredentialForTest987654';
+
+  it.each([
+    'API key',
+    'api key',
+    'Private Key',
+    'subscription key',
+    'access key',
+    'secret key',
+    'signing key',
+    'encryption key',
+    'master key',
+    'auth key',
+    'account key',
+    'shared key',
+    'license key',
+    'product key',
+    'client key',
+    'consumer key',
+  ])('hides the value of a credential that is named %j', (name) => {
+    expect(redactString(`Set ${name}: ${VALUE} in the box`)).toBe(
+      `Set ${name}=[redacted] in the box`,
+    );
+  });
+
+  // The words of a name may be apart by any run of what is no letter and no digit (the dashes of Unicode alone are dozens), or not apart.
+  it.each([
+    ['two spaces', 'API  key'],
+    ['a tab', 'API\tkey'],
+    ['a line break', 'API\nkey'],
+    ['a dot', 'api.key'],
+    ['a slash', 'api/key'],
+    ['a dash with a space on each side', 'api - key'],
+    ['a non-breaking space', 'API\u00a0key'],
+    ['a non-breaking hyphen', 'API\u2011key'],
+    ['a two-em dash', 'API\u2e3akey'],
+    ['a middle dot', 'API\u00b7key'],
+    ['a full-width space', 'API\u3000key'],
+    ['eight spaces, the most that a gap has', `API${' '.repeat(8)}key`],
+  ])('hides the value of a credential whose words are apart by %s', (_what, name) => {
+    const shown = redactString(`Set ${name}: ${VALUE} in the box`);
+    expect(shown, JSON.stringify(name)).not.toContain(VALUE);
+    expect(shown, JSON.stringify(name)).toContain('[redacted] in the box');
+  });
+
+  it.each([
+    ['a name in quotes that has a space in it', `{"API key":"${VALUE}","user":"bob"}`],
+    ['a name in single quotes', `{'private key': '${VALUE}', 'user': 'bob'}`],
+    ['the flag of a program', `run --api-key=${VALUE} --verbose`],
+    [
+      'a name that is written with a space, in JSON in a string',
+      JSON.stringify({ body: `{"API key":"${VALUE}"}` }),
+    ],
+  ])('hides the value of a name of two words that is written as %s', (_how, text) => {
+    const shown = redactString(text);
+    expect(shown, text).not.toContain(VALUE);
+    expect(shown, text).toContain('[redacted]');
+  });
+
+  // The first word of a value is no word of the name: a name and its value are apart by an equals sign or a colon, which a gap between the words
+  // of a name has none of.
+  it.each([
+    ['secret=keyboard123456', 'secret=[redacted]'],
+    ['secret: key-12345678', 'secret=[redacted]'],
+    ['client_secret="keycloak-secret-123"', 'client_secret=[redacted]'],
+    ['{"secret":"keystone987654"}', '{"secret=[redacted]}'],
+  ])('does not take the first word of the value for a word of the name: %j', (text, expected) => {
+    expect(redactString(text)).toBe(expected);
+  });
+
+  it.each([
+    'Reset your API key.',
+    'the private key is kept safe: ask the owner',
+    'API key rotation: scheduled for Monday',
+    'Registry key: HKEY_LOCAL_MACHINE',
+    'The primary key: user_id',
+    'the api and the key: both are needed',
+    'access to the key: denied by policy',
+    '{"api":"1","key":"2"}',
+  ])('leaves text that only mentions a key alone: %j', (text) => {
+    expect(redactString(text)).toBe(text);
+  });
+});
+
 describe('redactValue', () => {
   it('redacts values under sensitive keys at any depth without mutating the input', () => {
     const input = {

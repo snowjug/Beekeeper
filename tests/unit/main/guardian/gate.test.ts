@@ -188,6 +188,23 @@ describe('a step the policy allows', () => {
     },
   );
 
+  // c-adv 191843 F1 (P0): the instruction of a task was on record with `Set API key: ...` as it was written: the words of a name were joined by a
+  // dash, an underscore or nothing, and a person writes a space between them.
+  it.each([
+    'Set API key: FakeCredentialForTest987654',
+    'Set private key: FakeCredentialForTest987654',
+    'Set subscription key: FakeCredentialForTest987654',
+    'Set the secret key: FakeCredentialForTest987654 now',
+  ])(
+    'does not write a credential into the audit log from the instruction of a task, whatever it is that its name has between its words: %j',
+    (instruction) => {
+      const { guardian, entries } = setup(allowNotepad);
+      guardian.beginTask({ taskId: 't1', actor: 'queen', instruction });
+      expect(entries()[0]?.summary).toContain('[redacted]');
+      expect(JSON.stringify(entries())).not.toContain('FakeCredentialForTest987654');
+    },
+  );
+
   it('records which task and agent asked, and how long the step took', async () => {
     let time = 0;
     const clock = () => {
