@@ -54,15 +54,23 @@ describe('ui-tree.ps1', () => {
       '[System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]$WindowHandle)',
     );
     const asked = CODE.indexOf('$windowProcess -ne $ProcessId');
-    const bound = CODE.indexOf('$walkRoot = $inside');
-    const walked = CODE.indexOf('$queue.Enqueue(@($walkRoot, 0, $noOthers))');
+    const bound = CODE.indexOf('$walkRoots = $inside');
+    const walked = CODE.indexOf('$queue.Enqueue(@($root, 0, $noOthers))');
     expect(asked).toBeGreaterThan(0);
-    // A window of another process is read from the verified window inside it and from nothing else that it holds.
+    // A window of another process is read from the verified windows inside it and from nothing else that it holds.
     expect(bound).toBeGreaterThan(asked);
     expect(walked).toBeGreaterThan(bound);
-    expect(CODE).toContain('$walkRoot = $window\n');
+    expect(CODE).toContain('$walkRoots = @($window)\n');
+    expect(CODE).toContain('foreach ($root in $walkRoots) {');
     expect(CODE).not.toContain('$queue.Enqueue(@($window, 0, $noOthers))');
     expect(CODE).toMatch(/Exit-Failure 'not-found' 'That window belongs to another program now\.'/);
+  });
+
+  it('asks a frame for all of its children that belong to the program, and not for the first of them', () => {
+    expect(CODE).toContain(
+      '$window.FindAll([System.Windows.Automation.TreeScope]::Children, $belongs)',
+    );
+    expect(CODE).not.toContain('FindFirst');
   });
 
   it('never picks a window itself: not the one with the focus, and not the first one behind it', () => {

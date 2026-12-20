@@ -101,7 +101,7 @@ describe('the walk of ui-tree.ps1', () => {
   // What a program shows that belongs to another process than the window's is of that program, and so is everything under it.
   it("tells for every node the processes, other than the window's, that it belongs to or lies under, and hands them on to what is under it, in view or off screen alike", () => {
     expect(CODE).toContain('$noOthers = [int[]]@()');
-    expect(CODE).toContain('$queue.Enqueue(@($walkRoot, 0, $noOthers))');
+    expect(CODE).toContain('$queue.Enqueue(@($root, 0, $noOthers))');
     expect(CODE).toContain(
       'if ($owner -ne $ProcessId -and $above -notcontains $owner) { $others = [int[]](@($above) + [int]$owner) }',
     );

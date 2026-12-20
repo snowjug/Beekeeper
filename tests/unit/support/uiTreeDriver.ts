@@ -509,7 +509,7 @@ export type WalkRect =
 export interface WalkNode {
   /** Names the node in the facts: no two of a case have the same one (letters are not told apart), and none is `root`. */
   id: string;
-  /** The window (`root`), the window inside a frame (`inside`, see `setup.inside`) or the node that this one is a child of; the children of one node come in the order of the list. */
+  /** The window (`root`) or the node that this one is a child of; the children of one node come in the order of the list. */
   parent: string;
   /** What it is called: its id when left out. */
   name?: string;
@@ -571,7 +571,10 @@ export interface WalkNode {
   firstChildDelayMs?: number;
   /** Reading what the node is (its `Current`) takes this long. */
   readDelayMs?: number;
-  /** The process that the node belongs to: the one of the window when left out. */
+  /**
+   * The process that the node belongs to: the one that the script was asked about when left out. The children of a frame that
+   * belong to that process are the windows of the program that the frame shows (`setup.windowProcess` is the frame's own).
+   */
   process?: number;
 }
 
@@ -592,6 +595,8 @@ export interface WalkSetup {
   /** The window is given no name once the walk is over, and no error. */
   rootEndNameNull?: boolean;
   rootFirstChildThrows?: boolean;
+  /** The frame cannot be searched for the windows that belong to the program (see `windowProcess`). */
+  rootSearchThrows?: boolean;
   /** The window cannot be asked what it is: PowerShell gives nothing, from the first time on (see `currentThrows`). */
   rootCurrentThrows?: boolean;
   /** The window can be asked what it is when the walk starts, and cannot be once the walk is over. */
@@ -602,8 +607,6 @@ export interface WalkSetup {
   rootEndFails?: readonly string[];
   /** The process that Windows says the window belongs to; the one that the script was asked about when left out. */
   windowProcess?: number;
-  /** A node of the process that the script was asked about is a child of the window (a program of the store in its frame). */
-  inside?: boolean;
 }
 
 export interface WalkControl {
@@ -1225,21 +1228,66 @@ export const WALK_CASES: readonly WalkCase[] = [
   unreadableWindow('place', { rootFails: ['BoundingRectangle'] }),
   unreadableWindow('process', { rootFails: ['ProcessId'] }),
   {
-    key: 'a window that belongs to another program now is not read',
-    nodes: [{ id: 'A', parent: 'root' }],
+    key: 'a window that belongs to another program now is not read: none of what its frame holds is of the program, but the parts of the frame and what another process shows in it',
+    nodes: [
+      { id: 'A', parent: 'root', process: 4242 },
+      { id: 'B', parent: 'root', process: 777 },
+      { id: 'B1', parent: 'B', process: 777 },
+    ],
     setup: { windowProcess: 4242 },
     facts: { exit: 'not-found' },
   },
   {
     key: 'a program of the store, shown in a frame that belongs to Windows, is read from the window inside it that is its own: what is under that window, and nothing that the frame holds besides',
     nodes: [
-      { id: 'Frame', parent: 'root' },
-      { id: 'A', parent: 'inside' },
+      { id: 'Bar', parent: 'root', process: 4242 },
+      { id: 'BarButton', parent: 'Bar', process: 4242 },
+      { id: 'Inside', parent: 'root' },
+      { id: 'A', parent: 'Inside' },
       { id: 'A1', parent: 'A' },
-      { id: 'Chrome', parent: 'root' },
+      { id: 'Chrome', parent: 'root', process: 4242 },
+      { id: 'ChromeButton', parent: 'Chrome', process: 4242 },
+      { id: 'Shown', parent: 'root', process: 777 },
+      { id: 'ShownText', parent: 'Shown', process: 777 },
     ],
-    setup: { windowProcess: 4242, inside: true },
+    setup: { windowProcess: 4242 },
     facts: { listed: ['A', 'A1'] },
+  },
+  {
+    key: 'a frame that holds more than one window of the program is read from all of them, the second as the first, and nothing that the frame holds besides',
+    nodes: [
+      { id: 'Bar', parent: 'root', process: 4242 },
+      { id: 'BarButton', parent: 'Bar', process: 4242 },
+      { id: 'First', parent: 'root' },
+      { id: 'F1', parent: 'First' },
+      { id: 'Second', parent: 'root' },
+      { id: 'S1', parent: 'Second' },
+      { id: 'S2', parent: 'S1' },
+      { id: 'Chrome', parent: 'root', process: 4242 },
+      { id: 'ChromeButton', parent: 'Chrome', process: 4242 },
+    ],
+    setup: { windowProcess: 4242 },
+    facts: { listed: ['F1', 'S1', 'S2'] },
+  },
+  {
+    key: 'a frame that cannot be searched for the windows of the program is not read, and is told to belong to another program now: its own parts are not what the program shows',
+    nodes: [
+      { id: 'A', parent: 'root' },
+      { id: 'A1', parent: 'A' },
+      { id: 'Bar', parent: 'root', process: 4242 },
+    ],
+    setup: { windowProcess: 4242, rootSearchThrows: true },
+    facts: { exit: 'not-found' },
+  },
+  {
+    key: 'a frame whose first window of the program cannot be walked still gives the second, and the read says that it is not whole',
+    nodes: [
+      { id: 'First', parent: 'root', firstChildThrows: true },
+      { id: 'Second', parent: 'root' },
+      { id: 'S1', parent: 'Second' },
+    ],
+    setup: { windowProcess: 4242 },
+    facts: { listed: ['S1'], failed: true },
   },
   {
     key: 'a control that has no place on the screen is not listed, and what is under it is walked',
@@ -2379,6 +2427,7 @@ namespace Fixture
         public bool RuntimeIdThrows;
         public bool CurrentThrows;
         public bool FirstChildThrows;
+        public bool FindThrows;
         public bool PatternsThrow;
         public bool NextSiblingThrows;
         public bool SiblingsLoop;
@@ -2390,7 +2439,6 @@ namespace Fixture
         public Info Later;
         public int CurrentFailsFrom;
         public int CurrentDelayMs;
-        public Node Inside;
         private int reads;
         public Info Current
         {
@@ -2402,9 +2450,22 @@ namespace Fixture
                 return (reads > 1 && Later != null) ? Later : Data;
             }
         }
+        // The immediate children that belong to the process of the condition, in the order of the tree: what the search of UI Automation
+        // gives for that condition, not whatever child there is.
+        public Node[] FindAll(System.Windows.Automation.TreeScope scope, System.Windows.Automation.PropertyCondition condition)
+        {
+            if (FindThrows) { throw new System.InvalidOperationException("the node cannot be searched"); }
+            var found = new System.Collections.Generic.List<Node>();
+            foreach (Node child in Children)
+            {
+                if (child.Data.Process == System.Convert.ToInt32(condition.Value)) { found.Add(child); }
+            }
+            return found.ToArray();
+        }
         public Node FindFirst(System.Windows.Automation.TreeScope scope, System.Windows.Automation.PropertyCondition condition)
         {
-            return Inside;
+            Node[] found = FindAll(scope, condition);
+            return found.Length > 0 ? found[0] : null;
         }
         public int[] GetRuntimeId()
         {
@@ -2561,7 +2622,7 @@ function New-StandInTree {
   $root.CurrentThrows = [bool]$Spec.rootCurrentThrows
   if ([bool]$Spec.rootCurrentThrowsAtEnd) { $root.CurrentFailsFrom = 2 }
   $root.FirstChildThrows = [bool]$Spec.rootFirstChildThrows
-  if ([bool]$Spec.inside) { $root.Inside = New-StandInNode 'inside' }
+  $root.FindThrows = [bool]$Spec.rootSearchThrows
   $byId = [ordered]@{}
   foreach ($one in @($Spec.nodes)) {
     if ($null -eq $one) { continue }
@@ -2628,9 +2689,7 @@ function New-StandInTree {
     if ($null -eq $one) { continue }
     $node = $byId[[string]$one.id]
     $parent = $root
-    if ([string]$one.parent -eq 'inside') {
-      $parent = $root.Inside
-    } elseif ([string]$one.parent -ne 'root') {
+    if ([string]$one.parent -ne 'root') {
       $parent = $byId[[string]$one.parent]
     }
     if ($null -eq $parent) { throw ('there is no node called ' + [string]$one.parent) }

@@ -313,8 +313,8 @@ if ($null -eq $window) { Exit-Failure 'not-found' 'That window is gone.' }
 $unreadable = $false
 $title = ''
 $windowRect = [System.Windows.Rect]::new(0, 0, 0, 0)
-# Where the walk starts: the window itself, or the window inside a frame that belongs to another process (see below).
-$walkRoot = $window
+# Where the walk starts: the window itself, or the windows inside a frame that belongs to another process (see below).
+$walkRoots = @($window)
 try {
   # PowerShell gives $null, and no error, for a property whose getter fails: a place or a process that gave nothing is told by
   # that, and is a window that cannot be read, as if it had thrown. A name is text, which a program may give as nothing when the
@@ -330,17 +330,19 @@ try {
   $windowRect = $windowPlace
   if (-not (Test-UsableRect $windowRect)) { $windowRect = [System.Windows.Rect]::new(0, 0, 0, 0) }
   if ($windowProcess -ne $ProcessId) {
-    # A program of the store is shown in a frame that belongs to Windows: its own process is the one of the window inside. Only
-    # that window is read, and never what the frame holds besides (its own parts, or what another process shows in it): the process
-    # that the caller was told about is the one that the walk is bound to.
-    $inside = $null
+    # A program of the store is shown in a frame that belongs to Windows: its own process is the one of the windows inside. Only
+    # those windows are read, every one of them (what is under the first of them is not the whole of the program's window), and
+    # never what the frame holds besides (its own parts, or what another process shows in it): the process that the caller was told
+    # about is the one that the walk is bound to. A window of the program that is not an immediate child of the frame is not found,
+    # and is told as one that belongs to another program now.
+    $inside = @()
     try {
       $belongs = [System.Windows.Automation.PropertyCondition]::new(
         [System.Windows.Automation.AutomationElement]::ProcessIdProperty, $ProcessId)
-      $inside = $window.FindFirst([System.Windows.Automation.TreeScope]::Children, $belongs)
-    } catch { }
-    if ($null -eq $inside) { Exit-Failure 'not-found' 'That window belongs to another program now.' }
-    $walkRoot = $inside
+      $inside = @($window.FindAll([System.Windows.Automation.TreeScope]::Children, $belongs))
+    } catch { $inside = @() }
+    if ($inside.Count -eq 0) { Exit-Failure 'not-found' 'That window belongs to another program now.' }
+    $walkRoots = $inside
   }
 } catch {
   # Windows would not tell what the window is: it is there, and it cannot be read.
@@ -372,7 +374,9 @@ $visits = 0
 # The processes, other than the window's, that a node belongs to or lies under (see `pids` above): none for the node that the walk
 # starts from, and for each node below the ones of the nodes above it, and its own when it is not the window's.
 $noOthers = [int[]]@()
-if (-not $unreadable) { $queue.Enqueue(@($walkRoot, 0, $noOthers)) }
+if (-not $unreadable) {
+  foreach ($root in $walkRoots) { $queue.Enqueue(@($root, 0, $noOthers)) }
+}
 
 while (($queue.Count -gt 0 -or $later.Count -gt 0) -and -not $truncated) {
   if ($queue.Count -gt 0) { $item = $queue.Dequeue() } else { $item = $later.Dequeue() }
