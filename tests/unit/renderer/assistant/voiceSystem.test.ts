@@ -1767,6 +1767,184 @@ describe('the voice system: the answer to the question of a task', () => {
     expect(recognition(1).options).toEqual({ answering: false });
   });
 
+  it.each(DOWNLOADS)(
+    'goes on for the question when the model of %s that the capture waited for is downloaded: what is said then is its answer, and no request (c-cor 062026 F1)',
+    async (_name, make) => {
+      const { bed, finish } = await make();
+      store().upsertTask(QUESTION);
+      await bed.hooks.listenForAnswer('t1', 3);
+      expect(store().notice?.actionLabel).toBe('Download');
+      store().notice?.onAction?.();
+      await settle();
+      expect(hoisted.openMic).not.toHaveBeenCalled();
+
+      finish();
+      await settle();
+
+      expect(hoisted.openMic).toHaveBeenCalledTimes(1);
+      expect(store().answering).toEqual({ taskId: 't1', questionId: 3 });
+    },
+  );
+
+  it.each(DOWNLOADS.slice(0, 1))(
+    'answers the question with what is said after the download of %s, and sends no request',
+    async (_name, make) => {
+      const { bed, finish } = await make();
+      store().upsertTask(QUESTION);
+      await bed.hooks.listenForAnswer('t1', 3);
+      store().notice?.onAction?.();
+      await settle();
+      finish();
+      await settle();
+      const mic = bed.open(0);
+      await settle();
+
+      await say(bed, mic, 0, 'open notepad');
+
+      expect(bed.answer).toHaveBeenCalledWith('t1', 3, 'open notepad');
+      expect(bed.submit).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(DOWNLOADS)(
+    'does not listen when the model of %s is downloaded after the question was answered some other way: nobody asked for a request',
+    async (_name, make) => {
+      const { bed, finish } = await make();
+      store().upsertTask(QUESTION);
+      await bed.hooks.listenForAnswer('t1', 3);
+      store().notice?.onAction?.();
+      await settle();
+      // The user types the answer meanwhile: the question is gone.
+      store().upsertTask({
+        id: 't1',
+        instruction: QUESTION.instruction,
+        state: 'running',
+        steps: [],
+        startedAt: 1,
+      });
+
+      finish();
+      await settle();
+
+      expect(hoisted.openMic).not.toHaveBeenCalled();
+      expect(store().answering).toBeNull();
+    },
+  );
+
+  it.each([
+    [
+      'the speech packs',
+      0,
+      (bed: Bed) => {
+        const base = speechState([]);
+        bed.fake.emit('speech:state', {
+          ...base,
+          packs: {
+            ...base.packs,
+            'whisper-small': { ...base.packs['whisper-small'], state: 'error', message: 'offline' },
+          },
+        });
+      },
+    ],
+    [
+      'the small offline model',
+      1,
+      (bed: Bed) => bed.fake.emit('voice:modelProgress', modelStatus('error')),
+    ],
+  ] as const)(
+    'goes on for the same question when the download of %s failed and is tried again',
+    async (_name, index, fail) => {
+      const make = DOWNLOADS[index]?.[1];
+      if (!make) throw new Error('no such download');
+      const { bed, finish } = await make();
+      store().upsertTask(QUESTION);
+      await bed.hooks.listenForAnswer('t1', 3);
+      store().notice?.onAction?.();
+      await settle();
+
+      fail(bed);
+      expect(store().notice?.actionLabel).toBe('Retry');
+      store().notice?.onAction?.();
+      await settle();
+      finish();
+      await settle();
+
+      expect(hoisted.openMic).toHaveBeenCalledTimes(1);
+      expect(store().answering).toEqual({ taskId: 't1', questionId: 3 });
+    },
+  );
+
+  /** The two downloads, where the first answer to the request for them is that it failed. */
+  const FAILING_AT_FIRST: Array<[string, () => Promise<{ bed: Bed; finish: () => void }>]> = [
+    [
+      'the speech packs',
+      async () => {
+        const bed = await boot({
+          packs: [],
+          handlers: {
+            'speech:ensurePack': () => {
+              const base = speechState([]);
+              return {
+                ...base,
+                packs: {
+                  ...base.packs,
+                  'whisper-small': {
+                    ...base.packs['whisper-small'],
+                    state: 'error',
+                    message: 'offline',
+                  },
+                },
+              };
+            },
+          },
+        });
+        return { bed, finish: () => bed.fake.emit('speech:state', speechState(['whisper-small'])) };
+      },
+    ],
+    [
+      'the small offline model',
+      async () => {
+        let status = modelStatus('missing');
+        const bed = await boot({
+          packs: [],
+          settings: settingsWith((view) => {
+            view.voice.sttEngine = 'offline';
+          }),
+          handlers: {
+            'voice:modelStatus': () => status,
+            'voice:modelEnsure': () => modelStatus('error'),
+          },
+        });
+        return {
+          bed,
+          finish: () => {
+            status = modelStatus('ready');
+            bed.fake.emit('voice:modelProgress', status);
+          },
+        };
+      },
+    ],
+  ];
+
+  it.each(FAILING_AT_FIRST)(
+    'goes on for the same question when the first answer to the request for the download of %s is that it failed, and it is tried again from the notice',
+    async (_name, make) => {
+      const { bed, finish } = await make();
+      store().upsertTask(QUESTION);
+      await bed.hooks.listenForAnswer('t1', 3);
+      store().notice?.onAction?.();
+      await settle();
+      expect(store().notice?.actionLabel).toBe('Retry');
+      store().notice?.onAction?.();
+      await settle();
+
+      finish();
+      await settle();
+
+      expect(hoisted.openMic).toHaveBeenCalledTimes(1);
+      expect(store().answering).toEqual({ taskId: 't1', questionId: 3 });
+    },
+  );
   describe('after an attempt that came to nothing (c-cor 062026 F3)', () => {
     /** The button is pressed again for the same question: a second capture opens, and the bar says that it is for the question. */
     const retry = async (bed: Bed, opened: number): Promise<void> => {
