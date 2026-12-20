@@ -83,6 +83,13 @@ export interface QueenDeps {
   commandSettings: () => CommandSettings;
   /** The earlier requests of this conversation, for the planner to know what "it" is. */
   turns: () => readonly ConversationTurn[];
+  /**
+   * The memories of the user that match the words of a task, as the block that a model is given (`memoryBlock`), or nothing: the memory that
+   * is off, locked, or holds nothing that matches gives none. It is asked before every turn of a task, so that what the user forgot, or switched
+   * off, meanwhile is not given again. Without it no task is given any memory. Whether a provider may have them is for the runner (the cloud
+   * switch of the settings), and a task whose model was given them is tainted: see `PlanInput.memory`.
+   */
+  memory?: (request: string) => string | undefined | Promise<string | undefined>;
   isPrivate: () => boolean;
   logger: Logger;
   newId: () => string;
@@ -280,6 +287,7 @@ export function createQueen(deps: QueenDeps): Queen {
     budget: () => budgetFromSettings(deps.settings().ai),
     now: () => clock().getTime(),
     isPrivate: deps.isPrivate,
+    ...(deps.memory === undefined ? {} : { memory: deps.memory }),
     resumeScreen: async (taskId, signal) => {
       // The user let the task go on after they took over: the engine that paused itself goes on first, and the task after
       // it. It goes on only from the pause that the user saw: a stop or a double Escape that came since (and that the

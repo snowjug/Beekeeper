@@ -4,7 +4,9 @@
  * Pure orchestration: the model, the tools, the clock and the user are all handed in, so the whole loop is tested
  * with a scripted model. Nothing here touches the computer: every step is `runTool`, which asks Guardian.
  */
+import type { ProviderInfo } from '@shared/ai/providers';
 import type { Picture } from '@shared/cards';
+import { failureForLog } from '@shared/failure';
 import type { Logger } from '@shared/logger';
 import type { ChatMessage, ChatPart, ChatRequest, FinishReason, ToolCall } from '../../ai/chat';
 import { describeFailure } from '../../ai/errors';
@@ -60,6 +62,8 @@ export type PlanEvent =
   | { type: 'thinking' }
   | { type: 'model'; model: string }
   | { type: 'notice'; text: string }
+  /** The memories of the user were given to a model for the first time in this task: from then on it is tainted (see `PlanInput.memory`). */
+  | { type: 'memories' }
   | { type: 'message'; text: string }
   | { type: 'step-started'; id: string; tool: string }
   | { type: 'step-finished'; id: string; tool: string; outcome: StepOutcome }
@@ -95,6 +99,16 @@ export interface PlanInput {
   budget?: PlanBudget;
   /** Which kind of model to ask. Default: one made for careful thinking. */
   options?: RunOptions;
+  /**
+   * The memories of the user that match the request, made into the block that a model is given (`memoryBlock`), or nothing when there
+   * are none to give (the memory is off, locked, or holds nothing that matches). It is asked for before every turn, so that what was
+   * forgotten, or switched off, since the turn before is not given again. It goes to the model as the field `memory` of the request and
+   * not as a message: the runner gives it, provider by provider, only to the ones that may have it, and says which they were (a
+   * `memory` event). A model that was given it taints the task, the moment that it is told, whatever the model goes on to do: the memories
+   * are the user's own words, but a model that has read them may be led by them to do something that the user never asked for, and so
+   * every step of it that changes something is asked about. A function that throws or rejects gives nothing, and says so in the log.
+   */
+  memory?: () => string | undefined | Promise<string | undefined>;
 }
 
 /** What a planner needs of a model: one that can call tools, and takes its time over them. */
@@ -113,6 +127,7 @@ async function collectTurn(
   signal: AbortSignal,
   options: RunOptions,
   emit: (event: PlanEvent) => void,
+  memoriesGiven: (info: ProviderInfo) => void,
 ): Promise<Turn> {
   const turn: Turn = { text: '', calls: [], finish: null };
   for await (const event of deps.model.run(request, signal, options)) {
@@ -125,6 +140,10 @@ async function collectTurn(
         break;
       case 'provider':
         emit({ type: 'model', model: event.info.model });
+        break;
+      case 'memory':
+        // At once, and not when the turn is over: a turn that fails after the provider was given them was still given them.
+        if (event.included) memoriesGiven(event.info);
         break;
       case 'fallback':
         emit({ type: 'notice', text: describeFallback(event) });
@@ -207,6 +226,21 @@ function keepNewestPictures(messages: ChatMessage[], keep: number): void {
 function withVision(options: RunOptions): RunOptions {
   const needs = options.needs ?? [];
   return needs.includes('vision') ? options : { ...options, needs: [...needs, 'vision'] };
+}
+
+/** What the memory has for this turn: a block, or nothing. It never throws: a memory that cannot be read is no memory, and the task goes on. */
+async function memoriesFor(input: PlanInput, logger: Logger): Promise<string | undefined> {
+  if (input.memory === undefined) return undefined;
+  try {
+    const block = await input.memory();
+    return block === undefined || block === '' ? undefined : block;
+  } catch (error) {
+    logger.warn(
+      'The memories could not be asked for, so the model is not given any',
+      failureForLog(error),
+    );
+    return undefined;
+  }
 }
 
 export async function runPlan(
@@ -313,6 +347,18 @@ export async function runPlan(
       `I stopped after ${turns} step${turns === 1 ? '' : 's'} without finishing. Ask again with a smaller request, or say what to do next.`,
     );
 
+  // What a model that was given the memories may be led to is asked about: the task is tainted the first time that a provider was given them,
+  // with a note that says so (and never what they say).
+  let memoriesWereGiven = false;
+  const memoriesGiven = (info: ProviderInfo): void => {
+    if (memoriesWereGiven) return;
+    memoriesWereGiven = true;
+    task.taint(
+      `The memories that the user asked Beekeeper to keep were given to ${info.label}: a step of this task that changes something is asked about.`,
+    );
+    emit({ type: 'memories' });
+  };
+
   for (;;) {
     if (!(await control.proceed()) || task.signal.aborted) return stopped();
     revise(control.amendments());
@@ -324,6 +370,8 @@ export async function runPlan(
 
     steps += 1;
     emit({ type: 'thinking' });
+    // Asked for again every turn: what was forgotten or switched off since the last one is not given again.
+    const memories = await memoriesFor(input, deps.logger);
     let turn: Turn;
     try {
       turn = await collectTurn(
@@ -334,10 +382,12 @@ export async function runPlan(
           messages: [...messages],
           tools: deps.toolbox.definitions({ taskId: task.taskId }),
           toolChoice: 'auto',
+          ...(memories === undefined ? {} : { memory: memories }),
         },
         task.signal,
         options,
         emit,
+        memoriesGiven,
       );
     } catch (error) {
       if (task.signal.aborted || (error instanceof AiError && error.kind === 'aborted'))

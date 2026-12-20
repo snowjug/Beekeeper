@@ -89,6 +89,8 @@ function setup(
     handlers?: HandlerPort;
     /** The emergency stop that Guardian has, for a test that registers more of what it stops. */
     stop?: EmergencyStop;
+    /** The memories of the user for the instruction of a task, as the app gives them to the Queen. */
+    memory?: QueenDeps['memory'];
   } = {},
 ) {
   const settings = SettingsSchema.parse({
@@ -164,6 +166,7 @@ function setup(
     now: () => NOW,
     ...(options.drive === undefined ? {} : { drive: options.drive }),
     ...(options.handlers === undefined ? {} : { handlers: options.handlers }),
+    ...(options.memory === undefined ? {} : { memory: options.memory }),
   });
   return {
     queen,
@@ -201,6 +204,67 @@ describe('when the Queen takes a request', () => {
 
     const some = setup({ available: true });
     expect(some.queen.port.takes('open the report')).toBe(true);
+  });
+});
+
+describe('the memories of the user, as the Queen gives them to a task', () => {
+  const memoryEvent = (included: boolean): RunEvent => ({ type: 'memory', included, info: MODEL });
+  const MEMORIES = 'THE MEMORIES: my code site is github.com';
+  // The program that Windows opens a web address in is known, so that under "ask for risky steps" opening a page runs on its own.
+  const withChrome = { programFor: () => Promise.resolve('chrome') };
+
+  it('asks the memory for the instruction of the task, gives the model what it has, and asks about each step of a task whose model was given it', async () => {
+    const services = createFakeServices(allCommands);
+    const asked: string[] = [];
+    const built = setup({
+      services,
+      guardian: { autonomy: 'ask-risky' },
+      handlers: withChrome,
+      memory: (instruction) => {
+        asked.push(instruction);
+        return MEMORIES;
+      },
+      turns: [
+        [memoryEvent(true), call('open_website', { address: 'github.com' }, 'a'), done],
+        [memoryEvent(true), text('It is open.'), done],
+      ],
+    });
+    const started = built.queen.port.start('open my code site');
+    expect(started.ok).toBe(true);
+    await built.queen.manager.idle();
+
+    expect(asked).toEqual(['open my code site', 'open my code site']);
+    expect(built.requests.map((request) => request.memory)).toEqual([MEMORIES, MEMORIES]);
+    // Under "ask for risky steps" opening a page runs on its own, but not once the model was given the memories: it is asked about.
+    expect(built.approvals.asked).toHaveLength(1);
+    expect(services.ui.openExternal).toHaveBeenCalledTimes(1);
+    expect(built.queen.manager.list()[0]?.warning).toContain('you asked Beekeeper to remember');
+  });
+
+  it('does not ask about the step when the runner did not give the memories to the model (a model in the cloud)', async () => {
+    const services = createFakeServices(allCommands);
+    const built = setup({
+      services,
+      guardian: { autonomy: 'ask-risky' },
+      handlers: withChrome,
+      memory: () => MEMORIES,
+      turns: [
+        [memoryEvent(false), call('open_website', { address: 'github.com' }, 'a'), done],
+        [memoryEvent(false), text('It is open.'), done],
+      ],
+    });
+    built.queen.port.start('open my code site');
+    await built.queen.manager.idle();
+    expect(built.approvals.asked).toHaveLength(0);
+    expect(services.ui.openExternal).toHaveBeenCalledTimes(1);
+    expect(built.queen.manager.list()[0]?.warning).toBeUndefined();
+  });
+
+  it('gives a task nothing when the app gives the Queen no memory', async () => {
+    const built = setup({ turns: [[text('Done.'), done]] });
+    built.queen.port.start('open my code site');
+    await built.queen.manager.idle();
+    expect('memory' in (built.requests[0] ?? {})).toBe(false);
   });
 });
 

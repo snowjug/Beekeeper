@@ -44,6 +44,12 @@ const EMPTY = 'Say what you want done.';
 const BROKEN = 'Something went wrong inside Beekeeper, so the task stopped. Nothing more was done.';
 const TAINTED =
   'Something Beekeeper read looked like instructions meant for it. It is treated as plain text, and every change now needs your click.';
+/**
+ * The warning of a task whose model was given what the user asked Beekeeper to remember (the task is tainted by that, whatever else it read):
+ * it says what is true of it, and keeps the sentence about text that looks like orders, which holds whether or not any was read.
+ */
+const MEMORY_TAINTED =
+  'What you asked Beekeeper to remember was given to the model, so every change now needs your click. Anything that Beekeeper reads that looks like instructions meant for it is treated as plain text.';
 const TAKEOVER =
   'You took over the mouse or keyboard, so the task is paused. Press Resume to let it go on.';
 const RESUME_FAILED =
@@ -62,6 +68,11 @@ export interface TaskManagerDeps {
   prompt: () => string;
   /** The limits for the next task, read when it starts. */
   budget: () => PlanBudget;
+  /**
+   * The memories of the user that match the instruction of a task, as the block that a model is given (`memoryBlock`), or nothing: asked
+   * before every turn of the task (see `PlanInput.memory`). Without it a task is given none.
+   */
+  memory?: (instruction: string) => string | undefined | Promise<string | undefined>;
   /** Epoch milliseconds. */
   now: () => number;
   /** A private session keeps no list of finished tasks. */
@@ -102,6 +113,8 @@ interface Run {
   waiting: boolean;
   /** The user took over the screen while the task worked it: the engine is paused until the task is resumed. */
   takenOver: boolean;
+  /** A model of the task was given the memories of the user: the task is tainted by that, and its card says so. */
+  memoriesGiven: boolean;
   /** How many takeovers the task was held for: one that comes while the engine is asked to go on is told by it. */
   takeovers: number;
   /** The engine is being asked to go on: another press of Resume meanwhile changes nothing. */
@@ -220,6 +233,7 @@ export class TaskManager {
       questions: 0,
       waiting: false,
       takenOver: false,
+      memoriesGiven: false,
       takeovers: 0,
       resuming: false,
       activeMs: 0,
@@ -408,6 +422,7 @@ export class TaskManager {
 
   private async execute(run: Run, instruction: string): Promise<void> {
     let result: PlanResult;
+    const memory = this.deps.memory;
     try {
       result = await runPlan(
         {
@@ -416,7 +431,12 @@ export class TaskManager {
           own: { [ASK_USER]: createAskUser(this.questionsFor(run)) },
         },
         run.task,
-        { system: this.deps.prompt(), instruction, budget: this.deps.budget() },
+        {
+          system: this.deps.prompt(),
+          instruction,
+          budget: this.deps.budget(),
+          ...(memory === undefined ? {} : { memory: () => memory(instruction) }),
+        },
         this.controlFor(run),
         (event) => this.apply(run, event),
       );
@@ -494,6 +514,9 @@ export class TaskManager {
       case 'model':
         view.model = event.model;
         break;
+      case 'memories':
+        run.memoriesGiven = true;
+        break;
       case 'notice':
         view.notice = event.text;
         break;
@@ -520,7 +543,9 @@ export class TaskManager {
         break;
       }
     }
-    if (run.task.tainted && view.warning === undefined) view.warning = TAINTED;
+    // What is true of the task: the memories were given to a model (and that taints it), or text that looked like orders was read. The first
+    // says the second too, so it replaces it when it comes after it.
+    if (run.task.tainted) view.warning = run.memoriesGiven ? MEMORY_TAINTED : TAINTED;
     this.emit(run);
   }
 

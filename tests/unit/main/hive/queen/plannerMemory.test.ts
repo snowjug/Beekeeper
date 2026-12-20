@@ -1,0 +1,287 @@
+import { describe, expect, it, vi } from 'vitest';
+import { z } from 'zod';
+import type { ProviderInfo } from '@shared/ai/providers';
+import { createFakeLogger } from '../../commands/helpers';
+import { AiError } from '@main/ai/errors';
+import type { ChatRequest } from '@main/ai/chat';
+import type { RunOptions } from '@main/ai/chatRunner';
+import type { RunEvent } from '@main/ai/fallback';
+import type { GuardTask } from '@main/guardian/gate';
+import type { StepOutcome } from '@main/hive/tools/executor';
+import { Toolbox } from '@main/hive/tools/toolbox';
+import { defineTool } from '@main/hive/tools/types';
+import {
+  runPlan,
+  type PlanControl,
+  type PlanEvent,
+  type PlanInput,
+  type PlannerDeps,
+} from '@main/hive/queen/planner';
+
+// P5-C, part 2b: what the planner does with the memories of the user. It asks for them before every turn, gives them to the model as
+// the field `memory` of the request (the runner decides, for each provider that is tried, whether they may be sent, and says so in a
+// `memory` event), and taints the task the moment that a provider is given them: what a model that has read them does is asked about.
+
+const LOCAL: ProviderInfo = {
+  id: 'ollama',
+  label: 'Ollama',
+  kind: 'openai-compatible',
+  model: 'llama3.2',
+  local: true,
+  tier: 'deliberate',
+  capabilities: ['tools'],
+  price: null,
+};
+const CLOUD: ProviderInfo = { ...LOCAL, id: 'cloud', label: 'A cloud model', local: false };
+
+const provider = (info: ProviderInfo): RunEvent => ({ type: 'provider', info });
+const memory = (included: boolean, info: ProviderInfo): RunEvent => ({
+  type: 'memory',
+  included,
+  info,
+});
+const text = (delta: string): RunEvent => ({ type: 'text', delta });
+const call = (name: string, args: unknown, id = `call-${name}`): RunEvent => ({
+  type: 'tool-call',
+  call: { id, name, arguments: JSON.stringify(args) },
+});
+const done: RunEvent = { type: 'done', reason: 'stop' };
+
+type Turn = readonly RunEvent[] | Error;
+
+function scriptedModel(turns: readonly Turn[]) {
+  const requests: ChatRequest[] = [];
+  const model = {
+    // eslint-disable-next-line @typescript-eslint/require-await
+    async *run(
+      request: ChatRequest,
+      _signal: AbortSignal,
+      _options?: RunOptions,
+    ): AsyncGenerator<RunEvent> {
+      requests.push(request);
+      const turn = turns[requests.length - 1];
+      if (turn === undefined)
+        throw new Error('the model was asked more often than the script allows');
+      if (turn instanceof Error) throw turn;
+      yield* turn;
+    },
+  };
+  return { model, requests };
+}
+
+const tool = (name: string) =>
+  defineTool({
+    name,
+    description: `The ${name} tool`,
+    args: z.object({ value: z.string().optional() }).strict(),
+    plan: () => ({ ok: false, message: 'not run here' }),
+  });
+
+const outcome = (): StepOutcome => ({
+  tool: 'x',
+  status: 'done',
+  summary: 'did it',
+  observation: 'ok',
+  cards: [],
+});
+
+class FakeTask {
+  readonly controller = new AbortController();
+  readonly taskId = 'task-1';
+  readonly taints: string[] = [];
+  get signal(): AbortSignal {
+    return this.controller.signal;
+  }
+  taint(note: string): void {
+    this.taints.push(note);
+  }
+}
+
+const control = (overrides: Partial<PlanControl> = {}): PlanControl => ({
+  proceed: () => Promise.resolve(true),
+  amendments: () => [],
+  elapsedMs: () => 0,
+  ...overrides,
+});
+
+const BLOCK = 'MEMORY-BLOCK: 1. my sister is called Maya';
+
+function setup(
+  turns: readonly Turn[],
+  input: Partial<PlanInput> = {},
+  plan: PlanControl = control(),
+) {
+  const { model, requests } = scriptedModel(turns);
+  const logger = createFakeLogger();
+  let counter = 0;
+  const deps: PlannerDeps = {
+    model,
+    toolbox: new Toolbox([tool('calculate'), tool('open_app')]),
+    runTool: vi.fn(() => Promise.resolve(outcome())),
+    newId: () => `id-${(counter += 1)}`,
+    logger,
+  };
+  const events: PlanEvent[] = [];
+  const task = new FakeTask();
+  const start = () =>
+    runPlan(
+      deps,
+      task as unknown as GuardTask,
+      { system: 'SYSTEM', instruction: 'text my sister', ...input },
+      plan,
+      (event) => events.push(event),
+    );
+  return { start, requests, events, task, logger };
+}
+
+describe('the memories that a planner gives to the model', () => {
+  it('asks for them before every turn, and puts what it was given in the field `memory` of that request, and nowhere else', async () => {
+    let asked = 0;
+    const world = setup(
+      [
+        [provider(LOCAL), memory(true, LOCAL), call('calculate', {}), done],
+        [text('Done.'), done],
+      ],
+      { memory: () => `${BLOCK} (asked ${(asked += 1)})` },
+    );
+    const result = await world.start();
+    expect(result.state).toBe('succeeded');
+    expect(asked).toBe(2);
+    expect(world.requests.map((request) => request.memory)).toEqual([
+      `${BLOCK} (asked 1)`,
+      `${BLOCK} (asked 2)`,
+    ]);
+    // It is not a message of the conversation: the runner puts it where the provider may have it, and a provider that may not never sees it.
+    for (const request of world.requests) {
+      expect(JSON.stringify(request.messages)).not.toContain('MEMORY-BLOCK');
+    }
+  });
+
+  it('uses what the memory is now, for each turn: a memory that was forgotten after the first turn is not in the second', async () => {
+    const blocks = [BLOCK, undefined];
+    const world = setup(
+      [
+        [provider(LOCAL), memory(true, LOCAL), call('calculate', {}), done],
+        [text('Done.'), done],
+      ],
+      { memory: () => blocks.shift() },
+    );
+    await world.start();
+    expect(world.requests[0]?.memory).toBe(BLOCK);
+    expect('memory' in (world.requests[1] ?? {})).toBe(false);
+  });
+
+  it.each([
+    ['gives no memory function', {}],
+    ['has nothing to give (undefined)', { memory: () => undefined }],
+    ['has nothing to give (an empty block)', { memory: () => '' }],
+  ])('leaves the field out of the request when the task %s', async (_what, input) => {
+    const world = setup([[text('Done.'), done]], input);
+    await world.start();
+    expect('memory' in (world.requests[0] ?? {})).toBe(false);
+    expect(world.task.taints).toEqual([]);
+  });
+
+  it('goes on without the memories, and says so in the log, when they could not be asked for', async () => {
+    const throwing = setup([[text('Done.'), done]], {
+      memory: () => {
+        throw new Error('C:\\Users\\sam\\AppData\\Roaming\\Beekeeper\\memory: cannot be read');
+      },
+    });
+    expect((await throwing.start()).state).toBe('succeeded');
+    expect('memory' in (throwing.requests[0] ?? {})).toBe(false);
+    expect(throwing.logger.warn).toHaveBeenCalled();
+    const rejecting = setup([[text('Done.'), done]], {
+      memory: () => Promise.reject(new Error('no')),
+    });
+    expect((await rejecting.start()).state).toBe('succeeded');
+    expect('memory' in (rejecting.requests[0] ?? {})).toBe(false);
+  });
+
+  it('does not ask for them for a task that was stopped before its turn', async () => {
+    const memoryOf = vi.fn(() => BLOCK);
+    const world = setup(
+      [[text('Done.'), done]],
+      { memory: memoryOf },
+      control({ proceed: () => Promise.resolve(false) }),
+    );
+    const result = await world.start();
+    expect(result.state).toBe('cancelled');
+    expect(memoryOf).not.toHaveBeenCalled();
+    expect(world.requests).toEqual([]);
+  });
+});
+
+describe('a task whose model was given the memories', () => {
+  it('is tainted, once, with a note that says what happened and holds no memory, and the task is told that it is', async () => {
+    const world = setup(
+      [
+        [provider(LOCAL), memory(true, LOCAL), call('calculate', {}), done],
+        [provider(LOCAL), memory(true, LOCAL), text('Done.'), done],
+      ],
+      { memory: () => BLOCK },
+    );
+    await world.start();
+    expect(world.task.taints).toHaveLength(1);
+    const note = world.task.taints[0] ?? '';
+    expect(note).toContain('Ollama');
+    expect(note).not.toContain('Maya');
+    expect(note).not.toContain('MEMORY-BLOCK');
+    expect(world.events.filter((event) => event.type === 'memories')).toHaveLength(1);
+  });
+
+  it('is not tainted when the provider was not given them (the runner left them out for a model in the cloud)', async () => {
+    const world = setup([[provider(CLOUD), memory(false, CLOUD), text('Done.'), done]], {
+      memory: () => BLOCK,
+    });
+    await world.start();
+    expect(world.task.taints).toEqual([]);
+    expect(world.events.some((event) => event.type === 'memories')).toBe(false);
+  });
+
+  it('is tainted by a provider that was given them and failed, when another one answers: what it was given it was given', async () => {
+    const world = setup(
+      [
+        [
+          provider(LOCAL),
+          memory(true, LOCAL),
+          { type: 'fallback', from: LOCAL, to: CLOUD, reason: 'server' },
+          provider(CLOUD),
+          memory(false, CLOUD),
+          text('Done.'),
+          done,
+        ],
+      ],
+      { memory: () => BLOCK },
+    );
+    await world.start();
+    expect(world.task.taints).toHaveLength(1);
+  });
+
+  it('is tainted the moment that it was told, and not when the turn is over: a turn that fails after it still counts', async () => {
+    const failing = {
+      // eslint-disable-next-line @typescript-eslint/require-await
+      async *run(): AsyncGenerator<RunEvent> {
+        yield provider(LOCAL);
+        yield memory(true, LOCAL);
+        throw new AiError('server', 'the model had a problem');
+      },
+    };
+    const task = new FakeTask();
+    const result = await runPlan(
+      {
+        model: failing,
+        toolbox: new Toolbox([tool('calculate')]),
+        runTool: () => Promise.resolve(outcome()),
+        newId: () => 'id',
+        logger: createFakeLogger(),
+      },
+      task as unknown as GuardTask,
+      { system: 'SYSTEM', instruction: 'text my sister', memory: () => BLOCK },
+      control(),
+      () => undefined,
+    );
+    expect(result.state).toBe('failed');
+    expect(task.taints).toHaveLength(1);
+  });
+});
