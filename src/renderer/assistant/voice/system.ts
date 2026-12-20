@@ -1045,12 +1045,13 @@ export function createVoiceSystem({ bridge, submit, answer, barge }: VoiceSystem
   // Turned off, or the voice changed to one that cannot be listened over, while the microphone listens over an answer: nothing
   // that was asked for by the user stays open. The machine ignores the word when no microphone listens over an answer.
   const unwatchSettings = store.subscribe((state, before) => {
-    // Azure Speech switched off while it hears a capture, or reads the words of one: nothing more of the microphone goes to it, and
-    // what it holds is given up, as in any stop.
+    // Azure Speech no longer wanted while it hears a capture, or reads the words of one: nothing more of the microphone goes to it, and
+    // what it holds is given up, as in any stop. The switch of Azure Speech is also the one of Azure's voice, so it can stay on when the
+    // user changes the recognition to another engine: that is no consent either.
     if (
       state.settings !== before.settings &&
       active?.engine === 'azure' &&
-      !state.settings?.ai.useAzureSpeech
+      !azureWanted(state.settings)
     ) {
       dispatch({ type: 'stop' });
     }

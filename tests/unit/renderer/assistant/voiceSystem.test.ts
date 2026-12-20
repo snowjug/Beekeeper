@@ -862,6 +862,46 @@ describe('the voice system: Azure Speech that is switched off while it hears, or
     expect(bed.submit).not.toHaveBeenCalled();
   });
 
+  // The switch of Azure Speech is also the switch of Azure's voice: it can stay on when the user changes the recognition to another engine.
+  const OTHER_ENGINE = (engine: 'whisper' | 'offline') =>
+    settingsWith((view) => {
+      view.voice.sttEngine = engine;
+      view.ai.useAzureSpeech = true;
+    });
+
+  it.each(['whisper', 'offline'] as const)(
+    'ends the capture that Azure hears at once when the recognition is changed to %s and the switch of Azure Speech stays on',
+    async (engine) => {
+      const bed = await azureBed();
+      const mic = await bed.listen();
+      mic.hear();
+      mic.level = 0.1;
+      bed.frames.run(3);
+      expect(azure()).toBeDefined();
+
+      store().setSettings(OTHER_ENGINE(engine));
+      await settle();
+
+      expect(mic.stop).toHaveBeenCalledTimes(1);
+      expect(azure()?.close).toHaveBeenCalled();
+      expect(ui()).toMatchObject({ listening: false });
+      expect(bed.submit).not.toHaveBeenCalled();
+    },
+  );
+
+  it('gives up the words that Azure is still reading when the recognition is changed to another engine: nothing is sent', async () => {
+    const bed = await azureBed();
+    const mic = await bed.listen();
+    bed.utter(mic);
+
+    store().setSettings(OTHER_ENGINE('whisper'));
+    azure()?.decoded('open notepad');
+    await settle();
+
+    expect(azure()?.close).toHaveBeenCalled();
+    expect(bed.submit).not.toHaveBeenCalled();
+  });
+
   it('uses the recognition of this PC when the switch is turned off while the token is fetched, and says nothing of Azure not being reached', async () => {
     const token = deferred<SpeechTokenResult | null>();
     const bed = await azureBed({ 'ai:speechToken': () => token.promise });
