@@ -38,6 +38,12 @@ export class SpeechPlayer {
   private nextStart = 0;
   /** Counts the stops: a clip that was still being prepared when one came does not play. */
   private generation = 0;
+  /**
+   * The place in line of the clip that is asked for next: clips take their time on the speakers in the order in which they were
+   * asked for, however long each one takes to decode (an mp3 of a long sentence is decoded after that of a short one that was
+   * asked for later). A clip leaves the line when it has its time, and not when it has played: the others are not held to it.
+   */
+  private line: Promise<void> = Promise.resolve();
 
   constructor(private readonly options: SpeechPlayerOptions = {}) {}
 
@@ -47,50 +53,61 @@ export class SpeechPlayer {
   }
 
   /**
-   * Schedules a clip after everything already queued. Resolves when this clip has finished playing
-   * (or was stopped), and rejects when the audio cannot be decoded.
+   * Schedules a clip after everything already queued, in the order in which the clips were asked for. Resolves when this clip
+   * has finished playing (or was stopped), and rejects when the audio cannot be decoded.
    */
   async enqueue(result: SynthesizeResult, volume = 1): Promise<void> {
     const generation = this.generation;
-    const context = await this.ensureContext();
-    const buffer = await this.decode(context, result);
-    if (generation !== this.generation) return;
-
-    const source = context.createBufferSource();
-    source.buffer = buffer;
-    const gain = context.createGain();
-    source.connect(gain);
-    gain.connect(context.destination);
-
-    const startAt = Math.max(context.currentTime + 0.02, this.nextStart);
-    const endAt = startAt + buffer.duration;
-    this.nextStart = endAt;
-    const level = Math.min(Math.max(volume, 0), 1.5);
-    this.tell(result, buffer, (startAt - context.currentTime) * 1000, level);
-    gain.gain.setValueAtTime(0, startAt);
-    gain.gain.linearRampToValueAtTime(level, startAt + FADE_SECONDS);
-    gain.gain.setValueAtTime(level, Math.max(startAt + FADE_SECONDS, endAt - FADE_SECONDS));
-    gain.gain.linearRampToValueAtTime(0, endAt);
-
-    return new Promise<void>((resolve) => {
-      let done = false;
-      const clip: ScheduledClip = {
-        source,
-        gain,
-        finish: () => {
-          if (done) return;
-          done = true;
-          this.clips.delete(clip);
-          if (this.clips.size === 0) this.nextStart = 0;
-          source.disconnect();
-          gain.disconnect();
-          resolve();
-        },
-      };
-      this.clips.add(clip);
-      source.onended = clip.finish;
-      source.start(startAt);
+    // The place is taken now, before anything is waited for.
+    const before = this.line;
+    let leave: () => void = () => undefined;
+    this.line = new Promise<void>((resolve) => {
+      leave = resolve;
     });
+    try {
+      const context = await this.ensureContext();
+      const buffer = await this.decode(context, result);
+      await before;
+      if (generation !== this.generation) return;
+
+      const source = context.createBufferSource();
+      source.buffer = buffer;
+      const gain = context.createGain();
+      source.connect(gain);
+      gain.connect(context.destination);
+
+      const startAt = Math.max(context.currentTime + 0.02, this.nextStart);
+      const endAt = startAt + buffer.duration;
+      this.nextStart = endAt;
+      const level = Math.min(Math.max(volume, 0), 1.5);
+      this.tell(result, buffer, (startAt - context.currentTime) * 1000, level);
+      gain.gain.setValueAtTime(0, startAt);
+      gain.gain.linearRampToValueAtTime(level, startAt + FADE_SECONDS);
+      gain.gain.setValueAtTime(level, Math.max(startAt + FADE_SECONDS, endAt - FADE_SECONDS));
+      gain.gain.linearRampToValueAtTime(0, endAt);
+
+      return new Promise<void>((resolve) => {
+        let done = false;
+        const clip: ScheduledClip = {
+          source,
+          gain,
+          finish: () => {
+            if (done) return;
+            done = true;
+            this.clips.delete(clip);
+            if (this.clips.size === 0) this.nextStart = 0;
+            source.disconnect();
+            gain.disconnect();
+            resolve();
+          },
+        };
+        this.clips.add(clip);
+        source.onended = clip.finish;
+        source.start(startAt);
+      });
+    } finally {
+      leave();
+    }
   }
 
   /** Plays one clip now (everything queued before it is stopped). */
@@ -105,6 +122,8 @@ export class SpeechPlayer {
    */
   stop(): void {
     this.generation += 1;
+    // A clip of before the stop that is still being decoded is not waited for by the ones that come after it.
+    this.line = Promise.resolve();
     for (const clip of [...this.clips]) {
       try {
         clip.source.stop();

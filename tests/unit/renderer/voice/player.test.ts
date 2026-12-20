@@ -205,6 +205,109 @@ describe('SpeechPlayer', () => {
   });
 });
 
+describe('SpeechPlayer: the order of the clips', () => {
+  const mp3 = (): SynthesizeResult => ({
+    ...pcm(1),
+    format: 'mp3',
+    data: new Uint8Array([1, 2, 3]).buffer,
+    engine: 'elevenlabs',
+  });
+
+  /** A decoder that gives each clip when the test says so, whichever clip it is: the order of the calls is the order of the clips. */
+  function slowDecoder() {
+    const decoded: Array<(buffer: { duration: number } | Error) => void> = [];
+    vi.stubGlobal(
+      'AudioContext',
+      class extends FakeContext {
+        constructor() {
+          super();
+          this.decode.mockImplementation(
+            () =>
+              new Promise<{ duration: number }>((resolve, reject) => {
+                decoded.push((buffer) =>
+                  buffer instanceof Error ? reject(buffer) : resolve(buffer),
+                );
+              }),
+          );
+        }
+      },
+    );
+    return decoded;
+  }
+
+  it('plays the clips in the order in which they were asked for, when the second is decoded before the first: the long first sentence is not said after the short second', async () => {
+    const decoded = slowDecoder();
+    const player = new SpeechPlayer();
+    const first = player.enqueue(mp3());
+    const second = player.enqueue(mp3());
+    await vi.waitFor(() => expect(decoded).toHaveLength(2));
+
+    decoded[1]?.({ duration: 1 });
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    // The second is ready, and it waits for the first: it does not take the first's time.
+    expect(contexts[0]?.sources).toHaveLength(0);
+
+    decoded[0]?.({ duration: 3 });
+    await vi.waitFor(() => expect(contexts[0]?.sources).toHaveLength(2));
+    const [a, b] = contexts[0]?.sources ?? [];
+    expect(a?.buffer?.duration).toBe(3);
+    expect(a?.starts[0]).toBeCloseTo(10.02);
+    expect(b?.buffer?.duration).toBe(1);
+    expect(b?.starts[0]).toBeCloseTo(13.02);
+    a?.onended?.();
+    b?.onended?.();
+    await Promise.all([first, second]);
+  });
+
+  it('does not make a clip wait for the one before it to be played, only to be placed: the second begins where the first ends, while the first plays', async () => {
+    const decoded = slowDecoder();
+    const player = new SpeechPlayer();
+    const first = player.enqueue(mp3());
+    const second = player.enqueue(mp3());
+    await vi.waitFor(() => expect(decoded).toHaveLength(2));
+    decoded[0]?.({ duration: 5 });
+    decoded[1]?.({ duration: 1 });
+    await vi.waitFor(() => expect(contexts[0]?.sources).toHaveLength(2));
+    // Nothing has ended: both are placed all the same.
+    expect(contexts[0]?.sources.map((source) => source.starts[0])).toEqual([
+      expect.closeTo(10.02, 3),
+      expect.closeTo(15.02, 3),
+    ]);
+    contexts[0]?.sources.forEach((source) => source.onended?.());
+    await Promise.all([first, second]);
+  });
+
+  it('does not hold the clips behind one that cannot be decoded: it fails, and the others are placed', async () => {
+    const decoded = slowDecoder();
+    const player = new SpeechPlayer();
+    const first = player.enqueue(mp3());
+    first.catch(() => undefined);
+    const second = player.enqueue(mp3());
+    await vi.waitFor(() => expect(decoded).toHaveLength(2));
+    decoded[1]?.({ duration: 1 });
+    decoded[0]?.(new Error('The audio cannot be decoded.'));
+    await expect(first).rejects.toThrow('cannot be decoded');
+    await vi.waitFor(() => expect(contexts[0]?.sources).toHaveLength(1));
+    expect(contexts[0]?.sources[0]?.starts[0]).toBeCloseTo(10.02);
+    contexts[0]?.sources[0]?.onended?.();
+    await second;
+  });
+
+  it('does not make a clip that is asked for after a stop wait for one that was asked for before it and is still being decoded', async () => {
+    const decoded = slowDecoder();
+    const player = new SpeechPlayer();
+    void player.enqueue(mp3());
+    await vi.waitFor(() => expect(decoded).toHaveLength(1));
+
+    player.stop();
+    const next = player.enqueue(pcm(1));
+    await vi.waitFor(() => expect(contexts[0]?.sources).toHaveLength(1));
+    expect(contexts[0]?.sources[0]?.starts[0]).toBeCloseTo(10.02);
+    contexts[0]?.sources[0]?.onended?.();
+    await next;
+  });
+});
+
 describe('SpeechPlayer: what it plays, told to a tap', () => {
   type Played = { samples: Float32Array; rate: number; startMs: number; level: number };
 

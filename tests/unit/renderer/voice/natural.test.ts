@@ -158,6 +158,143 @@ describe('NaturalSpeaker', () => {
     expect(cb.onEnd).toHaveBeenCalledTimes(1);
   });
 
+  describe('when a sentence cannot be played (its audio cannot be decoded)', () => {
+    const THREE =
+      'The first sentence is long enough. The second sentence is long enough. The third sentence is long enough.';
+
+    it('rejects when the first sentence cannot be played, so the caller can fall back: what is queued behind it is stopped and not said, and the end is not told', async () => {
+      const bridge = controlledBridge();
+      const speaker = new NaturalSpeaker(bridge as never);
+      const cb = callbacks();
+      let failFirst: (error: Error) => void = () => undefined;
+      let endSecond: () => void = () => undefined;
+      hoisted.enqueue
+        .mockImplementationOnce(
+          () =>
+            new Promise<void>((_resolve, reject) => {
+              failFirst = reject;
+            }),
+        )
+        .mockImplementationOnce(
+          () =>
+            new Promise<void>((resolve) => {
+              endSecond = resolve;
+            }),
+        );
+      // What is queued ends when the player is stopped, as the real one does.
+      hoisted.stop.mockImplementation(() => endSecond());
+      const done = speaker.speak(
+        'The first sentence is long enough. The second sentence is long enough.',
+        cb,
+      );
+      await flush();
+      // Starting a reply stops what was playing before it: only the stops that come after are counted.
+      hoisted.stop.mockClear();
+      bridge.requests[0]?.resolve(audio('1'));
+      bridge.requests[1]?.resolve(audio('2'));
+      await flush();
+      expect(hoisted.enqueue).toHaveBeenCalledTimes(2);
+      expect(cb.onEnd).not.toHaveBeenCalled();
+
+      failFirst(new Error('The audio cannot be decoded.'));
+      await expect(done).rejects.toThrow('cannot be decoded');
+      expect(hoisted.stop).toHaveBeenCalledTimes(1);
+      expect(cb.onEnd).not.toHaveBeenCalled();
+      expect(speaker.speaking).toBe(false);
+      // What the voice that takes over is handed is not told by this one, whatever comes after.
+      speaker.cancel();
+      expect(cb.onEnd).not.toHaveBeenCalled();
+    });
+
+    it('does not queue the sentences that come after a first one that cannot be played', async () => {
+      const bridge = controlledBridge();
+      const speaker = new NaturalSpeaker(bridge as never);
+      const cb = callbacks();
+      hoisted.enqueue.mockImplementationOnce(() => Promise.reject(new Error('cannot be decoded')));
+      const done = speaker.speak(
+        'The first sentence is long enough. The second sentence is long enough.',
+        cb,
+      );
+      done.catch(() => undefined);
+      await flush();
+      hoisted.stop.mockClear();
+      bridge.requests[0]?.resolve(audio('1'));
+      await flush();
+      expect(hoisted.stop).toHaveBeenCalledTimes(1);
+      // The second sentence is made after the first could not be played: it is not queued.
+      bridge.requests[1]?.resolve(audio('2'));
+      await expect(done).rejects.toThrow('cannot be decoded');
+      expect(hoisted.enqueue).toHaveBeenCalledTimes(1);
+      expect(cb.onEnd).not.toHaveBeenCalled();
+    });
+
+    it('does not stop the sound of a newer reply when the first sentence of an older one, that was cancelled, turns out not to be playable', async () => {
+      const bridge = controlledBridge();
+      const speaker = new NaturalSpeaker(bridge as never);
+      const cb = callbacks();
+      let failFirst: (error: Error) => void = () => undefined;
+      hoisted.enqueue.mockImplementationOnce(
+        () =>
+          new Promise<void>((_resolve, reject) => {
+            failFirst = reject;
+          }),
+      );
+      const done = speaker.speak('One sentence that is long enough.', cb);
+      await flush();
+      bridge.requests[0]?.resolve(audio('1'));
+      await flush();
+      speaker.cancel();
+      expect(cb.onEnd).toHaveBeenCalledTimes(1);
+      hoisted.stop.mockClear();
+
+      failFirst(new Error('cannot be decoded'));
+      await expect(done).resolves.toBeUndefined();
+      expect(hoisted.stop).not.toHaveBeenCalled();
+      expect(cb.onEnd).toHaveBeenCalledTimes(1);
+    });
+
+    it('goes on when a later sentence cannot be played, and tells that the speech is over when the others are done, and not before', async () => {
+      const bridge = controlledBridge();
+      const speaker = new NaturalSpeaker(bridge as never);
+      const cb = callbacks();
+      let endFirst: () => void = () => undefined;
+      let endThird: () => void = () => undefined;
+      hoisted.enqueue
+        .mockImplementationOnce(
+          () =>
+            new Promise<void>((resolve) => {
+              endFirst = resolve;
+            }),
+        )
+        .mockImplementationOnce(() => Promise.reject(new Error('cannot be decoded')))
+        .mockImplementationOnce(
+          () =>
+            new Promise<void>((resolve) => {
+              endThird = resolve;
+            }),
+        );
+      const done = speaker.speak(THREE, cb);
+      await flush();
+      hoisted.stop.mockClear();
+      bridge.requests[0]?.resolve(audio('1'));
+      await flush();
+      bridge.requests[1]?.resolve(audio('2'));
+      await flush();
+      bridge.requests[2]?.resolve(audio('3'));
+      await flush();
+      expect(hoisted.enqueue).toHaveBeenCalledTimes(3);
+      // The second one failed, and the first and the third are still playing: the speech is not over.
+      expect(cb.onEnd).not.toHaveBeenCalled();
+      endFirst();
+      await flush();
+      expect(cb.onEnd).not.toHaveBeenCalled();
+      endThird();
+      await expect(done).resolves.toBeUndefined();
+      expect(cb.onEnd).toHaveBeenCalledTimes(1);
+      expect(hoisted.stop).not.toHaveBeenCalled();
+    });
+  });
+
   it('cancel() stops playback, fires the end callback once and ignores late results', async () => {
     const bridge = controlledBridge();
     const speaker = new NaturalSpeaker(bridge as never);

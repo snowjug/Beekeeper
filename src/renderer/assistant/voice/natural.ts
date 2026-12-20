@@ -47,8 +47,9 @@ export class NaturalSpeaker {
 
   /**
    * Resolves when the whole reply has been spoken (or was cancelled). Rejects only when the very
-   * first sentence could not be synthesised, so the caller can fall back to another voice; that voice
-   * then owns the callbacks, and the end of the speech is not reported by this one.
+   * first sentence could not be synthesised, or could not be played (its audio cannot be decoded),
+   * so the caller can fall back to another voice; that voice then owns the callbacks, and the end of
+   * the speech is not reported by this one.
    */
   async speak(text: string, options: NaturalSpeakOptions): Promise<void> {
     this.cancel();
@@ -74,16 +75,30 @@ export class NaturalSpeaker {
     }
 
     const playing: Array<Promise<void>> = [];
+    // The first sentence cannot be played: what is queued behind it is not said, and another voice says all of it.
+    const first: { failed: boolean; error: unknown } = { failed: false, error: undefined };
     try {
       for (let index = 0; index < chunks.length; index += 1) {
         const result = await request(index);
         if (!result) break;
         if (generation !== this.generation) return;
+        if (first.failed) break;
         const next = request(index + LOOKAHEAD);
         next?.catch(() => undefined);
         if (index === 0) options.onStart();
         else options.onBoundary();
-        playing.push(this.player.enqueue(result));
+        const clip = this.player.enqueue(result);
+        // A failure is told once everything that was queued has played or failed, below; never leave it unhandled.
+        clip.catch(() => undefined);
+        if (index === 0) {
+          clip.catch((error: unknown) => {
+            if (generation !== this.generation || first.failed) return;
+            first.failed = true;
+            first.error = error;
+            this.player.stop();
+          });
+        }
+        playing.push(clip);
       }
     } catch (error) {
       if (generation !== this.generation) return;
@@ -96,7 +111,13 @@ export class NaturalSpeaker {
       // A later sentence failed: finish what already plays, skip the rest.
     }
 
-    await Promise.all(playing).catch(() => undefined);
+    // The end is told when every clip has played or failed: one that fails does not end the speech while the others go on.
+    await Promise.allSettled(playing);
+    if (generation !== this.generation) return;
+    if (first.failed) {
+      this.onEnd = null;
+      throw first.error;
+    }
     this.finishIfCurrent(generation);
   }
 
