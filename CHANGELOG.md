@@ -475,6 +475,9 @@ All notable changes to Beekeeper are documented here. The format follows
 - Settings > Guardian > Try it no longer shows what Guardian said under the old settings (or for the step as it was before
   you typed) while it is asked again: the answer goes away at once and the row says "Asking...", where before "Runs on its
   own" stayed on the page for as long as the new answer was on its way, after read-only mode had been switched on.
+- The wake word no longer leaves the microphone open when its recognizer fails (a model that cannot be loaded, a recognizer
+  that stops): the hidden listener lets go of the microphone and of the recognition before it tells the failure. Before, the
+  tray icon went idle while the microphone stayed in use, and the same settings could not listen again until they changed.
 
 ## [1.1.1] - 2026-11-11
 

@@ -1,6 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Bridge } from '@shared/ipc/bridge';
-import type { WorkerConfig } from '@shared/ipc/types';
+import type { WorkerConfig, WorkerStatus } from '@shared/ipc/types';
+import { silentLogger } from '@shared/logger';
+import { SettingsSchema } from '@shared/settings';
+import { WakeWordController } from '@main/wake/controller';
 import { MIC_ERROR_HELP, MicError, type MicSession } from '@renderer/lib/voice/mic';
 import type { WakeRecognitionHandlers } from '@renderer/worker/WakeRecognition';
 import { WakeWorker, type WakeListener, type WakeWorkerDeps } from '@renderer/worker/WakeWorker';
@@ -60,8 +63,11 @@ const config = (change: Partial<WorkerConfig> = {}): WorkerConfig => ({
   ...change,
 });
 
-function setup() {
-  const invoke = vi.fn((_channel: string, _payload?: unknown) => Promise.resolve(undefined));
+function setup(onStatus?: (status: WorkerStatus) => void) {
+  const invoke = vi.fn((channel: string, payload?: unknown) => {
+    if (channel === 'voice:workerStatus') onStatus?.(payload as WorkerStatus);
+    return Promise.resolve(undefined);
+  });
   const bridge = { role: 'worker', invoke, on: vi.fn() } as unknown as Bridge<'worker'>;
   const mics: FakeMic[] = [];
   const listenings: FakeListening[] = [];
@@ -341,6 +347,38 @@ describe('WakeWorker: its state', () => {
     ]);
   });
 
+  it('lets go of the microphone and the recognition when the recognition fails, and tells it once (c-wire 022317 F1)', async () => {
+    const { worker, mic, listening, states } = setup();
+    worker.setConfig(config());
+    await settle();
+
+    listening().fail('the model is damaged');
+    await settle();
+    expect(mic().stop).toHaveBeenCalledOnce();
+    expect(listening().closed).toBe(1);
+    expect(states().at(-1)).toEqual({ state: 'error', message: 'the model is damaged' });
+
+    // What the stopped recognition says after that is nobody's.
+    listening().fail('again');
+    await settle();
+    expect(mic().stop).toHaveBeenCalledOnce();
+    expect(states().filter((status) => status.state === 'error')).toHaveLength(1);
+  });
+
+  it('listens again when the same settings are run again after the recognition failed', async () => {
+    const { worker, mics, listenings, states } = setup();
+    worker.setConfig(config());
+    await settle();
+    listenings[0]?.fail('the model is damaged');
+    await settle();
+
+    worker.setConfig(config());
+    await settle();
+    expect(mics).toHaveLength(2);
+    expect(listenings).toHaveLength(2);
+    expect(states().at(-1)).toEqual({ state: 'armed' });
+  });
+
   it('explains why the microphone could not be opened', async () => {
     const { worker, openMic, states } = setup();
     openMic.mockRejectedValueOnce(new MicError('denied', 'blocked'));
@@ -376,5 +414,43 @@ describe('WakeWorker: the speech gate', () => {
     for (let count = 0; count < 5; count += 1) mic().push(chunk('silence'));
     expect(listening().fed).toBe(whileSpeaking + 10);
     expect(listening().flushed).toBe(1);
+  });
+});
+
+describe('WakeWorker run by the controller of the main process', () => {
+  it('leaves nothing listening behind an idle tray icon when the recognition fails, and listens again when the settings are evaluated again (c-wire 022317 F1)', async () => {
+    const armed: boolean[] = [];
+    let controller: WakeWordController | null = null;
+    const { worker, mics, mic, listening } = setup((status) => controller?.handleStatus(status));
+    controller = new WakeWordController({
+      getSettings: () => SettingsSchema.parse({ voice: { wakeWord: true, micDeviceId: 'mic-1' } }),
+      modelUrl: () => 'beekeeper://app/models/m',
+      worker: {
+        run: (workerConfig, paused) => {
+          worker.setConfig(workerConfig);
+          worker.setPaused(paused);
+        },
+        stop: () => worker.dispose(),
+      },
+      publish: () => undefined,
+      setArmed: (value) => armed.push(value),
+      wake: () => undefined,
+      batterySaverOn: () => Promise.resolve(false),
+      logger: silentLogger,
+    });
+
+    controller.evaluate();
+    await settle();
+    expect(armed.at(-1)).toBe(true);
+
+    listening().fail('the model is damaged');
+    await settle();
+    expect(armed.at(-1)).toBe(false);
+    expect(mic().stop).toHaveBeenCalledOnce();
+
+    controller.evaluate();
+    await settle();
+    expect(mics).toHaveLength(2);
+    expect(armed.at(-1)).toBe(true);
   });
 });

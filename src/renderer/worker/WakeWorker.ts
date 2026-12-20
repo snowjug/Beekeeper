@@ -163,8 +163,18 @@ export class WakeWorker {
     this.gate.reset();
     this.recognition = this.deps.listen(this.models, modelUrl, grammar.json, {
       onFinal: (text) => this.onFinal(text, modelUrl, grammar),
-      onError: (message) => void this.report({ state: 'error', message }, grammar.version),
+      onError: (message) => this.onFailure(message, grammar),
     });
+  }
+
+  /**
+   * The recognition failed, so nothing is heard any more: the microphone is let go of before the failure is told, and not
+   * left open behind a tray icon that says that nothing listens. The same settings can then be run again.
+   */
+  private onFailure(message: string, grammar: WakeGrammar): void {
+    if (grammar.version !== this.version) return;
+    this.stop();
+    void this.report({ state: 'error', message });
   }
 
   private onFinal(text: string, modelUrl: string, grammar: WakeGrammar): void {
