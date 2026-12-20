@@ -10,8 +10,9 @@ import { FakeSidecar } from '../hive/drive/fakeSidecar';
 
 /**
  * Ending a program on Windows is two things: the program, and everything that it started, which taskkill ends on its own
- * time. A program that has gone is not an end that is over while taskkill is still at work: that is what these hold, with a
- * child process that the test holds and the clock that it winds.
+ * time. A program that has gone is not an end that is over while taskkill is still at work, and nothing is done to the program
+ * that would make it go before taskkill has looked at what it started: that is what these hold, with a child process that the
+ * test holds and the clock that it winds.
  */
 const native = vi.hoisted(() => ({ spawn: vi.fn(), execFile: vi.fn() }));
 vi.mock('node:child_process', () => native);
@@ -85,6 +86,46 @@ function taskkillThatWaits() {
   };
 }
 
+/**
+ * What Windows keeps of the processes, as far as taskkill is concerned: for a process that is there it ends that process and
+ * everything that the process started, and for one that is gone it says that it was not found (128), whatever that process
+ * left running: there is no way for it to find that.
+ */
+class Processes {
+  private readonly parents = new Map<number, number>();
+
+  start(pid: number, parent: number): void {
+    this.parents.set(pid, parent);
+  }
+
+  alive(pid: number): boolean {
+    return this.parents.has(pid);
+  }
+
+  /** The process is gone, and what it started stays. */
+  end(pid: number): void {
+    this.parents.delete(pid);
+  }
+
+  /** `taskkill /PID <pid> /T /F`: its exit code. */
+  taskkill(pid: number): 0 | 128 {
+    if (!this.alive(pid)) return 128;
+    const doomed = new Set([pid]);
+    let grew = true;
+    while (grew) {
+      grew = false;
+      for (const [started, parent] of this.parents) {
+        if (doomed.has(parent) && !doomed.has(started)) {
+          doomed.add(started);
+          grew = true;
+        }
+      }
+    }
+    for (const gone of doomed) this.parents.delete(gone);
+    return 0;
+  }
+}
+
 describe('a program that is ended with what it started', () => {
   it('is told to be gone as soon as it is, and is ended for good only when taskkill is done with what it started', async () => {
     vi.useFakeTimers();
@@ -144,7 +185,58 @@ describe('a program that is ended with what it started', () => {
     expect(child.kill).not.toHaveBeenCalled();
   });
 
-  it('takes "not there" from a taskkill that was slow for what it says when Beekeeper did not end the program: it ended by itself', async () => {
+  it('leaves the input of the program open while taskkill is on its way: a program that ends with its input would leave what it started to a taskkill that finds no program, and have it told to be gone', async () => {
+    vi.useFakeTimers();
+    const SERVER = 1234;
+    const HELPER = 5678;
+    const processes = new Processes();
+    processes.start(SERVER, 1);
+    processes.start(HELPER, SERVER);
+    const child = fakeChild();
+    // DeskDive serves its input as an MCP server does: it ends when the input does, and what it started stays.
+    child.stdin.once('close', () => {
+      processes.end(SERVER);
+      child.emit('exit', 0, null);
+    });
+    native.spawn.mockReturnValue(child);
+    // Taskkill takes a moment to start and to look at the processes, as any program does.
+    const run: ExecFileLike = (_file, args, _options, done) => {
+      setTimeout(() => {
+        const code = processes.taskkill(Number(args[1]));
+        if (code === 0) {
+          child.emit('exit', null, 'SIGKILL');
+          done(null);
+        } else {
+          done(Object.assign(new Error(`The process "${args[1]}" not found.`), { code }));
+        }
+      }, 100);
+    };
+    const proc = createSpawnLauncher({
+      endTree: (pid) => taskkillTree(pid, run, { SystemRoot: 'C:\\Windows' }),
+    }).start('deskdive', []);
+
+    const ended = Promise.resolve(proc.kill()).then(
+      () => 'done',
+      () => 'failed',
+    );
+    await vi.advanceTimersByTimeAsync(500);
+
+    // That the end is done is said when what the program started is gone, and not before.
+    expect(await ended).toBe('done');
+    expect(processes.alive(HELPER)).toBe(false);
+  });
+
+  it('is not written to once its end was asked for, though its input is left open', () => {
+    const child = fakeChild();
+    native.spawn.mockReturnValue(child);
+    const { endTree } = endOfTree();
+    const proc = createSpawnLauncher({ endTree }).start('deskdive', []);
+
+    void proc.kill();
+    expect(() => proc.write('late\n')).toThrow('The program is not running.');
+  });
+
+  it('takes "not there" from a taskkill that was slow for what it says when the program ended by itself while taskkill was on its way', async () => {
     vi.useFakeTimers();
     const child = fakeChild();
     native.spawn.mockReturnValue(child);
@@ -152,7 +244,8 @@ describe('a program that is ended with what it started', () => {
     const proc = createSpawnLauncher({ endTree: taskkill.endTree }).start('deskdive', []);
     const ending = Promise.resolve(proc.kill());
 
-    // Its input was closed, and it ended itself as a program does, after the time that it is given has passed.
+    // It ended by itself, as a program does that crashes: Beekeeper closed nothing of it, and what taskkill answers is all that
+    // is known. What it started may run still, which takes a job object that ends it with the program.
     await vi.advanceTimersByTimeAsync(2200);
     child.emit('exit', 0, null);
     await vi.advanceTimersByTimeAsync(300);
@@ -203,6 +296,16 @@ describe.skipIf(process.platform === 'win32')('a program that is ended by a sign
     child.emit('exit', null, 'SIGTERM');
     await vi.advanceTimersByTimeAsync(5000);
     expect(child.kill).toHaveBeenCalledTimes(1);
+  });
+
+  it('closes its input as it signals it, for a program that serves its input and ends with it: there is no tree that this could leave to a taskkill', async () => {
+    const child = fakeChild();
+    native.spawn.mockReturnValue(child);
+    const proc = createSpawnLauncher().start('deskdive', []);
+
+    await Promise.resolve(proc.kill());
+    expect(child.stdin.destroyed).toBe(true);
+    expect(() => proc.write('late\n')).toThrow('The program is not running.');
   });
 });
 

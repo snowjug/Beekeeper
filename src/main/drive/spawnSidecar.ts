@@ -55,7 +55,9 @@ export type ExecFileLike = (
 
 /**
  * taskkill ends with 128 when the process is not there (any more): it ended by itself first, and there is nothing left to
- * end. Beekeeper does not end the program alone while taskkill is at work (see `kill`), so it is never what made it so.
+ * end. Beekeeper neither ends the program alone nor closes its input while taskkill is at work (see `kill`), so it is never
+ * what made it so. What a program that ended by itself had started may run still: that takes a job object, which ends it with
+ * the program.
  */
 const TASKKILL_NO_SUCH_PROCESS = 128;
 
@@ -163,7 +165,14 @@ export function createSpawnLauncher(options: SpawnLauncherOptions = {}): Sidecar
       return {
         write(text) {
           const stdin = child?.stdin;
-          if (exited !== null || stdin === undefined || stdin === null || !stdin.writable) {
+          // A program whose end was asked for is not written to, though its input is not closed to end it (see `kill`).
+          if (
+            teardown !== null ||
+            exited !== null ||
+            stdin === undefined ||
+            stdin === null ||
+            !stdin.writable
+          ) {
             throw new Error('The program is not running.');
           }
           stdin.write(text);
@@ -183,14 +192,16 @@ export function createSpawnLauncher(options: SpawnLauncherOptions = {}): Sidecar
           if (teardown !== null) return teardown;
           const running = child;
           if (running === null || exited !== null) return undefined;
-          running.stdin?.destroy();
           const { pid } = running;
           if (endTree !== undefined && pid !== undefined) {
-            // The signal ends this process alone on Windows: what it started would stay, and keep its files held. Taskkill ends
-            // the process and what it started, and nothing else ends the process while it is at work: a process that was ended
-            // alone before taskkill had been to what it started leaves taskkill no process to begin with (it ends with 128), and
-            // what it started would be told to be gone though it is not. Taskkill has its own time (END_TREE_TIMEOUT_MS). A tree
-            // that could not be ended is ended as the process alone is, at once; and the end of it fails, for whoever waits.
+            // Nothing is done to the program but what taskkill does to it, while taskkill is at work: not a signal, which ends this
+            // process alone on Windows, and not its input closed either. DeskDive serves its input and ends when the input does,
+            // and taskkill takes a moment to look at the processes: a process that has gone by then leaves taskkill none to begin
+            // with (it ends with 128), which ends nothing of what the process started, and is taken for what it says, that there
+            // is nothing left to end. Starting taskkill before the input is closed would not change that: taskkill is a program of
+            // its own, and looks after it has started. Taskkill ends the process and what it started, and has its own time
+            // (END_TREE_TIMEOUT_MS). A tree that could not be ended is ended as the process alone is, at once; and the end of it
+            // fails, for whoever waits.
             teardown = new Promise<void>((resolve) => resolve(endTree(pid))).catch(
               (error: unknown) => {
                 if (exited === null) running.kill('SIGKILL');
@@ -198,6 +209,9 @@ export function createSpawnLauncher(options: SpawnLauncherOptions = {}): Sidecar
               },
             );
           } else {
+            // Where nothing ends what a program started there is no tree to leave to a taskkill that finds no program: the input
+            // is closed, which a program that serves its input takes as a request to end, and the signal follows.
+            running.stdin?.destroy();
             // On Windows this is an unconditional end, not a signal that the program can catch: nothing of it runs after it.
             running.kill('SIGTERM');
             teardown = Promise.resolve();
