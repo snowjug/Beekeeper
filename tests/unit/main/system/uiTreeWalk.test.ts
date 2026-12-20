@@ -52,11 +52,24 @@ describe('the walk of ui-tree.ps1', () => {
       /\} catch \{ \$failedReads\+\+; \$partial = \$true \}\s*\n\s*try \{ \$child = \$walker\.GetNextSibling/,
     );
     expect(CODE).not.toMatch(/\$failedReads\+\+; \$truncated/);
-    expect(CODE).toContain('while ($queue.Count -gt 0 -and -not $truncated) {');
+    expect(CODE).toContain(
+      'while (($queue.Count -gt 0 -or $later.Count -gt 0) -and -not $truncated) {',
+    );
   });
 
-  it('gives the part that was not read in the reply as the read being cut short', () => {
-    expect(CODE).toContain('"truncated":\' + (ConvertTo-JsonBool ($truncated -or $partial))');
+  it('tells a step that failed apart from a limit that was reached in the reply', () => {
+    expect(CODE).toContain('"truncated":\' + (ConvertTo-JsonBool $truncated)');
+    expect(CODE).toContain('"failed":\' + (ConvertTo-JsonBool $partial)');
+    expect(CODE).not.toContain('$truncated -or $partial');
+  });
+
+  it('looks at the time before it asks for the first child of a node, and takes the nodes in view before the ones that are off screen', () => {
+    expect(CODE).toContain(
+      '$depth = [int]$item[1]\n  if ([DateTime]::UtcNow -gt $deadline) {\n    $truncated = $true\n    break\n  }\n  $child = $null',
+    );
+    expect(CODE).toContain(
+      'if ($queue.Count -gt 0) { $item = $queue.Dequeue() } else { $item = $later.Dequeue() }',
+    );
   });
 
   it('goes into the children of a control that is off screen: a container can be, and what it holds be in view', () => {
@@ -65,15 +78,18 @@ describe('the walk of ui-tree.ps1', () => {
     // The control itself is listed only when it is on screen, and its children are asked for whether it is or not.
     expect(walked).toContain('$controls.Add(');
     expect(walked).not.toContain('$queue.Enqueue');
+    expect(walked).not.toContain('$later.Enqueue');
     const loop = blockAt(CODE, 'while ($null -ne $child) {');
     const after = loop.slice(loop.indexOf(walked) + walked.length);
-    expect(after).toMatch(
-      /if \(\$depth -lt \$maxDepth\) \{ \$queue\.Enqueue\(@\(\$child, \(\$depth \+ 1\)\)\) \}/,
+    expect(after).toContain('if ($depth -lt $maxDepth) {');
+    expect(after).toContain(
+      'if ($offscreen) { $later.Enqueue(@($child, ($depth + 1))) } else { $queue.Enqueue(@($child, ($depth + 1))) }',
     );
   });
 
-  it('says that the read is not whole when the depth that it goes to is reached on a control that is in view, and not for one that is off screen', () => {
-    expect(CODE).toContain('} elseif (-not $offscreen) { $truncated = $true }');
+  it('says that the read is not whole when the depth that it goes to is reached on a control that has something under it, in view or off screen alike, and asks for it only there', () => {
+    expect(CODE).toContain('} elseif ($null -ne $walker.GetFirstChild($child)) {');
+    expect(CODE).not.toContain('} elseif (-not $offscreen) { $truncated = $true }');
   });
 
   it('does not take a window that gives no control at all for one that is empty: it is one that cannot be read', () => {

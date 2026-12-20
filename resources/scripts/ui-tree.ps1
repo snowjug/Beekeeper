@@ -15,16 +15,18 @@ param(
 # (name, kind, rectangle, state, the id that the program gives it for as long as it is there) and the words that its
 # documents and edit boxes SHOW (only what is visible: the text that was scrolled out of sight is not read). A password
 # box, and a box whose name says it holds a secret, is listed but its words are never read. The numbers bound what comes
-# back: `truncated` says that the window held more controls than were read (or more than were visited, or that the time
-# ran out, or that a node could not be read) and `textCut` says that words were left out. `unreadable` says that Windows did
-# not let this program read the window at all (a program that runs with more rights is not read by one that does not). A
-# property that cannot be read is told by PowerShell as $null and not as an error (a catch is never reached for it): every
-# property that is read is checked for that, and what gave nothing is a read that failed. Every word is something an app or a
-# page chose: the caller treats it all as data.
+# back: `truncated` says that the window held more controls than were read (more than the limit of controls, or than were
+# visited, or the time ran out, or the depth that is gone to was reached with something under it): the ones near the end of
+# the list are missing. `failed` says that a step of the walk failed (a node that could not be read, a first child or a next
+# sibling that could not be asked for): controls may be missing anywhere. `textCut` says that words were left out.
+# `unreadable` says that Windows did not let this program read the window at all (a program that runs with more rights is
+# not read by one that does not). A property that cannot be read is told by PowerShell as $null and not as an error (a catch
+# is never reached for it): every property that is read is checked for that, and what gave nothing is a read that failed.
+# Every word is something an app or a page chose: the caller treats it all as data.
 #
 #   data: {"window":{"handle","pid","title","app","x","y","width","height"},
 #          "controls":[{"id","name","kind","x","y","width","height","enabled","focused","state"}],
-#          "texts":[{"control","text"}], "truncated":true|false, "textCut":true|false, "unreadable":true|false}
+#          "texts":[{"control","text"}], "truncated":true|false, "failed":true|false, "textCut":true|false, "unreadable":true|false}
 #
 # Rectangles are in the pixels of the screen (this program is made aware of the screen's scaling first, or Windows would
 # hand back scaled ones), the same pixels as the window probe's. No cmdlet that changes anything is used; nothing is
@@ -271,19 +273,30 @@ try { $app = [System.Diagnostics.Process]::GetProcessById($ProcessId).ProcessNam
 
 $controls = New-Object 'System.Collections.Generic.List[string]'
 $texts = New-Object 'System.Collections.Generic.List[string]'
+# The nodes whose children are to be asked for. Those in view come first and those that are off screen only when none in view is
+# left (a scrolled-out or hidden node often comes before the pane that is in view, and its subtree must not use up the nodes that
+# may be visited, or the time, before the controls that a person sees).
 $queue = New-Object 'System.Collections.Generic.Queue[object]'
+$later = New-Object 'System.Collections.Generic.Queue[object]'
+# A limit was reached (controls, nodes visited, time, depth with something under it): what is after it was not read.
 $truncated = $false
 # A step of the walk failed (a node that cannot be read, a first child or a next sibling that cannot be asked for): what is after
-# it was not read, and the reply says that it is not whole. The walk goes on with the nodes that can be read.
+# it, or under it, was not read, and the reply says that, apart from a limit that was reached: controls may be missing anywhere
+# in the list, not only at its end. The walk goes on with the nodes that can be read.
 $partial = $false
 $textCut = $false
 $failedReads = 0
 $visits = 0
 if (-not $unreadable) { $queue.Enqueue(@($window, 0)) }
 
-while ($queue.Count -gt 0 -and -not $truncated) {
-  $item = $queue.Dequeue()
+while (($queue.Count -gt 0 -or $later.Count -gt 0) -and -not $truncated) {
+  if ($queue.Count -gt 0) { $item = $queue.Dequeue() } else { $item = $later.Dequeue() }
   $depth = [int]$item[1]
+  # A node whose first child is asked for is a call to another program that may take long: the time is looked at before each.
+  if ([DateTime]::UtcNow -gt $deadline) {
+    $truncated = $true
+    break
+  }
   $child = $null
   try { $child = $walker.GetFirstChild($item[0]) } catch { $failedReads++; $partial = $true }
   while ($null -ne $child) {
@@ -341,8 +354,15 @@ while ($queue.Count -gt 0 -and -not $truncated) {
       }
       # A container that is off screen may hold controls that are on screen (scrolled-in items, the pane of a store app): its
       # children are asked for as well, and only the container itself is left out of the list. Where the depth that is gone to
-      # is reached, only what is in view makes the read not whole.
-      if ($depth -lt $maxDepth) { $queue.Enqueue(@($child, ($depth + 1))) } elseif (-not $offscreen) { $truncated = $true }
+      # is reached the node is not expanded, and the read is not whole if it has something under it (a node in view or off
+      # screen alike): its first child is asked for once, and a node that cannot be asked is a failed read.
+      if ($depth -lt $maxDepth) {
+        if ($offscreen) { $later.Enqueue(@($child, ($depth + 1))) } else { $queue.Enqueue(@($child, ($depth + 1))) }
+      } elseif ([DateTime]::UtcNow -gt $deadline) {
+        $truncated = $true
+      } elseif ($null -ne $walker.GetFirstChild($child)) {
+        $truncated = $true
+      }
     } catch { $failedReads++; $partial = $true }
     try { $child = $walker.GetNextSibling($child) } catch { $child = $null; $partial = $true }
   }
@@ -367,5 +387,5 @@ if ($null -ne $app) { $appJson = ConvertTo-JsonString $app }
 Write-Result ('{"window":{"handle":"' + $WindowHandle + '","pid":' + $ProcessId + ',"title":' + (ConvertTo-JsonString $title) +
   ',"titleEnd":' + (ConvertTo-JsonString $titleEnd) +
   ',"app":' + $appJson + ',' + (Get-RectJson $windowRect) + '},"controls":[' + ($controls -join ',') + '],"texts":[' +
-  ($texts -join ',') + '],"truncated":' + (ConvertTo-JsonBool ($truncated -or $partial)) + ',"textCut":' + (ConvertTo-JsonBool $textCut) +
-  ',"unreadable":' + (ConvertTo-JsonBool $unreadable) + '}')
+  ($texts -join ',') + '],"truncated":' + (ConvertTo-JsonBool $truncated) + ',"failed":' + (ConvertTo-JsonBool $partial) +
+  ',"textCut":' + (ConvertTo-JsonBool $textCut) + ',"unreadable":' + (ConvertTo-JsonBool $unreadable) + '}')

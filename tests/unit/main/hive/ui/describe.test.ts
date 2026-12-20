@@ -52,6 +52,7 @@ function windowOf(controls: UiControl[], extra: Partial<UiWindow> = {}): UiWindo
     texts: [],
     concealed: '',
     truncated: false,
+    failed: false,
     textCut: false,
     unreadable: false,
     ...extra,
@@ -194,6 +195,7 @@ describe('what a model is told of a window', () => {
 
   it.each([
     ['truncated', { truncated: true }, false, 'More controls were in the window than were read'],
+    ['failed', { failed: true }, false, 'may be missing anywhere in this list'],
     ['textCut', { textCut: true }, true, 'Some words in the window were not read'],
     ['unreadable', { unreadable: true }, false, 'Windows did not let Beekeeper read'],
   ] as const)(
@@ -202,6 +204,31 @@ describe('what a model is told of a window', () => {
       expect(describeWindow(windowOf([control('x')], extra), 1, { text }).text).toContain(words);
     },
   );
+
+  it('says that controls may be missing anywhere, and not that the end of the list is cut, when a step of the read failed', () => {
+    const said = describeWindow(windowOf([control('Save')], { failed: true }), 1, {
+      text: false,
+    }).text;
+    expect(said).toContain('may be missing anywhere in this list');
+    expect(said).not.toContain('near the end');
+    expect(said).not.toContain('More controls were in the window than were read');
+  });
+
+  it('says that the end of the list is cut, and not that controls may be missing anywhere, when a limit was reached', () => {
+    const said = describeWindow(windowOf([control('Save')], { truncated: true }), 1, {
+      text: false,
+    }).text;
+    expect(said).toContain('those near the end of it are missing');
+    expect(said).not.toContain('anywhere');
+  });
+
+  it('says both when a limit was reached and a step failed', () => {
+    const said = describeWindow(windowOf([control('Save')], { truncated: true, failed: true }), 1, {
+      text: false,
+    }).text;
+    expect(said).toContain('those near the end of it are missing');
+    expect(said).toContain('may be missing anywhere in this list');
+  });
 
   it('does not say that words were not read when none were asked for', () => {
     expect(

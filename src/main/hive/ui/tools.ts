@@ -526,7 +526,8 @@ export function createUiTools(host: UiToolsHost): UiTools {
                 notReadable = true;
                 continue;
               }
-              if (got.read.truncated || base.window.truncated) partial = true;
+              if (got.read.truncated || got.read.failed) partial = true;
+              if (base.window.truncated || base.window.failed) partial = true;
               const changes = changesBetween(base.window, got.read);
               compared += 1;
               weak = changes.weak;
@@ -566,7 +567,7 @@ export function createUiTools(host: UiToolsHost): UiTools {
             // evidence of no change.
             said = notReadable ? NOT_READABLE_WAIT : NOT_COMPARED;
           } else if (partial) {
-            said = `No change was seen in what was read in ${elapsed} ${elapsed === 1 ? 'second' : 'seconds'}, but more controls were in the window than were read, so it is not known whether the rest changed.`;
+            said = `No change was seen in what was read in ${elapsed} ${elapsed === 1 ? 'second' : 'seconds'}, but not all of the window was read (it held more than was read, or a step of reading it failed), so it is not known whether the rest changed.`;
           } else {
             said = [
               `Nothing changed in the window in ${elapsed} ${elapsed === 1 ? 'second' : 'seconds'}.`,

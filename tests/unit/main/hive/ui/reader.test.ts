@@ -54,6 +54,7 @@ function reply(overrides: Record<string, unknown> = {}) {
     controls: [control('File', 'MenuItem', { x: 110, y: 90 })],
     texts: [],
     truncated: false,
+    failed: false,
     textCut: false,
     unreadable: false,
     ...overrides,
@@ -263,6 +264,17 @@ describe('turning what the helper says into the window', () => {
       textCut: true,
       unreadable: true,
     });
+  });
+
+  it('tells a step of the walk that failed apart from a limit that was reached', async () => {
+    const failed = await setup(reply({ failed: true })).reader.read(TARGET, SIGNAL);
+    expect(failed).toMatchObject({ failed: true, truncated: false });
+    const cut = await setup(reply({ truncated: true })).reader.read(TARGET, SIGNAL);
+    expect(cut).toMatchObject({ failed: false, truncated: true });
+    // A helper that does not say (an older one) did not fail.
+    const { failed: left, ...older } = reply();
+    expect(left).toBe(false);
+    expect(await setup(older).reader.read(TARGET, SIGNAL)).toMatchObject({ failed: false });
   });
 });
 
@@ -639,6 +651,7 @@ describe('whatever the helper says', () => {
       controls,
       texts,
       truncated: random.chance(),
+      failed: random.chance(),
       textCut: random.chance(),
       unreadable: random.chance(0.1),
     };

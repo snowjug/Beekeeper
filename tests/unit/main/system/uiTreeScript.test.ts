@@ -215,7 +215,7 @@ describe('ui-tree.ps1', () => {
   });
 
   it('says what the title of the window was when it was done, and a window that is gone by then is not read', () => {
-    const walked = CODE.indexOf('while ($queue.Count -gt 0');
+    const walked = CODE.indexOf('while (($queue.Count -gt 0');
     const asked = CODE.indexOf('$nameNow = $window.Current.Name');
     expect(walked).toBeGreaterThan(0);
     expect(asked).toBeGreaterThan(walked);
@@ -275,6 +275,7 @@ describe('ui-tree.ps1', () => {
       'controls',
       'texts',
       'truncated',
+      'failed',
       'textCut',
       'unreadable',
       'id',

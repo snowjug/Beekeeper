@@ -103,8 +103,10 @@ export interface UiWindow {
    * to nobody.
    */
   concealed: string;
-  /** There were more controls in the window than were read. */
+  /** There were more controls in the window than were read: a limit was reached, and those at the end of the list are missing. */
   truncated: boolean;
+  /** A step of the read failed (a node that could not be read): controls may be missing anywhere in the list, not only at its end. */
+  failed: boolean;
   /** There were more words in the window than were read. */
   textCut: boolean;
   /** Windows did not let Beekeeper read what is in the window (a program that runs with more rights, for one). */

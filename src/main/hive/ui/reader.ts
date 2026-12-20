@@ -148,6 +148,8 @@ const ReplySchema = z.object({
     .max(MAX_ENTRIES)
     .default([]),
   truncated: z.boolean().default(false),
+  /** A step of the walk failed: controls may be missing anywhere, and not only at the end of the list. */
+  failed: z.boolean().default(false),
   textCut: z.boolean().default(false),
   unreadable: z.boolean().default(false),
 });
@@ -354,6 +356,7 @@ export function createWindowReader(deps: WindowReaderDeps): WindowReader {
         texts,
         concealed: hidden.text(),
         truncated,
+        failed: parsed.data.failed,
         textCut,
         unreadable: parsed.data.unreadable,
       };

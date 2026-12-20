@@ -91,6 +91,7 @@ const readOf =
     texts: [],
     concealed: '',
     truncated: false,
+    failed: false,
     textCut: false,
     unreadable: false,
     ...extra,

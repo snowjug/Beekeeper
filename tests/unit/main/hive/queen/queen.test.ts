@@ -1698,6 +1698,7 @@ describe('the Queen and the screen', () => {
           texts: [],
           concealed: '',
           truncated: false,
+          failed: false,
           textCut: false,
           unreadable: false,
         }),

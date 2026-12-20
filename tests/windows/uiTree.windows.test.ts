@@ -124,6 +124,20 @@ describe.skipIf(!enabled)('the window reader of the app, reading a throw-away wi
     expect(ui.app?.toLowerCase()).toBe('powershell');
   });
 
+  // A healthy node gives a value for each property that the walk checks for $null (an empty name is the empty text): when this
+  // fails, a property that the helper takes for a failed read is one that Windows gives as nothing for a node that is fine.
+  it('[VI-10] reads the window whole: no step of the walk failed and no limit was reached', async () => {
+    const { ui } = await reading.get();
+    expect(
+      ui.failed,
+      `A step of the walk failed. The controls that were read: ${describeControls(ui)}`,
+    ).toBe(false);
+    expect(
+      ui.truncated,
+      `A limit was reached. The controls that were read: ${describeControls(ui)}`,
+    ).toBe(false);
+  });
+
   it('[VI-10] lists the button Press me as a button, and the boxes by their names', async () => {
     const { ui } = await reading.get();
     const button = ui.controls.find((control) => control.name === FIXTURE.button.name);

@@ -325,6 +325,10 @@ export interface WalkNode {
   siblingsLoop?: boolean;
   /** Asking for the next sibling takes this long. */
   siblingDelayMs?: number;
+  /** Asking for the first child takes this long. */
+  firstChildDelayMs?: number;
+  /** Reading what the node is (its `Current`) takes this long. */
+  readDelayMs?: number;
 }
 
 /** What the script is told besides the nodes: the numbers it was started with, and the window. */
@@ -382,7 +386,10 @@ export interface WalkFacts {
   texts?: readonly WalkText[];
   /** What the boxes that were given words were asked for, by id (a box that is left out is not looked at). */
   asked?: Readonly<Record<string, readonly string[]>>;
+  /** A limit of the walk was reached (controls, nodes visited, time, depth): what is after it was not read. */
   truncated?: boolean;
+  /** A step of the walk failed: controls may be missing anywhere in the list, not only at its end. */
+  failed?: boolean;
   textCut?: boolean;
   unreadable?: boolean;
   title?: string;
@@ -438,7 +445,7 @@ const failingProperty = (property: string): WalkCase => ({
     { id: 'A1', parent: 'A' },
     { id: 'B1', parent: 'B' },
   ],
-  facts: { listed: ['B', 'B1'], truncated: true },
+  facts: { listed: ['B', 'B1'], failed: true },
 });
 
 /** A window that cannot be read at what the script first asks of it: the walk is not made, and the title is not asked for again. */
@@ -559,7 +566,7 @@ export const WALK_CASES: readonly WalkCase[] = [
       { id: 'A1', parent: 'A' },
       { id: 'B1', parent: 'B' },
     ],
-    facts: { listed: ['A', 'B', 'B1'], truncated: true },
+    facts: { listed: ['A', 'B', 'B1'], failed: true },
   },
   {
     key: 'the next sibling of a control cannot be asked for: the controls after it are not read, the read is not whole, and what is under the ones that were read still is',
@@ -569,7 +576,7 @@ export const WALK_CASES: readonly WalkCase[] = [
       { id: 'C', parent: 'root' },
       { id: 'A1', parent: 'A' },
     ],
-    facts: { listed: ['A', 'A1'], truncated: true },
+    facts: { listed: ['A', 'A1'], failed: true },
   },
   {
     key: 'a node that cannot be turned into a control is left out with what is under it, the read is not whole, and its next sibling is read',
@@ -579,7 +586,7 @@ export const WALK_CASES: readonly WalkCase[] = [
       { id: 'A1', parent: 'A' },
       { id: 'B1', parent: 'B' },
     ],
-    facts: { listed: ['B', 'B1'], truncated: true },
+    facts: { listed: ['B', 'B1'], failed: true },
   },
   {
     // PowerShell hides the failure of a property of a .NET object and gives $null: the script has to tell that for itself, and
@@ -591,7 +598,7 @@ export const WALK_CASES: readonly WalkCase[] = [
       { id: 'A1', parent: 'A' },
       { id: 'B1', parent: 'B' },
     ],
-    facts: { listed: ['B', 'B1'], truncated: true },
+    facts: { listed: ['B', 'B1'], failed: true },
   },
   ...[
     'Name',
@@ -653,14 +660,58 @@ export const WALK_CASES: readonly WalkCase[] = [
     facts: { listed: names('n', 13), truncated: true },
   },
   {
-    key: 'the depth that the walk goes to is reached at a control that is off screen: the read is whole',
+    key: 'the depth that the walk goes to is reached at a control that is off screen with controls in view under it: they are not read, and the read is not whole',
     nodes: line('n', 14, 'root', (position) => (position === 13 ? { offscreen: true } : {})),
-    facts: { listed: names('n', 12) },
+    facts: { listed: names('n', 12), truncated: true },
   },
   {
     key: 'a tree as deep as the walk goes is read whole',
     nodes: line('n', 12, 'root'),
     facts: { listed: names('n', 12) },
+  },
+  {
+    key: 'a control at the depth that the walk goes to, with nothing under it, is read whole',
+    nodes: line('n', 13, 'root'),
+    facts: { listed: names('n', 13) },
+  },
+  {
+    key: 'a control that is off screen at the depth that the walk goes to, with nothing under it, is read whole',
+    nodes: line('n', 13, 'root', (position) => (position === 13 ? { offscreen: true } : {})),
+    facts: { listed: names('n', 12) },
+  },
+  {
+    key: 'a control at the depth that the walk goes to whose first child cannot be asked for is a failed read, and not a cut',
+    nodes: line('n', 13, 'root', (position) => (position === 13 ? { firstChildThrows: true } : {})),
+    facts: { listed: names('n', 13), failed: true },
+  },
+  {
+    key: 'a control at the depth that the walk goes to is not asked for its first child once the time is over: the read is not whole',
+    nodes: line('n', 13, 'root', (position) => (position === 13 ? { readDelayMs: 1500 } : {})),
+    setup: { deadlineMs: 1000 },
+    facts: { listed: names('n', 13), truncated: true },
+  },
+  {
+    key: 'what is in view is expanded before what is off screen: the nodes visited are not spent on the hidden ones first',
+    nodes: [
+      ...Array.from({ length: 40 }, (_, at): WalkNode[] => [
+        { id: `o${String(at + 1)}`, parent: 'root', offscreen: true },
+        ...row(`o${String(at + 1)}x`, 3, `o${String(at + 1)}`, { offscreen: true }),
+      ]).flat(),
+      { id: 'P', parent: 'root' },
+      { id: 'B', parent: 'P' },
+    ],
+    setup: { maxVisits: 10 },
+    facts: { listed: ['P', 'B'], truncated: true },
+  },
+  {
+    key: 'a node that is off screen is not asked for its first child once the time is over: what is in view was read, and the read is not whole',
+    nodes: [
+      ...row('h', 5, 'root', { offscreen: true, firstChildDelayMs: 1000 }),
+      { id: 'P', parent: 'root' },
+      { id: 'B', parent: 'P' },
+    ],
+    setup: { deadlineMs: 1500 },
+    facts: { listed: ['P', 'B'], truncated: true },
   },
   {
     key: 'once the depth is reached, what is still to be walked is left, and the read is not whole',
@@ -731,12 +782,12 @@ export const WALK_CASES: readonly WalkCase[] = [
     key: 'a window whose root cannot be asked for its first child is one that cannot be read',
     nodes: [{ id: 'A', parent: 'root' }],
     setup: { rootFirstChildThrows: true },
-    facts: { listed: [], truncated: true, unreadable: true },
+    facts: { listed: [], failed: true, unreadable: true },
   },
   {
     key: 'a window of which every node failed to be read is one that cannot be read',
     nodes: [{ id: 'A', parent: 'root', rect: place(2 ** 40, 0, 50, 20) }],
-    facts: { listed: [], truncated: true, unreadable: true },
+    facts: { listed: [], failed: true, unreadable: true },
   },
   {
     key: 'a window of which every node gave nothing is one that cannot be read, and not an empty one',
@@ -744,7 +795,7 @@ export const WALK_CASES: readonly WalkCase[] = [
       { id: 'A', parent: 'root', currentThrows: true },
       { id: 'B', parent: 'root', fails: ['IsOffscreen'] },
     ],
-    facts: { listed: [], truncated: true, unreadable: true },
+    facts: { listed: [], failed: true, unreadable: true },
   },
   {
     key: 'a window whose only node cannot be asked for its first child is one that cannot be read',
@@ -752,7 +803,7 @@ export const WALK_CASES: readonly WalkCase[] = [
       { id: 'A', parent: 'root', offscreen: true, firstChildThrows: true },
       { id: 'A1', parent: 'A' },
     ],
-    facts: { listed: [], truncated: true, unreadable: true },
+    facts: { listed: [], failed: true, unreadable: true },
   },
   {
     key: 'a window with nothing in view is an empty one, and not one that cannot be read',
@@ -1030,6 +1081,7 @@ interface WalkReply {
   controls: WalkControl[];
   texts: WalkText[];
   truncated: boolean;
+  failed: boolean;
   textCut: boolean;
   unreadable: boolean;
 }
@@ -1061,6 +1113,7 @@ export function walkExpected(facts: WalkFacts): Record<string, unknown> {
     texts: facts.texts ?? [],
     ...(facts.asked === undefined ? {} : { asked: facts.asked }),
     truncated: facts.truncated ?? false,
+    failed: facts.failed ?? false,
     textCut: facts.textCut ?? false,
     unreadable: facts.unreadable ?? false,
     ...(facts.title === undefined ? {} : { title: facts.title }),
@@ -1097,6 +1150,7 @@ export function walkObserved(
     texts: reply.texts,
     ...(facts.asked === undefined ? {} : { asked: only(walk.asked, Object.keys(facts.asked)) }),
     truncated: reply.truncated,
+    failed: reply.failed,
     textCut: reply.textCut,
     unreadable: reply.unreadable,
     ...(facts.title === undefined ? {} : { title: reply.window.title }),
@@ -1200,11 +1254,13 @@ namespace Fixture
         public bool NextSiblingThrows;
         public bool SiblingsLoop;
         public int SiblingDelayMs;
+        public int FirstChildDelayMs;
         public ToggleProvider Toggle;
         public SelectionItemProvider Selection;
         public ExpandCollapseProvider Expand;
         public Info Later;
         public int CurrentFailsFrom;
+        public int CurrentDelayMs;
         public Node Inside;
         private int reads;
         public Info Current
@@ -1212,6 +1268,7 @@ namespace Fixture
             get
             {
                 reads++;
+                if (CurrentDelayMs > 0) { System.Threading.Thread.Sleep(CurrentDelayMs); }
                 if (CurrentThrows || (CurrentFailsFrom > 0 && reads >= CurrentFailsFrom)) { throw new System.InvalidOperationException("the node cannot be read"); }
                 return (reads > 1 && Later != null) ? Later : Data;
             }
@@ -1265,6 +1322,7 @@ namespace Fixture
         public Node GetFirstChild(Element element)
         {
             Node node = (Node)element;
+            if (node.FirstChildDelayMs > 0) { System.Threading.Thread.Sleep(node.FirstChildDelayMs); }
             if (node.FirstChildThrows) { throw new System.InvalidOperationException("the first child cannot be asked for"); }
             return node.Children.Count > 0 ? node.Children[0] : null;
         }
@@ -1391,6 +1449,8 @@ function New-StandInTree {
     $node.NextSiblingThrows = [bool]$one.nextSiblingThrows
     $node.SiblingsLoop = [bool]$one.siblingsLoop
     if ($null -ne $one.siblingDelayMs) { $node.SiblingDelayMs = [int]$one.siblingDelayMs }
+    if ($null -ne $one.firstChildDelayMs) { $node.FirstChildDelayMs = [int]$one.firstChildDelayMs }
+    if ($null -ne $one.readDelayMs) { $node.CurrentDelayMs = [int]$one.readDelayMs }
     if ($null -ne $one.ranges) {
       $node.Text = New-Object Fixture.TextProvider
       $node.Text.Ranges = @($one.ranges | ForEach-Object { $piece = New-Object Fixture.Range; $piece.Text = [string]$_; $piece })

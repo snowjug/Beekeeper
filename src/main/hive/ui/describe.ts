@@ -254,6 +254,11 @@ export function describeWindow(
     lines.push(
       'More controls were in the window than were read: those near the end of it are missing.',
     );
+  if (window.failed) {
+    lines.push(
+      'A step of reading the window failed, so controls may be missing anywhere in this list: a control that is not listed may still be there. Use look_at_screen to check what matters.',
+    );
+  }
   if (window.unreadable) {
     lines.push(
       'Windows did not let Beekeeper read what is in this window (a program that runs with more rights does not, ' +
@@ -383,7 +388,7 @@ export const NOT_WHOLE =
  * What is different in a window that was read twice. A control is told by what it is called, never by an id alone. A
  * window that could not be read says nothing (it has no controls to compare), and one that was read in part does not say
  * that a control that is not in the later read is gone, or that one that is only in it is new: it may be the part that was
- * not read.
+ * not read (a limit was reached, or a step failed).
  */
 export function changesBetween(before: UiWindow, after: UiWindow): Changes {
   if (before.handle !== after.handle || before.pid !== after.pid) {
@@ -395,7 +400,7 @@ export function changesBetween(before: UiWindow, after: UiWindow): Changes {
     };
   }
   if (before.unreadable || after.unreadable) return { strong: [], weak: [], fingerprint: '' };
-  const whole = !before.truncated && !after.truncated;
+  const whole = !before.truncated && !after.truncated && !before.failed && !after.failed;
   const strong: string[] = [];
   const weak: string[] = [];
   /** What the lines leave out and a change is told by: the words that the words of a control changed to. */
