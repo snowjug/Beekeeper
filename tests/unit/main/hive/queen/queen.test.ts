@@ -1911,8 +1911,10 @@ describe('the Queen and the screen', () => {
       });
 
       it('does not take up a task that was cancelled while it waited when another one has begun since, and only that one is watched and counts', async () => {
+        // The engine is kept for a while after the last task that worked the screen: long enough that the tasks that follow one
+        // another here begin inside it even when the machine is slow (at 150 ms a loaded machine let it go between two of them).
         const { queen, stopAll, openProbe, released } = holdingEngine({
-          idleMs: 150,
+          idleMs: 600,
           after: [
             [call('use_screen', WHY, 'u2'), done],
             [call('look_at_screen', {}, 'a2'), done],
@@ -1935,7 +1937,7 @@ describe('the Queen and the screen', () => {
         expect(queen.manager.list()[0]).toMatchObject({ state: 'succeeded' });
         expect(stopAll).not.toHaveBeenCalled();
         // The task that was cancelled is not among those that work the screen: when the last one is over the engine goes.
-        await new Promise((resolve) => setTimeout(resolve, 350));
+        await new Promise((resolve) => setTimeout(resolve, 1100));
         expect(released()).toBe(1);
       });
     });
