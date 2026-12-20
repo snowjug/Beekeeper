@@ -695,6 +695,20 @@ All notable changes to Beekeeper are documented here. The format follows
   name, and the answer says that another window lies over the window and that the controls under it were left out, so a control
   that is not listed may still be there; one that is covered only in part is listed with a note. Beekeeper's own windows do not
   count.
+- **Reading a window: what a program other than the window's own shows in it is judged by that program.** A frame, a web view
+  (WebView2 shows its page from another process) and a window that was put inside another are owned by other processes, and what
+  they hold was read under the name and the program of the host: a program that you marked Never touch, shown inside a window
+  that was allowed, was read all the same. UI Automation says which process owns each node; the program of each such process is
+  asked of Windows and judged like a window of it, without a title, and what belongs to, or lies under, a program that may not
+  be looked at, or that cannot be told, is left out of the read with its names and words, and the read says so. Programs that
+  are not on your list are let in, so web views keep being read. It costs one more UI Automation call for each node; the limits
+  are in SECURITY.md.
+- **Reading a window, sixth pass.** A value that cannot be read is told as words that were not read, never as none; controls
+  that are called the same and have no id to tell them by are not compared by a state that could not be read, so a change that
+  never happened is not told; two reads whose titles differ only past the end of what is shown are two; every window of a store
+  app's frame is read, and not the first only. A wait no longer ends as failed at a poll when Windows does not say, for a moment,
+  which window is in front (it happens while a dialog opens): that poll is given up and the wait goes on to the next, and a wait
+  that gave one up says that it is not known whether anything changed, and not that nothing did.
 - **Speech is said in the order in which it was asked for, and a sentence that cannot be played gives the speech to the voice
   of Windows.** The sentences of an answer from ElevenLabs could be said out of order when the audio of a long one was decoded
   after that of a short one that followed it, and a clip that could not be decoded let the sentences behind it go ahead of an earlier

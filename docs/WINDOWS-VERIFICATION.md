@@ -748,6 +748,13 @@ shell that the app uses. It does not say what real programs give to UI Automatio
     the answer never contains `4821`, and says that another window lies over the window and that controls under it were left
     out. Move the Calculator away: the label is listed. Cover it only in part: it is listed with "part of it may be covered by
     another window". Put the bar of Beekeeper over it: it is still listed (Beekeeper's own windows are not counted).
+14. What a program other than the window's own shows in it is judged by that program. Open an app that shows a web view (the
+    new Outlook, Teams, a page in the WebView2 sample): `summarise this window` reads the page in it, which belongs to
+    `msedgewebview2.exe`. In Settings > Guardian add a rule **Never touch** for `msedgewebview2` and ask again: the answer says
+    that part of the window belongs to another program that is not looked at and was left out, holds none of the words of the
+    web view, and a wait says that it read the window in part. Remove the rule: the page is read again. Write down which programs
+    showed a web view, and whether a program that is not on your list was ever refused. Open Calculator (a program of the
+    store) and ask `which buttons are in this window`: the buttons are listed, and nothing is said of another program.
 
 The script of step 7:
 
