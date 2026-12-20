@@ -400,14 +400,15 @@ class ThreadOcrWorker implements OcrWorker {
     thread.on('exit', (code: number) => {
       this.handleDeath(new WorkerExit(code));
     });
-    // tesseract prints progress and diagnostics to the console; keep them out of stdout.
+    // tesseract prints progress and diagnostics to the console; keep them out of stdout. What it prints can hold the
+    // path of its model (in the folder of the user) or a word it read, so the log is told how much it wrote, not what.
     thread.stdout.setEncoding('utf8');
     thread.stderr.setEncoding('utf8');
     thread.stdout.on('data', (text: string) => {
-      this.logger.debug('tesseract:', text.trim().slice(0, 300));
+      this.logger.debug(`The OCR engine wrote ${text.length} characters to its output`);
     });
     thread.stderr.on('data', (text: string) => {
-      this.logger.warn('tesseract:', text.trim().slice(0, 300));
+      this.logger.warn(`The OCR engine wrote ${text.length} characters to its error output`);
     });
   }
 

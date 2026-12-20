@@ -1328,7 +1328,7 @@ describe('tesseract worker thread', () => {
     expect((recognize?.payload['image'] as { type: string }).type).toBe('Uint8Array');
   });
 
-  it('forwards tesseract console output to the logger instead of stdout', async () => {
+  it('tells the log how much tesseract wrote to its output and its error output, never what it said, which can hold a path or a word that was read', async () => {
     configure({ noise: true });
     const { logger, spies } = spyLogger();
     const service = threadService({}, logger);
@@ -1336,10 +1336,17 @@ describe('tesseract worker thread', () => {
     await service.dispose();
     await vi.waitFor(
       () => {
-        expect(spies.debug).toHaveBeenCalledWith('tesseract:', 'Estimating resolution as 96');
-        expect(spies.warn).toHaveBeenCalledWith('tesseract:', 'Image too small to scale');
+        expect(spies.debug).toHaveBeenCalledWith(
+          expect.stringMatching(/^The OCR engine wrote \d+ characters to its output$/),
+        );
+        expect(spies.warn).toHaveBeenCalledWith(
+          expect.stringMatching(/^The OCR engine wrote \d+ characters to its error output$/),
+        );
       },
       { timeout: 5000 },
+    );
+    expect(JSON.stringify([...spies.debug.mock.calls, ...spies.warn.mock.calls])).not.toMatch(
+      /Estimating|resolution|too small/,
     );
   });
 
