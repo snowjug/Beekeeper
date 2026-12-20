@@ -114,12 +114,16 @@ export function matchControls(controls: readonly UiControl[], find: string): Fou
  * Where a control that was read earlier is in a later read of the window: the control that the program still gives the
  * same id, or else the only control of that kind with that name. Never by where it was: windows move, and another
  * control may be there now. A name alone finds a control again only when it was the only one so called in the read that it
- * was in (`original`, which is the control alone when it is not given): with a twin, the one that is left may be the twin.
+ * was in (`original`, which is the control alone when it is not given): with a twin, the one that is left may be the twin. And
+ * only when both reads gave every control of the window (`whole`, which they did when it is not given): what a read that was
+ * left short does not give may hold another control that is called the same, in the read that it was in or in the one that it is
+ * looked for in. An id is of one control only, and finds it whatever was left out.
  */
 export function relocate(
   old: UiControl,
   controls: readonly UiControl[],
   original: readonly UiControl[] = [old],
+  whole: { original: boolean; current: boolean } = { original: true, current: true },
 ): UiControl | null {
   if (old.id !== '') {
     const same = controls.filter((control) => control.id === old.id);
@@ -130,10 +134,15 @@ export function relocate(
       return only;
     }
   }
+  if (!whole.original || !whole.current) return null;
   if (old.name === '' || hasTwin(old, original)) return null;
   const alike = controls.filter((control) => control.kind === old.kind && sameName(control, old));
   return alike.length === 1 ? (alike[0] ?? null) : null;
 }
+
+/** Whether a read gave every control of its window: no limit was reached, and no step of it failed. */
+export const wholeRead = (read: Pick<UiWindow, 'truncated' | 'failed'>): boolean =>
+  !read.truncated && !read.failed;
 
 /** Whether another control of a read is of the kind and the name that this one is: a name does not tell the two apart. */
 export function hasTwin(control: UiControl, read: readonly UiControl[]): boolean {

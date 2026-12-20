@@ -543,6 +543,35 @@ describe('finding a control again in a later read of the window', () => {
     expect(relocate(was, [now], [was, twin])).toBe(now);
   });
 
+  describe('when a read did not give every control of the window', () => {
+    const was = control('Save', 'button', { y: 50 }, { id: '7.4' });
+    const left = control('Save', 'button', { y: 90 }, { id: '9.9' });
+    const SHORT = [
+      ['the read that it was in', { original: false, current: true }],
+      ['the read that it is looked for in', { original: true, current: false }],
+      ['neither read', { original: false, current: false }],
+    ] as const;
+
+    it.each(SHORT)(
+      'is not made out by the name when %s was left short: what was left out may hold another that is called the same',
+      (_which, whole) => {
+        expect(relocate(was, [left], [was], whole)).toBeNull();
+      },
+    );
+
+    it('is made out by the name when both reads gave every control', () => {
+      expect(relocate(was, [left], [was], { original: true, current: true })).toBe(left);
+    });
+
+    it.each(SHORT)(
+      'is found by its id all the same when %s was left short: an id is of one control only',
+      (_which, whole) => {
+        const now = control('Save', 'button', { y: 400 }, { id: '7.4' });
+        expect(relocate(was, [now], [was], whole)).toBe(now);
+      },
+    );
+  });
+
   it('is made out by the name when the control that is called the same in the read that it was in is another kind, or has another whole name', () => {
     const was = control('Save', 'button', { y: 50 });
     const left = control('Save', 'button', { y: 50 });

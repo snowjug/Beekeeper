@@ -932,6 +932,18 @@ describe('pointing at a control', () => {
     expect(pixelAt(box.to, SCREEN_BOUNDS)).toEqual({ x: 283, y: 367 });
   });
 
+  it('draws at the one control that is called the same when the program gives it another id, as neither of the two reads was left short', async () => {
+    const { run, task, reader, desktop } = await readyToPoint();
+    reader.answers = [
+      readOf([
+        control('Save', 'button', { id: '7.9', rect: { x: 400, y: 300, width: 80, height: 24 } }),
+      ]),
+    ];
+    const outcome = await run(task, 'highlight_control', { control: 'r1.1' });
+    expect(outcome.status).toBe('done');
+    expect(desktop.shown).toHaveLength(1);
+  });
+
   it('adds the label that it was given, above the box', async () => {
     const { run, task, desktop } = await readyToPoint();
     await run(task, 'highlight_control', { control: 'r1.2', label: 'Press this' });
@@ -1080,6 +1092,56 @@ describe('pointing at a control', () => {
         const outcome = await made.run(made.task, 'highlight_control', { control: 'r1.1' });
         expect(outcome.status).toBe('failed');
         expect(made.desktop.shown).toEqual([]);
+      });
+    });
+
+    describe('with a read that was left short, in which a name cannot be told to be the name of one control only', () => {
+      const LEFT = { x: 200, y: 300, width: 80, height: 24 };
+      const RIGHT = { x: 400, y: 300, width: 80, height: 24 };
+
+      /** The control that was pointed at, read as the only one called so (the twin was not read), and then the twin alone. */
+      async function pointedAt(before: Partial<UiWindow>, after: Partial<UiWindow>) {
+        const made = await started();
+        made.reader.answers = [
+          readOf([control('Save', 'button', { id: '7.1', rect: LEFT })], before),
+        ];
+        expect((await made.run(made.task, 'look_at_screen')).status).toBe('done');
+        expect((await made.run(made.task, 'read_window')).status).toBe('done');
+        made.reader.answers = [
+          readOf([control('Save', 'button', { id: '7.2', rect: RIGHT })], after),
+        ];
+        return made;
+      }
+
+      it.each([
+        ['the read that it was pointed at from was cut short', { truncated: true }, {}],
+        ['the read that it was pointed at from had a step that failed', { failed: true }, {}],
+        ['the read that it is found in was cut short', {}, { truncated: true }],
+        ['the read that it is found in had a step that failed', {}, { failed: true }],
+      ] as const)(
+        'for the one control that is called the same when %s: it may be its twin',
+        async (_what, before, after) => {
+          const made = await pointedAt(before, after);
+          const outcome = await made.run(made.task, 'highlight_control', { control: 'r1.1' });
+          expect(outcome.status).toBe('failed');
+          expect(outcome.observation).toContain('not all of the window was read');
+          expect(outcome.observation).toContain('cannot be told');
+          expect(outcome.observation).not.toContain('not in the window any more');
+          expect(made.desktop.shown).toEqual([]);
+        },
+      );
+
+      it('for a control that the read that was left short does not have, when nothing in it is called like it: it may still be there, and no twin is meant', async () => {
+        const made = await started();
+        expect((await made.run(made.task, 'look_at_screen')).status).toBe('done');
+        expect((await made.run(made.task, 'read_window')).status).toBe('done');
+        made.reader.answers = [
+          readOf([control('Open', 'button', { id: '7.9' })], { failed: true }),
+        ];
+        const outcome = await made.run(made.task, 'highlight_control', { control: 'r1.1' });
+        expect(outcome.status).toBe('failed');
+        expect(outcome.observation).toContain('may still be there');
+        expect(outcome.observation).not.toContain('cannot be told');
       });
     });
 
