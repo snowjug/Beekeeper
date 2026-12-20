@@ -500,6 +500,64 @@ describe('the window in front', () => {
   });
 });
 
+describe('the program that a process runs', () => {
+  it('is the name of its file in lower case, as a window of it is told by', async () => {
+    const { probe } = probeOf({ stack: [NOTEPAD, MAIL], images: IMAGES });
+    expect(typeof probe.program).toBe('function');
+    expect(await probe.program?.(200, signal)).toBe('mail.exe');
+    expect(await probe.program?.(100, signal)).toBe('notepad.exe');
+    const listed = (await probe.visible(signal)) ?? [];
+    expect(listed.map((window) => window.app)).toEqual(['notepad.exe', 'mail.exe']);
+  });
+
+  it('is told for a process that has no window of its own, which is what a window that holds the work of another process needs', async () => {
+    const { probe } = probeOf({
+      stack: [NOTEPAD],
+      images: { ...IMAGES, 300: 'C:\\W\\WebView2.EXE' },
+    });
+    expect(await probe.program?.(300, signal)).toBe('webview2.exe');
+  });
+
+  it('is nothing when Windows will not say which program it is', async () => {
+    const { probe } = probeOf({ stack: [], images: { 300: undefined } });
+    expect(await probe.program?.(300, signal)).toBeNull();
+  });
+
+  it.each([0, -1, 1.5, Number.NaN, 2 ** 32, Number.MAX_SAFE_INTEGER + 2])(
+    'does not ask Windows about what is no process: %s',
+    async (pid) => {
+      const { probe, opened } = probeOf({ stack: [], images: IMAGES });
+      expect(await probe.program?.(pid, signal)).toBeNull();
+      expect(opened).toEqual([]);
+    },
+  );
+
+  it('closes the handle that it opened for the process', async () => {
+    const { probe, opened, closed } = probeOf({ stack: [], images: IMAGES });
+    await probe.program?.(200, signal);
+    expect(opened).toEqual([200]);
+    expect(closed).toEqual([9200]);
+  });
+
+  it('asks Windows each time: the number of a process that ended may be that of another program by then', async () => {
+    const images: Record<number, string | undefined> = { 300: 'C:\\Apps\\First.exe' };
+    const { probe, opened } = probeOf({ stack: [], images });
+    expect(await probe.program?.(300, signal)).toBe('first.exe');
+    images[300] = 'C:\\Apps\\Second.exe';
+    expect(await probe.program?.(300, signal)).toBe('second.exe');
+    expect(opened).toEqual([300, 300]);
+  });
+
+  it('is nothing, and does not throw, when the call to Windows fails', async () => {
+    const world = fake({ stack: [], images: IMAGES });
+    world.win32.openProcess = () => {
+      throw new Error('The native call failed');
+    };
+    const probe = createWindowProbe(world.win32, { selfPid: SELF_PID, ownImages: () => [] });
+    expect(await probe.program?.(200, signal)).toBeNull();
+  });
+});
+
 describe('giving the keys to a window', () => {
   const stack = (): FakeScreen => ({ stack: [MAIL, NOTEPAD], images: IMAGES, front: 20 });
 
@@ -577,7 +635,26 @@ describe('the probe of this PC', () => {
     expect(await probe.visible(signal)).toBeNull();
     expect(await probe.foreground(signal)).toBeNull();
     expect(await probe.activate(SOME_WINDOW, signal)).toBe(false);
+    expect(await probe.program?.(100, signal)).toBeNull();
     expect(load).not.toHaveBeenCalled();
+  });
+
+  it('tells the program that a process runs once the native module is loaded, and nothing when it cannot be loaded', async () => {
+    const { win32 } = fake({ stack: [NOTEPAD], images: IMAGES });
+    const probe = createLazyWindowProbe({
+      platform: 'win32',
+      load: () => Promise.resolve(koffiOf(win32)),
+      selfPid: SELF_PID,
+      ownImages: () => [],
+    });
+    expect(await probe.program?.(100, signal)).toBe('notepad.exe');
+    const broken = createLazyWindowProbe({
+      platform: 'win32',
+      load: () => Promise.reject(new Error('no binary')),
+      selfPid: SELF_PID,
+      ownImages: () => [],
+    });
+    expect(await broken.program?.(100, signal)).toBeNull();
   });
 
   it('tells nothing when the native module cannot be loaded, and does not try again for each question', async () => {

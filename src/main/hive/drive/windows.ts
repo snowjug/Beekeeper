@@ -57,6 +57,13 @@ export interface WindowProbe {
    * after a stop. Never throws.
    */
   activate(window: ProbedWindow, signal: AbortSignal): Promise<boolean>;
+  /**
+   * The program that a process runs, as the name of its file in lower case, the same name that a window of it is told by in
+   * `app`; null when Windows will not say. It is for a process that has no window on the list: what a window shows that belongs
+   * to another process than its own (a frame, a web view, a window that was put inside another) is told by the process, and the
+   * rules for programs are held to that one too. Absent: no process can be told. Never throws.
+   */
+  program?(pid: number, signal: AbortSignal): Promise<string | null>;
 }
 
 /** Where a place of a picture (a fraction of it) is on the screen, in pixels. */

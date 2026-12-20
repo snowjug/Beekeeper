@@ -109,6 +109,8 @@ const DWMWA_CLOAKED = 14;
 const PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
 const MAX_TITLE_CHARS = 300;
 const MAX_PATH_CHARS = 1024;
+/** The number of a process is a 32-bit number that is not zero. */
+const MAX_PID = 0xffff_ffff;
 /** More windows than any desktop has: the walk down the stack of windows ends here, whatever it finds. */
 const MAX_WINDOWS = 1024;
 /** Windows 10 and 11 show a program in a frame of this program: what is in it belongs to another. */
@@ -340,6 +342,17 @@ export function createWindowProbe(win32: Win32Probe, options: WindowProbeOptions
         return Promise.resolve(false);
       }
     },
+
+    program(pid) {
+      try {
+        if (!Number.isSafeInteger(pid) || pid <= 0 || pid > MAX_PID) return Promise.resolve(null);
+        // Asked each time: the number of a process that ended may be another program's by the next question.
+        const image = imageOf(pid, new Map());
+        return Promise.resolve(image === null ? null : winPath.basename(image).toLowerCase());
+      } catch {
+        return Promise.resolve(null);
+      }
+    },
   };
 }
 
@@ -358,6 +371,7 @@ export function createLazyWindowProbe(options: LazyWindowProbeOptions): WindowPr
     visible: () => Promise.resolve(null),
     foreground: () => Promise.resolve(null),
     activate: () => Promise.resolve(false),
+    program: () => Promise.resolve(null),
   };
   if ((options.platform ?? process.platform) !== 'win32') return none;
   let loading: Promise<WindowProbe> | null = null;
@@ -372,5 +386,6 @@ export function createLazyWindowProbe(options: LazyWindowProbeOptions): WindowPr
     visible: async (signal) => (await probe()).visible(signal),
     foreground: async (signal) => (await probe()).foreground(signal),
     activate: async (window, signal) => (await probe()).activate(window, signal),
+    program: async (pid, signal) => (await probe()).program?.(pid, signal) ?? null,
   };
 }

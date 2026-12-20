@@ -2,6 +2,7 @@
  * The window probe of the app (which window is where: user32, dwmapi and kernel32 through koffi) asked about a window of our
  * own, the throw-away form, on Windows. Switched on by `npm run verify:windows`.
  */
+import { win32 } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { afterAll, describe, expect, it } from 'vitest';
 import type { ProbedWindow } from '@main/hive/drive/windows';
@@ -72,5 +73,17 @@ describe.skipIf(!enabled)('the real window probe, asked about a throw-away windo
     expect(answer?.pid).toBe(shown.pid);
     expect(answer?.title).toBe(shown.title);
     expect(answer?.own).toBe(false);
+  });
+
+  it('[DR-02] tells the program that a process runs, by the process alone: the same name that a window of it is told by, and nothing for what is no process', async () => {
+    const shown = await form.get();
+    const found = await listed(shown);
+    // What a window shows that belongs to another process than its own (a web view) is judged by the program of that process,
+    // which has no window of its own on the list: it is asked for by its number.
+    expect(await real.probe.program?.(shown.pid, signal)).toBe(found.app);
+    expect(await real.probe.program?.(process.pid, signal)).toBe(
+      win32.basename(process.execPath).toLowerCase(),
+    );
+    expect(await real.probe.program?.(0, signal)).toBeNull();
   });
 });
