@@ -2764,6 +2764,199 @@ describe('what belongs to a program other than the window in front', () => {
     expect(outcome.observation).not.toContain('Gone:');
   });
 
+  /**
+   * A read is kept to compare later ones with, and it holds more than a model was told of it (a find lists the controls that
+   * match and no others), so what a comparison says of it ("Gone: ...") is a way for a name to reach a model: the earlier read is
+   * held to the rules as they are when it is compared, as the later one is, before anything is told (phase gate, security).
+   */
+  describe('when an earlier read is compared with a later one after a rule changed', () => {
+    const NOT_BANK_NOW = (mode: { bank: boolean }) => (window: WindowInfo) =>
+      !(mode.bank && window.app === 'bank.exe');
+    const SAID_PARTIAL = 'part of it that belongs to another program was left out';
+
+    it('names nothing of what the earlier read held of a program that is never looked at now, as gone, when its pane went: the read did not list it (a find), and it was kept', async () => {
+      const mode = { bank: false };
+      const { run, task, reader } = await reading(
+        [SAVE, TRANSFER],
+        [BALANCE],
+        [[9001, 'bank.exe']],
+        { mayLookAt: NOT_BANK_NOW(mode) },
+      );
+      const first = await run(task, 'read_window', { find: 'Save' });
+      expect(first.observation).toContain('button "Save"');
+      expect(first.observation).not.toContain('Transfer');
+      mode.bank = true;
+      reader.calls.length = 0;
+      reader.answers = [readOf([SAVE])];
+      const outcome = await run(task, 'wait_for_change', { seconds: 2 });
+      expect(outcome.status).toBe('done');
+      expect(outcome.observation).not.toContain('Transfer');
+      expect(outcome.observation).not.toContain('Statement');
+      expect(outcome.observation).not.toContain('4,321');
+      expect(outcome.observation).not.toContain('Gone');
+      expect(outcome.observation).not.toContain('Nothing changed');
+      expect(outcome.observation).toContain(SAID_PARTIAL);
+      expect(outcome.observation).toContain('not known whether the rest changed');
+    });
+
+    it('still tells what changed in what is left of the window, and names nothing of what belonged to that program', async () => {
+      const mode = { bank: false };
+      const { run, task, reader } = await reading(
+        [SAVE, TRANSFER],
+        [BALANCE],
+        [[9001, 'bank.exe']],
+        { mayLookAt: NOT_BANK_NOW(mode) },
+      );
+      expect((await run(task, 'read_window', { find: 'Save' })).status).toBe('done');
+      mode.bank = true;
+      reader.calls.length = 0;
+      reader.answers = [readOf([{ ...SAVE, enabled: false }])];
+      const outcome = await run(task, 'wait_for_change', { seconds: 2 });
+      expect(outcome.observation).toContain('button "Save" is disabled now.');
+      expect(outcome.observation).not.toContain('Transfer');
+      expect(outcome.observation).not.toContain('Statement');
+      expect(outcome.observation).not.toContain('Gone');
+    });
+
+    it('leaves out what the earlier read held of the program that is never looked at now, and keeps what it held of another that is', async () => {
+      const mode = { bank: false };
+      const { run, task, reader } = await reading(
+        [SAVE, TRANSFER, ZOOM],
+        [],
+        [
+          [9001, 'bank.exe'],
+          [9002, 'viewer.exe'],
+        ],
+        { mayLookAt: NOT_BANK_NOW(mode) },
+      );
+      expect((await run(task, 'read_window', { find: 'Save' })).status).toBe('done');
+      mode.bank = true;
+      reader.calls.length = 0;
+      reader.answers = [readOf([SAVE, { ...ZOOM, enabled: false }])];
+      const outcome = await run(task, 'wait_for_change', { seconds: 2 });
+      expect(outcome.observation).toContain('button "Zoom" is disabled now.');
+      expect(outcome.observation).not.toContain('Transfer');
+      expect(outcome.observation).not.toContain('Gone');
+    });
+
+    it('holds the earlier read to the rules at every poll, and not at the first only: a rule that changes while the wait goes on', async () => {
+      const mode = { bank: false };
+      const { run, task, reader } = await reading(
+        [SAVE, TRANSFER],
+        [BALANCE],
+        [[9001, 'bank.exe']],
+        { mayLookAt: NOT_BANK_NOW(mode) },
+      );
+      expect((await run(task, 'read_window', { find: 'Save' })).status).toBe('done');
+      reader.calls.length = 0;
+      reader.answers = [readOf([SAVE, TRANSFER], { texts: [BALANCE] }), readOf([SAVE])];
+      reader.whileReading = (call) => {
+        if (call === 2) mode.bank = true;
+      };
+      const outcome = await run(task, 'wait_for_change', { seconds: 2 });
+      expect(outcome.observation).not.toContain('Transfer');
+      expect(outcome.observation).not.toContain('Statement');
+      expect(outcome.observation).not.toContain('Gone');
+      expect(outcome.observation).toContain(SAID_PARTIAL);
+    });
+
+    it('says that nothing changed, as before, over a window that holds parts of a program that is still looked at', async () => {
+      const { run, task, reader } = await reading([SAVE, ZOOM], [], [[9002, 'viewer.exe']]);
+      expect((await run(task, 'read_window')).status).toBe('done');
+      reader.calls.length = 0;
+      const outcome = await run(task, 'wait_for_change', { seconds: 2 });
+      expect(outcome.status).toBe('done');
+      expect(outcome.observation).toContain('Nothing changed in the window');
+      expect(outcome.observation).not.toContain('left out');
+    });
+
+    it('says nothing of what a wait saw when a program that the earlier read held parts of became one that is never looked at as the end of the wait cut a read short: what it saw is made of both reads', async () => {
+      const mode = { bank: false };
+      const { run, task, reader, deadlines } = await reading(
+        [SAVE, TRANSFER],
+        [BALANCE],
+        [[9001, 'bank.exe']],
+        { mayLookAt: NOT_BANK_NOW(mode) },
+      );
+      expect((await run(task, 'read_window', { find: 'Save' })).status).toBe('done');
+      reader.calls.length = 0;
+      reader.answers = [readOf([SAVE])];
+      reader.whileReading = (call) => {
+        if (call === 2) reader.hangs = true;
+      };
+      const running = run(task, 'wait_for_change', { seconds: 10 });
+      await vi.waitFor(() => expect(reader.calls).toHaveLength(2));
+      mode.bank = true;
+      deadlines[0]?.end();
+      const outcome = await running;
+      expect(outcome.status).toBe('failed');
+      expect(outcome.observation).toContain('never looks at');
+      expect(outcome.observation).not.toContain('Transfer');
+      expect(outcome.observation).not.toContain('Statement');
+    });
+
+    it('says nothing of what a wait saw when the name that the earlier read called the window became one that is never looked at as the end of the wait cut a read short', async () => {
+      const mode = { hidden: false };
+      const { run, task, reader, deadlines } = await reading([SAVE], [], [], {
+        mayLookAt: (window) => !(mode.hidden && window.title.includes('Budget')),
+      });
+      reader.answers = [
+        readOf([SAVE, control('Export the budget')], { title: 'Budget plan - Notepad' }),
+      ];
+      expect((await run(task, 'read_window', { find: 'Save' })).status).toBe('done');
+      reader.calls.length = 0;
+      reader.answers = [readOf([SAVE])];
+      reader.whileReading = (call) => {
+        if (call === 2) reader.hangs = true;
+      };
+      const running = run(task, 'wait_for_change', { seconds: 10 });
+      await vi.waitFor(() => expect(reader.calls).toHaveLength(2));
+      mode.hidden = true;
+      deadlines[0]?.end();
+      const outcome = await running;
+      expect(outcome.status).toBe('failed');
+      expect(outcome.observation).toContain('never looks at');
+      expect(outcome.observation).not.toContain('Export the budget');
+    });
+
+    it('uses nothing of an earlier read that was made under a name that is never looked at now, whatever the window is called by now', async () => {
+      const mode = { hidden: false };
+      const { run, task, reader } = await reading([SAVE], [], [], {
+        mayLookAt: (window) => !(mode.hidden && window.title.includes('Budget')),
+      });
+      reader.answers = [
+        readOf([SAVE, control('Export the budget')], { title: 'Budget plan - Notepad' }),
+      ];
+      expect((await run(task, 'read_window', { find: 'Save' })).status).toBe('done');
+      mode.hidden = true;
+      reader.calls.length = 0;
+      reader.answers = [readOf([SAVE])];
+      const outcome = await run(task, 'wait_for_change', { seconds: 2 });
+      expect(outcome.status).toBe('failed');
+      expect(outcome.observation).toContain('never looks at');
+      expect(outcome.observation).not.toContain('Export the budget');
+      expect(outcome.observation).not.toContain('Budget');
+    });
+
+    it('uses nothing of an earlier read of a window that the probe called, when it was read, what is never looked at now', async () => {
+      const mode = { hidden: false };
+      const { run, task, reader, windows } = await reading([SAVE], [], [], {
+        mayLookAt: (window) => !(mode.hidden && window.title.includes('Untitled')),
+      });
+      reader.answers = [readOf([SAVE, control('Notes only')], { title: 'Notes - Notepad' })];
+      expect((await run(task, 'read_window', { find: 'Save' })).status).toBe('done');
+      mode.hidden = true;
+      windows.windows =
+        windows.windows?.map((one) => ({ ...one, title: 'Saved - Notepad' })) ?? null;
+      reader.calls.length = 0;
+      reader.answers = [readOf([SAVE], { title: 'Notes - Notepad' })];
+      const outcome = await run(task, 'wait_for_change', { seconds: 2 });
+      expect(outcome.status).toBe('failed');
+      expect(outcome.observation).toContain('never looks at');
+      expect(outcome.observation).not.toContain('Notes only');
+    });
+  });
+
   describe('when a rule or the screen changes after the program of it was judged', () => {
     it('reads nothing, and keeps nothing, when a program that the read held parts of became one that is never looked at while the engine was asked whether the user took over', async () => {
       const mode = { refused: false };

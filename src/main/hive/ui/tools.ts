@@ -155,6 +155,12 @@ interface KeptRead {
   window: UiWindow;
   /** The window as the probe named it when it was read. */
   probed: ProbedWindow;
+  /**
+   * The program that each process, other than the window's, that the read holds parts of was judged to run when it was read (the
+   * parts of every other process were left out of it). The read keeps which process each part belongs to (`pids`), and this says
+   * which program that was, so that the read can be held to the rules again when it is used later.
+   */
+  owners: ReadonlyMap<number, string>;
 }
 
 interface TaskReads {
@@ -175,7 +181,14 @@ type Front =
   | { ok: true; window: ProbedWindow; above: UiRect[] }
   | { ok: false; message: string; unsure?: true };
 type Got =
-  | { ok: true; window: ProbedWindow; read: UiWindow; programs: readonly string[] }
+  | {
+      ok: true;
+      window: ProbedWindow;
+      read: UiWindow;
+      programs: readonly string[];
+      /** The program of each process, other than the window's, that the read holds parts of, as it was judged. */
+      owners: ReadonlyMap<number, string>;
+    }
   | { ok: false; other: boolean; message: string; unsure?: true };
 
 const unsureOf = (front: { unsure?: true }): { unsure?: true } =>
@@ -345,6 +358,7 @@ export function createUiTools(host: UiToolsHost): UiTools {
         app: second.window.app,
       },
       programs: judged.programs,
+      owners: judged.owners,
     };
   }
 
@@ -362,9 +376,13 @@ export function createUiTools(host: UiToolsHost): UiTools {
   async function judgeOthers(
     read: UiWindow,
     signal: AbortSignal,
-  ): Promise<{ read: UiWindow; programs: readonly string[] }> {
+  ): Promise<{
+    read: UiWindow;
+    programs: readonly string[];
+    owners: ReadonlyMap<number, string>;
+  }> {
     const pids = othersOf(read);
-    if (pids.length === 0) return { read, programs: [] };
+    if (pids.length === 0) return { read, programs: [], owners: new Map<number, string>() };
     const letIn = new Map<number, string>();
     for (const pid of pids.slice(0, MAX_OTHER_PROGRAMS)) {
       let app: string | null = null;
@@ -378,6 +396,7 @@ export function createUiTools(host: UiToolsHost): UiTools {
     return {
       read: leaveOutOthers(read, new Set(letIn.keys())),
       programs: [...new Set(letIn.values())],
+      owners: letIn,
     };
   }
 
@@ -410,6 +429,30 @@ export function createUiTools(host: UiToolsHost): UiTools {
       if (!host.mayLookAt(otherProgram(app))) return { ok: false, message: host.words.offLimits };
     }
     return { ok: true };
+  }
+
+  /**
+   * What an earlier read may still say, as the rules are now. A read is kept to compare later reads with, and it holds more than a
+   * model was told of it (a find lists the controls that match and no others), so that what a comparison would say of it ("Gone:
+   * ...") is a way for a name to reach a model: it is held to the rules once more, as the read that is made now is, before anything
+   * is compared. A read of a window, or under a name, that may not be looked at now is not used at all. What it holds of a program
+   * that may not be looked at now (the programs of its processes are kept with it) is left out of it, and so is what lies under
+   * that, which makes it a read that was left short: nothing of it is told as gone, and a wait that compared it says that part of
+   * the window was left out. A process that is not among the ones that were judged is one that was not let in.
+   */
+  function stillSays(
+    kept: KeptRead,
+  ): { ok: true; window: UiWindow } | { ok: false; message: string } {
+    const verdict = admit(kept.probed);
+    if (!verdict.ok) return verdict;
+    if (!host.mayLookAt(namedBy(kept.window.title, kept.probed))) {
+      return { ok: false, message: host.words.offLimits };
+    }
+    const allowed = new Set<number>();
+    for (const [pid, app] of kept.owners) {
+      if (host.mayLookAt(otherProgram(app))) allowed.add(pid);
+    }
+    return { ok: true, window: leaveOutOthers(kept.window, allowed) };
   }
 
   /**
@@ -449,11 +492,16 @@ export function createUiTools(host: UiToolsHost): UiTools {
     host.working(taskId);
   };
 
-  const keep = (taskId: string, window: UiWindow, probed: ProbedWindow): number => {
+  const keep = (
+    taskId: string,
+    window: UiWindow,
+    probed: ProbedWindow,
+    owners: ReadonlyMap<number, string>,
+  ): number => {
     const reads = of(taskId);
     const n = reads.next;
     reads.next += 1;
-    reads.kept.push({ n, window, probed });
+    reads.kept.push({ n, window, probed, owners });
     if (reads.kept.length > MAX_KEPT_READS) reads.kept.shift();
     return n;
   };
@@ -583,7 +631,7 @@ export function createUiTools(host: UiToolsHost): UiTools {
         // The screen may have been taken back while the engine was asked: the rules are held once more, right before the read is kept.
         const allowed = stillAllowed(got);
         if (!allowed.ok) return host.failure(ctx, allowed.message);
-        const n = keep(taskId, got.read, got.window);
+        const n = keep(taskId, got.read, got.window, got.owners);
         const described = describeWindow(got.read, n, {
           text,
           ...(find === undefined ? {} : { find }),
@@ -736,10 +784,13 @@ export function createUiTools(host: UiToolsHost): UiTools {
           let unsureAfterPending = false;
           /** The window, or the read that it was begun from, was only read in part. */
           let partial = false;
-          /** What the reads of the wait called the window: held to the rules once more when the end of the wait cuts a read short. */
-          const called = new Set<string>();
+          /**
+           * What the reads of the wait called the window, the read that it began from among them: held to the rules once more when
+           * the end of the wait cuts a read short, for what it tells of the changes is made of both.
+           */
+          const called = new Set<string>([base.window.title]);
           /** The programs, other than the window's, that the reads of the wait held parts of, held to the rules at the same time. */
-          const shown = new Set<string>();
+          const shown = new Set<string>(base.owners.values());
           /** The end of the wait came while a read was under way. */
           let cutOff = false;
           try {
@@ -782,20 +833,24 @@ export function createUiTools(host: UiToolsHost): UiTools {
               // Nothing of what a poll read is used once the screen was taken back, or a rule changed, while the engine was asked.
               const allowed = stillAllowed(got);
               if (!allowed.ok) return host.failure(ctx, allowed.message);
+              // The read that the wait began from is held to the rules as they are now, as this one was, before the two are
+              // compared: it holds more than a model was told of it, and what a comparison says of it ("gone") would name it.
+              const earlier = stillSays(base);
+              if (!earlier.ok) return host.failure(ctx, earlier.message);
               called.add(got.read.title);
               for (const app of got.programs) shown.add(app);
               if (got.read.concealed !== '') hidden.push(got.read.concealed);
               // What could not be read says nothing of the window, however it differs from what was read: no evidence
               // of a change, and none that there was no change.
-              if (got.read.unreadable || base.window.unreadable) {
+              if (got.read.unreadable || earlier.window.unreadable) {
                 notReadable = true;
                 if (pending !== null) unreadAfterPending = true;
                 continue;
               }
               if (got.read.truncated || got.read.failed || got.read.textCut) partial = true;
-              if (base.window.truncated || base.window.failed || base.window.textCut)
+              if (earlier.window.truncated || earlier.window.failed || earlier.window.textCut)
                 partial = true;
-              const changes = changesBetween(base.window, got.read);
+              const changes = changesBetween(earlier.window, got.read);
               compared += 1;
               weak = changes.weak;
               if (changes.strong.length === 0) {
