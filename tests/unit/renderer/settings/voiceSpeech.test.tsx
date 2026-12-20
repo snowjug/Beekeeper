@@ -241,6 +241,22 @@ describe('Voice section: the wake phrase', () => {
     h.stop();
   });
 
+  it('is passed through with Tab and Shift+Tab one switch at a time: from the field back is the switch of the wake word, and nothing inside a switch takes the focus', async () => {
+    const user = userEvent.setup();
+    const { h } = await mount({ model: READY });
+    const field = screen.getByRole('textbox', { name: FIELD });
+    await user.click(field);
+    await user.tab({ shift: true });
+    expect(screen.getByRole('switch', { name: WAKE })).toHaveFocus();
+    await user.tab({ shift: true });
+    expect(screen.getByRole('switch', { name: 'Push-to-talk' })).toHaveFocus();
+    await user.tab();
+    expect(screen.getByRole('switch', { name: WAKE })).toHaveFocus();
+    await user.tab();
+    expect(field).toHaveFocus();
+    h.stop();
+  });
+
   it('saves a phrase that may wake Beekeeper, trimmed, and changes nothing else: the wake word stays as it is', async () => {
     const user = userEvent.setup();
     const { h } = await mount({ model: READY });

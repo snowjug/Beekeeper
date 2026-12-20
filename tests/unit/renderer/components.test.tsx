@@ -67,6 +67,72 @@ describe('Toggle', () => {
     await user.click(screen.getByRole('switch', { name: 'Off' }));
     expect(onChange).not.toHaveBeenCalled();
   });
+
+  /** What the keyboard can stop at inside an element: the elements in it that Tab reaches. */
+  const tabStopsIn = (element: HTMLElement): HTMLElement[] =>
+    Array.from(element.querySelectorAll<HTMLElement>('*')).filter((inner) => inner.tabIndex >= 0);
+
+  it('is one stop for the keyboard, and nothing inside it is one, disabled or not: the knob is there to be seen', () => {
+    render(
+      <>
+        <Toggle checked onChange={() => undefined} label="On" />
+        <Toggle checked={false} onChange={() => undefined} label="Off" disabled />
+      </>,
+    );
+    const on = screen.getByRole('switch', { name: 'On' });
+    expect(on.tabIndex).toBe(0);
+    for (const toggle of [on, screen.getByRole('switch', { name: 'Off' })]) {
+      expect(toggle.firstElementChild).toHaveAttribute('aria-hidden', 'true');
+      expect(tabStopsIn(toggle)).toEqual([]);
+    }
+  });
+
+  it('is passed over in one stop in each direction, and Space or Enter operate it where Tab left it', async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(
+      <>
+        <input aria-label="Before" />
+        <Toggle checked={false} onChange={onChange} label="Wake word" />
+        <input aria-label="After" />
+      </>,
+    );
+    const toggle = screen.getByRole('switch', { name: 'Wake word' });
+    await user.click(screen.getByLabelText('Before'));
+    await user.tab();
+    expect(toggle).toHaveFocus();
+    await user.keyboard(' ');
+    expect(onChange).toHaveBeenCalledTimes(1);
+    await user.keyboard('{Enter}');
+    expect(onChange).toHaveBeenCalledTimes(2);
+    await user.tab();
+    expect(screen.getByLabelText('After')).toHaveFocus();
+    await user.tab({ shift: true });
+    expect(toggle).toHaveFocus();
+    await user.tab({ shift: true });
+    expect(screen.getByLabelText('Before')).toHaveFocus();
+  });
+
+  it.each(['knob', 'switch'] as const)(
+    'stretches its knob while it is pressed on the %s, and lets it go when the press ends',
+    async (where) => {
+      MotionGlobalConfig.skipAnimations = true;
+      try {
+        const user = userEvent.setup();
+        render(<Toggle checked={false} onChange={() => undefined} label="Wake word" />);
+        const toggle = screen.getByRole('switch', { name: 'Wake word' });
+        const knob = toggle.firstElementChild;
+        if (!(knob instanceof HTMLElement)) throw new Error('The switch has no knob');
+        expect(knob.style.transform).not.toContain('scaleX');
+        await user.pointer({ keys: '[MouseLeft>]', target: where === 'knob' ? knob : toggle });
+        await waitFor(() => expect(knob.style.transform).toContain('scaleX(1.12)'));
+        await user.pointer({ keys: '[/MouseLeft]' });
+        await waitFor(() => expect(knob.style.transform).not.toContain('scaleX(1.12)'));
+      } finally {
+        MotionGlobalConfig.skipAnimations = false;
+      }
+    },
+  );
 });
 
 describe('Toast', () => {
