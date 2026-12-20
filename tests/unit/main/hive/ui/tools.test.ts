@@ -1867,6 +1867,45 @@ describe('waiting for a change', () => {
       },
     );
 
+    it.each([
+      ['paused', 'visible'],
+      ['paused', 'foreground'],
+      ['stopped', 'visible'],
+      ['stopped', 'foreground'],
+    ] as const)(
+      'says nothing of it, and tells the takeover watch, when the engine says %s only once Windows is asked for the %s as the time ends (c-cor 201816 F1)',
+      async (state, what) => {
+        const made = await hung();
+        if (made.windows === null) throw new Error('no probe');
+        // The engine still says that all is well when it is asked first: the user takes the screen in the look that follows.
+        made.windows.whenAsked = (asked) => {
+          if (asked === what) made.desktop.peeked = state;
+        };
+        made.deadlines[0]?.end();
+        const outcome = await made.running;
+        expect(outcome.status).toBe('failed');
+        expect(outcome.observation).toContain('took over');
+        expect(outcome.observation).not.toContain('Confidential plan');
+        expect(outcome.observation).not.toContain('Something changed');
+        expect(made.onTakeover).toHaveBeenCalledWith('task-1', state);
+      },
+    );
+
+    it('says nothing of it, and does not say that they still hold the screen, when they took over and gave it back while Windows was asked as the time ends (c-cor 201816 F1)', async () => {
+      const made = await hung();
+      if (made.windows === null) throw new Error('no probe');
+      made.windows.whenAsked = (asked) => {
+        if (asked === 'foreground') made.desktop.generation = '1.2';
+      };
+      made.deadlines[0]?.end();
+      const outcome = await made.running;
+      expect(outcome.status).toBe('failed');
+      expect(outcome.observation).toContain('given it back');
+      expect(outcome.observation).not.toContain('Confidential plan');
+      expect(outcome.observation).not.toContain('Something changed');
+      expect(made.onTakeover).not.toHaveBeenCalled();
+    });
+
     it('says nothing of it when the screen is switched off while the engine is asked as the time ends (c-adv 144719 F2)', async () => {
       const mode = { on: true };
       const made = await hung({ mayCapture: () => mode.on });
@@ -2149,6 +2188,25 @@ describe('waiting for a change', () => {
       expect(outcome.observation).toContain('not known whether it still holds');
     });
 
+    it.each(['paused', 'stopped'] as const)(
+      'ends with the words that the user took over, and tells nothing of a change that was seen once, when the engine says %s as a read of a window that changed under it is under way (c-cor 201816 F1)',
+      async (state) => {
+        const { run, task, reader, desktop, onTakeover } = await watching([
+          switched,
+          new UiReadError('changed'),
+        ]);
+        reader.whileReading = (call) => {
+          if (call === 2) desktop.peeked = state;
+        };
+        const outcome = await run(task, 'wait_for_change', { seconds: SECONDS });
+        expect(outcome.status).toBe('failed');
+        expect(outcome.observation).toContain('took over');
+        expect(outcome.observation).not.toContain('Something changed');
+        expect(outcome.observation).not.toContain('button "Open" is disabled now.');
+        expect(onTakeover).toHaveBeenCalledWith('task-1', state);
+      },
+    );
+
     it('tells a change as shown by two reads when a read of a window that changed under it came between them', async () => {
       const { run, task } = await watching([switched, new UiReadError('changed'), switched]);
       const outcome = await run(task, 'wait_for_change', { seconds: SECONDS });
@@ -2240,6 +2298,32 @@ describe('waiting for a change', () => {
         );
         expect(outcome.observation).toContain('not known whether it still holds');
       });
+
+      it.each(['paused', 'stopped'] as const)(
+        'ends with the words that the user took over, and tells nothing of a change that was seen once, when the engine says %s as a look at the keys that Windows gives no answer to is under way (c-cor 201816 F1)',
+        async (state) => {
+          const { run, task, windows, desktop, onTakeover } = await silentWhen(
+            'foreground',
+            (n) => n > 2,
+            [switched],
+          );
+          const silent = windows.whenAsked;
+          let looks = 0;
+          windows.whenAsked = (asked) => {
+            silent?.(asked);
+            if (asked === 'foreground') {
+              looks += 1;
+              if (looks === 3) desktop.peeked = state;
+            }
+          };
+          const outcome = await run(task, 'wait_for_change', { seconds: SECONDS });
+          expect(outcome.status).toBe('failed');
+          expect(outcome.observation).toContain('took over');
+          expect(outcome.observation).not.toContain('Something changed');
+          expect(outcome.observation).not.toContain('button "Open" is disabled now.');
+          expect(onTakeover).toHaveBeenCalledWith('task-1', state);
+        },
+      );
 
       it('tells a change that the last read showed as seen once, at the end of the wait, though a look before it was one that Windows gave no answer to', async () => {
         const renamed = readOf([SAVE, OPEN], { title: 'Saved - Notepad' });

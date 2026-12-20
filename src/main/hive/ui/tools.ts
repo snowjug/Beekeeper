@@ -813,6 +813,14 @@ export function createUiTools(host: UiToolsHost): UiTools {
           const shown = new Set<string>(base.owners.values());
           /** The end of the wait came while a read was under way. */
           let cutOff = false;
+          /**
+           * The words for a wait that the user took part of while a look was under way, null when they did not: the engine is asked
+           * once the look is over, and what the wait found is not used or told before it has been.
+           */
+          const heardOfTakeover = async (): Promise<CommandResult | null> => {
+            const taken = await takenOver(ctx.signal, since);
+            return taken === null ? null : takeoverFailure(taskId, ctx, taken);
+          };
           try {
             for (
               let poll = 0;
@@ -830,6 +838,9 @@ export function createUiTools(host: UiToolsHost): UiTools {
                 if (error instanceof UiReadError && error.code === 'changed') {
                   unsteady = true;
                   if (pending !== null) unsteadyAfterPending = true;
+                  // What an earlier read showed is told at the end of the wait, and not when the user took the screen in this look.
+                  const heard = await heardOfTakeover();
+                  if (heard !== null) return heard;
                   continue;
                 }
                 throw error;
@@ -845,6 +856,8 @@ export function createUiTools(host: UiToolsHost): UiTools {
                 if (got.unsure !== true) return host.failure(ctx, got.message);
                 unsure = true;
                 if (pending !== null) unsureAfterPending = true;
+                const heard = await heardOfTakeover();
+                if (heard !== null) return heard;
                 continue;
               }
               // What was read while the user took the screen is not used: the wait is over, and is told so.
@@ -899,6 +912,10 @@ export function createUiTools(host: UiToolsHost): UiTools {
             const still = await stillHolds(ctx.signal, base.probed, called, shown);
             if (!still.ok) return host.failure(ctx, still.message);
             other = still.other;
+            // Asking Windows took time as well, and the user may have taken the screen in it (a touch of the mouse pauses the
+            // engine and does not change the window in front): the engine is asked once more, last, before anything is told.
+            const heard = await heardOfTakeover();
+            if (heard !== null) return heard;
           }
           const elapsed = Math.max(1, Math.round((host.now() - started) / 1000));
           const changes = settled ?? pending;
