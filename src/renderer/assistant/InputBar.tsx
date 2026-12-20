@@ -104,7 +104,7 @@ export function InputBar({ levelRef, onToggleListening }: InputBarProps) {
             autoComplete="off"
             spellCheck={false}
             maxLength={2000}
-            className="h-11 w-full bg-transparent text-[17px] text-fg placeholder:text-fg-faint focus:outline-none"
+            className="h-11 w-full bg-transparent text-[17px] text-fg placeholder:text-fg-faint"
           />
         </label>
 

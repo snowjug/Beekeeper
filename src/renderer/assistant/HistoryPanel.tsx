@@ -89,7 +89,7 @@ export function HistoryPanel() {
         )}
       </div>
 
-      <label className="mx-1 mb-2 flex items-center gap-2 rounded-control bg-sunken px-3">
+      <label className="mx-1 mb-2 flex items-center gap-2 rounded-control bg-sunken px-3 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-[color:var(--bk-focus)]">
         <Icon name="search" size={16} />
         <span className="sr-only">Search history</span>
         <input

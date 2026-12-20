@@ -1,0 +1,52 @@
+/**
+ * The two fields of the assistant bar keep a ring that shows where the keyboard is. A caret that blinks is not one, and the
+ * ring that the page draws for every field was taken away from the field that asks Beekeeper (c-ui 232113 F3).
+ */
+import { act, render, screen } from '@testing-library/react';
+import { MotionConfig } from 'framer-motion';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { ControllerContext } from '@renderer/assistant/context';
+import type { AssistantController } from '@renderer/assistant/controller';
+import { HistoryPanel } from '@renderer/assistant/HistoryPanel';
+import { InputBar } from '@renderer/assistant/InputBar';
+import { useAssistantStore } from '@renderer/assistant/store';
+
+beforeEach(() => {
+  act(() => useAssistantStore.getState().reset());
+});
+
+function inBar(children: React.ReactNode): void {
+  const controller = new Proxy({}, { get: () => () => Promise.resolve() });
+  render(
+    <MotionConfig reducedMotion="always">
+      <ControllerContext.Provider value={controller as unknown as AssistantController}>
+        {children}
+      </ControllerContext.Provider>
+    </MotionConfig>,
+  );
+}
+
+describe('the focus ring of the fields of the bar', () => {
+  it('is left to the page on the field that asks Beekeeper', () => {
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        observe = vi.fn();
+        unobserve = vi.fn();
+        disconnect = vi.fn();
+      },
+    );
+    inBar(<InputBar levelRef={{ current: 0 }} onToggleListening={() => undefined} />);
+    const field = screen.getByRole('textbox', { name: 'Ask Beekeeper' });
+    expect(field.className).not.toMatch(/outline-none/);
+    vi.unstubAllGlobals();
+  });
+
+  it('is drawn around the field of the search of the history, which is the box that holds it', () => {
+    inBar(<HistoryPanel />);
+    const field = screen.getByRole('textbox', { name: 'Search history' });
+    const box = field.closest('label');
+    expect(box).toHaveClass('focus-within:outline-2');
+    expect(box).toHaveClass('focus-within:outline-offset-2');
+  });
+});
