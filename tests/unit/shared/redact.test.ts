@@ -92,6 +92,35 @@ describe('redactString, against a secret that is written to look like something 
     expect(redactString(text)).toBe(text);
   });
 
+  // The two readings are not alternatives: a text can hold a secret that is told as it is written and one that is told only with
+  // the accents off, and the first that is found must not hide the second (the audit log writes this text).
+  const OPENAI_LIKE = ['sk', 'abcdefghijklmnopqrstuvwxyz1234'].join('-');
+  it.each([
+    'password=NotARealCredential123456 and p\u00e1ssword=AnotherFakeValue7890123',
+    'p\u00e1ssword=AnotherFakeValue7890123 and password=NotARealCredential123456',
+    'api_key=NotARealCredential123456; s\u00e9cret=AnotherFakeValue7890123',
+    `${OPENAI_LIKE} then acc\u00e9ss-t\u00f8ken=AnotherFakeValue7890123`,
+    'Bearer AbCdEfGhIjKlMnOpQrStUv, pa\u0301ssword=AnotherFakeValue7890123',
+    'pass\u200bword=NotARealCredential123456 and p\u00e1ssword=AnotherFakeValue7890123',
+  ])(
+    'redacts every secret of a text that holds one with an accent and one without: %j',
+    (input) => {
+      const shown = redactString(input);
+      expect(shown).not.toMatch(
+        /NotARealCredential|AnotherFakeValue|AbCdEfGhIjKlMnOpQrStUv|abcdefghijklmnopqrstuvwxyz1234/,
+      );
+      expect(shown.match(/\[redacted\]/g)).toHaveLength(2);
+    },
+  );
+
+  it('keeps the accents of a text whose secrets are all told as they are written, though it holds accents beside them', () => {
+    expect(
+      redactString(
+        'Caf\u00e9: password=NotARealCredential123456, r\u00e9sum\u00e9 api_key=AnotherFakeValue7890123',
+      ),
+    ).toBe('Caf\u00e9: password=[redacted], r\u00e9sum\u00e9 api_key=[redacted]');
+  });
+
   it('redacts under a sensitive key whose name has an accent on a letter', () => {
     const result = redactValue({
       'p\u00e1ssword': 'abc',

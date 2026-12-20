@@ -32,14 +32,16 @@ export function redactString(input: string): string {
   // A secret that is written with a zero-width character inside its name or its value is not matched as written, and
   // is whole again the moment anything takes the character out. Text that hides a secret is therefore shown as read;
   // any other text keeps every character it had (an emoji sequence, a soft hyphen).
-  if (redacted !== plain) return redacted;
+  const shown = redacted !== plain ? redacted : input;
   // So is a name written with an accent on a letter or a stroke through it ("pássword=..."): it is matched with those off,
-  // and a text that holds one is shown as it was matched. A text with accents and no secret in it is not touched, and a text
-  // that is all ASCII has no accent to take off (it is tried a great many times by the field that a step types into).
-  if (!BEYOND_ASCII.test(input)) return input;
-  const matched = asMatched(input);
+  // and a text that holds one is shown as it was matched. The two readings are not alternatives: a text can hold a secret of
+  // each kind, and the one that was found first must not hide the other. A text with accents and no such secret in it is not
+  // touched, and a text that is all ASCII has no accent to take off (it is tried a great many times by the field that a step
+  // types into).
+  if (!BEYOND_ASCII.test(shown)) return shown;
+  const matched = asMatched(shown);
   const redactedMatched = redactPlain(matched);
-  return redactedMatched === matched ? input : redactedMatched;
+  return redactedMatched === matched ? shown : redactedMatched;
 }
 
 /** Deeply redacts strings and values stored under sensitive keys. Never mutates the input. */
