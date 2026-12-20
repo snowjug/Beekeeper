@@ -1066,6 +1066,37 @@ describe('a request that the real provider sent, and that failed before anything
   });
 });
 
+/** The frames of a server, read by the real wire provider and counted by the meter, as a run of a cloud model is. */
+async function ran(frames: readonly unknown[], limit: number | null, model: ProviderInfo = CLOUD) {
+  const { meter } = setup(limit);
+  const provider = createWireProvider({
+    info: model,
+    url: 'http://unused.invalid/v1/chat/completions',
+    headers: () => ({}),
+    body: {},
+    fetch: () =>
+      Promise.resolve(
+        new Response(
+          frames.map((one) => `data: ${JSON.stringify(one)}\n\n`).join('') + 'data: [DONE]\n\n',
+          { status: 200 },
+        ),
+      ),
+  });
+  const tally = meter.tally(REQUEST);
+  const seen: RunEvent[] = [];
+  let failure: unknown;
+  try {
+    const run = streamWithFallback([model], REQUEST, new AbortController().signal, {
+      open: () => provider,
+      allow: (candidate) => tally.admit(candidate),
+    });
+    for await (const event of tally.observe(run)) seen.push(event);
+  } catch (error) {
+    failure = error;
+  }
+  return { meter, seen, failure };
+}
+
 describe('an answer that was declined and went on being written', () => {
   const frame = (delta: Record<string, unknown>, finish: string | null = null) => ({
     choices: [{ index: 0, delta, finish_reason: finish }],
@@ -1073,37 +1104,6 @@ describe('an answer that was declined and went on being written', () => {
   const call = (args: string) => ({
     tool_calls: [{ index: 0, id: 'c', function: { name: 'open_app', arguments: args } }],
   });
-
-  /** The frames of a server, read by the real wire provider and counted by the meter, as a run of a cloud model is. */
-  async function ran(frames: readonly unknown[], limit: number | null) {
-    const { meter } = setup(limit);
-    const provider = createWireProvider({
-      info: CLOUD,
-      url: 'http://unused.invalid/v1/chat/completions',
-      headers: () => ({}),
-      body: {},
-      fetch: () =>
-        Promise.resolve(
-          new Response(
-            frames.map((one) => `data: ${JSON.stringify(one)}\n\n`).join('') + 'data: [DONE]\n\n',
-            { status: 200 },
-          ),
-        ),
-    });
-    const tally = meter.tally(REQUEST);
-    const seen: RunEvent[] = [];
-    let failure: unknown;
-    try {
-      const run = streamWithFallback([CLOUD], REQUEST, new AbortController().signal, {
-        open: () => provider,
-        allow: (candidate) => tally.admit(candidate),
-      });
-      for await (const event of tally.observe(run)) seen.push(event);
-    } catch (error) {
-      failure = error;
-    }
-    return { meter, seen, failure };
-  }
 
   // The request is 100 tokens, and what the answer wrote is 100 more: together they cost more than the limit allows.
   it.each([
@@ -1245,6 +1245,121 @@ describe('an answer that was declined and went on being written', () => {
       );
       expect(seen).toContainEqual({ type: 'withheld', characters: 415 });
     });
+  });
+});
+
+// The bound of a stream is on what is written, and what crosses it was written, and billed, all the same: it is handed over to no one (not
+// put on a call, not run, not said), and is counted with what is withheld before the answer is refused, so that the spending says what the
+// model wrote and not the part of it that came before the limit. A line of a stream is no longer than a million characters, so the pieces
+// of these answers are of 500,000 and of 600,000.
+describe('an answer that goes on past the limit of a stream', () => {
+  const frame = (delta: Record<string, unknown>, finish: string | null = null) => ({
+    choices: [{ index: 0, delta, finish_reason: finish }],
+  });
+  const begins = (name: string, args: string) => ({
+    tool_calls: [{ index: 0, id: 'c0', function: { name, arguments: args } }],
+  });
+  const goes = (args: string) => ({ tool_calls: [{ index: 0, function: { arguments: args } }] });
+  const texts = (...sizes: number[]) => sizes.map((size) => frame({ content: 'a'.repeat(size) }));
+  const callsOf = (seen: readonly RunEvent[]) =>
+    seen.flatMap((event) => (event.type === 'tool-call' ? [event.call] : []));
+  const withheldOf = (seen: readonly RunEvent[]) =>
+    seen.filter((event) => event.type === 'withheld');
+
+  it('counts the piece of a call that was handed over that crosses the limit, and keeps the next cloud request out', async () => {
+    const priced: ProviderInfo = { ...CLOUD, price: { inputPerMillion: 0, outputPerMillion: 4 } };
+    const handedOver = JSON.stringify({ text: 'a'.repeat(900_000) });
+    const { meter, seen, failure } = await ran(
+      [
+        frame(begins('save', handedOver), 'tool_calls'),
+        frame(goes('b'.repeat(200_000))),
+        frame(goes('c'.repeat(900_000))),
+      ],
+      2,
+      priced,
+    );
+    expect(failure).toMatchObject({ kind: 'server', billable: true });
+    // The call is the one that was handed over, and nothing of what came after it was put on it.
+    expect(callsOf(seen).map((call) => call.arguments.length)).toEqual([handedOver.length]);
+    // 200,000 that came for it, and the 900,000 that crossed the limit.
+    expect(withheldOf(seen)).toEqual([{ type: 'withheld', characters: 1_100_000 }]);
+    // The call is 4 + 900,011 characters, and what was withheld 1,100,000: 2,000,015 characters, which are 500,004 tokens, over $2.
+    expect(meter.summary().total).toMatchObject({
+      requests: 1,
+      inputTokens: 100,
+      outputTokens: 500_004,
+    });
+    expect(() => meter.assertAllowed(priced)).toThrow(/monthly spending limit/i);
+  });
+
+  // The words and the calls are 1,500,000 characters, and what comes after them 600,000: 2,100,000 characters, which are 525,000
+  // tokens and cost $4.20, where the 1,500,000 that came before the limit cost $3.00, which a limit of $3.50 lets by. A call that is
+  // begun takes 64 of the room besides what it says, and its id: the last rows are cut off just there, in the cost of the call, in its
+  // id and in its name, and what the call wrote (its name, 8, and its arguments, 10) is counted all the same.
+  it.each([
+    ['the words that it says', texts(500_000, 500_000, 500_000, 600_000), 600_000, 525_000],
+    [
+      'the arguments of a call that was not handed over',
+      [
+        frame(begins('open_app', 'x'.repeat(500_000))),
+        frame(goes('x'.repeat(500_000))),
+        frame(goes('x'.repeat(500_000))),
+        frame(goes('x'.repeat(600_000))),
+      ],
+      // The name and the 1,500,000 that were put on the call, and the 600,000 that were not.
+      8 + 2_100_000,
+      525_002,
+    ],
+    [
+      'the arguments of a call that is begun by them',
+      [...texts(500_000, 500_000, 500_000), frame(begins('open_app', 'x'.repeat(600_000)))],
+      // The name, which was put on the call, and the 600,000 that were not.
+      8 + 600_000,
+      525_002,
+    ],
+    [
+      'the name of a call',
+      [...texts(500_000, 500_000, 500_000), frame(begins('n'.repeat(600_000), ''))],
+      600_000,
+      525_000,
+    ],
+    [
+      'the room that a call takes',
+      [...texts(500_000, 500_000, 500_000, 499_950), frame(begins('open_app', 'x'.repeat(10)))],
+      8 + 10,
+      499_992,
+    ],
+    [
+      'the id of a call',
+      [...texts(500_000, 500_000, 500_000, 499_935), frame(begins('open_app', 'x'.repeat(10)))],
+      8 + 10,
+      499_989,
+    ],
+    [
+      'the name of a call that is cut off in it',
+      [...texts(500_000, 500_000, 500_000, 499_930), frame(begins('open_app', 'x'.repeat(10)))],
+      8 + 10,
+      499_987,
+    ],
+  ])(
+    'counts what crosses the limit in %s, hands it over to no one, and keeps the next cloud request out',
+    async (_where, frames, held, tokens) => {
+      const { meter, seen, failure } = await ran(frames, 3.5);
+      expect(failure).toMatchObject({ kind: 'server', billable: true });
+      expect(callsOf(seen)).toEqual([]);
+      expect(withheldOf(seen)).toEqual([{ type: 'withheld', characters: held }]);
+      expect(meter.summary().total).toMatchObject({ requests: 1, outputTokens: tokens });
+      expect(() => meter.assertAllowed(CLOUD)).toThrow(/monthly spending limit/i);
+    },
+  );
+
+  it('says nothing of what it did not write when the answer is within the limit, whatever its size', async () => {
+    const { seen, failure } = await ran(
+      [500_000, 500_000, 500_000].map((size) => frame({ content: 'a'.repeat(size) }, 'stop')),
+      null,
+    );
+    expect(failure).toBeUndefined();
+    expect(withheldOf(seen)).toEqual([]);
   });
 });
 

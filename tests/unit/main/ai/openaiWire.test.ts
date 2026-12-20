@@ -1575,11 +1575,14 @@ describe('a failure in the answer', () => {
     const { events, error } = await collect(harness);
     expect(error).toMatchObject({ kind: 'server' });
     expect(error?.message).toContain('Ollama llama3.2');
-    // The two frames that fit were handed over; the third went over the bound and is not, and nothing comes after it.
+    // The two frames that fit were handed over; the third went over the bound and is not, and nothing comes after it. It was written all
+    // the same, and is said as withheld, after the words that fit.
     expect(events.map((item) => (item.type === 'text' ? item.delta.length : item.type))).toEqual([
       big.length,
       big.length,
+      'withheld',
     ]);
+    expect(events.at(-1)).toEqual({ type: 'withheld', characters: big.length });
     expect(state.cancelled).toBe(true);
     expect(state.made).toBeLessThan(10);
   });

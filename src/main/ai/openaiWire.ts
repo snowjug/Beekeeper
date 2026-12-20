@@ -289,7 +289,7 @@ class Assembler {
   /**
    * What the answer wrote in words and never handed over, which was written and billed all the same: its refusal, what came
    * after it, what could be read in a frame that was lost or that told of an error, what came for a call that had been handed
-   * over, and everything that the other alternatives wrote.
+   * over, everything that the other alternatives wrote, and the piece that crossed the limit of the stream.
    */
   private heldBackChars = 0;
 
@@ -394,7 +394,7 @@ class Assembler {
       this.answered = true;
       const delta = choice.delta;
       if (delta?.content) {
-        this.count(delta.content.length);
+        this.count(delta.content.length, delta.content.length);
         yield { type: 'text', delta: delta.content };
       }
       for (const call of delta?.tool_calls ?? []) this.addToolCall(call);
@@ -471,8 +471,9 @@ class Assembler {
   /**
    * Says how much the model wrote that was never handed over: calls that were cut off, what came for a call that had been
    * handed over, the words and the calls of an answer that was declined (its refusal, and what came after it, included), of a
-   * frame that was lost or that told of an error, and of the alternatives that are not the answer. It was produced and billed
-   * all the same. Nothing is said when there is nothing to say, except for a refusal, which is a request that was answered.
+   * frame that was lost or that told of an error, and of the alternatives that are not the answer, and the piece that crossed
+   * the limit of the stream. It was produced and billed all the same. Nothing is said when there is nothing to say, except for a
+   * refusal, which is a request that was answered.
    */
   *withhold(): Generator<ChatEvent> {
     if (this.settled) return;
@@ -484,9 +485,15 @@ class Assembler {
     if (characters > 0 || this.filtered) yield { type: 'withheld', characters };
   }
 
-  private count(characters: number): void {
+  /**
+   * Counts what the answer wrote towards its bound. What crosses the bound was written, and billed, all the same, and is handed over
+   * to no one (not said, not put on a call, not run: the answer is refused there), so `written` of it, the words or the pieces of a
+   * call that were not taken, is counted with what is withheld before it is refused. The rest is only what holding a call costs.
+   */
+  private count(characters: number, written = 0): void {
     this.characters += characters;
     if (this.characters > MAX_STREAM_CHARS) {
+      this.heldBackChars += written;
       throw new AiError('server', failureMessage('server', this.label));
     }
   }
@@ -504,26 +511,30 @@ class Assembler {
     this.lastIndex = index;
     const known = this.calls.get(index);
     const pending = known ?? { id: '', name: '', args: '' };
-    if (known === undefined) this.count(CALL_COST_CHARS);
+    // The name comes whole in the first piece; some servers repeat it in every piece, so the first one wins.
+    const name = call.function?.name && pending.name === '' ? call.function.name : '';
+    const piece = call.function?.arguments ?? '';
+    // If the bound is crossed on the way to what this piece writes, all of it was written all the same, and is counted as withheld.
+    const written = name.length + piece.length;
+    if (known === undefined) this.count(CALL_COST_CHARS, written);
     // Some servers repeat the id in every piece: it is kept once, so it is counted once.
     if (call.id && call.id !== pending.id) {
-      this.count(call.id.length);
+      this.count(call.id.length, written);
       pending.id = call.id;
     }
-    // The name comes whole in the first piece; some servers repeat it in every piece, so the first one wins.
-    if (call.function?.name && pending.name === '') {
-      this.count(call.function.name.length);
-      pending.name = call.function.name;
+    if (name !== '') {
+      this.count(name.length, written);
+      pending.name = name;
     }
-    if (call.function?.arguments) {
-      const piece = call.function.arguments;
-      this.count(piece.length);
+    // Kept before its arguments are counted, so that a call that the bound cuts off in them is counted with its name.
+    this.calls.set(index, pending);
+    if (piece !== '') {
+      this.count(piece.length, piece.length);
       // A call that was handed over takes nothing more. What comes for it was written, and billed, all the same: it is counted with
       // what is withheld, and is not put on the call, which nobody takes up again.
       if (this.handedOver.has(index)) this.heldBackChars += piece.length;
       else pending.args += piece;
     }
-    this.calls.set(index, pending);
   }
 
   private *flushCalls(): Generator<ChatEvent> {
