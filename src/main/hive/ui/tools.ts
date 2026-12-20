@@ -64,6 +64,10 @@ const OTHER_WINDOW_IN_FRONT =
   'Another window is in front now, so the window that was read is not in view. Read the window in front with read_window.';
 const GONE_OR_RENAMED =
   'That control is not in the window any more, or it is called something else now, so nothing was marked. Read the window again.';
+const MAY_STILL_BE_THERE =
+  'That control was not found in this read of the window, but not all of the window was read (it held more than was read, or a step of reading it failed), so it may still be there. Nothing was marked. Read the window again.';
+const NOT_READABLE_MARK =
+  'The window cannot be read by name now (its program does not say what it shows), so the control cannot be found again and nothing was marked. Use look_at_screen to see it instead.';
 const NOT_ON_SCREEN =
   'That control is not on the screen that was looked at (or it is scrolled out of view), so nothing was marked.';
 const COVERED =
@@ -481,8 +485,16 @@ export function createUiTools(host: UiToolsHost): UiTools {
           if (!got.ok) return host.failure(ctx, got.message);
           const taken = await takenOver(ctx.signal, since);
           if (taken !== null) return takeoverFailure(taskId, ctx, taken);
+          // A window that could not be read says nothing of the control: it is not said to be gone.
+          if (got.read.unreadable) return host.failure(ctx, NOT_READABLE_MARK);
           const fresh = relocate(old, got.read.controls);
-          if (fresh === null) return host.failure(ctx, GONE_OR_RENAMED);
+          if (fresh === null) {
+            // A read that was left short may only lack it.
+            return host.failure(
+              ctx,
+              got.read.truncated || got.read.failed ? MAY_STILL_BE_THERE : GONE_OR_RENAMED,
+            );
+          }
           const frame = host.frameOf(taskId);
           const box = frame === null ? null : boxFor(fresh.rect, frame);
           if (frame === null || box === null) return host.failure(ctx, NOT_ON_SCREEN);

@@ -809,6 +809,41 @@ describe('pointing at a control', () => {
       expect(desktop.shown).toEqual([]);
     });
 
+    it('for a window that cannot be read now: it is not said that the control is gone, as nothing is known of it', async () => {
+      const { run, task, reader, desktop } = await readyToPoint();
+      reader.answers = [readOf([], { unreadable: true })];
+      const outcome = await run(task, 'highlight_control', { control: 'r1.1' });
+      expect(outcome.status).toBe('failed');
+      expect(outcome.observation).not.toContain('not in the window any more');
+      expect(outcome.observation).toContain('cannot be read by name');
+      expect(outcome.observation).toContain('look_at_screen');
+      expect(desktop.shown).toEqual([]);
+    });
+
+    it.each([
+      ['cut short', { truncated: true }],
+      ['partly failed', { failed: true }],
+    ] as const)(
+      'for a control that a read that %s does not have: it may still be there, and it is not said to be gone',
+      async (_what, extra) => {
+        const { run, task, reader, desktop } = await readyToPoint();
+        reader.answers = [readOf([OPEN], extra)];
+        const outcome = await run(task, 'highlight_control', { control: 'r1.1' });
+        expect(outcome.status).toBe('failed');
+        expect(outcome.observation).not.toContain('not in the window any more');
+        expect(outcome.observation).toContain('may still be there');
+        expect(desktop.shown).toEqual([]);
+      },
+    );
+
+    it('still draws at a control that a read that was cut short has', async () => {
+      const { run, task, reader, desktop } = await readyToPoint();
+      reader.answers = [readOf([SAVE, OPEN], { truncated: true, failed: true })];
+      const outcome = await run(task, 'highlight_control', { control: 'r1.1' });
+      expect(outcome.status).toBe('done');
+      expect(desktop.shown).toHaveLength(1);
+    });
+
     it('for a control whose long name was cut short for display, and is another name now that is cut to the same', async () => {
       const shown = `Open ${'x'.repeat(100)}\u2026`;
       const made = await started();
