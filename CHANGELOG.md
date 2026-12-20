@@ -816,6 +816,35 @@ All notable changes to Beekeeper are documented here. The format follows
   two ways, and the two met the next link of a chain with the same path, so the work doubled at every link and a chain of six local
   links (a file in a folder that is a link to a folder that is a link, with `..` in each) was refused as if it led to a share. Each
   path is gone through once; a chain of eight links is resolved, and a longer one is still refused, never let through.
+- **Choosing another way to recognise speech ends a capture that Azure was hearing.** The switch Use Azure Speech is also the switch of
+  Azure's voice, so it could stay on while Settings > Voice recognition was changed to Whisper or to the small offline model, and the
+  microphone went on feeding Azure. The capture is given up, as in any stop, as soon as the engine is not Azure or the switch is off.
+- **The text of a reply is sent to Azure only if its voice and its switch are still wanted when its token arrives.** Turning Use Azure
+  Speech off, choosing another voice or turning speaking off while the token was being fetched still sent the text of the reply to
+  Azure; the voice of Windows says it now (or nothing, when speaking was turned off), and the system voice no longer says a reply that
+  was stopped, or replaced by a newer one, between the failure of the natural voice and the fall back to it.
+- **A spoken "stop" that is answered late does not close the bar over a capture that you began after it** and whose microphone had not
+  opened yet.
+- **Code is not read aloud, and only a bare fence ends a block of it.** A line with words after a fence, or with an info string, inside a
+  block of code is a line of the code: it is no longer said, and the real closing fence is no longer taken for the start of a new block
+  that hid the prose after it.
+- **A conversation waits for an answer as long as a provider on this PC may take to begin one.** It waited 60 seconds, so an answer from a
+  local model that began after 65 seconds (its model is loaded from the disk for the first question, and it is allowed 120 seconds for
+  the headers) was shown and never said. It waits 150 seconds for the first words and 60 seconds between words.
+- **Unlocking the PC, or resuming it, puts back only the shortcuts of Beekeeper.** It dropped every shortcut of the application, and the
+  Esc that cancels a dictation was lost when the PC was locked during one.
+- **A voice request that waited for a speech pack, or for the small offline model, goes on when it is there.** A pack that Settings
+  installed while the offer was on the bar was answered as ready with no event, so the Download button left the request stranded and
+  offered itself again; the answer to the request is followed like any event now. A capture that is asked for while Settings is
+  downloading a pack goes on when the download is over. A download that was stopped, or whose notice another has replaced, no longer
+  writes over the newer notice (a microphone that could not be opened, say).
+- **Waiting for a change in a window holds the earlier read to the rules as they are now.** What the earlier read held of a program that
+  you had marked, since, as never to be looked at (a frame or a web view that another process shows) was compared with the later read and
+  could be told as gone. It is left out of the comparison, as it is of the later read, and the wait says that part of it was left out
+  and that it is not known whether the rest changed.
+- **Reading a window: two controls that are called the same, have no id and stayed where they were are told as switched.** Two check
+  boxes at fixed places, one switched off and the other on, were taken for each other across the places and told as "2 controls moved",
+  a weak line that a wait does not wake for.
 
 ## [1.1.1] - 2026-11-11
 
