@@ -171,6 +171,9 @@ const UNREAD_WORDS =
 const MAX_SHOWN_CHARS = 40;
 /** How much of what was read at the place of a step the user is shown with the question. */
 const MAX_READ_SHOWN_CHARS = 80;
+/** How much of the title and of the program of a window the user is shown with the question about a step in it. */
+const MAX_WINDOW_SHOWN_CHARS = 80;
+const MAX_APP_SHOWN_CHARS = 40;
 /** What a task is told when what it typed so far, with a new piece, is a secret: nothing is typed. */
 const SECRET_IN_PIECES =
   'What has been typed so far, with this, looks like a password or a key. Never type secrets: the user types them.';
@@ -470,6 +473,21 @@ function targetOf(
     ...(own ? { own: true } : {}),
   };
   return Object.keys(target).length === 0 ? undefined : target;
+}
+
+/**
+ * What the question about a step tells of the window that it lands in: its title and its program, as the system says
+ * them (text, on one line and not too long), and when it is not the window in front, which is.
+ */
+function whereWords(
+  landing: Pick<ProbedWindow, 'id' | 'title' | 'app'>,
+  front: Pick<ProbedWindow, 'id' | 'title' | 'app'> | null,
+): string {
+  const name = (window: Pick<ProbedWindow, 'title' | 'app'>): string =>
+    `"${shorten(window.title, MAX_WINDOW_SHOWN_CHARS)}"${window.app === null ? '' : ` (${shorten(window.app, MAX_APP_SHOWN_CHARS)})`}`;
+  const there = `In the window ${name(landing)}`;
+  if (front === null || front.id === landing.id) return `${there}.`;
+  return `${there}, which is not the window in front: that is ${name(front)}.`;
 }
 
 const monitorName = (monitor: MonitorInfo): string =>
@@ -1176,6 +1194,7 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
         }
         const target = targetOf(window, step.label, window.own, read, untracked);
         const detail = [
+          whereWords(window, look.front),
           step.detail,
           read === undefined || read.seen === ''
             ? undefined
