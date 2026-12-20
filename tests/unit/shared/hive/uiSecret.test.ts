@@ -5,7 +5,7 @@
  * UTF-16 units) is left to it.
  */
 import { describe, expect, it } from 'vitest';
-import { asRead } from '@shared/guardian/text';
+import { LETTER_FORMS, asMatched, asRead } from '@shared/guardian/text';
 import { namesSecret } from '@shared/hive/ui';
 import { SECRET_CASES } from '../../support/uiTreeDriver';
 
@@ -93,6 +93,90 @@ describe('a name that says that a box holds a secret', () => {
     // The letters of Turkish that are no I or i are not touched, and a name that is no secret stays none.
     expect(namesSecret('\u015eifre')).toBe(false);
     expect(namesSecret('TAB\u0130LE')).toBe(false);
+  });
+
+  it('takes any mark off a letter of the words of a secret: a mark of Unicode, after the first letter of a word, inside it and after its last letter', () => {
+    const missed: string[] = [];
+    const words = ['password', 'secret', 'token', 'api key', 'security code', 'credential'];
+    for (let codePoint = 0; codePoint <= 0x10ffff; codePoint += 1) {
+      if (codePoint >= 0xd800 && codePoint <= 0xdfff) continue;
+      const mark = String.fromCodePoint(codePoint);
+      if (!/^\p{M}$/u.test(mark)) continue;
+      for (const word of words) {
+        for (const at of [1, Math.floor(word.length / 2), word.length]) {
+          const name = `${word.slice(0, at)}${mark}${word.slice(at)}`;
+          if (!namesSecret(name))
+            missed.push(`U+${codePoint.toString(16).toUpperCase()} in ${word}`);
+        }
+      }
+      if (missed.length >= 10) break;
+    }
+    expect(missed).toEqual([]);
+  }, 60_000);
+
+  it('writes every letter that Unicode builds of a letter and a mark as the letter, in every place of the words of a secret', () => {
+    const built = new Map<string, string[]>();
+    for (let codePoint = 0x80; codePoint <= 0x10ffff; codePoint += 1) {
+      if (codePoint >= 0xd800 && codePoint <= 0xdfff) continue;
+      const letter = String.fromCodePoint(codePoint);
+      const apart = /^([A-Za-z])\p{M}*$/u.exec(letter.normalize('NFKD'));
+      if (apart === null || letter.normalize('NFKD') === letter) continue;
+      const base = (apart[1] ?? '').toLowerCase();
+      built.set(base, [...(built.get(base) ?? []), letter]);
+    }
+    // Hundreds of them: every Latin letter that has an accent has at least a few.
+    expect([...built.keys()].sort().join('')).toBe('abcdefghijklmnopqrstuvwxyz');
+    const missed: string[] = [];
+    for (const word of ['my pin', 'cvv', 'password', 'secret', 'api key', 'token', 'private key']) {
+      for (let at = 0; at < word.length; at += 1) {
+        for (const letter of built.get(word[at] ?? '') ?? []) {
+          const name = `${word.slice(0, at)}${letter}${word.slice(at + 1)}`;
+          if (!namesSecret(name)) missed.push(`${name} (U+${letter.codePointAt(0)?.toString(16)})`);
+        }
+      }
+    }
+    expect(missed.slice(0, 10)).toEqual([]);
+  }, 60_000);
+
+  it('writes the letters with a stroke, a bar or a hook, the small capitals and the ligatures as the letters that they are forms of', () => {
+    expect(namesSecret('t\u00f8ken')).toBe(true);
+    expect(namesSecret('pa\u00dfword')).toBe(true);
+    expect(namesSecret('\ua731ecret')).toBe(true);
+    const missed: string[] = [];
+    for (const pair of LETTER_FORMS.split(' ')) {
+      const [code = '', letters = ''] = pair.split('=');
+      const form = String.fromCharCode(Number.parseInt(code, 16));
+      // Each form is a letter that no normal form takes apart, and it reads as the letters that it is a form of.
+      if (form.normalize('NFKD') !== form || asMatched(form) !== letters) missed.push(pair);
+      // In the words of a secret: a form of a letter that is in one is that letter there, in the place where it stands.
+      const word = ['password', 'secret', 'token', 'api key', 'credential', 'security code'].find(
+        (one) => one.includes(letters.toLowerCase()),
+      );
+      if (word !== undefined && letters.length === 1) {
+        const at = word.indexOf(letters.toLowerCase());
+        if (!namesSecret(`${word.slice(0, at)}${form}${word.slice(at + 1)}`)) missed.push(pair);
+      }
+    }
+    expect(missed).toEqual([]);
+  });
+
+  it('is not a name that has accents, and no word of a secret in it', () => {
+    for (const name of [
+      'R\u00e9sum\u00e9',
+      'P\u00e1ssport',
+      'Na\u00efve',
+      'Zo\u00eb',
+      'Caf\u00e9 menu',
+      '\u00c5ngstr\u00f6m',
+      'S\u00f8ren',
+      '\u0141\u00f3d\u017a',
+      'M\u00fcller',
+      '\u0110or\u0111e',
+      'Sm\u00f6rg\u00e5sbord',
+      'Escrito en espa\u00f1ol',
+    ]) {
+      expect(namesSecret(name), name).toBe(false);
+    }
   });
 
   it('is not a name that only has the letters of such a word inside a longer word', () => {

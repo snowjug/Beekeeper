@@ -63,6 +63,52 @@ export function asRead(text: string): string {
   return asShown(text).replace(TURKISH_I, (letter) => (letter === '\u0130' ? 'I' : 'i'));
 }
 
+/** What sits on a letter and is no letter itself, as Unicode names it: an accent, a ring, a hook below, a stroke through it, a mark that encloses it. */
+export const MARKS = String.raw`\p{M}+`;
+const MARKS_PATTERN = new RegExp(MARKS, 'gu');
+
+/**
+ * The Latin letters that carry a stroke, a bar or a hook, the small capitals and the ligatures: no normal form takes them apart
+ * into a letter and a mark, so each is written as the letter, or the two letters, that it is a form of ("ø" is "o", "ß" is
+ * "ss"). The pairs are a code point in hex and the letters. The list is made from the look-alike table of Unicode (UTS #39,
+ * the Latin letters of it that no normal form takes apart) and from the names of the small capitals; the helper script holds
+ * this very text, and a test holds the two to each other. The letters of other alphabets that look like a Latin one (a Cyrillic
+ * "a") are not in it.
+ */
+export const LETTER_FORMS = [
+  '00C6=AE 00D0=D 00D8=O 00DF=ss 00E6=ae 00F0=d 00F8=o 0110=D 0111=d 0126=H 0127=h 0141=L 0142=l 014B=n 0152=OE 0153=oe',
+  '0166=T 0167=t 0180=b 0182=B 0183=b 0184=B 0189=D 018B=D 018C=d 0191=F 0192=f 0196=I 0197=I 0199=k 019A=l 019D=N 019E=n',
+  '019F=O 01A5=p 01A6=R 01AB=t 01AD=t 01AE=T 01B4=y 01B5=Z 01B6=z 01E4=G 01E5=g 0224=Z 0225=z 0237=j 023C=c 023E=T 0244=U',
+  '0246=E 0247=e 0248=J 0249=j 024C=R 024D=r 024E=Y 024F=y 0251=a 0253=b 0256=d 0257=d 025F=j 0260=g 0261=g 0262=g 0263=y',
+  '0266=h 0268=i 0269=i 026A=i 026B=l 026D=l 026F=w 0272=n 0273=n 0274=n 0275=o 027C=r 027D=r 0280=r 0282=s 0284=f 028B=u',
+  '028F=y 0290=z 0299=b 029C=h 029F=l 02A0=q 1D00=a 1D04=c 1D05=d 1D07=e 1D0A=j 1D0B=k 1D0D=m 1D0F=o 1D11=o 1D18=p 1D1B=t',
+  '1D1C=u 1D20=v 1D21=w 1D22=z 1D6E=f 1D70=n 1D72=r 1D74=s 1D75=t 1D76=z 1D7B=i 1D7C=i 1D7D=p 1D7E=u 1D83=g 1D8C=y 1E9D=f',
+  '1E9E=SS 1EFF=y 2C67=H 2C69=K 2C6B=Z 2C6C=z A730=f A731=s A740=K A74A=O A74B=o A761=w A781=l A798=F A799=f A79F=u A7AE=I',
+  'A7B2=J A7B3=X A7B4=B A7C5=S A7FA=w A7FE=i AB32=e AB35=f AB3D=o AB3E=o AB47=r AB48=r AB4E=u AB52=u AB5A=y AB64=a',
+].join(' ');
+
+const FORMS = new Map<string, string>(
+  LETTER_FORMS.split(' ').map((pair) => {
+    const [code = '', letters = ''] = pair.split('=');
+    return [String.fromCharCode(Number.parseInt(code, 16)), letters] as const;
+  }),
+);
+const FORMS_PATTERN = new RegExp(`[${[...FORMS.keys()].join('')}]`, 'g');
+
+/**
+ * The text as the letters of a word list are matched: what `asRead` gives, with the marks that sit on a letter taken off
+ * ("pássword" and "p" with an acute after it are "password") and the letters that carry a stroke, a bar or a hook written as the
+ * letters they are forms of ("tøken" is "token"). Only for telling a name, a label or a title from a word of a list: it is never
+ * shown, and never compared as the words of a window (a letter with its accent is not the same word as the letter without).
+ * Look-alike letters of other alphabets (a Cyrillic "a") are not made plain by it either.
+ */
+export function asMatched(text: string): string {
+  return asRead(text)
+    .normalize('NFKD')
+    .replace(MARKS_PATTERN, '')
+    .replace(FORMS_PATTERN, (letter) => FORMS.get(letter) ?? letter);
+}
+
 /** One short line: hidden characters gone, whitespace collapsed, cut to `max` with an ellipsis. */
 export function singleLine(text: string, max: number): string {
   return singleLineCut(text, max).text;

@@ -122,6 +122,15 @@ $secretName = [System.Text.RegularExpressions.Regex]::new(
 # in UTF-16 (a character beyond the first plane is a pair of units), so that what is taken out does not depend on the tables of
 # the Windows that runs this.
 $unseen = [System.Text.RegularExpressions.Regex]::new('[\u0000-\u001F\u007F-\u009F\u00AD\u034F\u0600-\u0605\u061C\u06DD\u070F\u0890-\u0891\u08E2\u115F-\u1160\u17B4-\u17B5\u180B-\u180F\u200B-\u200F\u202A-\u202E\u2060-\u206F\u3164\uFE00-\uFE0F\uFEFF\uFFA0\uFFF0-\uFFFB]|\uD804[\uDCBD\uDCCD]|\uD80D[\uDC30-\uDC3F]|\uD82F[\uDCA0-\uDCA3]|\uD834[\uDD73-\uDD7A]|[\uDB40-\uDB43][\uDC00-\uDFFF]')
+# What sits on a letter and is no letter itself, as Unicode names it (an accent, a ring, a hook below, a stroke through it, a mark that
+# encloses it): the reader holds this very pattern (a test holds the two to each other).
+$marks = [System.Text.RegularExpressions.Regex]::new('\p{M}+')
+# The Latin letters that carry a stroke, a bar or a hook, the small capitals and the ligatures: no normal form takes them apart into a
+# letter and a mark, so each is written as the letter, or the two letters, that it is a form of (an o with a stroke is an o, the German
+# sharp s is ss). Each is a code point in hex and the letters, one list with the reader (a test holds the two to each other), written by
+# code point so that the file holds nothing but ASCII.
+$letterForms = [System.Collections.Generic.Dictionary[string, string]]::new()
+foreach ($form in '00C6=AE 00D0=D 00D8=O 00DF=ss 00E6=ae 00F0=d 00F8=o 0110=D 0111=d 0126=H 0127=h 0141=L 0142=l 014B=n 0152=OE 0153=oe 0166=T 0167=t 0180=b 0182=B 0183=b 0184=B 0189=D 018B=D 018C=d 0191=F 0192=f 0196=I 0197=I 0199=k 019A=l 019D=N 019E=n 019F=O 01A5=p 01A6=R 01AB=t 01AD=t 01AE=T 01B4=y 01B5=Z 01B6=z 01E4=G 01E5=g 0224=Z 0225=z 0237=j 023C=c 023E=T 0244=U 0246=E 0247=e 0248=J 0249=j 024C=R 024D=r 024E=Y 024F=y 0251=a 0253=b 0256=d 0257=d 025F=j 0260=g 0261=g 0262=g 0263=y 0266=h 0268=i 0269=i 026A=i 026B=l 026D=l 026F=w 0272=n 0273=n 0274=n 0275=o 027C=r 027D=r 0280=r 0282=s 0284=f 028B=u 028F=y 0290=z 0299=b 029C=h 029F=l 02A0=q 1D00=a 1D04=c 1D05=d 1D07=e 1D0A=j 1D0B=k 1D0D=m 1D0F=o 1D11=o 1D18=p 1D1B=t 1D1C=u 1D20=v 1D21=w 1D22=z 1D6E=f 1D70=n 1D72=r 1D74=s 1D75=t 1D76=z 1D7B=i 1D7C=i 1D7D=p 1D7E=u 1D83=g 1D8C=y 1E9D=f 1E9E=SS 1EFF=y 2C67=H 2C69=K 2C6B=Z 2C6C=z A730=f A731=s A740=K A74A=O A74B=o A761=w A781=l A798=F A799=f A79F=u A7AE=I A7B2=J A7B3=X A7B4=B A7C5=S A7FA=w A7FE=i AB32=e AB35=f AB3D=o AB3E=o AB47=r AB48=r AB4E=u AB52=u AB5A=y AB64=a'.Split(' ')) { $letterForms[[string][char][Convert]::ToInt32($form.Substring(0, $form.IndexOf('=')), 16)] = $form.Substring($form.IndexOf('=') + 1) }
 # Where the words of a name in camel case start ("txtPin", "PINCode"): the reader holds these very patterns (a test holds the two to
 # each other).
 $camelLower = [System.Text.RegularExpressions.Regex]::new('([a-z0-9])([A-Z])')
@@ -223,12 +232,15 @@ function Read-Words {
 }
 
 # A name as a person reads it: what cannot be seen taken out, look-alike forms (full-width letters, ligatures) written plainly,
-# what writing them plainly brought up taken out once more, and the dotted capital I and the dotless i of Turkish written as the
-# letters of a list of words (no normal form does that).
+# what writing them plainly brought up taken out once more, the marks that sit on a letter taken off (a password with an acute on
+# one of its letters is a password), the letters that carry a stroke or a hook written as the letters they are forms of, and the
+# dotted capital I and the dotless i of Turkish written as the letters of a list of words (no normal form does that).
 function Get-Plain {
   param([string]$Text)
   $shown = $unseen.Replace($Text, '')
   $plain = $unseen.Replace($shown.Normalize([System.Text.NormalizationForm]::FormKC), '')
+  $plain = $marks.Replace($plain.Normalize([System.Text.NormalizationForm]::FormKD), '')
+  foreach ($letter in $letterForms.Keys) { $plain = $plain.Replace($letter, $letterForms[$letter]) }
   return $plain.Replace([string][char]0x0130, 'I').Replace([string][char]0x0131, 'i')
 }
 

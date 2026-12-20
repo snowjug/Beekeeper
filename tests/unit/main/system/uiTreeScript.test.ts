@@ -1,7 +1,12 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { isControlCodePoint, isInvisibleCodePoint } from '@shared/guardian/text';
+import {
+  LETTER_FORMS,
+  MARKS,
+  isControlCodePoint,
+  isInvisibleCodePoint,
+} from '@shared/guardian/text';
 import { CAMEL_BREAKS, SECRET_NAME } from '@shared/hive/ui';
 import type { UiReadArgs } from '@main/hive/ui/reader';
 
@@ -209,6 +214,39 @@ describe('ui-tree.ps1', () => {
       )?.[1];
     expect(quoted).toBe(SECRET_NAME.source);
     expect(SECRET_NAME.flags).toBe('i');
+  });
+
+  it('takes the marks off a letter and writes the letters with a stroke or a hook as the letters that they are forms of, by the very pattern and list of the reader, one for both', () => {
+    const marks =
+      /^\$marks = \[System\.Text\.RegularExpressions\.Regex\]::new\('([^'\n]+)'\)$/m.exec(
+        CODE,
+      )?.[1];
+    expect(marks).toBe(MARKS);
+    expect(
+      /^\$letterForms = \[System\.Collections\.Generic\.Dictionary\[string, string\]\]::new\(\)$/m.test(
+        CODE,
+      ),
+    ).toBe(true);
+    const list = /^foreach \(\$form in '([^'\n]+)'\.Split\(' '\)\) \{/m.exec(CODE)?.[1];
+    expect(list).toBe(LETTER_FORMS);
+    // The code point is read in hex, and what stands for it is the letters that follow the sign.
+    expect(CODE).toContain(
+      "$letterForms[[string][char][Convert]::ToInt32($form.Substring(0, $form.IndexOf('=')), 16)] = $form.Substring($form.IndexOf('=') + 1)",
+    );
+    const body = /function Get-Plain \{[\s\S]*?\n\}/.exec(CODE)?.[0] ?? '';
+    const compat = body.indexOf('[System.Text.NormalizationForm]::FormKC');
+    const decomposed = body.indexOf(
+      "$plain = $marks.Replace($plain.Normalize([System.Text.NormalizationForm]::FormKD), '')",
+    );
+    const forms = body.indexOf(
+      'foreach ($letter in $letterForms.Keys) { $plain = $plain.Replace($letter, $letterForms[$letter]) }',
+    );
+    const turkish = body.indexOf('return $plain.Replace([string][char]0x0130');
+    // Once the look-alike forms are plain: the marks come off the decomposed letters, then the forms are written as letters.
+    expect(compat).toBeGreaterThan(0);
+    expect(decomposed).toBeGreaterThan(compat);
+    expect(forms).toBeGreaterThan(decomposed);
+    expect(turkish).toBeGreaterThan(forms);
   });
 
   it('breaks the words of camel case apart by the very patterns of the reader, one list for both', () => {

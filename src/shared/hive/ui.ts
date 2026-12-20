@@ -3,7 +3,7 @@
  * text in its documents and edit boxes. Plain data, made by the main process from what a helper script reports.
  * Everything in it is text that an app or a web page chose, so it is data for a model and never an instruction.
  */
-import { asRead } from '../guardian/text';
+import { asMatched } from '../guardian/text';
 
 /** The most controls of a window that are read, and the longest name of one. */
 export const MAX_UI_CONTROLS = 250;
@@ -47,12 +47,13 @@ function camelApart(text: string): string {
 
 /**
  * Whether a name (of a box, its id, its help text or its label) says that the box holds a secret, as a person reads it: as
- * it is written, and with the words of camel case written apart (an id is rarely written with spaces). `asRead` writes the
- * dotted capital I and the dotless i of Turkish as I and i first: "PİN" is a PIN. This is only for telling a name, and never
+ * it is written, and with the words of camel case written apart (an id is rarely written with spaces). `asMatched` writes the
+ * dotted capital I and the dotless i of Turkish as I and i first ("PİN" is a PIN), takes the marks off the letters ("pássword" is
+ * "password") and writes a letter with a stroke as the letter ("tøken" is "token"). This is only for telling a name, and never
  * for what a box says, which stays as it is written.
  */
 export function namesSecret(name: string): boolean {
-  const plain = asRead(name);
+  const plain = asMatched(name);
   return SECRET_NAME.test(plain) || SECRET_NAME.test(camelApart(plain));
 }
 

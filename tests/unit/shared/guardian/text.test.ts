@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
+  LETTER_FORMS,
+  asMatched,
   asRead,
   asShown,
   countHidden,
@@ -102,6 +104,57 @@ describe('asRead', () => {
     expect(asShown('kap\u0131 \u0130stanbul')).toBe('kap\u0131 \u0130stanbul');
     expect(asShown('\u015e\u00e7\u011f\u00f6\u00fc')).toBe('\u015e\u00e7\u011f\u00f6\u00fc');
     expect(asShown('kap\u200b\u0131 \ufb01nd')).toBe('kap\u0131 find');
+  });
+
+  it('keeps the accents of a text that is read, which is shown to nobody as it is matched: only asMatched takes them off', () => {
+    expect(asRead('caf\u00e9 \u00f8re')).toBe('caf\u00e9 \u00f8re');
+    expect(asShown('caf\u00e9 \u00f8re')).toBe('caf\u00e9 \u00f8re');
+    expect(asMatched('caf\u00e9 \u00f8re')).toBe('cafe ore');
+  });
+});
+
+describe('asMatched', () => {
+  it('does what asRead does first: what is not seen is taken out, look-alike forms are written plainly, the I of Turkish is an I', () => {
+    expect(asMatched('P\u200b\u0130\u034fN')).toBe('PIN');
+    expect(asMatched('\uff30\uff29\uff2e')).toBe('PIN');
+    expect(asMatched('ap\u0131_key')).toBe('api_key');
+  });
+
+  it('takes the marks off the letters, whether they are built into the letter or come after it', () => {
+    expect(asMatched('p\u00e1ssword')).toBe('password');
+    expect(asMatched('p\u0301assword')).toBe('password');
+    expect(asMatched('s\u0301\u0302ecret')).toBe('secret');
+    expect(asMatched('pas\u20ddsword')).toBe('password');
+    expect(asMatched('\u00c5ngstr\u00f6m')).toBe('Angstrom');
+  });
+
+  it('writes the letters that carry a stroke, a bar or a hook, and the ligatures, as the letters that they are forms of', () => {
+    expect(asMatched('t\u00f8ken')).toBe('token');
+    expect(asMatched('\u0141\u00f3d\u017a')).toBe('Lodz');
+    expect(asMatched('pa\u00dfword')).toBe('password');
+    expect(asMatched('\u00c6on \u0153uvre')).toBe('AEon oeuvre');
+    expect(asMatched('\u1d18\u1d00\ua731\ua731')).toBe('pass');
+  });
+
+  it('holds a list of forms in which each is one character that no normal form takes apart, with a letter or two for it, and none twice', () => {
+    const pairs = LETTER_FORMS.split(' ').map((pair) => pair.split('='));
+    expect(pairs.length).toBeGreaterThan(100);
+    const seen = new Set<string>();
+    for (const [code = '', letters = ''] of pairs) {
+      expect(code).toMatch(/^[0-9A-F]{4}$/);
+      expect(letters).toMatch(/^[A-Za-z]{1,2}$/);
+      const form = String.fromCharCode(Number.parseInt(code, 16));
+      expect(form.normalize('NFKD'), code).toBe(form);
+      expect(seen.has(code), code).toBe(false);
+      seen.add(code);
+    }
+  });
+
+  it('leaves what it has no form for as it is: the letters of other alphabets, digits and signs', () => {
+    expect(asMatched('\u043f\u0430\u0440\u043e\u043b\u044c 123 !')).toBe(
+      '\u043f\u0430\u0440\u043e\u043b\u044c 123 !',
+    );
+    expect(asMatched('\u5bc6\u7801')).toBe('\u5bc6\u7801');
   });
 });
 
