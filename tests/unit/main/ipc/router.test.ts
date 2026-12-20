@@ -248,6 +248,49 @@ describe('what the router lets a window change of the settings', () => {
     expect(handler).not.toHaveBeenCalled();
   });
 
+  // The welcome page offers the engines that run on this PC; the engines in the cloud, which send what is said or what is
+  // answered to a service, are for the settings window to choose, with their keys and the words that tell what leaves the PC.
+  it.each([
+    ['to listen with Azure', { voice: { sttEngine: 'azure' } }, 'voice.sttEngine'],
+    ['to speak with Azure', { voice: { ttsEngine: 'azure' } }, 'voice.ttsEngine'],
+    ['to speak with ElevenLabs', { voice: { ttsEngine: 'elevenlabs' } }, 'voice.ttsEngine'],
+  ])(
+    'refuses the onboarding window a change %s: nothing is changed, and the log names the field and not the value',
+    async (_what, change, path) => {
+      const { ask, handler, logger } = withHandler();
+      await expect(ask('onboarding', 'settings:update', change)).rejects.toThrow('Forbidden');
+      expect(handler).not.toHaveBeenCalled();
+      expect(loggedText(logger)).toContain(
+        `Refused to let onboarding change ${path} with settings:update`,
+      );
+      expect(loggedText(logger)).not.toMatch(/azure|elevenlabs/i);
+    },
+  );
+
+  it('refuses the whole change when one of its fields is an engine in the cloud, and changes none of the others', async () => {
+    const { ask, handler } = withHandler();
+    await expect(
+      ask('onboarding', 'settings:update', {
+        voice: { wakeWord: true, language: 'hi', sttEngine: 'offline', ttsEngine: 'azure' },
+      }),
+    ).rejects.toThrow('Forbidden');
+    expect(handler).not.toHaveBeenCalled();
+  });
+
+  it('lets the onboarding window choose the engines that run on this PC, and the settings window any engine', async () => {
+    const { ask, handler } = withHandler();
+    await ask('onboarding', 'settings:update', {
+      voice: { sttEngine: 'offline', ttsEngine: 'system' },
+    });
+    await ask('onboarding', 'settings:update', {
+      voice: { sttEngine: 'whisper', ttsEngine: 'natural' },
+    });
+    await ask('settings', 'settings:update', {
+      voice: { sttEngine: 'azure', ttsEngine: 'elevenlabs' },
+    });
+    expect(handler).toHaveBeenCalledTimes(3);
+  });
+
   it('does not look at what is sent on a channel that changes no setting', async () => {
     const { ask, handler } = withHandler();
     await expect(ask('onboarding', 'app:info')).resolves.toBeDefined();
