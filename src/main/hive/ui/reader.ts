@@ -241,6 +241,9 @@ function oneLine(said: string, max: number, hidden: Concealed): string {
   return singleLine(said, max);
 }
 
+/** The same line, cut at nothing: what is shown of a text is cut short, and two texts that differ past the cut are two texts. */
+const wholeLine = (said: string): string => singleLine(said, Number.POSITIVE_INFINITY);
+
 function stateOf(said: string): UiState {
   return (UI_STATES as readonly string[]).includes(said) ? (said as UiState) : '';
 }
@@ -384,10 +387,10 @@ export function createWindowReader(deps: WindowReaderDeps): WindowReader {
         );
         throw new UiReadError('changed');
       }
-      if (
-        window.titleEnd !== undefined &&
-        singleLine(window.titleEnd, MAX_UI_TITLE_CHARS) !== title
-      ) {
+      // What the window was called at the start and at the end is told apart whole, as it was read, and not as it is shown: two
+      // titles that begin the same and differ past where what is shown of a title is cut are two (a tab, or a document with a long
+      // name, that was switched to another in the middle of the reading).
+      if (window.titleEnd !== undefined && wholeLine(window.titleEnd) !== wholeLine(window.title)) {
         deps.logger.warn('The window that was read had another title when the reading was over');
         throw new UiReadError('changed');
       }

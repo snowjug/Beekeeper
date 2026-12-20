@@ -367,6 +367,49 @@ describe('a reply that is not about the window that was asked for', () => {
     expect(logger.warn).toHaveBeenCalled();
   });
 
+  it.each([
+    ['exactly the length that is shown', MAX_UI_TITLE_CHARS],
+    ['a good deal past it', MAX_UI_TITLE_CHARS * 20],
+  ])(
+    'is not used when the title at the end differs from the one at the start only past the length that is shown of a title: they begin the same for %s',
+    async (_how, length) => {
+      const prefix = 'x'.repeat(length);
+      const { reader, logger } = setup(
+        reply({
+          window: {
+            handle: '197432',
+            pid: 4242,
+            title: `${prefix}first`,
+            titleEnd: `${prefix}second`,
+            app: 'a',
+            ...WHERE,
+          },
+        }),
+      );
+      expect(await codeOf(reader.read(TARGET, SIGNAL))).toBe('changed');
+      expect(logger.warn).toHaveBeenCalled();
+    },
+  );
+
+  it('is used when a long title is the same at the end, whatever cannot be seen or is a space past the length that is shown of it, and is shown cut short', async () => {
+    const long = `${'x'.repeat(MAX_UI_TITLE_CHARS)} tail`;
+    const { reader } = setup(
+      reply({
+        window: {
+          handle: '197432',
+          pid: 4242,
+          title: long,
+          titleEnd: `${'x'.repeat(MAX_UI_TITLE_CHARS)}  ta\u200bil `,
+          app: 'a',
+          ...WHERE,
+        },
+      }),
+    );
+    const read = await reader.read(TARGET, SIGNAL);
+    expect(Array.from(read.title)).toHaveLength(MAX_UI_TITLE_CHARS);
+    expect(read.title.endsWith('\u2026')).toBe(true);
+  });
+
   it('is not used when the title at the end could not be read: it is no window that is gone, and a read that nothing confirms', async () => {
     const { reader, logger } = setup(
       reply({
