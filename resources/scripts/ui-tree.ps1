@@ -22,10 +22,11 @@ param(
 # child or a next sibling that could not be asked for, a state that could not be read): controls may be missing anywhere.
 # `textCut` says that words were left out. `titleEnd` is the title of the window when the walk was over, and null when that
 # could not be read: the caller does not use such a read. `unreadable` says that Windows did not let this program read the
-# window at all (a program that runs with more rights is not read by one that does not). A property that cannot be read is
-# told by PowerShell as $null and not as an error (a catch is never reached for it): every property that is read is checked
-# for that, and what gave nothing is a read that failed. Every word is something an app or a page chose: the caller treats it
-# all as data.
+# window at all (a program that runs with more rights is not read by one that does not). A property whose getter fails is told by
+# PowerShell as $null and not as an error (a catch is never reached for it): a flag, a number, a place or a type is never nothing
+# when it is read, so what gave nothing is a read that failed. A text is read through its getter method, which fails when it cannot
+# be read, since a program may give nothing for a text that it has none of (an unnamed pane): that is the empty text. Every word is
+# something an app or a page chose: the caller treats it all as data.
 #
 #   data: {"window":{"handle","pid","title","titleEnd","app","x","y","width","height"},
 #          "controls":[{"id","name","kind","x","y","width","height","enabled","focused","state","nameCut"}],
@@ -211,19 +212,16 @@ function Split-Camel {
 }
 
 # Everything that names an edit box or a document: what it is called, the id that the program gives it, its help text and the name
-# of the label that it is bound to. PowerShell gives $null, and no error, for a property that cannot be read, and a name, an id and
-# a help text are text (empty when there is none): one that gave nothing is one that cannot be read, and so is a label's.
+# of the label that it is bound to. PowerShell gives $null, and no error, for a property whose getter fails, and a program may also
+# give nothing for a text that it has none of: the two cannot be told apart by the property. Each is read through its getter
+# method, which fails when it cannot be read (the box is then not known to hold no secret), and what it gives as nothing is the
+# empty text.
 function Get-Names {
   param($Info)
-  $names = @($Info.Name, $Info.AutomationId, $Info.HelpText)
-  foreach ($one in $names) {
-    if ($null -eq $one) { throw 'A name cannot be read.' }
-  }
-  $label = $Info.LabeledBy
+  $names = @($Info.get_Name(), $Info.get_AutomationId(), $Info.get_HelpText())
+  $label = $Info.get_LabeledBy()
   if ($null -ne $label) {
-    $labelInfo = $label.Current
-    if ($null -eq $labelInfo.Name) { throw 'A label cannot be read.' }
-    $names += $labelInfo.Name
+    $names += $label.get_Current().get_Name()
   }
   return $names
 }
@@ -268,12 +266,12 @@ $windowRect = [System.Windows.Rect]::new(0, 0, 0, 0)
 # Where the walk starts: the window itself, or the window inside a frame that belongs to another process (see below).
 $walkRoot = $window
 try {
-  # PowerShell gives $null, and no error, for a property that cannot be read: a window that gave nothing is told by that, and is
-  # one that cannot be read, as if it had thrown. A window whose Current is $null gives $null for every property, which the first
-  # of them tells.
+  # PowerShell gives $null, and no error, for a property whose getter fails: a place or a process that gave nothing is told by
+  # that, and is a window that cannot be read, as if it had thrown. A name is text, which a program may give as nothing when the
+  # window has none: it is read through its getter method, which fails when it cannot be read, and nothing is the empty text. A
+  # window whose Current is $null gives $null for every property, and none to call a method of: the first of them tells.
   $windowInfo = $window.Current
-  $windowName = $windowInfo.Name
-  if ($null -eq $windowName) { throw 'The window cannot be read.' }
+  $windowName = $windowInfo.get_Name()
   $windowPlace = $windowInfo.BoundingRectangle
   if ($null -eq $windowPlace) { throw 'The window cannot be read.' }
   $windowProcess = $windowInfo.ProcessId
@@ -337,9 +335,11 @@ while (($queue.Count -gt 0 -or $later.Count -gt 0) -and -not $truncated) {
     }
     $visits++
     try {
-      # PowerShell gives $null, and no error, for a property that cannot be read: a node that gave nothing is told by that, and is
-      # a step that failed, as if it had thrown (it is not listed, what is under it is not walked, the read is not whole). What a
-      # node whose Current is $null gives is $null for every property, which the first of them tells.
+      # PowerShell gives $null, and no error, for a property whose getter fails: a node that gave nothing for a flag, a place or a
+      # type is told by that, and is a step that failed, as if it had thrown (it is not listed, what is under it is not walked, the
+      # read is not whole). What a node whose Current is $null gives is $null for every property, which the first of them tells.
+      # A name is text, which a program gives as nothing for a node that has none (a pane that is not named): it is read through its
+      # getter method, which fails when it cannot be read, and nothing is the empty text.
       $info = $child.Current
       $offscreen = $info.IsOffscreen
       if ($null -eq $offscreen) { throw 'A node cannot be read.' }
@@ -350,8 +350,8 @@ while (($queue.Count -gt 0 -or $later.Count -gt 0) -and -not $truncated) {
         $kind = $info.ControlType.ProgrammaticName
         if ($null -eq $kind) { throw 'A node cannot be read.' }
         if (Test-UsableRect $rect) {
-          $name = $info.Name
-          if ($null -eq $name) { throw 'A node cannot be read.' }
+          $name = $info.get_Name()
+          if ($null -eq $name) { $name = '' }
           $enabled = $info.IsEnabled
           if ($null -eq $enabled) { throw 'A node cannot be read.' }
           $focused = $info.HasKeyboardFocus
@@ -432,17 +432,17 @@ if ($controls.Count -eq 0 -and ($failedReads -gt 0 -or $visits -eq 0)) { $unread
 
 if ($null -eq $title) { $title = '' }
 # The title once the reading is over: a window that was another by then was read as two, and the caller does not use it. A name
-# that cannot be read again (PowerShell gives $null, and no error, for it, and a window that is gone gives the same) is no title to
-# confirm the read by: it is told as null, which is neither a window that is gone nor a read that is whole, and the caller does not
-# use that read either.
+# that cannot be read again (the window is gone, or does not answer: PowerShell gives $null, and no error, for a property whose
+# getter fails, so the name is read through its getter method, which fails) is no title to confirm the read by: it is told as null,
+# which is neither a window that is gone nor a read that is whole, and the caller does not use that read either. A window that gives
+# nothing for its name (an untitled one) has the empty text for it.
 $titleEnd = $title
 $titleEndJson = 'null'
 if ($unreadable) {
   $titleEndJson = ConvertTo-JsonString $titleEnd
 } else {
   try {
-    $nameNow = $window.Current.Name
-    if ($null -eq $nameNow) { throw 'The window cannot be read.' }
+    $nameNow = $window.Current.get_Name()
     $titleEnd = [string]$nameNow
     $titleEndJson = ConvertTo-JsonString $titleEnd
   } catch { }

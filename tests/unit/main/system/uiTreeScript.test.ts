@@ -109,10 +109,10 @@ describe('ui-tree.ps1', () => {
     const names = /function Get-Names \{[\s\S]*?\n\}/.exec(CODE)?.[0] ?? '';
     // Whatever the box is called, labelled or described by, over the whole name and not the part that is kept.
     for (const source of [
-      '$Info.Name',
-      '$Info.AutomationId',
-      '$Info.HelpText',
-      '$Info.LabeledBy',
+      '$Info.get_Name()',
+      '$Info.get_AutomationId()',
+      '$Info.get_HelpText()',
+      '$Info.get_LabeledBy()',
     ]) {
       expect(names).toContain(source);
     }
@@ -236,7 +236,7 @@ describe('ui-tree.ps1', () => {
 
   it('says what the title of the window was when it was done, and a window that cannot say it again is no window that is gone', () => {
     const walked = CODE.indexOf('while (($queue.Count -gt 0');
-    const asked = CODE.indexOf('$nameNow = $window.Current.Name');
+    const asked = CODE.indexOf('$nameNow = $window.Current.get_Name()');
     expect(walked).toBeGreaterThan(0);
     expect(asked).toBeGreaterThan(walked);
     expect(CODE).toMatch(

@@ -59,8 +59,16 @@ export interface SecretCase {
   help?: string;
   labeledBy?: string;
   password?: boolean;
-  /** What PowerShell gives, and no error, for a property that cannot be read: `$null` for this one, and the empty text for the others. */
-  nothing?: 'name' | 'id' | 'help' | 'password';
+  /**
+   * The property is given as nothing, and no error: a program may have no text to give for a name, an id or a help text, and gives
+   * nothing for it as readily as the empty text. It is the empty text, and what is left names the box.
+   */
+  nothing?: 'name' | 'id' | 'help';
+  /**
+   * The property cannot be read: a getter that fails (PowerShell gives nothing for such a property, as it does for a text that was
+   * never there, which is why the script reads these through their getters). The box is not known to hold no secret.
+   */
+  fails?: 'name' | 'id' | 'help' | 'password' | 'labeledBy' | 'label';
   secret: boolean;
   /** A case about what the shell does (the password flag, a half of a pair of units), which a name in text cannot say. */
   shellOnly?: boolean;
@@ -215,32 +223,76 @@ export const SECRET_CASES: readonly SecretCase[] = [
     secret: false,
   },
   { key: 'a name with an emoji and its selector', name: 'Notes \u2764\ufe0f', secret: false },
-  // PowerShell gives $null, and no error, for a property that cannot be read: a box of which one of the properties that it is
-  // told by cannot be read is not one that holds no secret.
+  // PowerShell gives $null, and no error, for a property that cannot be read: a box of which one of the properties that it is told by
+  // cannot be read is not one that holds no secret. The script reads them through their getters, which fail.
   {
     key: 'a box whose name cannot be read is left alone',
-    nothing: 'name',
+    fails: 'name',
     secret: true,
     shellOnly: true,
   },
   {
     key: 'a box whose id cannot be read is left alone, whatever it is called',
     name: 'Search',
-    nothing: 'id',
+    fails: 'id',
     secret: true,
     shellOnly: true,
   },
   {
     key: 'a box whose help text cannot be read is left alone, whatever it is called',
     name: 'Search',
-    nothing: 'help',
+    fails: 'help',
     secret: true,
     shellOnly: true,
   },
   {
     key: 'a box that cannot be asked whether it holds a password is left alone, whatever it is called',
     name: 'Search',
-    nothing: 'password',
+    fails: 'password',
+    secret: true,
+    shellOnly: true,
+  },
+  {
+    key: 'a box that cannot be asked for the label that it is bound to is left alone, whatever it is called',
+    name: 'Search',
+    fails: 'labeledBy',
+    secret: true,
+    shellOnly: true,
+  },
+  {
+    key: 'a box whose label cannot be read is left alone, whatever it is called',
+    name: 'Search',
+    labeledBy: 'Shown',
+    fails: 'label',
+    secret: true,
+    shellOnly: true,
+  },
+  // A program may give nothing, and no error, for a text that it has none of: that is the empty text, and what is left names the box.
+  {
+    key: 'a box whose name is given as nothing is told by what else names it: no secret in an innocent id',
+    nothing: 'name',
+    id: 'search',
+    secret: false,
+    shellOnly: true,
+  },
+  {
+    key: 'a box whose name is given as nothing is a secret when its id says so',
+    nothing: 'name',
+    id: 'recoveryCode',
+    secret: true,
+    shellOnly: true,
+  },
+  {
+    key: 'a box whose id is given as nothing is told by its name',
+    name: 'Search',
+    nothing: 'id',
+    secret: false,
+    shellOnly: true,
+  },
+  {
+    key: 'a box whose help text is given as nothing is a secret when its name says so',
+    name: 'PIN',
+    nothing: 'help',
     secret: true,
     shellOnly: true,
   },
@@ -379,9 +431,16 @@ export interface WalkNode {
   /**
    * Properties of what the node gives that fail one by one, as the properties of a real node do when it is gone or does not
    * answer: `Name`, `IsOffscreen`, `BoundingRectangle`, `ControlType`, `ProgrammaticName` (of the type), `IsEnabled`,
-   * `HasKeyboardFocus`, `IsPassword`, `AutomationId`, `HelpText`. The script is given `$null` for each, as for `Current`.
+   * `HasKeyboardFocus`, `IsPassword`, `AutomationId`, `HelpText`, `LabeledBy`. PowerShell gives `$null` for each of them, as it does
+   * for `Current`, unless the script reads it through its getter, which fails: the script does that for the ones that are text.
    */
   fails?: readonly string[];
+  /** The name is given as nothing, and no error: an unnamed pane has no text to give, and the empty text is what that is. */
+  nameNull?: boolean;
+  /** The id that the program gives (`AutomationId`) is given as nothing, and no error. */
+  idNull?: boolean;
+  /** The help text is given as nothing, and no error. */
+  helpNull?: boolean;
   /** The label that the box is bound to cannot be read (its `Current` fails). */
   labelFails?: boolean;
   /** What the node says it is switched to, selected in or open to (whichever of `toggle`, `selected` and `expand` it has) cannot be read. */
@@ -410,8 +469,12 @@ export interface WalkSetup {
   deadlineMs?: number;
   /** What the window is called when the walk starts (the script asks for it once, before the walk). */
   title?: string;
+  /** The window is given no name when the walk starts, and no error: it is an untitled one. */
+  titleNull?: boolean;
   /** What the window is called once the walk is over (the script asks again): the title when left out. */
   rootName?: string;
+  /** The window is given no name once the walk is over, and no error. */
+  rootEndNameNull?: boolean;
   rootFirstChildThrows?: boolean;
   /** The window cannot be asked what it is: PowerShell gives nothing, from the first time on (see `currentThrows`). */
   rootCurrentThrows?: boolean;
@@ -1308,6 +1371,89 @@ export const WALK_CASES: readonly WalkCase[] = [
     setup: { title: 'Before', rootEndFails: ['Name'] },
     facts: { listed: ['A'], title: 'Before', titleEnd: null },
   },
+  // A program may give nothing, and no error, for a text that it has none of (an unnamed pane, an untitled window): that is the
+  // empty text, and it is no step that failed. A property that cannot be read is told apart from it by being read through its getter.
+  {
+    key: 'a node whose name is given as nothing is listed with an empty name, and what is under it is walked: that is no step that failed',
+    nodes: [
+      { id: 'Pane', parent: 'root', kind: 'Pane', nameNull: true },
+      { id: 'Inner', parent: 'Pane', kind: 'Button' },
+    ],
+    facts: { listed: ['', 'Inner'], controls: [{ name: '' }, { name: 'Inner' }] },
+  },
+  {
+    key: 'an edit box whose id and help text are given as nothing is told by its name, and its words are read',
+    nodes: [
+      {
+        id: 'Notes',
+        parent: 'root',
+        kind: 'Edit',
+        idNull: true,
+        helpNull: true,
+        ranges: ['seen words'],
+      },
+    ],
+    facts: {
+      listed: ['Notes'],
+      texts: [{ control: 'Notes', named: ['Notes'], text: 'seen words\n' }],
+    },
+  },
+  {
+    key: 'an edit box whose name is given as nothing is told by its id, and its words are read when that is no secret',
+    nodes: [
+      {
+        id: 'Field',
+        parent: 'root',
+        kind: 'Edit',
+        nameNull: true,
+        automationId: 'notes',
+        ranges: ['seen words'],
+      },
+    ],
+    facts: {
+      listed: [''],
+      texts: [{ control: '', named: ['notes'], text: 'seen words\n' }],
+    },
+  },
+  {
+    key: 'an edit box whose name is given as nothing and whose id says that it holds a secret gives only what is generic of it',
+    nodes: [
+      {
+        id: 'Field',
+        parent: 'root',
+        kind: 'Edit',
+        nameNull: true,
+        automationId: 'recoveryCode',
+        ranges: ['hunter2'],
+      },
+    ],
+    facts: { listed: [''], controls: [GENERIC_BOX], asked: { Field: [] } },
+  },
+  {
+    key: 'a box that cannot be asked for the label that it is bound to gives only what is generic of it, and the read says that a step failed',
+    nodes: [
+      { id: 'Card', parent: 'root', kind: 'Edit', fails: ['LabeledBy'], ranges: ['4111'] },
+      { id: 'Next', parent: 'root' },
+    ],
+    facts: {
+      listed: ['', 'Next'],
+      controls: [GENERIC_BOX, {}],
+      failed: true,
+      asked: { Card: [] },
+    },
+  },
+  {
+    key: 'a window whose name is given as nothing is an untitled one: it is read, and its title is the empty text at the start and at the end',
+    nodes: [{ id: 'A', parent: 'root' }],
+    setup: { titleNull: true, rootEndNameNull: true },
+    facts: { listed: ['A'], title: '', titleEnd: '' },
+  },
+  {
+    key: 'a window that is named at the start and is given no name when the walk is over has an empty title at the end, which is not the one that it had',
+    nodes: [{ id: 'A', parent: 'root' }],
+    setup: { title: 'Before', rootEndNameNull: true },
+    facts: { listed: ['A'], title: 'Before', titleEnd: '' },
+  },
   {
     key: 'a provider that gives the same sibling again and again is stopped by the limit of controls',
     nodes: [{ id: 'A', parent: 'root', siblingsLoop: true }],
@@ -1572,8 +1718,11 @@ namespace Fixture
     public class Info
     {
         public string NameText;
+        public bool NameNull;
         public string AutomationIdText;
+        public bool AutomationIdNull;
         public string HelpTextText;
+        public bool HelpTextNull;
         public bool Offscreen;
         public bool Enabled;
         public bool Focused;
@@ -1581,16 +1730,18 @@ namespace Fixture
         public int Process;
         public Rect Place;
         public ControlTypeInfo Kind;
-        public Node LabeledBy;
+        public Node Label;
         public string Fails = ",";
         private void Check(string property)
         {
             if (Fails.IndexOf("," + property + ",") >= 0) { throw new System.InvalidOperationException("the property " + property + " cannot be read"); }
         }
-        public string Name { get { Check("Name"); return NameText; } }
-        // A node that is fine gives the empty text for an id or a help text that it has none of, and never nothing.
-        public string AutomationId { get { Check("AutomationId"); return AutomationIdText ?? ""; } }
-        public string HelpText { get { Check("HelpText"); return HelpTextText ?? ""; } }
+        // A text that a node has none of is the empty text for a node that is fine, or nothing: a program may give either. (A
+        // null is kept in a flag: PowerShell turns a null that is assigned to a text of these classes into the empty text.)
+        public string Name { get { Check("Name"); if (NameNull) { return null; } return NameText; } }
+        public string AutomationId { get { Check("AutomationId"); if (AutomationIdNull) { return null; } return AutomationIdText ?? ""; } }
+        public string HelpText { get { Check("HelpText"); if (HelpTextNull) { return null; } return HelpTextText ?? ""; } }
+        public Node LabeledBy { get { Check("LabeledBy"); return Label; } }
         public bool IsOffscreen { get { Check("IsOffscreen"); return Offscreen; } }
         public bool IsEnabled { get { Check("IsEnabled"); return Enabled; } }
         public bool HasKeyboardFocus { get { Check("HasKeyboardFocus"); return Focused; } }
@@ -1695,11 +1846,13 @@ function New-StandInTree {
   $rootInfo.Process = $Process
   if ($null -ne $Spec.windowProcess) { $rootInfo.Process = [int]$Spec.windowProcess }
   $rootInfo.Fails = Get-FailList $Spec.rootFails
+  if ([bool]$Spec.titleNull) { $rootInfo.NameNull = $true }
   $later = New-StandInNode ([string]$Spec.rootName)
   $root.Later = $later.Data
   $root.Later.Place = $rootInfo.Place
   $root.Later.Process = $rootInfo.Process
   $root.Later.Fails = Get-FailList $Spec.rootEndFails
+  if ([bool]$Spec.rootEndNameNull) { $root.Later.NameNull = $true }
   $root.CurrentThrows = [bool]$Spec.rootCurrentThrows
   if ([bool]$Spec.rootCurrentThrowsAtEnd) { $root.CurrentFailsFrom = 2 }
   $root.FirstChildThrows = [bool]$Spec.rootFirstChildThrows
@@ -1720,9 +1873,12 @@ function New-StandInTree {
     $info.HelpTextText = $one.help
     $info.Place = New-StandInRect $one.rect
     $info.Fails = Get-FailList $one.fails
+    if ([bool]$one.nameNull) { $info.NameNull = $true }
+    $info.AutomationIdNull = [bool]$one.idNull
+    $info.HelpTextNull = [bool]$one.helpNull
     if ($null -ne $one.labeledBy) {
-      $info.LabeledBy = New-StandInNode ([string]$one.labeledBy)
-      $info.LabeledBy.CurrentThrows = [bool]$one.labelFails
+      $info.Label = New-StandInNode ([string]$one.labeledBy)
+      $info.Label.CurrentThrows = [bool]$one.labelFails
     }
     if ($null -ne $one.runtimeId) { $node.RuntimeId = [int[]]@($one.runtimeId) }
     $node.RuntimeIdThrows = [bool]$one.idThrows
@@ -1796,15 +1952,28 @@ export function buildDriver(script: string, common: string): string {
   const secretName = cutOut(/^\$secretName = [\s\S]*?\)$/m);
   const secretPass = (into: string): string[] => [
     'foreach ($case in $cases.secret) {',
-    '  $label = $null',
-    '  if ($null -ne $case.labeledBy) { $label = [pscustomobject]@{ Current = [pscustomobject]@{ Name = [string]$case.labeledBy } } }',
+    // The box is a node of the stand-ins, whose properties fail or give nothing where the case says so (a property that cannot be
+    // read, and a text that there is none of, are told apart by the way that the script reads the property).
+    '  $info = New-Object Fixture.Info',
     `  $name = $case.name; if ($null -ne $name) { $name = $name.Replace('${LONE}', $lone) }`,
-    // A node that is fine gives the empty text for a name, an id or a help text that it has none of, and never nothing.
-    '  $info = [pscustomobject]@{ IsPassword = [bool]$case.password; Name = [string]$name; AutomationId = [string]$case.id; HelpText = [string]$case.help; LabeledBy = $label }',
-    "  if ($case.nothing -eq 'name') { $info.Name = $null }",
-    "  if ($case.nothing -eq 'id') { $info.AutomationId = $null }",
-    "  if ($case.nothing -eq 'help') { $info.HelpText = $null }",
-    "  if ($case.nothing -eq 'password') { $info.IsPassword = $null }",
+    '  $info.NameText = [string]$name',
+    '  $info.AutomationIdText = [string]$case.id',
+    '  $info.HelpTextText = [string]$case.help',
+    '  $info.Password = [bool]$case.password',
+    '  if ($null -ne $case.labeledBy) {',
+    '    $info.Label = New-Object Fixture.Node',
+    '    $info.Label.Data = New-Object Fixture.Info',
+    '    $info.Label.Data.NameText = [string]$case.labeledBy',
+    '  }',
+    "  if ($case.nothing -eq 'name') { $info.NameNull = $true }",
+    "  if ($case.nothing -eq 'id') { $info.AutomationIdNull = $true }",
+    "  if ($case.nothing -eq 'help') { $info.HelpTextNull = $true }",
+    "  if ($case.fails -eq 'name') { $info.Fails = ',Name,' }",
+    "  if ($case.fails -eq 'id') { $info.Fails = ',AutomationId,' }",
+    "  if ($case.fails -eq 'help') { $info.Fails = ',HelpText,' }",
+    "  if ($case.fails -eq 'password') { $info.Fails = ',IsPassword,' }",
+    "  if ($case.fails -eq 'labeledBy') { $info.Fails = ',LabeledBy,' }",
+    "  if ($case.fails -eq 'label') { $info.Label.CurrentThrows = $true }",
     `  $result.${into}[$case.key] = [bool](Test-Secret $info)`,
     '}',
   ];
@@ -1957,15 +2126,18 @@ export function runUiTreeCases(options: UiTreeRunOptions): UiTreeOutcome {
     writeFileSync(
       cases,
       JSON.stringify({
-        secret: SECRET_CASES.map(({ key, name, id, help, labeledBy, password, nothing }) => ({
-          key,
-          name,
-          id,
-          help,
-          labeledBy,
-          password,
-          nothing,
-        })),
+        secret: SECRET_CASES.map(
+          ({ key, name, id, help, labeledBy, password, nothing, fails }) => ({
+            key,
+            name,
+            id,
+            help,
+            labeledBy,
+            password,
+            nothing,
+            fails,
+          }),
+        ),
         words: WORDS_CASES.map(({ key, ranges, value, fails }) => ({ key, ranges, value, fails })),
         walk: (options.walk ?? WALK_CASES).map(walkSpecOf),
       }),

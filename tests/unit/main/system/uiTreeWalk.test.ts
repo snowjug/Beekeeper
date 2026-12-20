@@ -98,25 +98,48 @@ describe('the walk of ui-tree.ps1', () => {
     );
   });
 
-  // PowerShell gives $null, and no error, for a property that cannot be read, so that no catch is reached: every property that
-  // the walk, the head and the end of the script read is checked for $null before it is used.
+  // PowerShell gives $null, and no error, for a property whose getter fails, so that no catch is reached: every flag, number, place
+  // or type that the walk, the head and the end of the script read is checked for $null before it is used.
   it.each([
     "if ($null -eq $offscreen) { throw 'A node cannot be read.' }",
     "if ($null -eq $rect) { throw 'A node cannot be read.' }",
     "if ($null -eq $kind) { throw 'A node cannot be read.' }",
-    "if ($null -eq $name) { throw 'A node cannot be read.' }",
     "if ($null -eq $enabled) { throw 'A node cannot be read.' }",
     "if ($null -eq $focused) { throw 'A node cannot be read.' }",
-    "if ($null -eq $windowName) { throw 'The window cannot be read.' }",
     "if ($null -eq $windowPlace) { throw 'The window cannot be read.' }",
     "if ($null -eq $windowProcess) { throw 'The window cannot be read.' }",
-    "if ($null -eq $nameNow) { throw 'The window cannot be read.' }",
     'if ($null -eq $password) {',
-    "if ($null -eq $one) { throw 'A name cannot be read.' }",
     "if ($null -eq $value) { throw 'A state cannot be read.' }",
     "if ($null -eq $selected) { throw 'A state cannot be read.' }",
-    "if ($null -eq $labelInfo.Name) { throw 'A label cannot be read.' }",
   ])('checks for $null what a read gives: %s', (line) => {
     expect(CODE).toContain(line);
+  });
+
+  // A program may give nothing for a text that it has none of (an unnamed pane, an untitled window): that is the empty text, and it
+  // is no read that failed. A text is read through its getter method, which fails when it cannot be read.
+  it.each([
+    '$name = $info.get_Name()',
+    '$windowName = $windowInfo.get_Name()',
+    '$nameNow = $window.Current.get_Name()',
+    '$Info.get_Name()',
+    '$Info.get_AutomationId()',
+    '$Info.get_HelpText()',
+    '$Info.get_LabeledBy()',
+    '$label.get_Current().get_Name()',
+  ])('reads a text through its getter method: %s', (source) => {
+    expect(CODE).toContain(source);
+  });
+
+  it('gives the empty text for the name of a node that gives nothing for it, and does not take that for a step that failed', () => {
+    expect(CODE).toContain("if ($null -eq $name) { $name = '' }");
+    expect(CODE).not.toContain('if ($null -eq $name) { throw');
+    expect(CODE).not.toContain('if ($null -eq $windowName) { throw');
+  });
+
+  it('reads no text by its property, which gives nothing when its getter fails as it does when there is no text', () => {
+    expect(CODE).not.toMatch(
+      /\$(?:info|Info|windowInfo|labelInfo)\.(?:Name|AutomationId|HelpText|LabeledBy)\b/,
+    );
+    expect(CODE).not.toMatch(/\.Current\.Name\b/);
   });
 });
