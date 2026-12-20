@@ -721,26 +721,77 @@ describe('a request for the Queen', () => {
     expect(start).not.toHaveBeenCalled();
   });
 
-  it('says so, in a warning, when a task already runs, and starts no answer instead', async () => {
-    const { port } = queen({
-      start: {
-        ok: false,
-        reason: 'busy',
-        message: 'I am working on a task already. Wait for it to end, or cancel it first.',
-      },
+  describe('a request for a second task', () => {
+    const BUSY = 'I am working on a task already. Wait for it to end, or cancel it first.';
+    const ALREADY = 'I am already working on a task. Say stop to end it, or wait for it.';
+    const refused = (reason: 'busy' | 'empty', message: string = BUSY) =>
+      queen({ start: { ok: false, reason, message } });
+    const standing = (state: TaskStatus['state']): TaskStatus => ({
+      state,
+      steps: 2,
+      usingScreen: false,
     });
-    const { stream, streamer } = modelOnThisPc();
-    const { service } = setup({ queen: port, streamer });
-    const result = await service.submit(REQUEST, 'text');
-    expect(result.cards).toMatchObject([
-      {
-        kind: 'status',
-        tone: 'warning',
-        title: 'I am working on a task already. Wait for it to end, or cancel it first.',
+
+    it('says so, in a warning, when a task already runs, and starts no answer instead', async () => {
+      const { port } = refused('busy');
+      const { stream, streamer } = modelOnThisPc();
+      const { service } = setup({ queen: port, streamer, tasks: () => standing('working') });
+      const result = await service.submit(REQUEST, 'text');
+      expect(result.cards).toMatchObject([{ kind: 'status', tone: 'warning', title: ALREADY }]);
+      expect(result.pin).toBeUndefined();
+      expect(stream).not.toHaveBeenCalled();
+    });
+
+    it('says it aloud as well, so that whoever asked by voice is told too', async () => {
+      const { port } = refused('busy');
+      const { service } = setup({ queen: port, tasks: () => standing('working') });
+      const result = await service.submit(REQUEST, 'voice');
+      expect(result.speech).toBe(ALREADY);
+    });
+
+    it.each([
+      'working',
+      'waiting-for-answer',
+      'waiting-for-approval',
+      'paused',
+      'held-for-takeover',
+    ] as const)(
+      'says the same while the task is %s: it is a task that has not ended',
+      async (state) => {
+        const { port } = refused('busy');
+        const { service } = setup({ queen: port, tasks: () => standing(state) });
+        const result = await service.submit(REQUEST, 'voice');
+        expect(result.speech).toBe(ALREADY);
+        expect(result.cards).toMatchObject([{ kind: 'status', title: ALREADY }]);
       },
-    ]);
-    expect(result.pin).toBeUndefined();
-    expect(stream).not.toHaveBeenCalled();
+    );
+
+    it.each<[string, StartResult, TaskStatus | null]>([
+      [
+        'no task is known to run: she is still starting',
+        { ok: false, reason: 'busy', message: 'One moment, I am still starting.' },
+        null,
+      ],
+      [
+        'the last task has ended',
+        { ok: false, reason: 'busy', message: BUSY },
+        standing('succeeded'),
+      ],
+      [
+        'the request was empty',
+        { ok: false, reason: 'empty', message: 'Tell me what to do.' },
+        standing('working'),
+      ],
+    ])('keeps her own words, and says them aloud too, when %s', async (_why, start, status) => {
+      const { port } = queen({ start });
+      const { service } = setup({ queen: port, tasks: () => status });
+      const result = await service.submit(REQUEST, 'voice');
+      if (start.ok) throw new Error('the test needs a refusal');
+      expect(result.cards).toMatchObject([
+        { kind: 'status', tone: 'warning', title: start.message },
+      ]);
+      expect(result.speech).toBe(start.message);
+    });
   });
 
   describe('a question about the task that runs', () => {

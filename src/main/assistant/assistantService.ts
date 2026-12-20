@@ -2,7 +2,7 @@ import type { AnswerCard, Card, CommandResult, ConversationTurn } from '@shared/
 import { failureForLog } from '@shared/failure';
 import { ACTION_CATALOG } from '@shared/guardian/actions';
 import { inSeveralSteps } from '@shared/hive/intent';
-import { taskCardOf } from '@shared/hive/task';
+import { isTaskStatusActive, taskCardOf } from '@shared/hive/task';
 import type { StreamEvent, SubmitResult } from '@shared/ipc/types';
 import type { Logger } from '@shared/logger';
 import type { Settings } from '@shared/settings';
@@ -60,6 +60,8 @@ const MAX_TURNS = 5;
 const SUMMARY_LENGTH = 120;
 /** From this score a command matched what was said and not just something like it ("open notepad" is 0.93). */
 const SURE_MATCH = 0.9;
+/** What a request for a second task is answered with, said as well as shown: it says what to do about it. */
+const ALREADY_WORKING = 'I am already working on a task. Say stop to end it, or wait for it.';
 
 /** Text of the card the user most likely means by "copy that". */
 export function answerTextOf(cards: readonly Card[]): string | null {
@@ -352,6 +354,22 @@ export class AssistantService {
     };
   }
 
+  /**
+   * Why a task was not started, in words that are said as well as shown. While a task is under way these are the
+   * assistant's own, which say what to do about it (the manager's do not say how to end it). The manager also answers
+   * "busy" while Beekeeper is still starting, which is no task, so the words are only these when the status of the tasks
+   * says that one has not ended. Anything else is the manager's own fixed text.
+   */
+  private refusalOf(
+    refused: Extract<StartResult, { ok: false }>,
+    services: CommandServices,
+  ): string {
+    const current = services.tasks.current();
+    return refused.reason === 'busy' && current !== null && isTaskStatusActive(current)
+      ? ALREADY_WORKING
+      : refused.message;
+  }
+
   private async fallback(
     text: string,
     context: RunContext,
@@ -362,6 +380,8 @@ export class AssistantService {
     if (queen?.takes(text)) {
       const started = queen.start(text);
       if (started.ok) return { cards: [taskCardOf(started.view)], speech: 'On it.', pin: true };
+      // A request that is refused is said aloud as well as shown: the user may not be looking at the bar.
+      const words = this.refusalOf(started, context.services);
       return {
         cards: [
           {
@@ -370,9 +390,10 @@ export class AssistantService {
             createdAt: context.now.getTime(),
             tone: 'warning',
             icon: 'info',
-            title: started.message,
+            title: words,
           },
         ],
+        speech: words,
       };
     }
     const streamer = this.deps.streamer;
