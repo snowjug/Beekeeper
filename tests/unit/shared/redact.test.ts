@@ -298,6 +298,94 @@ describe('redactString, against a credential whose name is quoted or has more in
       );
     });
 
+    // c-cor 142909 F1 (P0): a standard YAML serializer doubles an apostrophe inside a value in single quotes, and the first of the two was
+    // taken for the end of the value: `password: 'alpha''bravo'` kept `'bravo'`. A value in quotes may also go over several lines.
+    it.each([
+      ['an apostrophe that is doubled, in YAML', "password: 'alpha''bravo'", 'password=[redacted]'],
+      ['an apostrophe at its end', "password: 'alpha'''", 'password=[redacted]'],
+      ['a lone apostrophe', "password: ''''", 'password=[redacted]'],
+      [
+        'a quote that is doubled, as in SQL and CSV',
+        'password="alpha""bravo"',
+        'password=[redacted]',
+      ],
+      [
+        'doubled apostrophes among the fields of a file',
+        "user: bob\npassword: 'alpha''bravo''charlie'\nhost: example.test",
+        'user: bob\npassword=[redacted]\nhost: example.test',
+      ],
+      [
+        'doubled apostrophes in a name of single quotes',
+        "{'client_secret': 'alpha''bravo', 'user': 'bob'}",
+        "{'client_secret=[redacted], 'user': 'bob'}",
+      ],
+    ])('redacts all of a value with %s, and keeps what is around it', (_what, text, expected) => {
+      expect(redactString(text)).toBe(expected);
+    });
+
+    it.each([
+      [
+        'a value in double quotes that goes on over a line break',
+        'password: "alpha bravo\n  charlie delta"\nnext: kept',
+        'password=[redacted]\nnext: kept',
+      ],
+      [
+        'a value in single quotes that goes on over several lines',
+        "password: 'alpha\n\n  bravo\r\n  charlie'\nnext: kept",
+        'password=[redacted]\nnext: kept',
+      ],
+      [
+        'a value in quotes that begins on the next line',
+        'password: "\n  alpha bravo"\nnext: kept',
+        'password=[redacted]\nnext: kept',
+      ],
+      [
+        'a value that goes over twenty line breaks, the most that it may',
+        `password: "alpha${'\nline'.repeat(20)}"\nnext: kept`,
+        'password=[redacted]\nnext: kept',
+      ],
+      [
+        'a value that goes over twenty line breaks of Windows, which are twenty and not forty',
+        `password: "alpha${'\r\nline'.repeat(20)}"\nnext: kept`,
+        'password=[redacted]\nnext: kept',
+      ],
+    ])('redacts all of %s', (_what, text, expected) => {
+      expect(redactString(text)).toBe(expected);
+    });
+
+    it('does not take what comes after a quote that closes only many lines on for a part of the value: the first line is all of it then', () => {
+      const lines = Array.from({ length: 30 }, (_, line) => `line ${line}`).join('\n');
+      expect(redactString(`password: "alpha\n${lines}\n"`)).toBe(
+        `password=[redacted]\n${lines}\n"`,
+      );
+      expect(redactString(`password: "alpha${'\nline'.repeat(21)}"`)).toBe(
+        `password=[redacted]${'\nline'.repeat(21)}"`,
+      );
+    });
+
+    it('takes no value from a quote that opens and has nothing after it on its line, nor a closing quote', () => {
+      for (const text of ['password="\nnext line, which is no secret', 'password: "']) {
+        expect(redactString(text)).toBe(text);
+      }
+    });
+
+    it('closes the value of a string inside a string at its own quote, though the quote of the outer string is next to it', () => {
+      expect(redactString('{"a":"{\\"password\\":\\"abc123def\\""},"b":"visible"}')).toBe(
+        '{"a":"{\\"password=[redacted]"},"b":"visible"}',
+      );
+    });
+
+    it('is not made slow by many lines that each begin a value that is never closed', () => {
+      for (const text of [
+        'password:"x\n'.repeat(60_000),
+        `password:"${'a'.repeat(4_000)}\n`.repeat(200),
+      ]) {
+        const started = performance.now();
+        expect(redactString(text)).toContain('[redacted]');
+        expect(performance.now() - started).toBeLessThan(4_000);
+      }
+    });
+
     it('does not read again what a value has taken: a name inside it is a part of it, and a name after it is read', () => {
       expect(redactString('password="x token=abcdefg y" and token=hijklmn')).toBe(
         'password=[redacted] and token=[redacted]',

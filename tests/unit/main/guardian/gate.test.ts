@@ -138,6 +138,23 @@ describe('a step the policy allows', () => {
     },
   );
 
+  // c-cor 142909 F1 (P0): a value in single quotes whose apostrophe is doubled (as YAML writes one) was cut at the first of the two,
+  // and the rest of the credential went into the audit log with the instruction of the task.
+  it.each([
+    "save password: 'AlphaFragment123''BravoFragment456' in the file",
+    'save client_secret="AlphaFragment123""BravoFragment456" in the file',
+    'save password: "AlphaFragment123\n  BravoFragment456"\nuser: bob',
+  ])(
+    'does not write any fragment of a credential into the audit log, though its quotes are doubled or it goes over lines: %j',
+    (instruction) => {
+      const { guardian, entries } = setup(allowNotepad);
+      guardian.beginTask({ taskId: 't1', actor: 'queen', instruction });
+      const [started] = entries();
+      expect(started?.summary).toContain('[redacted]');
+      expect(JSON.stringify(entries())).not.toMatch(/AlphaFragment123|BravoFragment456/);
+    },
+  );
+
   it('records which task and agent asked, and how long the step took', async () => {
     let time = 0;
     const clock = () => {

@@ -57,6 +57,8 @@ const HEX_KEY = /\b[a-f0-9]{32}\b/gi;
 
 /** The most that a value in quotes is read for its closing quote when the line goes on: a bound on the work, and on what one value may hold. */
 const MAX_QUOTED_VALUE = 100_000;
+/** How many line breaks a value in quotes may have before its closing quote (YAML has quoted values of several lines). */
+const MAX_QUOTED_LINES = 20;
 /** The most backslashes that stand before a quote (a string inside a string inside a string): how deep JSON in JSON is read. */
 const MAX_QUOTE_ESCAPES = 8;
 const UNQUOTED_VALUE = /[^\s"',;&\\]{6,}/y;
@@ -64,8 +66,10 @@ const UNQUOTED_VALUE = /[^\s"',;&\\]{6,}/y;
 /**
  * Where the value that begins at `start` ends, or -1 when there is no value to take: one of fewer than six characters that is not in
  * quotes, or an empty string. A value in quotes is all of it the value, as a quoted string is read: a quote that is escaped is not its
- * end (`"ab\"cd"`, and in a string inside a string `\"ab\\\"cd\"`), whatever is in it and however long it is, and one whose quote is
- * not closed goes on to the end of the line (or as far as `MAX_QUOTED_VALUE`), since what is not known to be outside it is in it.
+ * end (`"ab\"cd"`, and in a string inside a string `\"ab\\\"cd\"`), nor is one that is doubled (`'ab''cd'` of YAML, `"ab""cd"` of
+ * SQL and CSV), whatever is in it and however long it is, and it may go on over several lines (YAML). One whose quote is not closed, or
+ * not within `MAX_QUOTED_LINES` lines, goes on to the end of its first line (or as far as `MAX_QUOTED_VALUE`), since what is not known
+ * to be outside it is in it.
  */
 function valueEnd(text: string, start: number): number {
   let at = start;
@@ -78,20 +82,34 @@ function valueEnd(text: string, start: number): number {
   }
   const first = at + 1;
   const limit = Math.min(text.length, first + MAX_QUOTED_VALUE);
-  let i = first;
-  for (; i < limit; i += 1) {
+  let lineEnd = -1;
+  let lines = 0;
+  for (let i = first; i < limit; i += 1) {
     const char = text[i];
-    if (char === '\n' || char === '\r') break;
+    if (char === '\n' || char === '\r') {
+      if (lineEnd < 0) lineEnd = i;
+      // A line break of Windows is one break and not two.
+      if (char === '\r' && text[i + 1] === '\n') continue;
+      lines += 1;
+      if (lines > MAX_QUOTED_LINES) break;
+      continue;
+    }
     if (char !== quote) continue;
     // The quote that closes the value stands behind as many backslashes as the quote that opened it did (the plain form has none: an
     // even number of them is pairs of escaped backslashes), and a quote behind more of them is one inside the value.
     let behind = 0;
     while (behind < i - first && text[i - 1 - behind] === '\\') behind += 1;
     if (escapes === 0 ? behind % 2 === 0 : behind === escapes) {
+      // A plain quote that is doubled is a quote inside the value.
+      if (escapes === 0 && text[i + 1] === quote) {
+        i += 1;
+        continue;
+      }
       return i - escapes > first ? i + 1 : -1;
     }
   }
-  return i > first ? i : -1;
+  const end = lineEnd >= 0 ? lineEnd : limit;
+  return end > first ? end : -1;
 }
 
 /** The credentials that are named, with what stands after the name, are replaced by the name and a mark. */
