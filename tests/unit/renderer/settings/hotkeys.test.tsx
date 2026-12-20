@@ -154,7 +154,9 @@ describe('Hotkeys section', () => {
   });
 
   it('swallows the keystrokes while recording', async () => {
-    const user = userEvent.setup();
+    // No wait between the keys: the combination is pressed and released while the recorder is capturing, whatever the load of the machine. What the recorder
+    // does with the releases that come after the combination was taken is the matter of useHotkeyRecorder.test.ts, which has a clock of its own.
+    const user = userEvent.setup({ delay: null });
     const h = await mount({ 'hotkeys:set': () => ({ ok: true, accelerator: 'Ctrl+Alt+K' }) });
     const seen = vi.fn();
     document.addEventListener('keydown', seen);
