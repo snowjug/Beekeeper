@@ -1,0 +1,380 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Bridge } from '@shared/ipc/bridge';
+import type { WorkerConfig } from '@shared/ipc/types';
+import { MIC_ERROR_HELP, MicError, type MicSession } from '@renderer/lib/voice/mic';
+import type { WakeRecognitionHandlers } from '@renderer/worker/WakeRecognition';
+import { WakeWorker, type WakeListener, type WakeWorkerDeps } from '@renderer/worker/WakeWorker';
+import { chunk, createFakeMic, type FakeMic } from '../dictation/testUtils';
+
+/**
+ * Stands in for the recognition. It does not keep quiet once it is closed, as the real one does: what the worker does
+ * with a result that arrives late is what these tests are about.
+ */
+class FakeListening implements WakeListener {
+  fed = 0;
+  flushed = 0;
+  closed = 0;
+
+  constructor(
+    readonly modelUrl: string,
+    readonly grammar: string[],
+    private readonly handlers: WakeRecognitionHandlers,
+  ) {}
+
+  feed(): void {
+    this.fed += 1;
+  }
+
+  flush(): void {
+    this.flushed += 1;
+  }
+
+  close(): void {
+    this.closed += 1;
+  }
+
+  hear(text: string): void {
+    this.handlers.onFinal(text);
+  }
+
+  fail(message: string): void {
+    this.handlers.onError(message);
+  }
+}
+
+function deferred<T>() {
+  let settle: (value: T) => void = () => undefined;
+  let fail: (reason: unknown) => void = () => undefined;
+  const promise = new Promise<T>((resolve, reject) => {
+    settle = resolve;
+    fail = reject;
+  });
+  return { promise, settle, fail };
+}
+
+const config = (change: Partial<WorkerConfig> = {}): WorkerConfig => ({
+  enabled: true,
+  micDeviceId: 'mic-1',
+  modelUrl: 'beekeeper://app/models/m',
+  phrases: ['hey beekeeper'],
+  ...change,
+});
+
+function setup() {
+  const invoke = vi.fn((_channel: string, _payload?: unknown) => Promise.resolve(undefined));
+  const bridge = { role: 'worker', invoke, on: vi.fn() } as unknown as Bridge<'worker'>;
+  const mics: FakeMic[] = [];
+  const listenings: FakeListening[] = [];
+  const openMic = vi.fn((_deviceId: string): Promise<MicSession> => {
+    const mic = createFakeMic();
+    mics.push(mic);
+    return Promise.resolve(mic.session);
+  });
+  const deps: WakeWorkerDeps = {
+    openMic,
+    listen: (_models, modelUrl, grammar, handlers) => {
+      const listening = new FakeListening(modelUrl, JSON.parse(grammar) as string[], handlers);
+      listenings.push(listening);
+      return listening;
+    },
+  };
+  const worker = new WakeWorker(bridge, deps);
+  const sent = (channel: string) =>
+    invoke.mock.calls.filter(([name]) => name === channel).map(([, payload]) => payload);
+  const nth = <T>(list: T[], index: number): T => {
+    const item = list[index];
+    if (item === undefined) throw new Error(`There is no item ${index}.`);
+    return item;
+  };
+  return {
+    worker,
+    openMic,
+    mics,
+    listenings,
+    sent,
+    states: () => sent('voice:workerStatus') as Array<{ state: string; message?: string }>,
+    wakes: () => sent('voice:wakeDetected'),
+    mic: (index = 0) => nth(mics, index),
+    listening: (index = 0) => nth(listenings, index),
+  };
+}
+
+const settle = () => vi.advanceTimersByTimeAsync(0);
+
+beforeEach(() => {
+  vi.useFakeTimers();
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe('WakeWorker: what it listens for', () => {
+  it('listens for the phrase that it is configured with, and for nothing else', async () => {
+    const { worker, listenings, listening, states } = setup();
+    worker.setConfig(config({ phrases: ['Hey  Jarvis'] }));
+    await settle();
+    expect(listenings).toHaveLength(1);
+    expect(listening().modelUrl).toBe('beekeeper://app/models/m');
+    expect(listening().grammar).toEqual(['hey jarvis', '[unk]']);
+    expect(states()).toEqual([{ state: 'loading' }, { state: 'armed' }]);
+  });
+
+  it.each([[[]], [['']], [['   ']], [['hey beekeeper']]])(
+    'listens for the built-in phrase and its other spelling when it is given %j',
+    async (phrases) => {
+      const { worker, listening } = setup();
+      worker.setConfig(config({ phrases }));
+      await settle();
+      expect(listening().grammar).toEqual(['hey beekeeper', 'hey bee keeper', '[unk]']);
+    },
+  );
+
+  it('does not listen at all for a phrase that may not wake Beekeeper, and says so', async () => {
+    const { worker, openMic, listenings, states } = setup();
+    worker.setConfig(config({ phrases: ['stop it'] }));
+    await settle();
+    expect(openMic).not.toHaveBeenCalled();
+    expect(listenings).toHaveLength(0);
+    expect(states()).toEqual([{ state: 'error', message: 'The wake phrase is not valid.' }]);
+  });
+
+  it('starts again with a new grammar when only the phrase changes, and not when nothing does', async () => {
+    const { worker, openMic, mic, listenings, listening } = setup();
+    worker.setConfig(config({ phrases: ['hey jarvis'] }));
+    await settle();
+    worker.setConfig(config({ phrases: ['hey jarvis'] }));
+    await settle();
+    expect(openMic).toHaveBeenCalledTimes(1);
+
+    worker.setConfig(config({ phrases: ['hey nova'] }));
+    await settle();
+    expect(openMic).toHaveBeenCalledTimes(2);
+    expect(mic(0).stop).toHaveBeenCalledOnce();
+    expect(listening(0).closed).toBe(1);
+    expect(listenings).toHaveLength(2);
+    expect(listening(1).grammar).toEqual(['hey nova', '[unk]']);
+  });
+});
+
+describe('WakeWorker: when it wakes', () => {
+  it('wakes on a final result that has the phrase in it, and says which phrase it was', async () => {
+    const { worker, listening, wakes } = setup();
+    worker.setConfig(config({ phrases: ['hey jarvis'] }));
+    await settle();
+    listening().hear('um hey jarvis what time is it');
+    expect(wakes()).toEqual([{ phrase: 'hey jarvis' }]);
+  });
+
+  it('wakes on the other spelling of the built-in phrase, and says the phrase itself', async () => {
+    const { worker, listening, wakes } = setup();
+    worker.setConfig(config());
+    await settle();
+    listening().hear('hey bee keeper');
+    expect(wakes()).toEqual([{ phrase: 'hey beekeeper' }]);
+  });
+
+  it.each([
+    'hey beekeepers',
+    'they beekeeper',
+    'heybeekeeper',
+    'hey keeper',
+    'beekeeper',
+    '[unk]',
+    'hey [unk] beekeeper',
+  ])('does not wake on %j, which only looks like the phrase', async (text) => {
+    const { worker, listening, wakes } = setup();
+    worker.setConfig(config());
+    await settle();
+    listening().hear(text);
+    expect(wakes()).toEqual([]);
+  });
+
+  it('opens a new recognition after a wake, and closes the one that heard it', async () => {
+    const { worker, listenings, listening } = setup();
+    worker.setConfig(config());
+    await settle();
+    listening(0).hear('hey beekeeper');
+    expect(listening(0).closed).toBe(1);
+    expect(listenings).toHaveLength(2);
+  });
+
+  it('wakes only once inside the cooldown, and again after it', async () => {
+    const { worker, listening, wakes } = setup();
+    worker.setConfig(config());
+    await settle();
+    listening(0).hear('hey beekeeper');
+    listening(1).hear('hey beekeeper');
+    expect(wakes()).toHaveLength(1);
+
+    await vi.advanceTimersByTimeAsync(3000);
+    listening(1).hear('hey beekeeper');
+    expect(wakes()).toHaveLength(2);
+  });
+
+  it('replaces the recognition every five minutes, with the same grammar', async () => {
+    const { worker, listenings, listening } = setup();
+    worker.setConfig(config({ phrases: ['hey jarvis'] }));
+    await settle();
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+    expect(listenings).toHaveLength(2);
+    expect(listening(0).closed).toBe(1);
+    expect(listening(1).grammar).toEqual(['hey jarvis', '[unk]']);
+  });
+});
+
+describe('WakeWorker: what arrives late is dropped', () => {
+  it('ignores a result from the listening that a new phrase replaced, whatever it says', async () => {
+    const { worker, listening, wakes } = setup();
+    worker.setConfig(config({ phrases: ['hey jarvis'] }));
+    await settle();
+    worker.setConfig(config({ phrases: ['hey nova'] }));
+    await settle();
+
+    listening(0).hear('hey jarvis');
+    listening(0).hear('hey nova');
+    expect(wakes()).toEqual([]);
+
+    listening(1).hear('hey nova');
+    expect(wakes()).toEqual([{ phrase: 'hey nova' }]);
+  });
+
+  it('ignores a result from before a pause, also after the pause is over and the same phrase is listened for', async () => {
+    const { worker, listening, wakes } = setup();
+    worker.setConfig(config());
+    await settle();
+    worker.setPaused(true);
+    await settle();
+    listening(0).hear('hey beekeeper');
+    expect(wakes()).toEqual([]);
+
+    worker.setPaused(false);
+    await settle();
+    listening(0).hear('hey beekeeper');
+    expect(wakes()).toEqual([]);
+
+    listening(1).hear('hey beekeeper');
+    expect(wakes()).toHaveLength(1);
+  });
+
+  it('ignores a result that arrives after the wake word was turned off or the worker was disposed', async () => {
+    const off = setup();
+    off.worker.setConfig(config());
+    await settle();
+    off.worker.setConfig(config({ enabled: false }));
+    await settle();
+    off.listening().hear('hey beekeeper');
+    expect(off.wakes()).toEqual([]);
+
+    const gone = setup();
+    gone.worker.setConfig(config());
+    await settle();
+    gone.worker.dispose();
+    gone.listening().hear('hey beekeeper');
+    expect(gone.wakes()).toEqual([]);
+  });
+
+  it('does not report an error of a listening that was stopped, and reports one of the listening that runs', async () => {
+    const { worker, listening, states } = setup();
+    worker.setConfig(config());
+    await settle();
+    worker.setPaused(true);
+    await settle();
+    listening(0).fail('late');
+    expect(states()).toEqual([{ state: 'loading' }, { state: 'armed' }, { state: 'paused' }]);
+
+    worker.setPaused(false);
+    await settle();
+    listening(1).fail('the model is damaged');
+    expect(states().at(-1)).toEqual({ state: 'error', message: 'the model is damaged' });
+  });
+
+  it('lets go of a microphone that opened after the worker was disposed, and does not arm', async () => {
+    const { worker, openMic, listenings, states } = setup();
+    const opening = deferred<MicSession>();
+    openMic.mockImplementationOnce(() => opening.promise);
+    worker.setConfig(config());
+    await settle();
+    worker.dispose();
+
+    const late = createFakeMic();
+    opening.settle(late.session);
+    await settle();
+    expect(late.stop).toHaveBeenCalledOnce();
+    expect(listenings).toHaveLength(0);
+    expect(states()).toEqual([{ state: 'loading' }]);
+  });
+
+  it('does not report a microphone that failed to open after the worker was disposed', async () => {
+    const { worker, openMic, states } = setup();
+    const opening = deferred<MicSession>();
+    openMic.mockImplementationOnce(() => opening.promise);
+    worker.setConfig(config());
+    await settle();
+    worker.dispose();
+    opening.fail(new MicError('denied', 'blocked'));
+    await settle();
+    expect(states()).toEqual([{ state: 'loading' }]);
+  });
+});
+
+describe('WakeWorker: its state', () => {
+  it('says off when it is turned off, paused while it is paused, and listens again afterwards', async () => {
+    const { worker, mics, states } = setup();
+    worker.setConfig(config());
+    await settle();
+    worker.setPaused(true);
+    await settle();
+    expect(mics[0]?.stop).toHaveBeenCalledOnce();
+    worker.setPaused(false);
+    await settle();
+    expect(mics).toHaveLength(2);
+    worker.setConfig(config({ enabled: false }));
+    await settle();
+    expect(states().map((status) => status.state)).toEqual([
+      'loading',
+      'armed',
+      'paused',
+      'loading',
+      'armed',
+      'off',
+    ]);
+  });
+
+  it('explains why the microphone could not be opened', async () => {
+    const { worker, openMic, states } = setup();
+    openMic.mockRejectedValueOnce(new MicError('denied', 'blocked'));
+    worker.setConfig(config());
+    await settle();
+    expect(states()).toEqual([
+      { state: 'loading' },
+      { state: 'error', message: MIC_ERROR_HELP.denied },
+    ]);
+  });
+});
+
+describe('WakeWorker: the speech gate', () => {
+  it('feeds the recognition only while someone speaks, and asks it for its final result once the speech is over', async () => {
+    const { worker, mic, listening } = setup();
+    worker.setConfig(config());
+    await settle();
+
+    for (let count = 0; count < 5; count += 1) mic().push(chunk('silence'));
+    expect(listening().fed).toBe(0);
+    expect(listening().flushed).toBe(0);
+
+    mic().push(chunk('speech'));
+    const whileSpeaking = listening().fed;
+    expect(whileSpeaking).toBeGreaterThan(0);
+    expect(listening().flushed).toBe(0);
+
+    // The gate stays open for the one second after the speech, which is fed too, and then it closes.
+    for (let count = 0; count < 10; count += 1) mic().push(chunk('silence'));
+    expect(listening().fed).toBe(whileSpeaking + 10);
+    expect(listening().flushed).toBe(1);
+
+    for (let count = 0; count < 5; count += 1) mic().push(chunk('silence'));
+    expect(listening().fed).toBe(whileSpeaking + 10);
+    expect(listening().flushed).toBe(1);
+  });
+});

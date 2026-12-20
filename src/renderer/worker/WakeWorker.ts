@@ -1,25 +1,49 @@
 import type { Bridge } from '@shared/ipc/bridge';
 import type { WorkerConfig, WorkerStatus } from '@shared/ipc/types';
+import { phraseMatches } from '@shared/wake/phrase';
 import { MIC_ERROR_HELP, MicError, openMic, type MicSession } from '@renderer/lib/voice/mic';
-import { ModelHost, RecognitionSession } from '@renderer/lib/voice/recognizer';
-import { containsWakePhrase, SpeechGate, WAKE_GRAMMAR } from './wake';
+import { ModelHost } from '@renderer/lib/voice/recognizer';
+import { WakeRecognition, type WakeRecognitionHandlers } from './WakeRecognition';
+import { buildGrammar, SpeechGate, type WakeGrammar } from './wake';
 
 /** A recognition session is replaced after this long so its result list never grows unbounded. */
 const ROTATE_AFTER_MS = 5 * 60_000;
 const COOLDOWN_MS = 3000;
 /** The model is released after this long without speech to give its memory back. */
 const MODEL_IDLE_MS = 15 * 60_000;
+const INVALID_PHRASE = 'The wake phrase is not valid.';
+
+/** What the worker does with a recognition: feed it audio, ask it to finish, let it go. */
+export type WakeListener = Pick<WakeRecognition, 'feed' | 'flush' | 'close'>;
+
+/** What the worker takes from the page, so that a test can put its own in place of the microphone and Vosk. */
+export interface WakeWorkerDeps {
+  openMic: (deviceId: string) => Promise<MicSession>;
+  listen: (
+    models: ModelHost,
+    modelUrl: string,
+    grammar: string,
+    handlers: WakeRecognitionHandlers,
+  ) => WakeListener;
+}
+
+const PAGE_DEPS: WakeWorkerDeps = {
+  openMic,
+  listen: (models, modelUrl, grammar, handlers) =>
+    new WakeRecognition(models, modelUrl, grammar, handlers),
+};
 
 /**
- * The hidden wake-word listener: microphone -> energy gate -> Vosk with a one-phrase grammar. It
+ * The hidden wake-word listener: microphone -> energy gate -> Vosk with a grammar made of the configured phrase. It
  * runs only while the main process says it should (setting on, model ready, not paused) and reports
- * its state so the tray can show the "armed" icon. Audio never leaves this window.
+ * its state so the tray can show the "armed" icon. A wake is decided on a final result only, by the strict matcher of
+ * the phrase. Audio never leaves this window.
  */
 export class WakeWorker {
   private config: WorkerConfig | null = null;
   private paused = false;
   private mic: MicSession | null = null;
-  private session: RecognitionSession | null = null;
+  private recognition: WakeListener | null = null;
   private readonly gate = new SpeechGate();
   private readonly models = new ModelHost();
   private runningWith: string | null = null;
@@ -27,8 +51,16 @@ export class WakeWorker {
   private rotateTimer: number | null = null;
   private applying = false;
   private again = false;
+  /**
+   * Counts the stops. Every reconfiguration, pause and stop ends with one, and what a listening says or reports after
+   * that carries the number it started with, so it is known to be late and is dropped.
+   */
+  private version = 0;
 
-  constructor(private readonly bridge: Bridge<'worker'>) {}
+  constructor(
+    private readonly bridge: Bridge<'worker'>,
+    private readonly deps: WakeWorkerDeps = PAGE_DEPS,
+  ) {}
 
   setConfig(config: WorkerConfig): void {
     this.config = config;
@@ -75,30 +107,46 @@ export class WakeWorker {
       await this.report({ state: 'paused' });
       return;
     }
-    const signature = `${config.micDeviceId}|${config.modelUrl ?? ''}`;
+    const signature = JSON.stringify([config.micDeviceId, config.modelUrl, config.phrases]);
     if (this.mic && this.runningWith === signature) return;
     this.stop();
     await this.start(config, signature);
   }
 
   private async start(config: WorkerConfig, signature: string): Promise<void> {
-    await this.report({ state: 'loading' });
+    const version = this.version;
+    const grammar = buildGrammar(config.phrases, version);
+    if (!grammar) {
+      await this.report({ state: 'error', message: INVALID_PHRASE }, version);
+      return;
+    }
+    await this.report({ state: 'loading' }, version);
     try {
       const modelUrl = config.modelUrl;
       if (!modelUrl) return;
       this.models.cancelRelease();
-      const mic = await openMic(config.micDeviceId);
+      const mic = await this.deps.openMic(config.micDeviceId);
+      if (version !== this.version) {
+        mic.stop();
+        return;
+      }
       this.mic = mic;
       this.runningWith = signature;
-      this.openSession(modelUrl);
+      this.openSession(modelUrl, grammar);
       mic.onSamples((samples, sampleRate) => {
+        const wasOpen = this.gate.isOpen;
         for (const [chunk, rate] of this.gate.push(samples, sampleRate)) {
-          this.session?.feed(chunk, rate);
+          this.recognition?.feed(chunk, rate);
         }
+        if (wasOpen && !this.gate.isOpen) this.recognition?.flush();
       });
-      this.rotateTimer = window.setInterval(() => this.openSession(modelUrl), ROTATE_AFTER_MS);
-      await this.report({ state: 'armed' });
+      this.rotateTimer = window.setInterval(
+        () => this.openSession(modelUrl, grammar),
+        ROTATE_AFTER_MS,
+      );
+      await this.report({ state: 'armed' }, version);
     } catch (error) {
+      if (version !== this.version) return;
       this.stop();
       const message =
         error instanceof MicError
@@ -110,45 +158,45 @@ export class WakeWorker {
     }
   }
 
-  private openSession(modelUrl: string): void {
-    this.session?.close();
+  private openSession(modelUrl: string, grammar: WakeGrammar): void {
+    this.recognition?.close();
     this.gate.reset();
-    this.session = new RecognitionSession(
-      this.models,
-      modelUrl,
-      {
-        onText: (text) => this.onText(text, modelUrl),
-        onError: (message) => void this.report({ state: 'error', message }),
-      },
-      WAKE_GRAMMAR,
-    );
+    this.recognition = this.deps.listen(this.models, modelUrl, grammar.json, {
+      onFinal: (text) => this.onFinal(text, modelUrl, grammar),
+      onError: (message) => void this.report({ state: 'error', message }, grammar.version),
+    });
   }
 
-  private onText(text: string, modelUrl: string): void {
-    if (!containsWakePhrase(text) || Date.now() < this.cooldownUntil) return;
+  private onFinal(text: string, modelUrl: string, grammar: WakeGrammar): void {
+    if (grammar.version !== this.version) return;
+    if (!phraseMatches({ text, final: true }, grammar.phrase, grammar.aliases)) return;
+    if (Date.now() < this.cooldownUntil) return;
     this.cooldownUntil = Date.now() + COOLDOWN_MS;
     void this.bridge
-      .invoke('voice:wakeDetected', { phrase: 'hey beekeeper' })
+      .invoke('voice:wakeDetected', { phrase: grammar.phrase })
       .catch(() => undefined);
     // A fresh session forgets the phrase so one utterance cannot trigger twice.
-    this.openSession(modelUrl);
+    this.openSession(modelUrl, grammar);
   }
 
   private stop(): void {
+    this.version += 1;
     if (this.rotateTimer !== null) {
       window.clearInterval(this.rotateTimer);
       this.rotateTimer = null;
     }
     this.mic?.stop();
     this.mic = null;
-    this.session?.close();
-    this.session = null;
+    this.recognition?.close();
+    this.recognition = null;
     this.runningWith = null;
     this.gate.reset();
     this.models.scheduleRelease(MODEL_IDLE_MS);
   }
 
-  private async report(status: WorkerStatus): Promise<void> {
+  /** Tells the main process the state, unless it is from a listening that has been stopped since. */
+  private async report(status: WorkerStatus, version = this.version): Promise<void> {
+    if (version !== this.version) return;
     await this.bridge
       .invoke('voice:workerStatus', {
         state: status.state,
