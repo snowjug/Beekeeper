@@ -1132,8 +1132,11 @@ export function createVoiceSystem({ bridge, submit, answer, barge }: VoiceSystem
     const azureReady = Boolean(settings?.ai.useAzureSpeech && settings.keysSaved.speechKey);
     const engines = resolveEngines(voice, availability(false, azureReady));
     if (engines.tts === 'natural' || engines.tts === 'elevenlabs') {
-      // Any problem with the natural voice (model missing, engine busy) falls back to Windows.
-      naturalSpeaker.speak(text, callbacks).catch(speakWithSystemVoice);
+      // Any problem with the natural voice (model missing, engine busy) falls back to Windows, if the reply is still the one to say: a
+      // stop, or a newer reply, can come between the failure and this.
+      naturalSpeaker.speak(text, callbacks).catch(() => {
+        if (epoch === speechEpoch) speakWithSystemVoice();
+      });
       return;
     }
 

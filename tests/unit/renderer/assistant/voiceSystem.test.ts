@@ -1454,6 +1454,37 @@ describe('the voice system: the natural voice', () => {
 
     expect(bed.synth.speak).not.toHaveBeenCalled();
   });
+
+  // c-adv 123644 F1: the first sentence fails, and a stop or a newer reply comes in the microtask between that failure and the fall back to
+  // the voice of Windows: nothing was left to cancel, and the answer that was stopped, or replaced, was said all the same.
+  it('does not bring the system voice in when a stop comes between the failure and the fall back', async () => {
+    const synthesis = deferred<SynthesizeResult>();
+    const bed = await boot({ handlers: { 'speech:synthesize': () => synthesis.promise } });
+    bed.hooks.speak('The weather is fine.');
+    await settle();
+    expect(bed.fake.inputsOf('speech:synthesize')).toHaveLength(1);
+
+    synthesis.reject(new Error('the voice engine is busy'));
+    queueMicrotask(() => bed.hooks.stopSpeaking());
+    await settle();
+
+    expect(bed.synth.speak).not.toHaveBeenCalled();
+  });
+
+  it('does not let the system voice say an answer that a newer reply replaced between the failure and the fall back', async () => {
+    const synthesis = deferred<SynthesizeResult>();
+    const bed = await boot({ handlers: { 'speech:synthesize': () => synthesis.promise } });
+    bed.hooks.speak('The old answer.');
+    await settle();
+
+    synthesis.reject(new Error('the voice engine is busy'));
+    queueMicrotask(() => bed.hooks.speak('The new answer.'));
+    await settle();
+
+    expect(bed.synth.speak.mock.calls.map(([utterance]) => utterance.text)).toEqual([
+      'The new answer.',
+    ]);
+  });
 });
 
 describe('the voice system: the voice of ElevenLabs', () => {
