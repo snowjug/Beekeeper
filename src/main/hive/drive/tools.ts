@@ -1644,9 +1644,18 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
     pointAt,
     ...(ui?.tools ?? []),
   ].map((tool) => tool.name);
-  const seeing = [lookAtScreen, click, movePointer, scroll, drag, typeText, pressKeys, pointAt].map(
-    (tool) => tool.name,
-  );
+  const seeing = [
+    lookAtScreen,
+    click,
+    movePointer,
+    scroll,
+    drag,
+    typeText,
+    pressKeys,
+    pointAt,
+    // The mark that points at a control of a window is drawn on the picture that the task looked at, and refuses without one.
+    ...(ui?.tools ?? []).filter((tool) => tool.name === 'highlight_control'),
+  ].map((tool) => tool.name);
 
   const modules: AnyCommandModule[] = [
     hidden('screen-use', 114, 'Use the screen', (slots, ctx): Promise<CommandResult> => {

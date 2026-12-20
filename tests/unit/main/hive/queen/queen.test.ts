@@ -1865,6 +1865,24 @@ describe('the Queen and the screen', () => {
       expect(guided.queen.manager.list()[0]).toMatchObject({ state: 'succeeded' });
     });
 
+    it('do not include the one that points at a control for a task whose model cannot be shown a picture: the mark is drawn on a picture, and it asks for a look first (c-cor 042244 F4)', async () => {
+      const blind = withScreen({
+        windowReader: reader,
+        available: (asked) => !(asked?.needs ?? []).includes('vision'),
+        turns: OPENS,
+      });
+      blind.queen.port.start(REQUEST);
+      await blind.queen.manager.idle();
+      expect(names(blind.requests[1])).toContain('read_window');
+      expect(names(blind.requests[1])).toContain('wait_for_change');
+      expect(names(blind.requests[1])).not.toContain('highlight_control');
+
+      const sighted = withScreen({ windowReader: reader, turns: OPENS });
+      sighted.queen.port.start(REQUEST);
+      await sighted.queen.manager.idle();
+      expect(names(sighted.requests[1])).toContain('highlight_control');
+    });
+
     it('are not there when the Queen was not given a reader, or the screen is not allowed', async () => {
       const without = withScreen({ turns: OPENS });
       without.queen.port.start(REQUEST);

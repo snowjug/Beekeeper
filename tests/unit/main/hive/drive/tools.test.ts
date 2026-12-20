@@ -455,7 +455,7 @@ describe('the tools that need a picture, for a model that cannot be shown one', 
   const reader: WindowReader = {
     read: () => Promise.reject(new Error('nothing is read in this test')),
   };
-  const textOnly = ['wait', 'read_window', 'highlight_control', 'wait_for_change'];
+  const textOnly = ['wait', 'read_window', 'wait_for_change'];
 
   it('lists the tools that bring a picture or need one, and none of the others', () => {
     const { seeing, toolNames } = setup({ ui: { reader } });
@@ -468,6 +468,7 @@ describe('the tools that need a picture, for a model that cannot be shown one', 
       'type_text',
       'press_keys',
       'point_at',
+      'highlight_control',
     ]);
     for (const name of seeing) expect(toolNames).toContain(name);
     // The way in, the wait and the tools that read a window need no picture.
