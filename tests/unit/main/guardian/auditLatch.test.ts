@@ -160,6 +160,21 @@ describe('a log that a check has found failing', () => {
     expect(JSON.parse(storage.failure ?? 'null')).toMatchObject({ problem: 'hash-mismatch' });
   });
 
+  it('is written down by the next entry when the disk has room again, so that a start before the next check finds it failed', () => {
+    const { storage, open, log } = setup();
+    const original = storage.read(FILE);
+    storage.failFailureWrites = true;
+    storage.files.set(FILE, original.replace('"two"', '"changed"'));
+    expect(log.verify().ok).toBe(false);
+    expect(storage.failure).toBeNull();
+
+    storage.failFailureWrites = false;
+    storage.files.set(FILE, original);
+    log.append({ type: 'system', note: 'four' });
+    expect(JSON.parse(storage.failure ?? 'null')).toMatchObject({ problem: 'hash-mismatch' });
+    expect(open().status().healthy).toBe(false);
+  });
+
   it('says so when it could not be written down, and is held while Beekeeper runs', () => {
     const { storage, logger, log } = setup();
     storage.failFailureWrites = true;

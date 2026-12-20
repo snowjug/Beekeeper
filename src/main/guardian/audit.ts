@@ -339,6 +339,8 @@ export class AuditLog implements AuditSink {
    */
   append(record: AuditRecord): AuditEntry {
     this.letGo();
+    // What could not be written down when it was found is tried again with each entry, as it is with each check.
+    this.writeFailure();
     const body: Unhashed = {
       v: 1,
       seq: this.seq + 1,
