@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -533,5 +533,94 @@ describe('a removal that cannot delete a file that something still holds', () =>
     expect(fetchSpy).toHaveBeenCalledTimes(1);
     expect(engines.status().state).toBe('ready');
     expect(engines.binaryPath()).toBe(join(root, '0.3.0', 'deskdive.exe'));
+  });
+});
+
+describe('an engine whose file was found changed, or gone, and is put back', () => {
+  const place = (): string => join(root, '0.3.0', 'deskdive.exe');
+
+  /** An installed engine whose file was renamed, and found gone when something asked to start it. */
+  async function renamed() {
+    const engines = await installed();
+    await rename(place(), `${place()}.off`);
+    expect(engines.binaryPath()).toBeNull();
+    expect(engines.status().state).toBe('error');
+    return engines;
+  }
+
+  it('is the engine again when the file has its name back: nobody has to press anything', async () => {
+    const engines = await renamed();
+    const told = vi.fn();
+    engines.onChange(told);
+    await rename(`${place()}.off`, place());
+    expect(engines.status()).toMatchObject({
+      state: 'ready',
+      receivedBytes: SPEC.artifact.archiveBytes,
+    });
+    expect(engines.status().message).toBeUndefined();
+    expect(told).toHaveBeenCalledTimes(1);
+    expect(engines.binaryPath()).toBe(place());
+  });
+
+  it('hands out its path again at the very next start, without anything having asked for its status before', async () => {
+    const engines = await renamed();
+    await rename(`${place()}.off`, place());
+    expect(engines.binaryPath()).toBe(place());
+    expect(engines.status().state).toBe('ready');
+  });
+
+  it('says where its program is again to tell its windows by, once the file is back', async () => {
+    const engines = await renamed();
+    expect(engines.imagePath()).toBeNull();
+    await rename(`${place()}.off`, place());
+    expect(engines.imagePath()).toBe(place());
+  });
+
+  it('downloads nothing for a request to install when the file is back: it is the engine already', async () => {
+    const engines = await renamed();
+    await rename(`${place()}.off`, place());
+    fetchSpy.mockClear();
+    await engines.install();
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(engines.status().state).toBe('ready');
+  });
+
+  it.each([
+    ['is not there', () => Promise.resolve()],
+    [
+      'is another file of the same size',
+      () => writeFile(place(), Buffer.from('E'.repeat(PROGRAM.length))),
+    ],
+    ['is another file of another size', () => writeFile(place(), 'short')],
+  ])('stays an error while the file %s, and says that it was changed', async (_what, put) => {
+    const engines = await renamed();
+    await put();
+    expect(engines.status().state).toBe('error');
+    expect(engines.status().message).toMatch(/changed/i);
+    expect(engines.binaryPath()).toBeNull();
+    // And is the engine again as soon as the file is the program again.
+    await writeFile(place(), PROGRAM);
+    expect(engines.status().state).toBe('ready');
+  });
+
+  it('is no engine to go back to when it was not the file that was the matter: an install that failed stays failed', async () => {
+    served = null;
+    const engines = manager();
+    await engines.install();
+    expect(engines.status().state).toBe('error');
+    await mkdir(join(root, '0.3.0'), { recursive: true });
+    await writeFile(place(), PROGRAM);
+    expect(engines.status().state).toBe('error');
+    expect(engines.status().message).not.toMatch(/was changed after it was downloaded/);
+  });
+
+  it('is not made ready again while it is being removed', async () => {
+    const engines = await renamed();
+    await rename(`${place()}.off`, place());
+    const removing = engines.remove();
+    expect(engines.status().state).toBe('error');
+    expect(engines.binaryPath()).toBeNull();
+    await removing;
+    expect(engines.status().state).toBe('missing');
   });
 });

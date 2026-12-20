@@ -4,8 +4,13 @@
  * pieces were tested apart: the tools she has, when she takes a request, what the planner is told, and the limits.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createHash } from 'node:crypto';
+import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import type { ProviderInfo } from '@shared/ai/providers';
 import type { DesktopAction, EngineState, ScreenView } from '@shared/hive/drive';
+import { DESKDIVE_WINDOWS_X64, type EngineSpec } from '@shared/hive/engine';
 import { SettingsSchema, type Settings } from '@shared/settings';
 import { isTaskFinished, type TaskView } from '@shared/hive/task';
 import type { ChatRequest } from '@main/ai/chat';
@@ -13,6 +18,7 @@ import type { RunEvent } from '@main/ai/fallback';
 import type { RunOptions } from '@main/ai/chatRunner';
 import { allCommands, createCommandEngine } from '@main/commands';
 import { AssistantService } from '@main/assistant/assistantService';
+import { EngineManager } from '@main/drive/engineManager';
 import { AuditLog } from '@main/guardian/audit';
 import { Guardian } from '@main/guardian/gate';
 import { EmergencyStop } from '@main/guardian/stop';
@@ -1260,6 +1266,105 @@ describe('the Queen and the screen', () => {
       built.queen.manager.control(id, 'cancel');
       built.open();
       await built.queen.manager.idle();
+    });
+  });
+
+  describe('a screen engine whose file was renamed while a task was held, and is put back', () => {
+    const TURNS: readonly (readonly RunEvent[])[] = [
+      [call('use_screen', WHY, 'u'), done],
+      [call('look_at_screen', {}, 'a'), done],
+      [text('Notepad is open.'), done],
+    ];
+    const PROGRAM = Buffer.from('MZ-this-is-the-program'.repeat(40));
+    let folder = '';
+
+    beforeEach(() => {
+      folder = mkdtempSync(join(tmpdir(), 'beekeeper-queen-engine-'));
+    });
+
+    afterEach(() => {
+      rmSync(folder, { recursive: true, force: true });
+    });
+
+    /** The manager of the real program, installed in a folder of the test: the file and its note, as an install leaves them. */
+    function installedEngine() {
+      const spec: EngineSpec = {
+        ...DESKDIVE_WINDOWS_X64,
+        artifact: {
+          ...DESKDIVE_WINDOWS_X64.artifact,
+          file: 'deskdive.exe',
+          fileBytes: PROGRAM.length,
+          fileSha256: createHash('sha256').update(PROGRAM).digest('hex'),
+        },
+      };
+      const dir = join(folder, spec.version);
+      mkdirSync(dir);
+      writeFileSync(join(dir, 'deskdive.exe'), PROGRAM);
+      writeFileSync(
+        join(dir, 'engine.json'),
+        JSON.stringify({ version: spec.version, file: 'deskdive.exe' }),
+      );
+      const engines = new EngineManager({
+        rootDir: folder,
+        fetch: () => Promise.reject(new Error('no network in this test')),
+        logger: createFakeLogger(),
+        spec,
+      });
+      return { engines, program: join(dir, 'deskdive.exe') };
+    }
+
+    it('goes on with the screen when Resume is pressed again after the file has its name back: the engine is the engine again', async () => {
+      const { engines, program } = installedEngine();
+      const ended = { value: false };
+      const engine = { state: 'ready' as EngineState };
+      let open: () => void = () => undefined;
+      const hold = {
+        gate: new Promise<void>((resolve) => {
+          open = resolve;
+        }) as Promise<void> | null,
+      };
+      const built = withScreen({
+        // What app.ts builds from the manager, and a start that asks the manager for the program, as the real engine does.
+        enabled: () => engines.status().state === 'ready',
+        engineState: () => {
+          if (engines.binaryPath() === null) throw new DesktopError('unavailable', 'raw');
+          // A program that was started afresh is ready, and says which pause it is in.
+          ended.value = false;
+          return 'ready';
+        },
+        peek: () => engine.state,
+        interruptions: () => (ended.value ? null : 'one'),
+        observeHold: hold,
+        pollMs: 5,
+        onResume: () => {
+          engine.state = 'ready';
+        },
+        turns: TURNS,
+      });
+      built.queen.port.start(REQUEST);
+      await vi.waitFor(() => expect(built.observed).toHaveLength(1));
+      // The user takes the mouse and the task is held; then the program is ended and its file renamed.
+      engine.state = 'paused';
+      await vi.waitFor(() => expect(built.queen.manager.current()?.state).toBe('paused'));
+      ended.value = true;
+      renameSync(program, `${program}.off`);
+      const id = built.queen.manager.current()?.id ?? '';
+
+      // Resume: the program cannot be started, which the card says, and the task stays held.
+      expect(built.queen.manager.control(id, 'resume')).toBe(true);
+      await vi.waitFor(() =>
+        expect(built.queen.manager.current()?.notice).toContain('could not be let go on'),
+      );
+      expect(built.queen.manager.current()?.state).toBe('paused');
+
+      // The name is put back, and Resume is pressed again: the task goes on, and with the screen.
+      renameSync(`${program}.off`, program);
+      expect(built.queen.manager.control(id, 'resume')).toBe(true);
+      await vi.waitFor(() => expect(built.queen.manager.current()?.state).toBe('running'));
+      open();
+      await built.queen.manager.idle();
+      expect(built.queen.manager.list()[0]).toMatchObject({ state: 'succeeded' });
+      expect(names(built.requests[2])).toContain('click');
     });
   });
 

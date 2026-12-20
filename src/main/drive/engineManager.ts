@@ -47,6 +47,17 @@ const HELD_CODES: ReadonlySet<string> = new Set(['EBUSY', 'EPERM', 'ENOTEMPTY'])
 const isHeld = (error: unknown): boolean =>
   error instanceof Error && HELD_CODES.has((error as { code?: unknown }).code as string);
 
+/** Whether the file at `path` is the program that is pinned: its sum is read now. A file that cannot be read is not. */
+function isThePinnedFile(path: string, spec: EngineSpec): boolean {
+  try {
+    return (
+      createHash('sha256').update(readFileSync(path)).digest('hex') === spec.artifact.fileSha256
+    );
+  } catch {
+    return false;
+  }
+}
+
 /** Unpacks a .zip with the bsdtar that ships with Windows 10 and later (System32\tar.exe). */
 export const extractZipWithWindowsTar: ArchiveExtractor = (archivePath, destination, signal) =>
   new Promise((resolve, reject) => {
@@ -132,6 +143,7 @@ export class EngineManager {
   }
 
   status(): EngineStatus {
+    this.recover();
     const shown = this.spec ?? DESKDIVE_WINDOWS_X64;
     const total = this.spec?.artifact.archiveBytes ?? 0;
     return {
@@ -161,16 +173,11 @@ export class EngineManager {
    * sum now, every time: one that was changed since is not handed out.
    */
   binaryPath(): string | null {
+    this.recover();
     const spec = this.spec;
     if (spec === null || this.state !== 'ready' || this.removing) return null;
     const path = join(this.dir(), spec.artifact.file);
-    let sum = '';
-    try {
-      sum = createHash('sha256').update(readFileSync(path)).digest('hex');
-    } catch {
-      // A file that cannot be read is not the program.
-    }
-    if (sum !== spec.artifact.fileSha256) {
+    if (!isThePinnedFile(path, spec)) {
       this.state = 'error';
       this.message = CHANGED;
       this.options.logger.warn('The screen engine file does not match its pinned checksum');
@@ -181,11 +188,29 @@ export class EngineManager {
   }
 
   /**
+   * A file that was found changed, or gone, keeps the engine from starting, and is looked at again whenever the engine is
+   * asked about: put back as it was pinned (renamed and named again, or restored), it is the program again, and the engine
+   * is ready without anyone having to press anything. What decides is the file and its sum, as at every start.
+   */
+  private recover(): void {
+    const spec = this.spec;
+    if (spec === null || this.removing || this.state !== 'error' || this.message !== CHANGED) {
+      return;
+    }
+    if (!isThePinnedFile(join(this.dir(), spec.artifact.file), spec)) return;
+    this.state = 'ready';
+    this.message = undefined;
+    this.options.logger.info('The screen engine file is the pinned program again');
+    this.emit(true);
+  }
+
+  /**
    * Where the program is, for telling its windows from other windows, and for nothing else: the file is not read. It is
    * asked about for every window on the screen, and the file is megabytes that `binaryPath` reads and sums each time.
    * Whether it is the program that was pinned is checked where it is started.
    */
   imagePath(): string | null {
+    this.recover();
     const spec = this.spec;
     if (spec === null || this.state !== 'ready' || this.removing) return null;
     return join(this.dir(), spec.artifact.file);
@@ -200,6 +225,8 @@ export class EngineManager {
         () => this.install(),
       );
     }
+    // The file that was found changed may have been put back: then there is nothing to download.
+    this.recover();
     if (this.spec === null || this.state === 'ready') return Promise.resolve();
     if (this.run !== null) return this.run.promise;
 
