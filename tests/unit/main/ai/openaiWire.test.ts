@@ -1260,6 +1260,39 @@ describe('a line of data that is damaged', () => {
     expect(events).toEqual([{ type: 'text', delta: 'Par' }]);
   });
 
+  it('is an unreadable answer too when the frame is spread over lines and what they make is not JSON', async () => {
+    const harness = setup(() =>
+      sseResponse([
+        delta('Par'),
+        'data: {"choices":[\ndata: {"delta":{"content":"hel\n\n',
+        delta('tial'),
+        finish('stop'),
+        DONE,
+      ]),
+    );
+    const { events, error } = await collect(harness);
+    expect(error).toMatchObject({ kind: 'server' });
+    expect(events).toEqual([{ type: 'text', delta: 'Par' }]);
+  });
+
+  it('does not splice a call across it either when it is spread over lines', async () => {
+    const harness = setup(() =>
+      sseResponse([
+        begin('{"text":"a'),
+        'data: {"choices":[{"delta":{"tool_calls":[\ndata: INVALID]}}]}\n\n',
+        goOn('b"}'),
+        finish('tool_calls'),
+        DONE,
+      ]),
+    );
+    const { events, error } = await collect(harness);
+    expect(error).toMatchObject({ kind: 'server' });
+    expect(calls(events)).toEqual([]);
+    expect(events).toEqual([
+      { type: 'withheld', characters: 'type_text'.length + '{"text":"a'.length },
+    ]);
+  });
+
   it('is told apart from a line that does not claim to be JSON, which is a keep-alive and is not for us: a call is put together across that', async () => {
     const harness = setup(() =>
       sseResponse([

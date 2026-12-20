@@ -17,7 +17,7 @@ import type {
 } from './chat';
 import { AiError, errorFromHttpStatus, failureMessage } from './errors';
 import { MAX_ERROR_BODY_BYTES, readLimitedText } from './responseBody';
-import { readSse } from './sse';
+import { readSseEvents } from './sse';
 
 type WireObject = Record<string, unknown>;
 
@@ -279,19 +279,42 @@ class Assembler {
     return this.filtered;
   }
 
-  *push(payload: string): Generator<ChatEvent> {
+  /**
+   * One event of the stream. The standard lets a frame be spread over the data lines of its event, and those lines, put
+   * together with a line feed between them, are one frame. When what they make is not JSON they are what each was before
+   * events were read: a record of its own, so that a server that left out the blank line between two frames is read as it
+   * always was, a frame in every line, a keep-alive passed over, and a damaged line the end of the answer.
+   */
+  *push(data: string): Generator<ChatEvent> {
+    let whole: unknown;
+    try {
+      whole = JSON.parse(data);
+    } catch {
+      for (const line of data.split('\n')) yield* this.line(line);
+      return;
+    }
+    yield* this.frame(whole);
+  }
+
+  /** One line of data, which is a frame by itself. */
+  private *line(payload: string): Generator<ChatEvent> {
+    // A line that does not begin as an object is a keep-alive or a banner (a comment never gets this far), and is not for us:
+    // it is not read at all, so that the many lines of an event that is not JSON together cost no more than a look each. One
+    // that begins as an object and is none is a frame that was cut or spoilt, and what was in it is lost: a piece of a call
+    // (which would be put together across the gap and be another call than the model's), the reason why the answer stopped, a
+    // refusal, an error or the count. It is no more passed over than a choice that cannot be read.
+    if (!payload.startsWith('{')) return;
     let json: unknown;
     try {
       json = JSON.parse(payload);
     } catch {
-      // A line that does not claim to be JSON is a keep-alive or a banner (a comment never gets this far), and is not for us.
-      // One that begins as an object and is none is a frame that was cut or spoilt, and what was in it is lost: a piece of
-      // a call (which would be put together across the gap and be another call than the model's), the reason why the answer
-      // stopped, a refusal, an error or the count. It is no more passed over than a choice that cannot be read.
-      if (payload.startsWith('{'))
-        throw new AiError('server', failureMessage('server', this.label));
-      return;
+      throw new AiError('server', failureMessage('server', this.label));
     }
+    yield* this.frame(json);
+  }
+
+  /** What a frame that was read says. */
+  private *frame(json: unknown): Generator<ChatEvent> {
     const parsed = FrameSchema.safeParse(json);
     if (!parsed.success) return; // not an object: nothing in it is for us
     const chunk = parsed.data;
@@ -624,10 +647,10 @@ export function createWireProvider(config: WireProviderConfig): ChatProvider {
           }
         };
         try {
-          for await (const payload of readSse(response.body, info.label)) {
+          for await (const data of readSseEvents(response.body, info.label)) {
             if (signal.aborted) throw stopped();
             arm(idleTimeoutMs);
-            yield* unlessStopped(assembler.push(payload));
+            yield* unlessStopped(assembler.push(data));
           }
           if (signal.aborted) throw stopped();
         } catch (error) {

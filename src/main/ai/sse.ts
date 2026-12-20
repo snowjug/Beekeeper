@@ -8,43 +8,114 @@ import { AiError, failureMessage } from './errors';
  */
 export const MAX_SSE_LINE_CHARS = 1_000_000;
 
-/** Where a line ends: a line feed or a carriage return, which is also the first half of a pair of the two. */
-const LINE_END = /[\r\n]/;
+/**
+ * The longest event of an answer that is read, in characters: the data of its lines, joined. An event is held until its
+ * blank line comes, so what the lines of one event add up to is held with them, and it is no more than one line may be:
+ * many short lines cannot go past what no single line may hold.
+ */
+export const MAX_SSE_EVENT_CHARS = MAX_SSE_LINE_CHARS;
+
+const LINE_FEED = 10;
+const CARRIAGE_RETURN = 13;
+const DONE = '[DONE]';
+
+/** Where the line that starts at `from` ends: at a line feed or a carriage return, or -1 when it has not ended yet. */
+function endOfLine(text: string, from: number): number {
+  for (let at = from; at < text.length; at += 1) {
+    const code = text.charCodeAt(at);
+    if (code === LINE_FEED || code === CARRIAGE_RETURN) return at;
+  }
+  return -1;
+}
+
+/** What a `data` line says, trimmed (a line that is only `data` says nothing), or null when the line is not one. */
+const dataOf = (line: string): string | null =>
+  line.startsWith('data:') ? line.slice(5).trim() : line === 'data' ? '' : null;
 
 /**
- * Yields the payload of every `data:` line of a server-sent-events body until `[DONE]`. A line ends the way the standard
- * allows, with a line feed, a carriage return and a line feed, or a carriage return alone; when a carriage return and a
- * line feed come together, the second ends an empty line, which says nothing, so a pair that is cut between two pieces
- * of the body is read like any other. A line longer than `MAX_SSE_LINE_CHARS` is a failure of the server (`label` is
- * what the message calls it), and the body is given up on.
+ * Yields the events of a server-sent-events body until `[DONE]`, each as its data: what its `data` lines say, joined with a
+ * line feed (the standard lets one frame be spread over several of them), given at the blank line that ends the event. A line
+ * that is not data (a comment, `event`, `id`, `retry`) is not in it, and an event with no data is not given. A line ends with
+ * a line feed, a carriage return and a line feed (one line end, also when the two are cut between two pieces of the body), or
+ * a carriage return alone. `[DONE]` ends the stream wherever it stands, once what its own event had before it is given. A
+ * stream that stops before the blank line of its last event, or before the end of its last line, gives that event all the
+ * same (it gave the last line, before events were read): what is under way when the stream ends is the last event. A line
+ * longer than `MAX_SSE_LINE_CHARS`, and an event whose data is longer than `MAX_SSE_EVENT_CHARS`, are a failure of the server
+ * (`label` is what the message calls it), and the body is given up on.
  */
-export async function* readSse(
+export async function* readSseEvents(
   body: ReadableStream<Uint8Array>,
   label = 'The language model',
 ): AsyncGenerator<string> {
   const reader = body.getReader();
   const decoder = new TextDecoder();
   let buffer = '';
-  const payloadOf = (line: string): string | null =>
-    line.startsWith('data:') ? line.slice(5).trim() : null;
-  const tooLong = (): AiError => new AiError('server', failureMessage('server', label));
+  // What the lines of the event under way said, each followed by a line feed, and how long that comes to joined.
+  let held = '';
+  let heldChars = 0;
+  // The last line read ended with a carriage return that was the last of what was read: a line feed that comes next is the
+  // second half of that line end, and not an empty line, which would end the event.
+  let pairOpen = false;
+  const failure = (): AiError => new AiError('server', failureMessage('server', label));
+  const hold = (said: string): void => {
+    heldChars += said.length + (held === '' ? 0 : 1);
+    if (heldChars > MAX_SSE_EVENT_CHARS) throw failure();
+    held += `${said}\n`;
+  };
+  const release = (): string | null => {
+    const event = held.trim();
+    held = '';
+    heldChars = 0;
+    return event === '' ? null : event;
+  };
   try {
     for (;;) {
       const { done, value } = await reader.read();
       if (done) break;
       buffer += decoder.decode(value, { stream: true });
-      for (let end = buffer.search(LINE_END); end >= 0; end = buffer.search(LINE_END)) {
-        if (end > MAX_SSE_LINE_CHARS) throw tooLong();
-        const payload = payloadOf(buffer.slice(0, end));
-        buffer = buffer.slice(end + 1);
-        if (payload === '[DONE]') return;
-        if (payload) yield payload;
+      let from = 0;
+      if (pairOpen && buffer !== '') {
+        pairOpen = false;
+        if (buffer.charCodeAt(0) === LINE_FEED) from = 1;
       }
-      if (buffer.length > MAX_SSE_LINE_CHARS) throw tooLong();
+      for (let end = endOfLine(buffer, from); end >= 0; end = endOfLine(buffer, from)) {
+        if (end - from > MAX_SSE_LINE_CHARS) throw failure();
+        const line = buffer.slice(from, end);
+        from = end + 1;
+        if (buffer.charCodeAt(end) === CARRIAGE_RETURN) {
+          if (from < buffer.length) {
+            if (buffer.charCodeAt(from) === LINE_FEED) from += 1;
+          } else pairOpen = true;
+        }
+        const said = dataOf(line);
+        if (line === '' || said === DONE) {
+          const event = release();
+          if (event !== null) yield event;
+          if (said === DONE) return;
+        } else if (said !== null) hold(said);
+      }
+      buffer = buffer.slice(from);
+      if (buffer.length > MAX_SSE_LINE_CHARS) throw failure();
     }
-    const rest = payloadOf(buffer.trim());
-    if (rest && rest !== '[DONE]') yield rest;
+    const rest = dataOf(buffer.trim());
+    if (rest !== null && rest !== DONE) hold(rest);
+    const last = release();
+    if (last !== null) yield last;
   } finally {
     await reader.cancel().catch(() => undefined);
+  }
+}
+
+/**
+ * Yields what every `data` line of a server-sent-events body says, a line at a time, until `[DONE]`: each line is a record
+ * of its own, as the standard does not have it, for a reader that takes the lines so (the Azure client). A reader of frames
+ * takes the events, as the standard has them (`readSseEvents`), which is what this is made of; the same limits hold.
+ */
+export async function* readSse(
+  body: ReadableStream<Uint8Array>,
+  label = 'The language model',
+): AsyncGenerator<string> {
+  for await (const event of readSseEvents(body, label)) {
+    for (const line of event.split('\n')) if (line !== '') yield line;
   }
 }
