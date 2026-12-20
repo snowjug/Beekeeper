@@ -97,8 +97,16 @@ export const ANSWER_IDLE_MS = 60_000;
  * model is loaded from disk on the first question, which can take a minute on a slow PC.
  */
 const LOCAL_PROVIDER_ANSWER_MS = 120_000;
-/** How long a conversation waits for an answer to begin: what a provider is given to answer, and a margin for it to reach the bar. */
-export const ANSWER_FIRST_MS = LOCAL_PROVIDER_ANSWER_MS + 30_000;
+/**
+ * The silence that a provider is allowed after its headers, before the first piece of its answer (`DEFAULT_IDLE_TIMEOUT_MS` in the same
+ * file): the headers come first and the timer of the silence begins after them, so the two add up and nothing is seen of the headers here.
+ */
+const PROVIDER_FIRST_PIECE_MS = 60_000;
+/**
+ * How long a conversation waits for an answer to begin: what a provider is given to answer and then to send the first piece of its
+ * answer, and a margin for it to reach the bar.
+ */
+export const ANSWER_FIRST_MS = LOCAL_PROVIDER_ANSWER_MS + PROVIDER_FIRST_PIECE_MS + 30_000;
 
 const AUTO_CLOSE_SETTLE_MS = 250;
 let cardCounter = 0;

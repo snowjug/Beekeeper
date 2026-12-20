@@ -848,14 +848,29 @@ describe('the answer of a model whose words reach the bar before its card does',
         bar.stop();
       });
 
-      it('waits for the first words at least as long as any provider is given to answer a request', () => {
+      it('waits for the first words at least as long as any provider is given to answer a request, and then to send the first piece of its answer', () => {
         const wire = readFileSync(resolve('src/main/ai/openaiWire.ts'), 'utf8');
-        const given = [...wire.matchAll(/HEADER_TIMEOUT_MS = ([\d_]+);/g)].map((found) =>
-          Number((found[1] ?? '').replaceAll('_', '')),
-        );
+        const numbers = (pattern: RegExp): number[] =>
+          [...wire.matchAll(pattern)].map((found) => Number((found[1] ?? '').replaceAll('_', '')));
+        const headers = numbers(/HEADER_TIMEOUT_MS = ([\d_]+);/g);
+        const idle = numbers(/DEFAULT_IDLE_TIMEOUT_MS = ([\d_]+);/g);
 
-        expect(given.length).toBeGreaterThan(0);
-        expect(ANSWER_FIRST_MS).toBeGreaterThan(Math.max(...given));
+        expect(headers.length).toBeGreaterThan(0);
+        expect(idle).toHaveLength(1);
+        // The headers may take all that a provider is given, and the first piece of the answer all that it is given of silence after them.
+        expect(ANSWER_FIRST_MS).toBeGreaterThan(Math.max(...headers) + (idle[0] ?? Infinity));
+      });
+
+      it('says an answer whose headers took 119 seconds and whose first words came 41 seconds after them: it is what a provider on this PC may do', async () => {
+        const { bar, asked } = await ask();
+
+        await vi.advanceTimersByTimeAsync(160_000);
+        expect(asked.done).toBe(false);
+        bar.stream({ cardId: 'answer-1', delta: 'Blue.', done: true });
+        await vi.advanceTimersByTimeAsync(0);
+
+        expect(asked.value).toEqual({ speech: 'Blue.' });
+        bar.stop();
       });
     });
   });
