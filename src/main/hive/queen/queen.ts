@@ -185,6 +185,11 @@ export function createQueen(deps: QueenDeps): Queen {
           onEngaged: async (taskId) => {
             // The engine is free for the task once what the task before it left on the screen is put right.
             await cleaning;
+            // The task may have been cancelled while it waited, or another one may have begun: only the task that runs is
+            // taken up. The end of one that is over was told to the watch and the release before this, so taking it up now
+            // would keep it for good, and a watch that is asked about it takes the stop of its own request for the user's
+            // and stops everything.
+            if (manager.current()?.id !== taskId) return;
             worked.add(taskId);
             watch?.begin(taskId);
             idle?.begin(taskId);

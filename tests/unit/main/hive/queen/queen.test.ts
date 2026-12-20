@@ -1533,7 +1533,13 @@ describe('the Queen and the screen', () => {
 
     describe('when the next task comes before the clean-up of the held step is over', () => {
       /** A held step is on the screen; the engine says so until it is stopped, and says that it is stopped after. */
-      function holdingEngine() {
+      function holdingEngine(
+        options: {
+          idleMs?: number;
+          /** What the model does after the first task: the default is one task that looks at the screen. */
+          after?: readonly (readonly RunEvent[])[];
+        } = {},
+      ) {
         const engine = { state: 'ready' as EngineState };
         const probe: { gate: Promise<void> | null } = { gate: null };
         const stopAll = vi.fn();
@@ -1560,11 +1566,14 @@ describe('the Queen and the screen', () => {
           },
           stopAll,
           pollMs: 5,
+          ...(options.idleMs === undefined ? {} : { idleMs: options.idleMs }),
           turns: [
             ...HELD,
-            [call('use_screen', WHY, 'u2'), done],
-            [call('look_at_screen', {}, 'a2'), done],
-            [text('It is open.'), done],
+            ...(options.after ?? [
+              [call('use_screen', WHY, 'u2'), done],
+              [call('look_at_screen', {}, 'a2'), done],
+              [text('It is open.'), done],
+            ]),
           ],
         });
         return { ...built, engine, stopAll, openProbe: () => openProbe() };
@@ -1604,6 +1613,63 @@ describe('the Queen and the screen', () => {
         await queen.manager.idle();
         expect(queen.manager.list()[0]).toMatchObject({ state: 'succeeded' });
         expect(stopAll).not.toHaveBeenCalled();
+      });
+
+      /** The task that runs has asked for a look at the screen, and waits for the clean-up before it. */
+      const waitsToLook = (queen: ReturnType<typeof holdingEngine>['queen']) =>
+        vi.waitFor(() =>
+          expect(queen.manager.current()?.steps.at(-1)).toMatchObject({
+            tool: 'look at screen',
+            state: 'running',
+          }),
+        );
+
+      it('does not take up a task that was cancelled while it waited: it is not watched, nor counted as one that works the screen, and what it asked is no stop of the user', async () => {
+        const { queen, stopAll, openProbe, released } = holdingEngine({ idleMs: 150 });
+        queen.port.start(REQUEST);
+        await queen.manager.idle();
+        queen.port.start('open the file in Notepad');
+        // The new task asked for the screen and waits for the clean-up; then the user cancels it.
+        await waitsToLook(queen);
+        expect(queen.manager.control(queen.manager.current()?.id ?? '', 'cancel')).toBe(true);
+        await queen.manager.idle();
+
+        openProbe();
+        // Long enough for the engine to be asked about a takeover, if the task were watched (every 5 ms), and for the time
+        // that the engine is kept after the last task that worked the screen.
+        await new Promise((resolve) => setTimeout(resolve, 350));
+        expect(stopAll).not.toHaveBeenCalled();
+        expect(released()).toBe(1);
+        expect(queen.manager.list()[0]).toMatchObject({ state: 'cancelled' });
+      });
+
+      it('does not take up a task that was cancelled while it waited when another one has begun since, and only that one is watched and counts', async () => {
+        const { queen, stopAll, openProbe, released } = holdingEngine({
+          idleMs: 150,
+          after: [
+            [call('use_screen', WHY, 'u2'), done],
+            [call('look_at_screen', {}, 'a2'), done],
+            [call('use_screen', WHY, 'u3'), done],
+            [call('look_at_screen', {}, 'a3'), done],
+            [text('It is open.'), done],
+          ],
+        });
+        queen.port.start(REQUEST);
+        await queen.manager.idle();
+        queen.port.start('open the file in Notepad');
+        await waitsToLook(queen);
+        expect(queen.manager.control(queen.manager.current()?.id ?? '', 'cancel')).toBe(true);
+        await queen.manager.idle();
+        // Another task begins and waits for the same clean-up, which is over after that.
+        queen.port.start('open the file in Notepad again');
+        await waitsToLook(queen);
+        openProbe();
+        await queen.manager.idle();
+        expect(queen.manager.list()[0]).toMatchObject({ state: 'succeeded' });
+        expect(stopAll).not.toHaveBeenCalled();
+        // The task that was cancelled is not among those that work the screen: when the last one is over the engine goes.
+        await new Promise((resolve) => setTimeout(resolve, 350));
+        expect(released()).toBe(1);
       });
     });
   });
