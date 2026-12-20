@@ -11,6 +11,8 @@ export interface ButtonProps extends Omit<HTMLMotionProps<'button'>, 'children'>
   size?: ButtonSize;
   icon?: IconName;
   iconRight?: IconName;
+  /** A label that is wider than the room goes on over more lines, in full, and the button grows with it. */
+  wrap?: boolean;
   children?: ReactNode;
 }
 
@@ -28,6 +30,13 @@ const SIZES: Record<ButtonSize, string> = {
   lg: 'h-12 px-5 text-base gap-2.5',
 };
 
+/** The sizes of a button that may have more than a line: its height is a least, and a word wider than the room is broken. */
+const WRAPPING_SIZES: Record<ButtonSize, string> = {
+  sm: 'min-h-8 px-3 py-1 text-left text-[13px] gap-1.5 [overflow-wrap:anywhere]',
+  md: 'min-h-10 px-4 py-2 text-left text-sm gap-2 [overflow-wrap:anywhere]',
+  lg: 'min-h-12 px-5 py-2.5 text-left text-base gap-2.5 [overflow-wrap:anywhere]',
+};
+
 /** Pressable control: scales to 0.97 on press with a snappy spring. */
 export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button(
   {
@@ -35,6 +44,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
     size = 'md',
     icon,
     iconRight,
+    wrap = false,
     className = '',
     children,
     type = 'button',
@@ -49,7 +59,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
       type={type}
       whileTap={{ scale: 0.97 }}
       transition={spring.snappy}
-      className={`inline-flex shrink-0 items-center justify-center rounded-control whitespace-nowrap transition-colors duration-[var(--bk-dur-fast)] disabled:pointer-events-none disabled:opacity-50 ${VARIANTS[variant]} ${SIZES[size]} ${className}`}
+      className={`inline-flex shrink-0 items-center justify-center rounded-control transition-colors duration-[var(--bk-dur-fast)] disabled:pointer-events-none disabled:opacity-50 ${VARIANTS[variant]} ${wrap ? WRAPPING_SIZES[size] : `whitespace-nowrap ${SIZES[size]}`} ${className}`}
       {...rest}
     >
       {icon ? <Icon name={icon} size={iconSize} /> : null}

@@ -39,6 +39,32 @@ describe('Button / IconButton', () => {
     await user.click(screen.getByRole('button', { name: 'Close window' }));
     expect(onClick).toHaveBeenCalled();
   });
+
+  it.each([
+    ['sm', 'h-8', 'min-h-8'],
+    ['md', 'h-10', 'min-h-10'],
+    ['lg', 'h-12', 'min-h-12'],
+  ] as const)(
+    'keeps a label on one line at the height of the %s size, unless it may wrap: then it goes on over more lines and the button grows from that height',
+    (size, height, least) => {
+      render(
+        <>
+          <Button size={size}>Short</Button>
+          <Button size={size} wrap>
+            Wrapping
+          </Button>
+        </>,
+      );
+      const line = screen.getByRole('button', { name: 'Short' });
+      expect(line).toHaveClass(height, 'whitespace-nowrap');
+      expect(line).not.toHaveClass(least);
+      const wrapped = screen.getByRole('button', { name: 'Wrapping' });
+      // A word that is wider than the room is broken, and not let out of the button.
+      expect(wrapped).toHaveClass(least, '[overflow-wrap:anywhere]');
+      expect(wrapped).not.toHaveClass(height);
+      expect(wrapped).not.toHaveClass('whitespace-nowrap');
+    },
+  );
 });
 
 describe('Toggle', () => {

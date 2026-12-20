@@ -10,9 +10,11 @@ import type { CardAction, StatusCard } from '@shared/cards';
 import { StatusCardView } from '@renderer/assistant/cards/simple';
 import { ControllerContext } from '@renderer/assistant/context';
 import type { AssistantController } from '@renderer/assistant/controller';
+import { openAppCommand } from '@main/commands/apps-web/open-app';
 import { screenshotCommand } from '@main/commands/system-control/screenshot';
-import { ScreenshotLeftBehind } from '@main/system/types';
+import { ScreenshotLeftBehind, type AppMatch } from '@main/system/types';
 import { createFakeServices, createFakeSystem, runContext } from '../../main/commands/helpers';
+import { createHarness, runCommand } from '../../main/commands/apps-web/support';
 
 const CHOICES: CardAction[] = [
   { type: 'command', label: 'Open Visual Studio Community 2022', text: 'open vs-community' },
@@ -44,6 +46,23 @@ function show(shown: StatusCard) {
   return controller;
 }
 
+/** What cuts a text short in the markup, or keeps it on one line: none of it may be on a choice, or in it. */
+const CUTS =
+  /(^|\s)(truncate|text-ellipsis|overflow-hidden|whitespace-nowrap|line-clamp-\d+)(\s|$)/;
+
+function expectNotCut(choice: HTMLElement): void {
+  for (const element of [choice, ...Array.from(choice.querySelectorAll('*'))]) {
+    expect(element.getAttribute('class') ?? '').not.toMatch(CUTS);
+  }
+}
+
+function hit(name: string, score: number): AppMatch {
+  return {
+    app: { name, key: name.toLowerCase(), kind: 'shortcut', target: `C:\\Start Menu\\${name}.lnk` },
+    score,
+  };
+}
+
 describe('the card of a result with choices', () => {
   it('lets the choices go under the words, in rows of their own, instead of out of the card', () => {
     show(card());
@@ -68,12 +87,41 @@ describe('the card of a result with choices', () => {
     expect(column).toHaveClass('basis-48');
   });
 
-  it('cuts a label that is wider than the card, and still names the choice in full', () => {
+  it('lets a label that is wider than the card go on over more lines, in full, and does not cut it: the button grows with it', () => {
     const label = `Open ${'Visual Studio '.repeat(12)}Preview`;
     show(card({ actions: [{ type: 'command', label, text: 'open vs' }] }));
     const button = screen.getByRole('button', { name: label });
     expect(button).toHaveClass('max-w-full');
-    expect(screen.getByText(label)).toHaveClass('truncate');
+    // The whole of the label is what the button shows, and its height is a least: it is not that of one line.
+    expect(button.textContent).toBe(label);
+    expect(button).toHaveClass('min-h-8');
+    expect(button).not.toHaveClass('h-8');
+    // A name with no space in it is broken where it must be, and is not let out of the card.
+    expect(button).toHaveClass('[overflow-wrap:anywhere]');
+    expectNotCut(button);
+  });
+
+  it('shows every choice that the command offers in full, so that apps whose names differ only at the end can be told apart', async () => {
+    const names = ['Production', 'Development', 'Staging'].map(
+      (stage) =>
+        `Microsoft SQL Server 2022 Integration Services Enterprise Data Transformation and Migration Console ${stage}`,
+    );
+    const harness = createHarness({
+      system: {
+        findApps: () => Promise.resolve(names.map((name, place) => hit(name, 0.9 - place / 100))),
+      },
+    });
+    const result = await runCommand(openAppCommand, { query: 'sql server' }, harness);
+    const [made] = result.cards;
+    if (made?.kind !== 'status') throw new Error('the command did not make a card of a status');
+    show(made);
+
+    const buttons = screen.getAllByRole('button');
+    // Each of them shows the whole of its name, down to the word that tells it from the others.
+    expect(buttons.map((button) => button.textContent)).toEqual(
+      names.map((name) => `Open ${name}`),
+    );
+    for (const button of buttons) expectNotCut(button);
   });
 
   it('runs the choice that is pressed, and no other', async () => {

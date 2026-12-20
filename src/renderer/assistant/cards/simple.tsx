@@ -53,14 +53,16 @@ export function StatusCardView({ card, index }: { card: StatusCard; index: numbe
       {actions.length === 0 ? null : (
         <div className="ml-auto flex max-w-full min-w-0 flex-wrap justify-end gap-2">
           {actions.map((action) => (
+            // A choice is shown in full, on as many lines as it takes: names that differ only at the end are told apart by it.
             <Button
               key={`${action.type}-${action.label}`}
               size="sm"
               variant="secondary"
+              wrap
               className="max-w-full"
               onClick={() => void controller.runAction(action)}
             >
-              <span className="truncate">{action.label}</span>
+              {action.label}
             </Button>
           ))}
         </div>
