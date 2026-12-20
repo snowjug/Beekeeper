@@ -34,7 +34,8 @@ voice (the 1.2 seconds at the most, the first 0.3 of them from before it was tol
 recognizer you chose is ready (3 seconds in all at the most) are given to that recognizer as the start of your request, like what
 you say after it: they go to a service only if that recognizer is in the cloud (Azure Speech), and they are never saved. The wake word listens
 locally and forwards audio to the recognizer only while someone is speaking, and acts only on a finished result. The speech models are loaded into memory
-only while you use them and are released after three idle minutes.
+only while you use them and are released after three idle minutes (the wake word's own model stays loaded while it listens, and for fifteen minutes after you
+turn it off or pause it).
 
 ## What can use the network
 

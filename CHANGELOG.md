@@ -834,14 +834,17 @@ All notable changes to Beekeeper are documented here. The format follows
   that hid the prose after it.
 - **A conversation waits for an answer as long as a provider on this PC may take to begin one.** It waited 60 seconds, so an answer from a
   local model that began after 65 seconds (its model is loaded from the disk for the first question, and it is allowed 120 seconds for
-  the headers) was shown and never said. It waits 150 seconds for the first words and 60 seconds between words.
+  the headers, and then 60 seconds of silence before the first words) was shown and never said. It waits 210 seconds for the first
+  words and 60 seconds between words.
 - **Unlocking the PC, or resuming it, puts back only the shortcuts of Beekeeper.** It dropped every shortcut of the application, and the
   Esc that cancels a dictation was lost when the PC was locked during one.
 - **A voice request that waited for a speech pack, or for the small offline model, goes on when it is there.** A pack that Settings
   installed while the offer was on the bar was answered as ready with no event, so the Download button left the request stranded and
   offered itself again; the answer to the request is followed like any event now. A capture that is asked for while Settings is
   downloading a pack goes on when the download is over. A download that was stopped, or whose notice another has replaced, no longer
-  writes over the newer notice (a microphone that could not be opened, say).
+  writes over the newer notice (a microphone that could not be opened, say). A request whose download could not be asked for says
+  so and is not followed any more: a pack that Settings installed later no longer clears that notice and opens the microphone for a
+  request that you were told had failed.
 - **Waiting for a change in a window holds the earlier read to the rules as they are now.** What the earlier read held of a program that
   you had marked, since, as never to be looked at (a frame or a web view that another process shows) was compared with the later read and
   could be told as gone. It is left out of the comparison, as it is of the later read, and the wait says that part of it was left out
@@ -875,6 +878,9 @@ All notable changes to Beekeeper are documented here. The format follows
   counts down or an action runs, a request that is no more than a stop (`stop`, `cancel`, `never mind`, `forget that`) is the stop, typed or
   spoken, and the memory is not asked; forget a memory then with `forget number 2` or the button of its card. What you say to the question
   of a task and that is a stop is sent as `stop`, and not as the words that were said.
+- **The offline speech model of the bar is given back after three idle minutes, as README.md and PRIVACY.md say.** It was kept ten
+  minutes (about 150 MB). The wake word, which listens in the background, keeps its own model while it listens and for fifteen
+  minutes after you turn it off or pause it; the documents say so now.
 - **Ending the screen engine leaves its input open while taskkill works.** The input was closed first; a program that ends with its
   input could be gone before taskkill looked, taskkill answered "not there", and what the program had started was not ended.
 

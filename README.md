@@ -150,7 +150,9 @@ downloaded once from the first-run tour (or Settings > Voice) and verified again
 | Fast recognition (Whisper base)      | ~160 MB | Quicker, fine for clear English; Hindi is rougher                                       |
 | Light offline model (Vosk)           | ~40 MB  | The small 1.0 recogniser (English), still available; it is also used for the wake word  |
 
-The models are loaded when you start talking and **released after three idle minutes**, so an idle Beekeeper stays small.
+The models are loaded when you start talking and **released after three idle minutes**, so an idle Beekeeper stays small (the
+wake word, when you turn it on, keeps its own small model loaded while it listens, and for fifteen minutes after you turn it off
+or pause it).
 Prefer the cloud? In Settings > Voice you can choose Azure or **ElevenLabs** (your own API key and voice ID).
 
 Say things the way you speak: _"What's the weather in Mumbai tomorrow?"_ · _"मुंबई में कल मौसम कैसा रहेगा?"_ ·
@@ -683,7 +685,8 @@ Measured on the packaged 1.1 build (Windows 11, 1920×1080 at 150 % scaling, Int
 | Idle CPU, wake word on (opt-in)    | < 3 %    | 1.6-3.2 % (measured on 1.0.0; about 380 MB, the voice model stays loaded) |
 
 The speech models are the heavy part, which is why they are loaded on demand and released after three idle minutes
-(`BEEKEEPER_SPEECH_IDLE_MS` changes that):
+(`BEEKEEPER_SPEECH_IDLE_MS` changes that; the wake word's own model is kept while it listens, and for fifteen minutes after it is
+turned off or paused):
 
 | Speech model               | When it is loaded                         | Extra memory | Time                                                                                      |
 | -------------------------- | ----------------------------------------- | ------------ | ----------------------------------------------------------------------------------------- |
