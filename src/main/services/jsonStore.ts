@@ -12,10 +12,14 @@ export interface JsonStoreOptions<T> {
   parse?: (raw: unknown) => T;
   /** Delay before a change is written to disk. Default 200 ms. */
   debounceMs?: number;
+  /** Delay before a write that failed is tried again, with nothing changed since. Default 5 s. */
+  retryMs?: number;
   logger?: Logger;
 }
 
 const RETRYABLE = new Set(['EPERM', 'EBUSY', 'EACCES']);
+/** The longest wait between two tries of a write that keeps failing. */
+const MAX_RETRY_MS = 60_000;
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -24,17 +28,25 @@ function sleep(ms: number): Promise<void> {
 /**
  * Small persistent JSON document: synchronous reads, debounced atomic writes.
  * Windows (antivirus, OneDrive) can briefly lock files, so renames are retried.
+ * A write that fails is told (`flush` says whether what was changed is on disk) and is not forgotten: the change stays
+ * pending, is written again after a while, and at the end of the process.
  */
 export class JsonStore<T> {
   private value: T;
   private timer: NodeJS.Timeout | null = null;
   private writing: Promise<void> = Promise.resolve();
-  private dirty = false;
+  /** Goes up at every change. The file holds `persisted` of it; what is above that is waiting to be written. */
+  private version = 0;
+  private persisted = 0;
+  /** How many writes failed one after the other. */
+  private failures = 0;
   private readonly debounceMs: number;
+  private readonly retryMs: number;
   private readonly logger: Logger;
 
   constructor(private readonly options: JsonStoreOptions<T>) {
     this.debounceMs = options.debounceMs ?? 200;
+    this.retryMs = options.retryMs ?? 5_000;
     this.logger = options.logger ?? silentLogger;
     this.value = this.load();
   }
@@ -46,23 +58,27 @@ export class JsonStore<T> {
   /** Replaces the value and schedules a write. */
   set(next: T): void {
     this.value = next;
-    this.schedule();
+    this.changed();
   }
 
   /** Mutates in place (or returns a replacement) and schedules a write. */
   update(mutate: (current: T) => T | void): T {
     const result = mutate(this.value);
     if (result !== undefined) this.value = result;
-    this.schedule();
+    this.changed();
     return this.value;
   }
 
-  /** Writes pending changes now. */
-  async flush(): Promise<void> {
+  /**
+   * Writes pending changes now, and says whether what was changed before this call is on disk when it returns: false when the write
+   * failed (the failure is in the log, the change is still pending, and it is written again after a while). Never throws.
+   */
+  async flush(): Promise<boolean> {
     if (this.timer) {
       clearTimeout(this.timer);
       this.timer = null;
     }
+    const target = this.version;
     this.writing = this.writing
       .then(() => this.write())
       .catch((error: unknown) => {
@@ -71,8 +87,14 @@ export class JsonStore<T> {
           basename(this.options.filePath),
           failureForLog(error),
         );
+        // Nothing may be changed to make the write go: it is tried again on its own, so that a change that could not be written is not
+        // left for the end of the process, and each try is later than the one before (to a minute at most) so that a disk that stays
+        // out of reach does not fill the log.
+        this.failures += 1;
+        this.schedule(Math.min(this.retryMs * 2 ** (this.failures - 1), MAX_RETRY_MS));
       });
     await this.writing;
+    return this.persisted >= target;
   }
 
   /** Synchronous best-effort flush for process exit. */
@@ -81,11 +103,12 @@ export class JsonStore<T> {
       clearTimeout(this.timer);
       this.timer = null;
     }
-    if (!this.dirty) return;
+    if (this.persisted === this.version) return;
+    const version = this.version;
     try {
       mkdirSync(dirname(this.options.filePath), { recursive: true });
       writeFileSync(this.options.filePath, this.serialize(), 'utf8');
-      this.dirty = false;
+      this.persisted = version;
     } catch (error) {
       this.logger.error(
         'JsonStore sync write failed',
@@ -99,13 +122,17 @@ export class JsonStore<T> {
     return `${JSON.stringify(this.value, null, 2)}\n`;
   }
 
-  private schedule(): void {
-    this.dirty = true;
+  private changed(): void {
+    this.version += 1;
+    this.schedule(this.debounceMs);
+  }
+
+  private schedule(delayMs: number): void {
     if (this.timer) return;
     this.timer = setTimeout(() => {
       this.timer = null;
       void this.flush();
-    }, this.debounceMs);
+    }, delayMs);
     this.timer.unref();
   }
 
@@ -131,23 +158,24 @@ export class JsonStore<T> {
   }
 
   private async write(): Promise<void> {
-    if (!this.dirty) return;
+    if (this.persisted === this.version) return;
     const { filePath } = this.options;
     const temp = `${filePath}.tmp`;
+    // What is written is what the value is now, and it is the file's only when the file has been replaced: a change that comes in while
+    // this is written is above `version` and waits for its own write.
+    const version = this.version;
     const data = this.serialize();
-    this.dirty = false;
     mkdirSync(dirname(filePath), { recursive: true });
     await writeFile(temp, data, 'utf8');
     for (let attempt = 0; ; attempt += 1) {
       try {
         await rename(temp, filePath);
+        this.persisted = version;
+        this.failures = 0;
         return;
       } catch (error) {
         const code = (error as NodeJS.ErrnoException).code ?? '';
-        if (!RETRYABLE.has(code) || attempt >= 5) {
-          this.dirty = true;
-          throw error;
-        }
+        if (!RETRYABLE.has(code) || attempt >= 5) throw error;
         await sleep(40 * (attempt + 1));
       }
     }

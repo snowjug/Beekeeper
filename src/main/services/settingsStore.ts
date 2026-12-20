@@ -14,6 +14,8 @@ export interface SettingsStoreOptions {
   filePath: string;
   logger?: Logger;
   debounceMs?: number;
+  /** How long before a write that failed is tried again (see `JsonStore`). */
+  retryMs?: number;
 }
 
 /** Validated, persisted settings with change notifications ("apply live without restart"). */
@@ -28,6 +30,7 @@ export class SettingsStore {
       parse: parseStoredSettings,
       logger: options.logger ?? silentLogger,
       ...(options.debounceMs === undefined ? {} : { debounceMs: options.debounceMs }),
+      ...(options.retryMs === undefined ? {} : { retryMs: options.retryMs }),
     });
   }
 
@@ -58,7 +61,8 @@ export class SettingsStore {
     };
   }
 
-  flush(): Promise<void> {
+  /** Writes what is waiting, and says whether what was changed before this call is on disk (see `JsonStore.flush`). Never throws. */
+  flush(): Promise<boolean> {
     return this.store.flush();
   }
 
