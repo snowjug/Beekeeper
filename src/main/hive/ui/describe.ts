@@ -81,7 +81,9 @@ const plain = (text: string): string => asRead(text).toLowerCase().replace(/\s+/
 
 /**
  * The controls that every one of the words is in the name or the kind of: the one called exactly so first, then those
- * whose name begins with it, then the rest, each group in the order of the window.
+ * whose name begins with it, then the rest, each group in the order of the window. A control is looked for by the whole of
+ * its name, as far as the helper kept it, and not by what is shown of it: a name that is shown cut short may hold the words that
+ * are looked for past the cut (the name of a file at the end of a long label). Only what is shown of a name is ever told.
  */
 function rank(controls: readonly UiControl[], find: string): Found[] {
   const wanted = plain(find);
@@ -89,7 +91,7 @@ function rank(controls: readonly UiControl[], find: string): Found[] {
   const words = wanted.split(' ');
   const scored: Array<Found & { score: number }> = [];
   controls.forEach((control, at) => {
-    const name = plain(control.name);
+    const name = plain(control.fullName ?? control.name);
     const both = `${name} ${plain(control.kind)}`.trim();
     if (!words.every((word) => both.includes(word))) return;
     const score =
