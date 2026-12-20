@@ -903,6 +903,11 @@ All notable changes to Beekeeper are documented here. The format follows
   was drawn just before you took over stays until it goes away by itself, as every mark does.
 - **Ending the screen engine leaves its input open while taskkill works.** The input was closed first; a program that ends with its
   input could be gone before taskkill looked, taskkill answered "not there", and what the program had started was not ended.
+- **A process number that another program was given since is not judged as the process that was read.** A frame or a web view of
+  another process of a window is judged by the program that runs it, which is asked for after the read; the number of a process that
+  had ended goes to the next program that starts, so the number of a program you had marked as never to be looked at could be judged
+  as a program that is looked at, and what the read had of it stayed in the read. A process that started after the read began is
+  left out of that read, with the notice that part of the window was left out.
 
 ## [1.1.1] - 2026-11-11
 

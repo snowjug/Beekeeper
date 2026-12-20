@@ -755,6 +755,22 @@ shell that the app uses. It does not say what real programs give to UI Automatio
     web view, and a wait says that it read the window in part. Remove the rule: the page is read again. Write down which programs
     showed a web view, and whether a program that is not on your list was ever refused. Open Calculator (a program of the
     store) and ask `which buttons are in this window`: the buttons are listed, and nothing is said of another program.
+15. The number of a process that ended goes to the next program that starts. What a program shows in the window of another
+    (step 14) is judged by the program that showed it, which the app asks Windows for after the window was read, so a refused program
+    whose number was given to another program meanwhile must not be judged as that program. The app asks when each of those
+    processes began, and tells nothing of one that began at or after the moment that the read began: what belongs to it is left
+    out, as what belongs to a program that may not be looked at is. `npm run verify:windows` makes the check that finds out whether
+    the time that Windows gives for the start of a process is read right (the row
+    `[VI-10] tells the program that a process runs when it began before the moment that it is asked since, and nothing when it began after`):
+    it starts a throw-away PowerShell
+    and asks the probe about it since a moment five seconds before it started (the probe must say nothing) and five seconds after
+    (it must say `powershell.exe`). It must say PASS. By hand you can only see that the rule does not leave out what it should
+    read: open an app that shows a web view (as in step 14), wait until the page has loaded and ask `summarise this window`: the
+    page is read, and the answer does not say that part of the window was left out. Then launch the app again and ask at once, in
+    one request (`open the new Outlook and summarise this window`): while the web view is still starting the answer may say that
+    part of the window belongs to another program and was left out; ask again a moment later: the page is read. Write down which
+    apps, if any, were left out for good. The race itself cannot be made on purpose: if an answer says that part of the window was
+    left out for a program that you did not refuse, write down which program was starting or closing at that moment.
 
 The script of step 7:
 
