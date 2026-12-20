@@ -234,14 +234,18 @@ describe('ui-tree.ps1', () => {
     expect(CODE).not.toContain('valueCut');
   });
 
-  it('says what the title of the window was when it was done, and a window that is gone by then is not read', () => {
+  it('says what the title of the window was when it was done, and a window that cannot say it again is no window that is gone', () => {
     const walked = CODE.indexOf('while (($queue.Count -gt 0');
     const asked = CODE.indexOf('$nameNow = $window.Current.Name');
     expect(walked).toBeGreaterThan(0);
     expect(asked).toBeGreaterThan(walked);
     expect(CODE).toMatch(
-      /\$titleEnd = \[string\]\$nameNow\s*\} catch \{ Exit-Failure 'not-found' 'That window is gone\.' \}/,
+      /\$titleEnd = \[string\]\$nameNow\s*\$titleEndJson = ConvertTo-JsonString \$titleEnd\s*\} catch \{ \}/,
     );
+    // A name that cannot be read again is told as null (the caller does not use such a read), and never as a window that is gone.
+    expect(CODE).toContain("$titleEndJson = 'null'");
+    expect(CODE).toContain(`',"titleEnd":' + $titleEndJson`);
+    expect(CODE.slice(asked)).not.toMatch(/Exit-Failure/);
   });
 
   it('only looks: no control is pressed, switched, opened, filled in or moved, and nothing is started or written', () => {

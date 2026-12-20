@@ -15,17 +15,19 @@ param(
 # (name, kind, rectangle, state, the id that the program gives it for as long as it is there) and the words that its
 # documents and edit boxes SHOW (only what is visible: the text that was scrolled out of sight is not read). A password
 # box, a box whose name says it holds a secret, and a box that cannot be told from one that does (a property that it is told
-# by cannot be read) is listed by its kind, its place and whether it is enabled alone: no name, no id and no words. The numbers bound what comes
-# back: `truncated` says that the window held more controls than were read (more than the limit of controls, or than were
-# visited, or the time ran out, or the depth that is gone to was reached with something under it): the ones near the end of
-# the list are missing. `failed` says that a step of the walk failed (a node that could not be read, a first child or a next
-# sibling that could not be asked for): controls may be missing anywhere. `textCut` says that words were left out.
-# `unreadable` says that Windows did not let this program read the window at all (a program that runs with more rights is
-# not read by one that does not). A property that cannot be read is told by PowerShell as $null and not as an error (a catch
-# is never reached for it): every property that is read is checked for that, and what gave nothing is a read that failed.
-# Every word is something an app or a page chose: the caller treats it all as data.
+# by cannot be read) is listed by its kind, its place and whether it is enabled alone: no name, no id and no words. The
+# numbers bound what comes back: `truncated` says that the window held more controls than were read (more than the limit of
+# controls, or than were visited, or the time ran out, or the depth that is gone to was reached with something under it): the
+# ones near the end of the list are missing. `failed` says that a step of the walk failed (a node that could not be read, a first
+# child or a next sibling that could not be asked for, a state that could not be read): controls may be missing anywhere.
+# `textCut` says that words were left out. `titleEnd` is the title of the window when the walk was over, and null when that
+# could not be read: the caller does not use such a read. `unreadable` says that Windows did not let this program read the
+# window at all (a program that runs with more rights is not read by one that does not). A property that cannot be read is
+# told by PowerShell as $null and not as an error (a catch is never reached for it): every property that is read is checked
+# for that, and what gave nothing is a read that failed. Every word is something an app or a page chose: the caller treats it
+# all as data.
 #
-#   data: {"window":{"handle","pid","title","app","x","y","width","height"},
+#   data: {"window":{"handle","pid","title","titleEnd","app","x","y","width","height"},
 #          "controls":[{"id","name","kind","x","y","width","height","enabled","focused","state","nameCut"}],
 #          "texts":[{"control","text"}], "truncated":true|false, "failed":true|false, "textCut":true|false, "unreadable":true|false}
 #
@@ -134,28 +136,35 @@ function Get-RuntimeId {
 }
 
 # "on", "off" or "mixed" for something that can be switched, "selected" for a chosen item, "expanded" or "collapsed" for
-# something that opens; empty when the control has none of these or the program does not say.
+# something that opens; empty when the control has none of these or the program does not say. PowerShell gives $null, and no
+# error, for a state that cannot be read: that is no state (and not a state that is mixed, or none), and a state that cannot be
+# asked for at all is the same. Both are empty, and $script:stateUnread says that a step failed.
 function Get-State {
   param($Element)
+  $script:stateUnread = $false
   try {
     $toggle = $null
     if ($Element.TryGetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern, [ref]$toggle)) {
-      $value = [string]$toggle.Current.ToggleState
-      if ($value -eq 'On') { return 'on' }
-      if ($value -eq 'Off') { return 'off' }
+      $value = $toggle.Current.ToggleState
+      if ($null -eq $value) { throw 'A state cannot be read.' }
+      if ([string]$value -eq 'On') { return 'on' }
+      if ([string]$value -eq 'Off') { return 'off' }
       return 'mixed'
     }
     $item = $null
     if ($Element.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern, [ref]$item)) {
-      if ($item.Current.IsSelected) { return 'selected' }
+      $selected = $item.Current.IsSelected
+      if ($null -eq $selected) { throw 'A state cannot be read.' }
+      if ($selected) { return 'selected' }
     }
     $folding = $null
     if ($Element.TryGetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern, [ref]$folding)) {
-      $value = [string]$folding.Current.ExpandCollapseState
-      if ($value -eq 'Expanded') { return 'expanded' }
-      if ($value -eq 'Collapsed') { return 'collapsed' }
+      $value = $folding.Current.ExpandCollapseState
+      if ($null -eq $value) { throw 'A state cannot be read.' }
+      if ([string]$value -eq 'Expanded') { return 'expanded' }
+      if ([string]$value -eq 'Collapsed') { return 'collapsed' }
     }
-  } catch { }
+  } catch { $script:stateUnread = $true }
   return ''
 }
 
@@ -367,7 +376,11 @@ while (($queue.Count -gt 0 -or $later.Count -gt 0) -and -not $truncated) {
             $idText = Get-RuntimeId $child
             $nameCut = $name.Length -gt $maxNameChars
             $name = Cut-Text $name $maxNameChars
-            if ($stateKinds -contains $kind) { $state = Get-State $child }
+            if ($stateKinds -contains $kind) {
+              $state = Get-State $child
+              # A state that cannot be read is no state: the control is listed without one, and the read says that a step failed.
+              if ($script:stateUnread) { $partial = $true }
+            }
           }
           $controls.Add('{"id":' + (ConvertTo-JsonString $idText) + ',"name":' + (ConvertTo-JsonString $name) +
             ',"kind":' + (ConvertTo-JsonString $kind) + ',' + (Get-RectJson $rect) +
@@ -413,19 +426,26 @@ while (($queue.Count -gt 0 -or $later.Count -gt 0) -and -not $truncated) {
 if ($controls.Count -eq 0 -and ($failedReads -gt 0 -or $visits -eq 0)) { $unreadable = $true }
 
 if ($null -eq $title) { $title = '' }
-# The title once the reading is over: a window that was another by then was read as two, and the caller does not use it.
+# The title once the reading is over: a window that was another by then was read as two, and the caller does not use it. A name
+# that cannot be read again (PowerShell gives $null, and no error, for it, and a window that is gone gives the same) is no title to
+# confirm the read by: it is told as null, which is neither a window that is gone nor a read that is whole, and the caller does not
+# use that read either.
 $titleEnd = $title
-if (-not $unreadable) {
+$titleEndJson = 'null'
+if ($unreadable) {
+  $titleEndJson = ConvertTo-JsonString $titleEnd
+} else {
   try {
     $nameNow = $window.Current.Name
     if ($null -eq $nameNow) { throw 'The window cannot be read.' }
     $titleEnd = [string]$nameNow
-  } catch { Exit-Failure 'not-found' 'That window is gone.' }
+    $titleEndJson = ConvertTo-JsonString $titleEnd
+  } catch { }
 }
 $appJson = 'null'
 if ($null -ne $app) { $appJson = ConvertTo-JsonString $app }
 Write-Result ('{"window":{"handle":"' + $WindowHandle + '","pid":' + $ProcessId + ',"title":' + (ConvertTo-JsonString $title) +
-  ',"titleEnd":' + (ConvertTo-JsonString $titleEnd) +
+  ',"titleEnd":' + $titleEndJson +
   ',"app":' + $appJson + ',' + (Get-RectJson $windowRect) + '},"controls":[' + ($controls -join ',') + '],"texts":[' +
   ($texts -join ',') + '],"truncated":' + (ConvertTo-JsonBool $truncated) + ',"failed":' + (ConvertTo-JsonBool $partial) +
   ',"textCut":' + (ConvertTo-JsonBool $textCut) + ',"unreadable":' + (ConvertTo-JsonBool $unreadable) + '}')

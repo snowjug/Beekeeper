@@ -384,6 +384,10 @@ export interface WalkNode {
   fails?: readonly string[];
   /** The label that the box is bound to cannot be read (its `Current` fails). */
   labelFails?: boolean;
+  /** What the node says it is switched to, selected in or open to (whichever of `toggle`, `selected` and `expand` it has) cannot be read. */
+  stateFails?: boolean;
+  /** The node cannot be asked for its patterns at all. */
+  patternsThrow?: boolean;
   firstChildThrows?: boolean;
   nextSiblingThrows?: boolean;
   /** Asking for the next sibling gives this node again, for ever. */
@@ -460,7 +464,8 @@ export interface WalkFacts {
   textCut?: boolean;
   unreadable?: boolean;
   title?: string;
-  titleEnd?: string;
+  /** What the window is called when the walk is over; null: that could not be read. */
+  titleEnd?: string | null;
   /** The script gave up with this code, and made no reply that counts. */
   exit?: string;
 }
@@ -624,6 +629,24 @@ export const WALK_CASES: readonly WalkCase[] = [
         { state: 'off' },
       ],
     },
+  },
+  // PowerShell gives $null, and no error, for a state that cannot be read: it is not a state that is mixed (or not selected, or
+  // neither open nor shut). The control is listed, with no state, and the read says that a step of it failed.
+  ...(
+    [
+      ['a toggle', { id: 'Switch', kind: 'CheckBox', toggle: 'On' }],
+      ['a selection', { id: 'Item', kind: 'ListItem', selected: true }],
+      ['an expansion', { id: 'Branch', kind: 'TreeItem', expand: 'Expanded' }],
+    ] as const
+  ).map(([what, node]): WalkCase => ({
+    key: `${what} whose state cannot be read is listed with no state, and the read is not whole: it is not a state that is mixed, or none`,
+    nodes: [{ ...node, parent: 'root', stateFails: true }],
+    facts: { listed: [node.id], controls: [{ state: '' }], failed: true },
+  })),
+  {
+    key: 'a control that cannot be asked for its patterns is listed with no state, and the read is not whole',
+    nodes: [{ id: 'Press', parent: 'root', kind: 'Button', patternsThrow: true }],
+    facts: { listed: ['Press'], controls: [{ state: '' }], failed: true },
   },
   {
     key: 'a control that cannot say its id is listed without one',
@@ -1251,17 +1274,20 @@ export const WALK_CASES: readonly WalkCase[] = [
     setup: { title: 'Before', rootName: 'After' },
     facts: { listed: ['A'], title: 'Before', titleEnd: 'After' },
   },
+  // PowerShell gives $null, and no error, for a name that cannot be read: a window of which the name cannot be read again when the
+  // walk is over is not a window that is gone, and has no title that confirms the read. The reply says that the title is nothing,
+  // and the reader does not use a read that cannot be confirmed.
   {
-    key: 'a window that cannot be asked for its description again when the walk is over is gone',
+    key: 'a window that cannot be asked for its description again when the walk is over has no title to confirm the read by, and is not told to be gone',
     nodes: [{ id: 'A', parent: 'root' }],
     setup: { title: 'Before', rootCurrentThrowsAtEnd: true },
-    facts: { exit: 'not-found' },
+    facts: { listed: ['A'], title: 'Before', titleEnd: null },
   },
   {
-    key: 'a window that cannot be asked for its name again when the walk is over is gone',
+    key: 'a window that cannot be asked for its name again when the walk is over has no title to confirm the read by, and is not told to be gone',
     nodes: [{ id: 'A', parent: 'root' }],
     setup: { title: 'Before', rootEndFails: ['Name'] },
-    facts: { exit: 'not-found' },
+    facts: { listed: ['A'], title: 'Before', titleEnd: null },
   },
   {
     key: 'a provider that gives the same sibling again and again is stopped by the limit of controls',
@@ -1293,7 +1319,7 @@ export interface UiTreeOutcome {
 }
 
 interface WalkReply {
-  window: { title: string; titleEnd: string };
+  window: { title: string; titleEnd: string | null };
   controls: WalkControl[];
   texts: WalkText[];
   truncated: boolean;
@@ -1413,11 +1439,26 @@ namespace Fixture
     }
     public class ValueCurrent { public string Value; }
     public class ValueProvider { public ValueCurrent Current = new ValueCurrent(); }
-    public class ToggleCurrent { public string ToggleState; }
+    public class ToggleCurrent
+    {
+        public string ToggleStateText;
+        public bool Fails;
+        public string ToggleState { get { if (Fails) { throw new System.InvalidOperationException("the state cannot be read"); } return ToggleStateText; } }
+    }
     public class ToggleProvider { public ToggleCurrent Current = new ToggleCurrent(); }
-    public class SelectionCurrent { public bool IsSelected; }
+    public class SelectionCurrent
+    {
+        public bool IsSelectedValue;
+        public bool Fails;
+        public bool IsSelected { get { if (Fails) { throw new System.InvalidOperationException("the state cannot be read"); } return IsSelectedValue; } }
+    }
     public class SelectionItemProvider { public SelectionCurrent Current = new SelectionCurrent(); }
-    public class ExpandCurrent { public string ExpandCollapseState; }
+    public class ExpandCurrent
+    {
+        public string ExpandCollapseStateText;
+        public bool Fails;
+        public string ExpandCollapseState { get { if (Fails) { throw new System.InvalidOperationException("the state cannot be read"); } return ExpandCollapseStateText; } }
+    }
     public class ExpandCollapseProvider { public ExpandCurrent Current = new ExpandCurrent(); }
     public class Element
     {
@@ -1468,6 +1509,7 @@ namespace Fixture
         public bool RuntimeIdThrows;
         public bool CurrentThrows;
         public bool FirstChildThrows;
+        public bool PatternsThrow;
         public bool NextSiblingThrows;
         public bool SiblingsLoop;
         public int SiblingDelayMs;
@@ -1501,6 +1543,7 @@ namespace Fixture
         }
         public override bool TryGetCurrentPattern(System.Windows.Automation.AutomationPattern pattern, out object result)
         {
+            if (PatternsThrow) { throw new System.InvalidOperationException("the patterns of the node cannot be asked for"); }
             if (pattern == System.Windows.Automation.TogglePattern.Pattern) { result = Toggle; return Toggle != null; }
             if (pattern == System.Windows.Automation.SelectionItemPattern.Pattern) { result = Selection; return Selection != null; }
             if (pattern == System.Windows.Automation.ExpandCollapsePattern.Pattern) { result = Expand; return Expand != null; }
@@ -1666,6 +1709,7 @@ function New-StandInTree {
     $node.RuntimeIdThrows = [bool]$one.idThrows
     $node.CurrentThrows = [bool]$one.currentThrows
     $node.FirstChildThrows = [bool]$one.firstChildThrows
+    $node.PatternsThrow = [bool]$one.patternsThrow
     $node.NextSiblingThrows = [bool]$one.nextSiblingThrows
     $node.SiblingsLoop = [bool]$one.siblingsLoop
     if ($null -ne $one.siblingDelayMs) { $node.SiblingDelayMs = [int]$one.siblingDelayMs }
@@ -1681,15 +1725,18 @@ function New-StandInTree {
     }
     if ($null -ne $one.toggle) {
       $node.Toggle = New-Object Fixture.ToggleProvider
-      $node.Toggle.Current.ToggleState = [string]$one.toggle
+      $node.Toggle.Current.ToggleStateText = [string]$one.toggle
+      $node.Toggle.Current.Fails = [bool]$one.stateFails
     }
     if ($null -ne $one.selected) {
       $node.Selection = New-Object Fixture.SelectionItemProvider
-      $node.Selection.Current.IsSelected = [bool]$one.selected
+      $node.Selection.Current.IsSelectedValue = [bool]$one.selected
+      $node.Selection.Current.Fails = [bool]$one.stateFails
     }
     if ($null -ne $one.expand) {
       $node.Expand = New-Object Fixture.ExpandCollapseProvider
-      $node.Expand.Current.ExpandCollapseState = [string]$one.expand
+      $node.Expand.Current.ExpandCollapseStateText = [string]$one.expand
+      $node.Expand.Current.Fails = [bool]$one.stateFails
     }
     $byId[[string]$one.id] = $node
   }

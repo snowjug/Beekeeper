@@ -336,6 +336,16 @@ describe('a reply that is not about the window that was asked for', () => {
     expect(logger.warn).toHaveBeenCalled();
   });
 
+  it('is not used when the title at the end could not be read: it is no window that is gone, and a read that nothing confirms', async () => {
+    const { reader, logger } = setup(
+      reply({
+        window: { handle: '197432', pid: 4242, title: 'Inbox', titleEnd: null, app: 'a', ...WHERE },
+      }),
+    );
+    expect(await codeOf(reader.read(TARGET, SIGNAL))).toBe('changed');
+    expect(logger.warn).toHaveBeenCalled();
+  });
+
   it.each([
     ['the same title', 'Inbox'],
     ['a title that differs in what cannot be seen and in spaces', ' In\u200bbox  '],
