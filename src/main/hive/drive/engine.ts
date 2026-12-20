@@ -189,6 +189,11 @@ export class DeskDiveEngine implements DesktopPort {
     return this.beginning !== null || this.client?.closed === false;
   }
 
+  /** Whether a program that was ended is not gone yet: it is asked to stop on its own time, and until it has gone its file is held. */
+  get ending(): boolean {
+    return this.retiring.size > 0;
+  }
+
   private get timeouts(): DeskDiveTimeouts {
     return { ...DEFAULT_TIMEOUTS, ...this.deps.timeouts };
   }

@@ -2022,6 +2022,25 @@ describe('letting the program go, and when it may not start', () => {
   });
 
   describe('when the program is ended and must be gone before the next thing is done', () => {
+    it('says that a program is ending from the moment that it is ended until it has gone', async () => {
+      const { engine, launcher, signal } = setup();
+      launcher.slowToGo = true;
+      expect(engine.ending).toBe(false);
+      await engine.state(signal);
+      expect(engine.ending).toBe(false);
+      const proc = launcher.last;
+
+      engine.release();
+      await settle();
+      expect(proc.killed).toBe(true);
+      expect(engine.running).toBe(false);
+      expect(engine.ending).toBe(true);
+
+      proc.exit('gone');
+      await settle();
+      expect(engine.ending).toBe(false);
+    });
+
     it('waits until the program has really gone', async () => {
       const { engine, launcher, signal } = setup();
       launcher.slowToGo = true;
