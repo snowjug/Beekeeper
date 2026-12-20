@@ -751,6 +751,55 @@ describe('telling the listeners of a session that ends in the middle of it', () 
   });
 });
 
+describe('a connection whose hooks throw', () => {
+  it('is closed, and the session says that it could not open, when it cannot be listened to: no orphan connection is left live', async () => {
+    const world = setup();
+    world.provider.mode = 'later';
+    const opening = world.session.open();
+    const connection = world.provider.deliver();
+    connection.onEvent = () => {
+      throw new Error(`the subscription failed: ${LEAK}`);
+    };
+
+    const outcome = await opening;
+
+    expect(outcome).toEqual({ ok: false, reason: 'failed', kind: 'network' });
+    expect(world.session.stats().state).toBe('lost');
+    expect(connection.closed).toBe(true);
+    expectLogOfKindsAndCounts(world);
+    // The session is still the user's: it can be ended.
+    world.session.close();
+    expect(world.session.stats().state).toBe('closed');
+  });
+
+  it('is closed, and every buffer and timer cleared, when a session is revoked and the connection throws as it stops being listened to', async () => {
+    const world = setup();
+    world.provider.mode = 'later';
+    const opening = world.session.open();
+    const connection = world.provider.deliver();
+    const subscribe = connection.onEvent.bind(connection);
+    connection.onEvent = (listener) => {
+      const stop = subscribe(listener);
+      return () => {
+        stop();
+        throw new Error(`unsubscribing failed: ${LEAK}`);
+      };
+    };
+    await opening;
+    connection.emit(started('a'));
+    connection.emit(audio('a', 0));
+    expect(world.session.stats().outputQueuedMs).toBeGreaterThan(0);
+
+    expect(() => world.session.revoke('hidden')).not.toThrow();
+
+    expect(connection.closed).toBe(true);
+    expect(world.clock.pending).toBe(0);
+    expect(world.session.stats().outputQueuedMs).toBe(0);
+    expect(world.session.stats().state).toBe('closed');
+    expectLogOfKindsAndCounts(world);
+  });
+});
+
 describe('interrupting an answer', () => {
   async function playing(options: Parameters<typeof setup>[0] = {}) {
     const world = setup(options);

@@ -276,9 +276,26 @@ class Session implements RealtimeSession {
     this.connection = connection;
     this.format = connection.format;
     this.state = 'live';
-    const stop = connection.onEvent((event) => this.onProviderEvent(connection, mine, event));
+    let stop: () => void;
+    try {
+      stop = connection.onEvent((event) => this.onProviderEvent(connection, mine, event));
+    } catch (error) {
+      // A connection that cannot be listened to is of no use, and is not left open: the session is as it is after any other
+      // failure to open, and the owner may try again.
+      this.deps.logger.warn(
+        'Real-time speech: the connection could not be listened to',
+        failureForLog(error),
+      );
+      if (this.connection === connection && this.epoch === mine) {
+        this.connection = null;
+        this.state = 'lost';
+        this.clearBuffers();
+      }
+      this.closeQuietly(connection, 'error');
+      return { ok: false, reason: 'failed', kind: 'network' };
+    }
     if (this.connection === connection && this.epoch === mine) this.unsubscribe = stop;
-    else stop();
+    else this.stopListening(stop);
     if (this.epoch === mine) {
       this.note('opened', this.format.sampleRate);
       this.flushInput(connection);
@@ -740,11 +757,25 @@ class Session implements RealtimeSession {
   private dropConnection(reason: CloseReason): void {
     this.opening?.abort();
     this.opening = null;
-    this.unsubscribe?.();
+    // What is held is let go of before it is asked to stop, so that a hook that throws cannot keep the connection: the session
+    // is over for it whatever the adapter does.
+    const unsubscribe = this.unsubscribe;
     this.unsubscribe = null;
     const connection = this.connection;
     this.connection = null;
+    if (unsubscribe !== null) this.stopListening(unsubscribe);
     if (connection !== null) this.closeQuietly(connection, reason);
+  }
+
+  private stopListening(stop: () => void): void {
+    try {
+      stop();
+    } catch (error) {
+      this.deps.logger.warn(
+        'Real-time speech: stopping the listening failed',
+        failureForLog(error),
+      );
+    }
   }
 
   private closeQuietly(connection: RealtimeConnection, reason: CloseReason): void {
