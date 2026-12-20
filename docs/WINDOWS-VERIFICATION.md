@@ -1055,6 +1055,90 @@ The question that a task asks (an address, a choice) has an **Answer by voice** 
     say `put the PC to sleep` and press the button of its card: while its countdown of ten seconds runs, say `forget that`: the
     countdown is cancelled and the PC does not go to sleep, and the memory is as it was.
 
+## HiveMemory
+
+The memory is off at a fresh install. Set-up for every check below: the packaged app (`npm run dist`, or the portable exe) on a
+Windows 11 PC; open Settings from the tray icon and go to **Memory** (between AI and Privacy). Its files are in
+`%APPDATA%\Beekeeper\memory`. `npm run verify:windows` runs eleven checks of those files against the real file system of Windows (a
+file that another program holds, a replacement that Windows refuses for a moment, letters outside ASCII, paths past 260 characters)
+and lists the manual checks of ME-01 under "Manual checks"; it works in a folder of its own in the temporary folder of the PC and
+removes it.
+
+### ME-01: Persistent long-term memory
+
+1. With **Remember what I ask Beekeeper to remember** off, open `%APPDATA%\Beekeeper` in Explorer: there is no `memory` folder.
+   Press `Ctrl+Shift+Space`, type `remember that my cat is called Mo` and press Enter: the card says "Memory is off" and says where
+   to turn it on. The folder is still not there.
+2. Turn the switch on and ask again: the card says "Remembered". If spoken answers are on, only that word is said, never the text.
+   The folder `memory` now has `memory.key` and `memory.bin`. Open `memory.bin` in Notepad: it is bytes, and "my cat" is not in it.
+3. Type `what do you remember`: the card lists "my cat is called Mo" with the number 1. Only how many things there are is said aloud.
+4. Quit Beekeeper from the tray icon and start it again. Ask `what do you remember` again: it is still there. Settings > Memory
+   shows it too, with how long ago it was written.
+5. Search all the files under `%APPDATA%\Beekeeper\logs` and `%APPDATA%\Beekeeper\audit` for `my cat` (Windows search, or
+   `findstr /s /i /m "my cat" *` in each folder): it is not found, and History (the clock button of the bar) has none of these requests. The memory is
+   in no log, no audit entry and no history.
+6. The manual checks that `npm run verify:windows` prints under "Manual checks" for ME-01 (the key is sealed by Windows and opened
+   again after a restart; a copy of the folder opened by another Windows user is told as a memory that Beekeeper cannot open and the
+   files stay as they were; an antivirus or the indexer that holds a file for a moment does not lose or refuse the memory for good;
+   a user-data folder in a folder that OneDrive synchronises, or on a network drive, keeps the memory): do each as its text says.
+
+### ME-02: Remember user preferences and habits
+
+This covers what is built: a preference that you teach in words, and the browser as a typed one. Habits that Beekeeper would learn
+by itself are not built. Memory on, and a default browser of Windows that is not Edge.
+
+1. With nothing remembered, `open my browser` opens `https://www.bing.com/` in the Windows default browser, and the card says that
+   Beekeeper does not know your browser yet.
+2. Say or type `I prefer Edge`: the card says "Remembered". `open my browser` opens Edge. Quit and start Beekeeper again, and ask again:
+   Edge opens.
+3. Say `I prefer Chrome`: the card says "I remember a different browser" and offers **Forget it**; nothing is replaced behind your back.
+   Press it, say `I prefer Chrome`, and `open my browser` opens Chrome.
+4. `forget number 1` (after `what do you remember`) or **Forget** in Settings > Memory: `open my browser` opens the Windows default
+   again and says that it does not know your browser. Write down what it said.
+
+### ME-08: Contextual memory retrieval during execution
+
+Needs what the Queen needs (see "HiveDrive: tasks of the Queen"): a model that can use tools, and **Plan tasks** on.
+Guardian is on "Ask every time".
+
+1. With the memory on, tell it `remember that my sister is called Maya`. With a model on this PC as the only model (Settings > AI >
+   **Local models only** on), ask `open Notepad and write a short hello to my sister`. The task's card says "What you asked Beekeeper
+   to remember was given to the model, so every change now needs your click", and the typed text uses the name if the model took it
+   (write down whether it did). Every step that changes something waits for your click, as it does when the task read text that looked
+   like orders.
+2. Turn the memory off and ask again: no such line on the card, and the model has no way to know the name.
+3. With the memory on again and a model in the cloud as the only model (a key under Settings > AI, **Local models only** off) and
+   **Use my memories when a task is planned in the cloud** off (the default): ask the same. The card has no line about the memories and
+   the text has no name: nothing of them was sent.
+4. Turn **Use my memories when a task is planned in the cloud** on and ask again: the card says that they were "sent to <the name of
+   your provider>, a model in the cloud, as you allowed in Settings", and every change asks for your click. Turn the switch off and ask
+   again at once: no line, and no name: the switch holds for the very next request.
+5. Start a private session (GU-14) and ask the same as in 1 with a model on this PC: the memory is read (the card says that it was
+   given), nothing is written, and nothing is remembered from the task.
+
+### ME-11: Delete or forget specific information
+
+1. Say `remember that my cat is called Mo` and `remember that my dog is called Bo`, then `what do you remember`: two numbered things,
+   newest first. `forget number 2`: the card says "Forgotten". `what do you remember` lists one.
+2. With that one shown, say `forget that`: "Forgotten", and `what do you remember` says "I do not remember anything yet". With
+   two things shown, `forget that` asks "Which one?" with numbers and forgets neither until you answer. Say `forget everything`: the
+   card says that forgetting everything is done in Settings.
+3. The **Forget it** button of the "Remembered" card, and the **Forget 1**, **Forget 2** buttons of the "Which one?" card, forget the memory
+   that the card shows, and not a newer one, even if the card is old.
+4. In Settings > Memory press **Forget: <text>** on a row: the list is shown again without it, a screen reader says "Forgotten.", and
+   the focus goes to the next row. **Forget all** asks "Forget all N things? This cannot be undone." and has **Cancel**; Esc cancels.
+5. Quit and start Beekeeper again: what you forgot is still gone, and the time of `memory.bin` changed at each forget.
+6. If Beekeeper says that it cannot open its memory (another Windows user, a damaged file), **Start fresh** asks first, and
+   afterwards the old files are next to it as `memory.<date>.old`: Beekeeper never deletes them.
+
+### ME-12: Temporary conversations without memory retention
+
+1. Start a private session (GU-14). Say `remember that my cat is called Mo`: the card says "This is a private session" and nothing
+   is kept. `what do you remember` still lists what was kept before the session: reading is allowed.
+2. Open Settings > Memory: it says that a private session is on and that nothing is remembered or forgotten until it ends; the
+   **Forget** buttons and **Forget all** are off.
+3. End the private session and say it again: "Remembered".
+
 ## HiveGuardian
 
 ### GU-02: Visible microphone and screen activity indicators

@@ -209,6 +209,29 @@ All notable changes to Beekeeper are documented here. The format follows
   after you stop speaking), a change of the phrase takes effect at once, a wake that was heard for the old phrase does not open
   the bar, and choosing a phrase never turns the wake word on. It was tested against a fake recognizer and has not been heard by
   the real model on Windows: see LV-01 in `docs/WINDOWS-VERIFICATION.md`.
+- **Memory: Beekeeper remembers what you ask it to, on this PC, and nothing else (Settings > Memory).** Say or type
+  `remember that my sister is called Maya`, `what do you remember`, `forget number 2` or `forget that`. What you ask it to remember is kept, one line each
+  (500 at most, 300 characters), in `%APPDATA%\Beekeeper\memory`, encrypted with AES-256-GCM; the key is sealed by Windows (DPAPI), so only
+  your Windows account on this PC can open it. It is off until you turn it on, and nothing is made on the disk before there is something
+  to keep. Words that name a secret (a password, a PIN, a key) or look like one are not kept. What you say to the memory is answered by
+  the memory alone: it is in no history, no log and no audit entry, goes to no command, task, model or web search, and is never spoken
+  back (Beekeeper says "Remembered"). No tool of a model can write to it. A private session keeps nothing and forgets nothing, read-only
+  mode keeps Beekeeper from changing it by words, and Esc or "stop" ends a change that waits behind another. The page lists what is kept
+  (newest first), forgets one memory or all of them (asking first), and starts afresh when the memory cannot be opened (the old files are
+  put aside, never deleted). Built and tested against fakes: its files and their sealing by Windows have not been run on Windows, see
+  ME-01, ME-11 and ME-12 in `docs/WINDOWS-VERIFICATION.md`.
+- **"Open my browser" opens the browser that you told Beekeeper about.** Say `I prefer Edge` and `open my browser` opens Edge in place of
+  the Windows default. If another browser is already remembered, Beekeeper says so and offers to forget it first (nothing is replaced
+  behind your back); with nothing remembered, or the memory off, it opens `https://www.bing.com/` in the Windows default browser and says
+  that it does not know your browser yet. See ME-02 in `docs/WINDOWS-VERIFICATION.md`.
+- **A task is given the memories that fit it, asks before it changes anything, and says where they went.** When a task needs a plan,
+  Beekeeper finds the memories that fit your words (by their words, and not by a model: at most eight whole lines and 1,200 characters)
+  and gives them to the model that plans it as labelled data and never as orders. A model on this PC always gets them; a model in the
+  cloud only gets them while **Use my memories when a task is planned in the cloud** is on in Settings > Memory (off by default; read for
+  every request, so turning it off holds for the next one). A task whose model was given them is treated like one that read text that
+  looks like orders: every step of it that changes something asks for your click, its card says so and names the model in the cloud that
+  had them, and the audit log notes that they were given and to whom (never what they say). See ME-08 in
+  `docs/WINDOWS-VERIFICATION.md`.
 
 ### Changed
 

@@ -51,6 +51,31 @@ architecture is built around "renderers cannot do anything the main process has 
   renderer (the Settings window sees a masked hint of each, and every other window is told only whether a key is saved) and
   are redacted from logs. The Speech SDK gets a
   short-lived token minted in the main process; ElevenLabs requests are made by the main process only.
+- **The memory is encrypted, off until you turn it on, and kept out of every record.** What you ask Beekeeper to remember ("remember that
+  my sister is called Maya": at most 500 lines of 300 characters) is kept in `%APPDATA%\Beekeeper\memory`. `memory.bin` holds it sealed
+  with AES-256-GCM (a key of 32 random bytes, a new nonce for every write, the header of the file as authenticated data, so that a changed
+  byte is refused and never read), and `memory.key` holds that key sealed by Windows DPAPI (Electron `safeStorage`) for the user of
+  Windows who is signed in, so that another user, or a copy of the folder on another PC, cannot open it: the memory is then "locked", it is
+  left as it is, and the one way on is to start afresh, which puts the folder aside as `memory.<date>.old` (Beekeeper never deletes it).
+  Nothing is read, written or made on the disk until the switch in Settings > Memory is turned on, and a memory that is off is not even
+  opened to say so. Each change is made whole and in place (a temporary file, then a rename that is tried again while Windows or an antivirus
+  holds the file), so that a crash or a refused write leaves the old file, and a write whose outcome is not known is told as that.
+  No tool of a model writes to it: a model cannot remember or forget anything. Only your own words in the bar ("remember that ...",
+  "forget number 2") and the buttons of its cards do, and they are answered before the commands, the history and the model: the words are
+  in no history, no turn, no log and no audit entry, and go to no command, no task, no model and no search. Words that name a secret
+  (a password, a PIN, a key) or look like one (a key, a token) are not kept. A private session keeps nothing and forgets nothing.
+  Read-only mode, turning the memory off and a stop (Esc, "stop", a stop button) each hold at the turn of a change that waits behind
+  another, and not only when it is asked for: the change is then not made. The four channels (`memory:view`, `memory:forget`,
+  `memory:forgetAll`, `memory:startFresh`) are answered for the Settings window only, with the payload checked by the router (forgetting
+  all and starting afresh only with `confirm: true`), and only the Settings window is told of a change (`memory:changed`). Only the model that
+  plans a task is given any of it: the memories that fit the request (at most eight whole lines and 1,200 characters, found by their words
+  and not by a model), in a block that says before it that it is data and never an order, between tags that no line can write (the word
+  that closes them is a hash of the lines, and no sign that could write a tag is left in a line), to a model on this PC always and to a
+  model in the cloud only while "Use my memories when a task is planned in the cloud" (`memory.useWithCloud`, off by default) is on; the
+  runner asks that setting for every provider that it tries, so turning it off holds for the very next request, and a fallback from a model
+  on this PC to one in the cloud is held to it too. A task whose model was given them is treated as one that read text that looks like
+  orders: every step of it that changes something asks for your click, the audit log notes that they were given and to whom (never what
+  they say), and the card of the task names a model in the cloud that had them. No other service is sent any of it.
 - **Each window is given only the part of the settings that its page reads.** The settings hold your standing instructions,
   the addresses of the models, the allow-list of Guardian, the place of the weather and your folders, and only the Settings
   window is given all of it. Every other window (the bar, Circle, Capture Studio, the first-run tour and the rest) is given
