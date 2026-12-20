@@ -1987,3 +1987,231 @@ describe('time', () => {
     expect(events.at(-1)).toEqual({ type: 'done', reason: 'stop' });
   });
 });
+
+describe('a failure, and whether the provider may bill for the request that it ended', () => {
+  // A request that went out may be billed for its input whatever comes of it: a cancel or a cut connection after it was sent
+  // does not undo that. The failure says so (`billable`) unless the provider refused the request (an error status), or it
+  // never left (it was cancelled first, the credentials could not be had, or the connection failed before it could carry it).
+  const hangs = (_url: string, init: RequestInit): Promise<Response> =>
+    new Promise<Response>((_resolve, reject) => {
+      init.signal?.addEventListener('abort', () => {
+        reject(new DOMException('aborted', 'AbortError'));
+      });
+    });
+  const cause = (code: string, message: string): TypeError =>
+    new TypeError('fetch failed', { cause: Object.assign(new Error(message), { code }) });
+
+  describe('is not billed when it was refused, or never left', () => {
+    it('as when it was cancelled before it was sent', async () => {
+      const controller = new AbortController();
+      controller.abort();
+      const harness = setup(() => sseResponse([]));
+      const { error } = await collect(harness, REQUEST, controller.signal);
+      expect(error).toMatchObject({ kind: 'aborted', billable: false });
+      expect(harness.fetchMock).not.toHaveBeenCalled();
+    });
+
+    it('as when the clock of the caller ran out before it was sent', async () => {
+      const harness = setup(() => sseResponse([]));
+      const late = AbortSignal.abort(new DOMException('ran out', 'TimeoutError'));
+      const { error } = await collect(harness, REQUEST, late);
+      expect(error).toMatchObject({ kind: 'timeout', billable: false });
+    });
+
+    it('as when the credentials cannot be had', async () => {
+      const harness = setup(() => sseResponse([]), {
+        headers: () => {
+          throw new AiError('unconfigured', 'no key');
+        },
+      });
+      const { error } = await collect(harness);
+      expect(error).toMatchObject({ kind: 'unconfigured', billable: false });
+      expect(harness.fetchMock).not.toHaveBeenCalled();
+    });
+
+    it.each([400, 401, 403, 404, 408, 422, 429, 500, 502, 503, 504])(
+      'as when the provider answered with the status %i: it did not take the request',
+      async (status) => {
+        const harness = setup(() => new Response('{"error":"no"}', { status }));
+        const { error } = await collect(harness);
+        expect(error).toMatchObject({ status, billable: false });
+      },
+    );
+
+    it.each([
+      [
+        'an address with no host behind it',
+        () => cause('ENOTFOUND', 'getaddrinfo ENOTFOUND api.example.com'),
+      ],
+      [
+        'a lookup that failed for now',
+        () => cause('EAI_AGAIN', 'getaddrinfo EAI_AGAIN api.example.com'),
+      ],
+      ['nobody listening', () => cause('ECONNREFUSED', 'connect ECONNREFUSED 127.0.0.1:11434')],
+      ['no way to the host', () => cause('EHOSTUNREACH', 'connect EHOSTUNREACH 10.0.0.9:443')],
+      ['no way to the network', () => cause('ENETUNREACH', 'connect ENETUNREACH 10.0.0.9:443')],
+      [
+        'a connection that was not made in time',
+        () => cause('UND_ERR_CONNECT_TIMEOUT', 'Connect Timeout Error'),
+      ],
+      [
+        'a certificate that cannot be checked',
+        () => cause('UNABLE_TO_VERIFY_LEAF_SIGNATURE', 'unable to verify the first certificate'),
+      ],
+      [
+        'a certificate that has run out',
+        () => cause('CERT_HAS_EXPIRED', 'certificate has expired'),
+      ],
+      [
+        'a certificate for another host',
+        () => cause('ERR_TLS_CERT_ALTNAME_INVALID', 'Hostname does not match'),
+      ],
+      [
+        'no network, as the stack of the app says it',
+        () => new TypeError('net::ERR_INTERNET_DISCONNECTED'),
+      ],
+      [
+        'a name that does not resolve, as the app says it',
+        () => new TypeError('net::ERR_NAME_NOT_RESOLVED'),
+      ],
+      ['nobody listening, as the app says it', () => new Error('net::ERR_CONNECTION_REFUSED')],
+      [
+        'an address that cannot be reached, as the app says it',
+        () => new Error('net::ERR_ADDRESS_UNREACHABLE'),
+      ],
+      [
+        'a certificate that is not accepted, as the app says it',
+        () => new Error('net::ERR_CERT_AUTHORITY_INVALID'),
+      ],
+      ['an address that is no address', () => new TypeError('Invalid URL')],
+      [
+        'a redirect, which is refused and is no answer',
+        () => new TypeError('fetch failed', { cause: new Error('unexpected redirect') }),
+      ],
+    ])(
+      'as when the provider did not take it, for no connection could be made or the answer was a redirect: %s',
+      async (_what, make) => {
+        const harness = setup(() => {
+          throw make();
+        });
+        const { error } = await collect(harness);
+        expect(error).toMatchObject({ kind: 'network', billable: false });
+      },
+    );
+  });
+
+  describe('may be billed when it went out', () => {
+    it.each([
+      ['a connection that was cut', () => new TypeError('terminated')],
+      ['a connection that was reset', () => cause('ECONNRESET', 'read ECONNRESET')],
+      ['a socket that the other side closed', () => cause('UND_ERR_SOCKET', 'other side closed')],
+      [
+        'a connection that was reset, as the app says it',
+        () => new Error('net::ERR_CONNECTION_RESET'),
+      ],
+      ['a failure that says nothing', () => new TypeError('fetch failed')],
+    ])('as when the connection broke while the answer was awaited: %s', async (_what, make) => {
+      const harness = setup(() => {
+        throw make();
+      });
+      const { error } = await collect(harness);
+      expect(error).toMatchObject({ kind: 'network', billable: true });
+    });
+
+    it('as when it was cancelled while the answer was awaited', async () => {
+      const controller = new AbortController();
+      const harness = setup(hangs);
+      const result = collect(harness, REQUEST, controller.signal);
+      controller.abort();
+      expect((await result).error).toMatchObject({ kind: 'aborted', billable: true });
+    });
+
+    it('as when the clock of the caller ran out while the answer was awaited', async () => {
+      const controller = new AbortController();
+      const harness = setup(hangs);
+      const result = collect(harness, REQUEST, controller.signal);
+      controller.abort(new DOMException('ran out', 'TimeoutError'));
+      expect((await result).error).toMatchObject({ kind: 'timeout', billable: true });
+    });
+
+    it('as when the server did not start to answer in time', async () => {
+      vi.useFakeTimers();
+      const harness = setup(hangs, { headerTimeoutMs: 5_000 });
+      const result = collect(harness);
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect((await result).error).toMatchObject({ kind: 'timeout', billable: true });
+    });
+
+    it('as when the answer broke off before its first word', async () => {
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.error(new TypeError('terminated'));
+        },
+      });
+      const harness = setup(() => new Response(body, { status: 200 }));
+      expect((await collect(harness)).error).toMatchObject({ kind: 'network', billable: true });
+    });
+
+    it('as when the first frame of the answer says that the server failed', async () => {
+      const harness = setup(() =>
+        sseResponse([event({ error: { message: 'overloaded', code: 500 } })]),
+      );
+      expect((await collect(harness)).error).toMatchObject({ kind: 'server', billable: true });
+    });
+
+    it('as when a frame of the answer cannot be read', async () => {
+      const harness = setup(() => sseResponse(['data: {"choices":[{"delta":{"content":"hel\n\n']));
+      expect((await collect(harness)).error).toMatchObject({ kind: 'server', billable: true });
+    });
+
+    it('as when a good answer has no body', async () => {
+      const harness = setup(() => new Response(null, { status: 200 }));
+      expect((await collect(harness)).error).toMatchObject({ kind: 'server', billable: true });
+    });
+
+    it('as when the answer stopped coming', async () => {
+      vi.useFakeTimers();
+      let signal: AbortSignal | undefined;
+      const feed = manual(() => signal);
+      const harness = setup(
+        (_url, init) => {
+          signal = init.signal as AbortSignal;
+          feed.watch();
+          return feed.response;
+        },
+        { idleTimeoutMs: 10_000 },
+      );
+      const result = collect(harness);
+      await vi.advanceTimersByTimeAsync(0);
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect((await result).error).toMatchObject({ kind: 'timeout', billable: true });
+    });
+
+    it('as when it was cancelled in the middle of an answer', async () => {
+      const controller = new AbortController();
+      let signal: AbortSignal | undefined;
+      const feed = manual(() => signal);
+      const harness = setup((_url, init) => {
+        signal = init.signal as AbortSignal;
+        feed.watch();
+        return feed.response;
+      });
+      let failure: unknown = null;
+      const seen: ChatEvent[] = [];
+      const run = (async () => {
+        try {
+          for await (const item of harness.provider.stream(REQUEST, controller.signal)) {
+            seen.push(item);
+            controller.abort();
+          }
+        } catch (error) {
+          failure = error;
+        }
+      })();
+      feed.push(delta('Par'));
+      await run;
+      expect(seen).toEqual([{ type: 'text', delta: 'Par' }]);
+      expect(failure).toMatchObject({ kind: 'aborted', billable: true });
+    });
+  });
+});

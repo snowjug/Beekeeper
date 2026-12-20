@@ -6,7 +6,7 @@ import { LlmProviderSchema } from '@shared/ai/settings';
 import type { ProviderInfo } from '@shared/ai/providers';
 import { emptyUsageFile, UsageFileSchema, type UsageFile } from '@shared/ai/usage';
 import type { ChatProvider, ChatRequest } from '@main/ai/chat';
-import { AiError } from '@main/ai/errors';
+import { AiError, type AiErrorKind } from '@main/ai/errors';
 import { describeFallback, streamWithFallback, type RunEvent } from '@main/ai/fallback';
 import { createWireProvider } from '@main/ai/openaiWire';
 import {
@@ -751,6 +751,302 @@ describe('counting a request that gave nothing to show for it', () => {
     const list = [provider(CLOUD), withheld(4000), { type: 'done', reason: 'length' } as const];
     await drain(meter.observe(events(list), REQUEST));
     expect(() => meter.assertAllowed(CLOUD)).toThrow(/spending limit/);
+  });
+});
+
+describe('counting a request that was sent and failed before anything came of it', () => {
+  // A provider may have taken the request, and bill for what its input holds, when a cancel or a failure comes before a word,
+  // a call, a count or an end of the answer: the run counts what its input is expected to cost, as an estimate of the
+  // input alone, unless the provider that sent it says that it was refused or never left (`billable` of the failure).
+  const sent = (kind: AiErrorKind = 'network'): AiError =>
+    Object.assign(new AiError(kind, 'it was cut'), { billable: true });
+  const failed = (info: ProviderInfo, billable = true): RunEvent =>
+    billable ? { type: 'attempt-failed', info, billable: true } : { type: 'attempt-failed', info };
+  async function* endingIn(list: readonly RunEvent[], error: Error): AsyncGenerator<RunEvent> {
+    for (const event of list) yield await Promise.resolve(event);
+    throw error;
+  }
+
+  it('counts what its input is expected to cost when the attempt failed after it was sent and the run goes on to another provider', async () => {
+    const { meter } = setup();
+    const other = info('other');
+    const list = [provider(CLOUD), failed(CLOUD), provider(other), text('x'.repeat(80)), done];
+    await drain(meter.observe(events(list), REQUEST));
+    const byId = Object.fromEntries(
+      meter.summary().byProvider.map((entry) => [entry.id, entry.counts]),
+    );
+    expect(byId['cloud']).toMatchObject({ requests: 1, inputTokens: 100, outputTokens: 0 });
+    expect(byId['other']).toMatchObject({ requests: 1, inputTokens: 100, outputTokens: 20 });
+  });
+
+  it('counts it when the run ends in that failure, and lets the failure through', async () => {
+    const { meter } = setup();
+    await expect(
+      drain(meter.observe(endingIn([provider(CLOUD)], sent('aborted')), REQUEST)),
+    ).rejects.toThrow('it was cut');
+    expect(meter.summary().total).toMatchObject({ requests: 1, inputTokens: 100, outputTokens: 0 });
+  });
+
+  it('counts nothing when the failure does not say that the request was sent: a provider that failed before saying anything counts for nothing', async () => {
+    const { meter } = setup();
+    await expect(
+      drain(meter.observe(endingIn([provider(CLOUD)], new AiError('network', 'down')), REQUEST)),
+    ).rejects.toThrow('down');
+    await drain(meter.observe(events([provider(CLOUD), failed(CLOUD, false)]), REQUEST));
+    expect(meter.summary().total.requests).toBe(0);
+  });
+
+  it('counts an attempt once when the run ends with the failure of an attempt that was counted as it failed', async () => {
+    const { meter } = setup();
+    await expect(
+      drain(meter.observe(endingIn([provider(CLOUD), failed(CLOUD)], sent()), REQUEST)),
+    ).rejects.toThrow('it was cut');
+    expect(meter.summary().total).toMatchObject({ requests: 1, inputTokens: 100, outputTokens: 0 });
+  });
+
+  it('does not carry what one attempt may owe over to the next one, which failed without having been sent', async () => {
+    const { meter } = setup();
+    const other = info('other');
+    const list = [provider(CLOUD), failed(CLOUD), provider(other), failed(other, false)];
+    await drain(meter.observe(events(list), REQUEST));
+    expect(meter.summary().byProvider.map((entry) => entry.id)).toEqual(['cloud']);
+  });
+
+  it('counts what the provider reported, and what was seen of the answer, once, and not the input as well', async () => {
+    const { meter } = setup();
+    await drain(meter.observe(events([provider(CLOUD), usage(50, 3), failed(CLOUD)]), REQUEST));
+    const spoke = [provider(CLOUD), text('x'.repeat(80)), failed(CLOUD)];
+    await drain(meter.observe(events(spoke), REQUEST));
+    expect(meter.summary().total).toMatchObject({
+      requests: 2,
+      inputTokens: 150,
+      outputTokens: 23,
+    });
+  });
+
+  it('counts nothing for a model on this PC: it has no bill', async () => {
+    const { meter } = setup();
+    await drain(meter.observe(events([provider(LOCAL), failed(LOCAL)]), REQUEST));
+    await expect(
+      drain(meter.observe(endingIn([provider(LOCAL)], sent()), REQUEST)),
+    ).rejects.toThrow('it was cut');
+    expect(meter.summary().total.requests).toBe(0);
+  });
+
+  it('keeps the next cloud request out when the limit is reached by requests like that, and lets it in when they were not sent', async () => {
+    const { meter } = setup(0.0001);
+    const refused = meter.tally(REQUEST);
+    refused.admit(CLOUD);
+    await drain(refused.observe(events([provider(CLOUD), failed(CLOUD, false)])));
+    expect(() => meter.assertAllowed(CLOUD)).not.toThrow();
+    const billed = meter.tally(REQUEST);
+    billed.admit(CLOUD);
+    await drain(billed.observe(events([provider(CLOUD), failed(CLOUD)])));
+    // The input alone is $0.0002: over the limit of $0.0001, and the promise that was kept for it is let go.
+    expect(() => meter.assertAllowed(CLOUD)).toThrow(/spending limit/);
+  });
+});
+
+describe('a request that the real provider sent, and that failed before anything came of it', () => {
+  /** A run of a cloud model by the wire provider and the meter, against a server that does what the test says. */
+  function sentTo(
+    respond: (init: RequestInit) => Response | Promise<Response>,
+    options: {
+      signal?: AbortSignal;
+      headerTimeoutMs?: number;
+      headers?: () => Record<string, string>;
+    } = {},
+  ) {
+    const { meter } = setup(0.0001);
+    const fetchMock = vi.fn((_url: string, init: RequestInit) => Promise.resolve(respond(init)));
+    const wire = createWireProvider({
+      info: CLOUD,
+      url: 'http://unused.invalid/v1/chat/completions',
+      headers: options.headers ?? (() => ({})),
+      body: {},
+      fetch: fetchMock as unknown as typeof fetch,
+      ...(options.headerTimeoutMs === undefined
+        ? {}
+        : { headerTimeoutMs: options.headerTimeoutMs }),
+    });
+    const tally = meter.tally(REQUEST);
+    const seen: RunEvent[] = [];
+    let failure: unknown;
+    const finished = (async () => {
+      try {
+        const run = streamWithFallback(
+          [CLOUD],
+          REQUEST,
+          options.signal ?? new AbortController().signal,
+          { open: () => wire, allow: (candidate) => tally.admit(candidate) },
+        );
+        for await (const event of tally.observe(run)) seen.push(event);
+      } catch (error) {
+        failure = error;
+      }
+    })();
+    return { meter, seen, fetchMock, finished, failure: () => failure };
+  }
+
+  const hangs = (init: RequestInit): Promise<Response> =>
+    new Promise<Response>((_resolve, reject) => {
+      init.signal?.addEventListener('abort', () => {
+        reject(new DOMException('aborted', 'AbortError'));
+      });
+    });
+  const COUNTED = { requests: 1, inputTokens: 100, outputTokens: 0 };
+
+  it.each([
+    [
+      'an answer that broke off before its first word',
+      () =>
+        new Response(
+          new ReadableStream<Uint8Array>({
+            start(controller) {
+              controller.error(new TypeError('terminated'));
+            },
+          }),
+          { status: 200 },
+        ),
+    ],
+    ['an answer that ended with nothing in it', () => new Response('', { status: 200 })],
+    [
+      'an answer that says that the server failed',
+      () =>
+        new Response('data: {"error":{"message":"overloaded","code":500}}\n\n', { status: 200 }),
+    ],
+    [
+      'an answer that cannot be read',
+      () =>
+        new Response('data: {"choices":[{"delta":{"tool_calls":[INVALID]}}]}\n\n', { status: 200 }),
+    ],
+  ])(
+    'counts the input of a request that got %s, and keeps the next cloud request out',
+    async (_what, respond) => {
+      const { meter, finished, failure } = sentTo(respond);
+      await finished;
+      expect(failure()).toBeInstanceOf(AiError);
+      expect(meter.summary().total).toMatchObject(COUNTED);
+      expect(() => meter.assertAllowed(CLOUD)).toThrow(/monthly spending limit/i);
+    },
+  );
+
+  it('counts it when the connection was cut while the answer was awaited, as far as it is known to have left', async () => {
+    const { meter, finished } = sentTo(() => {
+      throw new TypeError('terminated');
+    });
+    await finished;
+    expect(meter.summary().total).toMatchObject(COUNTED);
+    expect(() => meter.assertAllowed(CLOUD)).toThrow(/monthly spending limit/i);
+  });
+
+  it('counts it when it was cancelled while the answer was awaited', async () => {
+    const controller = new AbortController();
+    const { meter, finished, fetchMock, failure } = sentTo(hangs, { signal: controller.signal });
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    controller.abort();
+    await finished;
+    expect(failure()).toMatchObject({ kind: 'aborted' });
+    expect(meter.summary().total).toMatchObject(COUNTED);
+    expect(() => meter.assertAllowed(CLOUD)).toThrow(/monthly spending limit/i);
+  });
+
+  it('counts it when the provider did not start to answer in time', async () => {
+    const { meter, finished, failure } = sentTo(hangs, { headerTimeoutMs: 20 });
+    await finished;
+    expect(failure()).toMatchObject({ kind: 'timeout' });
+    expect(meter.summary().total).toMatchObject(COUNTED);
+  });
+
+  it('counts it once when another provider answers after it', async () => {
+    const { meter } = setup();
+    const other = info('other');
+    const broken = createWireProvider({
+      info: CLOUD,
+      url: 'http://unused.invalid/v1/chat/completions',
+      headers: () => ({}),
+      body: {},
+      fetch: () => Promise.reject(new TypeError('terminated')),
+    });
+    const answering = createWireProvider({
+      info: other,
+      url: 'http://unused.invalid/v1/chat/completions',
+      headers: () => ({}),
+      body: {},
+      fetch: () =>
+        Promise.resolve(
+          new Response(
+            'data: {"choices":[{"delta":{"content":"Hi"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n',
+            { status: 200 },
+          ),
+        ),
+    });
+    const tally = meter.tally(REQUEST);
+    const run = streamWithFallback([CLOUD, other], REQUEST, new AbortController().signal, {
+      open: (candidate) => (candidate.id === CLOUD.id ? broken : answering),
+      allow: (candidate) => tally.admit(candidate),
+    });
+    await drain(tally.observe(run));
+    const byId = Object.fromEntries(
+      meter.summary().byProvider.map((entry) => [entry.id, entry.counts]),
+    );
+    expect(byId['cloud']).toMatchObject(COUNTED);
+    expect(byId['other']).toMatchObject({ requests: 1, inputTokens: 100 });
+  });
+
+  it.each([
+    ['a key that was refused', 401],
+    ['a model that is not there', 404],
+    ['a request that is too big', 400],
+    ['a rate limit', 429],
+    ['a server that failed', 500],
+    ['a gateway that gave up', 504],
+  ])(
+    'counts nothing for a request that the provider answered with %s: it did not take it',
+    async (_what, status) => {
+      const { meter, finished, failure } = sentTo(() => new Response('{"error":"no"}', { status }));
+      await finished;
+      expect(failure()).toMatchObject({ status });
+      expect(meter.summary().total.requests).toBe(0);
+      expect(() => meter.assertAllowed(CLOUD)).not.toThrow();
+    },
+  );
+
+  it.each([
+    ['an address that is not found', () => new TypeError('net::ERR_NAME_NOT_RESOLVED')],
+    ['nobody listening', () => new TypeError('fetch failed: ECONNREFUSED 10.0.0.9:443')],
+    ['no network', () => new TypeError('net::ERR_INTERNET_DISCONNECTED')],
+    ['a certificate that is not accepted', () => new TypeError('net::ERR_CERT_AUTHORITY_INVALID')],
+  ])(
+    'counts nothing when the connection failed before it could carry the request: %s',
+    async (_what, make) => {
+      const { meter, finished, failure } = sentTo(() => {
+        throw make();
+      });
+      await finished;
+      expect(failure()).toMatchObject({ kind: 'network' });
+      expect(meter.summary().total.requests).toBe(0);
+      expect(() => meter.assertAllowed(CLOUD)).not.toThrow();
+    },
+  );
+
+  it('counts nothing for a request that was cancelled before it was sent, nor for one whose credentials could not be had', async () => {
+    const cancelled = new AbortController();
+    cancelled.abort();
+    const before = sentTo(() => new Response('', { status: 200 }), { signal: cancelled.signal });
+    await before.finished;
+    expect(before.fetchMock).not.toHaveBeenCalled();
+    expect(before.meter.summary().total.requests).toBe(0);
+
+    const keyless = sentTo(() => new Response('', { status: 200 }), {
+      headers: () => {
+        throw new AiError('unconfigured', 'no key');
+      },
+    });
+    await keyless.finished;
+    expect(keyless.fetchMock).not.toHaveBeenCalled();
+    expect(keyless.failure()).toMatchObject({ kind: 'unconfigured' });
+    expect(keyless.meter.summary().total.requests).toBe(0);
   });
 });
 

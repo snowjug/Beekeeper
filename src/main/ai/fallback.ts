@@ -20,8 +20,10 @@ export type RunEvent =
   /**
    * A provider that was asked has failed and the run moves on. It comes before the next one is checked, so that what
    * the failed one used is counted first: the next may not be let in over a limit that this one has just reached.
+   * `billable` is there when its request had been sent and the provider did not refuse it: it may bill for what its input
+   * holds, though nothing came of it (see `AiError.billable`).
    */
-  | { type: 'attempt-failed'; info: ProviderInfo };
+  | { type: 'attempt-failed'; info: ProviderInfo; billable?: true };
 
 const SWITCH_REASONS: Readonly<Record<AiErrorKind, string>> = {
   unconfigured: 'it is not set up',
@@ -157,16 +159,26 @@ export async function* streamWithFallback(
         if (event.type === 'done') finished = true;
         yield event;
       }
-      // A stream that stopped without saying it was done was cut off.
-      if (!finished)
-        throw new AiError('network', failureMessage('network', info.label, info.local));
+      // A stream that stopped without saying it was done was cut off. The provider answered, so it took the request: what it
+      // bills for its input it bills, though nothing came of the answer.
+      if (!finished) {
+        const cutOff = new AiError('network', failureMessage('network', info.label, info.local));
+        cutOff.billable = true;
+        throw cutOff;
+      }
       return;
     } catch (raw) {
       const error = normalize(raw, info, signal, logger);
       if (started || !shouldFailOver(error.kind)) throw error;
       failures.push({ info, error });
       // Only a provider that was asked has anything to be counted.
-      if (announced) yield { type: 'attempt-failed', info };
+      if (announced) {
+        yield {
+          type: 'attempt-failed',
+          info,
+          ...(error.billable ? { billable: true as const } : {}),
+        };
+      }
     }
   }
 

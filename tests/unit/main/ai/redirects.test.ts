@@ -104,6 +104,27 @@ describe('a language model that answers with a redirect', () => {
     expect(failure).toMatchObject({ kind: 'network' });
   });
 
+  it('is not taken for a request that the provider may bill: it answered with a redirect, and took nothing', async () => {
+    const { source } = await redirecting();
+    const provider = createWireProvider({
+      info: INFO,
+      url: `${source.origin}/v1/chat/completions`,
+      headers: () => ({ 'api-key': SECRET }),
+      fetch,
+    });
+    const events = [];
+    let failure: unknown;
+    try {
+      for await (const event of provider.stream(REQUEST, new AbortController().signal)) {
+        events.push(event);
+      }
+    } catch (error) {
+      failure = error;
+    }
+    expect(events).toEqual([]);
+    expect(failure).toMatchObject({ kind: 'network', billable: false });
+  });
+
   it('still works when the server answers itself', async () => {
     const direct = await listen(() => ({ status: 200, text: ANSWER }));
     const provider = createWireProvider({

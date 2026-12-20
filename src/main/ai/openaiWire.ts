@@ -477,6 +477,62 @@ function ranOutOfTime(signal: AbortSignal): boolean {
   return reason instanceof Error && reason.name === 'TimeoutError';
 }
 
+/**
+ * What the stacks that can carry a request say when the provider did not take it. Either the connection could not be made at
+ * all, so that nothing was sent: no address for the host, nobody listening, no way to the host or the network, a connection that
+ * was not made in time, a certificate that is not accepted, or an address that is no address (Node gives the code of the error,
+ * or of what caused it, and the network stack of the app gives the name of the error in its message). Or the provider answered
+ * with a redirect, which is refused (see `redirect` of the request) and is no answer to it.
+ */
+const NOT_TAKEN = [
+  'ENOTFOUND',
+  'EAI_AGAIN',
+  'ECONNREFUSED',
+  'EHOSTUNREACH',
+  'ENETUNREACH',
+  'UND_ERR_CONNECT_TIMEOUT',
+  'ERR_INVALID_URL',
+  'CERT_HAS_EXPIRED',
+  'CERT_NOT_YET_VALID',
+  'SELF_SIGNED_CERT',
+  'UNABLE_TO_VERIFY_LEAF_SIGNATURE',
+  'UNABLE_TO_GET_ISSUER_CERT',
+  'ERR_TLS_CERT_ALTNAME_INVALID',
+  'net::ERR_NAME_NOT_RESOLVED',
+  'net::ERR_INTERNET_DISCONNECTED',
+  'net::ERR_CONNECTION_REFUSED',
+  'net::ERR_ADDRESS_UNREACHABLE',
+  'net::ERR_CONNECTION_TIMED_OUT',
+  'net::ERR_PROXY_CONNECTION_FAILED',
+  'net::ERR_TUNNEL_CONNECTION_FAILED',
+  'net::ERR_CERT_',
+  'Invalid URL',
+  'unexpected redirect',
+] as const;
+
+/**
+ * Whether the provider did not take a request that `fetch` rejected: the connection could not be made, or the answer was a
+ * redirect, which is refused. Nothing was processed, so nothing can be billed. A failure that is not known to be one of those
+ * (a connection that was reset or cut, one that went quiet) may have come after the provider had the request, and is not taken
+ * for one.
+ */
+function notTaken(error: unknown): boolean {
+  let current: unknown = error;
+  for (let depth = 0; depth < 4 && typeof current === 'object' && current !== null; depth += 1) {
+    const { message, code, cause } = current as {
+      message?: unknown;
+      code?: unknown;
+      cause?: unknown;
+    };
+    const said = [message, code]
+      .filter((part): part is string => typeof part === 'string')
+      .join(' ');
+    if (NOT_TAKEN.some((token) => said.includes(token))) return true;
+    current = cause;
+  }
+  return false;
+}
+
 export function createWireProvider(config: WireProviderConfig): ChatProvider {
   const { info } = config;
   const logger = config.logger ?? silentLogger;
@@ -499,6 +555,9 @@ export function createWireProvider(config: WireProviderConfig): ChatProvider {
 
       let timer: ReturnType<typeof setTimeout> | null = null;
       let timedOut = false;
+      // The request went out, and the provider has not said that it refused it: a failure from here on is one that it may bill
+      // for, whatever comes of the answer (see `AiError.billable`).
+      let mayBeBilled = false;
       const disarm = (): void => {
         if (timer !== null) clearTimeout(timer);
         timer = null;
@@ -526,7 +585,7 @@ export function createWireProvider(config: WireProviderConfig): ChatProvider {
         arm(headerTimeoutMs);
         let response: Response;
         try {
-          response = await config.fetch(config.url, {
+          const init: RequestInit = {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', ...config.headers() },
             body: JSON.stringify(toWireBody(request, config.body)),
@@ -534,13 +593,19 @@ export function createWireProvider(config: WireProviderConfig): ChatProvider {
             // with a redirect does not get to send them on, past the checks of where a request may go.
             redirect: 'error',
             signal: controller.signal,
-          });
+          };
+          mayBeBilled = true;
+          response = await config.fetch(config.url, init);
         } catch (error) {
+          // A connection that could not be made, or a redirect that is refused, took nothing: the provider did not take the request.
+          if (notTaken(error)) mayBeBilled = false;
           throw classify(error);
         }
         // The headers are here: from now on only silence between pieces counts, not the length of the answer.
         arm(idleTimeoutMs);
         if (!response.ok) {
+          // The provider answered that it does not take the request: whatever the status, it is not billed for it.
+          mayBeBilled = false;
           const text = await readLimitedText(response.body, MAX_ERROR_BODY_BYTES).catch(() => '');
           logger.warn(`Language model "${info.id}" answered HTTP ${response.status}`);
           throw errorFromHttpStatus(response.status, text, info.label);
@@ -577,6 +642,10 @@ export function createWireProvider(config: WireProviderConfig): ChatProvider {
           throw failure;
         }
         yield* unlessStopped(assembler.end());
+      } catch (error) {
+        // A failure of a request that went out, and that the provider did not refuse, is one that it may bill for.
+        if (mayBeBilled && error instanceof AiError) error.billable = true;
+        throw error;
       } finally {
         disarm();
         signal.removeEventListener('abort', stopOnCancel);

@@ -233,7 +233,9 @@ export class UsageMeter {
   /**
    * Passes the events of a run through unchanged and counts what each provider used: what it reported or,
    * failing that, an estimate. A run that is cancelled, or fails after part of the answer, still counts
-   * what was used; a provider that failed before saying anything counts for nothing.
+   * what was used. A provider that failed before saying anything counts for nothing, unless its request had been sent and it
+   * did not refuse it (see `AiError.billable`): it may have taken the request and bill for its input, so that is counted, as
+   * an estimate of the input alone.
    */
   observe(events: AsyncIterable<RunEvent>, request: ChatRequest): AsyncGenerator<RunEvent> {
     return this.tally(request).observe(events);
@@ -252,6 +254,8 @@ export class Tally {
   private info: ProviderInfo | null = null;
   private characters = 0;
   private spoke = false;
+  /** The request of the provider that is asked now was sent and not refused: it may bill for its input, whatever else is seen. */
+  private billable = false;
   private reported: { inputTokens?: number; outputTokens?: number } = {};
   private held: { info: ProviderInfo; reservation: Reservation } | null = null;
 
@@ -278,6 +282,11 @@ export class Tally {
         this.note(event);
         yield event;
       }
+    } catch (error) {
+      // The run ended in a failure that the provider under way may bill for: `finish` counts it with that attempt. There is
+      // none to count when the failure came after the last attempt was counted, as it failed.
+      if (error instanceof AiError && error.billable) this.billable = true;
+      throw error;
     } finally {
       this.finish();
       this.letGo();
@@ -290,6 +299,7 @@ export class Tally {
       this.info = event.info;
     } else if (event.type === 'attempt-failed') {
       // Counted now, before the next provider is let in.
+      if (event.billable === true) this.billable = true;
       this.finish();
     } else if (event.type === 'fallback') {
       return;
@@ -326,14 +336,17 @@ export class Tally {
 
   /** Counts what the provider that was asked used, and lets go of what was held for it: it is not both at once. */
   private finish(): void {
-    const { info, spoke, reported, characters } = this;
+    const { info, spoke, billable, reported, characters } = this;
     this.info = null;
     this.characters = 0;
     this.spoke = false;
+    this.billable = false;
     this.reported = {};
     if (info === null) return;
     const said = reported.inputTokens !== undefined || reported.outputTokens !== undefined;
-    if (spoke || said) {
+    // An attempt that has nothing to show for it was still sent, when its failure says so: the provider may bill for its input,
+    // and the input is what is counted of it. A model on this PC has no bill.
+    if (spoke || said || (billable && !info.local)) {
       try {
         this.meter.record(info, {
           inputTokens: believable(reported.inputTokens) ?? estimateInputTokens(this.request),

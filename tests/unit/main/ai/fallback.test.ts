@@ -569,6 +569,47 @@ describe('an attempt that failed, before the next one is let in', () => {
   });
 });
 
+describe('an attempt that failed after its request was sent', () => {
+  const sent = (kind: AiErrorKind): AiError => Object.assign(failure(kind), { billable: true });
+
+  it('is announced as one that may be billed, and an attempt that was not sent is announced as it was before', async () => {
+    const a = scripted(A, [sent('network')]);
+    const b = scripted(B, [failure('server')]);
+    const c = scripted(C, [text('From C'), done]);
+    const { options } = setup({ a, b, c });
+    const { events, error } = await run([A, B, C], options);
+    expect(error).toBeNull();
+    expect(events.filter((event) => event.type === 'attempt-failed')).toEqual([
+      { type: 'attempt-failed', info: A, billable: true },
+      { type: 'attempt-failed', info: B },
+    ]);
+  });
+
+  it('is one that may be billed when the stream of a provider that answered ended without saying that it was done', async () => {
+    const a = scripted(A, []);
+    const b = scripted(B, [text('From B'), done]);
+    const { options } = setup({ a, b });
+    const { events } = await run([A, B], options);
+    expect(events).toContainEqual({ type: 'attempt-failed', info: A, billable: true });
+  });
+
+  it('ends the run with the very error that the provider threw when nobody else is asked, and it says that it may be billed', async () => {
+    const failing = sent('aborted');
+    const a = scripted(A, [failing]);
+    const { options } = setup({ a });
+    const { error } = await run([A], options);
+    expect(error).toBe(failing);
+    expect(error?.billable).toBe(true);
+  });
+
+  it('says that an answer that was cut off after some output may be billed, as one that was cut off before any', async () => {
+    const a = scripted(A, [text('Par')]);
+    const { options } = setup({ a });
+    const { error } = await run([A], options);
+    expect(error).toMatchObject({ kind: 'network', billable: true });
+  });
+});
+
 describe('the sentence about a switch', () => {
   const from = info('a', { label: 'OpenAI' });
   const to = info('b', { label: 'Ollama llama3.2', local: true });
