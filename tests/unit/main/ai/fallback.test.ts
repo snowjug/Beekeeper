@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { ProviderInfo } from '@shared/ai/providers';
-import type { ChatEvent, ChatProvider, ChatRequest } from '@main/ai/chat';
+import type { ChatEvent, ChatMessage, ChatProvider, ChatRequest } from '@main/ai/chat';
 import { AiError, type AiErrorKind } from '@main/ai/errors';
 import {
   streamWithFallback,
@@ -8,6 +8,7 @@ import {
   type FallbackOptions,
   type RunEvent,
 } from '@main/ai/fallback';
+import { propertyAsync } from '../../support/property';
 
 function info(id: string, overrides: Partial<ProviderInfo> = {}): ProviderInfo {
   return {
@@ -710,4 +711,379 @@ describe('a cancel', () => {
     expect(error?.kind).toBe('aborted');
     expect(b.calls.count).toBe(0);
   });
+});
+
+describe('the memories of a request', () => {
+  const MARK = 'zq7-remember-blue-heron';
+  // Spaces at both ends, a line break and a letter outside ASCII: the block must reach a provider exactly as it was given.
+  const BLOCK = `  <memory-7f3a>\n1. likes ${MARK} é\n</memory-7f3a>  `;
+  const LOCAL = info('local', { local: true, price: null });
+  const CLOUD = info('cloud');
+  const TOOL = { name: 'look_up', description: 'Looks a word up.', parameters: { type: 'object' } };
+
+  const system = (content: string): ChatMessage => ({ role: 'system', content });
+  const user = (content: string): ChatMessage => ({ role: 'user', content });
+  const assistant = (content: string): ChatMessage => ({ role: 'assistant', content });
+
+  const asking = (overrides: Partial<ChatRequest> = {}): ChatRequest => ({
+    messages: [system('You are Beekeeper.'), user('hello')],
+    temperature: 0.3,
+    memory: BLOCK,
+    ...overrides,
+  });
+  /** What a provider that is not given the memories is sent: the request as it is, without the field. */
+  const without = (original: ChatRequest): ChatRequest => {
+    const copy = { ...original };
+    delete copy.memory;
+    return copy;
+  };
+  const onThisPc = (candidate: ProviderInfo): boolean => candidate.local;
+  const memoryEvents = (events: readonly RunEvent[]): RunEvent[] =>
+    events.filter((event) => event.type === 'memory');
+
+  function runRequest(
+    candidates: readonly ProviderInfo[],
+    asked: ChatRequest,
+    options: FallbackOptions,
+  ) {
+    return drain(streamWithFallback(candidates, asked, new AbortController().signal, options));
+  }
+
+  function sentTo(fake: Fake): ChatRequest {
+    const sent = fake.calls.requests[0];
+    if (sent === undefined) throw new Error('That provider was not asked.');
+    return sent;
+  }
+
+  function deepFreeze<T>(value: T): T {
+    if (typeof value === 'object' && value !== null) {
+      for (const inner of Object.values(value)) deepFreeze(inner);
+      Object.freeze(value);
+    }
+    return value;
+  }
+
+  it('gives the block to a provider that the filter says yes to: a system message right after the first one, exactly as it was given, and no field', async () => {
+    const local = scripted(LOCAL, [text('x'), done]);
+    const { options } = setup({ local }, { memory: onThisPc });
+    const { events, error } = await runRequest([LOCAL], asking(), options);
+    expect(error).toBeNull();
+    expect(sentTo(local)).toStrictEqual({
+      messages: [system('You are Beekeeper.'), system(BLOCK), user('hello')],
+      temperature: 0.3,
+    });
+    expect(events[1]).toEqual({ type: 'memory', included: true, info: LOCAL });
+  });
+
+  it('keeps every trace of it out of the request of a provider that the filter says no to, and logs nothing for a plain no', async () => {
+    const cloud = scripted(CLOUD, [text('x'), done]);
+    const { options, logger } = setup({ cloud }, { memory: onThisPc });
+    const { events } = await runRequest([CLOUD], asking(), options);
+    expect(JSON.stringify(sentTo(cloud))).not.toContain(MARK);
+    expect(sentTo(cloud)).toStrictEqual(without(asking()));
+    expect(events[1]).toEqual({ type: 'memory', included: false, info: CLOUD });
+    expect(logger.warn).not.toHaveBeenCalled();
+  });
+
+  it('asks the filter for each attempt on its own: the cloud model that takes over from a local one that failed is not given what the local one had', async () => {
+    const local = scripted(LOCAL, [failure('server')]);
+    const cloud = scripted(CLOUD, [text('From the cloud'), done]);
+    const { options } = setup({ local, cloud }, { memory: onThisPc });
+    const { events, error } = await runRequest([LOCAL, CLOUD], asking(), options);
+    expect(error).toBeNull();
+    expect(sentTo(local).messages).toContainEqual(system(BLOCK));
+    expect(JSON.stringify(sentTo(cloud))).not.toContain(MARK);
+    expect(sentTo(cloud)).toStrictEqual(without(asking()));
+    expect(kinds(events)).toEqual([
+      'provider',
+      'memory',
+      'attempt-failed',
+      'fallback',
+      'provider',
+      'memory',
+      'text',
+      'done',
+    ]);
+    expect(memoryEvents(events)).toEqual([
+      { type: 'memory', included: true, info: LOCAL },
+      { type: 'memory', included: false, info: CLOUD },
+    ]);
+  });
+
+  it('does not hold a refusal against the next provider either: a local model after a cloud one that failed is given the memories', async () => {
+    const cloud = scripted(CLOUD, [failure('server')]);
+    const local = scripted(LOCAL, [text('From this PC'), done]);
+    const { options } = setup({ cloud, local }, { memory: onThisPc });
+    const { events } = await runRequest([CLOUD, LOCAL], asking(), options);
+    expect(JSON.stringify(sentTo(cloud))).not.toContain(MARK);
+    expect(sentTo(local).messages).toEqual([
+      system('You are Beekeeper.'),
+      system(BLOCK),
+      user('hello'),
+    ]);
+    expect(memoryEvents(events)).toEqual([
+      { type: 'memory', included: false, info: CLOUD },
+      { type: 'memory', included: true, info: LOCAL },
+    ]);
+  });
+
+  it('gives it to every provider that the filter says yes to, each at the same place', async () => {
+    const a = scripted(A, [failure('server')]);
+    const b = scripted(B, [text('From B'), done]);
+    const { options } = setup({ a, b }, { memory: () => true });
+    await runRequest([A, B], asking(), options);
+    const given = [system('You are Beekeeper.'), system(BLOCK), user('hello')];
+    expect(sentTo(a).messages).toEqual(given);
+    expect(sentTo(b).messages).toEqual(given);
+    expect(sentTo(a)).not.toHaveProperty('memory');
+    expect(sentTo(b)).not.toHaveProperty('memory');
+  });
+
+  it('asks the filter once for every provider that is sent the request, with that provider and before the request goes out, and not for one that is kept out or not set up', async () => {
+    const order: string[] = [];
+    const watched = (fake: Fake): Fake => ({
+      calls: fake.calls,
+      chat: {
+        info: fake.chat.info,
+        stream: (asked, signal) => {
+          order.push(`send ${fake.chat.info.id}`);
+          return fake.chat.stream(asked, signal);
+        },
+      },
+    });
+    const filter = vi.fn((candidate: ProviderInfo): boolean => {
+      order.push(`filter ${candidate.id}`);
+      return true;
+    });
+    const a = watched(scripted(A, [failure('server')]));
+    const d = watched(scripted(D, [text('From D'), done]));
+    // B is kept out by a rule of the user, and C has no provider behind it.
+    const { options } = setup(
+      { a, d },
+      {
+        memory: filter,
+        allow: (candidate) => {
+          if (candidate.id === 'b') throw new AiError('local-only', 'kept out');
+        },
+      },
+    );
+    const { error } = await runRequest([A, B, C, D], asking(), options);
+    expect(error).toBeNull();
+    expect(order).toEqual(['filter a', 'send a', 'filter d', 'send d']);
+    expect(filter.mock.calls.map(([candidate]) => candidate)).toEqual([A, D]);
+  });
+
+  it('sends the very request it was given, and no memory event, when the request carries no memory, and does not ask the filter', async () => {
+    const filter = vi.fn(() => true);
+    const a = scripted(A, [text('x'), done]);
+    const { options } = setup({ a }, { memory: filter });
+    const { events } = await run([A], options);
+    expect(sentTo(a)).toBe(REQUEST);
+    expect(kinds(events)).toEqual(['provider', 'text', 'done']);
+    expect(filter).not.toHaveBeenCalled();
+  });
+
+  const nothing: ReadonlyArray<readonly [string, string | undefined]> = [
+    ['an empty block', ''],
+    ['a field with nothing in it', undefined],
+    ['something that is not text', 42 as unknown as string],
+  ];
+
+  it.each(nothing)(
+    'counts %s as no memory: no extra message, no event, no question for the filter, and the field is not passed on',
+    async (_name, block) => {
+      const filter = vi.fn(() => true);
+      const a = scripted(A, [text('x'), done]);
+      const { options } = setup({ a }, { memory: filter });
+      const { events } = await runRequest([A], asking({ memory: block }), options);
+      expect(sentTo(a)).toStrictEqual(without(asking()));
+      expect(kinds(events)).toEqual(['provider', 'text', 'done']);
+      expect(filter).not.toHaveBeenCalled();
+    },
+  );
+
+  it('never changes the request it was given', async () => {
+    const original = deepFreeze(asking({ tools: [TOOL], toolChoice: 'auto', maxOutputTokens: 64 }));
+    const before = structuredClone(original);
+    const local = scripted(LOCAL, [failure('server')]);
+    const cloud = scripted(CLOUD, [text('x'), done]);
+    const { options } = setup({ local, cloud }, { memory: onThisPc });
+    const { error } = await runRequest([LOCAL, CLOUD], original, options);
+    expect(error).toBeNull();
+    expect(original).toStrictEqual(before);
+    // Both providers were really sent theirs, made from the one that was given.
+    expect(sentTo(local).messages).toContainEqual(system(BLOCK));
+    expect(sentTo(cloud)).toStrictEqual(without(before));
+  });
+
+  const where: ReadonlyArray<readonly [string, readonly ChatMessage[], readonly ChatMessage[]]> = [
+    [
+      'right after the system message, before the first user message',
+      [system('S'), user('u')],
+      [system('S'), system(BLOCK), user('u')],
+    ],
+    [
+      'right after the first of several system messages, not after the last',
+      [system('S1'), system('S2'), user('u')],
+      [system('S1'), system(BLOCK), system('S2'), user('u')],
+    ],
+    [
+      'first of all when there is no system message',
+      [user('u1'), assistant('a'), user('u2')],
+      [system(BLOCK), user('u1'), assistant('a'), user('u2')],
+    ],
+    [
+      'right after the system message of a conversation that has gone on',
+      [system('S'), user('u1'), assistant('a'), user('u2')],
+      [system('S'), system(BLOCK), user('u1'), assistant('a'), user('u2')],
+    ],
+    [
+      'right after the first system message even when another message comes before it',
+      [user('u0'), system('S'), user('u1')],
+      [user('u0'), system('S'), system(BLOCK), user('u1')],
+    ],
+    ['alone when there is no message', [], [system(BLOCK)]],
+  ];
+
+  it.each(where)(
+    'puts the block %s, and leaves the rest of the request as it is',
+    async (_name, messages, expected) => {
+      const a = scripted(A, [text('x'), done]);
+      const { options } = setup({ a }, { memory: () => true });
+      const asked = asking({
+        messages,
+        tools: [TOOL],
+        toolChoice: 'required',
+        maxOutputTokens: 64,
+      });
+      await runRequest([A], asked, options);
+      expect(sentTo(a)).toStrictEqual({ ...without(asked), messages: expected });
+    },
+  );
+
+  const failures: ReadonlyArray<readonly [string, () => unknown]> = [
+    [
+      'throws',
+      () => {
+        throw new Error(`Failed on ${MARK}`);
+      },
+    ],
+    ['answers nothing', () => undefined],
+    ['answers with a word', () => 'yes'],
+    ['answers with a number', () => 1],
+    ['answers null', () => null],
+    ['answers with an object', () => ({})],
+  ];
+
+  it.each(failures)(
+    'counts a filter that %s as a no, goes on with the run, and logs the failure without a word of the memories',
+    async (_name, answer) => {
+      const a = scripted(A, [text('From A'), done]);
+      const { options, logger } = setup({ a }, { memory: answer as FallbackOptions['memory'] });
+      const { events, error } = await runRequest([A], asking(), options);
+      expect(error).toBeNull();
+      expect(kinds(events)).toEqual(['provider', 'memory', 'text', 'done']);
+      expect(events[1]).toEqual({ type: 'memory', included: false, info: A });
+      expect(sentTo(a)).toStrictEqual(without(asking()));
+      expect(logger.warn).toHaveBeenCalledTimes(1);
+      expect(JSON.stringify(logger.warn.mock.calls)).not.toContain(MARK);
+    },
+  );
+
+  it('asks the next provider as if nothing had happened after a filter that failed for one', async () => {
+    const filter = vi.fn((candidate: ProviderInfo): boolean => {
+      if (candidate.id === 'a') throw new Error('Broken for A');
+      return true;
+    });
+    const a = scripted(A, [failure('server')]);
+    const b = scripted(B, [text('From B'), done]);
+    const { options } = setup({ a, b }, { memory: filter });
+    const { error } = await runRequest([A, B], asking(), options);
+    expect(error).toBeNull();
+    expect(JSON.stringify(sentTo(a))).not.toContain(MARK);
+    expect(sentTo(b).messages).toContainEqual(system(BLOCK));
+  });
+
+  it('gives the memories to no provider when there is no filter, and says so in the event', async () => {
+    const a = scripted(A, [text('x'), done]);
+    const { options } = setup({ a });
+    const { events } = await runRequest([A], asking(), options);
+    expect(sentTo(a)).toStrictEqual(without(asking()));
+    expect(events[1]).toEqual({ type: 'memory', included: false, info: A });
+  });
+
+  it('writes the memories in no error, no log line and no event: only the request of the provider that was given them holds them', async () => {
+    const local = scripted(LOCAL, [failure('server')]);
+    const cloud = scripted(CLOUD, [failure('network')]);
+    const { options, logger } = setup(
+      { local, cloud },
+      {
+        memory: (candidate) => {
+          if (candidate.local) return true;
+          throw new Error(`The filter broke on ${MARK}`);
+        },
+      },
+    );
+    const { events, error } = await runRequest([LOCAL, CLOUD], asking(), options);
+    expect(error?.kind).toBe('network');
+    const elsewhere = JSON.stringify([
+      events,
+      error?.message,
+      logger.debug.mock.calls,
+      logger.info.mock.calls,
+      logger.warn.mock.calls,
+      logger.error.mock.calls,
+    ]);
+    expect(elsewhere).not.toContain(MARK);
+    expect(JSON.stringify(sentTo(local))).toContain(MARK);
+  });
+
+  propertyAsync(
+    'gives a provider the memories if and only if the filter said yes for it, whatever the providers, the answers and the messages',
+    async (random) => {
+      const providers = random.list(1, 5, (index) => info(`p${index}`));
+      const says = new Map(providers.map((candidate) => [candidate.id, random.chance()]));
+      const messages: ChatMessage[] = [
+        ...random.list(0, 4, (index) =>
+          random.chance() ? system(`s${index}`) : user(`u${index}`),
+        ),
+        user('last'),
+      ];
+      const carrying = random.chance(0.85);
+      const fakes: Record<string, Fake> = {};
+      providers.forEach((candidate, index) => {
+        const last = index === providers.length - 1;
+        fakes[candidate.id] = scripted(candidate, last ? [text('x'), done] : [failure('server')]);
+      });
+      const filter = vi.fn((candidate: ProviderInfo): boolean => says.get(candidate.id) === true);
+      const { options } = setup(fakes, { memory: filter, maxAttempts: 10 });
+      const asked = asking({ messages, memory: carrying ? BLOCK : '' });
+      const { events, error } = await runRequest(providers, asked, options);
+      expect(error).toBeNull();
+      for (const candidate of providers) {
+        const fake = fakes[candidate.id];
+        if (fake === undefined) throw new Error('A provider of the run has no fake.');
+        const sent = sentTo(fake);
+        const given = carrying && says.get(candidate.id) === true;
+        expect(JSON.stringify(sent).includes(MARK), candidate.id).toBe(given);
+        expect(sent.messages.filter((message) => message.content === BLOCK)).toHaveLength(
+          given ? 1 : 0,
+        );
+        expect(sent.messages.filter((message) => message.content !== BLOCK)).toEqual(messages);
+        expect(sent).not.toHaveProperty('memory');
+      }
+      expect(filter.mock.calls.map(([candidate]) => candidate.id)).toEqual(
+        carrying ? providers.map((candidate) => candidate.id) : [],
+      );
+      expect(memoryEvents(events)).toEqual(
+        carrying
+          ? providers.map((candidate) => ({
+              type: 'memory',
+              included: says.get(candidate.id) === true,
+              info: candidate,
+            }))
+          : [],
+      );
+    },
+  );
 });

@@ -3,7 +3,7 @@ import type { ProviderInfo } from '@shared/ai/providers';
 import { emptyUsageFile, type UsageFile } from '@shared/ai/usage';
 import { SettingsSchema, type Settings } from '@shared/settings';
 import type { ChatEvent, ChatProvider, ChatRequest } from '@main/ai/chat';
-import { createChatRunner, type RunOptions } from '@main/ai/chatRunner';
+import { createChatRunner, type ChatRunnerDeps, type RunOptions } from '@main/ai/chatRunner';
 import { AiError } from '@main/ai/errors';
 import type { RunEvent } from '@main/ai/fallback';
 import { createRegistry } from '@main/ai/registry';
@@ -58,6 +58,7 @@ function setup(
   behaviours: Record<string, Behaviour>,
   ai: Record<string, unknown> = {},
   hooks: Hooks = {},
+  extra: Pick<ChatRunnerDeps, 'memoryAllowed'> = {},
 ) {
   const settings: { value: Settings } = { value: SettingsSchema.parse({ ai }) };
   const configure: Configure = (next) => {
@@ -70,6 +71,8 @@ function setup(
     limitUsd: () => settings.value.ai.monthlyLimitUsd,
   });
   const asked: string[] = [];
+  /** What each provider was sent, in the order they were asked. */
+  const received: { id: string; request: ChatRequest }[] = [];
   const registry = {
     list: () => {
       const listed = [...providers];
@@ -78,8 +81,9 @@ function setup(
     },
     open: (chosen: ProviderInfo): ChatProvider => ({
       info: chosen,
-      async *stream() {
+      async *stream(request) {
         asked.push(chosen.id);
+        received.push({ id: chosen.id, request });
         hooks.onAsk?.(chosen.id, configure);
         for (const step of behaviours[chosen.id] ?? []) {
           if (step instanceof Error) throw step;
@@ -98,8 +102,9 @@ function setup(
     meter,
     settings: () => settings.value,
     logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+    ...extra,
   });
-  return { runner, meter, store, asked, configure };
+  return { runner, meter, store, asked, configure, received };
 }
 
 const say = (text: string): Behaviour => [
@@ -299,6 +304,175 @@ describe('when a model fails', () => {
       careful: [new AiError('network', 'offline')],
     });
     expect((await ask(harness)).error?.kind).toBe('network');
+  });
+});
+
+describe('the memories of a request', () => {
+  const MARK = 'zq7-remember-blue-heron';
+  const BLOCK = `<memory-7f3a>\n1. likes ${MARK}\n</memory-7f3a>`;
+  const remembering: ChatRequest = { ...REQUEST, memory: BLOCK };
+  const blockMessage = { role: 'system', content: BLOCK } as const;
+  const down = new AiError('server', 'down');
+  const signal = (): AbortSignal => new AbortController().signal;
+
+  const askRemembering = (harness: ReturnType<typeof setup>, request = remembering) =>
+    collect(harness.runner.run(request, signal()));
+
+  function sentTo(harness: ReturnType<typeof setup>, id: string): ChatRequest {
+    const entry = harness.received.find((candidate) => candidate.id === id);
+    if (entry === undefined) throw new Error(`${id} was not asked.`);
+    return entry.request;
+  }
+
+  const memoryEvents = (events: readonly RunEvent[]): RunEvent[] =>
+    events.filter((event) => event.type === 'memory');
+
+  it('gives them to a model on this PC and not to one in the cloud when nothing says otherwise, though the cloud one took over from the local one that failed', async () => {
+    const harness = setup([QUICK, LOCAL], { local: [down], quick: say('From the cloud') });
+    const { events, error } = await askRemembering(harness);
+    expect(error).toBeNull();
+    expect(harness.asked).toEqual(['local', 'quick']);
+    expect(sentTo(harness, 'local')).toStrictEqual({
+      messages: [blockMessage, ...REQUEST.messages],
+    });
+    expect(JSON.stringify(sentTo(harness, 'quick'))).not.toContain(MARK);
+    expect(sentTo(harness, 'quick')).toStrictEqual(REQUEST);
+    expect(memoryEvents(events)).toEqual([
+      { type: 'memory', included: true, info: LOCAL },
+      { type: 'memory', included: false, info: QUICK },
+    ]);
+  });
+
+  it('gives them to no cloud model when nothing says otherwise, even when it is the only one', async () => {
+    const harness = setup([QUICK], { quick: say('From the cloud') });
+    await askRemembering(harness);
+    expect(JSON.stringify(sentTo(harness, 'quick'))).not.toContain(MARK);
+  });
+
+  it('asks the filter it is given for every model it tries, and what that says is what counts, for a cloud model as for one on this PC', async () => {
+    const allowed = vi.fn((candidate: ProviderInfo): boolean => candidate.id === 'quick');
+    const harness = setup(
+      [QUICK, LOCAL],
+      { local: [down], quick: say('From the cloud') },
+      {},
+      {},
+      {
+        memoryAllowed: allowed,
+      },
+    );
+    const { events } = await askRemembering(harness);
+    expect(allowed.mock.calls.map(([candidate]) => candidate.id)).toEqual(['local', 'quick']);
+    expect(JSON.stringify(sentTo(harness, 'local'))).not.toContain(MARK);
+    expect(sentTo(harness, 'quick').messages).toContainEqual(blockMessage);
+    expect(memoryEvents(events)).toEqual([
+      { type: 'memory', included: false, info: LOCAL },
+      { type: 'memory', included: true, info: QUICK },
+    ]);
+  });
+
+  it('leaves them out and goes on when the filter it is given fails', async () => {
+    const harness = setup(
+      [LOCAL],
+      { local: say('From this PC') },
+      {},
+      {},
+      {
+        memoryAllowed: () => {
+          throw new Error(`The filter broke on ${MARK}`);
+        },
+      },
+    );
+    const { error } = await askRemembering(harness);
+    expect(error).toBeNull();
+    expect(JSON.stringify(sentTo(harness, 'local'))).not.toContain(MARK);
+  });
+
+  it('keeps the questions on this PC as before: a model on it is given them, and a cloud model is neither asked nor asked about', async () => {
+    const allowed = vi.fn((_candidate: ProviderInfo): boolean => true);
+    const harness = setup(
+      [QUICK, LOCAL],
+      { local: say('From this PC'), quick: say('From the cloud') },
+      { localOnly: true },
+      {},
+      { memoryAllowed: allowed },
+    );
+    const { error } = await askRemembering(harness);
+    expect(error).toBeNull();
+    expect(harness.asked).toEqual(['local']);
+    expect(allowed.mock.calls.map(([candidate]) => candidate.id)).toEqual(['local']);
+    expect(sentTo(harness, 'local').messages).toContainEqual(blockMessage);
+  });
+
+  it('sends the request as it is, and says nothing of memories, when the request carries none', async () => {
+    const allowed = vi.fn((_candidate: ProviderInfo): boolean => true);
+    const harness = setup(
+      [LOCAL],
+      { local: say('From this PC') },
+      {},
+      {},
+      {
+        memoryAllowed: allowed,
+      },
+    );
+    const { events } = await ask(harness);
+    expect(sentTo(harness, 'local')).toBe(REQUEST);
+    expect(memoryEvents(events)).toEqual([]);
+    expect(allowed).not.toHaveBeenCalled();
+  });
+
+  describe('counted for the model that was given them, and for no other', () => {
+    // 40 characters of question: 10 tokens. With 4000 characters of memories: 1010.
+    const heavy: ChatRequest = { ...REQUEST, memory: 'm'.repeat(4000) };
+    const inputOf = (harness: ReturnType<typeof setup>, id: string): number | undefined =>
+      harness.meter.summary().byProvider.find((entry) => entry.id === id)?.counts.inputTokens;
+
+    it('counts the question alone for a cloud model that was not given the memories', async () => {
+      const harness = setup([QUICK], { quick: say('ok') });
+      await askRemembering(harness, heavy);
+      expect(inputOf(harness, 'quick')).toBe(10);
+    });
+
+    it('counts the memories too for a cloud model that was given them', async () => {
+      const harness = setup([QUICK], { quick: say('ok') }, {}, {}, { memoryAllowed: () => true });
+      await askRemembering(harness, heavy);
+      expect(inputOf(harness, 'quick')).toBe(1010);
+    });
+
+    it('counts them for a model on this PC, which is given them by default, as tokens: it has no bill', async () => {
+      const harness = setup([LOCAL], { local: say('ok') });
+      await askRemembering(harness, heavy);
+      expect(inputOf(harness, 'local')).toBe(1010);
+      expect(harness.meter.summary().total.costUsd).toBe(0);
+    });
+
+    it('counts each attempt for what it was sent: the first cloud model was given them and failed after its request went out, the next was not', async () => {
+      const cut = Object.assign(new AiError('network', 'cut off'), { billable: true });
+      const harness = setup(
+        [QUICK, CAREFUL],
+        { quick: [cut], careful: say('ok') },
+        {},
+        {},
+        {
+          memoryAllowed: (candidate) => candidate.id === 'quick',
+        },
+      );
+      const { error } = await askRemembering(harness, heavy);
+      expect(error).toBeNull();
+      expect(inputOf(harness, 'quick')).toBe(1010);
+      expect(inputOf(harness, 'careful')).toBe(10);
+    });
+
+    it('goes by what the provider reports when it reports a count', async () => {
+      const harness = setup(
+        [QUICK],
+        { quick: [{ type: 'usage', inputTokens: 77, outputTokens: 5 }, ...say('ok')] },
+        {},
+        {},
+        { memoryAllowed: () => true },
+      );
+      await askRemembering(harness, heavy);
+      expect(inputOf(harness, 'quick')).toBe(77);
+    });
   });
 });
 

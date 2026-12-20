@@ -4,7 +4,7 @@
  * pick), the fallback moves on when a provider fails, and the meter counts what each one used and keeps
  * cloud models under the spending limit. Commands and the assistant only see this.
  */
-import type { ModelCapability } from '@shared/ai/providers';
+import type { ModelCapability, ProviderInfo } from '@shared/ai/providers';
 import type { AiTestResult } from '@shared/ipc/types';
 import type { Logger } from '@shared/logger';
 import type { Settings } from '@shared/settings';
@@ -41,7 +41,16 @@ export interface ChatRunnerDeps {
   meter: Pick<UsageMeter, 'tally'>;
   settings: () => Settings;
   logger: Logger;
+  /**
+   * Whether the memories of a request may be given to a provider. The runner asks it for every provider that it tries, and a
+   * provider that may not have them is sent the request without them. Not given: only a model on this PC has them, so that a
+   * model in the cloud never does unless the one who wires the runner says so.
+   */
+  memoryAllowed?: (info: ProviderInfo) => boolean;
 }
+
+/** What is allowed when nothing else is said: the memories stay on this PC. */
+const onThisPc = (info: ProviderInfo): boolean => info.local === true;
 
 export function createChatRunner(deps: ChatRunnerDeps): ChatRunner {
   const route = (options: RunOptions = {}): RouteResult => {
@@ -81,6 +90,7 @@ export function createChatRunner(deps: ChatRunnerDeps): ChatRunner {
             }
             tally.admit(info);
           },
+          memory: deps.memoryAllowed ?? onThisPc,
           logger: deps.logger,
         }),
       );

@@ -25,7 +25,7 @@ import { failureForLog } from '@shared/failure';
 import { silentLogger, type Logger } from '@shared/logger';
 import type { ChatEvent, ChatRequest } from './chat';
 import { AiError, failureMessage } from './errors';
-import type { RunEvent } from './fallback';
+import { requestForProvider, type RunEvent } from './fallback';
 
 /** The persistent document: a `JsonStore<UsageFile>` is one. */
 export interface UsageStore {
@@ -52,7 +52,11 @@ export function estimateTokens(characters: number): number {
   return Math.ceil(characters / CHARS_PER_TOKEN);
 }
 
-/** A rough count of what a request sends: its text, the tool descriptions and its pictures. */
+/**
+ * A rough count of what a request sends: its text, the tool descriptions and its pictures. The memories of a request
+ * (`memory`) are not counted here: they are sent only to a provider that is given them, as a message of its own, so what
+ * is counted for an attempt is the request that attempt was sent (`requestForProvider`).
+ */
 export function estimateInputTokens(request: ChatRequest): number {
   let characters = 0;
   let images = 0;
@@ -162,7 +166,9 @@ export class UsageMeter {
    * What `assertAllowed` asks, for a request that is about to be sent to `info`, and keeps back what its input is
    * expected to cost until `release`. When other requests are in flight, it also has to fit in what is left: a request
    * that is alone may go over by its own length, which is not known in advance, but requests that join each other may
-   * not go over by one each. Returns null when nothing is kept back: a model on this PC, or no limit.
+   * not go over by one each. Returns null when nothing is kept back: a model on this PC, or no limit. What is kept back
+   * is for the request as it was given, without its memories: they are given or not provider by provider, after this
+   * one is let in, so they are counted when the request is over, for the providers that were given them.
    */
   reserve(info: ProviderInfo, request: ChatRequest): Reservation | null {
     const limit = this.deps.limitUsd();
@@ -256,6 +262,8 @@ export class Tally {
   private spoke = false;
   /** The request of the provider that is asked now was sent and not refused: it may bill for its input, whatever else is seen. */
   private billable = false;
+  /** The provider that is asked now was given the memories of the request, so what it is charged for holds them. */
+  private memorySent = false;
   private reported: { inputTokens?: number; outputTokens?: number } = {};
   private held: { info: ProviderInfo; reservation: Reservation } | null = null;
 
@@ -301,6 +309,8 @@ export class Tally {
       // Counted now, before the next provider is let in.
       if (event.billable === true) this.billable = true;
       this.finish();
+    } else if (event.type === 'memory') {
+      this.memorySent = event.included;
     } else if (event.type === 'fallback') {
       return;
     } else {
@@ -336,11 +346,12 @@ export class Tally {
 
   /** Counts what the provider that was asked used, and lets go of what was held for it: it is not both at once. */
   private finish(): void {
-    const { info, spoke, billable, reported, characters } = this;
+    const { info, spoke, billable, memorySent, reported, characters } = this;
     this.info = null;
     this.characters = 0;
     this.spoke = false;
     this.billable = false;
+    this.memorySent = false;
     this.reported = {};
     if (info === null) return;
     const said = reported.inputTokens !== undefined || reported.outputTokens !== undefined;
@@ -349,7 +360,9 @@ export class Tally {
     if (spoke || said || (billable && !info.local)) {
       try {
         this.meter.record(info, {
-          inputTokens: believable(reported.inputTokens) ?? estimateInputTokens(this.request),
+          inputTokens:
+            believable(reported.inputTokens) ??
+            estimateInputTokens(requestForProvider(this.request, memorySent)),
           outputTokens: believable(reported.outputTokens) ?? estimateTokens(characters),
         });
       } catch (error) {

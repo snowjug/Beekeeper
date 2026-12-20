@@ -3,6 +3,11 @@
  * the trouble is the provider's (down, out of quota, bad key). It never moves on once the user has been
  * shown part of an answer (it cannot be taken back), after a refusal that another provider would only
  * dodge, or after a cancel. The caller hears which provider answered and when it switched.
+ *
+ * The memories of a request (`request.memory`) are given to a provider only when the filter says so for that provider,
+ * and it is asked for every attempt on its own: the same request goes to several providers in turn, and what was fine for
+ * the first (a model on this PC) is not for the next (one in the cloud). Each provider is sent a request made for it from the
+ * one that was given, which is never changed.
  */
 import type { ProviderInfo } from '@shared/ai/providers';
 import { failureForLog } from '@shared/failure';
@@ -15,6 +20,11 @@ export type RunEvent =
   | ChatEvent
   /** The provider whose answer follows. Comes first, and again after every switch. */
   | { type: 'provider'; info: ProviderInfo }
+  /**
+   * Whether the memories that the request carried were sent to the provider that was just named. It follows the `provider`
+   * event of every attempt, and only for a request that carried memories: `included` is what was really sent to that provider.
+   */
+  | { type: 'memory'; included: boolean; info: ProviderInfo }
   /** Another provider was taken because of `reason`; shown to the user, never silent. */
   | { type: 'fallback'; from: ProviderInfo; to: ProviderInfo; reason: AiErrorKind }
   /**
@@ -56,12 +66,72 @@ export interface FallbackOptions {
    * a provider out of this run: the next one is tried, so a model on this PC can still answer.
    */
   allow?: (info: ProviderInfo) => void;
+  /**
+   * Whether the memories of the request may be given to this provider: a model on this PC, or one in the cloud when the user
+   * lets it. Asked once for every attempt, when the provider has been opened and before its request is sent, and only when the
+   * request carries memories. Anything but `true` is no: an answer that is not a boolean, or a filter that throws, keeps the
+   * memories out and never stops the run. Not given: the memories go to no provider.
+   */
+  memory?: (info: ProviderInfo) => boolean;
   /** Most providers to try for one request. Default 3. */
   maxAttempts?: number;
   logger?: Logger;
 }
 
 const DEFAULT_MAX_ATTEMPTS = 3;
+
+/** The memories that a request carries, when it carries some: a block of text that is not empty. */
+function memoryOf(request: ChatRequest): string | undefined {
+  return typeof request.memory === 'string' && request.memory !== '' ? request.memory : undefined;
+}
+
+/** Whether a request carries memories to be given to a provider. */
+function carriesMemory(request: ChatRequest): boolean {
+  return memoryOf(request) !== undefined;
+}
+
+/**
+ * The request that one provider is sent, made from the request that was given and leaving that one as it is. It never has the
+ * field `memory`. When the provider may have the memories, the block goes in as one more system message, right after the first
+ * system message (first of all when there is none), exactly as it was given. A request that has no `memory` field at all is
+ * sent as it is.
+ */
+export function requestForProvider(request: ChatRequest, withMemory: boolean): ChatRequest {
+  if (!('memory' in request)) return request;
+  const made: ChatRequest = { ...request };
+  delete made.memory;
+  const block = memoryOf(request);
+  if (!withMemory || block === undefined) return made;
+  const after = request.messages.findIndex((message) => message.role === 'system') + 1;
+  return {
+    ...made,
+    messages: [
+      ...request.messages.slice(0, after),
+      { role: 'system', content: block },
+      ...request.messages.slice(after),
+    ],
+  };
+}
+
+/** Whether the filter lets the memories go to this provider: only a `true`, so that a filter that fails keeps them out. */
+function mayGive(ask: FallbackOptions['memory'], info: ProviderInfo, logger: Logger): boolean {
+  if (ask === undefined) return false;
+  try {
+    const answer: unknown = ask(info);
+    if (answer === true) return true;
+    if (answer !== false) {
+      logger.warn(
+        `The memory filter did not say yes or no for provider "${info.id}": none of the memories is sent.`,
+      );
+    }
+  } catch (raw) {
+    logger.warn(
+      `The memory filter failed for provider "${info.id}": none of the memories is sent.`,
+      failureForLog(raw),
+    );
+  }
+  return false;
+}
 
 interface Failure {
   info: ProviderInfo;
@@ -152,9 +222,15 @@ export async function* streamWithFallback(
       if (previous !== undefined) {
         yield { type: 'fallback', from: previous.info, to: info, reason: previous.error.kind };
       }
+      // What this provider is sent is made now, from the request as it was given and for this attempt alone: whether the
+      // memories may go to it is asked of the filter once, for this provider, and what another provider was sent says nothing.
+      const carries = carriesMemory(request);
+      const included = carries && mayGive(options.memory, info, logger);
+      const sent = requestForProvider(request, included);
       announced = true;
       yield { type: 'provider', info };
-      for await (const event of provider.stream(request, signal)) {
+      if (carries) yield { type: 'memory', included, info };
+      for await (const event of provider.stream(sent, signal)) {
         if (event.type === 'text' || event.type === 'tool-call') started = true;
         if (event.type === 'done') finished = true;
         yield event;

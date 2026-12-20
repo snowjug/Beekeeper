@@ -1357,3 +1357,103 @@ describe('estimating what a request sends', () => {
     expect(tokens(picture('A'.repeat(100_000)))).toBe(800);
   });
 });
+
+describe('counting a request that carries memories', () => {
+  const OTHER = info('other');
+  // 40 characters of question: 10 tokens. With 400 characters of memories as a message: 110.
+  const asked: ChatRequest = {
+    messages: [{ role: 'user', content: 'q'.repeat(40) }],
+    memory: 'm'.repeat(400),
+  };
+  const memory = (i: ProviderInfo, included: boolean): RunEvent => ({
+    type: 'memory',
+    included,
+    info: i,
+  });
+  const input = (meter: UsageMeter, id: string): number | undefined =>
+    meter.summary().byProvider.find((entry) => entry.id === id)?.counts.inputTokens;
+
+  it('counts the memories for the provider that was given them', async () => {
+    const { meter } = setup();
+    await drain(
+      meter.observe(events([provider(CLOUD), memory(CLOUD, true), text('Hi'), done]), asked),
+    );
+    expect(input(meter, 'cloud')).toBe(110);
+  });
+
+  it('does not count them for a provider that was not given them', async () => {
+    const { meter } = setup();
+    await drain(
+      meter.observe(events([provider(CLOUD), memory(CLOUD, false), text('Hi'), done]), asked),
+    );
+    expect(input(meter, 'cloud')).toBe(10);
+  });
+
+  it('does not count them for a provider that was told nothing about them', async () => {
+    const { meter } = setup();
+    await drain(meter.observe(events([provider(CLOUD), text('Hi'), done]), asked));
+    expect(input(meter, 'cloud')).toBe(10);
+  });
+
+  it('counts each attempt for what it was sent: the first was given them and failed after its request went out, the next was not', async () => {
+    const { meter } = setup();
+    await drain(
+      meter.observe(
+        events([
+          provider(CLOUD),
+          memory(CLOUD, true),
+          { type: 'attempt-failed', info: CLOUD, billable: true },
+          { type: 'fallback', from: CLOUD, to: OTHER, reason: 'network' },
+          provider(OTHER),
+          memory(OTHER, false),
+          text('Hi'),
+          done,
+        ]),
+        asked,
+      ),
+    );
+    expect(input(meter, 'cloud')).toBe(110);
+    expect(input(meter, 'other')).toBe(10);
+  });
+
+  it('does not carry what one attempt was given over to the next, which was told nothing', async () => {
+    const { meter } = setup();
+    await drain(
+      meter.observe(
+        events([
+          provider(CLOUD),
+          memory(CLOUD, true),
+          { type: 'attempt-failed', info: CLOUD, billable: true },
+          { type: 'fallback', from: CLOUD, to: OTHER, reason: 'network' },
+          provider(OTHER),
+          text('Hi'),
+          done,
+        ]),
+        asked,
+      ),
+    );
+    expect(input(meter, 'other')).toBe(10);
+  });
+
+  it('goes by what the provider reported, with the memories or without', async () => {
+    const { meter } = setup();
+    await drain(
+      meter.observe(
+        events([provider(CLOUD), memory(CLOUD, true), text('Hi'), usage(77, 5), done]),
+        asked,
+      ),
+    );
+    expect(input(meter, 'cloud')).toBe(77);
+  });
+
+  it('does not count the field itself: what is sent to a provider is counted, as the message it goes as', () => {
+    expect(estimateInputTokens(asked)).toBe(10);
+  });
+
+  it('holds, when a provider is let in, what the question alone is expected to cost: whether it is given the memories is not known yet', () => {
+    // Room for the question (10 tokens, $0.00002) but not for the memories as well (110 tokens, $0.00022).
+    const { meter } = setup(0.0002);
+    meter.tally(asked).admit(CLOUD);
+    expect(() => meter.tally(asked).admit(OTHER)).not.toThrow();
+  });
+});

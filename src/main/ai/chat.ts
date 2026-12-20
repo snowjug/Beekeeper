@@ -44,6 +44,12 @@ export interface ChatRequest {
   toolChoice?: ToolChoice;
   temperature?: number;
   maxOutputTokens?: number;
+  /**
+   * The memories that may be given to the provider that is asked, made into one block already (`memoryBlock`), so that
+   * nothing here builds or reads its words. The runner decides for each provider whether the block goes with the request, and
+   * then it goes as a system message of its own: providers never see this field.
+   */
+  memory?: string;
 }
 
 export type FinishReason = 'stop' | 'tool-calls' | 'length' | 'filtered';
