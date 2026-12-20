@@ -1405,6 +1405,41 @@ describe('the Queen and the screen', () => {
       }
     });
 
+    it('keeps a held task held, and says that the engine could not be let go on, when the program that ended cannot be started again, and lets it go on once it can (c-docs 035008 F1)', async () => {
+      const { queen, deskdive, engine, approvals, launcher } = withEngine();
+      approvals.autoAnswer = null;
+      try {
+        const signal = new AbortController().signal;
+        await engine.state(signal);
+        const started = queen.port.start(REQUEST);
+        if (!started.ok) throw new Error('the task did not start');
+        await vi.waitFor(() => expect(approvals.asked).toHaveLength(1));
+        deskdive.userTakesOver();
+        await engine.peek(signal);
+        expect(queen.manager.pauseForTakeover(started.view.id)).toBe(true);
+        // The program ends while the task is held, and its file is not there to start it again.
+        launcher.last.exit('crashed');
+        launcher.failToStart = 'the file of the program is not there';
+        await vi.waitFor(() => expect(engine.interruptions()).toBeNull());
+
+        expect(queen.manager.control(started.view.id, 'resume')).toBe(true);
+        await vi.waitFor(() =>
+          expect(queen.manager.current()?.notice).toContain('could not be let go on'),
+        );
+        expect(queen.manager.current()?.state).toBe('paused');
+
+        // The file is back: the next press starts the program, and the task goes on.
+        launcher.failToStart = null;
+        deskdive.state = 'ready';
+        expect(queen.manager.control(started.view.id, 'resume')).toBe(true);
+        await vi.waitFor(() => expect(queen.manager.current()?.state).toBe('running'));
+        queen.manager.control(started.view.id, 'cancel');
+        await queen.manager.idle();
+      } finally {
+        engine.shutdown();
+      }
+    });
+
     it('does not take a stop that the user pressed on the program started for the recovery for the pause that it let go on: nothing is resumed, the stop is carried out and the task ends (c-sec 001243 F1)', async () => {
       const { queen, deskdive, engine, approvals, launcher } = withEngine();
       approvals.autoAnswer = null;

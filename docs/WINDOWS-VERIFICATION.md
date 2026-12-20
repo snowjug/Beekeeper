@@ -433,10 +433,13 @@ on its own line`) and move the mouse while it types. The task stops moving the p
    about the screen: it is allowed for this task) and then continues from what is on the screen now. Take over again right
    after you pressed Resume (before the task has done anything): the card reads **Paused** again. Start a screen task and
    move the mouse in the very first second, while it takes its first look: the card reads **Paused** the same way, and
-   the task does not go on by itself, however often the model asks to look; only **Resume** lets it go on. If the engine
-   cannot go on (stop its program from the Task Manager and press Resume at once), the card stays **Paused** and says "The
-   screen engine could not be let go on, so the task is still paused. Press Resume to try again.", and the next press that
-   works lets the task go on.
+   the task does not go on by itself, however often the model asks to look; only **Resume** lets it go on. Ending the
+   program of the engine while the task is held (Task Manager > Details > `deskdive.exe` > End task, then **Resume**) is
+   not a failure: asking it starts it again, and the task goes on (note whether it does). To see the failure, end the
+   program in the same way, rename the file `%APPDATA%\Beekeeper\engines\deskdive\0.3.0\deskdive.exe` (add `.off`) so
+   that it cannot be started, and press **Resume**: the card stays **Paused** and says "The screen engine could not be let go
+   on, so the task is still paused. Press Resume to try again." Put the name back and press **Resume** again: the task goes
+   on.
    With Settings > Guardian > Autonomy on **Suggest only** (you do the steps yourself) the mouse is yours: move it while the
    task waits for you to do a step. The task is not paused, and it goes on when you tell it that you did the step.
 3. Press Esc twice quickly while a task works the screen. DeskDive stops, and so does everything else Beekeeper does for
@@ -657,7 +660,10 @@ shell that the app uses. It does not say what real programs give to UI Automatio
    of PowerToys) and leave Notepad open behind it. Ask `summarise this window` from the bar: while the bar has the keys the
    window that is read is the first one that is not pinned, here Notepad, so that the taskbar, a pinned widget or a video
    in a corner is not taken for the window that you are working in. Write down which window was read. A pinned window that
-   has the keys itself (asked by voice, with the bar closed, while you are in it) is the one that is read.
+   has the keys itself is the one that is read, but the bar cannot be used to try it: it takes the keys whenever it is shown
+   (by the hotkey and by the wake word alike). So ask `wait ten seconds, then summarise this window`, answer **Allow** to the
+   question about the screen, press the hotkey of the bar to hide it, and click into the pinned Calculator so that it has the
+   keys. When the ten seconds are over the window that is read is the Calculator.
 
 #### VI-10: Identify relevant application controls
 
