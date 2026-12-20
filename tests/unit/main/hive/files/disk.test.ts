@@ -158,6 +158,68 @@ describe('the disk as the file port sees it', () => {
     },
   );
 
+  describe('a path that goes through a link that leads to another PC', () => {
+    const notALink = (): Error =>
+      Object.assign(new Error('EINVAL: invalid argument'), { code: 'EINVAL' });
+
+    /** The disk with a `readlink` that says which of the names are links and where they lead, as Windows does. */
+    function linkedTo(links: Readonly<Record<string, string>>, unreadable: readonly string[] = []) {
+      return createDiskFileSystem({ isHidden: () => Promise.resolve(false) }, (path) => {
+        const name = basename(path);
+        if (unreadable.includes(name)) {
+          return Promise.reject(Object.assign(new Error('EACCES'), { code: 'EACCES' }));
+        }
+        return name in links ? Promise.resolve(links[name]) : Promise.reject(notALink());
+      });
+    }
+
+    /** A document that is there for the disk, so that only a refusal can say nothing of its path. */
+    function reportFile(): string {
+      mkdirSync(join(root, 'evil'));
+      const file = join(root, 'evil', 'report.docx');
+      writeFileSync(file, 'x');
+      return file;
+    }
+
+    it.each([
+      ['a share', '\\\\attacker\\share\\docs'],
+      ['a share, written in the long form', '\\\\?\\UNC\\attacker\\share\\docs'],
+      ['a share, written as the system names it', '\\??\\UNC\\attacker\\share\\docs'],
+    ])(
+      'is not resolved: a link to %s would make Windows sign in to that server',
+      async (_what, target) => {
+        const file = reportFile();
+        expect(await diskFileSystem.realpath(file)).not.toBeNull();
+        expect(await linkedTo({ evil: target }).realpath(file)).toBeNull();
+      },
+    );
+
+    it('is not resolved either when the link leads there by way of another link on this PC', async () => {
+      const file = reportFile();
+      mkdirSync(join(root, 'hop'));
+      const fs = linkedTo({ evil: join(root, 'hop'), hop: '\\\\attacker\\share' });
+      expect(await fs.realpath(file)).toBeNull();
+    });
+
+    it.each([
+      ['a folder on this PC', (here: string) => join(here, 'real')],
+      ['a folder that is named from the folder of the link', () => join('..', 'real')],
+      ['a drive of this PC, in the long form', () => '\\\\?\\C:\\Users\\me\\Documents'],
+      ['a drive of this PC, as the system names it', () => '\\??\\C:\\Users\\me\\Documents'],
+    ])('is resolved when a link on the way leads to %s', async (_what, target) => {
+      const file = reportFile();
+      mkdirSync(join(root, 'real'));
+      const fs = linkedTo({ evil: target(root) });
+      expect(await fs.realpath(file)).toBe(await diskFileSystem.realpath(file));
+    });
+
+    it('is not resolved when a link on the way cannot be read, or when links go round: what is not known to stay here is not followed', async () => {
+      const file = reportFile();
+      expect(await linkedTo({}, ['evil']).realpath(file)).toBeNull();
+      expect(await linkedTo({ evil: join(root, 'evil') }).realpath(file)).toBeNull();
+    });
+  });
+
   it('asks the port of the attributes of Windows, with the path as it was given, whether something is kept out of sight', async () => {
     const asked: string[] = [];
     const fs = createDiskFileSystem({
