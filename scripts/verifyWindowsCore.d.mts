@@ -7,7 +7,13 @@ export interface DocRow {
 /** What a test of the Windows project reported. */
 export type CheckStatus = 'passed' | 'failed' | 'skipped';
 
-/** One automated check: the title of a test (which starts with the tag of its rows) and how it ended. */
+/** The steps of a check that a person makes, and what they must find. */
+export interface ManualSteps {
+  steps: readonly string[];
+  expected: string;
+}
+
+/** One check: the title of a test (which starts with the tag of its rows) and how it ended. */
 export interface CheckResult {
   title: string;
   status: CheckStatus;
@@ -15,6 +21,8 @@ export interface CheckResult {
   message?: string;
   /** What a check saw where Windows may legitimately differ; the report lists it. */
   observed?: readonly string[];
+  /** The check is one that no program can make, and a person does: it is no automated check, and the report lists its steps. */
+  manual?: ManualSteps;
 }
 
 export type RowStatus = 'PASS' | 'FAIL' | 'SKIPPED' | 'MANUAL';
@@ -29,18 +37,27 @@ export interface RowObservation {
   text: string;
 }
 
+/** A check that a person makes, as the report lists it under a row. */
+export interface RowManual {
+  title: string;
+  steps: string[];
+  expected: string;
+}
+
 /** What is known of one row after a run. */
 export interface RowSummary {
   id: string;
   title: string;
   status: RowStatus;
-  /** How many automated checks name the row: those that passed, failed and were skipped. */
+  /** How many automated checks name the row: those that passed, failed and were skipped. A check that a person makes is none. */
   checks: number;
   passed: number;
   failed: number;
   skipped: number;
   failures: RowFailure[];
   observations: RowObservation[];
+  /** The checks that a person makes and that name the row, with their steps. */
+  manual?: RowManual[];
   note: string;
   /** A row of the harness itself (WIN-HELPERS), not of the roadmap. */
   pseudo?: true;
@@ -59,12 +76,15 @@ export function rowsInDoc(markdown: string): DocRow[];
 /** The rows tagged at the start of the title of a test: `[VI-10] ...`, `[VI-09, VI-10] ...`. */
 export function rowsOfTitle(title: string): string[];
 
-/** The titles of the tests and groups (`it`, `test`, `describe`) of a test file's text, comments left out. */
+/** A title without the tags that start it: `[VI-10, DR-02] the key is sealed` is `the key is sealed`. */
+export function titleWithoutTags(title: string): string;
+
+/** The titles of the tests and groups (`it`, `test`, `describe`) and of the checks that a person makes (`manualCheck`) of a test file's text, comments left out. */
 export function testTitlesInSource(
   source: string,
-): { kind: 'it' | 'test' | 'describe'; title: string }[];
+): { kind: 'it' | 'test' | 'describe' | 'manual'; title: string }[];
 
-/** The rows tagged in the titles of a test file's text, once each, in the order they are first met. */
+/** The rows tagged in the titles of a test file's text, once each, in the order they are first met; a check that a person makes is left out. */
 export function taggedRowsInSource(source: string): string[];
 
 export function summarise(input: { doc: string; results: readonly CheckResult[] }): Summary;

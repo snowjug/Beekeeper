@@ -35,11 +35,14 @@ import {
   summarise,
   taggedRowsInSource,
   testTitlesInSource,
+  titleWithoutTags,
   type CheckResult,
   type CheckStatus,
 } from '../../../../scripts/verifyWindowsCore.mjs';
 import { pwsh7Path, unixPrivateEnv } from '../../support/uiTreeDriver';
+import { HOLDER_SCRIPT, holdFile } from '../../../windows/support/fileHolder';
 import { lazy } from '../../../windows/support/lazy';
+import { markManual } from '../../../windows/support/manual';
 import { observe } from '../../../windows/support/observe';
 import { parseScripts, windowsPrivateEnv } from '../../../windows/support/powershell';
 import { visibleWindows } from '../../../windows/support/probe';
@@ -142,6 +145,23 @@ describe('rowsOfTitle', () => {
   });
 });
 
+describe('titleWithoutTags', () => {
+  it.each([
+    { title: '[VI-10] reads a button', rest: 'reads a button' },
+    { title: '[VI-09, VI-10] reads the window', rest: 'reads the window' },
+    { title: '[VI-09][VI-10]  one tag after the other ', rest: 'one tag after the other' },
+    { title: 'reads a button', rest: 'reads a button' },
+    { title: 'reads [VI-10] a button', rest: 'reads [VI-10] a button' },
+    {
+      title: '[VI-10, oops] one part is no row, so the tag stays',
+      rest: '[VI-10, oops] one part is no row, so the tag stays',
+    },
+    { title: '[VI-10]', rest: '' },
+  ])('$title -> $rest', ({ title, rest }) => {
+    expect(titleWithoutTags(title)).toBe(rest);
+  });
+});
+
 describe('testTitlesInSource and taggedRowsInSource', () => {
   const SOURCE = [
     "describe.skipIf(!enabled)('the real probe', () => {",
@@ -192,6 +212,25 @@ describe('testTitlesInSource and taggedRowsInSource', () => {
     expect(
       taggedRowsInSource("describe('[VI-10] the cases', () => { it('a', () => {}); });"),
     ).toEqual(['VI-10']);
+  });
+
+  it('finds a check that only a person can make as a manual one, and does not count its row as having an automated check', () => {
+    const source = [
+      "describe.skipIf(!enabled)('the memory', () => {",
+      "  it('[ME-01] writes', () => {});",
+      "  manualCheck('[ME-01] the sealed key survives a restart', { steps: ['a'], expected: 'b' });",
+      "  manualCheck('[ME-12] only a person', { steps: [], expected: '' });",
+      "  // manualCheck('[ME-11] is commented out', { steps: [], expected: '' });",
+      "  submitCheck('[ME-13] is not one', {});",
+      '});',
+    ].join('\n');
+    expect(testTitlesInSource(source)).toEqual([
+      { kind: 'describe', title: 'the memory' },
+      { kind: 'it', title: '[ME-01] writes' },
+      { kind: 'manual', title: '[ME-01] the sealed key survives a restart' },
+      { kind: 'manual', title: '[ME-12] only a person' },
+    ]);
+    expect(taggedRowsInSource(source)).toEqual(['ME-01']);
   });
 
   it('finds nothing in a file without tests', () => {
@@ -245,6 +284,70 @@ describe('summarise', () => {
   it('keeps the note that the rest of the checklist is manual on every row that passes', () => {
     const row = rowOf([check('[VI-10] a', 'passed'), check('[VI-10] b', 'skipped')], 'VI-10');
     expect(row?.note).toBe('the remaining steps of the checklist are manual');
+  });
+
+  describe('a check that only a person can make', () => {
+    const MANUAL = { steps: ['Open the file', 'Close it'], expected: 'It says so' };
+    const manual = (title: string, extra: Partial<typeof MANUAL> = {}): CheckResult =>
+      check(title, 'skipped', { manual: { ...MANUAL, ...extra } });
+
+    it('is not an automated check: a row that has only such checks is MANUAL, with none of the counts', () => {
+      const row = rowOf([manual('[VI-10] by hand')], 'VI-10');
+      expect(row).toMatchObject({ status: 'MANUAL', checks: 0, passed: 0, failed: 0, skipped: 0 });
+      expect(row?.note).toMatch(/no automated check/);
+      expect(row?.manual).toEqual([{ title: '[VI-10] by hand', ...MANUAL }]);
+    });
+
+    it('does not change what the automated checks of the row say: it passes, fails or is skipped as before, and lists the manual ones', () => {
+      const withOthers = (...results: CheckResult[]) =>
+        rowOf([manual('[VI-10] by hand'), ...results], 'VI-10');
+      expect(withOthers(check('[VI-10] a', 'passed'))).toMatchObject({
+        status: 'PASS',
+        checks: 1,
+        passed: 1,
+        note: 'the remaining steps of the checklist are manual',
+      });
+      expect(withOthers(check('[VI-10] a', 'failed', { message: 'boom' }))).toMatchObject({
+        status: 'FAIL',
+        checks: 1,
+        failed: 1,
+      });
+      expect(withOthers(check('[VI-10] a', 'skipped'))).toMatchObject({
+        status: 'SKIPPED',
+        checks: 1,
+        skipped: 1,
+      });
+      for (const row of [
+        withOthers(check('[VI-10] a', 'passed')),
+        withOthers(check('[VI-10] a', 'failed', { message: 'boom' })),
+        withOthers(check('[VI-10] a', 'skipped')),
+      ]) {
+        expect(row?.manual).toHaveLength(1);
+      }
+    });
+
+    it('names every row that its title names, in the order that they come, and gives the rows that have none an empty list', () => {
+      const summary = summarise({
+        doc: SMALL_DOC,
+        results: [
+          manual('[VI-10, DR-02] by hand'),
+          manual('[VI-10] by another hand', { steps: ['One'] }),
+        ],
+      });
+      const titles = (id: string) =>
+        summary.find((row) => row.id === id)?.manual?.map((one) => one.title);
+      expect(titles('VI-10')).toEqual(['[VI-10, DR-02] by hand', '[VI-10] by another hand']);
+      expect(titles('DR-02')).toEqual(['[VI-10, DR-02] by hand']);
+      expect(titles('GU-04')).toEqual([]);
+    });
+
+    it('is kept for a row that is not in the checklist, which is marked as unknown as any other check is', () => {
+      const row = summarise({ doc: SMALL_DOC, results: [manual('[ZZ-99] by hand')] }).find(
+        (one) => one.id === 'ZZ-99',
+      );
+      expect(row).toMatchObject({ unknown: true, status: 'MANUAL' });
+      expect(row?.manual).toHaveLength(1);
+    });
   });
 
   it('gives the other rows a note of their own', () => {
@@ -414,6 +517,30 @@ describe('renderConsole', () => {
     expect(lines[1]).toBe('PASS  VI-10  Identify controls (2 checks, 1 skipped)');
   });
 
+  it('prints a line for every check that only a person can make, under the line of its row, and counts the rows only', () => {
+    const lines = renderConsole(
+      summarise({
+        doc: SMALL_DOC,
+        results: [
+          check('[VI-10] a', 'passed'),
+          check('[VI-10] the key is sealed by Windows', 'skipped', {
+            manual: { steps: ['One'], expected: 'Two' },
+          }),
+          check('[GU-04] stops', 'skipped', { manual: { steps: ['One'], expected: 'Two' } }),
+        ],
+      }),
+    ).split('\n');
+    expect(lines).toEqual([
+      'MANUAL  VI-09  Summarize windows',
+      'PASS  VI-10  Identify controls (1 check)',
+      '  MANUAL  VI-10  the key is sealed by Windows',
+      'MANUAL  DR-02  Click and type',
+      'MANUAL  GU-04  Emergency stop',
+      '  MANUAL  GU-04  stops',
+      'Total: 4 rows: 1 PASS, 0 FAIL, 0 SKIPPED, 3 MANUAL',
+    ]);
+  });
+
   it('marks the rows that are not rows of the checklist', () => {
     const text = renderConsole(
       summarise({ doc: SMALL_DOC, results: [check('[ZZ-99] a', 'passed')] }),
@@ -517,9 +644,62 @@ describe('renderReport', () => {
       /PASS.*automated checks of the row passed on this PC.*(says nothing of|nothing of) the manual steps/s,
     );
     expect(text).toMatch(/MANUAL.*no automated check.*docs\/WINDOWS-VERIFICATION\.md/s);
+    expect(text).toMatch(/\*\*Manual checks\*\*.*checks that no program can make.*steps/s);
     expect(text).toContain('built to shipped');
     expect(text).toContain('Rules for changing a status');
     expect(text).toContain('docs/ROADMAP.md');
+  });
+
+  describe('with checks that only a person can make', () => {
+    const asked = (...steps: string[]) => ({
+      steps,
+      expected: 'The page lists tea.',
+    });
+    const withManual = (title: string, steps: string[]) =>
+      renderReport({
+        summary: summarise({
+          doc: SMALL_DOC,
+          results: [
+            check('[VI-10] a', 'passed'),
+            check(title, 'skipped', { manual: asked(...steps) }),
+          ],
+        }),
+        ...input,
+      });
+
+    it('lists them with their steps and what they must find, under the row that they belong to, and without the tag of the title', () => {
+      const written = withManual('[VI-10] the key is opened after a restart', [
+        'Start the app.',
+        'Say remember tea.',
+      ]);
+      expect(written).toContain('## Manual checks');
+      expect(written).toContain('### VI-10: Identify controls');
+      expect(written).toContain('**the key is opened after a restart**');
+      expect(written).not.toContain('**[VI-10]');
+      expect(written).toContain('1. Start the app.\n2. Say remember tea.');
+      expect(written).toContain('Expected: The page lists tea.');
+    });
+
+    it('lists a check under every row that its title names', () => {
+      const written = withManual('[VI-10, DR-02] the key is opened after a restart', ['One.']);
+      expect(written).toContain('### VI-10: Identify controls');
+      expect(written).toContain('### DR-02: Click and type');
+      expect(written.match(/\*\*the key is opened after a restart\*\*/g)).toHaveLength(2);
+    });
+
+    it('keeps a step that was written over several lines in one line of its list', () => {
+      const written = withManual('[VI-10] by hand', ['Do this\nand that.', 'Then this.']);
+      expect(written).toContain('1. Do this and that.\n2. Then this.');
+    });
+
+    it('is after what the checks saw and before how to read the report, and is not there when there is no such check', () => {
+      const written = withManual('[VI-10] by hand', ['One.']);
+      expect(written.indexOf('## Failures')).toBeLessThan(written.indexOf('## Manual checks'));
+      expect(written.indexOf('## Manual checks')).toBeLessThan(
+        written.indexOf('## How to read this'),
+      );
+      expect(text).not.toContain('## Manual checks');
+    });
   });
 
   it('takes a date as text or as a number', () => {
@@ -659,6 +839,71 @@ describe('resultsOfVitestReport', () => {
     expect(rows.find((row) => row.id === 'DR-02')).toMatchObject({ checks: 1, status: 'PASS' });
   });
 
+  it('takes the steps and what they must find of a check that only a person can make from the result of the test', () => {
+    const [result] = resultsOfVitestReport({
+      testResults: [
+        {
+          name: 'a',
+          status: 'passed',
+          assertionResults: [
+            {
+              title: '[ME-01] by hand',
+              status: 'skipped',
+              failureMessages: [],
+              meta: { manual: { steps: ['One', 'Two'], expected: 'Three' } },
+            },
+          ],
+        },
+      ],
+    });
+    expect(result).toEqual({
+      title: '[ME-01] by hand',
+      status: 'skipped',
+      manual: { steps: ['One', 'Two'], expected: 'Three' },
+    });
+  });
+
+  it.each([
+    ['text', 'steps'],
+    ['no steps', { expected: 'x' }],
+    ['steps that are no list', { steps: 'no', expected: 'x' }],
+    ['an empty list', { steps: [], expected: 'x' }],
+    ['steps that are not text', { steps: ['One', 2], expected: 'x' }],
+  ])('does not take %s for a check that only a person can make', (_what, manual) => {
+    const [result] = resultsOfVitestReport({
+      testResults: [
+        {
+          name: 'a',
+          status: 'passed',
+          assertionResults: [
+            { title: '[ME-01] a', status: 'skipped', failureMessages: [], meta: { manual } },
+          ],
+        },
+      ],
+    });
+    expect(result).toEqual({ title: '[ME-01] a', status: 'skipped' });
+  });
+
+  it('says nothing of what they must find when the check does not say', () => {
+    const [result] = resultsOfVitestReport({
+      testResults: [
+        {
+          name: 'a',
+          status: 'passed',
+          assertionResults: [
+            {
+              title: '[ME-01] a',
+              status: 'skipped',
+              failureMessages: [],
+              meta: { manual: { steps: ['One'] } },
+            },
+          ],
+        },
+      ],
+    });
+    expect(result?.manual).toEqual({ steps: ['One'], expected: '' });
+  });
+
   it('takes the colours and the cut of a long message out', () => {
     const long = `${String.fromCharCode(27)}[31mred${String.fromCharCode(27)}[39m ${'x'.repeat(9000)}`;
     const [result] = resultsOfVitestReport({
@@ -730,6 +975,14 @@ describe('verify-windows.mjs on this platform', () => {
     const rows = rowsInDoc(DOC);
     const lines = output.split('\n').filter((line) => /^(AUTOMATED|MANUAL) /.test(line));
     expect(lines).toHaveLength(rows.length + 1);
+  });
+
+  it('lists with --coverage the checks that a person makes, apart from the rows: they are no automated check of their row', () => {
+    const output = runCli('--coverage');
+    expect(output).toContain('Checks that a person makes');
+    expect(output).toMatch(
+      /^ {2}MANUAL {2}ME-01 {2}.*\(tests\/windows\/memoryFiles\.windows\.test\.ts\)$/m,
+    );
   });
 
   it('finds the checklist and the checks whatever the folder it is started in', () => {
@@ -979,6 +1232,10 @@ describe('verify-windows.mjs on Windows (with a fake Vitest)', () => {
     '});',
     "it.skip('[GU-04] is skipped', () => {});",
     "it.todo('[GU-05] is still to do');",
+    "it('[DR-02] is made by a person', ({ task, skip }) => {",
+    "  task.meta['manual'] = { steps: ['Open the page', 'Look at the list'], expected: 'It lists tea' };",
+    "  skip(true, 'a person makes this check');",
+    '});',
     '',
   ].join('\n');
 
@@ -1010,6 +1267,7 @@ describe('verify-windows.mjs on Windows (with a fake Vitest)', () => {
     expect(text).toContain('SKIPPED  VI-09  Summarize windows (1 check, none ran)');
     expect(text).toContain('FAIL  VI-10  Identify controls (1 check, 1 failed)');
     expect(text).toContain('PASS  DR-02  Click and type (1 check)');
+    expect(text).toContain('  MANUAL  DR-02  is made by a person');
     expect(text).toContain('SKIPPED  GU-04  Emergency stop (1 check, none ran)');
     expect(text).toMatch(/^SKIPPED {2}GU-05 {2}unknown row/m);
     expect(code).toBe(1);
@@ -1019,6 +1277,11 @@ describe('verify-windows.mjs on Windows (with a fake Vitest)', () => {
     expect(written).toContain(
       '- DR-02, [DR-02] a group with a tag > passes and says what it saw: the box gave only its value',
     );
+    expect(written).toContain('## Manual checks');
+    expect(written).toContain('### DR-02: Click and type');
+    expect(written).toContain('**is made by a person**');
+    expect(written).toContain('1. Open the page\n2. Look at the list');
+    expect(written).toContain('Expected: It lists tea');
   }, 180_000);
 });
 
@@ -1032,13 +1295,24 @@ describe('the Windows checks (tests/windows)', () => {
   const files = listFiles(join(ROOT, 'tests', 'windows'))
     .filter((file) => file.endsWith('.test.ts'))
     .map((file) => relative(ROOT, file).replace(/\\/g, '/'));
+  // A row of the roadmap whose checks are in but whose steps are not in the checklist yet is told by the report as a row that is not in
+  // the checklist: a tag that is no row at all is a typo, and that is what is looked for here.
+  const roadmap = readFileSync(join(ROOT, 'docs', 'ROADMAP.md'), 'utf8');
   const rows = new Set([
     ...rowsInDoc(DOC).map((row) => row.id),
     ...PSEUDO_ROWS.map((row) => row.id),
+    ...[...roadmap.matchAll(/^\|\s*([A-Z]{2,3}-\d{2})\s*\|/gm)].map((found) => found[1] ?? ''),
   ]);
 
   it('are there', () => {
     expect(files.length).toBeGreaterThan(0);
+  });
+
+  it('know the rows of the roadmap, so that a tag is held to them', () => {
+    expect(rows.has('VI-10')).toBe(true);
+    expect(rows.has('ME-12')).toBe(true);
+    expect(rows.has('WIN-HELPERS')).toBe(true);
+    expect(rows.has('ZZ-99')).toBe(false);
   });
 
   it.each(files)('%s is gated on Windows and on BEEKEEPER_WINDOWS_VERIFY=1', (file) => {
@@ -1052,14 +1326,18 @@ describe('the Windows checks (tests/windows)', () => {
     expect(outside).not.toMatch(/\b(beforeAll|afterAll)\(/);
   });
 
-  it.each(files)('%s tags every check with rows of the checklist, or with WIN-HELPERS', (file) => {
+  it.each(files)('%s tags every check with rows of the roadmap, or with WIN-HELPERS', (file) => {
     const source = readFileSync(join(ROOT, file), 'utf8');
-    const titles = testTitlesInSource(source).filter((entry) => entry.kind !== 'describe');
-    expect(titles.length).toBeGreaterThan(0);
+    const titles = testTitlesInSource(source);
+    const checks = titles.filter((entry) => entry.kind !== 'describe');
+    expect(checks.length).toBeGreaterThan(0);
     expect(
-      titles.filter((entry) => rowsOfTitle(entry.title).length === 0).map((entry) => entry.title),
+      checks.filter((entry) => rowsOfTitle(entry.title).length === 0).map((entry) => entry.title),
     ).toEqual([]);
-    expect(taggedRowsInSource(source).filter((row) => !rows.has(row))).toEqual([]);
+    // The tags of the checks that a person makes are held to the rows too, though they are no automated check of a row.
+    expect(
+      titles.flatMap((entry) => rowsOfTitle(entry.title)).filter((row) => !rows.has(row)),
+    ).toEqual([]);
   });
 });
 
@@ -1222,6 +1500,107 @@ describe.skipIf(!existsSync(PWSH))(
   },
 );
 
+describe.skipIf(!existsSync(PWSH))('holdFile, with PowerShell 7', () => {
+  const folders: string[] = [];
+  const folder = (): string => {
+    const made = mkdtempSync(join(tmpdir(), 'beekeeper-verify-hold-test-'));
+    folders.push(made);
+    return made;
+  };
+  const alive = (pid: number): boolean => {
+    try {
+      process.kill(pid, 0);
+      return true;
+    } catch (error) {
+      return (error as NodeJS.ErrnoException).code === 'EPERM';
+    }
+  };
+  const shell = { executable: PWSH, flags: ['-NoProfile', '-NonInteractive'] } as const;
+  const options = (tempRoot: string) => ({ shell, tempRoot, env: unixPrivateEnv(folder()) });
+  /** Whether a program that opens the file as the holder does (nobody else may have it) is let in: what Windows says is `refused`. */
+  const opening = (file: string): string =>
+    spawnSync(
+      PWSH,
+      [
+        '-NoProfile',
+        '-NonInteractive',
+        '-Command',
+        `try { $s = [System.IO.File]::Open('${file}', 'Open', 'Read', 'None'); $s.Close(); 'opened' } catch { 'refused' }`,
+      ],
+      { encoding: 'utf8', env: { ...process.env, ...unixPrivateEnv(folder()) } },
+    ).stdout.trim();
+
+  afterAll(() => {
+    for (const made of folders) rmSync(made, { recursive: true, force: true });
+  });
+
+  it('is written in ASCII only, and parses', () => {
+    expect([...HOLDER_SCRIPT].filter((character) => character.charCodeAt(0) > 127)).toEqual([]);
+    const scripts = folder();
+    writeFileSync(join(scripts, 'hold.ps1'), HOLDER_SCRIPT);
+    expect(
+      parseScripts({
+        executable: PWSH,
+        flags: ['-NoProfile', '-NonInteractive'],
+        folder: scripts,
+        env: unixPrivateEnv(folder()),
+      }),
+    ).toEqual([{ file: 'hold.ps1', errors: [] }]);
+  });
+
+  it('holds the file in another process, so that no other program can open it, until that process lets go', async () => {
+    const file = join(folder(), 'memory.bin');
+    writeFileSync(file, 'old');
+    const holder = await holdFile(file, 6000, options(folder()));
+    try {
+      expect(alive(holder.pid)).toBe(true);
+      expect(holder.pid).not.toBe(process.pid);
+      expect(opening(file)).toBe('refused');
+      await holder.released;
+      expect(opening(file)).toBe('opened');
+    } finally {
+      await holder.stop();
+    }
+  }, 60_000);
+
+  it('ends the process that holds the file, and no other, when it is stopped: the file is let go, and its folder is removed', async () => {
+    const file = join(folder(), 'memory.bin');
+    writeFileSync(file, 'old');
+    const tempRoot = folder();
+    const holder = await holdFile(file, 120_000, options(tempRoot));
+    expect(readdirSync(tempRoot)).toHaveLength(1);
+    expect(opening(file)).toBe('refused');
+    await holder.stop();
+    await holder.released;
+    expect(alive(holder.pid)).toBe(false);
+    expect(alive(process.pid)).toBe(true);
+    expect(opening(file)).toBe('opened');
+    expect(readdirSync(tempRoot)).toEqual([]);
+  }, 60_000);
+
+  it('says what the shell said when the file cannot be held, and removes its folder', async () => {
+    const tempRoot = folder();
+    await expect(
+      holdFile(join(folder(), 'there-is-no-such-file.bin'), 100, options(tempRoot)),
+    ).rejects.toThrow(/ended with 3 before the file was held.*could not be held/s);
+    expect(readdirSync(tempRoot)).toEqual([]);
+  }, 60_000);
+
+  it('takes the file that it holds for the path that it is given, whatever letters it has', async () => {
+    const file = join(
+      folder(),
+      'Z\u00FCrich \u0141\u00F3d\u017A \u0416 \u65E5\u672C\u8A9E memory.bin',
+    );
+    writeFileSync(file, 'old');
+    const holder = await holdFile(file, 6000, options(folder()));
+    try {
+      expect(opening(file)).toBe('refused');
+    } finally {
+      await holder.stop();
+    }
+  }, 60_000);
+});
+
 describe('the helpers of the Windows checks', () => {
   it('lazy makes a thing once however many checks ask for it, and gives each the same failure', async () => {
     let made = 0;
@@ -1251,6 +1630,14 @@ describe('the helpers of the Windows checks', () => {
     expect(info).toHaveBeenCalledWith('one');
     expect(info).toHaveBeenCalledWith('two');
     info.mockRestore();
+  });
+
+  it('markManual says on the task of a test that a person makes it, with a copy of the steps, where the report takes it from', () => {
+    const task = { meta: {} } as unknown as TestContext['task'];
+    const steps = ['One', 'Two'];
+    markManual(task, { steps, expected: 'Three' });
+    steps.push('added later');
+    expect(task.meta.manual).toEqual({ steps: ['One', 'Two'], expected: 'Three' });
   });
 
   describe('visibleWindows', () => {

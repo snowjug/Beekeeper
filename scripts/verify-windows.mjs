@@ -2,7 +2,9 @@
 // `npm run verify:windows`: runs the automated checks of tests/windows against the real Windows adapters (the window probe, the
 // helper scripts under Windows PowerShell 5.1, the window reader), prints PASS, FAIL, SKIPPED or MANUAL for every row of
 // docs/WINDOWS-VERIFICATION.md and writes windows-verification-report.md. A row that has no automated check is MANUAL, and a
-// PASS says nothing of the manual steps of its row. On another platform it says so and does nothing (exit 0).
+// PASS says nothing of the manual steps of its row. A check that no program can make (`manualCheck`, tests/windows/support/manual.ts)
+// runs nothing: it is listed under its row, in the console and in the report, with its steps. On another platform it says so and
+// does nothing (exit 0).
 //
 //   node scripts/verify-windows.mjs              run the checks (Windows only)
 //   node scripts/verify-windows.mjs --coverage   say which rows have an automated check and which are manual; runs nothing
@@ -30,8 +32,11 @@ import {
   renderReport,
   resultsOfVitestReport,
   rowsInDoc,
+  rowsOfTitle,
   summarise,
   taggedRowsInSource,
+  testTitlesInSource,
+  titleWithoutTags,
 } from './verifyWindowsCore.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -66,9 +71,15 @@ function windowsTestFiles(root) {
 function coverage(root, out) {
   const rows = rowsInDoc(readFileSync(join(root, ...DOC), 'utf8'));
   const files = new Map();
+  /** The checks that a person makes: no automated check of their rows, and listed apart. */
+  const byHand = [];
   for (const file of windowsTestFiles(root)) {
-    for (const id of taggedRowsInSource(readFileSync(join(root, file), 'utf8'))) {
+    const source = readFileSync(join(root, file), 'utf8');
+    for (const id of taggedRowsInSource(source)) {
       files.set(id, [...(files.get(id) ?? []), file]);
+    }
+    for (const entry of testTitlesInSource(source)) {
+      if (entry.kind === 'manual') byHand.push({ file, title: entry.title });
     }
   }
   const line = (label, id, title, where) =>
@@ -88,6 +99,15 @@ function coverage(root, out) {
   }
   for (const [id, where] of files) {
     if (!known.has(id)) out(line('UNKNOWN', id, 'a tag that is not a row of the checklist', where));
+  }
+  if (byHand.length > 0) {
+    out('');
+    out(
+      'Checks that a person makes (the report lists their steps; they are no automated check of their rows):',
+    );
+    for (const { file, title } of byHand) {
+      out(`  MANUAL  ${rowsOfTitle(title).join(', ')}  ${titleWithoutTags(title)}  (${file})`);
+    }
   }
   const automated = rows.filter((row) => files.has(row.id)).length;
   out('');
