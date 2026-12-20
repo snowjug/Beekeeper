@@ -1685,6 +1685,32 @@ describe('the voice system with the controller of the bar: a stop, a click away 
     stopController();
   });
 
+  // Phase-gate review of the fix of CR#6: the capture of the user is asked for after the stop, and its microphone has not opened yet
+  // (nothing listens until it has): the reply of the command still comes before it.
+  it('does not close the bar for a command that a stop has gone on from when a capture of the user, whose microphone has not opened yet, was asked for after it (CR#6)', async () => {
+    const bed = await boot();
+    const answer = deferred<unknown>();
+    const { bar, stopController } = await withBar(bed, {
+      'assistant:submit': () => answer.promise,
+    });
+    const first = await converse(bed);
+    await say(bed, first, 0, 'open notepad');
+
+    bar.emit('assistant:stopSpeaking', {});
+    const asked = bed.hooks.startListening('hotkey');
+    await settle();
+    expect(ui().listening).toBe(false);
+    answer.resolve(STOP);
+    await settle();
+
+    expect(bar.inputsOf('assistant:close')).toEqual([]);
+    const second = bed.open(bed.opens.length - 1);
+    await asked;
+    expect(second.stop).not.toHaveBeenCalled();
+    expect(ui().listening).toBe(true);
+    stopController();
+  });
+
   /** A request by voice that is on its way: the user spoke, and the answer is held until the test lets it come. */
   async function sent(options: { conversation: boolean }) {
     const bed = await boot({ settings: SYSTEM_VOICE });

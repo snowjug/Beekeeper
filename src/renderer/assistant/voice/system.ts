@@ -1187,6 +1187,7 @@ export function createVoiceSystem({ bridge, submit, answer, barge }: VoiceSystem
     clickAway() {
       dispatch({ type: 'away' });
     },
+    loopEpoch: () => loop.epoch,
     async listenForAnswer(taskId, questionId) {
       const question = { taskId, questionId };
       // The bar shows the question that its button is on: one that is gone is nothing to answer.

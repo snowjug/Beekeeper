@@ -34,6 +34,12 @@ export interface VoiceHooks {
    */
   clickAway(): void;
   /**
+   * What moves the voice loop (a stop, a capture that begins) moves this number. The bar notes it once a stop of the main process has
+   * been put into the loop: a reply that comes late can tell by it that no capture has begun since, whether or not its microphone has
+   * opened.
+   */
+  loopEpoch(): number;
+  /**
    * Listens once for the answer to the question of a task: the words that are heard are that answer, and no request. Whatever
    * the loop was doing (a request, a conversation) is ended first, and a press while it listens for that same question ends
    * the capture. The loop gives the words up if the question is no longer open.
@@ -131,6 +137,8 @@ export class AssistantController {
   private stopEpoch = 0;
   /** Counts the stops that the main process sent to the bar (Esc, "stop", the key that stops the speech): see `submit`. */
   private stopSignals = 0;
+  /** Where the voice loop stood once the latest of those stops had been put into it: see `endOlder`. */
+  private loopAtStop = 0;
   /** How many requests wait for the main process to answer them: the words of an answer that is made can come before it. */
   private waiting = 0;
   /** What came for an answer before its card was on the bar, by the number of the card: the answer to its request brings the card. */
@@ -166,6 +174,7 @@ export class AssistantController {
         this.stopSignals += 1;
         this.voice.stopSpeaking();
         this.voice.stopListening(false);
+        this.loopAtStop = this.voice.loopEpoch();
       }),
       bridge.on('assistant:stream', (event) => this.onStream(event)),
       bridge.on('assistant:timerFired', (event) => this.onTimerFired(event)),
@@ -418,10 +427,16 @@ export class AssistantController {
    * What is left to do for a request by voice that the voice loop has gone on from, once what it came to is on the screen: nothing, but
    * for a command that closes the bar when a stop of the main process came while it was under way. A spoken "stop" is that: the stop
    * that it sends to the bar ends the loop before its own answer is back, so that its answer always finds the loop gone on, and the
-   * close that it asks for is all that is left of it. A capture of its own that is open (the user asked again) is not cut by it.
+   * close that it asks for is all that is left of it. A capture of its own (the user asked again after the stop) is not cut by it,
+   * whether its microphone has opened or not: that capture moved the voice loop after the stop, and the close is for a loop that
+   * nothing has moved since.
    */
   private async endOlder(result: SubmitResult, stops: number): Promise<VoiceReply> {
-    if (result.closeNow && this.stopSignals !== stops && !this.store.getState().listening) {
+    if (
+      result.closeNow &&
+      this.stopSignals !== stops &&
+      this.voice.loopEpoch() === this.loopAtStop
+    ) {
       await this.close('command');
     }
     return NO_REPLY;
