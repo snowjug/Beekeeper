@@ -15,6 +15,7 @@ import { createSystemApi } from '@main/system';
 import { lazy } from './support/lazy';
 import { observe } from './support/observe';
 import { createRealProbe, visibleWindows } from './support/probe';
+import { problemsOfSecretBox } from './support/redaction';
 import { FIXTURE, startThrowawayWindow, type ThrowawayWindow } from './support/throwawayWindow';
 
 const enabled = process.platform === 'win32' && process.env['BEEKEEPER_WINDOWS_VERIFY'] === '1';
@@ -188,22 +189,23 @@ describe.skipIf(!enabled)('the window reader of the app, reading a throw-away wi
     );
   });
 
-  it('[VI-10] never gives a word of a password box', async () => {
+  it('[VI-10] never gives a word of a password box, and lists it by its kind and its place alone', async () => {
     const { ui } = await reading.get();
-    // The box is in the list by its name, so that what is not told is not a box that was never seen.
-    expect(ui.controls.some((control) => control.name === FIXTURE.password.name)).toBe(true);
-    expect(JSON.stringify(ui)).not.toContain(FIXTURE.password.text);
-    expect(ui.texts.filter((text) => text.control === FIXTURE.password.name)).toEqual([]);
+    // The box is listed, so that what is not told is not a box that was never seen: but without its name, as every box that holds a
+    // secret is (it is the higher of the two boxes that give no name).
+    expect(
+      problemsOfSecretBox(ui, 'password'),
+      `The controls that were read: ${describeControls(ui)}`,
+    ).toEqual([]);
   });
 
-  it('[VI-10] never gives a word of a box that is named PIN with a character that cannot be seen in the name', async () => {
+  it('[VI-10] never gives a word of a box that is named PIN with a character that cannot be seen in the name, and lists it by its kind and its place alone', async () => {
     const { ui } = await reading.get();
-    // The name is read as a person reads it: the hidden character is gone and the box is the one called PIN.
-    expect(ui.controls.some((control) => control.name === asRead(FIXTURE.pin.name))).toBe(true);
-    expect(JSON.stringify(ui)).not.toContain(FIXTURE.pin.text);
-    expect(ui.texts.filter((text) => asRead(text.control) === asRead(FIXTURE.pin.name))).toEqual(
-      [],
-    );
+    // The name is read as a person reads it: the hidden character is gone and the box is the one called PIN, so it holds a secret.
+    expect(
+      problemsOfSecretBox(ui, 'pin'),
+      `The controls that were read: ${describeControls(ui)}`,
+    ).toEqual([]);
     expect(ui.texts.filter((text) => SECRET_NAME.test(asRead(text.control)))).toEqual([]);
   });
 
