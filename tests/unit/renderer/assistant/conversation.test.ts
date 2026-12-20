@@ -487,6 +487,59 @@ describe('a request by voice that the voice loop has gone on from', () => {
     });
     bar.stop();
   });
+
+  // c-adv 101923 F4: the loop was looked at before the pin of the answer was set, and not after: the round trip of the pin is a time in
+  // which the user can ask again, and the orb of the older request was then put out over the capture that is open.
+  it('does not quiet the orb, wipe the words or close the bar, when the loop went on while the pin of its answer was being set', async () => {
+    const pin = deferred();
+    const bar = await startBar({
+      conversation: false,
+      handlers: {
+        'assistant:submit': () => ({ ...MODEL_ANSWER, closeNow: true }),
+        'assistant:setPinned': () => pin.promise,
+      },
+    });
+    let gone = false;
+    const asked = bar.controller.submit('explain this', 'voice', () => gone);
+    await settle();
+
+    gone = true;
+    act(() => {
+      store().setListening(true);
+      store().setTranscript({ partial: 'the next request', final: '' });
+      store().setOrb('listening');
+    });
+    pin.resolve();
+    const reply = await asked;
+
+    expect(reply).toEqual({ speech: null });
+    expect(store().orb).toBe('listening');
+    expect(store().transcript.partial).toBe('the next request');
+    expect(bar.inputsOf('assistant:close')).toHaveLength(0);
+    bar.stop();
+  });
+
+  it('is not said, and does not quiet the orb of the capture that replaced it, when the loop went on while the answer of a model was made', async () => {
+    const bar = await startBar({
+      conversation: true,
+      handlers: { 'assistant:submit': () => MODEL_ANSWER },
+    });
+    let gone = false;
+    const asked = watch(bar.controller.submit('why is the sky blue', 'voice', () => gone));
+    await settle();
+
+    gone = true;
+    act(() => {
+      store().setListening(true);
+      store().setOrb('listening');
+    });
+    bar.stream({ cardId: 'answer-1', delta: 'Blue.', done: true });
+    await settle();
+
+    expect(asked.value).toEqual({ speech: null });
+    expect(store().orb).toBe('listening');
+    bar.stop();
+  });
 });
 
 // p4-code-review CR#3: the main process starts the answer of a model before it returns the card of it, so the words of an answer, and

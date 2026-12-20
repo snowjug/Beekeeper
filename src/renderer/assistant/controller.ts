@@ -351,8 +351,10 @@ export class AssistantController {
       next.addCards(result.cards);
       this.replayEarly(result.cards);
       if (result.pin) await this.setPinned(true);
-      // The pin takes a round trip to the main process, in which the bar can be closed too.
+      // The pin takes a round trip to the main process, in which the bar can be closed too, and the voice loop can go on (the user
+      // asks again): what is left of the request is then no more than it is for any older one.
       if (epoch !== this.stopEpoch) return NO_REPLY;
+      if (superseded()) return await this.endOlder(result, stops);
 
       const byVoice = source === 'voice';
       const wantsSpeech = next.settings?.voice.ttsEnabled ?? true;
@@ -376,7 +378,7 @@ export class AssistantController {
       if (result.autoCloseMs && !result.pin && !this.store.getState().conversation) {
         this.scheduleAutoClose(result.autoCloseMs);
       }
-      return making === null ? reply : await this.sayWhole(making.id, epoch);
+      return making === null ? reply : await this.sayWhole(making.id, epoch, superseded);
     } catch (error) {
       if (epoch !== this.stopEpoch) return NO_REPLY;
       const failed = this.store.getState();
@@ -426,9 +428,13 @@ export class AssistantController {
   }
 
   /** The words of the answer of a model once it is whole, for a conversation to say: none when it failed, was only code, or was stopped. */
-  private async sayWhole(cardId: string, epoch: number): Promise<VoiceReply> {
+  private async sayWhole(
+    cardId: string,
+    epoch: number,
+    superseded: () => boolean,
+  ): Promise<VoiceReply> {
     const whole = await this.untilWhole(cardId);
-    if (!whole || epoch !== this.stopEpoch) return NO_REPLY;
+    if (!whole || epoch !== this.stopEpoch || superseded()) return NO_REPLY;
     const card = this.store.getState().cards.find((candidate) => candidate.id === cardId);
     const said = card?.kind === 'answer' && !card.error && !this.stoppedAnswers.has(cardId);
     const speech = said ? spokenAnswer(card.markdown) : '';
