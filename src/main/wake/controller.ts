@@ -62,7 +62,7 @@ export class WakeWordController {
       this.shutDown({ state: 'off', message: INVALID_PHRASE });
       return;
     }
-    const paused = this.assistantOpen || (voice.wakeWordPauseOnBatterySaver && this.saverOn);
+    const paused = this.pausedNow();
     this.deps.worker.run(
       { enabled: true, micDeviceId: voice.micDeviceId, modelUrl, phrases: [phrase] },
       paused,
@@ -88,11 +88,19 @@ export class WakeWordController {
     this.evaluate();
   }
 
+  /** Whether the worker is to be paused right now: the bar is open, or Battery Saver is on and the user wants it to pause. */
+  private pausedNow(): boolean {
+    const { voice } = this.deps.getSettings();
+    return this.assistantOpen || (voice.wakeWordPauseOnBatterySaver && this.saverOn);
+  }
+
   /** Status from the worker window. */
   handleStatus(status: WorkerStatus): void {
     if (!this.deps.getSettings().voice.wakeWord) return;
     if (status.state === 'error') this.deps.logger.warn('Wake word error', status.message ?? '');
-    this.publish(status);
+    // The worker may say that it is armed a moment after the pause that it was told of: while that holds it is not, and a wake that
+    // it hears is not one.
+    this.publish(status.state === 'armed' && this.pausedNow() ? { state: 'paused' } : status);
   }
 
   /**

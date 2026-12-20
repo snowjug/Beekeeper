@@ -10,6 +10,7 @@ function setup(
 ) {
   let current = SettingsSchema.parse({ voice: { wakeWord: true, ...voice } });
   let phrase = options.phrase;
+  let saver = options.saver ?? false;
   const run = vi.fn();
   const stop = vi.fn();
   const publish = vi.fn();
@@ -23,7 +24,7 @@ function setup(
     publish,
     setArmed,
     wake,
-    batterySaverOn: () => Promise.resolve(options.saver ?? false),
+    batterySaverOn: () => Promise.resolve(saver),
     logger: silentLogger,
     ...(options.phrase === undefined ? {} : { wakePhrase: () => phrase }),
   };
@@ -40,6 +41,9 @@ function setup(
     },
     editPhrase: (next: string | null) => {
       phrase = next;
+    },
+    setSaver: (next: boolean) => {
+      saver = next;
     },
   };
 }
@@ -170,6 +174,71 @@ describe('worker reports', () => {
     controller.handleStatus({ state: 'armed' });
     controller.handleDetected();
     expect(wake).toHaveBeenCalledOnce();
+  });
+});
+
+describe('a status of the worker that comes late', () => {
+  it('does not undo the pause of Battery Saver: it is not armed while that holds, and a wake that it hears is not one', async () => {
+    const { controller, wake, setArmed } = setup(
+      { wakeWordPauseOnBatterySaver: true },
+      { saver: true },
+    );
+    controller.evaluate();
+    controller.handleStatus({ state: 'armed' });
+    await controller.refreshPower();
+    expect(controller.status.state).toBe('paused');
+
+    controller.handleStatus({ state: 'armed' });
+    controller.handleDetected({ phrase: 'hey beekeeper' });
+
+    expect(controller.status.state).toBe('paused');
+    expect(setArmed).toHaveBeenLastCalledWith(false);
+    expect(wake).not.toHaveBeenCalled();
+  });
+
+  it('does not undo the pause of the bar that is open, and is believed again once the bar is closed', () => {
+    const { controller, wake, setArmed } = setup();
+    controller.evaluate();
+    controller.setAssistantOpen(true);
+
+    controller.handleStatus({ state: 'armed' });
+    controller.handleDetected();
+    expect(controller.status.state).toBe('paused');
+    expect(setArmed).toHaveBeenLastCalledWith(false);
+    expect(wake).not.toHaveBeenCalled();
+
+    controller.setAssistantOpen(false);
+    controller.handleStatus({ state: 'armed' });
+    expect(controller.status.state).toBe('armed');
+    controller.handleDetected();
+    expect(wake).toHaveBeenCalledOnce();
+  });
+
+  it('is believed again once Battery Saver is off, and is never a pause when the user does not want Battery Saver to pause it', async () => {
+    const pausing = setup({ wakeWordPauseOnBatterySaver: true }, { saver: true });
+    await pausing.controller.refreshPower();
+    pausing.controller.handleStatus({ state: 'armed' });
+    expect(pausing.controller.status.state).toBe('paused');
+    pausing.setSaver(false);
+    await pausing.controller.refreshPower();
+    pausing.controller.handleStatus({ state: 'armed' });
+    expect(pausing.controller.status.state).toBe('armed');
+
+    const free = setup({ wakeWordPauseOnBatterySaver: false }, { saver: true });
+    await free.controller.refreshPower();
+    free.controller.handleStatus({ state: 'armed' });
+    expect(free.controller.status.state).toBe('armed');
+    free.controller.handleDetected();
+    expect(free.wake).toHaveBeenCalledOnce();
+
+    // The user turns the option off while Battery Saver is on: that is no pause any more, though the power was read before.
+    const turnedOff = setup({ wakeWordPauseOnBatterySaver: true }, { saver: true });
+    await turnedOff.controller.refreshPower();
+    turnedOff.update({ wakeWordPauseOnBatterySaver: false });
+    turnedOff.controller.evaluate();
+    expect(turnedOff.run).toHaveBeenLastCalledWith(expect.anything(), false);
+    turnedOff.controller.handleStatus({ state: 'armed' });
+    expect(turnedOff.controller.status.state).toBe('armed');
   });
 });
 
