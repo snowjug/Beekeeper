@@ -15,11 +15,23 @@ param(
 # (name, kind, rectangle, state, the id that the program gives it for as long as it is there) and the words that its
 # documents and edit boxes SHOW (only what is visible: the text that was scrolled out of sight is not read). A password
 # box, a box whose name says it holds a secret, and a box that cannot be told from one that does (a property that it is told
-# by cannot be read) is listed by its kind, its place and whether it is enabled alone: no name, no id and no words. The
-# numbers bound what comes back: `truncated` says that the window held more controls than were read (more than the limit of
+# by cannot be read) is listed by its kind, its place and whether it is enabled alone: no name, no id and no words, and NOTHING
+# IS READ UNDER IT, whatever lies there (a text that is its value, an edit box, a document: a name is no sign of a secret that a
+# text has by its words, so that only the box that holds them can be told). That is so for every edit box and document that is
+# walked to, in view or not, and with a place that can be used or not. What it costs: a page in a browser is ONE document, which
+# is called by the title of the page and, as far as is known, has no label besides (its id, its help text and its label are
+# empty: that is for a run on Windows to say), so that a page
+# whose title says that it is about a password, a token, a secret or a recovery key is read as no content at all (the browser
+# around it is read, and the reply says that part of the window was left out). A narrower rule for the document of a page, one
+# that leaves its title out, cannot be made safely: a page called "Recovery key" that shows the key in a text of its own is
+# exactly a document that is labelled so and holds the value in a text under it, and its title is all that labels it. The numbers
+# bound what comes back: `truncated` says that the window held more controls than were read (more than the limit of
 # controls, or than were visited, or the time ran out, or the depth that is gone to was reached with something under it): the
 # ones near the end of the list are missing. `failed` says that a step of the walk failed (a node that could not be read, a first
-# child or a next sibling that could not be asked for, a state that could not be read): controls may be missing anywhere.
+# child or a next sibling that could not be asked for, a state that could not be read) or that something was left out on purpose
+# (see `withheld`): controls may be missing anywhere. `withheld` says that something under a box that holds a secret, or that
+# cannot be told from one that does, was left unread: it is told only for a box that has something under it (a password box has
+# nothing under it, and is no step that failed). What is left out is no limit that was reached, and does not count against any.
 # `textCut` says that words were left out. `titleEnd` is the title of the window when the walk was over, and null when that
 # could not be read: the caller does not use such a read. `unreadable` says that Windows did not let this program read the
 # window at all (a program that runs with more rights is not read by one that does not). A property whose getter fails is told by
@@ -30,7 +42,8 @@ param(
 #
 #   data: {"window":{"handle","pid","title","titleEnd","app","x","y","width","height"},
 #          "controls":[{"id","name","kind","x","y","width","height","enabled","focused","state","nameCut"}],
-#          "texts":[{"control","text"}], "truncated":true|false, "failed":true|false, "textCut":true|false, "unreadable":true|false}
+#          "texts":[{"control","text"}], "truncated":true|false, "failed":true|false, "withheld":true|false, "textCut":true|false,
+#          "unreadable":true|false}
 #
 # Rectangles are in the pixels of the screen (this program is made aware of the screen's scaling first, or Windows would
 # hand back scaled ones), the same pixels as the window probe's. No cmdlet that changes anything is used; nothing is
@@ -313,6 +326,9 @@ $truncated = $false
 # it, or under it, was not read, and the reply says that, apart from a limit that was reached: controls may be missing anywhere
 # in the list, not only at its end. The walk goes on with the nodes that can be read.
 $partial = $false
+# Something under a box that holds a secret (or that cannot be told from one that does) was left unread on purpose. It is a step
+# that failed as far as the caller goes ($partial too), and the words that tell it say why.
+$withheld = $false
 $textCut = $false
 $failedReads = 0
 $visits = 0
@@ -343,12 +359,25 @@ while (($queue.Count -gt 0 -or $later.Count -gt 0) -and -not $truncated) {
       $info = $child.Current
       $offscreen = $info.IsOffscreen
       if ($null -eq $offscreen) { throw 'A node cannot be read.' }
+      # What the node is is asked of every node, in view or not, and so is whether an edit box or a document holds a secret: nothing
+      # is walked under one that does, wherever it lies (an off-screen box may hold boxes that are in view, and a box that has no
+      # place that can be used may hold boxes that have). A type that gave nothing gives no name either.
+      $kind = $info.ControlType.ProgrammaticName
+      if ($null -eq $kind) { throw 'A node cannot be read.' }
+      # An edit box or a document is told from one that holds a secret before anything of it is kept or walked. A box that holds one,
+      # or of which a property that it is told by cannot be read (so that it is not known to hold none), gives only what is
+      # generic of it: what kind of control it is, where it is, whether it is enabled and has the keys. Not its name (some
+      # providers put what is typed in the name), not its id, not its words, and nothing that is under it. Of one that cannot be
+      # told, the read says that a step failed.
+      $holdsWords = ($kind -eq 'ControlType.Edit') -or ($kind -eq 'ControlType.Document')
+      $secret = $false
+      if ($holdsWords) {
+        $secret = Test-Secret $info
+        if ($script:secretUnread) { $partial = $true }
+      }
       if (-not $offscreen) {
         $rect = $info.BoundingRectangle
         if ($null -eq $rect) { throw 'A node cannot be read.' }
-        # A type that gave nothing gives no name either.
-        $kind = $info.ControlType.ProgrammaticName
-        if ($null -eq $kind) { throw 'A node cannot be read.' }
         if (Test-UsableRect $rect) {
           $name = $info.get_Name()
           if ($null -eq $name) { $name = '' }
@@ -356,17 +385,6 @@ while (($queue.Count -gt 0 -or $later.Count -gt 0) -and -not $truncated) {
           if ($null -eq $enabled) { throw 'A node cannot be read.' }
           $focused = $info.HasKeyboardFocus
           if ($null -eq $focused) { throw 'A node cannot be read.' }
-          # An edit box or a document is told from one that holds a secret before anything of it is kept. A box that holds one, or
-          # of which a property that it is told by cannot be read (so that it is not known to hold none), gives only what is
-          # generic of it: what kind of control it is, where it is, whether it is enabled and has the keys. Not its name (some
-          # providers put what is typed in the name), not its id, not its words. Of one that cannot be told, the read says that
-          # a step failed.
-          $holdsWords = ($kind -eq 'ControlType.Edit') -or ($kind -eq 'ControlType.Document')
-          $secret = $false
-          if ($holdsWords) {
-            $secret = Test-Secret $info
-            if ($script:secretUnread) { $partial = $true }
-          }
           $idText = ''
           $nameCut = $false
           $state = ''
@@ -408,8 +426,19 @@ while (($queue.Count -gt 0 -or $later.Count -gt 0) -and -not $truncated) {
       # A container that is off screen may hold controls that are on screen (scrolled-in items, the pane of a store app): its
       # children are asked for as well, and only the container itself is left out of the list. Where the depth that is gone to
       # is reached the node is not expanded, and the read is not whole if it has something under it (a node in view or off
-      # screen alike): its first child is asked for once, and a node that cannot be asked is a failed read.
-      if ($depth -lt $maxDepth) {
+      # screen alike): its first child is asked for once, and a node that cannot be asked is a failed read. Nothing is asked for
+      # under a box that holds a secret, or that cannot be told from one that does, and none of its children is put in either
+      # queue: that is no limit that was reached (the depth that is gone to included), and it counts against none. The read is
+      # told to have left something out only when the box has something under it (its first child is asked for once, as at the
+      # depth that is gone to), so that a password box that has nothing under it is no step that failed.
+      if ($secret) {
+        if ([DateTime]::UtcNow -gt $deadline) {
+          $truncated = $true
+        } elseif ($null -ne $walker.GetFirstChild($child)) {
+          $withheld = $true
+          $partial = $true
+        }
+      } elseif ($depth -lt $maxDepth) {
         if ($offscreen) { $later.Enqueue(@($child, ($depth + 1))) } else { $queue.Enqueue(@($child, ($depth + 1))) }
       } elseif ([DateTime]::UtcNow -gt $deadline) {
         $truncated = $true
@@ -453,4 +482,5 @@ Write-Result ('{"window":{"handle":"' + $WindowHandle + '","pid":' + $ProcessId 
   ',"titleEnd":' + $titleEndJson +
   ',"app":' + $appJson + ',' + (Get-RectJson $windowRect) + '},"controls":[' + ($controls -join ',') + '],"texts":[' +
   ($texts -join ',') + '],"truncated":' + (ConvertTo-JsonBool $truncated) + ',"failed":' + (ConvertTo-JsonBool $partial) +
+  ',"withheld":' + (ConvertTo-JsonBool $withheld) +
   ',"textCut":' + (ConvertTo-JsonBool $textCut) + ',"unreadable":' + (ConvertTo-JsonBool $unreadable) + '}')

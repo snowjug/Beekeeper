@@ -286,7 +286,11 @@ export function describeWindow(
     lines.push(
       'More controls were in the window than were read: those near the end of it are missing.',
     );
-  if (window.failed) {
+  if (window.withheld === true) {
+    lines.push(
+      'Part of the window was left out because it may hold a secret (a password box, a box that is called like one, or one that could not be told from one): nothing that is in it was read, and controls may be missing anywhere in this list.',
+    );
+  } else if (window.failed) {
     lines.push(
       'A step of reading the window failed, so controls may be missing anywhere in this list: a control that is not listed may still be there. Use look_at_screen to check what matters.',
     );

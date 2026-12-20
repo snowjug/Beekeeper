@@ -214,6 +214,31 @@ describe('what a model is told of a window', () => {
     expect(said).toContain('may be missing anywhere in this list');
     expect(said).not.toContain('near the end');
     expect(said).not.toContain('More controls were in the window than were read');
+    expect(said).not.toContain('secret');
+  });
+
+  it('says that part of the window was left out because it may hold a secret, and that controls may be missing anywhere, and not that a step failed, when something under a box was left out on purpose', () => {
+    for (const text of [false, true]) {
+      const said = describeWindow(
+        windowOf([control('Save')], { failed: true, withheld: true }),
+        1,
+        { text },
+      ).text;
+      expect(said).toContain('Part of the window was left out because it may hold a secret');
+      expect(said).toContain('controls may be missing anywhere in this list');
+      expect(said).not.toContain('A step of reading the window failed');
+      expect(said).not.toContain('near the end');
+    }
+  });
+
+  it('says both that part of the window was left out and that the end of the list is cut when a limit was reached as well', () => {
+    const said = describeWindow(
+      windowOf([control('Save')], { failed: true, withheld: true, truncated: true }),
+      1,
+      { text: false },
+    ).text;
+    expect(said).toContain('Part of the window was left out because it may hold a secret');
+    expect(said).toContain('those near the end of it are missing');
   });
 
   it('says that the end of the list is cut, and not that controls may be missing anywhere, when a limit was reached', () => {

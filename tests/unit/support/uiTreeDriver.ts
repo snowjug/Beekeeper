@@ -524,6 +524,8 @@ export interface WalkFacts {
   truncated?: boolean;
   /** A step of the walk failed: controls may be missing anywhere in the list, not only at its end. */
   failed?: boolean;
+  /** Something under a box that holds a secret, or that cannot be told from one that does, was left unread on purpose. */
+  withheld?: boolean;
   textCut?: boolean;
   unreadable?: boolean;
   title?: string;
@@ -540,6 +542,12 @@ export interface WalkCase {
   /** The case is run on a PC of Turkish settings (in which a capital I is not the capital of i), as the secret cases are twice. */
   turkish?: boolean;
   facts: WalkFacts;
+  /**
+   * What a model is told of the window when the reply is read as the app reads it (the reader, then what `read_window` makes of
+   * it): none of the texts of `without` is in it, whatever the tool is asked for, and every one of `with` is when the words are
+   * asked for. Cases that say it are also run end to end in `tests/unit/main/hive/ui/tools.test.ts`.
+   */
+  reads?: { without: readonly string[]; with: readonly string[] };
 }
 
 const place = (x: number, y: number, width: number, height: number): WalkRect => ({
@@ -559,6 +567,37 @@ const GENERIC_BOX: Partial<WalkControl> = {
   state: '',
   nameCut: false,
 };
+/** The same for a document. */
+const GENERIC_DOCUMENT: Partial<WalkControl> = { ...GENERIC_BOX, kind: 'ControlType.Document' };
+/** Every synthetic secret of the cases that follow begins with this, so that a model is told none of them by one check. */
+const SECRET_MARK = 'SECRET-';
+/**
+ * What may lie under a box that holds a secret, each called and holding what a secret may be: a text that is its value, an edit
+ * box and a document in it, and a text a level further down.
+ */
+const underABox = (parent: string, tag: string): WalkNode[] => [
+  { id: `${parent}Text`, parent, name: `${SECRET_MARK}TEXT-${tag}`, kind: 'Text' },
+  {
+    id: `${parent}Edit`,
+    parent,
+    name: `${SECRET_MARK}EDIT-${tag}`,
+    kind: 'Edit',
+    ranges: [`${SECRET_MARK}WORDS-${tag}`],
+  },
+  {
+    id: `${parent}Doc`,
+    parent,
+    name: `${SECRET_MARK}DOC-${tag}`,
+    kind: 'Document',
+    ranges: [`${SECRET_MARK}WORDS-${tag}-DOC`],
+  },
+  { id: `${parent}Deep`, parent: `${parent}Text`, name: `${SECRET_MARK}DEEP-${tag}`, kind: 'Text' },
+];
+/** A case that is run on a PC of Turkish settings as well as on one of the usual settings, as the secret cases are. */
+const bothCultures = (one: WalkCase): WalkCase[] => [
+  one,
+  { ...one, key: `${one.key} (on a PC of Turkish settings)`, turkish: true },
+];
 const DEFAULT_PLACE = place(0, 0, 100, 20);
 const names = (prefix: string, count: number): string[] =>
   Array.from({ length: count }, (_, at) => `${prefix}${String(at + 1)}`);
@@ -782,19 +821,24 @@ export const WALK_CASES: readonly WalkCase[] = [
         id: 'A',
         parent: 'root',
         offscreen: true,
-        fails: [
-          'Name',
-          'BoundingRectangle',
-          'ControlType',
-          'ProgrammaticName',
-          'IsEnabled',
-          'HasKeyboardFocus',
-        ],
+        fails: ['Name', 'BoundingRectangle', 'IsEnabled', 'HasKeyboardFocus'],
       },
       { id: 'A1', parent: 'A' },
     ],
     facts: { listed: ['A1'] },
   },
+  // What a node is, is asked of every node, for an edit box or a document that is off screen may hold a secret with boxes in view
+  // under it: a node of which that cannot be told is not known to hold none, and nothing is read under it.
+  ...(['ControlType', 'ProgrammaticName'] as const).map((property): WalkCase => ({
+    key: `a control that is off screen and whose ${property} cannot be read is a step that failed: it is not known to hold no secret, so what is under it is not walked, and its next sibling is read`,
+    nodes: [
+      { id: 'A', parent: 'root', offscreen: true, fails: [property] },
+      { id: 'B', parent: 'root' },
+      { id: 'A1', parent: 'A' },
+      { id: 'B1', parent: 'B' },
+    ],
+    facts: { listed: ['B', 'B1'], failed: true },
+  })),
   {
     key: 'what is not read of a control that has no place is not a failed read, whatever it would have said',
     nodes: [
@@ -1200,7 +1244,7 @@ export const WALK_CASES: readonly WalkCase[] = [
     },
   },
   ...(['AutomationId', 'HelpText'] as const).map((property): WalkCase => ({
-    key: `a box whose ${property} cannot be read gives only what is generic of it, what is under it is walked, and the read says that a step failed`,
+    key: `a box whose ${property} cannot be read gives only what is generic of it, nothing under it is read, and the read says that a step failed and that part of it was left out`,
     nodes: [
       {
         id: 'Search',
@@ -1215,12 +1259,305 @@ export const WALK_CASES: readonly WalkCase[] = [
       { id: 'Next', parent: 'root' },
     ],
     facts: {
-      listed: ['', 'Next', 'Inner'],
-      controls: [GENERIC_BOX, {}, {}],
+      listed: ['', 'Next'],
+      controls: [GENERIC_BOX, {}],
       failed: true,
+      withheld: true,
       asked: { Search: [] },
     },
   })),
+  // Nothing is read under a box that holds a secret, or that cannot be told from one that does: what is in it (a text that is its
+  // value, an edit box that holds the value, a document) says nothing of the box that it is in, and a name is no sign of a secret
+  // that a text has by its words. The box is listed as before, with what is generic of it, and the read says that something was
+  // left out (a step that failed), and that it was left out on purpose.
+  ...bothCultures({
+    key: 'nothing is read under a box that holds a secret, however it says so (a password, its name, its id, its help text, the name of its label, a capital I): not a text that is its value, nor an edit box or a document in it; the boxes beside it and elsewhere are read',
+    nodes: [
+      {
+        id: 'Pass',
+        parent: 'root',
+        kind: 'Edit',
+        name: 'SECRET-NAME',
+        password: true,
+        ranges: ['SECRET-VALUE'],
+      },
+      {
+        id: 'Recovery',
+        parent: 'root',
+        kind: 'Edit',
+        name: 'Recovery key',
+        ranges: ['SECRET-VALUE'],
+      },
+      {
+        id: 'ApiDoc',
+        parent: 'root',
+        kind: 'Document',
+        name: 'Page',
+        labeledBy: 'API\u2011key',
+        ranges: ['SECRET-VALUE'],
+      },
+      {
+        id: 'Token',
+        parent: 'root',
+        kind: 'Edit',
+        name: 'Field',
+        automationId: 'apiToken',
+        ranges: ['SECRET-VALUE'],
+      },
+      {
+        id: 'Help',
+        parent: 'root',
+        kind: 'Document',
+        name: 'Page',
+        help: 'Your one-time code',
+        ranges: ['SECRET-VALUE'],
+      },
+      { id: 'Key', parent: 'root', kind: 'Edit', name: 'API KEY', ranges: ['SECRET-VALUE'] },
+      { id: 'Dotted', parent: 'root', kind: 'Edit', name: 'P\u0130N', ranges: ['SECRET-VALUE'] },
+      { id: 'Notes', parent: 'root', kind: 'Edit', ranges: ['benign words'] },
+      { id: 'Elsewhere', parent: 'root' },
+      ...underABox('Pass', '1'),
+      ...underABox('Recovery', '2'),
+      ...underABox('ApiDoc', '3'),
+      ...underABox('Token', '4'),
+      ...underABox('Help', '5'),
+      ...underABox('Key', '6'),
+      ...underABox('Dotted', '7'),
+      { id: 'NotesInner', parent: 'Notes', name: 'Notes inner', kind: 'Text' },
+      { id: 'ElsewhereInner', parent: 'Elsewhere', name: 'Elsewhere inner', kind: 'Text' },
+    ],
+    facts: {
+      listed: ['', '', '', '', '', '', '', 'Notes', 'Elsewhere', 'Notes inner', 'Elsewhere inner'],
+      controls: [
+        GENERIC_BOX,
+        GENERIC_BOX,
+        GENERIC_DOCUMENT,
+        GENERIC_BOX,
+        GENERIC_DOCUMENT,
+        GENERIC_BOX,
+        GENERIC_BOX,
+        {},
+        {},
+        {},
+        {},
+      ],
+      texts: [{ control: 'Notes', named: ['Notes'], text: 'benign words\n' }],
+      failed: true,
+      withheld: true,
+    },
+    reads: {
+      without: [SECRET_MARK],
+      with: ['Notes', 'Notes inner', 'Elsewhere', 'Elsewhere inner', 'benign words'],
+    },
+  }),
+  ...(['IsPassword', 'AutomationId', 'HelpText', 'LabeledBy'] as const).flatMap((property) =>
+    bothCultures({
+      key: `a box and a document whose ${property} cannot be read give only what is generic of them, nothing under them is read, and the read says that a step failed and that part of it was left out`,
+      nodes: [
+        { id: 'Field', parent: 'root', kind: 'Edit', fails: [property], ranges: ['SECRET-VALUE'] },
+        {
+          id: 'Page',
+          parent: 'root',
+          kind: 'Document',
+          fails: [property],
+          ranges: ['SECRET-VALUE'],
+        },
+        { id: 'Next', parent: 'root' },
+        ...underABox('Field', '1'),
+        ...underABox('Page', '2'),
+        { id: 'NextInner', parent: 'Next', name: 'Next inner', kind: 'Text' },
+      ],
+      facts: {
+        listed: ['', '', 'Next', 'Next inner'],
+        controls: [GENERIC_BOX, GENERIC_DOCUMENT, {}, {}],
+        failed: true,
+        withheld: true,
+      },
+      reads: { without: [SECRET_MARK], with: ['Next', 'Next inner'] },
+    }),
+  ),
+  ...bothCultures({
+    key: 'a box that holds a secret is found however deep it lies, and what is under it is left out and no more: what lies beside it is read',
+    nodes: [
+      { id: 'Form', parent: 'root' },
+      { id: 'Footer', parent: 'root' },
+      { id: 'Fields', parent: 'Form' },
+      { id: 'Hello', parent: 'Fields', kind: 'Text' },
+      { id: 'Pw', parent: 'Fields', kind: 'Edit', name: 'Password', password: true },
+      { id: 'Last', parent: 'Fields', kind: 'Text' },
+      ...underABox('Pw', '1'),
+    ],
+    facts: {
+      listed: ['Form', 'Footer', 'Fields', 'Hello', '', 'Last'],
+      controls: [{}, {}, {}, {}, GENERIC_BOX, {}],
+      failed: true,
+      withheld: true,
+    },
+    reads: { without: [SECRET_MARK], with: ['Form', 'Fields', 'Hello', 'Last'] },
+  }),
+  ...bothCultures({
+    key: 'a box that holds a secret and is off screen is told as well, and what is under it, in view as it may be, is left out: an off-screen box that holds none is walked',
+    nodes: [
+      {
+        id: 'HiddenDoc',
+        parent: 'root',
+        kind: 'Document',
+        name: 'Page',
+        offscreen: true,
+        labeledBy: 'API key',
+        ranges: ['SECRET-VALUE'],
+      },
+      { id: 'HiddenPw', parent: 'root', kind: 'Edit', offscreen: true, password: true },
+      { id: 'Scroll', parent: 'root', offscreen: true },
+      { id: 'Shown', parent: 'root' },
+      ...underABox('HiddenDoc', '1'),
+      ...underABox('HiddenPw', '2'),
+      { id: 'Seen', parent: 'Scroll', kind: 'Text' },
+    ],
+    facts: { listed: ['Shown', 'Seen'], failed: true, withheld: true },
+    reads: { without: [SECRET_MARK], with: ['Shown', 'Seen'] },
+  }),
+  ...bothCultures({
+    key: 'a box that holds a secret and has no place that can be used is told as well, and what is under it is left out',
+    nodes: [
+      { id: 'Page', parent: 'root', kind: 'Document', name: 'Secret notes', rect: 'empty' },
+      { id: 'Next', parent: 'root' },
+      ...underABox('Page', '1'),
+    ],
+    facts: { listed: ['Next'], failed: true, withheld: true },
+    reads: { without: [SECRET_MARK], with: ['Next'] },
+  }),
+  // What it costs: a page in a browser is one document, which is called by the title of the page and has no label besides. A page
+  // that is called like a secret (a password, a token, a recovery key) is read as no content at all, and the browser around it is
+  // read. A rule that left the title out would read a page called "Recovery key" that shows the key in a text of its own, which
+  // is what this is for.
+  ...bothCultures({
+    key: 'a page whose title says that it is about a password is read as no content: its document is told to hold a secret and nothing is read under it, but the browser around it is read',
+    nodes: [
+      { id: 'Toolbar', parent: 'root' },
+      {
+        id: 'Page',
+        parent: 'root',
+        kind: 'Document',
+        name: 'Password reset - Example',
+        ranges: ['Choose a new one'],
+      },
+      { id: 'Footer', parent: 'root' },
+      { id: 'Back', parent: 'Toolbar', kind: 'Button' },
+      { id: 'Welcome', parent: 'Page', kind: 'Text', name: 'Welcome back' },
+      { id: 'SignIn', parent: 'Page', kind: 'Hyperlink', name: 'Sign in' },
+      { id: 'Mail', parent: 'Page', kind: 'Edit', name: 'Email', ranges: ['me@example.com'] },
+    ],
+    facts: {
+      listed: ['Toolbar', '', 'Footer', 'Back'],
+      controls: [{}, GENERIC_DOCUMENT, {}, {}],
+      failed: true,
+      withheld: true,
+    },
+    reads: {
+      without: ['Welcome back', 'Sign in', 'me@example.com', 'Choose a new one'],
+      with: ['Toolbar', 'Footer', 'Back'],
+    },
+  }),
+  {
+    key: 'what is left out under a box that holds a secret is not counted against the limit of controls, and is no limit that was reached',
+    nodes: [
+      { id: 'Pass', parent: 'root', kind: 'Edit', password: true },
+      { id: 'B1', parent: 'root' },
+      { id: 'B2', parent: 'root' },
+      ...row('P', 5, 'Pass', { kind: 'Text' }),
+    ],
+    setup: { maxControls: 3 },
+    facts: { listed: ['', 'B1', 'B2'], failed: true, withheld: true },
+  },
+  {
+    key: 'what is left out under a box that holds a secret is not counted against the limit of nodes visited either',
+    nodes: [
+      { id: 'Pass', parent: 'root', kind: 'Edit', password: true },
+      ...row('B', 3, 'root'),
+      ...row('P', 150, 'Pass', { kind: 'Text' }),
+    ],
+    setup: { maxVisits: 100 },
+    facts: { listed: ['', 'B1', 'B2', 'B3'], failed: true, withheld: true },
+  },
+  {
+    key: 'a chain under a box that holds a secret is left out, and the read is not said to have been cut short by the depth that is gone to',
+    nodes: line('n', 14, 'root', (position) =>
+      position === 3 ? { kind: 'Edit', password: true } : {},
+    ),
+    facts: { listed: ['n1', 'n2', ''], failed: true, withheld: true },
+  },
+  {
+    key: 'a box that holds a secret at the depth that is gone to is left out with what is under it, and the read is not said to have been cut short by that depth',
+    nodes: line('n', 14, 'root', (position) =>
+      position === 13 ? { kind: 'Edit', password: true } : {},
+    ),
+    facts: { listed: [...names('n', 12), ''], failed: true, withheld: true },
+  },
+  {
+    key: 'a box that holds a secret and has nothing under it is no step that failed and nothing that was left out',
+    nodes: [
+      { id: 'Pass', parent: 'root', kind: 'Edit', password: true, ranges: ['SECRET-VALUE'] },
+      {
+        id: 'Doc',
+        parent: 'root',
+        kind: 'Document',
+        name: 'Recovery key',
+        ranges: ['SECRET-VALUE'],
+      },
+      { id: 'Next', parent: 'root' },
+    ],
+    facts: { listed: ['', '', 'Next'], controls: [GENERIC_BOX, GENERIC_DOCUMENT, {}] },
+    reads: { without: [SECRET_MARK], with: ['Next'] },
+  },
+  {
+    key: 'a box that does not hold a secret is walked, and so is what is beside one that does, as many times as there are such boxes',
+    nodes: [
+      { id: 'Pass', parent: 'root', kind: 'Edit', password: true },
+      { id: 'Notes', parent: 'root', kind: 'Edit', ranges: ['benign words'] },
+      { id: 'Group', parent: 'root' },
+      { id: 'Search', parent: 'root', kind: 'Edit', ranges: ['more words'] },
+      ...underABox('Pass', '1'),
+      { id: 'NotesInner', parent: 'Notes', name: 'Notes inner', kind: 'Text' },
+      { id: 'GroupInner', parent: 'Group', name: 'Group inner', kind: 'Text' },
+      { id: 'SearchInner', parent: 'Search', name: 'Search inner', kind: 'Text' },
+    ],
+    facts: {
+      listed: ['', 'Notes', 'Group', 'Search', 'Notes inner', 'Group inner', 'Search inner'],
+      texts: [
+        { control: 'Notes', named: ['Notes'], text: 'benign words\n' },
+        { control: 'Search', named: ['Search'], text: 'more words\n' },
+      ],
+      failed: true,
+      withheld: true,
+    },
+  },
+  {
+    key: 'a box that holds a secret is not asked for its first child once the time is over: the read is cut short, and nothing is said of what was left out under it',
+    nodes: [
+      { id: 'Pass', parent: 'root', kind: 'Edit', password: true, readDelayMs: 1500 },
+      { id: 'Inner', parent: 'Pass', kind: 'Text' },
+    ],
+    setup: { deadlineMs: 1000 },
+    facts: { listed: [''], truncated: true },
+  },
+  {
+    key: 'a box that holds a secret is no reason to leave out a box that does not, nor what is under it, though a box that does comes after it',
+    nodes: [
+      { id: 'Pass', parent: 'root', kind: 'Edit', password: true },
+      { id: 'Group', parent: 'root' },
+      { id: 'Edit', parent: 'root', kind: 'Edit', ranges: ['fine words'] },
+      { id: 'GroupInner', parent: 'Group', name: 'Group inner', kind: 'Text' },
+      { id: 'EditInner', parent: 'Edit', name: 'Edit inner', kind: 'Text' },
+      ...underABox('Pass', '1'),
+    ],
+    facts: {
+      listed: ['', 'Group', 'Edit', 'Group inner', 'Edit inner'],
+      texts: [{ control: 'Edit', named: ['Edit'], text: 'fine words\n' }],
+      failed: true,
+      withheld: true,
+    },
+  },
   {
     key: 'a box whose id and help text are empty, as they are for a box that has none, is read',
     nodes: [
@@ -1489,6 +1826,7 @@ interface WalkReply {
   texts: WalkText[];
   truncated: boolean;
   failed: boolean;
+  withheld?: boolean;
   textCut: boolean;
   unreadable: boolean;
 }
@@ -1522,6 +1860,7 @@ export function walkExpected(facts: WalkFacts): Record<string, unknown> {
     ...(facts.asked === undefined ? {} : { asked: facts.asked }),
     truncated: facts.truncated ?? false,
     failed: facts.failed ?? false,
+    withheld: facts.withheld ?? false,
     textCut: facts.textCut ?? false,
     unreadable: facts.unreadable ?? false,
     ...(facts.title === undefined ? {} : { title: facts.title }),
@@ -1559,6 +1898,8 @@ export function walkObserved(
     ...(facts.asked === undefined ? {} : { asked: only(walk.asked, Object.keys(facts.asked)) }),
     truncated: reply.truncated,
     failed: reply.failed,
+    // A script that does not say it has left nothing out on purpose.
+    withheld: reply.withheld ?? false,
     textCut: reply.textCut,
     unreadable: reply.unreadable,
     ...(facts.title === undefined ? {} : { title: reply.window.title }),

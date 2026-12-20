@@ -277,6 +277,22 @@ describe('turning what the helper says into the window', () => {
     expect(await setup(older).reader.read(TARGET, SIGNAL)).toMatchObject({ failed: false });
   });
 
+  it('tells that something under a box that holds a secret was left out on purpose, as the helper says it, and never when it does not', async () => {
+    const withheld = await setup(reply({ failed: true, withheld: true })).reader.read(
+      TARGET,
+      SIGNAL,
+    );
+    expect(withheld).toMatchObject({ failed: true, withheld: true, truncated: false });
+    const failed = await setup(reply({ failed: true })).reader.read(TARGET, SIGNAL);
+    expect(failed.failed).toBe(true);
+    expect(failed).not.toHaveProperty('withheld');
+    // A helper that does not say (an older one) left nothing out on purpose.
+    expect(await setup(reply()).reader.read(TARGET, SIGNAL)).not.toHaveProperty('withheld');
+    expect(await setup(reply({ withheld: false })).reader.read(TARGET, SIGNAL)).not.toHaveProperty(
+      'withheld',
+    );
+  });
+
   describe('the name of a control that is longer than what is shown of it', () => {
     const long = `Open ${'x'.repeat(130)}`;
     const named = (name: string, extra: Record<string, unknown> = {}) =>

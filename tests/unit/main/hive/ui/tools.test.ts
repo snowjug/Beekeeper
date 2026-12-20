@@ -6,7 +6,8 @@
  * where it was; a mark is only drawn on the window that was read, where it is on top; and a wait is a wake-up that only a
  * change that stays is called one.
  */
-import { describe, expect, it, vi } from 'vitest';
+import { existsSync } from 'node:fs';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { GuardianSchema } from '@shared/guardian/policy';
 import type { DesktopAction, EngineState, ScreenView, Shape, WindowInfo } from '@shared/hive/drive';
 import type { UiControl, UiWindow } from '@shared/hive/ui';
@@ -19,8 +20,20 @@ import { createDriveTools } from '@main/hive/drive/tools';
 import { pixelAt } from '@main/hive/drive/windows';
 import { createToolRunner } from '@main/hive/tools/executor';
 import { Toolbox } from '@main/hive/tools/toolbox';
-import { UiReadError, type ReadTarget, type WindowReader } from '@main/hive/ui/reader';
+import {
+  UiReadError,
+  createWindowReader,
+  type ReadTarget,
+  type WindowReader,
+} from '@main/hive/ui/reader';
 import { MAX_KEPT_READS, MAX_READS, MAX_WAITS, POLL_MS } from '@main/hive/ui/tools';
+import {
+  WALK_CASES,
+  pwsh7Path,
+  runUiTreeCases,
+  unixPrivateEnv,
+  type UiTreeOutcome,
+} from '../../../support/uiTreeDriver';
 import { createFakeLogger, createFakeServices, NOW } from '../../commands/helpers';
 import { FakeApprovals } from '../../guardian/fakeApprovals';
 import { MemoryAuditStorage } from '../../guardian/support';
@@ -1656,3 +1669,90 @@ describe('when the user takes over the screen while a window is being read', () 
     },
   );
 });
+
+/**
+ * What a model is told of a window that holds secrets, from the walk of the script to what the tools say: the walk is the text of
+ * `ui-tree.ps1` run by PowerShell over stand-ins for the nodes of UI Automation (the cases of `uiTreeDriver.ts` that say what a
+ * model is told), its reply is read by the real reader, and `read_window` and `wait_for_change` make of it what they make of any
+ * read. Nothing of a box that holds a secret, or of what is under it, reaches the model, whatever the tool is asked for, and what
+ * lies beside such a box is read. It is skipped wherever there is no PowerShell 7.
+ */
+describe.skipIf(!existsSync(pwsh7Path()))(
+  'what a model is told of a window that holds secrets, end to end',
+  () => {
+    const cases = WALK_CASES.filter((one) => one.reads !== undefined);
+    let walked: UiTreeOutcome | null = null;
+
+    beforeAll(() => {
+      walked = runUiTreeCases({
+        executable: pwsh7Path(),
+        flags: ['-NoProfile', '-NonInteractive'],
+        env: unixPrivateEnv,
+        walk: cases,
+      });
+    }, 180_000);
+
+    /** The reader of the app over what the script said, in place of the run of the helper. */
+    class ScriptReader extends FakeReader {
+      constructor(private readonly said: unknown) {
+        super();
+      }
+
+      override read(target: ReadTarget, signal: AbortSignal): Promise<UiWindow> {
+        this.calls.push({ target, signal });
+        const reader = createWindowReader({
+          run: () => Promise.resolve(this.said),
+          logger: createFakeLogger(),
+        });
+        return reader.read(target, signal);
+      }
+    }
+
+    it('has cases to run', () => {
+      expect(cases.length).toBeGreaterThan(15);
+    });
+
+    it.each(cases.map((one) => [one.key, one] as const))('%s', async (key, one) => {
+      const reply = walked?.walk[key]?.reply;
+      if (reply === null || reply === undefined) throw new Error('The script made no reply.');
+      const reads = one.reads ?? { without: [], with: [] };
+      // The window of the stand-ins: its handle, its process and its place are what the reader holds a reply to.
+      const front = win(
+        'notepad',
+        'A window',
+        { x: 0, y: 0, width: 800, height: 600 },
+        { id: '1234', pid: 5678 },
+      );
+      const { run, task } = await started({
+        reader: new ScriptReader(JSON.parse(reply)),
+        windows: new FakeWindows([front]),
+      });
+      const asked = [
+        { text: true },
+        { text: true, find: reads.with[0] ?? 'x' },
+        { text: true, find: 'secret' },
+        {},
+      ];
+      for (const args of asked) {
+        const outcome = await run(task, 'read_window', args);
+        expect(outcome.status).toBe('done');
+        for (const marker of reads.without) expect(outcome.observation).not.toContain(marker);
+      }
+      const everything = await run(task, 'read_window', { text: true });
+      for (const shown of reads.with) expect(everything.observation).toContain(shown);
+      // The model is told that something was left out when something was, and says nothing of a secret when nothing was.
+      if (one.facts.withheld === true) {
+        expect(everything.observation).toContain('left out because it may hold a secret');
+      } else {
+        expect(everything.observation).not.toContain('may hold a secret');
+      }
+      // A wait over a window that was left out in part never says that nothing changed.
+      const waited = await run(task, 'wait_for_change', { seconds: 2 });
+      for (const marker of reads.without) expect(waited.observation).not.toContain(marker);
+      if (one.facts.failed === true) {
+        expect(waited.observation).not.toContain('Nothing changed');
+        expect(waited.observation).toContain('not known whether the rest changed');
+      }
+    });
+  },
+);

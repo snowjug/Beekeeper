@@ -120,6 +120,11 @@ export interface UiWindow {
   truncated: boolean;
   /** A step of the read failed (a node that could not be read): controls may be missing anywhere in the list, not only at its end. */
   failed: boolean;
+  /**
+   * Something under a box that holds a secret, or that could not be told from one that does, was left unread on purpose (`failed`
+   * is true too, as far as what is missing goes). Left out when nothing was.
+   */
+  withheld?: true;
   /** There were more words in the window than were read. */
   textCut: boolean;
   /** Windows did not let Beekeeper read what is in the window (a program that runs with more rights, for one). */
