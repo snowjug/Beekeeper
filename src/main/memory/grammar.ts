@@ -8,7 +8,7 @@
  * "forget that", "forget number 2", "what do you remember". A request to forget is only taken in these exact words, since "forget it" and
  * "forget that" are also what the user says to dismiss the bar: the rest of them are left to the rest of the assistant.
  */
-import { asShown } from '@shared/guardian/text';
+import { asMatched, asShown } from '@shared/guardian/text';
 import { namesSecret } from '@shared/hive/ui';
 import { redactString } from '@shared/redact';
 
@@ -60,10 +60,25 @@ const ANOTHER_REQUEST = new RegExp(
   [
     String.raw`[\r\n;?]`,
     String.raw`\bthen\b`,
-    String.raw`(?:\band\b|,)\s+(?:please\s+)?(?:open|launch|search|google|find|play|send|email|write|type|click|close|delete|run|create|summari[sz]e|tell|call|save|download|install|remind|schedule|book|buy|order|read|show)\s+(?:it|this|that|these|those|them|the|my|a|an|me)\b`,
+    // A request to open an app, to download or to e-mail is one when only a name follows ("and open Chrome"), written however it is written; the other verbs
+    // are verbs of a fact too ("I open at nine and close at five", "I like to read and write"), and are a request only when what they are about is pointed at.
+    String.raw`(?:\band\b|,)\s+(?:please\s+)?(?:(?:open|launch|google|email|download|install|click|summari[sz]e|remind|schedule)\s+\S|(?:search|find|play|send|write|type|close|delete|run|create|tell|call|save|book|buy|order|read|show)\s+(?:it|this|that|these|those|them|the|my|a|an|me)\b)`,
   ].join('|'),
   'i',
 );
+
+/**
+ * A question that is put as the thing to remember ("can you remember that who is Maya?"): the question mark that the polite words ask with is
+ * cut off before the words are looked at, so that what is left must be looked at for being one.
+ */
+const ASKS_SOMETHING = /^(?:who|what|when|where|why|how|which|whose|whom)\b/i;
+
+/**
+ * The key of a network, a licence or a machine is a credential, though its name is not one of the few that the reader of a screen holds
+ * (`namesSecret`: an "api key", a "private key", a "recovery key"): "my Wi-Fi key", "my product key". A key of a house or a car is not.
+ */
+const CREDENTIAL_KEY =
+  /(?:wi[^a-z0-9]*fi|wlan|network|security|encryption|licen[cs]e|product|activation|serial|registration|access|secret|ssh|gpg|pgp|master|session|bitlocker|vpn)[^a-z0-9]*keys?(?![a-z])/i;
 
 function parseRemember(question: boolean, rest: string, restShown: string): MemoryRequest {
   const tail = REMEMBER_TAIL.exec(rest);
@@ -77,8 +92,12 @@ function parseRemember(question: boolean, rest: string, restShown: string): Memo
     .replace(ends, '');
   if (said === '') return refused('empty');
   // A secret is told first: it is what must not be kept, and whatever else is wrong with the words comes second.
-  if (namesSecret(said) || redactString(said) !== said) return refused('secret');
-  if (SECOND_SENTENCE.test(said) || ANOTHER_REQUEST.test(said)) return refused('compound');
+  if (namesSecret(said) || CREDENTIAL_KEY.test(asMatched(said)) || redactString(said) !== said) {
+    return refused('secret');
+  }
+  if (SECOND_SENTENCE.test(said) || ANOTHER_REQUEST.test(said) || ASKS_SOMETHING.test(said)) {
+    return refused('compound');
+  }
   // What is kept is what the user said, as it is shown: the words were read with a Turkish I and i for the request, and a name is not rewritten by that.
   // `said` is the start of the payload (only its end was cut), and the two forms are as long as each other.
   return {

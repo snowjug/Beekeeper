@@ -109,6 +109,12 @@ describe('parseMemoryRequest: remembering', () => {
     'remember that I like tea! Also search for coffee',
     'remember that my browser is Edge and summarize this page',
     'remember that I like tea, search the web for coffee',
+    // p5-code-review P1: a request to open an app is one even when the app is only named ("open Chrome"), however it is written.
+    'remember that I prefer Edge and open Chrome',
+    'remember that I prefer edge and open chrome',
+    'remember that I like tea, launch notepad',
+    'remember that my sister is Maya, email her',
+    'Please remember that I like tea and download the report',
   ])('is told to say one thing at a time, for %j', (said) => {
     expect(parseMemoryRequest(said)).toEqual({ type: 'not-understood', why: 'compound' });
   });
@@ -118,9 +124,43 @@ describe('parseMemoryRequest: remembering', () => {
       'remember that I like tea and coffee',
       'remember that my cat and my dog are called Mo and Bo',
       'remember that I open the shop at nine',
+      // A word that is a verb of a request is a verb of a fact too, when nothing asks for it: these are the user's hours, hobbies and clubs.
+      'remember that I open at nine and close at five',
+      'remember that my shop opens at nine and closes at five',
+      'remember that I like to read and write poems',
+      'remember that the book club is on Friday',
     ]) {
-      expect(parseMemoryRequest(said)?.type).toBe('remember');
+      expect(parseMemoryRequest(said)?.type, said).toBe('remember');
     }
+  });
+
+  // p5-code-review P1: "can you remember ...?" asks with its question mark, and what it asks to remember is not a question: a question that is
+  // put after "that" is a request for an answer, and the polite words must not hide it.
+  describe('a question put as the thing to remember', () => {
+    it.each([
+      'can you remember that who is Maya?',
+      'Could you remember that what is my name?',
+      'will you please remember that where is my cat?',
+      'remember that who is Maya',
+      'remember: how do I open the settings',
+    ])('is told to say one thing at a time, and is not kept: %j', (said) => {
+      expect(parseMemoryRequest(said)).toEqual({ type: 'not-understood', why: 'compound' });
+    });
+
+    it('still takes what is asked politely, with the question mark that the polite words ask with', () => {
+      expect(parseMemoryRequest('can you remember that I like tea?')).toEqual({
+        type: 'remember',
+        text: 'I like tea',
+      });
+      expect(parseMemoryRequest('could you please remember that Maya is my sister?')).toEqual({
+        type: 'remember',
+        text: 'Maya is my sister',
+      });
+      expect(parseMemoryRequest('remember that May is my birthday month')).toEqual({
+        type: 'remember',
+        text: 'May is my birthday month',
+      });
+    });
   });
 
   // What names a secret is never kept, and the refusal holds none of the words, so that it cannot be shown or logged by whoever reads it.
@@ -136,10 +176,30 @@ describe('parseMemoryRequest: remembering', () => {
       `remember that ${token} is my thing`,
       'remember that the recovery phrase is in the drawer',
       'remember that my p\u00e1ssword is hunter2',
+      // p5-code-review P1: the key of a network, a license or a machine is a credential though its name is not one of the few that the screen reader holds.
+      'remember that my Wi-Fi key is on the router',
+      'remember that the wifi network key is 12345',
+      'remember that my license key is ABCD-1234',
+      'remember that my product key is on the box',
+      'remember that my SSH key is in the vault',
+      'remember that my encryption key is in the safe',
+      'remember that my w\u00ef-f\u00ef k\u00e9y is on the router',
     ])('is not kept: %j', (said) => {
       const parsed = parseMemoryRequest(said);
       expect(parsed).toEqual({ type: 'not-understood', why: 'secret' });
-      expect(JSON.stringify(parsed)).not.toMatch(/hunter2|4821|sesame|12345|abcdefghij/);
+      expect(JSON.stringify(parsed)).not.toMatch(/hunter2|4821|sesame|12345|abcdefghij|ABCD/);
+    });
+
+    it('does not take a key that is not a credential for one: a key of a house, a car or a piano', () => {
+      for (const said of [
+        'remember that my house key is under the mat',
+        'remember that I lost my car key',
+        'remember that the piano keys are sticky',
+        'remember that key lime pie is my favourite',
+        'remember that the security keypad is broken',
+      ]) {
+        expect(parseMemoryRequest(said)?.type, said).toBe('remember');
+      }
     });
 
     it('is told for the secret and not for how it was said, when both are wrong', () => {
