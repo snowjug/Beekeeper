@@ -108,30 +108,35 @@ export function toWireBody(request: ChatRequest, options: WireBodyOptions = {}):
  */
 const tokenCount = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional().catch(undefined);
 
-const ChunkSchema = z.object({
-  choices: z
-    .array(
-      z.object({
-        delta: z
-          .object({
-            content: z.string().nullish(),
-            tool_calls: z
-              .array(
-                z.object({
-                  index: z.number().int().min(0).optional(),
-                  id: z.string().nullish(),
-                  function: z
-                    .object({ name: z.string().nullish(), arguments: z.string().nullish() })
-                    .optional(),
-                }),
-              )
-              .nullish(),
-          })
-          .optional(),
-        finish_reason: z.string().nullish(),
-      }),
-    )
-    .optional(),
+/**
+ * One piece of a tool call. A field with nothing in it may be null: some servers write `null` where others leave the
+ * field out, and neither says anything.
+ */
+const ToolCallSchema = z.object({
+  index: z.number().int().min(0).nullish(),
+  id: z.string().nullish(),
+  function: z.object({ name: z.string().nullish(), arguments: z.string().nullish() }).nullish(),
+});
+
+/** One choice of a frame: what is new in the answer, and why it stopped when it did. The last delta may be null. */
+const ChoiceSchema = z.object({
+  delta: z
+    .object({
+      content: z.string().nullish(),
+      tool_calls: z.array(ToolCallSchema).nullish(),
+    })
+    .nullish(),
+  finish_reason: z.string().nullish(),
+});
+
+type Choice = z.infer<typeof ChoiceSchema>;
+
+/**
+ * What every frame may carry, read before the answer in it is: what the server used, and what it says of itself. Neither
+ * depends on the choices being readable. The choices are read after them, one at a time (see `readChoices`).
+ */
+const FrameSchema = z.object({
+  choices: z.unknown().optional(),
   usage: z
     .object({ prompt_tokens: tokenCount, completion_tokens: tokenCount })
     .nullish()
@@ -140,6 +145,29 @@ const ChunkSchema = z.object({
   // refusal that is told as an error, and a message that cannot be read does not make the failure go unnoticed.
   error: z.unknown().optional(),
 });
+
+const RefusalSchema = z.object({ finish_reason: z.literal('content_filter') });
+
+/**
+ * The choices of a frame. None, or null, is a frame with no answer in it (the one that only counts tokens). Anything
+ * else that cannot be read is said so, with whether a choice says that a filter declined the answer: that is read on its
+ * own, so that it stands whatever else in the same choice or frame is broken.
+ */
+function readChoices(raw: unknown): { list: Choice[]; unreadable: boolean; refused: boolean } {
+  if (raw === undefined || raw === null) return { list: [], unreadable: false, refused: false };
+  const items = z.array(z.unknown()).safeParse(raw);
+  if (!items.success) return { list: [], unreadable: true, refused: false };
+  const list: Choice[] = [];
+  let unreadable = false;
+  let refused = false;
+  for (const item of items.data) {
+    const choice = ChoiceSchema.safeParse(item);
+    if (choice.success) list.push(choice.data);
+    else unreadable = true;
+    if (RefusalSchema.safeParse(item).success) refused = true;
+  }
+  return { list, unreadable, refused };
+}
 
 /** The code that a server gives an error, when it gives one that can be read. */
 function errorCodeOf(failure: unknown): string | number | undefined {
@@ -187,8 +215,8 @@ class Assembler {
     } catch {
       return; // keep-alive or a line that is not for us
     }
-    const parsed = ChunkSchema.safeParse(json);
-    if (!parsed.success) return;
+    const parsed = FrameSchema.safeParse(json);
+    if (!parsed.success) return; // not an object: nothing in it is for us
     const chunk = parsed.data;
 
     // What the provider says it used is read first, from whatever frame it comes in: the same one as a refusal, or
@@ -218,7 +246,16 @@ class Assembler {
     // A refused answer is over: whatever the server goes on to say is not handed over.
     if (this.filtered) return;
 
-    for (const choice of chunk.choices ?? []) {
+    // What cannot be read is not passed over: a piece that is lost may be one of a call, or the reason why the answer
+    // stopped. Only a refusal outlives it, since a refusal is the answer; the rest of the frame is then not handed over.
+    const choices = readChoices(chunk.choices);
+    if (choices.unreadable) {
+      if (!choices.refused) throw new AiError('server', failureMessage('server', this.label));
+      this.filtered = true;
+      return;
+    }
+
+    for (const choice of choices.list) {
       const delta = choice.delta;
       if (delta?.content) {
         this.count(delta.content.length);
@@ -274,10 +311,12 @@ class Assembler {
   }
 
   private addToolCall(call: {
-    index?: number | undefined;
+    index?: number | null | undefined;
     id?: string | null | undefined;
     function?:
-      { name?: string | null | undefined; arguments?: string | null | undefined } | undefined;
+      | { name?: string | null | undefined; arguments?: string | null | undefined }
+      | null
+      | undefined;
   }): void {
     // A call without an index continues the last one, unless it brings an id of its own.
     const index = call.index ?? (call.id ? this.lastIndex + 1 : Math.max(this.lastIndex, 0));

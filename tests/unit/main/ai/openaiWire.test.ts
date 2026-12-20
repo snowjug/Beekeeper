@@ -649,6 +649,211 @@ describe('a refusal, and what goes wrong after it', () => {
   });
 });
 
+describe('a frame with something wrong in it', () => {
+  const call = toolDelta(0, { id: 'c', function: { name: 'open_app', arguments: '{}' } });
+  const half = toolDelta(0, {
+    id: 'c',
+    function: { name: 'compose_email', arguments: '{"to":"pri' },
+  });
+  const handedOver = (events: readonly ChatEvent[]): boolean =>
+    events.some((item) => item.type === 'tool-call');
+
+  // What a server says it refused is the answer, and nothing else in the same frame can take it back: not a list of
+  // choices that is no list, not a delta that is not one, not a field of any other kind.
+  it.each([
+    ['choices that are null', null],
+    ['choices that are no list', 'none'],
+    ['choices that are an object', {}],
+    ['a choice that is not an object', [null]],
+    ['a delta that is not an object', [{ delta: 'text' }]],
+    ['content that is not text', [{ delta: { content: 5 } }]],
+  ])(
+    'is still a refusal when a filter says so as an error and the frame has %s',
+    async (_what, choices) => {
+      const blocked = { code: 'content_filter', message: 'blocked' };
+      const harness = setup(() =>
+        sseResponse([call, event({ error: blocked, choices }), finish('tool_calls'), DONE]),
+      );
+      const { events, error } = await collect(harness);
+      expect(error).toMatchObject({ kind: 'content-filter' });
+      expect(handedOver(events)).toBe(false);
+    },
+  );
+
+  it.each([
+    ['a delta that is null', { delta: null, finish_reason: 'content_filter' }],
+    ['a delta that is not an object', { delta: 'oops', finish_reason: 'content_filter' }],
+    ['calls that are no list', { delta: { tool_calls: 'x' }, finish_reason: 'content_filter' }],
+  ])(
+    'is still a refusal when the finish reason says so and the choice has %s',
+    async (_what, choice) => {
+      const harness = setup(() =>
+        sseResponse([call, event({ choices: [choice] }), finish('tool_calls'), DONE]),
+      );
+      const { events, error } = await collect(harness);
+      expect(error).toMatchObject({ kind: 'content-filter' });
+      expect(handedOver(events)).toBe(false);
+    },
+  );
+
+  it('stays a refusal when another choice of the same frame cannot be read', async () => {
+    const harness = setup(() =>
+      sseResponse([
+        call,
+        event({ choices: [{ delta: {}, finish_reason: 'content_filter' }, 5] }),
+        finish('tool_calls'),
+        DONE,
+      ]),
+    );
+    const { events, error } = await collect(harness);
+    expect(error).toMatchObject({ kind: 'content-filter' });
+    expect(handedOver(events)).toBe(false);
+  });
+
+  it('is still a failure of the server when the error is any other and the frame has choices that are null', async () => {
+    const harness = setup(() =>
+      sseResponse([
+        delta('Par'),
+        event({ error: { message: 'boom', code: 500 }, choices: null }),
+        finish('stop'),
+        DONE,
+      ]),
+    );
+    const { events, error } = await collect(harness);
+    expect(error).toMatchObject({ kind: 'server' });
+    expect(events.some((item) => item.type === 'done')).toBe(false);
+  });
+
+  it('reads what the frame says it used, whatever its choices are', async () => {
+    const harness = setup(() =>
+      sseResponse([
+        event({ choices: null, usage: { prompt_tokens: 12, completion_tokens: 3 } }),
+        delta('x'),
+        finish('stop'),
+        DONE,
+      ]),
+    );
+    const { events, error } = await collect(harness);
+    expect(error).toBeNull();
+    expect(events).toContainEqual({ type: 'usage', inputTokens: 12, outputTokens: 3 });
+  });
+
+  it('is an answer that was cut off, and not a connection that dropped, when the last delta is null', async () => {
+    const harness = setup(() =>
+      sseResponse([
+        half,
+        event({ choices: [{ index: 0, delta: null, finish_reason: 'length' }] }),
+        DONE,
+      ]),
+    );
+    const { events, error } = await collect(harness);
+    expect(error).toBeNull();
+    expect(events).toEqual([
+      { type: 'withheld', characters: 'compose_email'.length + '{"to":"pri'.length },
+      { type: 'done', reason: 'length' },
+    ]);
+  });
+
+  it('reads a call piece whose index or function is null as one that has none', async () => {
+    const harness = setup(() =>
+      sseResponse([
+        toolDelta(0, { index: null, id: 'c', function: { name: 'open_app', arguments: '{' } }),
+        toolDelta(0, { index: 0, function: null }),
+        toolDelta(0, { index: null, function: { arguments: '}' } }),
+        finish('tool_calls'),
+        DONE,
+      ]),
+    );
+    const { events, error } = await collect(harness);
+    expect(error).toBeNull();
+    expect(events).toEqual([
+      { type: 'tool-call', call: { id: 'c', name: 'open_app', arguments: '{}' } },
+      { type: 'done', reason: 'tool-calls' },
+    ]);
+  });
+
+  it('is a finished answer when the last delta is null: the text, the calls and the reason are all read', async () => {
+    const harness = setup(() =>
+      sseResponse([
+        delta('Opening it.'),
+        call,
+        event({ choices: [{ index: 0, delta: null, finish_reason: 'tool_calls' }] }),
+        DONE,
+      ]),
+    );
+    const { events, error } = await collect(harness);
+    expect(error).toBeNull();
+    expect(events).toEqual([
+      { type: 'text', delta: 'Opening it.' },
+      { type: 'tool-call', call: { id: 'c', name: 'open_app', arguments: '{}' } },
+      { type: 'done', reason: 'tool-calls' },
+    ]);
+  });
+
+  // A frame that has an answer in it and cannot be read is not passed over: a piece that is lost may be a piece of a
+  // call, or the reason why the answer stopped.
+  it.each([
+    ['choices that are no list', { choices: 'text' }],
+    ['choices that are an object', { choices: { delta: { content: 'x' } } }],
+    ['a choice that is not an object', { choices: [null] }],
+    ['a delta that is not an object', { choices: [{ delta: 'text' }] }],
+    ['content that is not text', { choices: [{ delta: { content: 5 } }] }],
+    ['calls that are no list', { choices: [{ delta: { tool_calls: {} } }] }],
+    [
+      'a call whose index is not a number',
+      { choices: [{ delta: { tool_calls: [{ index: 'a' }] } }] },
+    ],
+    [
+      'arguments that are not text',
+      { choices: [{ delta: { tool_calls: [{ index: 0, function: { arguments: {} } }] } }] },
+    ],
+    ['a finish reason that is not text', { choices: [{ delta: {}, finish_reason: 5 }] }],
+  ])(
+    'is a failure of the server, and not a frame that is passed over, when it has %s',
+    async (_what, frame) => {
+      const harness = setup(() =>
+        sseResponse([delta('Par'), half, event(frame), finish('tool_calls'), DONE]),
+      );
+      const { events, error } = await collect(harness);
+      expect(error).toMatchObject({ kind: 'server' });
+      expect(error?.message).toContain('Ollama llama3.2');
+      expect(handedOver(events)).toBe(false);
+      expect(events.some((item) => item.type === 'done')).toBe(false);
+      expect(events).toContainEqual({ type: 'text', delta: 'Par' });
+    },
+  );
+
+  it.each([
+    [{ choices: null }],
+    [{ choices: [] }],
+    [{ id: 'chunk', object: 'chat.completion.chunk' }],
+    [42],
+    ['text'],
+    [[1, 2]],
+    [null],
+  ])('passes over a frame that has no answer in it: %j', async (frame) => {
+    const harness = setup(() =>
+      sseResponse([delta('a'), event(frame), delta('b'), finish('stop'), DONE]),
+    );
+    const { events, error } = await collect(harness);
+    expect(error).toBeNull();
+    expect(events).toEqual([
+      { type: 'text', delta: 'a' },
+      { type: 'text', delta: 'b' },
+      { type: 'done', reason: 'stop' },
+    ]);
+  });
+
+  it('stays a refusal when a frame after it cannot be read', async () => {
+    const harness = setup(() =>
+      sseResponse([finish('content_filter'), event({ choices: 'broken' }), DONE]),
+    );
+    const { events, error } = await collect(harness);
+    expect(error).toMatchObject({ kind: 'content-filter' });
+    expect(events).toEqual([{ type: 'withheld', characters: 0 }]);
+  });
+});
+
 describe('tool calls', () => {
   it('are put together from the pieces, and arrive whole once the model has finished', async () => {
     const harness = setup(() =>
