@@ -268,7 +268,8 @@ class Assembler {
   private characters = 0;
   /**
    * What the answer wrote in words and never handed over, which was written and billed all the same: its refusal, what came
-   * after it, what could be read in a frame that was lost, and what came for a call that had been handed over.
+   * after it, what could be read in a frame that was lost or that told of an error, and what came for a call that had been
+   * handed over.
    */
   private heldBackChars = 0;
 
@@ -349,6 +350,8 @@ class Assembler {
     }
 
     if (chunk.error !== undefined && chunk.error !== null) {
+      // What the frame wrote beside its error was written, and billed, all the same: it is counted, and handed over to no one.
+      this.account(writtenIn(chunk.choices));
       throw new AiError('server', failureMessage('server', this.label));
     }
 
@@ -412,9 +415,9 @@ class Assembler {
 
   /**
    * Says how much the model wrote that was never handed over: calls that were cut off, what came for a call that had been
-   * handed over, and the words and the calls of an answer that was declined (its refusal, and what came after it, included) or
-   * of a frame that was lost. It was produced and billed all the same. Nothing is said when there is nothing to say, except for
-   * a refusal, which is a request that was answered.
+   * handed over, and the words and the calls of an answer that was declined (its refusal, and what came after it, included), of
+   * a frame that was lost or that told of an error. It was produced and billed all the same. Nothing is said when there is
+   * nothing to say, except for a refusal, which is a request that was answered.
    */
   *withhold(): Generator<ChatEvent> {
     if (this.settled) return;

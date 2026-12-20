@@ -727,6 +727,80 @@ describe('a frame that cannot be read as a whole', () => {
   });
 });
 
+describe('what the server wrote in the frame that tells of its failure', () => {
+  const words = 'Written output that was billed';
+  const failed = { code: 'server_error', type: 'server_error', message: 'generation failed' };
+  const piece = {
+    index: 0,
+    id: 'c',
+    function: { name: 'open_app', arguments: '{"app":"notepad"}' },
+  };
+  const handedOver = (events: readonly ChatEvent[]): ChatEvent[] =>
+    events.filter(
+      (item) => item.type === 'text' || item.type === 'tool-call' || item.type === 'done',
+    );
+
+  it('is counted by what it wrote, and handed over to no one, when the error is none of a filter: the request may be billed', async () => {
+    const frame = event({ choices: [{ index: 0, delta: { content: words } }], error: failed });
+    const harness = setup(() => sseResponse([frame, DONE]));
+    const { events, error } = await collect(harness);
+    expect(error).toMatchObject({ kind: 'server', billable: true });
+    expect(handedOver(events)).toEqual([]);
+    expect(events).toEqual([{ type: 'withheld', characters: words.length }]);
+  });
+
+  it('counts a call that the frame started, and hands over none of it', async () => {
+    const frame = event({ choices: [{ index: 0, delta: { tool_calls: [piece] } }], error: failed });
+    const harness = setup(() => sseResponse([frame, finish('tool_calls'), DONE]));
+    const { events, error } = await collect(harness);
+    expect(error).toMatchObject({ kind: 'server', billable: true });
+    expect(handedOver(events)).toEqual([]);
+    expect(events).toEqual([
+      { type: 'withheld', characters: 'open_app'.length + '{"app":"notepad"}'.length },
+    ]);
+  });
+
+  it('counts every choice of the frame, and the words of one that is broken beside them', async () => {
+    const frame = event({
+      choices: [
+        { index: 0, delta: { content: 'abc' } },
+        { index: 1, delta: { content: words, tool_calls: 'invalid' } },
+        7,
+      ],
+      error: failed,
+    });
+    const harness = setup(() => sseResponse([frame, DONE]));
+    const { events, error } = await collect(harness);
+    expect(error).toMatchObject({ kind: 'server' });
+    expect(events).toEqual([{ type: 'withheld', characters: 'abc'.length + words.length }]);
+  });
+
+  it('says what the frame says it used before it says what it wrote', async () => {
+    const frame = event({
+      choices: [{ index: 0, delta: { content: words } }],
+      error: failed,
+      usage: { prompt_tokens: 100, completion_tokens: 20 },
+    });
+    const harness = setup(() => sseResponse([frame, DONE]));
+    const { events } = await collect(harness);
+    expect(events).toEqual([
+      { type: 'usage', inputTokens: 100, outputTokens: 20 },
+      { type: 'withheld', characters: words.length },
+    ]);
+  });
+
+  it('counts only what the frame wrote, and not the words that were handed over before it', async () => {
+    const frame = event({ choices: [{ index: 0, delta: { content: words } }], error: failed });
+    const harness = setup(() => sseResponse([delta('Par'), frame, DONE]));
+    const { events, error } = await collect(harness);
+    expect(error).toMatchObject({ kind: 'server' });
+    expect(events).toEqual([
+      { type: 'text', delta: 'Par' },
+      { type: 'withheld', characters: words.length },
+    ]);
+  });
+});
+
 describe('a refusal, and what goes wrong after it', () => {
   const blocked = { error: { code: 'content_filter', message: 'blocked' } };
 
