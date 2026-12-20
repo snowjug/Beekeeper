@@ -845,6 +845,19 @@ All notable changes to Beekeeper are documented here. The format follows
 - **Reading a window: two controls that are called the same, have no id and stayed where they were are told as switched.** Two check
   boxes at fixed places, one switched off and the other on, were taken for each other across the places and told as "2 controls moved",
   a weak line that a wait does not wake for.
+- **A switch is one stop for the keyboard, and not two.** The knob of every switch in Settings and in the Welcome tour was a second stop
+  for Tab that did nothing; the press that stretches the knob belongs to the switch now.
+- **"Which one did you mean?" shows each choice in full, on as many lines as it needs.** Names that differ only at the end (Production,
+  Development, Staging after a long beginning that they share) were cut with "..." before the part that tells them apart.
+- **A pause, another setting or the end of the wake word's worker gives up a microphone that is still being set up, at once.** For as
+  long as the set-up took (the audio worklet loading, the context resuming) the microphone stayed on, with the indicator of Windows lit
+  and no icon that says that the wake word is listening.
+- **A screen engine whose programs could not all be ended is not forgotten.** The next Stop says so again, Remove stays refused until
+  they are gone, and quitting Beekeeper still counts them: the second Stop said that all was well, and Remove deleted the engine while
+  what it had started may still have been running. On Windows the end of the tree is tried once for a program, so such a program stays
+  "not ended" until Beekeeper is started again.
+- **Dictation finds the caret of a window whose handle has its high bit set.** Such a handle, which 64-bit Windows keeps sign-extended
+  from 32 bits, was read as a huge number that is no handle, so the place of the caret could not be worked out for that window.
 
 ## [1.1.1] - 2026-11-11
 
