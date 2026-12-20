@@ -142,7 +142,11 @@ function redactPlain(input: string): string {
   return redactNamed(shaped).replace(HEX_KEY, REDACTED);
 }
 
-export function redactString(input: string): string {
+/**
+ * The text read as it is written, then with the characters that are not seen taken out, and then with the marks that sit on a letter
+ * taken off: each of them is a way to hide a secret from what looks for it.
+ */
+function redactReadings(input: string): string {
   const plain = asRead(input);
   const redacted = redactPlain(plain);
   // A secret that is written with a zero-width character inside its name or its value is not matched as written, and
@@ -158,6 +162,36 @@ export function redactString(input: string): string {
   const matched = asMatched(shown);
   const redactedMatched = redactPlain(matched);
   return redactedMatched === matched ? shown : redactedMatched;
+}
+
+/** A `\uXXXX` escape, as JSON, JavaScript, Python, C# and PowerShell write a character in a string. */
+const UNICODE_ESCAPE = /\\u([0-9A-Fa-f]{4})/g;
+const HAS_UNICODE_ESCAPE = /\\u[0-9A-Fa-f]{4}/;
+/** How many times a string may have been put into another one (JSON in JSON in JSON) for its escapes to be read at each level. */
+const MAX_ESCAPE_LEVELS = 3;
+
+/** The text with its `\uXXXX` escapes written as the characters that they stand for, at every level of a string in a string. */
+function asUnescaped(input: string): string {
+  let text = input;
+  for (let level = 0; level < MAX_ESCAPE_LEVELS; level += 1) {
+    const next = text.replace(UNICODE_ESCAPE, (_escape, hex: string) =>
+      String.fromCharCode(Number.parseInt(hex, 16)),
+    );
+    if (next === text) break;
+    text = next;
+  }
+  return text;
+}
+
+export function redactString(input: string): string {
+  const shown = redactReadings(input);
+  // A name written with `\u0070assword` in JSON is the name `password` to whatever reads the JSON, and is not matched as written.
+  // The text is read once more with its escapes taken out. The reading is shown only where it hides something that the other
+  // readings left, so that a text with an escape in it (an apostrophe is `\u0027` to PowerShell) that holds no secret, or a secret
+  // that was found as written, is shown as it was written.
+  if (!HAS_UNICODE_ESCAPE.test(input)) return shown;
+  const redactedUnescaped = redactReadings(asUnescaped(input));
+  return redactedUnescaped === asUnescaped(shown) ? shown : redactedUnescaped;
 }
 
 /** Deeply redacts strings and values stored under sensitive keys. Never mutates the input. */

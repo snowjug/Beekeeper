@@ -649,6 +649,95 @@ describe('redactString, against a private key in PEM form, whatever is written b
   });
 });
 
+describe('redactString, against a name that is written with \\u escapes', () => {
+  // SR#5 of the security review: JSON may write any letter of a name as \uXXXX, and what reads the JSON has the name that it spells.
+  it.each([
+    [
+      'a letter of the name',
+      '{"\\u0070assword":"FakeCredential123456","user":"bob"}',
+      '{"password=[redacted],"user":"bob"}',
+    ],
+    [
+      'every letter of the name',
+      '{"\\u0070\\u0061\\u0073\\u0073\\u0077\\u006f\\u0072\\u0064":"FakeCredential123456"}',
+      '{"password=[redacted]}',
+    ],
+    [
+      'a capital letter written in capitals',
+      '{"\\u0050ASSWORD":"FakeCredential123456"}',
+      '{"PASSWORD=[redacted]}',
+    ],
+    [
+      'the underscore of the name, in capital hex',
+      '{"api\\u005Fkey":"FakeCredential123456"}',
+      '{"api_key=[redacted]}',
+    ],
+    [
+      'the name in a string that was put in a string',
+      '{\\"\\\\u0070assword\\":\\"FakeCredential123456\\"}',
+      '{\\"\\password=[redacted]}',
+    ],
+    [
+      'a backslash that is an escape too, which makes two levels',
+      '{"\\u005cu0070assword":"FakeCredential123456"}',
+      '{"password=[redacted]}',
+    ],
+    [
+      'three levels of them',
+      '{"\\u005cu005cu0070assword":"FakeCredential123456"}',
+      '{"password=[redacted]}',
+    ],
+    [
+      'a zero-width character in the name',
+      '{"pass\\u200bword":"FakeCredential123456"}',
+      '{"password=[redacted]}',
+    ],
+    [
+      'an accent on a letter of the name',
+      '{"p\\u00e1ssword":"FakeCredential123456"}',
+      '{"password=[redacted]}',
+    ],
+    [
+      'the colon that follows the name',
+      'password\\u003a FakeCredential123456 and more',
+      'password=[redacted] and more',
+    ],
+  ])('redacts the value of a name with %s', (_what, text, expected) => {
+    expect(redactString(text)).toBe(expected);
+  });
+
+  it('redacts a secret that is not hidden, in the same text as a name that is', () => {
+    expect(
+      redactString('{"\\u0070assword":"FakeCredential123456","token":"AnotherFake7890123"}'),
+    ).toBe('{"password=[redacted],"token=[redacted]}');
+  });
+
+  it('shows a text that holds no secret as it was written, escapes and all', () => {
+    for (const text of [
+      'it\\u0027s fine, with \\u00e9 and \\u001b[0m and C:\\users\\bob',
+      '{"title":"It\\u0027s a \\u003cb\\u003e test","count":3}',
+      '\\u0041\\u00zz and \\u12 and \\uD83D\\uDE00',
+    ]) {
+      expect(redactString(text)).toBe(text);
+    }
+  });
+
+  it('shows a secret that was found as it was written without reading the escapes beside it', () => {
+    expect(redactString('password=FakeCredential123456 and \\u0027x\\u0027')).toBe(
+      'password=[redacted] and \\u0027x\\u0027',
+    );
+  });
+
+  it('is not made slow by a long text of escapes, or by many names that are written with them', () => {
+    for (const text of ['\\u0041'.repeat(50_000), '{"\\u0070assword":"x"} '.repeat(10_000)]) {
+      const started = performance.now();
+      redactString(text);
+      expect(performance.now() - started).toBeLessThan(4_000);
+    }
+    expect(redactString('{"\\u0070assword":"x"} '.repeat(10_000))).toContain('[redacted]');
+  });
+});
+
 describe('redactValue', () => {
   it('redacts values under sensitive keys at any depth without mutating the input', () => {
     const input = {

@@ -155,6 +155,15 @@ describe('a step the policy allows', () => {
     },
   );
 
+  // SR#5 of the security review: a name that JSON writes with \u escapes is the name `password` to whatever reads the JSON.
+  it('does not write the value of a credential into the audit log when the name of it is written with \\u escapes', () => {
+    const { guardian, entries } = setup(allowNotepad);
+    const instruction = 'save {"\\u0070assword":"AlphaFragment123"} in the file';
+    guardian.beginTask({ taskId: 't1', actor: 'queen', instruction });
+    expect(entries()[0]?.summary).toContain('[redacted]');
+    expect(JSON.stringify(entries())).not.toContain('AlphaFragment123');
+  });
+
   it('records which task and agent asked, and how long the step took', async () => {
     let time = 0;
     const clock = () => {
