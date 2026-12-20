@@ -155,6 +155,13 @@ All notable changes to Beekeeper are documented here. The format follows
   (`Marked button "Save" (r1.1)...`), of a wait ("Something changed..."), or of a step that did not work. Before, the words
   of the model were shown only as the final answer, so on the path where the task waits for you to do the step you were told
   nothing meanwhile.
+- **A voice conversation.** The speaker button beside the microphone in the bar begins a conversation: Beekeeper listens, answers,
+  and listens again for the next request for up to eight seconds, until you say "stop", press Esc or the button, nobody speaks, a
+  question of Guardian comes up, or ten minutes have passed. A command is answered in its own words, and in a conversation the
+  answer of a model is spoken too, as its first sentences once it is whole (the code in it is not read out, and what is longer than
+  about a minute stays on the screen). The microphone is closed while Beekeeper speaks, so the voice is not heard back and you cannot
+  talk over it (that comes with the real-time voice). Typing a request, or a stop from anywhere, ends the conversation. Tested
+  against fakes of the microphone and of the voice and not heard on a real PC: see LV-03 in `docs/WINDOWS-VERIFICATION.md`.
 - **Your own wake phrase.** Settings > Voice > Wake phrase takes two to four words of letters (for example "okay hive"); empty
   is still "Hey Beekeeper". A phrase with "stop" or "cancel" in it, or made only of everyday words, is refused with a line that
   says why. The wake word acts only on a finished result of the recognizer that has the words of the phrase whole and one after

@@ -786,6 +786,36 @@ Turn the wake word on (it needs the small offline model) and leave the assistant
    microphone icon that Windows shows in the tray is gone and the tray icon of Beekeeper is the idle one. Turning the wake
    word off and on again listens again.
 
+### LV-03: A conversation that listens again after every answer
+
+The button with the speaker beside the microphone in the bar begins a conversation. The tests put fakes in place of the
+microphone and of the voice, so what only a real PC shows is here: whether the microphone hears the voice, and how it feels.
+
+1. Press the speaker button (it says "Start a voice conversation", and is pressed in once the conversation is on). While no
+   microphone is open the field says "In a conversation: say stop, or press Esc, to end it". Ask `what time is it`: the answer
+   is spoken, and while it is the microphone is closed (the glow and the microphone icon of the tray are gone). When it has
+   ended they come back and the bar listens for the next request with no press. Write down how long that takes, and whether the
+   microphone picks up the voice (a request that you did not make, the tail of the answer, the sound that starts listening). Try
+   it with the speakers and with a headset.
+2. Ask `why is the sky blue`: the first sentences of the answer are spoken once it is whole, and not while it is still coming
+   in. Press the orb instead and ask the same: the answer is not spoken (outside a conversation it stays text).
+3. Ask for code (`write a python function that adds two numbers`): the code is not read out. Ask for a long answer
+   (`explain how a car engine works in detail`): the speech stops after about a minute, and the rest is on the screen.
+4. After an answer say nothing for eight seconds: the microphone closes, the bar says "The conversation is over." and the
+   speaker button is not pressed in any more.
+5. Say `stop` while an answer is spoken: the speech stops, the bar closes and the conversation is over. Do the same with Esc and
+   with the hotkey of the bar. Press the speaker button again in the middle of a conversation: it ends, with no notice.
+6. Ask for something that asks a question first (`empty the recycle bin`): the conversation ends with "Please look at the
+   screen." and the microphone is not opened again while the question is open. Say `yes` and `confirm`: nothing is answered by
+   voice. Answer it with the mouse.
+7. Keep a conversation going by asking something every few seconds: it ends by itself ten minutes after it began, when the
+   answer that is being spoken at that moment has ended.
+8. Click on another window while a conversation is on: the bar goes away and the conversation ends (pin the bar to keep it
+   in view).
+9. Turn **Spoken replies** off in Settings > Voice: a conversation still listens again after each answer, and nothing is spoken.
+10. Turn the volume to the lowest and ask a question: an engine that never says that it has finished speaking does not hold the
+    conversation for ever (it goes on after about a quarter of a minute, more for a long answer). Write down if you see it.
+
 ### LV-05: A stop wins over what is still on its way
 
 1. Press the hotkey and press Esc within a tenth of a second: the glow and the microphone icon of the tray go out and stay out.

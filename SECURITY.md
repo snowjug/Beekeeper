@@ -112,6 +112,11 @@ architecture is built around "renderers cannot do anything the main process has 
   counts, and what comes back from an earlier count (a microphone, a recognised text, an answer, the end of a speech) is
   dropped. The tests that hold this cover the order of the events with fakes; they do not stand in for the microphone or
   the voice of a real PC.
+- **A conversation is explicit and short.** Only the speaker button of the bar begins a conversation, and the microphone is open
+  only while it listens (the glow and the microphone icon of the tray show it): it is closed while Beekeeper speaks, for at most
+  eight seconds after an answer when nobody speaks, and the whole conversation ends after ten minutes, when the bar goes away, at
+  any stop, when a request is typed, and when a question of Guardian is open. A question of Guardian is answered only with the
+  mouse or the keyboard: what is said while one is open is not heard.
 - **The wake phrase is strict.** The phrase that wakes Beekeeper (Settings > Voice; "Hey Beekeeper" unless you choose
   another) is two to four words of letters, never with "stop" or "cancel" in it and never only everyday words. It wakes
   Beekeeper only when the recognizer gives it as a finished result, as whole words that follow one another: a word that only
