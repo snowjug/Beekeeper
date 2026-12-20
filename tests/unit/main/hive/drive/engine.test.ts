@@ -1429,6 +1429,63 @@ describe('which stop or takeover the session is in', () => {
     });
   });
 
+  describe('going on, asked of a program that is let go of before it answers', () => {
+    /**
+     * The user took over, and the program is asked to go on from that. It has gone on, and its answer is on its way. When it is
+     * let go of it is asked to stop, and does not get to that: it is still open when the answer comes, and the program that has
+     * taken its place, which has a session of its own, is in use.
+     */
+    async function letGoWithAnAnswerToGoingOn(userStopsMeanwhile = false) {
+      const made = setup();
+      const replacement = new FakeDeskDive();
+      made.deskdive.state = 'paused';
+      await made.engine.state(made.signal);
+      const mark = made.engine.interruptions();
+      if (mark === null) throw new Error('it was not told which takeover it is');
+      made.launcher.replacements.push(replacement);
+      made.deskdive.hold.add('session_resume');
+      made.deskdive.defer.add('session_stop');
+      const resuming = codeOf(made.engine.resume(made.signal, mark));
+      await settle();
+      // The emergency stop of the user is for the program that is there, and is not answered yet either.
+      const stopping = userStopsMeanwhile ? made.engine.stop() : Promise.resolve();
+      await settle();
+      made.engine.release();
+      await settle();
+      await made.engine.observe(made.signal);
+      expect(made.launcher.started).toHaveLength(2);
+      const successor = made.engine.interruptions();
+      if (successor === null) throw new Error('the program that took its place was not heard');
+      return { ...made, replacement, resuming, stopping, successor };
+    }
+
+    it('says that the program is not available, and does not stop the one that took its place: what it says is of a session that is not in use', async () => {
+      const { engine, deskdive, replacement, resuming, successor, signal } =
+        await letGoWithAnAnswerToGoingOn();
+      deskdive.releaseHeld();
+      const code = await resuming;
+      await expect(engine.state(signal)).resolves.toBe('ready');
+      expect(replacement.called('session_stop')).toHaveLength(0);
+      expect(engine.interruptions()).toBe(successor);
+      // Not as a stop of the user, which is what a task takes the other words for.
+      expect(code).toBe('unavailable');
+      deskdive.releaseDeferred();
+    });
+
+    it('does not stop the one that took its place either when the user stopped the session while the program was asked', async () => {
+      const { engine, deskdive, replacement, resuming, stopping, successor, signal } =
+        await letGoWithAnAnswerToGoingOn(true);
+      deskdive.releaseHeld();
+      const code = await resuming;
+      await expect(engine.state(signal)).resolves.toBe('ready');
+      expect(replacement.called('session_stop')).toHaveLength(0);
+      expect(engine.interruptions()).toBe(successor);
+      expect(code).toBe('unavailable');
+      deskdive.releaseDeferred();
+      await stopping;
+    });
+  });
+
   describe('going on again only from the stop that was asked about', () => {
     /** The user stops the session, and the engine hears of it: the stop that a task that begins now meets. */
     async function stoppedByTheUser() {

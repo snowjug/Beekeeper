@@ -381,14 +381,12 @@ export class DeskDiveEngine implements DesktopPort {
   }
 
   /**
-   * The mark that the program's own answer to a resume tells: the generation that the session was in when it went on.
-   * Null when the answer does not tell it (it leaves the generation out, or is not understood) or the program is gone.
-   * It is the answer to the resume that tells, and never what was heard before it or meanwhile: a look at the session that
-   * was answered while the resume was on its way says the stop as it was then.
+   * The mark that the program's own answer to a resume tells: the generation that the session was in when it went on, in the
+   * program that answered. Null when the answer does not tell it (it leaves the generation out, or is not understood). It is
+   * the answer to the resume that tells, and never what was heard before it or meanwhile: a look at the session that was
+   * answered while the resume was on its way says the stop as it was then.
    */
-  private answeredIn(result: ToolResult): string | null {
-    const client = this.client;
-    if (client === null) return null;
+  private answeredIn(client: RpcClient, result: ToolResult): string | null {
     try {
       const { generation } = parseSessionStatus(result);
       return generation === null ? null : this.markOf(client, generation);
@@ -432,6 +430,10 @@ export class DeskDiveEngine implements DesktopPort {
       this.timeouts.observeMs,
       { endIfGivenUp: true },
     );
+    // The program that answered is not the one in use any more (it was let go of, or replaced, while the resume was on its
+    // way): its session is not the one that is in use, and what it says of it is no news of that one. Nothing that follows
+    // may be done for it: a stop is the stop of the program that is in use, and that one was not asked to go on.
+    if (this.client !== client) throw failure('unavailable');
     // The program may have applied the resume after a stop that came while it was on its way (what was sent is not taken back):
     // the session is put back, whatever the answer says of it.
     if (this.stops !== asked) {
@@ -446,7 +448,7 @@ export class DeskDiveEngine implements DesktopPort {
     // Going on changes no generation. Another one means that the user stopped or took over the session while the program
     // was asked, and it has gone on over that: it is put back, as it would be by a stop that was asked for. A program whose
     // answer does not say which generation it went on in cannot be told from that, and is put back as well.
-    if (only !== undefined && this.answeredIn(answer) !== only) {
+    if (only !== undefined && this.answeredIn(client, answer) !== only) {
       await this.stop();
       throw failure('stopped');
     }

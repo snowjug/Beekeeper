@@ -336,6 +336,9 @@ export class FakeLauncher implements SidecarLauncher {
   /** The next programs started take their time to end once they are killed, as a real one does. */
   slowToGo = false;
 
+  /** The next programs started are these, one each, in turn, instead of `deskdive`: each has a session of its own. */
+  readonly replacements: FakeDeskDive[] = [];
+
   constructor(readonly deskdive: FakeDeskDive) {}
 
   start(binary: string, args: readonly string[]): FakeSidecar {
@@ -346,7 +349,7 @@ export class FakeLauncher implements SidecarLauncher {
       proc.exit(this.failToStart);
       return proc;
     }
-    if (!this.mute) this.deskdive.attach(proc);
+    if (!this.mute) (this.replacements.shift() ?? this.deskdive).attach(proc);
     return proc;
   }
 
