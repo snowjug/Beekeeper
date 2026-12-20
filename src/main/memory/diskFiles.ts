@@ -1,0 +1,198 @@
+import { randomBytes } from 'node:crypto';
+import { readdirSync, readFileSync, renameSync, unlinkSync } from 'node:fs';
+import { mkdir, open, rename, unlink } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
+import { MemoryWriteError, type MemoryFileName, type MemoryFiles } from './ports';
+
+const RETRYABLE = new Set(['EPERM', 'EBUSY', 'EACCES']);
+/** Windows holds a file while an antivirus or the indexer reads it and lets go within a moment: the waits grow, to 1.26 s in all. */
+const RETRY_DELAYS_MS = [20, 40, 80, 160, 320, 320, 320] as const;
+const FOLDER_MODE = 0o700;
+const FILE_MODE = 0o600;
+/** The temporary files that this module makes, and no other file: it deletes nothing that is not its own. */
+const STALE = /^memory\.(?:key|bin)\.[0-9a-f]{12}\.tmp$/;
+
+/** A file that is open for writing: as much of `FileHandle` as is used. */
+export interface DiskHandle {
+  writeFile(data: Uint8Array): Promise<void>;
+  sync(): Promise<void>;
+  close(): Promise<void>;
+}
+
+/** The file system as these files use it. It is given in, so that what Windows does (and what it refuses) can be made in a test. */
+export interface DiskFs {
+  readFileSync(path: string): Uint8Array;
+  readdirSync(path: string): string[];
+  renameSync(from: string, to: string): void;
+  unlinkSync(path: string): void;
+  mkdir(path: string, options: { recursive: true; mode: number }): Promise<unknown>;
+  open(path: string, flags: 'wx', mode: number): Promise<DiskHandle>;
+  rename(from: string, to: string): Promise<void>;
+  unlink(path: string): Promise<void>;
+  /** Flushes a folder, so that what was put in place in it is kept when the power goes. */
+  syncFolder(path: string): Promise<void>;
+}
+
+export interface DiskDeps {
+  fs: DiskFs;
+  /** What the retries of a rename wait with. */
+  sleep: (ms: number) => Promise<void>;
+  /** Bytes for the names of the temporary files. */
+  random: (bytes: number) => Uint8Array;
+  now: () => number;
+  platform: NodeJS.Platform;
+}
+
+const noop = (): void => undefined;
+
+function codeOf(error: unknown): string {
+  if (typeof error === 'object' && error !== null && 'code' in error) {
+    const { code } = error;
+    if (typeof code === 'string') return code;
+  }
+  return '';
+}
+
+const realFs: DiskFs = {
+  readFileSync: (path) => readFileSync(path),
+  readdirSync: (path) => readdirSync(path),
+  renameSync: (from, to) => renameSync(from, to),
+  unlinkSync: (path) => unlinkSync(path),
+  mkdir: (path, options) => mkdir(path, options),
+  open: (path, flags, mode) => open(path, flags, mode),
+  rename: (from, to) => rename(from, to),
+  unlink: (path) => unlink(path),
+  syncFolder: async (path) => {
+    const folder = await open(path, 'r');
+    try {
+      await folder.sync();
+    } finally {
+      await folder.close();
+    }
+  },
+};
+
+/**
+ * The two files of the memory in a folder of the user-data folder. A write is made so that a reader sees the old file or the new one
+ * and never a part: the bytes go to a temporary file of the same folder (which is flushed), and that file is renamed over the old one,
+ * which is never deleted first. Windows refuses a rename while a program holds either file open (an antivirus, the indexer, a
+ * backup), and lets go soon after: the rename is tried again a few times and then given up, with the temporary file removed.
+ */
+class DiskMemoryFiles implements MemoryFiles {
+  private readonly folder: string;
+
+  constructor(
+    dir: string,
+    private readonly deps: DiskDeps,
+  ) {
+    this.folder = resolve(dir);
+  }
+
+  read(name: MemoryFileName): Uint8Array | null {
+    try {
+      return this.deps.fs.readFileSync(join(this.folder, name));
+    } catch (error) {
+      if (codeOf(error) === 'ENOENT') return null;
+      throw error;
+    }
+  }
+
+  async write(name: MemoryFileName, data: Uint8Array): Promise<void> {
+    const temp = join(
+      this.folder,
+      `${name}.${Buffer.from(this.deps.random(6)).toString('hex')}.tmp`,
+    );
+    try {
+      await this.deps.fs.mkdir(this.folder, { recursive: true, mode: FOLDER_MODE });
+      await this.stage(temp, data);
+      await this.replace(temp, join(this.folder, name));
+    } catch (error) {
+      throw new MemoryWriteError(
+        'io',
+        `${name} could not be written (${codeOf(error) || 'no code'})`,
+      );
+    }
+    if (this.deps.platform === 'win32') return;
+    try {
+      await this.deps.fs.syncFolder(this.folder);
+    } catch (error) {
+      throw new MemoryWriteError(
+        'unknown-outcome',
+        `${name} was put in place, and it is not known that it is kept (${codeOf(error) || 'no code'})`,
+      );
+    }
+  }
+
+  moveAside(): void {
+    const stamp = new Date(this.deps.now()).toISOString().replace(/[:.]/g, '-');
+    try {
+      this.deps.fs.renameSync(this.folder, `${this.folder}.${stamp}.old`);
+    } catch (error) {
+      if (codeOf(error) !== 'ENOENT') throw error;
+    }
+  }
+
+  removeStale(): void {
+    let names: string[];
+    try {
+      names = this.deps.fs.readdirSync(this.folder);
+    } catch (error) {
+      if (codeOf(error) === 'ENOENT') return;
+      throw error;
+    }
+    let failure: { error: unknown } | null = null;
+    for (const name of names.filter((one) => STALE.test(one))) {
+      try {
+        this.deps.fs.unlinkSync(join(this.folder, name));
+      } catch (error) {
+        if (codeOf(error) !== 'ENOENT') failure ??= { error };
+      }
+    }
+    if (failure !== null) throw failure.error;
+  }
+
+  /** Writes the bytes to a new file and flushes it. A file that is not complete is not left behind. */
+  private async stage(temp: string, data: Uint8Array): Promise<void> {
+    const { fs } = this.deps;
+    const handle = await fs.open(temp, 'wx', FILE_MODE);
+    try {
+      await handle.writeFile(data);
+      await handle.sync();
+      await handle.close();
+    } catch (error) {
+      await handle.close().catch(noop);
+      await fs.unlink(temp).catch(noop);
+      throw error;
+    }
+  }
+
+  /** Puts the file in place over the old one, trying again while Windows says that a program has it open. */
+  private async replace(temp: string, target: string): Promise<void> {
+    const { fs } = this.deps;
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        await fs.rename(temp, target);
+        return;
+      } catch (error) {
+        const wait = RETRY_DELAYS_MS[attempt];
+        if (wait === undefined || !RETRYABLE.has(codeOf(error))) {
+          await fs.unlink(temp).catch(noop);
+          throw error;
+        }
+        await this.deps.sleep(wait);
+      }
+    }
+  }
+}
+
+/** The files of the memory in the folder `dir`. `deps` is for tests; the real ones are the defaults. */
+export function createDiskMemoryFiles(dir: string, deps: Partial<DiskDeps> = {}): MemoryFiles {
+  return new DiskMemoryFiles(dir, {
+    fs: realFs,
+    sleep: (ms) => new Promise((done) => setTimeout(done, ms)),
+    random: (bytes) => randomBytes(bytes),
+    now: () => Date.now(),
+    platform: process.platform,
+    ...deps,
+  });
+}
