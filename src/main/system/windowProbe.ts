@@ -38,6 +38,17 @@ export interface Win32Probe {
     name: Buffer,
     size: Buffer,
   ) => number;
+  /**
+   * When a process began, as a FILETIME (8 bytes, a count of 100 nanoseconds from 1601) in `creation`; the other three buffers
+   * are filled in as well, and not read. 0 when Windows would not say.
+   */
+  getProcessTimes: (
+    process: number,
+    creation: Buffer,
+    exit: Buffer,
+    kernel: Buffer,
+    user: Buffer,
+  ) => number;
   closeHandle: (handle: number) => number;
 }
 
@@ -92,6 +103,9 @@ export function bindWin32Probe(koffi: KoffiLike): Win32Probe {
     queryFullProcessImageNameW: kernel32.func(
       'int QueryFullProcessImageNameW(intptr_t hProcess, uint32 dwFlags, void *lpExeName, void *lpdwSize)',
     ) as Win32Probe['queryFullProcessImageNameW'],
+    getProcessTimes: kernel32.func(
+      'int GetProcessTimes(intptr_t hProcess, void *lpCreationTime, void *lpExitTime, void *lpKernelTime, void *lpUserTime)',
+    ) as Win32Probe['getProcessTimes'],
     closeHandle: kernel32.func('int CloseHandle(intptr_t hObject)') as Win32Probe['closeHandle'],
   };
 }
@@ -111,6 +125,9 @@ const MAX_TITLE_CHARS = 300;
 const MAX_PATH_CHARS = 1024;
 /** The number of a process is a 32-bit number that is not zero. */
 const MAX_PID = 0xffff_ffff;
+/** A FILETIME counts steps of 100 nanoseconds from 1601 and a JavaScript time counts milliseconds from 1970: 11,644,473,600 seconds apart. */
+const FILETIME_AT_UNIX_EPOCH = 116_444_736_000_000_000n;
+const FILETIME_STEPS_PER_MS = 10_000n;
 /** More windows than any desktop has: the walk down the stack of windows ends here, whatever it finds. */
 const MAX_WINDOWS = 1024;
 /** Windows 10 and 11 show a program in a frame of this program: what is in it belongs to another. */
@@ -133,28 +150,52 @@ export interface WindowProbeOptions {
 
 const utf16 = (text: string): Buffer => Buffer.from(`${text}\0`, 'utf16le');
 
+/** A time of JavaScript (milliseconds from 1970) as a FILETIME (steps of 100 nanoseconds from 1601), to the millisecond below it. */
+const filetimeAt = (milliseconds: number): bigint =>
+  BigInt(Math.floor(milliseconds)) * FILETIME_STEPS_PER_MS + FILETIME_AT_UNIX_EPOCH;
+
 export function createWindowProbe(win32: Win32Probe, options: WindowProbeOptions): WindowProbe {
   const sameImage = (a: string, b: string): boolean =>
     winPath.normalize(a).toLowerCase() === winPath.normalize(b).toLowerCase();
 
+  /** Asks about a process through one handle, which is closed after; null when Windows will not open the process. */
+  const throughHandle = <T>(pid: number, ask: (process: number) => T): T | null => {
+    const process = win32.openProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+    if (process === 0) return null;
+    try {
+      return ask(process);
+    } finally {
+      win32.closeHandle(process);
+    }
+  };
+
+  /** The file of the program that the process of a handle runs, or null when Windows will not say. */
+  const imageOfHandle = (process: number): string | null => {
+    const name = Buffer.alloc(MAX_PATH_CHARS * 2);
+    const size = Buffer.alloc(4);
+    size.writeUInt32LE(MAX_PATH_CHARS, 0);
+    if (win32.queryFullProcessImageNameW(process, 0, name, size) === 0) return null;
+    const length = Math.min(size.readUInt32LE(0), MAX_PATH_CHARS);
+    return length > 0 ? name.toString('utf16le', 0, length * 2) : null;
+  };
+
+  /** When the process of a handle began, as a FILETIME, or null when Windows will not say. */
+  const beganOfHandle = (process: number): bigint | null => {
+    const creation = Buffer.alloc(8);
+    const done = win32.getProcessTimes(
+      process,
+      creation,
+      Buffer.alloc(8),
+      Buffer.alloc(8),
+      Buffer.alloc(8),
+    );
+    return done === 0 ? null : creation.readBigUInt64LE(0);
+  };
+
   /** The file of the program a process runs, or null when Windows will not say. */
   const imageOf = (pid: number, known: Map<number, string | null>): string | null => {
     if (known.has(pid)) return known.get(pid) ?? null;
-    let path: string | null = null;
-    const process = win32.openProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
-    if (process !== 0) {
-      try {
-        const name = Buffer.alloc(MAX_PATH_CHARS * 2);
-        const size = Buffer.alloc(4);
-        size.writeUInt32LE(MAX_PATH_CHARS, 0);
-        if (win32.queryFullProcessImageNameW(process, 0, name, size) !== 0) {
-          const length = Math.min(size.readUInt32LE(0), MAX_PATH_CHARS);
-          path = length > 0 ? name.toString('utf16le', 0, length * 2) : null;
-        }
-      } finally {
-        win32.closeHandle(process);
-      }
-    }
+    const path = throughHandle(pid, imageOfHandle);
     known.set(pid, path);
     return path;
   };
@@ -343,12 +384,24 @@ export function createWindowProbe(win32: Win32Probe, options: WindowProbeOptions
       }
     },
 
-    program(pid) {
+    program(pid, _signal, since) {
       try {
         if (!Number.isSafeInteger(pid) || pid <= 0 || pid > MAX_PID) return Promise.resolve(null);
-        // Asked each time: the number of a process that ended may be another program's by the next question.
-        const image = imageOf(pid, new Map());
-        return Promise.resolve(image === null ? null : winPath.basename(image).toLowerCase());
+        // A moment that is no time cannot be compared with: nothing is told of the process then.
+        if (since !== undefined && !Number.isFinite(since)) return Promise.resolve(null);
+        // Asked each time: the number of a process that ended may be another program's by the next question. The file and the
+        // start of the process are asked through one handle, so that both are of the process that the handle was opened for.
+        const found = throughHandle(pid, (process) => ({
+          image: imageOfHandle(process),
+          began: since === undefined ? null : beganOfHandle(process),
+        }));
+        if (found === null || found.image === null) return Promise.resolve(null);
+        // A process that began at or after the read did is not the one that the read saw: its number was given to it since. A
+        // start that Windows will not say is no leave to take it for one that began before.
+        if (since !== undefined && (found.began === null || found.began >= filetimeAt(since))) {
+          return Promise.resolve(null);
+        }
+        return Promise.resolve(winPath.basename(found.image).toLowerCase());
       } catch {
         return Promise.resolve(null);
       }
@@ -386,6 +439,6 @@ export function createLazyWindowProbe(options: LazyWindowProbeOptions): WindowPr
     visible: async (signal) => (await probe()).visible(signal),
     foreground: async (signal) => (await probe()).foreground(signal),
     activate: async (window, signal) => (await probe()).activate(window, signal),
-    program: async (pid, signal) => (await probe()).program?.(pid, signal) ?? null,
+    program: async (pid, signal, since) => (await probe()).program?.(pid, signal, since) ?? null,
   };
 }

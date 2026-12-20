@@ -62,8 +62,12 @@ export interface WindowProbe {
    * `app`; null when Windows will not say. It is for a process that has no window on the list: what a window shows that belongs
    * to another process than its own (a frame, a web view, a window that was put inside another) is told by the process, and the
    * rules for programs are held to that one too. Absent: no process can be told. Never throws.
+   *
+   * `since` is when the read that saw the process began, in milliseconds since 1970. The number of a process that ended goes to the
+   * next program that starts, so that a process that began at or after `since` is not the one that was seen: it is told as nothing,
+   * and so is one whose start Windows will not say. Absent: the process is told whenever it began.
    */
-  program?(pid: number, signal: AbortSignal): Promise<string | null>;
+  program?(pid: number, signal: AbortSignal, since?: number): Promise<string | null>;
 }
 
 /** Where a place of a picture (a fraction of it) is on the screen, in pixels. */

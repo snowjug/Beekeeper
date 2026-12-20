@@ -326,6 +326,9 @@ export function createUiTools(host: UiToolsHost): UiTools {
     }
     const before = admit(first.window);
     if (!before.ok) return { ok: false, other: false, message: before.message };
+    // What the read finds that belongs to another process is asked about after the read, and the number of a process that ended may
+    // be another program's by then: a process that began after this moment is not the one that was read (see `judgeOthers`).
+    const began = host.now();
     const read = await host.reader.read(
       { id: first.window.id, pid: first.window.pid, bounds: first.window.bounds },
       signal,
@@ -347,7 +350,7 @@ export function createUiTools(host: UiToolsHost): UiTools {
     }
     // What belongs to another program than the window's own, or lies under what does, is judged by that program: the window
     // that was judged is no leave to look at what another program shows in it.
-    const judged = await judgeOthers(read, signal);
+    const judged = await judgeOthers(read, signal, began);
     // Words that lie under a window that is over the window now, or was when the read began, are not words in view. The program
     // is named as the probe names it (the file of the program, as it is called everywhere else), and not as the helper does.
     return {
@@ -371,11 +374,15 @@ export function createUiTools(host: UiToolsHost): UiTools {
    * (and for everything under it): the probe says which program each process runs, and a program is judged by `mayLookAt` as a
    * window of it would be, though without a title (it has none of its own here: a rule that names a title of it applies, as it
    * does for a title that was cut). What belongs to a program that may not be looked at, or that cannot be told, or that comes
-   * after the most that are judged, and everything under it, is left out of the read, which says so.
+   * after the most that are judged, and everything under it, is left out of the read, which says so. The processes are asked about
+   * after the walk, and the number of a process that ended goes to the next program that starts: the probe is told when the read
+   * began (`since`), and says nothing of a process that began after, so that what a program that may not be looked at showed is never
+   * judged as the program that took its number.
    */
   async function judgeOthers(
     read: UiWindow,
     signal: AbortSignal,
+    since: number,
   ): Promise<{
     read: UiWindow;
     programs: readonly string[];
@@ -387,7 +394,7 @@ export function createUiTools(host: UiToolsHost): UiTools {
     for (const pid of pids.slice(0, MAX_OTHER_PROGRAMS)) {
       let app: string | null = null;
       try {
-        app = (await host.windows.program?.(pid, signal)) ?? null;
+        app = (await host.windows.program?.(pid, signal, since)) ?? null;
       } catch {
         app = null;
       }

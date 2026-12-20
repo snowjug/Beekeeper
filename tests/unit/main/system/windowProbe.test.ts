@@ -49,6 +49,10 @@ interface FakeScreen {
   /** Windows that are not in the stack: children, which the point hit lands on. */
   others?: FakeWindow[];
   images: Record<number, string | undefined>;
+  /** When each process began, in milliseconds since 1970; a process that is not here is one that Windows will not say it of. */
+  began?: Record<number, number | undefined>;
+  /** For a number that other processes are given one after the other: the process that each question opens, in the order of the questions. */
+  reuse?: Record<number, Array<{ image: string; began: number }>>;
   front?: number;
   /** The window a point lands on, by handle: the first covering window of the stack when absent. */
   hit?: number;
@@ -62,11 +66,30 @@ interface FakeScreen {
 
 const RECT = { left: 0, top: 0, right: 800, bottom: 600 };
 
+/** The 100-nanosecond steps that a FILETIME counts from 1601 to 1970, which is 11,644,473,600 seconds: written out and not computed. */
+const FILETIME_AT_UNIX_EPOCH = 116_444_736_000_000_000n;
+/** A handle of a process is 9000 and its number, and a number that is opened again is as far on as this for each time before. */
+const HANDLE_TURN = 2 ** 33;
+
 function fake(screen: FakeScreen) {
   const closed: number[] = [];
   const opened: number[] = [];
+  /** The handles that Windows was asked when their processes began. */
+  const times: number[] = [];
+  const opens = new Map<number, number>();
   const asked: bigint[] = [];
   const focused: number[] = [];
+  /** What a handle is of: the process that the question that opened it found, which a number that is given to another does not change. */
+  const processAt = (handle: number): { image: string | undefined; began: number | undefined } => {
+    const turn = Math.floor((handle - 9000) / HANDLE_TURN);
+    const pid = handle - 9000 - turn * HANDLE_TURN;
+    const sequence = screen.reuse?.[pid];
+    if (sequence !== undefined) {
+      const one = sequence[Math.min(turn, sequence.length - 1)];
+      return { image: one?.image, began: one?.began };
+    }
+    return { image: screen.images[pid], began: screen.began?.[pid] };
+  };
   const all = [...screen.stack, ...(screen.others ?? [])];
   const byHandle = (handle: number): FakeWindow | undefined =>
     all.find((window) => window.handle === handle);
@@ -142,13 +165,27 @@ function fake(screen: FakeScreen) {
     },
     openProcess: (_access, _inherit, pid) => {
       opened.push(pid);
-      return screen.images[pid] === undefined ? 0 : 9000 + pid;
+      const turn = opens.get(pid) ?? 0;
+      opens.set(pid, turn + 1);
+      if (screen.reuse?.[pid] === undefined && screen.images[pid] === undefined) return 0;
+      return 9000 + pid + turn * HANDLE_TURN;
     },
     queryFullProcessImageNameW: (process, _flags, name, size) => {
-      const image = screen.images[process - 9000];
+      const image = processAt(process).image;
       if (image === undefined) return 0;
       const written = name.write(image, 0, 'utf16le') / 2;
       size.writeUInt32LE(written, 0);
+      return 1;
+    },
+    getProcessTimes: (process, creation, exit, kernel, user) => {
+      // Windows writes a time of eight bytes into each of the four buffers, and into what lies after the end of a smaller one.
+      for (const buffer of [creation, exit, kernel, user]) {
+        if (buffer.length < 8) throw new Error('A time of Windows is eight bytes.');
+      }
+      times.push(process);
+      const began = processAt(process).began;
+      if (began === undefined) return 0;
+      creation.writeBigUInt64LE(BigInt(began) * 10_000n + FILETIME_AT_UNIX_EPOCH, 0);
       return 1;
     },
     closeHandle: (handle) => {
@@ -156,7 +193,7 @@ function fake(screen: FakeScreen) {
       return 1;
     },
   };
-  return { win32, closed, opened, asked, focused };
+  return { win32, closed, opened, times, asked, focused };
 }
 
 function probeOf(screen: FakeScreen, ownImages: readonly (string | null)[] = [SELF_IMAGE]) {
@@ -556,6 +593,98 @@ describe('the program that a process runs', () => {
     const probe = createWindowProbe(world.win32, { selfPid: SELF_PID, ownImages: () => [] });
     expect(await probe.program?.(200, signal)).toBeNull();
   });
+
+  /**
+   * The number of a process that ended is given to the next program that starts, and a read of a window asks which program a
+   * process runs after it has walked the window: a process that began at or after the read began is not the one that the read saw.
+   */
+  describe('when it is asked since when', () => {
+    const READ_BEGAN = Date.UTC(2026, 11, 20, 15, 24, 27, 123);
+    const VIEWER = 'C:\\Apps\\Viewer.EXE';
+    const viewerThatBegan = (began: number | undefined) =>
+      probeOf({ stack: [], images: { 300: VIEWER }, began: { 300: began } });
+
+    it.each([60_000, 1])(
+      'is the name of its file when the process began %d ms before the moment',
+      async (before) => {
+        const { probe } = viewerThatBegan(READ_BEGAN - before);
+        expect(await probe.program?.(300, signal, READ_BEGAN)).toBe('viewer.exe');
+      },
+    );
+
+    it.each([0, 1, 5_000, 86_400_000])(
+      'is nothing when the process began %d ms at or after the moment: its number was given to another program since',
+      async (after) => {
+        const { probe } = viewerThatBegan(READ_BEGAN + after);
+        expect(await probe.program?.(300, signal, READ_BEGAN)).toBeNull();
+      },
+    );
+
+    it('reads the time as Windows counts it: in steps of 100 nanoseconds from 1601, and not from 1970', async () => {
+      const { probe } = viewerThatBegan(Date.UTC(2026, 11, 20, 15, 24, 27, 123));
+      expect(await probe.program?.(300, signal, Date.UTC(2026, 11, 20, 15, 24, 27, 124))).toBe(
+        'viewer.exe',
+      );
+      expect(
+        await probe.program?.(300, signal, Date.UTC(2026, 11, 20, 15, 24, 27, 123)),
+      ).toBeNull();
+      expect(
+        await probe.program?.(300, signal, Date.UTC(2026, 11, 20, 15, 24, 27, 122)),
+      ).toBeNull();
+    });
+
+    it('is nothing when Windows will not say when the process began, though it says which program it is', async () => {
+      const { probe } = viewerThatBegan(undefined);
+      expect(await probe.program?.(300, signal, READ_BEGAN)).toBeNull();
+      expect(await probe.program?.(300, signal)).toBe('viewer.exe');
+    });
+
+    it('does not ask when the process began when it is not asked since when', async () => {
+      const { probe, times } = viewerThatBegan(READ_BEGAN + 1);
+      expect(await probe.program?.(300, signal)).toBe('viewer.exe');
+      expect(times).toEqual([]);
+    });
+
+    it.each([Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY])(
+      'is nothing, and does not ask Windows, when the moment is not a time: %s',
+      async (since) => {
+        const { probe, opened } = viewerThatBegan(READ_BEGAN - 1);
+        expect(await probe.program?.(300, signal, since)).toBeNull();
+        expect(opened).toEqual([]);
+      },
+    );
+
+    it('asks which program it is, and when it began, through one handle, and closes it', async () => {
+      const { probe, opened, times, closed } = viewerThatBegan(READ_BEGAN - 1);
+      await probe.program?.(300, signal, READ_BEGAN);
+      expect(opened).toEqual([300]);
+      expect(times).toEqual([9300]);
+      expect(closed).toEqual([9300]);
+    });
+
+    it('closes the handle when it is nothing', async () => {
+      const { probe, closed } = viewerThatBegan(READ_BEGAN + 1);
+      await probe.program?.(300, signal, READ_BEGAN);
+      expect(closed).toEqual([9300]);
+    });
+
+    it('is the program that the process was when it was opened, though its number is given to another program before the next question', async () => {
+      // The first question opens the program that the read saw; by the second, the number is an allowed program's, which began later.
+      const { probe, opened } = probeOf({
+        stack: [],
+        images: {},
+        reuse: {
+          300: [
+            { image: 'C:\\Apps\\Refused.exe', began: READ_BEGAN - 5_000 },
+            { image: 'C:\\Apps\\Allowed.exe', began: READ_BEGAN + 700 },
+          ],
+        },
+      });
+      expect(await probe.program?.(300, signal, READ_BEGAN)).toBe('refused.exe');
+      expect(opened).toEqual([300]);
+      expect(await probe.program?.(300, signal, READ_BEGAN)).toBeNull();
+    });
+  });
 });
 
 describe('giving the keys to a window', () => {
@@ -657,6 +786,18 @@ describe('the probe of this PC', () => {
     expect(await broken.program?.(100, signal)).toBeNull();
   });
 
+  it('passes the moment that a process is asked since on to the probe', async () => {
+    const { win32 } = fake({ stack: [NOTEPAD], images: IMAGES, began: { 100: 5_000 } });
+    const probe = createLazyWindowProbe({
+      platform: 'win32',
+      load: () => Promise.resolve(koffiOf(win32)),
+      selfPid: SELF_PID,
+      ownImages: () => [],
+    });
+    expect(await probe.program?.(100, signal, 5_001)).toBe('notepad.exe');
+    expect(await probe.program?.(100, signal, 5_000)).toBeNull();
+  });
+
   it('tells nothing when the native module cannot be loaded, and does not try again for each question', async () => {
     const load = vi.fn(() => Promise.reject(new Error('no binary')));
     const probe = createLazyWindowProbe({
@@ -720,6 +861,7 @@ describe('the probe of this PC', () => {
         'FindWindowExW',
         'GetAncestor',
         'GetForegroundWindow',
+        'GetProcessTimes',
         'GetTopWindow',
         'GetWindow',
         'GetWindowLongPtrW',
@@ -734,7 +876,23 @@ describe('the probe of this PC', () => {
         'WindowFromPhysicalPoint',
       ].sort(),
     );
-    expect(Object.keys(bound)).toHaveLength(17);
+    expect(Object.keys(bound)).toHaveLength(18);
+  });
+
+  it('asks Windows when a process began through the four times of a process, of which the first is the one that it reads, as the native call is declared', () => {
+    const definitions: string[] = [];
+    const koffi: KoffiLike = {
+      load: () => ({
+        func(text) {
+          definitions.push(text);
+          return () => 0;
+        },
+      }),
+    };
+    bindWin32Probe(koffi);
+    expect(definitions).toContain(
+      'int GetProcessTimes(intptr_t hProcess, void *lpCreationTime, void *lpExitTime, void *lpKernelTime, void *lpUserTime)',
+    );
   });
 
   it('asks Windows for a window at a point of the screen, packed in 64 bits, as the native call is declared', () => {

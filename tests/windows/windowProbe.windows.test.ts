@@ -2,11 +2,14 @@
  * The window probe of the app (which window is where: user32, dwmapi and kernel32 through koffi) asked about a window of our
  * own, the throw-away form, on Windows. Switched on by `npm run verify:windows`.
  */
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { win32 } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { afterAll, describe, expect, it } from 'vitest';
 import type { ProbedWindow } from '@main/hive/drive/windows';
 import { lazy } from './support/lazy';
+import { WINDOWS_POWERSHELL, WINDOWS_POWERSHELL_FLAGS } from './support/powershell';
 import { createRealProbe, visibleWindows } from './support/probe';
 import { startThrowawayWindow, type ThrowawayWindow } from './support/throwawayWindow';
 
@@ -85,5 +88,34 @@ describe.skipIf(!enabled)('the real window probe, asked about a throw-away windo
       win32.basename(process.execPath).toLowerCase(),
     );
     expect(await real.probe.program?.(0, signal)).toBeNull();
+  });
+
+  it('[VI-10] tells the program that a process runs when it began before the moment that it is asked since, and nothing when it began after: the number may belong to another program by then', async () => {
+    // A throw-away process of our own, whose time of birth is known to within the time that it takes to start it.
+    const before = Date.now();
+    const child = spawn(
+      WINDOWS_POWERSHELL,
+      [...WINDOWS_POWERSHELL_FLAGS, '-Command', 'Start-Sleep -Seconds 120'],
+      { stdio: 'ignore', windowsHide: true },
+    );
+    try {
+      await once(child, 'spawn');
+      const after = Date.now();
+      const { pid } = child;
+      if (pid === undefined)
+        throw new Error('Windows PowerShell was started and has no process number.');
+      expect(await real.probe.program?.(pid, signal)).toBe('powershell.exe');
+      // The process began between `before` and `after` by the clock of this PC: a moment well before it, and one well after it.
+      expect(
+        await real.probe.program?.(pid, signal, before - 5_000),
+        `The process ${String(pid)} began after ${new Date(before).toISOString()}, so that asked since five seconds before that the probe must say nothing of it. If it says powershell.exe the time that Windows gives for the start of a process (GetProcessTimes, a count of 100 nanoseconds from 1601) is not read right.`,
+      ).toBeNull();
+      expect(
+        await real.probe.program?.(pid, signal, after + 5_000),
+        `The process ${String(pid)} began before ${new Date(after).toISOString()}, so that asked since five seconds after that the probe must name its program. If it says nothing, the time that Windows gives for the start of a process is not read right.`,
+      ).toBe('powershell.exe');
+    } finally {
+      child.kill();
+    }
   });
 });

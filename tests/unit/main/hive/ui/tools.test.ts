@@ -2692,14 +2692,21 @@ describe('when the user takes over the screen while a window is being read', () 
 class ProgramWindows extends FakeWindows {
   /** What each process runs; a process that is not here, or is null, cannot be told. */
   readonly programs = new Map<number, string | null>();
+  /** When each process began, on the clock of the tests; a process that is not here began long ago. */
+  readonly began = new Map<number, number>();
   /** The processes that were asked about, in order. */
   readonly lookedUp: number[] = [];
+  /** The moment that each of these questions was given, as it was given: absent when the question was not given one. */
+  readonly askedSince: Array<number | undefined> = [];
   /** The processes that the call to Windows fails for. */
   readonly broken = new Set<number>();
 
-  program(pid: number, _signal: AbortSignal): Promise<string | null> {
+  program(pid: number, _signal: AbortSignal, since?: number): Promise<string | null> {
     this.lookedUp.push(pid);
+    this.askedSince.push(since);
     if (this.broken.has(pid)) return Promise.reject(new Error('The native call failed'));
+    // As the probe of Windows tells it: a process that began at or after the moment is not the one that was seen then.
+    if (since !== undefined && (this.began.get(pid) ?? 0) >= since) return Promise.resolve(null);
     return Promise.resolve(this.programs.get(pid) ?? null);
   }
 }
@@ -2872,6 +2879,89 @@ describe('what belongs to a program other than the window in front', () => {
     expect(outcome.observation).toContain(`button "Other ${String(MAX_OTHER_PROGRAMS - 1)}"`);
     expect(outcome.observation).not.toContain(`"Other ${String(MAX_OTHER_PROGRAMS)}"`);
     expect(outcome.observation).toContain('Part of this window belongs to another program');
+  });
+
+  /**
+   * The number of a process that ended is given to the next program that starts. What the helper walked was shown by the program that
+   * had the number then, and the probe is asked which program a process runs after the walk: a process that began after the read
+   * did is not the one that was walked, and what belonged to it is left out (a refused program's pane must not be judged as the
+   * allowed program that took its number).
+   */
+  describe('when the number of a process may be given to another program while a window is read', () => {
+    it('asks which program a process runs with the moment that the read began, and not with a later one', async () => {
+      const { run, task, reader, windows, clock } = await reading(
+        [SAVE, TRANSFER, ZOOM],
+        [],
+        [
+          [9001, 'webview.exe'],
+          [9002, 'viewer.exe'],
+        ],
+      );
+      const begun = clock.now;
+      reader.whileReading = () => {
+        clock.now += 800;
+      };
+      expect((await run(task, 'read_window')).status).toBe('done');
+      expect(windows.askedSince).toEqual([begun, begun]);
+    });
+
+    it('leaves out what a program that is never looked at showed, when its number was given to a program that is looked at after the walk', async () => {
+      const { run, task, reader, windows, clock } = await reading(
+        [SAVE, TRANSFER],
+        [OWN_WORDS, BALANCE],
+        [[9001, 'viewer.exe']],
+        { mayLookAt: NOT_BANK },
+      );
+      // The walk saw the bank, which had the number 9001; when Windows is asked the number is the viewer's, which began later.
+      windows.began.set(9001, clock.now + 300);
+      reader.whileReading = () => {
+        clock.now += 500;
+      };
+      const outcome = await run(task, 'read_window', { text: true });
+      expect(outcome.status).toBe('done');
+      expect(outcome.observation).not.toContain('Transfer');
+      expect(outcome.observation).not.toContain('Statement');
+      expect(outcome.observation).not.toContain('4,321');
+      expect(outcome.observation).not.toContain('viewer');
+      expect(outcome.observation).toContain('button "Save"');
+      expect(outcome.observation).toContain('Dear Priya');
+      expect(outcome.observation).toContain(
+        'Part of this window belongs to another program that is not looked at, or that could not be told, and was left out',
+      );
+    });
+
+    it('keeps what belongs to a process that began before the read did, as it does for every process', async () => {
+      const { run, task, reader, windows, clock } = await reading(
+        [SAVE, TRANSFER],
+        [OWN_WORDS, BALANCE],
+        [[9001, 'viewer.exe']],
+        { mayLookAt: NOT_BANK },
+      );
+      windows.began.set(9001, clock.now - 1);
+      reader.whileReading = () => {
+        clock.now += 500;
+      };
+      const outcome = await run(task, 'read_window', { text: true });
+      expect(outcome.observation).toContain('button "Transfer money"');
+      expect(outcome.observation).toContain('The balance is 4,321 euros.');
+      expect(outcome.observation).not.toContain('another program');
+    });
+
+    it('gives each read of a wait the moment that that read began, and not the moment that the wait did', async () => {
+      const { run, task, reader, windows } = await reading(
+        [SAVE, ZOOM],
+        [],
+        [[9002, 'viewer.exe']],
+      );
+      expect((await run(task, 'read_window')).status).toBe('done');
+      windows.askedSince.length = 0;
+      reader.calls.length = 0;
+      expect((await run(task, 'wait_for_change', { seconds: 3 })).status).toBe('done');
+      const moments = windows.askedSince.filter((moment): moment is number => moment !== undefined);
+      expect(moments.length).toBeGreaterThanOrEqual(2);
+      expect(moments).toEqual([...moments].sort((a, b) => a - b));
+      expect(new Set(moments).size).toBe(moments.length);
+    });
   });
 
   it('does not say that nothing changed over a window of which part was left out for belonging to another program: it says that it is not known whether the rest changed', async () => {
