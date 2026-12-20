@@ -258,12 +258,19 @@ function AskSection() {
           maxLength={500}
           className="h-9 min-w-0 flex-1 rounded-control border border-line bg-sunken px-3 text-[14px] text-fg placeholder:text-fg-faint"
         />
+        {/* Keys of their own: the click that stops the answer must not find the submit button under it. */}
         {streaming ? (
-          <Button size="md" icon="stop" onClick={() => controller.stopAi()}>
+          <Button
+            key="stop"
+            size="md"
+            icon="stop"
+            type="button"
+            onClick={() => controller.stopAi()}
+          >
             Stop
           </Button>
         ) : (
-          <Button size="md" variant="primary" icon="sparkle" type="submit">
+          <Button key="ask" size="md" variant="primary" icon="sparkle" type="submit">
             Ask
           </Button>
         )}

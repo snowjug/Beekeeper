@@ -1,5 +1,6 @@
 import { act, render, screen, within } from '@testing-library/react';
 import userEvent, { type UserEvent } from '@testing-library/user-event';
+import { flushSync } from 'react-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Bridge } from '@shared/ipc/bridge';
 import { invokeSchemas } from '@shared/ipc/schemas';
@@ -345,6 +346,69 @@ describe('the one-tap questions in the results of a circled region', () => {
     expect(asked[0]).toMatchObject({ question: FIRST.question });
     expect(JSON.stringify(asked[0])).not.toContain('my own question');
   });
+});
+
+/**
+ * A browser draws the page again before the default action of a click runs: the click is its own, and the page is
+ * drawn when the handler ends. A click that a test sends from a script is drawn after that action. A listener of
+ * the document runs after the handlers of the page, so drawing there makes the order the real one.
+ */
+function drawBeforeDefaultAction(): void {
+  const draw = (): void => flushSync(() => undefined);
+  document.addEventListener('click', draw);
+  stops.push(() => document.removeEventListener('click', draw));
+}
+
+describe('stopping an answer', () => {
+  async function streaming() {
+    drawBeforeDefaultAction();
+    const mounted = await mount();
+    await mounted.user.click(buttonOf(FIRST));
+    return { ...mounted, stop: screen.getByRole('button', { name: 'Stop' }) };
+  }
+
+  it('is done with a button of its own, which is not the one that sends the form', async () => {
+    const { stop } = await streaming();
+    expect(stop).toHaveAttribute('type', 'button');
+    expect(screen.queryByRole('button', { name: 'Ask' })).toBeNull();
+  });
+
+  it.each([
+    ['a click', (user: UserEvent, stop: HTMLElement) => user.click(stop)],
+    [
+      'Enter',
+      async (user: UserEvent, stop: HTMLElement) => {
+        await tabTo(user, stop);
+        await user.keyboard('{Enter}');
+      },
+    ],
+    [
+      'Space',
+      async (user: UserEvent, stop: HTMLElement) => {
+        await tabTo(user, stop);
+        await user.keyboard(' ');
+      },
+    ],
+    [
+      'Enter held down',
+      async (user: UserEvent, stop: HTMLElement) => {
+        await tabTo(user, stop);
+        await user.keyboard('{Enter>4}{/Enter}');
+      },
+    ],
+  ])(
+    'asks nothing more, and leaves the answer stopped, when it is done with %s',
+    async (_way, activate) => {
+      const { user, asked, stop } = await streaming();
+      await activate(user, stop);
+
+      expect(asked).toHaveLength(1);
+      expect(useCircleStore.getState().ai.status).toBe('done');
+      expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull();
+      expect(screen.getByRole('button', { name: 'Ask' })).toBeEnabled();
+      expect(askRegion().querySelector('.animate-pulse')).toBeNull();
+    },
+  );
 });
 
 describe('a question the user types, next to the one-tap questions', () => {
