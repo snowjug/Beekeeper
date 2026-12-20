@@ -58,7 +58,13 @@ export class AssistantController {
   private recallDraft = '';
   /** When the bar last went away: a task that ended after that is one the user has not seen. */
   private hiddenAt = Date.now();
-  /** Counts the times the bar was closed or hidden: what was asked for before one is not for this bar any more. */
+  /** Counts the times the bar went away, for any reason: what a showing was to do when it was ready is not for a bar that left. */
+  private hideEpoch = 0;
+  /**
+   * Counts the stops (Esc, a click on the backdrop, the hotkey, a command that closes the bar): a request that was under way
+   * is not answered after one. A click away from the bar only hides it, and is not one: the answer that is on its way is still
+   * spoken, as it always was.
+   */
   private stopEpoch = 0;
   private voice: VoiceHooks;
 
@@ -75,7 +81,7 @@ export class AssistantController {
     const bridge = this.bridge;
     const offs = [
       bridge.on('assistant:show', (event) => void this.onShow(event)),
-      bridge.on('assistant:hide', () => this.onHide()),
+      bridge.on('assistant:hide', (event) => this.onHide(event.reason)),
       bridge.on(
         'assistant:startListening',
         (event) => void this.voice.startListening(event.source),
@@ -152,12 +158,13 @@ export class AssistantController {
     state.reset();
     state.noteShown(event);
     this.recallOffset = -1;
-    const epoch = this.stopEpoch;
+    const epoch = this.hideEpoch;
 
     // The bar was away while a task went on: it comes back to the task, not to an empty bar.
     await this.restoreTask();
-    // Closed again before it was ready (Esc, the key pressed twice): what this showing was to do is not wanted any more.
-    if (epoch !== this.stopEpoch) return;
+    // Hidden or closed again before it was ready (Esc, the key pressed twice, a click away): what this showing was to do is
+    // not wanted any more.
+    if (epoch !== this.hideEpoch) return;
     if (event.view === 'history') {
       await this.openHistory();
     } else if (event.view === 'notes') {
@@ -167,11 +174,12 @@ export class AssistantController {
     } else if (event.view === 'gallery') {
       await this.submit('what can you do', 'chip');
     }
-    if (event.listen && epoch === this.stopEpoch) await this.voice.startListening(event.source);
+    if (event.listen && epoch === this.hideEpoch) await this.voice.startListening(event.source);
   }
 
-  private onHide(): void {
-    this.stopEpoch += 1;
+  private onHide(reason: 'blur' | 'hotkey' | 'escape' | 'api'): void {
+    this.hideEpoch += 1;
+    if (reason !== 'blur') this.stopEpoch += 1;
     this.hiddenAt = Date.now();
     this.clearAutoClose();
     this.voice.stopListening(false);
@@ -181,6 +189,7 @@ export class AssistantController {
 
   /** The renderer asks main to hide the bar (Esc, backdrop click, "close" commands). */
   async close(reason: 'escape' | 'backdrop' | 'auto' | 'command'): Promise<void> {
+    this.hideEpoch += 1;
     this.stopEpoch += 1;
     this.clearAutoClose();
     // Main is asked first. Ending the speech here tells main that the bar stopped speaking, and the stop that Esc asks
@@ -221,8 +230,9 @@ export class AssistantController {
 
     try {
       const result = await this.bridge.invoke('assistant:submit', { text: trimmed, source });
-      // The bar was closed or hidden while the request was under way (Esc, a click away): the answer is not for this bar
-      // any more. It is not spoken, shown or acted on: the next showing starts empty, and the request is in the history.
+      // The bar was closed or stopped while the request was under way (Esc, a click on the backdrop, the hotkey): the answer is
+      // not for this bar any more. It is not spoken, shown or acted on: the next showing starts empty, and the request is in
+      // the history. (A click away only hides the bar: the answer is still spoken, and is not held back by it.)
       if (epoch !== this.stopEpoch) return;
       const next = this.store.getState();
       next.setPending(false);

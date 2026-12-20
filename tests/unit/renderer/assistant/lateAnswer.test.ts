@@ -61,7 +61,8 @@ describe('the answer to a request that was under way when the bar was closed', (
   const stops: Array<[string, Stop]> = [
     ['Escape', (bar) => bar.controller.close('escape')],
     ['a click on the backdrop', (bar) => bar.controller.close('backdrop')],
-    ['the main process hiding the bar', (bar) => bar.emit('assistant:hide', { reason: 'blur' })],
+    ['the hotkey hiding the bar', (bar) => bar.emit('assistant:hide', { reason: 'hotkey' })],
+    ['Escape in the main process', (bar) => bar.emit('assistant:hide', { reason: 'escape' })],
   ];
   it.each(stops)(
     'is not spoken, not shown and does not close the bar again when %s came while it was under way',
@@ -81,6 +82,20 @@ describe('the answer to a request that was under way when the bar was closed', (
       bar.stop();
     },
   );
+
+  it('is still spoken when the bar was only hidden by a click away while it was under way', async () => {
+    const answer = deferred<SubmitResult>();
+    const bar = await startBar({ 'assistant:submit': () => answer.promise });
+    const asked = bar.controller.submit('what time is it', 'text');
+    bar.emit('assistant:hide', { reason: 'blur' });
+
+    answer.resolve(answerWith());
+    await asked;
+
+    expect(bar.speak).toHaveBeenCalledTimes(1);
+    expect(bar.speak).toHaveBeenCalledWith('It is ten o clock.');
+    bar.stop();
+  });
 
   it('does not schedule the closing of a bar that was closed', async () => {
     vi.useFakeTimers();
@@ -189,6 +204,22 @@ describe('a showing of the bar that was closed before it was ready', () => {
     expect(bar.startListening).not.toHaveBeenCalled();
     bar.stop();
   });
+
+  it.each(['blur', 'hotkey'] as const)(
+    'does not open the microphone when the bar was hidden (%s) while it looked for a task that goes on',
+    async (reason) => {
+      const tasks = deferred<TaskView[]>();
+      const bar = await startBar({ 'hive:tasks': () => tasks.promise });
+      bar.emit('assistant:show', { listen: true, source: 'hotkey' });
+      bar.emit('assistant:hide', { reason });
+
+      tasks.resolve([]);
+      await settle();
+
+      expect(bar.startListening).not.toHaveBeenCalled();
+      bar.stop();
+    },
+  );
 
   it('does not open the microphone when the bar was closed while the history was loaded', async () => {
     const history = deferred<{ entries: HistoryEntry[]; total: number }>();
