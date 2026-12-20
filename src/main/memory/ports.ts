@@ -3,7 +3,13 @@
  * step. The real ones are made in `app.ts` over Electron's `safeStorage` (the key is sealed by Windows, for this user of Windows) and
  * over the files of the user-data folder.
  */
-import type { MemoryItem, MemoryKind, MemoryResult, MemoryView } from '@shared/memory/types';
+import type {
+  MemoryItem,
+  MemoryKind,
+  MemoryRefusal,
+  MemoryResult,
+  MemoryView,
+} from '@shared/memory/types';
 
 /**
  * Seals and opens a text for this user of Windows. The real one is `safeStorage` (DPAPI) and works on text, so the key that it
@@ -67,6 +73,12 @@ export interface MemoryFileApi {
 }
 
 /**
+ * Asked when the turn of a change comes, inside the lock, with the refusal that stands in its way or null. It is for a change that someone besides the user
+ * asks for (the assistant): what was so when it was asked for may not be so when it is made, and read-only mode may have been turned on while it waited.
+ */
+export type MemoryGuard = () => MemoryRefusal | null;
+
+/**
  * The memory as what answers the user (the bar) and what shows it (the page of the settings) see it. `MemoryStore` is the real one, over a
  * `MemoryFileApi`; the answers of the assistant are tested against a fake. Every change is made whole under one lock, from reading the
  * memory to putting the new file in place, and is answered only after that: a thing that was said to be forgotten is gone from the file.
@@ -79,18 +91,20 @@ export interface MemoryStorePort {
    * `unavailable`, `full` (500 memories), `invalid` (the text is not one line of 300 characters at most, with nothing at its ends, or the
    * key and the value of a typed memory are not what a key and a value are), or `write-failed`; `unknown-outcome` when the file may or
    * may not have been replaced (look at the memory again). `typed` is the key that the code reads and its value: only code that read the
-   * words gives it.
+   * words gives it. `guard` is asked first of all when the turn of the change comes, and what it says is the refusal.
    */
   remember(
     text: string,
     kind?: MemoryKind,
     typed?: { key: string; value: string },
+    guard?: MemoryGuard,
   ): Promise<MemoryResult<{ item: MemoryItem }>>;
   /**
    * Forgets one memory, named by its id and the version that was seen. `stale` when it was edited since, `not-found` when it is gone, and
-   * `private` in a private session. Not refused when the switch is off: the page may delete what the assistant no longer uses.
+   * `private` in a private session. Not refused when the switch is off: the page may delete what the assistant no longer uses. `guard` is
+   * asked first of all when the turn of the change comes, and what it says is the refusal.
    */
-  forget(id: string, version: number): Promise<MemoryResult>;
+  forget(id: string, version: number, guard?: MemoryGuard): Promise<MemoryResult>;
   /** Forgets all of them in one write, which is the only way that is not done one by one. Same refusals as `forget`. */
   forgetAll(): Promise<MemoryResult>;
   /** For a memory that is locked or damaged: its files are put aside (never deleted) and it begins again. Refused in a private session. */

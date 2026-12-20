@@ -10,7 +10,7 @@ import {
   type MemoryView,
 } from '@shared/memory/types';
 import { MemoryAssistant } from '../../../../src/main/memory/assistant';
-import type { MemoryStorePort } from '../../../../src/main/memory/ports';
+import type { MemoryGuard, MemoryStorePort } from '../../../../src/main/memory/ports';
 import { parseMemoryRequest, type MemoryRequest } from '../../../../src/main/memory/grammar';
 
 /** A store that keeps its memories in a list, and that any call may be made to refuse. */
@@ -21,6 +21,8 @@ class FakeStore implements MemoryStorePort {
   private = false;
   generation = 0;
   refuse: MemoryRefusal | null = null;
+  /** When it is set, a change waits for it before it is made, as one that is queued behind another does in the real store. */
+  hold: Promise<void> | null = null;
   readonly calls: string[] = [];
   /** What each call of `remember` was given besides the words: the kind, and the typed pair when there was one. */
   readonly typedCalls: Array<{
@@ -54,29 +56,37 @@ class FakeStore implements MemoryStorePort {
     return item;
   }
 
-  remember(
+  async remember(
     text: string,
     kind: MemoryKind = 'fact',
     typed?: { key: string; value: string },
+    guard?: MemoryGuard,
   ): Promise<MemoryResult<{ item: MemoryItem }>> {
     this.calls.push(`remember ${text} ${kind}`);
     this.typedCalls.push({ text, kind, typed });
-    if (this.refuse !== null) return Promise.resolve({ ok: false, reason: this.refuse });
-    if (!this.enabled) return Promise.resolve({ ok: false, reason: 'off' });
-    if (this.private) return Promise.resolve({ ok: false, reason: 'private' });
-    return Promise.resolve({ ok: true, item: this.add(text, 1, typed) });
+    if (this.hold !== null) await this.hold;
+    // As the real store does, at the turn of the change: the guard is asked first of all.
+    const stopped = guard?.() ?? null;
+    if (stopped !== null) return { ok: false, reason: stopped };
+    if (this.refuse !== null) return { ok: false, reason: this.refuse };
+    if (!this.enabled) return { ok: false, reason: 'off' };
+    if (this.private) return { ok: false, reason: 'private' };
+    return { ok: true, item: this.add(text, 1, typed) };
   }
 
-  forget(id: string, version: number): Promise<MemoryResult> {
+  async forget(id: string, version: number, guard?: MemoryGuard): Promise<MemoryResult> {
     this.calls.push(`forget ${id} ${version}`);
-    if (this.refuse !== null) return Promise.resolve({ ok: false, reason: this.refuse });
-    if (this.private) return Promise.resolve({ ok: false, reason: 'private' });
+    if (this.hold !== null) await this.hold;
+    const stopped = guard?.() ?? null;
+    if (stopped !== null) return { ok: false, reason: stopped };
+    if (this.refuse !== null) return { ok: false, reason: this.refuse };
+    if (this.private) return { ok: false, reason: 'private' };
     const found = this.items.find((item) => item.id === id);
-    if (found === undefined) return Promise.resolve({ ok: false, reason: 'not-found' });
-    if (found.version !== version) return Promise.resolve({ ok: false, reason: 'stale' });
+    if (found === undefined) return { ok: false, reason: 'not-found' };
+    if (found.version !== version) return { ok: false, reason: 'stale' };
     this.items = this.items.filter((item) => item.id !== id);
     this.generation += 1;
-    return Promise.resolve({ ok: true });
+    return { ok: true };
   }
 
   forgetAll(): Promise<MemoryResult> {
@@ -577,6 +587,65 @@ describe('MemoryAssistant: read-only mode', () => {
     expect(statusOf((await say('forget everything'))?.cards ?? []).title).toBe(
       'Forgetting everything is done in Settings',
     );
+  });
+
+  describe('that comes on while a change is waiting behind another one', () => {
+    /** A store whose changes wait until the test lets them, as they do in the real one when another change is under way. */
+    function held() {
+      const world = setup();
+      let release: () => void = () => undefined;
+      world.store.hold = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      return { ...world, release };
+    }
+
+    it('does not keep a thing whose turn comes after read-only mode was turned on, though the mode was off when it was said', async () => {
+      const { store, readOnly, say, release } = held();
+      const answering = say('remember that my cat is Mo');
+      readOnly.on = true;
+      release();
+      const answer = await answering;
+      expect(statusOf(answer?.cards ?? [])).toMatchObject({
+        title: 'Read-only mode is on',
+        icon: 'lock',
+        tone: 'warning',
+      });
+      expect(answer?.speech).toBe("Read-only mode is on, so I can't do that.");
+      expect(store.items).toEqual([]);
+    });
+
+    it('does not forget a thing whose turn comes after read-only mode was turned on, and leaves the list that was shown as it was', async () => {
+      const { store, readOnly, say } = setup();
+      store.add('I prefer Edge');
+      await say('what do you remember');
+      let release: () => void = () => undefined;
+      store.hold = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const answering = say('forget that');
+      readOnly.on = true;
+      release();
+      expect(statusOf((await answering)?.cards ?? []).title).toBe('Read-only mode is on');
+      expect(store.items.map((item) => item.text)).toEqual(['I prefer Edge']);
+    });
+
+    it('does not keep a statement of the browser either, which is kept by the other way of the store, with its key', async () => {
+      const { store, readOnly, say, release } = held();
+      const answering = say('remember that my browser is Edge');
+      readOnly.on = true;
+      release();
+      expect(statusOf((await answering)?.cards ?? []).title).toBe('Read-only mode is on');
+      expect(store.items).toEqual([]);
+    });
+
+    it('keeps it when the mode is still off at its turn: the guard that it is given says nothing against it', async () => {
+      const { store, say, release } = held();
+      const answering = say('remember that my cat is Mo');
+      release();
+      expect(statusOf((await answering)?.cards ?? []).title).toBe('Remembered');
+      expect(store.items.map((item) => item.text)).toEqual(['my cat is Mo']);
+    });
   });
 });
 

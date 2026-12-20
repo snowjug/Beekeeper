@@ -7,7 +7,7 @@
 import type { Card, CardAction, StatusCard, TextCard } from '@shared/cards';
 import type { MemoryItem, MemoryRefusal } from '@shared/memory/types';
 import type { MemoryRequest, NotUnderstood } from './grammar';
-import type { MemoryStorePort } from './ports';
+import type { MemoryGuard, MemoryStorePort } from './ports';
 import { BROWSER_KEY, canonicalBrowser, typedMemoryOf } from './typed';
 
 export interface MemoryAnswer {
@@ -74,6 +74,7 @@ const ALREADY: Words = { title: 'I already remember that', speech: 'I already kn
 /** Why a memory was not kept, forgotten or read, in words. */
 const REFUSED: Record<MemoryRefusal, Words> = {
   off: OFF,
+  'read-only': READ_ONLY,
   private: {
     title: 'This is a private session',
     detail: 'Nothing is remembered or forgotten in a private session.',
@@ -169,6 +170,12 @@ const NOT_UNDERSTOOD: Record<NotUnderstood, Words> = {
 export class MemoryAssistant {
   private shown: Shown | null = null;
 
+  /**
+   * What the store asks again when the turn of a change that the assistant asked for comes: read-only mode may have been turned on while the change waited
+   * behind another, and the check that was made when it was asked for is not what holds when it is made.
+   */
+  private readonly readOnlyGuard: MemoryGuard = () => (this.deps.readOnly() ? 'read-only' : null);
+
   constructor(private readonly deps: MemoryAssistantDeps) {}
 
   /**
@@ -219,8 +226,8 @@ export class MemoryAssistant {
     }
     const result =
       typed === null
-        ? await this.deps.store.remember(text, 'fact')
-        : await this.deps.store.remember(text, 'preference', typed);
+        ? await this.deps.store.remember(text, 'fact', undefined, this.readOnlyGuard)
+        : await this.deps.store.remember(text, 'preference', typed, this.readOnlyGuard);
     if (!result.ok) return this.say(now, REFUSED[result.reason]);
     this.shown = {
       items: [{ id: result.item.id, version: result.item.version }],
@@ -344,7 +351,7 @@ export class MemoryAssistant {
     chosen: { id: string; version: number },
     now: number,
   ): Promise<MemoryAnswer> {
-    const result = await this.deps.store.forget(chosen.id, chosen.version);
+    const result = await this.deps.store.forget(chosen.id, chosen.version, this.readOnlyGuard);
     // Whatever the answer is, the list that was shown is not what the numbers mean any more.
     this.shown = null;
     if (result.ok) return this.say(now, { title: 'Forgotten', speech: 'Forgotten.' }, 'success');

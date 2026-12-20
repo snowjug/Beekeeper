@@ -84,10 +84,14 @@ export type MemoryFileContent = z.infer<typeof MemoryFileSchema>;
 export const MEMORY_STATES = ['absent', 'ready', 'locked', 'damaged', 'unavailable'] as const;
 export type MemoryState = (typeof MEMORY_STATES)[number];
 
-/** Why a request to the memory was not done. `unknown-outcome` is a write that may or may not have been made: look again. */
+/**
+ * Why a request to the memory was not done. `unknown-outcome` is a write that may or may not have been made: look again. `read-only` is a change that
+ * the assistant asked for and that read-only mode of Guardian stopped by the time its turn came: the page, which is the user, is never refused so.
+ */
 export const MEMORY_REFUSALS = [
   'off',
   'private',
+  'read-only',
   'locked',
   'damaged',
   'unavailable',

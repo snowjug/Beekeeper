@@ -1,5 +1,10 @@
-import { describe, expect, it } from 'vitest';
-import { MEMORY_LIMITS, MemoryFileSchema, type MemoryItem } from '@shared/memory/types';
+import { describe, expect, it, vi } from 'vitest';
+import {
+  MEMORY_LIMITS,
+  MemoryFileSchema,
+  type MemoryItem,
+  type MemoryRefusal,
+} from '@shared/memory/types';
 import {
   MemoryWriteError,
   type MemoryFileApi,
@@ -27,6 +32,8 @@ class FakeFile implements MemoryFileApi {
   mostActive = 0;
   /** A hook that runs as a commit begins. */
   onCommit: (() => void) | null = null;
+  /** A commit that begins waits for this to be settled before the file is replaced: a change that is queued behind it waits too. */
+  held: Promise<void> | null = null;
 
   load(): MemoryLoad {
     this.loads += 1;
@@ -41,6 +48,7 @@ class FakeFile implements MemoryFileApi {
       this.onCommit?.();
       this.commits.push([...items]);
       const fate = this.script.shift() ?? this.fail;
+      if (this.held !== null) await this.held;
       if (this.delay > 0) await new Promise((resolve) => setTimeout(resolve, this.delay));
       if (fate === 'io') throw new MemoryWriteError('io', 'disk full');
       if (fate === 'sealing') throw new MemoryWriteError('sealing', 'no sealing');
@@ -679,6 +687,97 @@ describe('MemoryStore: saying that the memory changed', () => {
     expect(await store.remember('one')).toMatchObject({ ok: true });
     expect(await store.remember('two')).toMatchObject({ ok: true });
     expect(store.view().items).toHaveLength(2);
+  });
+});
+
+describe('MemoryStore: a change that someone else may stop is looked at again when its turn comes', () => {
+  /** The file holds every commit that begins until the test lets it go. */
+  function holdCommits(file: FakeFile): () => void {
+    let release: () => void = () => undefined;
+    file.held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    return release;
+  }
+
+  it('does not write a thing whose guard says no by the time the change before it is over, though it said yes when it was asked for', async () => {
+    const { store, file, changes } = setup();
+    const release = holdCommits(file);
+    let veto: MemoryRefusal | null = null;
+    const asked = vi.fn(() => veto);
+    const first = store.remember('one');
+    const second = store.remember('two', 'fact', undefined, asked);
+    // The first is held in the file, and the second is queued behind it: the guard has not been asked yet.
+    await Promise.resolve();
+    expect(asked).not.toHaveBeenCalled();
+    veto = 'read-only';
+    release();
+    expect(await first).toMatchObject({ ok: true });
+    expect(await second).toEqual({ ok: false, reason: 'read-only' });
+    expect(asked).toHaveBeenCalledOnce();
+    expect(file.commits).toHaveLength(1);
+    expect(file.stored?.map((item) => item.text)).toEqual(['one']);
+    expect(store.view().items.map((item) => item.text)).toEqual(['one']);
+    // Only the change that was made was told to the page.
+    expect(changes).toEqual([['one']]);
+  });
+
+  it('makes the change when the guard says yes at its turn, as it would with no guard', async () => {
+    const { store, file } = setup();
+    const release = holdCommits(file);
+    const first = store.remember('one');
+    const second = store.remember('two', 'fact', undefined, () => null);
+    release();
+    await first;
+    expect(await second).toMatchObject({ ok: true, item: { text: 'two' } });
+    expect(file.stored?.map((item) => item.text)).toEqual(['one', 'two']);
+  });
+
+  it('does not forget a thing whose guard says no at its turn, and leaves it as it was and the page not told', async () => {
+    const { store, file, changes } = setup();
+    const kept = await store.remember('one');
+    if (!kept.ok) throw new Error('not kept');
+    const before = store.generation;
+    const release = holdCommits(file);
+    let veto: MemoryRefusal | null = null;
+    const blocker = store.remember('two');
+    const forgetting = store.forget(kept.item.id, kept.item.version, () => veto);
+    veto = 'read-only';
+    release();
+    await blocker;
+    expect(await forgetting).toEqual({ ok: false, reason: 'read-only' });
+    expect(store.view().items.map((item) => item.text)).toEqual(['one', 'two']);
+    expect(file.commits).toHaveLength(2);
+    // What was forgotten is what moves the generation, and nothing was: only the thing that was kept after it.
+    expect(store.generation).toBe(before);
+    expect(changes).toEqual([['one'], ['one', 'two']]);
+  });
+
+  it('is asked before the switch, a private session and the memory that is locked, so that read-only mode is what is told first', async () => {
+    const { store, file, mode } = setup();
+    mode.enabled = false;
+    mode.isPrivate = true;
+    file.load_ = { state: 'locked' };
+    expect(await store.remember('one', 'fact', undefined, () => 'read-only')).toEqual({
+      ok: false,
+      reason: 'read-only',
+    });
+    expect(await store.forget('memory-aaaa', 1, () => 'read-only')).toEqual({
+      ok: false,
+      reason: 'read-only',
+    });
+    // The file is not even read for a change that is stopped: nothing of it is asked.
+    expect(file.loads).toBe(0);
+  });
+
+  it('asks nothing of a change that has no guard: the page, which is the user, is not stopped by what stops the assistant', async () => {
+    const { store, file } = setup();
+    const release = holdCommits(file);
+    const first = store.remember('one');
+    const second = store.remember('two');
+    release();
+    await first;
+    expect(await second).toMatchObject({ ok: true });
   });
 });
 

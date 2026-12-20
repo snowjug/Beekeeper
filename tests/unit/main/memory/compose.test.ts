@@ -30,13 +30,16 @@ class FakeFiles implements MemoryFiles {
   readonly bytes = new Map<string, Uint8Array>();
   moved = 0;
 
+  /** When it is set, a write waits for it before it is made: the file is held, as it is by an antivirus that has it open. */
+  held: Promise<void> | null = null;
+
   read(name: MemoryFileName): Uint8Array | null {
     return this.bytes.get(name) ?? null;
   }
 
-  write(name: MemoryFileName, data: Uint8Array): Promise<void> {
+  async write(name: MemoryFileName, data: Uint8Array): Promise<void> {
+    if (this.held !== null) await this.held;
     this.bytes.set(name, new Uint8Array(data));
-    return Promise.resolve();
   }
 
   moveAside(): void {
@@ -282,6 +285,36 @@ describe('the memory as the application puts it together: what is said to it, fr
     expect(titleOf(await say('remember that I like tea'))).toBe('This is a private session');
     expect((await say('what do you remember')).speech).toBe('I remember 1 thing.');
     expect(files.everything()).toBe(kept);
+  });
+
+  it('does not keep or forget what was asked for before read-only mode was turned on, when it waited behind a change that the file held', async () => {
+    const { say, state, files, memory, told } = world();
+    state.enabled = true;
+    await say('remember that my cat is Mo');
+    const flush = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
+    let release: () => void = () => undefined;
+    files.held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    // The first change is in the file, which holds it; the second and the third are queued behind it, and were asked for when the mode was off.
+    const first = say('remember that I like tea');
+    await flush();
+    const second = say('remember that my dog is Rex');
+    await flush();
+    await say('what do you remember');
+    const third = say('forget number 1');
+    await flush();
+    state.readOnly = true;
+    release();
+    expect(titleOf(await first)).toBe('Remembered');
+    expect(titleOf(await second)).toBe('Read-only mode is on');
+    expect(titleOf(await third)).toBe('Read-only mode is on');
+    // The one that was in the file is made, and no write came after it.
+    expect(memory.store.view().items.map((item) => item.text)).toEqual([
+      'my cat is Mo',
+      'I like tea',
+    ]);
+    expect(told.map((view) => view.items.length)).toEqual([1, 2]);
   });
 });
 

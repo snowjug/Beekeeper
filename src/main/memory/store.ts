@@ -22,6 +22,7 @@ import {
 import {
   MemoryWriteError,
   type MemoryFileApi,
+  type MemoryGuard,
   type MemoryLoad,
   type MemoryStorePort,
 } from './ports';
@@ -82,8 +83,11 @@ export class MemoryStore implements MemoryStorePort {
     text: string,
     kind: MemoryKind = 'fact',
     typed?: { key: string; value: string },
+    guard?: MemoryGuard,
   ): Promise<MemoryResult<{ item: MemoryItem }>> {
     return this.locked(async (): Promise<MemoryResult<{ item: MemoryItem }>> => {
+      const stopped = guard?.() ?? null;
+      if (stopped !== null) return refused(stopped);
       if (!this.deps.enabled()) return refused('off');
       if (this.deps.isPrivate()) return refused('private');
       if (!isMemoryText(text, MEMORY_LIMITS.textChars)) return refused('invalid');
@@ -113,8 +117,10 @@ export class MemoryStore implements MemoryStorePort {
     });
   }
 
-  forget(id: string, version: number): Promise<MemoryResult> {
+  forget(id: string, version: number, guard?: MemoryGuard): Promise<MemoryResult> {
     return this.locked(async (): Promise<MemoryResult> => {
+      const stopped = guard?.() ?? null;
+      if (stopped !== null) return refused(stopped);
       if (this.deps.isPrivate()) return refused('private');
       const items = this.itemsToChange();
       if ('reason' in items) return items;
