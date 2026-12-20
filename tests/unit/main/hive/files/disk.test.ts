@@ -434,6 +434,19 @@ describe('the disk as the file port sees it', () => {
         ]);
       });
 
+      // CR#11 of the code review at 8e1e8cb: a target with a `..` is walked two ways, and each way met the next link of the chain with the same
+      // path, so the work doubled with every link and a chain of six local links ran out of the bound and was taken to lead away.
+      it('is resolved when it is a chain of eight local links that each have a `..` in the target: the two readings do not double the work at each link', async () => {
+        const length = 8;
+        const links: Record<string, string> = { 'c:\\a\\l1': '..\\b1' };
+        for (let at = 2; at <= length; at += 1) links[`c:\\b${at - 1}\\l${at}`] = `..\\b${at}`;
+        const names = Array.from({ length }, (_, at) => `l${at + 1}`).join('\\');
+        const { fs, asked, resolved } = diskAt(links);
+        expect(await fs.realpath(`C:\\a\\${names}\\file.txt`)).toBe(`C:\\a\\${names}\\file.txt`);
+        expect(resolved).toHaveLength(1);
+        expect(asked.length).toBeLessThan(150);
+      });
+
       it('is not resolved when links with `..` in their targets go round, and the work that it takes is bounded', async () => {
         const { fs, asked, resolved } = diskAt({
           'c:\\a': 'C:\\w\\..\\b',

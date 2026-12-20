@@ -56,6 +56,8 @@ const isDriveRelative = (path: string): boolean => /^[a-z]:(?![\\/])/i.test(path
 /** What the check of one path may follow, over every way that it is read: the links, all together, so that the work is bounded. */
 interface Budget {
   hops: number;
+  /** The paths that were gone through, each as a path of its own (a target read with its `..` applied first): each is gone through once. */
+  walked: Set<string>;
 }
 
 /**
@@ -73,7 +75,7 @@ interface Budget {
 async function leadsAway(start: string, read: ReadLink): Promise<boolean> {
   const written = win32.normalize(start);
   if (!win32.isAbsolute(written)) return true;
-  return walk(written, read, { hops: 0 });
+  return walk(written, read, { hops: 0, walked: new Set([written]) });
 }
 
 /**
@@ -105,11 +107,14 @@ async function walk(path: string, read: ReadLink, budget: Budget): Promise<boole
     const absolute = win32.isAbsolute(target);
     const base = absolute ? win32.parse(target).root : '';
     const parts = partsOf(target.slice(base.length));
-    if (
-      parts.includes('..') &&
-      (await walk(win32.resolve(current, target, ...todo), read, budget))
-    ) {
-      return true;
+    if (parts.includes('..')) {
+      // A chain of links that all have a `..` is read two ways at each link, and the two ways meet at the next one with the same path:
+      // each path is gone through once, or the work would double with every link and a chain of six would be taken to lead away.
+      const applied = win32.resolve(current, target, ...todo);
+      if (!budget.walked.has(applied)) {
+        budget.walked.add(applied);
+        if (await walk(applied, read, budget)) return true;
+      }
     }
     if (absolute) current = win32.normalize(base);
     todo.unshift(...parts);
