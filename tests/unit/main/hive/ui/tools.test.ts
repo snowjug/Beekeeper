@@ -1075,6 +1075,38 @@ describe('waiting for a change', () => {
       expect(outcome.observation).toContain('button "Open" is disabled now.');
     });
 
+    it.each([
+      ['truncated', { truncated: true }],
+      ['text cut', { textCut: true }],
+      ['failed', { failed: true }],
+    ] as const)(
+      'does not say that words are gone, nor that something changed, when the controls are as they were and the later read is %s without them',
+      async (_what, extra) => {
+        const { run, task } = await watching([readOf([SAVE, OPEN], extra)], {
+          baseline: readOf([SAVE, OPEN], { texts: [{ control: 'Body', text: 'Unchanged words' }] }),
+        });
+        const outcome = await run(task, 'wait_for_change', { seconds: SECONDS });
+        expect(outcome.observation).not.toContain('are gone');
+        expect(outcome.observation).not.toContain('Something changed');
+        expect(outcome.observation).not.toContain('Nothing changed');
+        expect(outcome.observation).toContain('not known whether the rest changed');
+      },
+    );
+
+    it.each([
+      ['truncated', { truncated: true }],
+      ['text cut', { textCut: true }],
+      ['failed', { failed: true }],
+    ] as const)(
+      'does not say that nothing changed when the read it began from was %s',
+      async (_what, extra) => {
+        const { run, task } = await watching([same], { baseline: readOf([SAVE, OPEN], extra) });
+        const outcome = await run(task, 'wait_for_change', { seconds: SECONDS });
+        expect(outcome.observation).toContain('not known whether the rest changed');
+        expect(outcome.observation).not.toContain('Nothing changed');
+      },
+    );
+
     it('does not take a read that could not be made for a comparison, and goes on when the next one can be made', async () => {
       const { run, task } = await watching([readOf([], { unreadable: true }), switched, switched]);
       const outcome = await run(task, 'wait_for_change', { seconds: SECONDS });

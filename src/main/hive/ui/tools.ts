@@ -526,8 +526,9 @@ export function createUiTools(host: UiToolsHost): UiTools {
                 notReadable = true;
                 continue;
               }
-              if (got.read.truncated || got.read.failed) partial = true;
-              if (base.window.truncated || base.window.failed) partial = true;
+              if (got.read.truncated || got.read.failed || got.read.textCut) partial = true;
+              if (base.window.truncated || base.window.failed || base.window.textCut)
+                partial = true;
               const changes = changesBetween(base.window, got.read);
               compared += 1;
               weak = changes.weak;

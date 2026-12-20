@@ -13,6 +13,7 @@ import {
   matchControls,
   MAX_FOUND,
   NOT_WHOLE,
+  NOT_WHOLE_WORDS,
   parseRef,
   relocate,
   TEXT_BUDGET,
@@ -554,6 +555,58 @@ describe('what changed between two reads of a window', () => {
       expect(changesBetween(before, { ...after, truncated: true }).strong).toEqual([
         'The focus left edit box "Search".',
       ]);
+    });
+
+    describe('and the words of the window are not all in a read', () => {
+      const body = { control: 'Body', text: 'Unchanged words' };
+      const save = control('Save');
+      const withWords = windowOf([save], { texts: [body] });
+      const without = (extra: Partial<UiWindow>): UiWindow => windowOf([save], extra);
+      const reasons = [
+        ['the text read was cut', { textCut: true }],
+        ['the tree was cut', { truncated: true }],
+        ['a step of the read failed', { failed: true }],
+      ] as const;
+
+      it.each(reasons)(
+        'does not say that words are gone when %s in the later read: they may be what was not read',
+        (_why, extra) => {
+          const changes = changesBetween(withWords, without(extra));
+          expect(changes.strong).toEqual([]);
+          expect(changes.fingerprint).toBe('');
+          expect(changes.weak).toContain(NOT_WHOLE_WORDS);
+        },
+      );
+
+      it.each(reasons)(
+        'does not say that words are new when %s in the earlier read: they may be what was not read',
+        (_why, extra) => {
+          const changes = changesBetween(without(extra), withWords);
+          expect(changes.strong).toEqual([]);
+          expect(changes.fingerprint).toBe('');
+          expect(changes.weak).toContain(NOT_WHOLE_WORDS);
+        },
+      );
+
+      it('still says that words are gone, and that words are new, when both reads are whole', () => {
+        expect(changesBetween(withWords, without({})).strong).toEqual([
+          'The words in "Body" are gone.',
+        ]);
+        expect(changesBetween(without({}), withWords).strong).toEqual([
+          'There are words in "Body" now.',
+        ]);
+      });
+
+      it('still tells that the words of a box that both reads have changed, and what a control changed to, though a read was cut', () => {
+        const other = windowOf([{ ...save, enabled: false }], {
+          texts: [{ control: 'Body', text: 'Other words' }],
+          textCut: true,
+        });
+        expect(changesBetween(withWords, other).strong).toEqual([
+          'button "Save" is disabled now.',
+          'The words in "Body" changed.',
+        ]);
+      });
     });
 
     it('does not say anything of a window that could not be read, on either side', () => {

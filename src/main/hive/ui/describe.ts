@@ -386,11 +386,16 @@ const inside = (rect: UiRect, frame: UiRect): UiRect => ({
 export const NOT_WHOLE =
   'Not every control of the window was read, so controls that came or went cannot be told.';
 
+/** The same, for the words of the window: a block of words that is in one read and not in the other may be what was not read. */
+export const NOT_WHOLE_WORDS =
+  'Not all of the words of the window were read, so words that came or went cannot be told.';
+
 /**
  * What is different in a window that was read twice. A control is told by what it is called, never by an id alone. A
  * window that could not be read says nothing (it has no controls to compare), and one that was read in part does not say
  * that a control that is not in the later read is gone, or that one that is only in it is new: it may be the part that was
- * not read (a limit was reached, or a step failed).
+ * not read (a limit was reached, or a step failed). The same holds for the words: a block of them that is only in one of
+ * the reads is told as gone or new only when neither read left words out or was cut or failed.
  */
 export function changesBetween(before: UiWindow, after: UiWindow): Changes {
   if (before.handle !== after.handle || before.pid !== after.pid) {
@@ -403,6 +408,10 @@ export function changesBetween(before: UiWindow, after: UiWindow): Changes {
   }
   if (before.unreadable || after.unreadable) return { strong: [], weak: [], fingerprint: '' };
   const whole = !before.truncated && !after.truncated && !before.failed && !after.failed;
+  // Words that are in one read and not in the other are told only when both reads gave the words that there were: a block that
+  // is missing may be what was not read (the text read was cut, or the control that holds it was not reached).
+  const wordsKnown = whole && !before.textCut && !after.textCut;
+  let wordsUnknown = false;
   const strong: string[] = [];
   const weak: string[] = [];
   /** What the lines leave out and a change is told by: the words that the words of a control changed to. */
@@ -473,13 +482,19 @@ export function changesBetween(before: UiWindow, after: UiWindow): Changes {
           details.push(`${name}\n${readable(later.text)}`);
         }
       } else if (earlier !== undefined) {
-        strong.push(`The words in ${nameOfWords(name)} are gone.`);
+        if (wordsKnown) strong.push(`The words in ${nameOfWords(name)} are gone.`);
+        else wordsUnknown = true;
       } else if (later !== undefined) {
-        strong.push(`There are words in ${nameOfWords(name)} now.`);
-        details.push(`${name}\n${readable(later.text)}`);
+        if (wordsKnown) {
+          strong.push(`There are words in ${nameOfWords(name)} now.`);
+          details.push(`${name}\n${readable(later.text)}`);
+        } else {
+          wordsUnknown = true;
+        }
       }
     }
   }
+  if (wordsUnknown) weak.push(NOT_WHOLE_WORDS);
 
   if (whole) {
     for (const at of gone) strong.push(`Gone: ${labelOf(before.controls[at] as UiControl)}.`);
