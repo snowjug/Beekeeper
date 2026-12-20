@@ -46,9 +46,11 @@ export function createFolderAuditStorage(dir: string): AuditStorage {
       throw error;
     }
   };
+  // What is written beside a record goes first and the record last: when a removal fails the record is still there, and
+  // once it is gone nothing is left that can fail.
   const removeRecord = (name: string): void => {
-    rmSync(join(dir, name), { force: true });
     rmSync(join(dir, `${name}.tmp`), { force: true });
+    rmSync(join(dir, name), { force: true });
   };
   return {
     list: () => (existsSync(dir) ? readdirSync(dir).filter(isAuditFileName).sort() : []),

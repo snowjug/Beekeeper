@@ -43,6 +43,7 @@ export interface AuditStorage {
    * one when this throws (the log then takes the entry that the new one was to name back).
    */
   writeAnchor(text: string): void;
+  /** When this throws the record is still there. */
   removeAnchor(): void;
   /**
    * What the log remembers of a check that it failed, kept apart from the files and from the record of the ends: what was
@@ -51,6 +52,7 @@ export interface AuditStorage {
   readFailure(): string | null;
   /** Replaces it as a whole, as the record of the ends is replaced. */
   writeFailure(text: string): void;
+  /** When this throws the record is still there, so that a clear that could not finish does not forget what was found. */
   removeFailure(): void;
 }
 
@@ -673,7 +675,8 @@ export class AuditLog implements AuditSink {
    * The files, then the record of the ends, then the record of what was found. The record of the ends outlives the files,
    * so that what is left of them is held to it; what was found outlives both, so that a clear that did not finish does
    * not forget it. When a step fails the ones after it are not done, and the log is checked, so that it says what of it
-   * is gone now and does not wait for the next check.
+   * is gone now and does not wait for the next check. No step that can fail follows the removal of the record of what was
+   * found, and a removal that fails has not taken its record: when this throws, what was found is still on record.
    */
   private takeEverythingAway(): number {
     try {

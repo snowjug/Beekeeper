@@ -1,8 +1,8 @@
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { AuditLog, AuditWriteError, entryHash } from '@main/guardian/audit';
+import { AuditLog, AuditWriteError, entryHash, type AuditStorage } from '@main/guardian/audit';
 import { createFolderAuditStorage } from '@main/guardian/auditFiles';
 import type { AuditEntry } from '@shared/guardian/audit';
 import { MemoryAuditStorage } from './support';
@@ -339,6 +339,24 @@ describe('a log that a check has found failing', () => {
   });
 });
 
+/** The two records that the log keeps beside its files, each with how it is written, read and taken away. */
+const RECORDS = [
+  {
+    which: 'of the ends',
+    name: 'audit-anchor.json',
+    write: (storage: AuditStorage) => storage.writeAnchor('kept'),
+    read: (storage: AuditStorage) => storage.readAnchor(),
+    remove: (storage: AuditStorage) => storage.removeAnchor(),
+  },
+  {
+    which: 'of what was found',
+    name: 'audit-failed.json',
+    write: (storage: AuditStorage) => storage.writeFailure('kept'),
+    read: (storage: AuditStorage) => storage.readFailure(),
+    remove: (storage: AuditStorage) => storage.removeFailure(),
+  },
+];
+
 describe('a log that a check has found failing, in the folder on disk', () => {
   const folders: string[] = [];
   afterEach(() => {
@@ -385,4 +403,65 @@ describe('a log that a check has found failing, in the folder on disk', () => {
     expect(storage.readFailure()).toBeNull();
     expect(() => storage.removeFailure()).not.toThrow();
   });
+
+  it('stays failed, now and when it is opened again, when clearing cannot take away what stands beside its record: the record is the last thing that goes', () => {
+    const dir = folder();
+    const storage = createFolderAuditStorage(dir);
+    const open = () => new AuditLog({ storage, now: () => 1000 });
+    const log = open();
+    log.append({ type: 'system', note: 'one' });
+    const file = join(dir, FILE);
+    const original = readFileSync(file, 'utf8');
+    writeFileSync(file, original.replace('"one"', '"two"'));
+    expect(log.verify().ok).toBe(false);
+    writeFileSync(file, original);
+
+    // The record is written beside its place first: a folder there is not taken away as a file is.
+    const beside = join(dir, 'audit-failed.json.tmp');
+    mkdirSync(beside);
+    expect(() => log.clear()).toThrow(AuditWriteError);
+
+    expect(log.status().healthy).toBe(false);
+    const reopened = open();
+    expect(reopened.status().healthy).toBe(false);
+    expect(reopened.status().problem).toContain('An entry was changed after it was written');
+    expect(readdirSync(dir).sort()).toEqual(['audit-failed.json', 'audit-failed.json.tmp']);
+
+    rmSync(beside, { recursive: true });
+    expect(reopened.clear()).toBe(0);
+    expect(readdirSync(dir).sort()).toEqual([FILE, 'audit-anchor.json']);
+    expect(open().status()).toMatchObject({ healthy: true, problem: null, entries: 1 });
+  });
+
+  it.each(RECORDS)(
+    'takes away the record $which with what a cut-off write left beside it',
+    ({ name, write, read, remove }) => {
+      const dir = folder();
+      const storage = createFolderAuditStorage(dir);
+      write(storage);
+      writeFileSync(join(dir, `${name}.tmp`), 'half of a record');
+      remove(storage);
+      expect(readdirSync(dir)).toEqual([]);
+      expect(read(storage)).toBeNull();
+    },
+  );
+
+  it.each(RECORDS)(
+    'keeps the record $which when what stands beside it cannot be taken away, so that a removal that failed took nothing',
+    ({ name, write, read, remove }) => {
+      const dir = folder();
+      const storage = createFolderAuditStorage(dir);
+      write(storage);
+      const beside = join(dir, `${name}.tmp`);
+      mkdirSync(beside);
+
+      expect(() => remove(storage)).toThrow();
+      expect(read(storage)).toBe('kept');
+
+      rmSync(beside, { recursive: true });
+      remove(storage);
+      expect(read(storage)).toBeNull();
+      expect(readdirSync(dir)).toEqual([]);
+    },
+  );
 });
