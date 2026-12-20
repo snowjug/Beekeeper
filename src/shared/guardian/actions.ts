@@ -24,6 +24,12 @@ export interface ActionSpec {
   readonly label: string;
   /** "system" acts on the PC or on Beekeeper itself, so per-app rules do not apply. Default: "app". */
   readonly scope?: 'app' | 'system';
+  /**
+   * The step sends words that were written for it (the place of a forecast, a word for the dictionary) to a service on the internet. A look
+   * never asks, but once a task is tainted (it read orders on the screen or the web, or it was given the memories) such a step asks first:
+   * it is a way to hand out what the task has read.
+   */
+  readonly network?: boolean;
 }
 
 export const ACTION_CATALOG = {
@@ -45,8 +51,15 @@ export const ACTION_CATALOG = {
   'system.info': { risk: 'observe', label: 'Read system information', scope: 'system' },
   'info.query': {
     risk: 'observe',
-    label: 'Look something up: the weather, a word, a sum or the time',
+    label:
+      'Look something up: a sum, a unit, the time, the notes or the weather of the usual place',
     scope: 'system',
+  },
+  'info.lookup': {
+    risk: 'observe',
+    label: 'Look something up on the internet: the weather of a place or a word',
+    scope: 'system',
+    network: true,
   },
   'clipboard.read': {
     risk: 'observe',

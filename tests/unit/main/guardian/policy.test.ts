@@ -13,6 +13,7 @@ import {
   GuardianSchema,
   isGuideOnly,
   isOffLimits,
+  NETWORK_LOOKUP_WARNING,
   normalizeAppName,
   type ActionTarget,
   type AppRule,
@@ -312,6 +313,49 @@ describe('pasting from the clipboard', () => {
     });
     expect(granted).toMatchObject({ verdict: 'ask', code: 'tainted' });
     expect(granted.capability).toBeUndefined();
+  });
+});
+
+// p5-code-review P0 #3: what a look-up on the internet sends to a service there is a way to hand out what a task has read (the memories among it),
+// and a look is never asked about: it runs on its own. Once the task is tainted, a look-up that sends words is asked about first.
+describe('a look-up that sends words to a service on the internet', () => {
+  it('runs on its own at every level when nothing was read that could lead the task, as any look does', () => {
+    for (const autonomy of AUTONOMY_LEVELS) {
+      for (const readOnly of [false, true]) {
+        expect(
+          run({ kind: 'info.lookup' }, { autonomy, readOnly }),
+          `${autonomy} ${String(readOnly)}`,
+        ).toMatchObject({
+          verdict: 'allow',
+          code: 'observe',
+          risk: 'observe',
+        });
+      }
+    }
+  });
+
+  it('asks first in a task that was tainted, at every level and in read-only mode too, and says that it sends what it looks up', () => {
+    for (const autonomy of AUTONOMY_LEVELS) {
+      for (const readOnly of [false, true]) {
+        const asked = run({ kind: 'info.lookup' }, { autonomy, readOnly }, { tainted: true });
+        expect(asked, `${autonomy} ${String(readOnly)}`).toMatchObject({
+          verdict: 'ask',
+          code: 'tainted',
+          risk: 'observe',
+        });
+        expect(asked.warnings).toEqual([NETWORK_LOOKUP_WARNING]);
+        expect(asked.message).toBe(DECISION_MESSAGES.tainted);
+      }
+    }
+  });
+
+  it('is still dropped by a stop, and a look that stays on this PC is not asked about in a tainted task: a sum, a unit and the time run on their own', () => {
+    expect(run({ kind: 'info.lookup' }, {}, { tainted: true, stopped: true }).code).toBe('stopped');
+    expect(run({ kind: 'info.query' }, {}, { tainted: true })).toMatchObject({
+      verdict: 'allow',
+      code: 'observe',
+    });
+    expect(run({ kind: 'system.info' }, {}, { tainted: true }).verdict).toBe('allow');
   });
 });
 
@@ -1342,6 +1386,17 @@ describe('invariants over the whole catalogue', () => {
       }
     }
     expect(checked).toBeGreaterThan(1000);
+  });
+
+  it('never lets a tainted task send words to a service on the internet without asking', () => {
+    let checked = 0;
+    for (const { kind, tainted, decision } of everything()) {
+      if (tainted && 'network' in specOf(kind)) {
+        expect(decision.verdict, kind).not.toBe('allow');
+        checked += 1;
+      }
+    }
+    expect(checked).toBeGreaterThan(50);
   });
 
   it('never lets a step that needs a permission go on while that permission is off, or has not been answered', () => {

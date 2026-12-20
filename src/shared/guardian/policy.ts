@@ -332,6 +332,9 @@ export const DECISION_MESSAGES = {
   'audit-failed': 'The audit log could not be written, so Beekeeper did not act.',
 } as const;
 
+/** What a look-up on the internet says when a task that was tainted asks to make it: what it looks up leaves this PC. Fixed words, from Guardian. */
+export const NETWORK_LOOKUP_WARNING = 'This sends what it looks up to a service on the internet.';
+
 export type DecisionCode = keyof typeof DECISION_MESSAGES;
 
 export const DECISION_CODES = Object.keys(DECISION_MESSAGES) as readonly DecisionCode[];

@@ -918,6 +918,44 @@ describe('untrusted content', () => {
     expect(summary()).toContain('taint');
   });
 
+  // p5-code-review P0 #3: the task that was given the memories is tainted by a note, and a look-up that sends words to a service on the internet
+  // is then asked about first, with what is sent and where in the question, and none of it in the audit log, which is a file on the disk.
+  it('asks before a look-up on the internet once the task is tainted, shows what it sends and where, and keeps the words out of the audit log', async () => {
+    const { guardian, approvals, entries } = setup(allowNotepad);
+    approvals.autoAnswer = 'declined';
+    const task = guardian.beginTask({ taskId: 't', actor: 'queen' });
+    const lookup: GateRequest = {
+      kind: 'info.lookup',
+      summary: 'Look up the weather in 5 Elm Road',
+      detail: 'The place "5 Elm Road" is sent to open-meteo.com.',
+      audit: 'Look up the weather on the internet',
+    };
+    const sum: GateRequest = { kind: 'info.query', summary: 'Calculate 2+2' };
+    const run = vi.fn(() => Promise.resolve('forecast'));
+
+    expect(await task.run(lookup, run)).toMatchObject({ status: 'done' });
+    expect(approvals.asked).toHaveLength(0);
+
+    task.taint('The memories that the user asked Beekeeper to keep were given to a model.');
+    expect(await task.run(sum, run)).toMatchObject({ status: 'done' });
+    expect(approvals.asked).toHaveLength(0);
+
+    expect(await task.run(lookup, run)).toMatchObject({
+      status: 'declined',
+      decision: { code: 'tainted' },
+    });
+    expect(run).toHaveBeenCalledTimes(2);
+    const prompt = approvals.asked[0]?.prompt;
+    expect(prompt?.title).toBe('Look up the weather in 5 Elm Road');
+    expect(prompt?.detail).toContain('is sent to open-meteo.com');
+    expect(prompt?.detail).toContain('sends what it looks up to a service on the internet');
+
+    approvals.autoAnswer = 'approved';
+    expect(await task.run(lookup, run)).toMatchObject({ status: 'done', approvedBy: 'user' });
+    expect(run).toHaveBeenCalledTimes(3);
+    expect(JSON.stringify(entries())).not.toContain('Elm Road');
+  });
+
   it('keeps one task from tainting another', async () => {
     const { guardian } = setup(allowNotepad);
     const one = guardian.beginTask({ taskId: 'one', actor: 'queen' });

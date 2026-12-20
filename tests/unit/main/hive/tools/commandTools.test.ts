@@ -90,14 +90,14 @@ const CASES: readonly Case[] = [
     tool: 'get_weather',
     args: { place: 'Paris', day: 1, question: 'rain' },
     command: 'weather',
-    kind: 'info.query',
+    kind: 'info.lookup',
     phrase: 'will it rain in paris tomorrow',
   },
   {
     tool: 'define_word',
     args: { word: 'serendipity' },
     command: 'define',
-    kind: 'info.query',
+    kind: 'info.lookup',
     phrase: 'define serendipity',
   },
   {
@@ -463,6 +463,7 @@ describe('the steps Guardian is asked about', () => {
       return riskRank(ACTION_CATALOG[planned.gate?.kind ?? 'guardian.change'].risk);
     };
     expect(risk('calculate', { expression: '2+2' })).toBe(riskRank('observe'));
+    expect(risk('get_weather', { place: 'Oslo' })).toBe(riskRank('observe'));
     expect(risk('get_battery')).toBe(riskRank('observe'));
     expect(risk('open_app', { name: 'notepad' })).toBe(riskRank('low'));
     expect(risk('set_volume', { action: 'up' })).toBe(riskRank('low'));
@@ -733,6 +734,58 @@ describe('what a model is shown', () => {
     const size = JSON.stringify(commandToolbox().definitions()).length;
     expect(size).toBeGreaterThan(5_000);
     expect(size).toBeLessThan(24_000);
+  });
+});
+
+// p5-code-review P0 #3: a look-up that sends words that a model wrote to a service on the internet (the place of a forecast, a word for the
+// dictionary) is a way to hand out what the task has read, and a note keeps what a model wrote: the question says what is sent and where, and
+// what is kept, and the audit log, which is a file on the disk, says only what kind of step it was.
+describe('a step that sends words to a service on the internet, or keeps them', () => {
+  function gateOf(tool: string, args: unknown) {
+    const planned = planOf({ tool, args, command: '', kind: null });
+    if (planned.gate === null) throw new Error(`${tool} has no step for Guardian`);
+    return planned.gate;
+  }
+
+  it('is a look-up on the internet for a forecast of a place that the model named: the question says where the place goes, and the audit does not hold it', () => {
+    const gate = gateOf('get_weather', { place: 'Oslo' });
+    expect(gate.kind).toBe('info.lookup');
+    expect(gate.summary).toBe('Look up the weather in Oslo');
+    expect(gate.detail).toBe('The place "Oslo" is sent to open-meteo.com.');
+    expect(gate.audit).toBe('Look up the weather on the internet');
+    expect(JSON.stringify(gate.audit)).not.toContain('Oslo');
+  });
+
+  it('is a look-up on the internet for a word for the dictionary, with where the word goes, and the word out of the audit', () => {
+    const gate = gateOf('define_word', { word: 'Serendipity' });
+    expect(gate.kind).toBe('info.lookup');
+    expect(gate.summary).toBe('Look up "Serendipity" in the dictionary');
+    expect(gate.detail).toBe('The word "Serendipity" is sent to dictionaryapi.dev.');
+    expect(gate.audit).toBe('Look up a word in the dictionary on the internet');
+  });
+
+  it('is no look-up on the internet for the forecast of the usual place, which sends no word that a model wrote', () => {
+    const gate = gateOf('get_weather', {});
+    expect(gate.kind).toBe('info.query');
+    expect(gate.detail).toBeUndefined();
+    expect(gate.audit).toBeUndefined();
+  });
+
+  it('shows the text of a note in the question that asks to save it, and keeps it out of the audit', () => {
+    const gate = gateOf('add_note', { text: 'my sister lives at 5 Elm Road' });
+    expect(gate.kind).toBe('note.write');
+    expect(gate.summary).toBe('Save a note');
+    expect(gate.detail).toBe('my sister lives at 5 Elm Road');
+    expect(gate.audit ?? gate.summary).toBe('Save a note');
+  });
+
+  it('marks as a look-up on the internet only the kind that is one, and no sum, unit or time', () => {
+    const kinds = Object.entries(ACTION_CATALOG)
+      .filter(([, spec]) => 'network' in spec && spec.network === true)
+      .map(([kind]) => kind);
+    expect(kinds).toEqual(['info.lookup']);
+    expect(gateOf('calculate', { expression: '2+2' }).kind).toBe('info.query');
+    expect(gateOf('get_time', { place: 'Oslo' }).kind).toBe('info.query');
   });
 });
 

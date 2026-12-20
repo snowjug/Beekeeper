@@ -31,6 +31,21 @@ describe('what each command does to the PC', () => {
     expect(kindOfCommand('circle-to-search', {})).toBe('screen.capture');
   });
 
+  it('tells a look-up that sends words to a service on the internet from one that stays on this PC', () => {
+    // The place of a forecast and the word of the dictionary go to open-meteo.com and dictionaryapi.dev: a task that was given the memories asks first.
+    expect(kindOfCommand('weather', { place: 'oslo', day: 0, question: 'general' })).toBe(
+      'info.lookup',
+    );
+    expect(kindOfCommand('define', { word: 'bee' })).toBe('info.lookup');
+    // The forecast of the usual place sends no word that was said or written, and a sum, a unit and the time stay on this PC.
+    expect(kindOfCommand('weather', { day: 0, question: 'general' })).toBe('info.query');
+    expect(kindOfCommand('weather', { place: '  ', day: 0 })).toBe('info.query');
+    for (const id of ['calculate', 'convert', 'datetime', 'briefing']) {
+      expect(kindOfCommand(id, {}), id).toBe('info.query');
+    }
+    expect(ACTION_CATALOG['info.lookup'].risk).toBe('observe');
+  });
+
   it('tells reading from changing for the commands that do both', () => {
     expect(kindOfCommand('notes', { action: 'list' })).toBe('info.query');
     expect(kindOfCommand('notes', { action: 'add', text: 'milk' })).toBe('note.write');

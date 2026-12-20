@@ -571,6 +571,71 @@ describe('what a command read from outside', () => {
   });
 });
 
+describe('a step that is asked about to see what the task has read', () => {
+  // p5-code-review P0 #3: a task that was given the memories is tainted by a note. What a model wrote as the place of a forecast or the word for the
+  // dictionary goes to a service on the internet, so it is asked about first, with the place or the word and where it goes in the question.
+  const NOTE = 'The memories that the user asked Beekeeper to keep were given to a model.';
+
+  it('asks before it looks the weather or a word up, shows what goes where, and still works out a sum on its own', async () => {
+    const { run, task, call, approvals, decisions, spies } = setup();
+    task.taint(NOTE);
+    approvals.autoAnswer = 'declined';
+
+    expect((await run(call('calculate', { expression: '2+2' }), task)).status).toBe('done');
+    expect(approvals.asked).toHaveLength(0);
+
+    const weather = await run(call('get_weather', { place: 'Oslo' }), task);
+    expect(weather.status).toBe('declined');
+    expect(decisions().at(-1)).toBe('info.lookup ask tainted');
+    expect(approvals.asked[0]?.prompt.title).toBe('Look up the weather in Oslo');
+    expect(approvals.asked[0]?.prompt.detail).toContain(
+      'The place "Oslo" is sent to open-meteo.com.',
+    );
+
+    const word = await run(call('define_word', { word: 'bee' }), task);
+    expect(word.status).toBe('declined');
+    expect(approvals.asked[1]?.prompt.detail).toContain(
+      'The word "bee" is sent to dictionaryapi.dev.',
+    );
+    expect(spies.define).not.toHaveBeenCalled();
+
+    approvals.autoAnswer = 'approved';
+    spies.define.mockResolvedValueOnce({
+      kind: 'definition',
+      word: 'bee',
+      meanings: [{ partOfSpeech: 'noun', definitions: [{ definition: 'A flying insect.' }] }],
+    });
+    expect((await run(call('define_word', { word: 'bee' }), task)).status).toBe('done');
+    expect(spies.define).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not ask before the forecast of the usual place, which sends no word that a model wrote', async () => {
+    const { run, task, call, approvals } = setup();
+    task.taint(NOTE);
+    approvals.autoAnswer = 'declined';
+    expect((await run(call('get_weather', {}), task)).status).toBe('done');
+    expect(approvals.asked).toHaveLength(0);
+  });
+
+  it('does not ask before a look-up on the internet when nothing was read that could lead the task', async () => {
+    const { run, task, call, approvals, decisions } = setup();
+    expect((await run(call('get_weather', { place: 'Oslo' }), task)).status).toBe('done');
+    expect(approvals.asked).toHaveLength(0);
+    expect(decisions()).toEqual(['info.lookup allow observe']);
+  });
+
+  it('shows the text of a note before it is saved, in a task that was given the memories, and keeps the text out of the audit log', async () => {
+    const { run, task, call, approvals, audit } = setup({ autonomy: 'ask-risky' });
+    task.taint(NOTE);
+    approvals.autoAnswer = 'declined';
+    const saved = await run(call('add_note', { text: 'my sister lives at 5 Elm Road' }), task);
+    expect(saved.status).toBe('declined');
+    expect(approvals.asked[0]?.prompt.title).toBe('Save a note');
+    expect(approvals.asked[0]?.prompt.detail).toContain('my sister lives at 5 Elm Road');
+    expect(JSON.stringify(audit.recent(100))).not.toContain('Elm Road');
+  });
+});
+
 describe('a step that may have changed the screen though it did not end as done', () => {
   function step(extra: { failed?: boolean; mayHaveActed?: boolean }) {
     const module: AnyCommandModule = {

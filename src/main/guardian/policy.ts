@@ -21,6 +21,7 @@ import {
   DECISION_MESSAGES,
   isBuiltinBlockedApp,
   matchAppAccess,
+  NETWORK_LOOKUP_WARNING,
   normalizeAppName,
   RISKY_LABEL,
   type ActionTarget,
@@ -295,6 +296,11 @@ export function decide(input: PolicyInput, ctx: PolicyContext): Decision {
   if (needsMode === 'deny') return decision('deny', 'capability-off', spec.risk);
 
   if (spec.risk === 'observe') {
+    // A look is never asked about, but one that sends words that were written for it to a service on the internet is a way to hand out what the
+    // task has read: once the task is tainted it asks, at every level, and the question says that what it looks up leaves this PC.
+    if (spec.network === true && ctx.tainted === true) {
+      return decision('ask', 'tainted', spec.risk, { warnings: [NETWORK_LOOKUP_WARNING] });
+    }
     if (spec.capability === undefined) return decision('allow', 'observe', spec.risk);
     const mode = settings[CAPABILITY_SETTING[spec.capability]];
     if (mode === 'deny') return decision('deny', 'capability-off', spec.risk);

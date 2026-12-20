@@ -47,8 +47,11 @@ const KINDS: Readonly<Record<string, (slots: Slots) => CommandKind>> = {
   youtube: fixed('app.open'),
   'settings-pages': fixed('app.open'),
 
-  weather: fixed('info.query'),
-  define: fixed('info.query'),
+  weather: (slots) =>
+    typeof slots['place'] === 'string' && slots['place'].trim() !== ''
+      ? 'info.lookup'
+      : 'info.query',
+  define: fixed('info.lookup'),
   calculate: fixed('info.query'),
   convert: fixed('info.query'),
   datetime: fixed('info.query'),

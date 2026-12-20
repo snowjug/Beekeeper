@@ -21,12 +21,13 @@ const MIN_AHEAD_MS = 5_000;
 function request(
   kind: ActionKind,
   summary: string,
-  extra: { detail?: string; target?: ActionTarget } = {},
+  extra: { detail?: string; audit?: string; target?: ActionTarget } = {},
 ): GateRequest {
   return {
     kind,
     summary,
     ...(extra.detail === undefined ? {} : { detail: extra.detail }),
+    ...(extra.audit === undefined ? {} : { audit: extra.audit }),
     ...(extra.target === undefined ? {} : { target: extra.target }),
   };
 }
@@ -205,6 +206,10 @@ const openWindowsSettings = defineTool({
 // Looking things up
 // ---------------------------------------------------------------------------------------------------------------------
 
+/** Where the place of a forecast, and the word of a definition, are sent (`services/weather.ts`, `services/dictionary.ts`). */
+const WEATHER_HOST = 'open-meteo.com';
+const DICTIONARY_HOST = 'dictionaryapi.dev';
+
 const getWeather = defineTool({
   name: 'get_weather',
   description:
@@ -224,10 +229,15 @@ const getWeather = defineTool({
         day: day ?? 0,
         question: question ?? 'general',
       },
-      request(
-        'info.query',
-        place === undefined ? 'Look up the weather' : `Look up the weather in ${place}`,
-      ),
+      // The place that a model named goes to a service on the internet: a task that was given the memories is asked about it, with the place and
+      // where it goes, and the audit log, which is a file on the disk, only says what kind of step it was. The forecast of the usual place sends no
+      // word that a model wrote.
+      place === undefined
+        ? request('info.query', 'Look up the weather')
+        : request('info.lookup', `Look up the weather in ${place}`, {
+            detail: `The place "${place}" is sent to ${WEATHER_HOST}.`,
+            audit: 'Look up the weather on the internet',
+          }),
     ),
 });
 
@@ -239,7 +249,10 @@ const defineWord = defineTool({
     plan(
       'define',
       { word: word.toLowerCase() },
-      request('info.query', `Look up "${word}" in the dictionary`),
+      request('info.lookup', `Look up "${word}" in the dictionary`, {
+        detail: `The word "${word}" is sent to ${DICTIONARY_HOST}.`,
+        audit: 'Look up a word in the dictionary on the internet',
+      }),
     ),
 });
 
@@ -416,7 +429,8 @@ const addNote = defineTool({
   description:
     'Save a note for the user, a few lines of text at most, so that they can find it later.',
   args: z.object({ text: paragraph(1000) }).strict(),
-  plan: ({ text }) => plan('notes', { action: 'add', text }, request('note.write', 'Save a note')),
+  plan: ({ text }) =>
+    plan('notes', { action: 'add', text }, request('note.write', 'Save a note', { detail: text })),
 });
 
 const listNotes = defineTool({
