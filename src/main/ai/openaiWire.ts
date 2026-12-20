@@ -232,7 +232,13 @@ class Assembler {
     try {
       json = JSON.parse(payload);
     } catch {
-      return; // keep-alive or a line that is not for us
+      // A line that does not claim to be JSON is a keep-alive or a banner (a comment never gets this far), and is not for us.
+      // One that begins as an object and is none is a frame that was cut or spoilt, and what was in it is lost: a piece of
+      // a call (which would be put together across the gap and be another call than the model's), the reason why the answer
+      // stopped, a refusal, an error or the count. It is no more passed over than a choice that cannot be read.
+      if (payload.startsWith('{'))
+        throw new AiError('server', failureMessage('server', this.label));
+      return;
     }
     const parsed = FrameSchema.safeParse(json);
     if (!parsed.success) return; // not an object: nothing in it is for us

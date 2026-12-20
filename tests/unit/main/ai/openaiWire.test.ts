@@ -971,6 +971,73 @@ describe('a frame with something wrong in it', () => {
   });
 });
 
+describe('a line of data that is damaged', () => {
+  // A frame that was cut or spoilt is lost, and what was in it may be a piece of a call, the reason why the answer stopped,
+  // a refusal or the count: the answer is not read on as if it had not been there.
+  const begin = (args: string) =>
+    toolDelta(0, { id: 'c', function: { name: 'type_text', arguments: args } });
+  const goOn = (args: string) => toolDelta(0, { function: { arguments: args } });
+  const damaged = 'data: {"choices":[{"delta":{"tool_calls":[INVALID]}}]}\n\n';
+  const calls = (events: readonly ChatEvent[]) =>
+    events.filter((item) => item.type === 'tool-call');
+
+  it('does not splice a call across it: the answer is unreadable, no call is handed over, and what was written of it is counted', async () => {
+    const harness = setup(() =>
+      sseResponse([begin('{"text":"a'), damaged, goOn('b"}'), finish('tool_calls'), DONE]),
+    );
+    const { events, error } = await collect(harness);
+    expect(error).toMatchObject({ kind: 'server' });
+    expect(calls(events)).toEqual([]);
+    expect(events).toEqual([
+      { type: 'withheld', characters: 'type_text'.length + '{"text":"a'.length },
+    ]);
+  });
+
+  it.each([
+    ['the words of the answer', 'data: {"choices":[{"delta":{"content":"hel\n\n'],
+    ['the reason why it stopped', 'data: {"choices":[{"delta":{},"finish_reason":"sto\n\n'],
+    ['a refusal', 'data: {"choices":[{"delta":{},"finish_reason":"content_filter"\n\n'],
+    ['the count', 'data: {"choices":[],"usage":{"prompt_tokens":12,\n\n'],
+    ['an error of the server', 'data: {"error":{"code":"rate_limit",\n\n'],
+  ])('is an unreadable answer when it was %s, though no call is under way', async (_what, line) => {
+    const harness = setup(() =>
+      sseResponse([delta('Par'), line, delta('tial'), finish('stop'), DONE]),
+    );
+    const { events, error } = await collect(harness);
+    expect(error).toMatchObject({ kind: 'server' });
+    expect(events).toEqual([{ type: 'text', delta: 'Par' }]);
+  });
+
+  it('is an unreadable answer when it is the last line and was cut off: the connection ended in the middle of a frame', async () => {
+    const harness = setup(() =>
+      sseResponse([delta('Par'), 'data: {"choices":[{"delta":{"content":"tial']),
+    );
+    const { events, error } = await collect(harness);
+    expect(error).toMatchObject({ kind: 'server' });
+    expect(events).toEqual([{ type: 'text', delta: 'Par' }]);
+  });
+
+  it('is told apart from a line that does not claim to be JSON, which is a keep-alive and is not for us: a call is put together across that', async () => {
+    const harness = setup(() =>
+      sseResponse([
+        begin('{"text":"a'),
+        'data: ping\n\n',
+        'data: [KEEPALIVE]\n\n',
+        ': a comment\n\n',
+        'data:\n\n',
+        goOn('b"}'),
+        finish('tool_calls'),
+        DONE,
+      ]),
+    );
+    const { events, error } = await collect(harness);
+    expect(error).toBeNull();
+    expect(calls(events)).toEqual([
+      { type: 'tool-call', call: { id: 'c', name: 'type_text', arguments: '{"text":"ab"}' } },
+    ]);
+  });
+});
+
 describe('tool calls', () => {
   it('are put together from the pieces, and arrive whole once the model has finished', async () => {
     const harness = setup(() =>
