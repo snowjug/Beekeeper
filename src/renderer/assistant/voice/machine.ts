@@ -21,8 +21,12 @@
 
 export type VoiceMode = 'idle' | 'one-shot' | 'conversation';
 export type CaptureState = 'closed' | 'opening' | 'listening' | 'monitoring';
-/** Whether a voice over the answer cuts it: not asked for, asked for (for the next answer), or used (for this answer). */
-export type BargeState = 'off' | 'armed' | 'cut';
+/**
+ * Whether a voice over the answer cuts it: not asked for (or the switch and the voice did not allow it at the last answer, which is
+ * looked at again at the next one), asked for (for the next answer), used (for this answer), or given up for the whole conversation
+ * (the microphone for it could not be had, or could not be judged).
+ */
+export type BargeState = 'off' | 'armed' | 'cut' | 'failed';
 export type TurnState = 'none' | 'recognizing' | 'answering' | 'speaking';
 
 export interface VoiceConfig {
@@ -71,8 +75,16 @@ export type VoiceEvent =
   | { type: 'gate'; open: boolean }
   /** A voice was heard over the answer that is said: the answer is cut, and what the voice says is the next request. */
   | { type: 'barge'; epoch: number; now: number }
-  /** What is said can no longer be told apart from a voice over it (the voice changed to one that gives no reference). */
+  /** What is said can no longer be told apart from a voice over it (the voice changed to one that gives no reference, or the switch was turned off). */
   | { type: 'monitorLost'; epoch: number }
+  /**
+   * Listening over the answer that comes is allowed (the switch is on and the voice is one that gives what it plays): a conversation
+   * that was not listening over it for want of that is armed again, which the runner asks at each answer. One whose microphone
+   * failed is not: that stays off for the conversation.
+   */
+  | { type: 'bargeAllowed'; epoch: number }
+  /** The microphone that listens over an answer could not be had, or could not be judged: no answer of this conversation is listened over. */
+  | { type: 'monitorFailed'; epoch: number }
   /** Any stop: Esc, "stop", the toggle, the bar hidden by the hotkey, the end of the session, a revoked permission. */
   | { type: 'stop' }
   /**
@@ -228,9 +240,10 @@ export function voiceStep(
       // The microphone did not open, or it opened and what hears it could not be made (a capture that cannot be set up).
       if (event.epoch !== state.epoch || state.capture === 'closed') return unchanged(state);
       // One that only listens over an answer is given up quietly: the answer is said, and the next request is listened for after it.
+      // That microphone failed: no answer of this conversation is listened over, and a switch that is turned off and on does not undo it.
       if (state.turn === 'speaking') {
         return {
-          state: { ...state, capture: 'closed', barge: 'off' },
+          state: { ...state, capture: 'closed', barge: 'failed' },
           effects: state.capture === 'monitoring' ? [{ type: 'closeMic' }] : [],
         };
       }
@@ -356,6 +369,23 @@ export function voiceStep(
       }
       return {
         state: { ...state, capture: 'closed', barge: 'off' },
+        effects: state.capture === 'monitoring' ? [{ type: 'closeMic' }] : [],
+      };
+    }
+    case 'bargeAllowed': {
+      // Only a conversation that is not listening over its answers for want of the switch or the voice: not one that has used its arm
+      // (`cut`), is armed already, or whose microphone failed.
+      if (event.epoch !== state.epoch || state.mode !== 'conversation' || state.barge !== 'off') {
+        return unchanged(state);
+      }
+      return { state: { ...state, barge: 'armed' }, effects: [] };
+    }
+    case 'monitorFailed': {
+      if (event.epoch !== state.epoch || state.turn !== 'speaking' || state.capture === 'closed') {
+        return unchanged(state);
+      }
+      return {
+        state: { ...state, capture: 'closed', barge: 'failed' },
         effects: state.capture === 'monitoring' ? [{ type: 'closeMic' }] : [],
       };
     }

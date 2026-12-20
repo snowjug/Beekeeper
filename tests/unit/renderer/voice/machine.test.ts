@@ -667,7 +667,7 @@ describe('talking over an answer', () => {
 
   it('gives up the microphone quietly when it cannot be opened or when what is said can no longer be told from a voice: the answer goes on', () => {
     const failed = run([...speaking, { type: 'micFailed', epoch: 1 }]);
-    expect(failed.state).toMatchObject({ capture: 'closed', turn: 'speaking', barge: 'off' });
+    expect(failed.state).toMatchObject({ capture: 'closed', turn: 'speaking', barge: 'failed' });
     expect(failed.effects.slice(-2)).toEqual([
       { type: 'speak', epoch: 1 },
       { type: 'openMonitor', epoch: 1 },
@@ -703,6 +703,123 @@ describe('talking over an answer', () => {
     expect(pending.effects.at(-1)).toEqual({ type: 'releaseLateMic' });
     expect(pending.state.capture).toBe('closed');
   });
+
+  // c-wire 122147 F7: a voice that was lost for want of the switch or of a voice that can be listened over was lost for the whole
+  // conversation, and a switch that was turned on in the middle of it did nothing; a microphone that failed was not told from it.
+  describe('a conversation that is not listening over its answers', () => {
+    /** The answer is over, the next request is heard (the `epoch` after `from`), and what `arm` says comes before its answer is given. */
+    const round = (from: number, arm: readonly VoiceEvent[]): VoiceEvent[] => [
+      { type: 'spoken', epoch: from, now: 200 * from },
+      { type: 'micOpened', epoch: from + 1 },
+      { type: 'captureEnded', epoch: from + 1, hadSpeech: true },
+      { type: 'heard', epoch: from + 1, text: 'and what of the winter' },
+      ...arm,
+      { type: 'answered', epoch: from + 1, spoken: true, now: 300 * from },
+    ];
+    const lost: VoiceEvent = { type: 'monitorLost', epoch: 1 };
+    const listenedOver = (events: readonly VoiceEvent[]): boolean =>
+      kinds(run(events).effects.slice(-2)).includes('openMonitor');
+
+    it('is armed again when listening over its answers is allowed at the next one: the switch is turned on, or the voice is one that gives what it plays', () => {
+      const allowed = run([...speaking, lost, ...round(1, [{ type: 'bargeAllowed', epoch: 2 }])]);
+
+      expect(allowed.effects.slice(-2)).toEqual([
+        { type: 'speak', epoch: 2 },
+        { type: 'openMonitor', epoch: 2 },
+      ]);
+      expect(allowed.state).toMatchObject({ barge: 'armed', capture: 'opening', turn: 'speaking' });
+    });
+
+    it('is not listened over while it is not allowed: the answer is said and no microphone is asked for', () => {
+      const refused = run([...speaking, lost, ...round(1, [])]);
+
+      // The answer is said, and what is asked for after it would be a microphone: there is none.
+      expect(refused.effects.at(-1)).toEqual({ type: 'speak', epoch: 2 });
+      expect(refused.state).toMatchObject({ barge: 'off', capture: 'closed', turn: 'speaking' });
+    });
+
+    it('goes on, answer after answer, as the switch is turned off and on: only the answers that are allowed are listened over', () => {
+      const answers = [...speaking, lost];
+      // The second answer is not allowed (the switch is off), the third is, the fourth is not, the fifth is again.
+      expect(listenedOver([...answers, ...round(1, [])])).toBe(false);
+      const third = [
+        ...answers,
+        ...round(1, []),
+        ...round(2, [{ type: 'bargeAllowed', epoch: 3 }]),
+      ];
+      expect(listenedOver(third)).toBe(true);
+      const fourth = [...third, { type: 'monitorLost', epoch: 3 } as const, ...round(3, [])];
+      expect(listenedOver(fourth)).toBe(false);
+      const fifth = [...fourth, ...round(4, [{ type: 'bargeAllowed', epoch: 5 }])];
+      expect(listenedOver(fifth)).toBe(true);
+    });
+
+    it.each([
+      [
+        'could not be judged: the speed of the microphone, a judge that cannot be made, or one that gives up',
+        { type: 'monitorFailed', epoch: 1 },
+      ],
+      ['could not be opened', { type: 'micFailed', epoch: 1 }],
+    ] as Array<[string, VoiceEvent]>)(
+      'stays off for the whole conversation when the microphone for it %s, whatever the switch does',
+      (_why, failure) => {
+        const failed = run([...speaking, failure]);
+        expect(failed.state).toMatchObject({
+          barge: 'failed',
+          capture: 'closed',
+          turn: 'speaking',
+        });
+
+        const again = run([
+          ...speaking,
+          failure,
+          ...round(1, [{ type: 'bargeAllowed', epoch: 2 }]),
+        ]);
+        expect(again.state).toMatchObject({ barge: 'failed', capture: 'closed', turn: 'speaking' });
+        expect(again.effects.at(-1)).toEqual({ type: 'speak', epoch: 2 });
+      },
+    );
+
+    it('closes the microphone that listens when it fails, and keeps the answer: the same as a voice that was lost, but for good', () => {
+      const failed = run([...monitoring, { type: 'monitorFailed', epoch: 1 }]);
+      expect(failed.effects.at(-1)).toEqual({ type: 'closeMic' });
+      expect(failed.state).toMatchObject({ capture: 'closed', turn: 'speaking', barge: 'failed' });
+
+      // Late, or when nothing listens over an answer: nothing changes.
+      expect(
+        voiceStep(run(monitoring).state, { type: 'monitorFailed', epoch: 0 }, CONFIG).effects,
+      ).toEqual([]);
+      const none = run([...speaking, lost]);
+      expect(voiceStep(none.state, { type: 'monitorFailed', epoch: 1 }, CONFIG).state).toBe(
+        none.state,
+      );
+    });
+
+    it('is allowed only to a conversation that was not listening for want of that: not a request, not one that used its arm, not a late word', () => {
+      const oneShot = run([{ type: 'activate', mode: 'one-shot', now: 0 }]);
+      expect(voiceStep(oneShot.state, { type: 'bargeAllowed', epoch: 1 }, CONFIG).state).toBe(
+        oneShot.state,
+      );
+      expect(voiceStep(idleVoice(), { type: 'bargeAllowed', epoch: 0 }, CONFIG).state).toEqual(
+        idleVoice(),
+      );
+
+      const cut = run([...monitoring, { type: 'barge', epoch: 1, now: 150 }]);
+      expect(cut.state.barge).toBe('cut');
+      expect(voiceStep(cut.state, { type: 'bargeAllowed', epoch: 2 }, CONFIG).state).toBe(
+        cut.state,
+      );
+
+      const none = run([...speaking, lost]);
+      expect(voiceStep(none.state, { type: 'bargeAllowed', epoch: 0 }, CONFIG).state).toBe(
+        none.state,
+      );
+      const armed = run(speaking);
+      expect(voiceStep(armed.state, { type: 'bargeAllowed', epoch: 1 }, CONFIG).state).toBe(
+        armed.state,
+      );
+    });
+  });
 });
 
 /** What the runner is, for the walk: it opens, closes, speaks and submits as the machine says, and nothing else. */
@@ -733,6 +850,8 @@ class World {
     monitoring: 0,
     barged: 0,
     awayKept: 0,
+    rearmed: 0,
+    failedMonitors: 0,
   };
   /** The end that each conversation was given when it began. */
   private cap: number | null = null;
@@ -816,6 +935,39 @@ class World {
         if (this.open.length > 0 || this.speaking !== null)
           fail('a click away left the microphone or the speech on');
       }
+    }
+    if (event.type === 'bargeAllowed') {
+      if (
+        before.mode === 'conversation' &&
+        before.barge === 'off' &&
+        event.epoch === before.epoch
+      ) {
+        if (state.barge !== 'armed')
+          fail('a conversation that was not listening over was not armed');
+        this.seen.rearmed += 1;
+      } else if (state !== before) {
+        fail('a word that listening over is allowed changed more than the arm of a conversation');
+      }
+    }
+    if (event.type === 'monitorFailed') {
+      const waiting =
+        event.epoch === before.epoch && before.turn === 'speaking' && before.capture !== 'closed';
+      if (waiting) {
+        if (state.barge !== 'failed')
+          fail('a microphone that failed did not end the listening over');
+        this.seen.failedMonitors += 1;
+      } else if (state !== before) {
+        fail('a word of a microphone that failed, when none was asked for, changed the state');
+      }
+    }
+    // A microphone that failed is not undone by anything that is said in the conversation: only its end ends that.
+    if (
+      before.barge === 'failed' &&
+      before.mode === 'conversation' &&
+      state.mode === 'conversation'
+    ) {
+      if (state.barge !== 'failed')
+        fail('a conversation whose microphone for a voice over it failed was armed again');
     }
     if (state.mode === 'idle') {
       if (state.capture !== 'closed' || state.turn !== 'none')
@@ -992,7 +1144,7 @@ function nextEvent(world: World, random: Random): VoiceEvent {
       };
     }
   }
-  switch (random.int(0, 14)) {
+  switch (random.int(0, 16)) {
     case 0:
       return {
         type: 'activate',
@@ -1030,6 +1182,10 @@ function nextEvent(world: World, random: Random): VoiceEvent {
       return { type: 'monitorLost', epoch };
     case 12:
       return { type: 'away' };
+    case 13:
+      return { type: 'bargeAllowed', epoch };
+    case 14:
+      return { type: 'monitorFailed', epoch };
     default:
       return { type: 'tick', now: world.now };
   }
@@ -1077,6 +1233,8 @@ describe('every walk through the machine', () => {
       monitoring: 0,
       barged: 0,
       awayKept: 0,
+      rearmed: 0,
+      failedMonitors: 0,
     };
     for (let seed = 1; seed <= 200; seed += 1) {
       const world = walk(new Random(seed), 120);

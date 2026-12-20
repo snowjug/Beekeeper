@@ -2900,6 +2900,152 @@ describe('the voice system: talking over an answer', () => {
       vi.useRealTimers();
     }
   });
+
+  // c-wire 122147 F7: an answer that was said while Interrupt by talking was off took it off for the whole conversation, and a switch
+  // that was turned on after that did nothing until the conversation was begun again.
+  describe('in a conversation that goes on while the switch is turned', () => {
+    const OFF = settingsWith((view) => {
+      view.voice.ttsEngine = 'natural';
+      view.voice.ttsEnabled = true;
+      view.voice.bargeIn = false;
+    });
+
+    /** The user says the next request on `mic` (the `index`th recognizer reads it): its answer is said until `ends` is resolved. */
+    async function askAgain(
+      bed: Talk,
+      mic: FakeMic,
+      index: number,
+      ends: Deferred<void>,
+    ): Promise<void> {
+      hoisted.enqueue.mockImplementation(() => ends.promise);
+      bed.utter(mic);
+      recognition(index).decoded('and tomorrow');
+      await settle();
+    }
+
+    /** The answer that is said is over: the conversation listens for the next request, with the `index`th microphone. */
+    async function nextRequest(bed: Talk, ends: Deferred<void>, index: number): Promise<FakeMic> {
+      ends.resolve();
+      await settle();
+      const mic = bed.open(index);
+      await settle();
+      return mic;
+    }
+
+    it('on after it was off: the answers that come after are listened over', async () => {
+      const bed = await talk({ settings: OFF });
+      await answered(bed);
+      expect(hoisted.openMic).toHaveBeenCalledTimes(1);
+
+      store().setSettings(TALKATIVE);
+      const second = await nextRequest(bed, bed.playing, 1);
+      await askAgain(bed, second, 1, deferred<void>());
+
+      expect(hoisted.openMic).toHaveBeenCalledTimes(3);
+      bed.open(2);
+      await settle();
+      expect(ui()).toMatchObject({ listening: true, speaking: true });
+      expect(bed.createDetector).toHaveBeenCalledTimes(1);
+    });
+
+    it('off and on again: only the answers that are said while it is on are listened over', async () => {
+      const bed = await talk();
+      await answered(bed);
+      const over = bed.open(1);
+      await settle();
+      expect(ui()).toMatchObject({ listening: true, speaking: true });
+
+      // Turned off while the first answer is said: the microphone that listens over it is let go of.
+      store().setSettings(OFF);
+      expect(over.stop).toHaveBeenCalledTimes(1);
+      const second = await nextRequest(bed, bed.playing, 2);
+      const secondEnds = deferred<void>();
+      await askAgain(bed, second, 1, secondEnds);
+      // The second answer is not listened over: no microphone is asked for.
+      expect(hoisted.openMic).toHaveBeenCalledTimes(3);
+
+      // Turned on again: the third is.
+      store().setSettings(TALKATIVE);
+      const third = await nextRequest(bed, secondEnds, 3);
+      await askAgain(bed, third, 2, deferred<void>());
+      expect(hoisted.openMic).toHaveBeenCalledTimes(5);
+    });
+
+    it('on after the voice that gave no sound to tell a voice by was the one of Windows for an answer: the natural voice, back, is listened over', async () => {
+      let natural = false;
+      const bed = await talk({
+        handlers: {
+          'speech:synthesize': () =>
+            natural
+              ? Promise.resolve(SOUND)
+              : Promise.reject(new Error('the voice engine is busy')),
+        },
+      });
+      await answered(bed);
+      // The natural voice could not make its first sentence: the voice of Windows says the answer, and nothing listens over it.
+      const utterance = bed.synth.speak.mock.calls[0]?.[0];
+      utterance?.onstart?.();
+      expect(bed.signals[1]?.aborted).toBe(true);
+      utterance?.onend?.();
+      await settle();
+      const second = bed.open(2);
+      await settle();
+
+      natural = true;
+      await askAgain(bed, second, 1, deferred<void>());
+
+      expect(hoisted.openMic).toHaveBeenCalledTimes(4);
+    });
+
+    const FAILURES: Array<[string, (bed: Talk) => Promise<FakeMic | null>]> = [
+      [
+        'cannot be opened',
+        (bed) => {
+          bed.opens[1]?.reject(new MicError('denied', 'blocked'));
+          return Promise.resolve(null);
+        },
+      ],
+      ['is not one that hears 16 kHz', (bed) => Promise.resolve(bed.open(1, 48_000))],
+      [
+        'has no judge that can be made',
+        (bed) => {
+          bed.createDetector.mockImplementation(() => {
+            throw new Error('the judge cannot be made');
+          });
+          return Promise.resolve(bed.open(1));
+        },
+      ],
+      [
+        'has a judge that gives up',
+        async (bed) => {
+          bed.detector.push.mockImplementation(() => {
+            throw new Error('the judge cannot tell');
+          });
+          const mic = bed.open(1);
+          await settle();
+          mic.feed(frame(0.1));
+          return mic;
+        },
+      ],
+    ];
+    it.each(FAILURES)(
+      'off and on: no answer is listened over when the microphone for it %s, as long as the conversation goes on',
+      async (_why, fail) => {
+        const bed = await talk();
+        await answered(bed);
+        await fail(bed);
+        await settle();
+
+        store().setSettings(OFF);
+        store().setSettings(TALKATIVE);
+        const second = await nextRequest(bed, bed.playing, 2);
+        await askAgain(bed, second, 1, deferred<void>());
+
+        expect(hoisted.openMic).toHaveBeenCalledTimes(3);
+        expect(ui()).toMatchObject({ speaking: true, listening: false });
+      },
+    );
+  });
 });
 
 describe('the voice system: the answer to the question of a task', () => {

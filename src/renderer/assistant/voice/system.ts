@@ -523,6 +523,9 @@ export function createVoiceSystem({ bridge, submit, answer, barge }: VoiceSystem
     // The words are for the `speak` that this answer leads to, if the machine still wants them: after a stop it does not.
     said = words;
     try {
+      // Whether the answer is listened over is looked at again for each answer: the switch turned on in the middle of a conversation
+      // is for the next answer, and not for the next conversation. (A microphone that failed is not undone by it: see the machine.)
+      if (words !== null && bargeWanted()) dispatch({ type: 'bargeAllowed', epoch });
       dispatch({ type: 'answered', epoch, spoken: words !== null, now: Date.now() });
     } finally {
       said = null;
@@ -926,7 +929,7 @@ export function createVoiceSystem({ bridge, submit, answer, barge }: VoiceSystem
     // The judge hears 16 kHz: a microphone that could not be had at that rate (the device has none) is no one to listen over an answer.
     if (opened.sampleRate !== BARGE_RATE) {
       opened.stop();
-      dispatch({ type: 'monitorLost', epoch });
+      dispatch({ type: 'monitorFailed', epoch });
       return;
     }
     const mic = switchable(opened);
@@ -942,12 +945,12 @@ export function createVoiceSystem({ bridge, submit, answer, barge }: VoiceSystem
           heard.push(...frames);
           dispatch({ type: 'barge', epoch, now: Date.now() });
         },
-        onLost: () => dispatch({ type: 'monitorLost', epoch }),
+        onLost: () => dispatch({ type: 'monitorFailed', epoch }),
       });
     } catch {
       // The judge cannot be made: the microphone is let go of at once and the machine is told.
       opened.stop();
-      dispatch({ type: 'monitorLost', epoch });
+      dispatch({ type: 'monitorFailed', epoch });
       return;
     }
     monitor = { mic, heard };
