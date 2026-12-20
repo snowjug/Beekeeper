@@ -28,6 +28,8 @@ const SIGNAL = new AbortController().signal;
 
 const rect = (x: number, y: number, width = 80, height = 24) => ({ x, y, width, height });
 const WHERE = rect(100, 80, 900, 600);
+/** Where a box of words lies in the window: no matter to what is held here, but every box has a place. */
+const BOX = rect(120, 100, 600, 400);
 const TARGET: ReadTarget = { id: '197432', pid: 4242, bounds: WHERE };
 
 const control = (
@@ -464,8 +466,8 @@ describe('what an app chose to call things', () => {
           control('Forward', 'Button', { x: 10, y: 50 }),
         ],
         texts: [
-          { control: 'Body', text: 'Hello\u200b there' },
-          { control: 'Note', text: 'Plain words' },
+          { control: 'Body', text: 'Hello\u200b there', ...BOX },
+          { control: 'Note', text: 'Plain words', ...BOX },
         ],
       }),
     );
@@ -504,7 +506,7 @@ describe('what an app chose to call things', () => {
   });
 
   it('reads the words of the window: at most a few blocks, each cut to a length, with their line breaks and nothing hidden', async () => {
-    const block = (control: string, text: string) => ({ control, text });
+    const block = (control: string, text: string) => ({ control, text, ...BOX });
     const { reader } = setup(
       reply({
         texts: [
@@ -524,8 +526,47 @@ describe('what an app chose to call things', () => {
     expect(window.textCut).toBe(true);
   });
 
+  it('keeps where the box of the words is, in whole pixels, with the words', async () => {
+    const { reader } = setup(
+      reply({
+        texts: [
+          { control: 'Body', text: 'hello', x: 120.4, y: 99.6, width: 600.2, height: 399.8 },
+          { control: 'Note', text: 'there', ...rect(900, 700, 30, 20) },
+        ],
+      }),
+    );
+    const window = await reader.read(TARGET, SIGNAL);
+    expect(window.texts).toEqual([
+      { control: 'Body', text: 'hello', rect: { x: 120, y: 100, width: 600, height: 400 } },
+      { control: 'Note', text: 'there', rect: rect(900, 700, 30, 20) },
+    ]);
+  });
+
+  it.each([
+    ['no width', { ...BOX, width: 0 }],
+    ['a negative height', { ...BOX, height: -4 }],
+    ['a size that no screen has', { ...BOX, width: 90_000 }],
+    ['a place that is beyond any screen', { ...BOX, x: 1e12 }],
+  ])(
+    'does not keep the words of a box that has %s, since whether another window lies over it cannot be told, and says that words were left out',
+    async (_what, place) => {
+      const { reader } = setup(
+        reply({
+          texts: [
+            { control: 'Lost', text: 'nowhere', ...place },
+            { control: 'Body', text: 'kept', ...BOX },
+          ],
+        }),
+      );
+      const window = await reader.read(TARGET, SIGNAL);
+      expect(window.texts.map((text) => text.control)).toEqual(['Body']);
+      expect(window.textCut).toBe(true);
+      expect(JSON.stringify(window)).not.toContain('nowhere');
+    },
+  );
+
   it('does not pass on the words of a box whose name says that it holds a secret, however the name is written, and says that words were left out', async () => {
-    const block = (control: string, text: string) => ({ control, text });
+    const block = (control: string, text: string) => ({ control, text, ...BOX });
     const { reader } = setup(
       reply({
         texts: [
@@ -539,13 +580,13 @@ describe('what an app chose to call things', () => {
       }),
     );
     const window = await reader.read(TARGET, SIGNAL);
-    expect(window.texts).toEqual([{ control: 'Notes', text: 'visible words' }]);
+    expect(window.texts).toEqual([{ control: 'Notes', text: 'visible words', rect: BOX }]);
     expect(window.textCut).toBe(true);
     expect(window.concealed).toBe('');
   });
 
   it('does not pass on the words of a box whose name has the words of a secret a line, a tab or a run of spaces apart, or a Turkish capital I', async () => {
-    const block = (control: string, text: string) => ({ control, text });
+    const block = (control: string, text: string) => ({ control, text, ...BOX });
     const { reader } = setup(
       reply({
         texts: [
@@ -560,13 +601,18 @@ describe('what an app chose to call things', () => {
       }),
     );
     const window = await reader.read(TARGET, SIGNAL);
-    expect(window.texts).toEqual([{ control: 'Notes', text: 'visible words' }]);
+    expect(window.texts).toEqual([{ control: 'Notes', text: 'visible words', rect: BOX }]);
     expect(window.textCut).toBe(true);
     expect(JSON.stringify(window)).not.toContain('visible-sensitive-value');
   });
 
   it('does not pass on the words of a box that something else than its name says holds a secret: its id, its help or its label, as the helper names them', async () => {
-    const block = (control: string, named: string[], text: string) => ({ control, named, text });
+    const block = (control: string, named: string[], text: string) => ({
+      control,
+      named,
+      text,
+      ...BOX,
+    });
     const { reader } = setup(
       reply({
         texts: [
@@ -580,12 +626,12 @@ describe('what an app chose to call things', () => {
       }),
     );
     const window = await reader.read(TARGET, SIGNAL);
-    expect(window.texts).toEqual([{ control: 'Notes', text: 'visible words' }]);
+    expect(window.texts).toEqual([{ control: 'Notes', text: 'visible words', rect: BOX }]);
     expect(window.textCut).toBe(true);
   });
 
   it('keeps the words of a box whose name only looks like one that holds a secret', async () => {
-    const block = (control: string, text: string) => ({ control, text });
+    const block = (control: string, text: string) => ({ control, text, ...BOX });
     const { reader } = setup(
       reply({ texts: [block('Spinning notes', 'round'), block('Pinned items', 'kept')] }),
     );
@@ -595,7 +641,12 @@ describe('what an app chose to call things', () => {
   });
 
   it('does not pass on the words of a box named recovery key, or by an api key with a non-breaking hyphen, in its name or in the names that the helper judged it by', async () => {
-    const block = (control: string, named: string[], text: string) => ({ control, named, text });
+    const block = (control: string, named: string[], text: string) => ({
+      control,
+      named,
+      text,
+      ...BOX,
+    });
     const { reader } = setup(
       reply({
         texts: [
@@ -607,7 +658,7 @@ describe('what an app chose to call things', () => {
       }),
     );
     const window = await reader.read(TARGET, SIGNAL);
-    expect(window.texts).toEqual([{ control: 'Notes', text: 'visible words' }]);
+    expect(window.texts).toEqual([{ control: 'Notes', text: 'visible words', rect: BOX }]);
     expect(window.textCut).toBe(true);
     expect(JSON.stringify(window)).not.toMatch(/one two three|sk-abc|123456/);
   });
@@ -709,6 +760,7 @@ describe('when the helper does not deliver', () => {
     ['controls that are not a list', reply({ controls: 'many' })],
     ['a rectangle that is not a number', reply({ window: { ...reply().window, x: 'left' } })],
     ['a rectangle of infinity', reply({ window: { ...reply().window, width: Infinity } })],
+    ['words of a box that has no place', reply({ texts: [{ control: 'Body', text: 'hello' }] })],
   ])('does not trust a reply of %s', async (_what, answer) => {
     const { reader, logger } = setup(answer);
     expect(await codeOf(reader.read(TARGET, SIGNAL))).toBe('failed');
@@ -767,6 +819,10 @@ describe('whatever the helper says', () => {
     const texts = random.list(0, 8, () => ({
       control: random.text(0, 200),
       text: random.text(0, 9000),
+      x: random.int(-3000, 5000),
+      y: random.int(-3000, 5000),
+      width: random.int(-5, 900),
+      height: random.int(-5, 900),
     }));
     return {
       window,
@@ -820,6 +876,8 @@ describe('whatever the helper says', () => {
           expect(Array.from(text.text).length).toBeLessThanOrEqual(MAX_UI_TEXT_CHARS);
           expect(countHidden(text.text)).toBe(0);
           expect(text.text).not.toBe('');
+          expect(text.rect.width).toBeGreaterThan(0);
+          expect(text.rect.height).toBeGreaterThan(0);
         }
         const rows = window.controls.map((one) =>
           Math.floor((one.rect.y + one.rect.height / 2) / 12),

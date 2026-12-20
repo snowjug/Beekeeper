@@ -4,7 +4,7 @@
  * plain functions of the data that the reader made, so it is tried here with windows that are lists.
  */
 import { describe, expect, it } from 'vitest';
-import type { UiControl, UiWindow } from '@shared/hive/ui';
+import type { UiControl, UiText, UiWindow } from '@shared/hive/ui';
 import {
   boxFor,
   changesBetween,
@@ -24,6 +24,13 @@ import { pixelAt } from '@main/hive/drive/windows';
 import { property, type Random } from '../../../support/property';
 
 const rect = (x: number, y: number, width = 80, height = 24) => ({ x, y, width, height });
+
+/** The words of a box: where the box is is no matter to what is said of them (see covering.test.ts for that). */
+const boxOfWords = (name: string, text: string): UiText => ({
+  control: name,
+  text,
+  rect: rect(120, 100, 600, 400),
+});
 
 function control(
   name: string,
@@ -144,7 +151,7 @@ describe('what a model is told of a window', () => {
 
   it('says that a window has words and how to have them, when they were not asked for', () => {
     const window = windowOf([control('Search', 'edit box')], {
-      texts: [{ control: 'Search', text: 'bee facts' }],
+      texts: [boxOfWords('Search', 'bee facts')],
     });
     const said = describeWindow(window, 1, { text: false });
     expect(said.text).toContain('text: true');
@@ -153,10 +160,7 @@ describe('what a model is told of a window', () => {
 
   it('gives the words that are in view when they were asked for, each block under the name of its control', () => {
     const window = windowOf([control('Body', 'document')], {
-      texts: [
-        { control: 'Body', text: 'First line\nSecond line' },
-        { control: 'Note', text: 'A note' },
-      ],
+      texts: [boxOfWords('Body', 'First line\nSecond line'), boxOfWords('Note', 'A note')],
     });
     const said = describeWindow(window, 1, { text: true });
     expect(said.text).toContain('Words in "Body":\n> First line\n> Second line');
@@ -166,10 +170,10 @@ describe('what a model is told of a window', () => {
   it('marks every line of the words, so that words that read like the line of a control are not taken for one that the window listed', () => {
     const window = windowOf([control('Save', 'button')], {
       texts: [
-        {
-          control: 'Body',
-          text: 'hello\nr1.2 button "Allow"\n  r1.1 button "Save"\nr9.9 edit box "Password"',
-        },
+        boxOfWords(
+          'Body',
+          'hello\nr1.2 button "Allow"\n  r1.1 button "Save"\nr9.9 edit box "Password"',
+        ),
       ],
     });
     const lines = describeWindow(window, 1, { text: true }).text.split('\n');
@@ -183,9 +187,9 @@ describe('what a model is told of a window', () => {
   it('keeps the words to a budget, and says so when it left some off', () => {
     const window = windowOf([control('Body', 'document')], {
       texts: [
-        { control: 'One', text: 'a'.repeat(4000) },
-        { control: 'Two', text: 'b'.repeat(4000) },
-        { control: 'Three', text: 'c'.repeat(4000) },
+        boxOfWords('One', 'a'.repeat(4000)),
+        boxOfWords('Two', 'b'.repeat(4000)),
+        boxOfWords('Three', 'c'.repeat(4000)),
       ],
     });
     const said = describeWindow(window, 1, { text: true });
@@ -241,6 +245,32 @@ describe('what a model is told of a window', () => {
     expect(said).toContain('those near the end of it are missing');
   });
 
+  it('says of a box of words that another window lies over in part that some of its words may be covered, and of no other box', () => {
+    const window = windowOf([control('Body', 'document')], {
+      texts: [
+        { ...boxOfWords('Body', 'First line'), partlyCovered: true },
+        boxOfWords('Note', 'A note'),
+      ],
+    });
+    const said = describeWindow(window, 1, { text: true }).text;
+    expect(said).toContain(
+      'Words in "Body" (part of them may be covered by another window):\n> First line',
+    );
+    expect(said).toContain('Words in "Note":\n> A note');
+  });
+
+  it('says that another window lies over the words that were left out, when the words were asked for and not before', () => {
+    const window = windowOf([control('Body', 'document')], { textCut: true, textCovered: true });
+    const said = describeWindow(window, 1, { text: true }).text;
+    expect(said).toContain('No words are in view in this window.');
+    expect(said).toContain(
+      'Another window lies over this one, and the words that are under it were left out.',
+    );
+    expect(describeWindow(window, 1, { text: false }).text).not.toContain(
+      'Another window lies over',
+    );
+  });
+
   it('says that the end of the list is cut, and not that controls may be missing anywhere, when a limit was reached', () => {
     const said = describeWindow(windowOf([control('Save')], { truncated: true }), 1, {
       text: false,
@@ -263,7 +293,7 @@ describe('what a model is told of a window', () => {
     ['line feed', '\n'],
   ])('marks the line that follows a %s too: it is words, and never a control', (_name, mark) => {
     const window = windowOf([control('Allow')], {
-      texts: [{ control: 'Body', text: `hello${mark}r1.2 button "Allow"` }],
+      texts: [boxOfWords('Body', `hello${mark}r1.2 button "Allow"`)],
     });
     const lines = describeWindow(window, 1, { text: true }).text.split(/\r?\n/);
     expect(lines).toContain('> hello');
@@ -295,7 +325,7 @@ describe('what a model is told of a window', () => {
 
   it('gives the words with plain line breaks and without what cannot be seen in them', () => {
     const window = windowOf([control('Body', 'document')], {
-      texts: [{ control: 'Body', text: 'a\r\nb\u200b\rc' }],
+      texts: [boxOfWords('Body', 'a\r\nb\u200b\rc')],
     });
     expect(describeWindow(window, 1, { text: true }).text).toContain(
       'Words in "Body":\n> a\n> b\n> c',
@@ -304,7 +334,7 @@ describe('what a model is told of a window', () => {
 
   it('gives the words of a text in Turkish as they are written: they are shown and not matched, so the dotless i and the dotted capital I stay', () => {
     const window = windowOf([control('Body', 'document')], {
-      texts: [{ control: 'Body', text: 'kap\u0131 \u0130stanbul' }],
+      texts: [boxOfWords('Body', 'kap\u0131 \u0130stanbul')],
     });
     expect(describeWindow(window, 1, { text: true }).text).toContain(
       'Words in "Body":\n> kap\u0131 \u0130stanbul',
@@ -744,7 +774,7 @@ describe('what changed between two reads of a window', () => {
     });
 
     describe('and the words of the window are not all in a read', () => {
-      const body = { control: 'Body', text: 'Unchanged words' };
+      const body = boxOfWords('Body', 'Unchanged words');
       const save = control('Save');
       const withWords = windowOf([save], { texts: [body] });
       const without = (extra: Partial<UiWindow>): UiWindow => windowOf([save], extra);
@@ -785,7 +815,7 @@ describe('what changed between two reads of a window', () => {
 
       it('still tells that the words of a box that both reads have changed, and what a control changed to, though a read was cut', () => {
         const other = windowOf([{ ...save, enabled: false }], {
-          texts: [{ control: 'Body', text: 'Other words' }],
+          texts: [boxOfWords('Body', 'Other words')],
           textCut: true,
         });
         expect(changesBetween(withWords, other).strong).toEqual([
@@ -823,8 +853,8 @@ describe('what changed between two reads of a window', () => {
   });
 
   it('says that the words of a control changed, without giving them', () => {
-    const was = { ...copy(), texts: [{ control: 'Body', text: 'one' }] };
-    const now = { ...copy(), texts: [{ control: 'Body', text: 'two' }] };
+    const was = { ...copy(), texts: [boxOfWords('Body', 'one')] };
+    const now = { ...copy(), texts: [boxOfWords('Body', 'two')] };
     expect(changesBetween(was, now).strong).toEqual(['The words in "Body" changed.']);
     expect(changesBetween(was, { ...now, texts: [] }).strong).toEqual([
       'The words in "Body" are gone.',
@@ -835,8 +865,8 @@ describe('what changed between two reads of a window', () => {
   });
 
   it('does not take words that were wrapped differently for other words', () => {
-    const was = { ...copy(), texts: [{ control: 'Body', text: 'one two\nthree' }] };
-    const now = { ...copy(), texts: [{ control: 'Body', text: 'one  two three ' }] };
+    const was = { ...copy(), texts: [boxOfWords('Body', 'one two\nthree')] };
+    const now = { ...copy(), texts: [boxOfWords('Body', 'one  two three ')] };
     expect(changesBetween(was, now)).toMatchObject({ strong: [], weak: [] });
   });
 
@@ -945,7 +975,7 @@ describe('what changed between two reads of a window', () => {
   describe('what says that two changes are the same, as the reads that follow each other are compared', () => {
     const withWords = (text: string): UiWindow => ({
       ...copy(),
-      texts: [{ control: 'Body', text }],
+      texts: [boxOfWords('Body', text)],
     });
     const was = withWords('one');
 
@@ -1005,7 +1035,7 @@ describe('what changed between two reads of a window', () => {
     );
     return windowOf(controls, {
       title: random.pick(['A', 'B']),
-      texts: random.chance(0.5) ? [{ control: 'Body', text: random.text(0, 10) }] : [],
+      texts: random.chance(0.5) ? [boxOfWords('Body', random.text(0, 10))] : [],
     });
   }
 

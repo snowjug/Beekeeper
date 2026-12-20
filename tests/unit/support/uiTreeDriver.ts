@@ -509,7 +509,16 @@ export interface WalkText {
   control: string;
   named: string[];
   text: string;
+  /** Where the box is that holds the words, in the pixels of the screen. */
+  x: number;
+  y: number;
+  width: number;
+  height: number;
 }
+
+/** A box with its words as far as a case says of it: where the box is is not looked at when the case leaves it out. */
+export type WalkTextFact = Pick<WalkText, 'control' | 'named' | 'text'> &
+  Partial<Pick<WalkText, 'x' | 'y' | 'width' | 'height'>>;
 
 /** What the reply of the script is held to. What a case leaves out is held to be nothing: no word cut, nothing cut short. */
 export interface WalkFacts {
@@ -517,7 +526,7 @@ export interface WalkFacts {
   listed?: readonly string[];
   /** The controls that the reply lists, as far as each of them says (a field that is left out is not looked at). */
   controls?: readonly Partial<WalkControl>[];
-  texts?: readonly WalkText[];
+  texts?: readonly WalkTextFact[];
   /** What the boxes that were given words were asked for, by id (a box that is left out is not looked at). */
   asked?: Readonly<Record<string, readonly string[]>>;
   /** A limit of the walk was reached (controls, nodes visited, time, depth): what is after it was not read. */
@@ -1198,6 +1207,48 @@ export const WALK_CASES: readonly WalkCase[] = [
       listed: ['Label', 'Field'],
       texts: [{ control: 'Field', named: ['Field'], text: 'typed\n' }],
       asked: { Label: [], Field: ['text'] },
+    },
+  },
+  {
+    key: 'a box that gives words says where it is, in the pixels of the screen, next to them: the place of the box, and not of the window or of another box',
+    nodes: [
+      {
+        id: 'Notes',
+        parent: 'root',
+        kind: 'Edit',
+        rect: place(30, 40, 500, 300),
+        ranges: ['hello'],
+      },
+      {
+        id: 'Doc',
+        parent: 'root',
+        kind: 'Document',
+        rect: place(560, 70, 640, 480),
+        ranges: ['A page'],
+      },
+    ],
+    facts: {
+      listed: ['Notes', 'Doc'],
+      texts: [
+        {
+          control: 'Notes',
+          named: ['Notes'],
+          text: 'hello\n',
+          x: 30,
+          y: 40,
+          width: 500,
+          height: 300,
+        },
+        {
+          control: 'Doc',
+          named: ['Doc'],
+          text: 'A page\n',
+          x: 560,
+          y: 70,
+          width: 640,
+          height: 480,
+        },
+      ],
     },
   },
   // PowerShell gives $null, and no error, for a property that cannot be read. The password flag, the name, the id, the help text and
@@ -1894,7 +1945,7 @@ export function walkObserved(
             only(control, Object.keys(wanted[at] ?? {})),
           ),
         }),
-    texts: reply.texts,
+    texts: reply.texts.map((one, at) => only(one, Object.keys(facts.texts?.[at] ?? {}))),
     ...(facts.asked === undefined ? {} : { asked: only(walk.asked, Object.keys(facts.asked)) }),
     truncated: reply.truncated,
     failed: reply.failed,

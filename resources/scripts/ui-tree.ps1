@@ -42,8 +42,11 @@ param(
 #
 #   data: {"window":{"handle","pid","title","titleEnd","app","x","y","width","height"},
 #          "controls":[{"id","name","kind","x","y","width","height","enabled","focused","state","nameCut"}],
-#          "texts":[{"control","text"}], "truncated":true|false, "failed":true|false, "withheld":true|false, "textCut":true|false,
-#          "unreadable":true|false}
+#          "texts":[{"control","named","text","x","y","width","height"}], "truncated":true|false, "failed":true|false,
+#          "withheld":true|false, "textCut":true|false, "unreadable":true|false}
+#
+# Each box that gives words says where it is (the place of the box, in the same pixels as the rest): the caller judges from it
+# whether another window lies over the box, which is no business of this program.
 #
 # Rectangles are in the pixels of the screen (this program is made aware of the screen's scaling first, or Windows would
 # hand back scaled ones), the same pixels as the window probe's. No cmdlet that changes anything is used; nothing is
@@ -415,7 +418,7 @@ while (($queue.Count -gt 0 -or $later.Count -gt 0) -and -not $truncated) {
                 $named = (@(Get-Names $info | Where-Object { -not [string]::IsNullOrEmpty($_) } |
                   ForEach-Object { ConvertTo-JsonString (Cut-Text ([string]$_) $maxNameChars) })) -join ','
                 $texts.Add('{"control":' + (ConvertTo-JsonString $name) + ',"named":[' + $named + '],"text":' +
-                  (ConvertTo-JsonString (Cut-Text $words $charLimit)) + '}')
+                  (ConvertTo-JsonString (Cut-Text $words $charLimit)) + ',' + (Get-RectJson $rect) + '}')
               }
             } else {
               $textCut = $true

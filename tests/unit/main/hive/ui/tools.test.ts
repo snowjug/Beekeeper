@@ -9,15 +9,22 @@
 import { existsSync } from 'node:fs';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { GuardianSchema } from '@shared/guardian/policy';
-import type { DesktopAction, EngineState, ScreenView, Shape, WindowInfo } from '@shared/hive/drive';
-import type { UiControl, UiWindow } from '@shared/hive/ui';
+import type {
+  DesktopAction,
+  EngineState,
+  PixelRect,
+  ScreenView,
+  Shape,
+  WindowInfo,
+} from '@shared/hive/drive';
+import type { UiControl, UiRect, UiText, UiWindow } from '@shared/hive/ui';
 import { allCommands } from '@main/commands';
 import { AuditLog } from '@main/guardian/audit';
 import { Guardian } from '@main/guardian/gate';
 import { EmergencyStop } from '@main/guardian/stop';
 import { DesktopError, type DesktopPort, type ObserveOptions } from '@main/hive/drive/ports';
 import { createDriveTools } from '@main/hive/drive/tools';
-import { pixelAt } from '@main/hive/drive/windows';
+import { pixelAt, type ProbedWindow } from '@main/hive/drive/windows';
 import { createToolRunner } from '@main/hive/tools/executor';
 import { Toolbox } from '@main/hive/tools/toolbox';
 import {
@@ -117,6 +124,14 @@ const SAVE = control('Save', 'button', {
 const OPEN = control('Open', 'button', {
   id: '7.2',
   rect: { x: 300, y: 300, width: 80, height: 24 },
+});
+
+/** The words of a box that fills the middle of the window of the picture (see covering.test.ts for where a box lies). */
+const BODY_RECT = { x: 100, y: 100, width: 800, height: 400 };
+const boxOfWords = (name: string, text: string, rect: UiRect = BODY_RECT): UiText => ({
+  control: name,
+  text,
+  rect,
 });
 
 /** The engine, in memory: it shows one picture, and records the marks that it was asked to draw. */
@@ -371,7 +386,7 @@ describe('reading the window in front', () => {
     const { run, task, reader } = await started();
     reader.answers = [
       readOf([SAVE, OPEN], {
-        texts: [{ control: 'Body', text: 'Dear Priya,\nthe report is ready.' }],
+        texts: [boxOfWords('Body', 'Dear Priya,\nthe report is ready.')],
       }),
     ];
     const found = await run(task, 'read_window', { find: 'save', text: true });
@@ -522,6 +537,146 @@ describe('reading the window in front', () => {
     expect(outcome.status).toBe('refused');
     expect(outcome.observation).toContain('switched off');
     expect(reader.calls).toHaveLength(0);
+  });
+
+  describe('the words that lie under another window are not words in view', () => {
+    const WORDS = boxOfWords('Body', 'Dear Priya,\nthe report is ready.');
+    /** A window of the user's that is always on top, as a calculator that is pinned: over what lies behind it. */
+    const pinned = (bounds: PixelRect, extra: Partial<ProbedWindow> = {}): ProbedWindow =>
+      win('calc', 'Calculator', bounds, { topmost: true, ...extra });
+    /** Over the whole of the box of the words, which lies from 100,100 to 900,500. */
+    const OVER_ALL: PixelRect = { x: 50, y: 50, width: 900, height: 500 };
+    /** Over the right side of the box only. */
+    const OVER_RIGHT: PixelRect = { x: 600, y: 0, width: 400, height: 700 };
+
+    /** The window of the user, which has the keys, among others in the order that is given (the first lies on top). */
+    async function reading(order: (notepad: ProbedWindow) => ProbedWindow[]) {
+      const notepad = win('notepad', 'Untitled - Notepad');
+      const windows = new FakeWindows(order(notepad));
+      windows.front = notepad;
+      const made = await started({ windows });
+      made.reader.answers = [readOf([SAVE, OPEN], { texts: [WORDS] })];
+      return { ...made, notepad, windows };
+    }
+
+    it('leaves out the words of a box that a window lies wholly over, says so, and still lists the controls', async () => {
+      const { run, task } = await reading((notepad) => [pinned(OVER_ALL), notepad]);
+      const outcome = await run(task, 'read_window', { text: true });
+      expect(outcome.status).toBe('done');
+      expect(outcome.observation).not.toContain('Dear Priya');
+      expect(outcome.observation).toContain('No words are in view in this window.');
+      expect(outcome.observation).toContain(
+        'Another window lies over this one, and the words that are under it were left out.',
+      );
+      expect(outcome.observation).toContain('button "Save"');
+    });
+
+    it('gives the words of a box that a window lies over in part, and says that some of them may be covered', async () => {
+      const { run, task } = await reading((notepad) => [pinned(OVER_RIGHT), notepad]);
+      const outcome = await run(task, 'read_window', { text: true });
+      expect(outcome.observation).toContain(
+        'Words in "Body" (part of them may be covered by another window):\n> Dear Priya,\n> the report is ready.',
+      );
+      expect(outcome.observation).not.toContain('were left out');
+    });
+
+    it('gives all the words of a box that spans the whole window when a dialog lies over a part of it, with the note: which words lie where is not told, so those under the dialog are given too', async () => {
+      const spanning = boxOfWords('Body', 'Dear Priya,\nthe report is ready.', SCREEN_BOUNDS);
+      const { run, task, reader } = await reading((notepad) => [
+        pinned({ x: 400, y: 200, width: 300, height: 200 }),
+        notepad,
+      ]);
+      reader.answers = [readOf([SAVE, OPEN], { texts: [spanning] })];
+      const outcome = await run(task, 'read_window', { text: true });
+      expect(outcome.observation).toContain(
+        'Words in "Body" (part of them may be covered by another window):\n> Dear Priya,\n> the report is ready.',
+      );
+      expect(outcome.observation).not.toContain('were left out');
+    });
+
+    it('gives the words as they are when the windows that lie over do not reach the box', async () => {
+      const { run, task } = await reading((notepad) => [
+        pinned({ x: 0, y: 600, width: 1280, height: 120 }),
+        notepad,
+      ]);
+      const outcome = await run(task, 'read_window', { text: true });
+      expect(outcome.observation).toContain('Words in "Body":\n> Dear Priya,');
+      expect(outcome.observation).not.toContain('covered');
+      expect(outcome.observation).not.toContain('lies over');
+    });
+
+    it('does not count a window of Beekeeper’s own: the user put it there, and knows it', async () => {
+      const { run, task } = await reading((notepad) => [
+        pinned(OVER_ALL, { own: true, app: 'beekeeper', title: 'Beekeeper' }),
+        notepad,
+      ]);
+      const outcome = await run(task, 'read_window', { text: true });
+      expect(outcome.observation).toContain('Words in "Body":\n> Dear Priya,');
+      expect(outcome.observation).not.toContain('lies over');
+    });
+
+    it('counts a window that lets every click through, which is drawn all the same, and is not Beekeeper’s', async () => {
+      const { run, task } = await reading((notepad) => [
+        pinned(OVER_ALL, { clickThrough: true }),
+        notepad,
+      ]);
+      const outcome = await run(task, 'read_window', { text: true });
+      expect(outcome.observation).not.toContain('Dear Priya');
+      expect(outcome.observation).toContain('lies over this one');
+    });
+
+    it('does not count a window that lies behind the one that was read', async () => {
+      const { run, task } = await reading((notepad) => [notepad, pinned(OVER_ALL)]);
+      const outcome = await run(task, 'read_window', { text: true });
+      expect(outcome.observation).toContain('Words in "Body":\n> Dear Priya,');
+      expect(outcome.observation).not.toContain('lies over');
+    });
+
+    it('counts a window that lies over the window that is read when a window of Beekeeper’s own has the keys', async () => {
+      const settings = win('beekeeper', 'Settings', SCREEN_BOUNDS, { own: true });
+      const notepad = win('notepad', 'Untitled - Notepad');
+      const windows = new FakeWindows([settings, pinned(OVER_ALL), notepad]);
+      windows.front = settings;
+      const { run, task, reader } = await started({ windows });
+      reader.answers = [readOf([SAVE, OPEN], { texts: [WORDS] })];
+      const outcome = await run(task, 'read_window', { text: true });
+      expect(reader.calls[0]?.target.id).toBe(notepad.id);
+      expect(outcome.observation).not.toContain('Dear Priya');
+      expect(outcome.observation).toContain('lies over this one');
+    });
+
+    it('counts a window that came to lie over the box while the window was read', async () => {
+      const { run, task, reader, windows, notepad } = await reading((one) => [one]);
+      reader.whileReading = () => {
+        windows.windows = [pinned(OVER_ALL), notepad];
+      };
+      const outcome = await run(task, 'read_window', { text: true });
+      expect(outcome.status).toBe('done');
+      expect(outcome.observation).not.toContain('Dear Priya');
+      expect(outcome.observation).toContain('lies over this one');
+    });
+
+    it('counts a window that lay over the box when the window was read, and was gone when it was done', async () => {
+      const { run, task, reader, windows, notepad } = await reading((one) => [
+        pinned(OVER_ALL),
+        one,
+      ]);
+      reader.whileReading = () => {
+        windows.windows = [notepad];
+      };
+      const outcome = await run(task, 'read_window', { text: true });
+      expect(outcome.observation).not.toContain('Dear Priya');
+    });
+
+    it('counts the windows that lie over together: two that lie side by side cover the box between them', async () => {
+      const { run, task } = await reading((notepad) => [
+        pinned({ x: 0, y: 0, width: 500, height: 720 }),
+        pinned({ x: 500, y: 0, width: 500, height: 720 }),
+        notepad,
+      ]);
+      const outcome = await run(task, 'read_window', { text: true });
+      expect(outcome.observation).not.toContain('Dear Priya');
+    });
   });
 
   describe('when the window or the user changes meanwhile, nothing that was read is used', () => {
@@ -1125,7 +1280,7 @@ describe('waiting for a change', () => {
   });
 
   it('does not take a change for one that stays when it is another each time: words that keep changing', async () => {
-    const words = (text: string) => readOf([SAVE, OPEN], { texts: [{ control: 'Body', text }] });
+    const words = (text: string) => readOf([SAVE, OPEN], { texts: [boxOfWords('Body', text)] });
     const { run, task } = await watching(
       [words('10%'), words('20%'), words('30%'), words('40%'), words('50%'), words('60%')],
       { baseline: words('0%') },
@@ -1295,7 +1450,7 @@ describe('waiting for a change', () => {
       'does not say that words are gone, nor that something changed, when the controls are as they were and the later read is %s without them',
       async (_what, extra) => {
         const { run, task } = await watching([readOf([SAVE, OPEN], extra)], {
-          baseline: readOf([SAVE, OPEN], { texts: [{ control: 'Body', text: 'Unchanged words' }] }),
+          baseline: readOf([SAVE, OPEN], { texts: [boxOfWords('Body', 'Unchanged words')] }),
         });
         const outcome = await run(task, 'wait_for_change', { seconds: SECONDS });
         expect(outcome.observation).not.toContain('are gone');
@@ -1318,6 +1473,24 @@ describe('waiting for a change', () => {
         expect(outcome.observation).not.toContain('Nothing changed');
       },
     );
+
+    it('does not say that nothing changed, nor that the words are gone, when a window came to lie over the words that it watches', async () => {
+      const notepad = win('notepad', 'Untitled - Notepad');
+      const windows = new FakeWindows([notepad]);
+      const words = readOf([SAVE, OPEN], { texts: [boxOfWords('Body', 'Unchanged words')] });
+      const { run, task } = await watching([words], {
+        options: { windows },
+        baseline: words,
+      });
+      windows.windows = [win('calc', 'Calculator', SCREEN_BOUNDS, { topmost: true }), notepad];
+      windows.front = notepad;
+      const outcome = await run(task, 'wait_for_change', { seconds: SECONDS });
+      expect(outcome.observation).not.toContain('Nothing changed');
+      expect(outcome.observation).not.toContain('are gone');
+      expect(outcome.observation).not.toContain('Something changed');
+      expect(outcome.observation).toContain('the words under another window were left out');
+      expect(outcome.observation).toContain('not known whether the rest changed');
+    });
 
     it('does not take a read that could not be made for a comparison, and goes on when the next one can be made', async () => {
       const { run, task } = await watching([readOf([], { unreadable: true }), switched, switched]);

@@ -97,6 +97,13 @@ export interface UiText {
   /** The name of the control that holds them. */
   control: string;
   text: string;
+  /** Where the control is that holds them, in the pixels of the screen: what tells whether another window lies over it. */
+  rect: UiRect;
+  /**
+   * Another window lies over part of the control, so that some of the words may not be in view: they are all given, since
+   * what the program says of them does not say which lie where. Left out when none does.
+   */
+  partlyCovered?: true;
 }
 
 export interface UiWindow {
@@ -125,8 +132,10 @@ export interface UiWindow {
    * is true too, as far as what is missing goes). Left out when nothing was.
    */
   withheld?: true;
-  /** There were more words in the window than were read. */
+  /** There were more words in the window than were read, or words that lie wholly under another window were left out. */
   textCut: boolean;
+  /** Words were left out because another window lies wholly over the control that holds them (`textCut` is true too). Left out when none were. */
+  textCovered?: true;
   /** Windows did not let Beekeeper read what is in the window (a program that runs with more rights, for one). */
   unreadable: boolean;
 }

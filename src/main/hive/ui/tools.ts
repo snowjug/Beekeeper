@@ -16,13 +16,14 @@ import { z } from 'zod';
 import type { CommandResult, TextCard } from '@shared/cards';
 import type { ActionKind } from '@shared/guardian/actions';
 import { MAX_LABEL_CHARS, type PixelRect, type Shape, type WindowInfo } from '@shared/hive/drive';
-import type { UiControl, UiWindow } from '@shared/hive/ui';
+import type { UiControl, UiRect, UiWindow } from '@shared/hive/ui';
 import type { AnyCommandModule, RunContext } from '../../commands/types';
 import type { GateRequest } from '../../guardian/gate';
 import { DesktopError, type DesktopPort } from '../drive/ports';
 import type { ProbedWindow, WindowProbe } from '../drive/windows';
 import { line } from '../tools/text';
 import { defineTool, type HiveTool } from '../tools/types';
+import { leaveOutCovered } from './covering';
 import {
   boxFor,
   changesBetween,
@@ -157,7 +158,8 @@ interface TaskReads {
 }
 
 type Verdict = { ok: true } | { ok: false; message: string };
-type Front = { ok: true; window: ProbedWindow } | { ok: false; message: string };
+/** The window in front, and where the windows are that lie over it (the probe lists the windows from the top down). */
+type Front = { ok: true; window: ProbedWindow; above: UiRect[] } | { ok: false; message: string };
 type Got =
   | { ok: true; window: ProbedWindow; read: UiWindow }
   | { ok: false; other: boolean; message: string };
@@ -193,10 +195,18 @@ export function createUiTools(host: UiToolsHost): UiTools {
    * The window that has the keys is asked for after the list of windows, and what that look shows of it (its title above all)
    * is what it is by now: it is that record that is judged, and never the entry of the older list. When the two looks do not
    * agree on which window it is, nothing is judged on either.
+   *
+   * Where the windows are that lie over the window is told as well: Beekeeper's own are left out (the user put them there and
+   * sees them as Beekeeper's), and a mark that lets every click through is counted, since it is drawn all the same.
    */
   async function frontWindow(signal: AbortSignal): Promise<Front> {
     const visible = await host.windows.visible(signal);
     if (visible === null) return { ok: false, message: NO_WINDOW };
+    const above = (window: ProbedWindow): UiRect[] =>
+      visible
+        .slice(0, visible.indexOf(window))
+        .filter((one) => !one.own)
+        .map((one) => one.bounds);
     const usable = visible.filter((window) => !window.own && window.clickThrough !== true);
     const keys = await host.windows.foreground(signal);
     // Which window has the keys is what everything here rests on: when Windows does not say, no window is guessed at from the
@@ -207,7 +217,7 @@ export function createUiTools(host: UiToolsHost): UiTools {
       if (!sameWindow(keys, listed) || keys.own || keys.clickThrough === true) {
         return { ok: false, message: CHANGED_WHILE_READ };
       }
-      return { ok: true, window: keys };
+      return { ok: true, window: keys, above: above(listed) };
     }
     // A window of the user's has the keys and the list does not have it: it took them after the list was made, and no
     // other window is read for it.
@@ -217,7 +227,7 @@ export function createUiTools(host: UiToolsHost): UiTools {
     const front = usable.find((window) => window.topmost !== true);
     return front === undefined
       ? { ok: false, message: NOTHING_IN_FRONT }
-      : { ok: true, window: front };
+      : { ok: true, window: front, above: above(front) };
   }
 
   /** Whether a window may be read now: the screen is not switched off, its program is known, and it is not one that is never looked at. */
@@ -303,7 +313,12 @@ export function createUiTools(host: UiToolsHost): UiTools {
     if (!host.mayLookAt(namedBy(read, second.window))) {
       return { ok: false, other: false, message: host.words.offLimits };
     }
-    return { ok: true, window: second.window, read };
+    // Words that lie under a window that is over the window now, or was when the read began, are not words in view.
+    return {
+      ok: true,
+      window: second.window,
+      read: leaveOutCovered(read, [...first.above, ...second.above]),
+    };
   }
 
   /** What a read called its window, with the program that the probe named: the rules are held to both. */
@@ -710,7 +725,7 @@ export function createUiTools(host: UiToolsHost): UiTools {
             // compared: the window may have changed, or hold something that is not to be read, since.
             said = NOT_READABLE_WAIT;
           } else if (partial) {
-            said = `No change was seen in what was read in ${elapsed} ${elapsed === 1 ? 'second' : 'seconds'}, but not all of the window was read (it held more than was read, or a step of reading it failed), so it is not known whether the rest changed.`;
+            said = `No change was seen in what was read in ${elapsed} ${elapsed === 1 ? 'second' : 'seconds'}, but not all of the window was read (it held more than was read, a step of reading it failed, or the words under another window were left out), so it is not known whether the rest changed.`;
           } else {
             said = [
               `Nothing changed in the window in ${elapsed} ${elapsed === 1 ? 'second' : 'seconds'}.`,

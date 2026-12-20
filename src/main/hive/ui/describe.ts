@@ -195,7 +195,9 @@ function wordsOf(window: UiWindow): { text: string; cut: boolean } {
   let cut = false;
   const blocks: string[] = [];
   for (const block of window.texts) {
-    const head = `Words in ${nameOfWords(block.control)}:\n`;
+    const covered =
+      block.partlyCovered === true ? ' (part of them may be covered by another window)' : '';
+    const head = `Words in ${nameOfWords(block.control)}${covered}:\n`;
     if (left < head.length + 40) {
       cut = true;
       break;
@@ -279,6 +281,11 @@ export function describeWindow(
     lines.push(words.text === '' ? 'No words are in view in this window.' : words.text);
     if (words.cut) lines.push('Some of the words were left off to keep this short.');
     if (window.textCut) lines.push('Some words in the window were not read.');
+    if (window.textCovered === true) {
+      lines.push(
+        'Another window lies over this one, and the words that are under it were left out.',
+      );
+    }
   } else if (window.texts.length > 0) {
     lines.push('The window has words in view too: call read_window with text: true to read them.');
   }

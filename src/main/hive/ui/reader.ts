@@ -150,6 +150,7 @@ const ReplySchema = z.object({
          */
         named: z.array(z.string()).max(8).default([]),
         text: z.string(),
+        ...place,
       }),
     )
     .max(MAX_ENTRIES)
@@ -301,13 +302,19 @@ function textsOf(reply: Reply, hidden: Concealed): { texts: UiText[]; cut: boole
     }
     const text = cut(stripHidden(entry.text).trim(), MAX_UI_TEXT_CHARS);
     if (text === '') continue;
+    // Where the box is tells whether another window lies over it: words of a box that is nowhere that can be told are not kept.
+    const where = rectOf(entry);
+    if (!usable(where)) {
+      left = true;
+      continue;
+    }
     if (texts.length === MAX_UI_TEXTS) {
       left = true;
       break;
     }
     if (Array.from(entry.text).length > MAX_UI_TEXT_CHARS) left = true;
     hidden.note(entry.text, MAX_UI_TEXT_CHARS);
-    texts.push({ control: oneLine(entry.control, MAX_UI_NAME_CHARS, hidden), text });
+    texts.push({ control: oneLine(entry.control, MAX_UI_NAME_CHARS, hidden), text, rect: where });
   }
   return { texts, cut: left };
 }
