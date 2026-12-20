@@ -94,6 +94,12 @@ interface AnswerRoute extends Question {
   epoch: number;
 }
 
+/** What a start that waited for a download goes on with when it is done: the listening that was asked for, and the question that it was for. */
+interface Restart {
+  mode: 'one-shot' | 'conversation';
+  question: Question | null;
+}
+
 /** Whether the bar still shows this question, which is what its button is on. */
 function questionOpen(cards: readonly Card[], question: Question): boolean {
   return cards.some(
@@ -345,19 +351,20 @@ export function createVoiceSystem({ bridge, submit, answer, barge }: VoiceSystem
   };
 
   /**
-   * What goes on when the download that a start waited for is over: the listening that was asked for, for the question that the user
-   * was answering if that is still open (what is said is that answer and no request, as it was before the download), and for
-   * nothing when it is gone. A stop since the download was asked for (Esc, the bar closed) leaves the microphone shut.
+   * What goes on when the download that a start waited for is over: the listening that was asked for, a request or a conversation as it
+   * was asked for, and for the question that the user was answering if that is still open (what is said is that answer and no request,
+   * as it was before the download), and for nothing when it is gone. A stop since the download was asked for (Esc, the bar closed)
+   * leaves the microphone shut.
    */
-  const resumeAfterDownload = (epoch: number, question: Question | null): void => {
+  const resumeAfterDownload = (epoch: number, { mode, question }: Restart): void => {
     if (epoch !== loop.epoch) return;
-    if (question === null) void startListening('api');
+    if (question === null) void startListening('api', mode);
     else if (questionOpen(store.getState().cards, question)) {
       void startListening('api', 'one-shot', question);
     }
   };
 
-  const showDownloadNotice = (state: VoiceModelState, question: Question | null = null): void => {
+  const showDownloadNotice = (state: VoiceModelState, restart: Restart): void => {
     const downloading = state.state === 'downloading';
     const percent =
       state.totalBytes > 0 ? Math.round((state.receivedBytes / state.totalBytes) * 100) : 0;
@@ -372,34 +379,31 @@ export function createVoiceSystem({ bridge, submit, answer, barge }: VoiceSystem
         ? {}
         : {
             actionLabel: state.state === 'error' ? 'Retry' : 'Download',
-            onAction: () => void startModelDownload(question),
+            onAction: () => void startModelDownload(restart),
           }),
     });
   };
 
-  const startModelDownload = async (question: Question | null): Promise<void> => {
+  const startModelDownload = async (restart: Restart): Promise<void> => {
     progressOff?.();
     const epoch = loop.epoch;
     progressOff = bridge.on('voice:modelProgress', (state) => {
-      showDownloadNotice(state, question);
+      showDownloadNotice(state, restart);
       if (state.state === 'ready') {
         progressOff?.();
         progressOff = null;
         store.getState().setNotice(null);
-        resumeAfterDownload(epoch, question);
+        resumeAfterDownload(epoch, restart);
       }
     });
     const state = await bridge.invoke('voice:modelEnsure');
-    showDownloadNotice(state, question);
+    showDownloadNotice(state, restart);
   };
 
   const whisperPack = () =>
     whisperPackFor(store.getState().settings?.voice.whisperModel ?? 'small');
 
-  const showSpeechDownloadNotice = (
-    state: SpeechState | null,
-    question: Question | null = null,
-  ): void => {
+  const showSpeechDownloadNotice = (state: SpeechState | null, restart: Restart): void => {
     const entry = state?.packs[whisperPack()];
     const downloading = entry?.state === 'downloading' || entry?.state === 'verifying';
     const percent =
@@ -418,26 +422,26 @@ export function createVoiceSystem({ bridge, submit, answer, barge }: VoiceSystem
         ? {}
         : {
             actionLabel: failed ? 'Retry' : 'Download',
-            onAction: () => void startSpeechDownload(question),
+            onAction: () => void startSpeechDownload(restart),
           }),
     });
   };
 
-  const startSpeechDownload = async (question: Question | null): Promise<void> => {
+  const startSpeechDownload = async (restart: Restart): Promise<void> => {
     progressOff?.();
     const pack = whisperPack();
     const epoch = loop.epoch;
     progressOff = bridge.on('speech:state', (state) => {
-      showSpeechDownloadNotice(state, question);
+      showSpeechDownloadNotice(state, restart);
       if (state.packs[pack].state === 'ready') {
         progressOff?.();
         progressOff = null;
         store.getState().setNotice(null);
-        resumeAfterDownload(epoch, question);
+        resumeAfterDownload(epoch, restart);
       }
     });
     try {
-      showSpeechDownloadNotice(await bridge.invoke('speech:ensurePack', { pack }), question);
+      showSpeechDownloadNotice(await bridge.invoke('speech:ensurePack', { pack }), restart);
     } catch {
       store.getState().setNotice({
         text: 'The voice model could not be downloaded right now. Try again from Settings > Voice.',
@@ -717,13 +721,16 @@ export function createVoiceSystem({ bridge, submit, answer, barge }: VoiceSystem
 
     if (engine === null) {
       // Nothing is installed yet: offer the recommended download (or the legacy small model).
-      // The user may have asked for this to answer the question of a task: it is the question that the download goes on for.
-      const question =
-        route !== null && route.epoch === epoch
-          ? { taskId: route.taskId, questionId: route.questionId }
-          : null;
-      if (settings?.voice.sttEngine === 'offline') showDownloadNotice(status, question);
-      else showSpeechDownloadNotice(speechState, question);
+      // The user may have asked for this to answer the question of a task, or for a conversation: it is what the download goes on for.
+      const restart: Restart = {
+        mode: loop.mode === 'conversation' ? 'conversation' : 'one-shot',
+        question:
+          route !== null && route.epoch === epoch
+            ? { taskId: route.taskId, questionId: route.questionId }
+            : null,
+      };
+      if (settings?.voice.sttEngine === 'offline') showDownloadNotice(status, restart);
+      else showSpeechDownloadNotice(speechState, restart);
       dispatch({ type: 'micFailed', epoch });
       return null;
     }

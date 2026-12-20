@@ -748,6 +748,61 @@ describe('the voice system: the download of the speech model', () => {
       expect(store().notice).toBeNull();
     },
   );
+
+  // p4-code-review CR#8: the download went on as one request, whatever was asked for before it.
+  it.each(DOWNLOADS)(
+    'goes on as the conversation that was asked for when the download of %s finishes (CR#8)',
+    async (_name, make) => {
+      const { bed, finish } = await make();
+      bed.system.toggleConversation();
+      await settle();
+      expect(store().notice?.actionLabel).toBe('Download');
+      store().notice?.onAction?.();
+      await settle();
+      expect(hoisted.openMic).not.toHaveBeenCalled();
+
+      finish();
+      await settle();
+
+      expect(hoisted.openMic).toHaveBeenCalledTimes(1);
+      expect(store().conversation).toBe(true);
+    },
+  );
+
+  it.each(DOWNLOADS)(
+    'goes on as one request when the download of %s was asked for by one, whatever the conversation was before (CR#8)',
+    async (_name, make) => {
+      const { bed, finish } = await make();
+      await bed.hooks.startListening('hotkey');
+      store().notice?.onAction?.();
+      await settle();
+
+      finish();
+      await settle();
+
+      expect(hoisted.openMic).toHaveBeenCalledTimes(1);
+      expect(store().conversation).toBe(false);
+    },
+  );
+
+  it.each(DOWNLOADS)(
+    'does not go on as the conversation when the download of %s finishes after a stop (CR#8)',
+    async (_name, make) => {
+      const { bed, finish } = await make();
+      bed.system.toggleConversation();
+      await settle();
+      store().notice?.onAction?.();
+      await settle();
+      bed.hooks.stopListening(false);
+
+      finish();
+      await settle();
+
+      expect(hoisted.openMic).not.toHaveBeenCalled();
+      expect(store().conversation).toBe(false);
+      expect(store().notice).toBeNull();
+    },
+  );
 });
 
 describe('the voice system: a stop while the utterance is being decoded', () => {
