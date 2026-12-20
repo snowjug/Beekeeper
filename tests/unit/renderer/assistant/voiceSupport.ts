@@ -33,17 +33,20 @@ export interface FakeMic {
   level: number;
   /** The worklet hands one second of audio to whoever listens. */
   hear: () => void;
+  /** The worklet hands one frame of 100 ms to whoever listens, as it does ten times in a second. */
+  feed: (samples?: Float32Array) => void;
 }
 
-export function fakeMic(): FakeMic {
+export function fakeMic(sampleRate = 16_000): FakeMic {
   let listener: ((samples: Float32Array, sampleRate: number) => void) | null = null;
   const stop = vi.fn<() => void>();
   const mic: FakeMic = {
     level: 0,
     stop,
     hear: () => listener?.(new Float32Array(16_000), 16_000),
+    feed: (samples = new Float32Array(1_600)) => listener?.(samples, 16_000),
     session: {
-      sampleRate: 16_000,
+      sampleRate,
       readLevel: () => mic.level,
       onSamples: (next) => {
         listener = next;

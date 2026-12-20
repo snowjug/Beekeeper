@@ -12,10 +12,17 @@
  *
  * Voice is never a way to approve anything: while a question of Guardian is open (`gate`), the loop ends and nothing that
  * is heard is submitted.
+ *
+ * Talking over an answer (`barge`) is only for a conversation that was begun for it, and the microphone that listens for it
+ * (`monitoring`) is open only while the answer is said. At most one answer is cut for each arm: after a cut the machine
+ * listens for what the user says, and arms again only when something was said (a cut that was no voice ends the conversation
+ * as a wait that nobody answers does).
  */
 
 export type VoiceMode = 'idle' | 'one-shot' | 'conversation';
-export type CaptureState = 'closed' | 'opening' | 'listening';
+export type CaptureState = 'closed' | 'opening' | 'listening' | 'monitoring';
+/** Whether a voice over the answer cuts it: not asked for, asked for (for the next answer), or used (for this answer). */
+export type BargeState = 'off' | 'armed' | 'cut';
 export type TurnState = 'none' | 'recognizing' | 'answering' | 'speaking';
 
 export interface VoiceConfig {
@@ -35,6 +42,7 @@ export interface VoiceState {
   readonly turn: TurnState;
   /** A question of Guardian is open: voice starts nothing and submits nothing. */
   readonly gated: boolean;
+  readonly barge: BargeState;
   /** In a conversation: when the wait for the next request ends if nobody has started to speak. Null while somebody speaks. */
   readonly followUpUntil: number | null;
   /** In a conversation: when it ends, whatever is going on. Set once, when it starts, and never moved. */
@@ -42,8 +50,11 @@ export interface VoiceState {
 }
 
 export type VoiceEvent =
-  /** The user asks to talk (the hotkey, the button, the wake word): one request, or a conversation. */
-  | { type: 'activate'; mode: 'one-shot' | 'conversation'; now: number }
+  /**
+   * The user asks to talk (the hotkey, the button, the wake word): one request, or a conversation. `barge` says that a voice
+   * over the answer cuts it (only a conversation, and only when the runner can tell what is played).
+   */
+  | { type: 'activate'; mode: 'one-shot' | 'conversation'; now: number; barge?: boolean }
   | { type: 'micOpened'; epoch: number }
   | { type: 'micFailed'; epoch: number }
   /** The user began to speak. */
@@ -58,6 +69,10 @@ export type VoiceEvent =
   | { type: 'spoken'; epoch: number; now: number }
   /** A question of Guardian was opened or answered. */
   | { type: 'gate'; open: boolean }
+  /** A voice was heard over the answer that is said: the answer is cut, and what the voice says is the next request. */
+  | { type: 'barge'; epoch: number; now: number }
+  /** What is said can no longer be told apart from a voice over it (the voice changed to one that gives no reference). */
+  | { type: 'monitorLost'; epoch: number }
   /** Any stop: Esc, "stop", the toggle, the bar hidden, the end of the session, a revoked permission. */
   | { type: 'stop' }
   | { type: 'tick'; now: number };
@@ -66,6 +81,10 @@ export type VoiceNotice = 'mic-failed' | 'nothing-heard' | 'look-at-screen' | 'c
 
 export type VoiceEffect =
   | { type: 'openMic'; epoch: number }
+  /** The microphone is asked for to listen over the answer that is said, with no recognizer: it hears for a voice and no more. */
+  | { type: 'openMonitor'; epoch: number }
+  /** The microphone that listened over the answer goes on as the capture of the next request (the same one: nothing is lost). */
+  | { type: 'listenOnMonitor'; epoch: number }
   /** What is open is closed, and what is being asked for is given up as soon as it arrives. */
   | { type: 'closeMic' }
   /** The microphone that came with the event is for a capture that is over: it is stopped, unread. */
@@ -90,6 +109,7 @@ export function idleVoice(): VoiceState {
     capture: 'closed',
     turn: 'none',
     gated: false,
+    barge: 'off',
     followUpUntil: null,
     endsAt: null,
   };
@@ -97,7 +117,9 @@ export function idleVoice(): VoiceState {
 
 /** What the microphone indicator shows: on from the moment that the microphone is asked for to the moment it is closed. */
 export function indicatorOf(state: VoiceState): 'off' | 'opening' | 'listening' {
-  return state.capture === 'closed' ? 'off' : state.capture;
+  if (state.capture === 'closed') return 'off';
+  // A microphone that only listens over an answer is a microphone that is open all the same.
+  return state.capture === 'monitoring' ? 'listening' : state.capture;
 }
 
 const unchanged = (state: VoiceState): VoiceStep => ({ state, effects: [] });
@@ -110,6 +132,7 @@ function ended(state: VoiceState, effects: VoiceEffect[]): VoiceStep {
       mode: 'idle',
       capture: 'closed',
       turn: 'none',
+      barge: 'off',
       followUpUntil: null,
       endsAt: null,
     },
@@ -141,11 +164,17 @@ function opening(state: VoiceState, fields: Partial<VoiceState>): VoiceStep {
 
 /** The answer has been given and its speech is over: a conversation listens for the next request, anything else is done. */
 function drained(state: VoiceState, now: number, config: VoiceConfig): VoiceStep {
-  if (state.mode !== 'conversation') return ended(state, []);
+  // The microphone that listened over the answer is let go of first: the next capture is a microphone of its own.
+  const closing: VoiceEffect[] = state.capture === 'monitoring' ? [{ type: 'closeMic' }] : [];
+  if (state.mode !== 'conversation') return ended(state, closing);
   if (state.endsAt === null || now >= state.endsAt) {
-    return ended(state, [{ type: 'notice', kind: 'conversation-ended' }]);
+    return ended(state, [...closing, { type: 'notice', kind: 'conversation-ended' }]);
   }
-  return opening(state, { followUpUntil: Math.min(now + config.followUpMs, state.endsAt) });
+  const next = opening(
+    { ...state, capture: 'closed' },
+    { followUpUntil: Math.min(now + config.followUpMs, state.endsAt) },
+  );
+  return { state: next.state, effects: [...closing, ...next.effects] };
 }
 
 /** The step of the machine for one event. Pure: the same state and event always give the same answer. */
@@ -160,6 +189,7 @@ export function voiceStep(
         mode: event.mode,
         followUpUntil: null,
         endsAt: event.mode === 'conversation' ? event.now + config.conversationMs : null,
+        barge: event.mode === 'conversation' && event.barge === true ? 'armed' : 'off',
       };
       if (state.mode !== 'idle') {
         // Asked again while the answer to a request by voice is given or spoken: the user may always talk again, and that
@@ -182,11 +212,22 @@ export function voiceStep(
       if (event.epoch !== state.epoch || state.capture !== 'opening') {
         return { state, effects: [{ type: 'releaseLateMic' }] };
       }
-      return { state: { ...state, capture: 'listening' }, effects: [] };
+      // A microphone that was asked for while an answer is said only listens for a voice over it.
+      return {
+        state: { ...state, capture: state.turn === 'speaking' ? 'monitoring' : 'listening' },
+        effects: [],
+      };
     }
     case 'micFailed': {
       // The microphone did not open, or it opened and what hears it could not be made (a capture that cannot be set up).
       if (event.epoch !== state.epoch || state.capture === 'closed') return unchanged(state);
+      // One that only listens over an answer is given up quietly: the answer is said, and the next request is listened for after it.
+      if (state.turn === 'speaking') {
+        return {
+          state: { ...state, capture: 'closed', barge: 'off' },
+          effects: state.capture === 'monitoring' ? [{ type: 'closeMic' }] : [],
+        };
+      }
       return ended(state, [
         ...(state.capture === 'listening' ? [{ type: 'closeMic' } as const] : []),
         { type: 'notice', kind: 'mic-failed' },
@@ -197,7 +238,11 @@ export function voiceStep(
       return { state: { ...state, followUpUntil: null }, effects: [] };
     }
     case 'captureEnded': {
-      if (event.epoch !== state.epoch || state.capture === 'closed') return unchanged(state);
+      // Only a capture that listens ends: not the microphone that listens over an answer, nor one that is asked for while an
+      // answer is said (both are of a turn that speaks).
+      if (event.epoch !== state.epoch || state.capture === 'closed' || state.turn === 'speaking') {
+        return unchanged(state);
+      }
       if (!event.hadSpeech) {
         const lapsed = state.mode === 'conversation' && state.followUpUntil !== null;
         return ended(state, [
@@ -207,7 +252,14 @@ export function voiceStep(
       }
       // The microphone is let go of, and what was said is read: the words are not a request yet.
       return {
-        state: { ...state, capture: 'closed', turn: 'recognizing', followUpUntil: null },
+        state: {
+          ...state,
+          capture: 'closed',
+          turn: 'recognizing',
+          followUpUntil: null,
+          // Something was said after a cut: it was a voice, and the next answer may be cut as well.
+          barge: state.barge === 'cut' ? 'armed' : state.barge,
+        },
         effects: [{ type: 'closeMic' }],
       };
     }
@@ -223,6 +275,21 @@ export function voiceStep(
     case 'answered': {
       if (event.epoch !== state.epoch || state.turn !== 'answering') return unchanged(state);
       if (event.spoken) {
+        // A conversation that is armed for it listens while the answer is said, to hear a voice over it, unless it is over already.
+        if (
+          state.mode === 'conversation' &&
+          state.barge === 'armed' &&
+          state.endsAt !== null &&
+          event.now < state.endsAt
+        ) {
+          return {
+            state: { ...state, turn: 'speaking', capture: 'opening' },
+            effects: [
+              { type: 'speak', epoch: state.epoch },
+              { type: 'openMonitor', epoch: state.epoch },
+            ],
+          };
+        }
         return {
           state: { ...state, turn: 'speaking' },
           effects: [{ type: 'speak', epoch: state.epoch }],
@@ -245,13 +312,62 @@ export function voiceStep(
         effects: [...waiting.effects, { type: 'notice', kind: 'look-at-screen' }],
       };
     }
+    case 'barge': {
+      // A microphone that listens over an answer is only ever open for a conversation that is armed (the walk through the machine
+      // holds that), so the arm is not asked again here.
+      if (
+        event.epoch !== state.epoch ||
+        state.capture !== 'monitoring' ||
+        state.turn !== 'speaking'
+      ) {
+        return unchanged(state);
+      }
+      const epoch = state.epoch + 1;
+      if (state.endsAt === null || event.now >= state.endsAt) {
+        // The conversation is over already: the answer is cut, and so is the conversation.
+        const over = ended(state, [
+          { type: 'stopSpeaking' },
+          { type: 'closeMic' },
+          { type: 'notice', kind: 'conversation-ended' },
+        ]);
+        return { state: { ...over.state, epoch }, effects: over.effects };
+      }
+      return {
+        state: {
+          ...state,
+          epoch,
+          capture: 'listening',
+          turn: 'none',
+          barge: 'cut',
+          followUpUntil: Math.min(event.now + config.followUpMs, state.endsAt),
+        },
+        effects: [{ type: 'stopSpeaking' }, { type: 'listenOnMonitor', epoch }],
+      };
+    }
+    case 'monitorLost': {
+      if (event.epoch !== state.epoch || state.turn !== 'speaking' || state.capture === 'closed') {
+        return unchanged(state);
+      }
+      return {
+        state: { ...state, capture: 'closed', barge: 'off' },
+        effects: state.capture === 'monitoring' ? [{ type: 'closeMic' }] : [],
+      };
+    }
     case 'stop':
       return stopped(state);
     case 'tick': {
       // The microphone never stays open past the end of a conversation or the wait for the next request. An answer that is
-      // being given is not cut: the conversation ends when it is over (see `drained`).
+      // being given is not cut: the conversation ends when it is over (see `drained`), and the microphone that listens over
+      // it goes with the end of the conversation and no sooner.
       if (state.capture === 'closed') return unchanged(state);
       const capped = state.endsAt !== null && event.now >= state.endsAt;
+      if (state.turn === 'speaking') {
+        if (!capped) return unchanged(state);
+        return {
+          state: { ...state, capture: 'closed', barge: 'off' },
+          effects: state.capture === 'monitoring' ? [{ type: 'closeMic' }] : [],
+        };
+      }
       const lapsed = state.followUpUntil !== null && event.now >= state.followUpUntil;
       if (!capped && !lapsed) return unchanged(state);
       return stopped(state, [{ type: 'notice', kind: 'conversation-ended' }]);

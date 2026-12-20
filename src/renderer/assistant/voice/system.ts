@@ -9,9 +9,10 @@ import type {
   VoiceModelState,
 } from '@shared/ipc/types';
 import { SPEECH_PACK_IDS, whisperPackFor } from '@shared/speech/packs';
-import { resolveEngines, type EngineAvailability } from '@shared/voiceEngines';
+import { bargeInAvailable, resolveEngines, type EngineAvailability } from '@shared/voiceEngines';
 import {
   EndpointDetector,
+  type EndpointEvent,
   type EndpointOptions,
   DEFAULT_ENDPOINT_OPTIONS,
 } from '@renderer/lib/voice/vad';
@@ -33,6 +34,8 @@ import {
   type SpeechSdk,
 } from './azure';
 import { Earcons } from './earcons';
+import { BargeMonitor, switchable, type BargeDetectorLike } from './bargeMonitor';
+import { PlayedReference, type PlayedSink } from './playedReference';
 import {
   idleVoice,
   voiceStep,
@@ -54,6 +57,14 @@ export interface VoiceSystem {
   dispose: () => void;
 }
 
+/** What listening for a voice over an answer needs of the page: the sound that is played, and a judge of it. */
+export interface BargeSupport {
+  /** What what is played is written to, and the monitor reads: nothing is kept past a few seconds. */
+  ring: PlayedSink;
+  /** A detector for the answer that is about to be said. */
+  createDetector(): BargeDetectorLike;
+}
+
 export interface VoiceSystemDeps {
   bridge: Bridge<'assistant'>;
   /**
@@ -63,6 +74,8 @@ export interface VoiceSystemDeps {
   submit: (text: string, superseded: () => boolean) => Promise<VoiceReply>;
   /** Gives the words that the user said to the question of a task, and says whether the task took them. */
   answer: (taskId: string, questionId: number, text: string) => Promise<boolean>;
+  /** What a voice over the answer that is said is told from the answer by; none: nothing listens over an answer. */
+  barge?: BargeSupport;
 }
 
 /** The question of a task that the loop listens for the answer to. */
@@ -93,6 +106,13 @@ function asAnswer(text: string): string {
 }
 
 const PTT_SILENCE_MS = 2600;
+/** The rate that a voice over an answer is judged at, how long a frame of the microphone is, how long after it was played a sound is assumed to reach it, and how much of a voice is kept. */
+const BARGE_RATE = 16_000;
+const BARGE_FRAME_MS = 100;
+const BARGE_ASSUMED_DELAY_MS = 80;
+const BARGE_KEEP_FRAMES = 6;
+/** The most that is kept of what the microphone hears while the recognizer for a voice over an answer is being chosen (3 s). */
+const HANDOVER_FRAMES = 30;
 /** What an answer may take to be said at the least, and for each character of it: a speech that is longer than this is given up. */
 const SPEECH_BASE_MS = 15_000;
 const SPEECH_PER_CHAR_MS = 150;
@@ -113,12 +133,35 @@ interface ListeningSession {
   cancelled: boolean;
 }
 
+/** The microphone that listens for a voice over the answer that is said, and then, for a moment, is the capture of what the voice says. */
+interface Monitor {
+  /** With one place for what it hears (see `switchable`): the judge first, then what keeps the voice while a recognizer is chosen, then the capture. */
+  mic: MicSession;
+  /** What the microphone heard since the voice began, and while the recognizer for it is chosen: the capture is given it first. */
+  heard: Float32Array[];
+}
+
+/** What hears an utterance, as `chooseEngine` chose it. */
+interface Chosen {
+  engine: ListeningSession['engine'];
+  azure: { sdk: SpeechSdk; token: SpeechTokenResult } | null;
+  status: VoiceModelState;
+  fallbackNotice: string | null;
+}
+
 /** What the user is told when the machine ends a request. The microphone that could not be opened is told where it failed. */
 const NOTICES: Record<Exclude<VoiceNotice, 'mic-failed'>, string> = {
   'nothing-heard': "I didn't hear anything. Try again, or type your request.",
   'look-at-screen': 'Please look at the screen.',
   'conversation-ended': 'The conversation is over.',
 };
+
+/** The level of a frame of the microphone: what its level meter reports of the same sound. */
+function levelOf(samples: Float32Array): number {
+  let sum = 0;
+  for (const sample of samples) sum += sample * sample;
+  return samples.length === 0 ? 0 : Math.sqrt(sum / samples.length);
+}
 
 function endpointOptionsFor(pushToTalk: boolean): EndpointOptions {
   return pushToTalk
@@ -133,15 +176,29 @@ function endpointOptionsFor(pushToTalk: boolean): EndpointOptions {
  * the words, giving the answer) is the machine's (machine.ts): this code tells it what happened and does what it answers, and
  * what comes back for a capture that is over is dropped by its epoch.
  */
-export function createVoiceSystem({ bridge, submit, answer }: VoiceSystemDeps): VoiceSystem {
+export function createVoiceSystem({ bridge, submit, answer, barge }: VoiceSystemDeps): VoiceSystem {
   const store = useAssistantStore;
   const levelRef: MutableRefObject<number> = { current: 0 };
   const earcons = new Earcons();
   const speaker = new Speaker();
   const azureSpeaker = new AzureSpeaker();
-  const naturalSpeaker = new NaturalSpeaker(bridge);
+  /** What listens over an answer, when the page gives it: the judge, and the sound that was played as the ring is given it. */
+  const listening =
+    barge === undefined ? undefined : { support: barge, played: new PlayedReference(barge.ring) };
+  const naturalSpeaker = new NaturalSpeaker(
+    bridge,
+    listening === undefined
+      ? {}
+      : {
+          // What is played, with the volume that it is played at: a voice over the answer is told from the answer by it.
+          onPlayed: (samples, sampleRate, startMs, level) =>
+            listening.played.add(samples, sampleRate, startMs, level),
+        },
+  );
   const models = new ModelHost();
   let active: ListeningSession | null = null;
+  /** The microphone that listens over the answer that is said: one at most, and never with `active`. */
+  let monitor: Monitor | null = null;
   let loop: VoiceState = idleVoice();
   /** The question of a task that the capture in `route.epoch` is for: what it hears is that answer, and no request. */
   let route: AnswerRoute | null = null;
@@ -243,6 +300,20 @@ export function createVoiceSystem({ bridge, submit, answer }: VoiceSystemDeps): 
   const playEarcon = (kind: EarconKind): void => {
     // Timers and alarms must always be audible; UI earcons follow the setting.
     if (kind === 'chime' || earconsEnabled()) earcons.play(kind);
+  };
+
+  /**
+   * What was scheduled to be played and what the ring holds of it are forgotten, when a speech ends: one that was cut leaves what
+   * was scheduled and never played, which is no sound that the microphone can hear (the natural voice tells its end at once when
+   * it is cut), and one that was said to its end has no use for them any more. A ring that fails is no trouble of this: the
+   * monitor gives it up when it is asked for what was played.
+   */
+  const forgetPlayed = (): void => {
+    try {
+      listening?.played.clear();
+    } catch {
+      // See above.
+    }
   };
 
   /** Ends the speech of every voice, also a reply that is still being prepared. */
@@ -415,6 +486,11 @@ export function createVoiceSystem({ bridge, submit, answer }: VoiceSystemDeps): 
 
   /** The microphone is let go of and the glow goes out; what was heard is then read, or dropped. */
   const closeCapture = (): void => {
+    // The microphone that listens over an answer is the only one that is open then, and it has no recognizer to read.
+    if (monitor !== null) {
+      stopMonitor();
+      return;
+    }
     const session = active;
     if (!session) return;
     cancelAnimationFrame(session.frame);
@@ -473,7 +549,9 @@ export function createVoiceSystem({ bridge, submit, answer }: VoiceSystemDeps): 
       speechWatch = null;
       if (!cut) dispatch({ type: 'spoken', epoch, now: Date.now() });
     };
-    speakAloud(text, end);
+    // A voice that gives no sound to tell a voice over it from (the Windows voice, Azure) is no voice to listen over: the machine is
+    // told, and the answer is said as it always was.
+    speakAloud(text, end, () => dispatch({ type: 'monitorLost', epoch }));
     if (over) return;
     speechWatch = setTimeout(
       () => {
@@ -490,6 +568,18 @@ export function createVoiceSystem({ bridge, submit, answer }: VoiceSystemDeps): 
     switch (effect.type) {
       case 'openMic':
         starting = begin(effect.epoch, startedBy);
+        return;
+      case 'openMonitor':
+        // The answer may have been said, or the voice given up, by the time that this is performed (it is asked for together with
+        // the speech, which can end at once): then there is nothing to listen over.
+        if (listening !== undefined && effect.epoch === loop.epoch && loop.capture === 'opening') {
+          // The switch is read again for each answer: turned off in the middle of a conversation, nothing listens over the next one.
+          if (bargeWanted()) void beginMonitor(effect.epoch, listening);
+          else dispatch({ type: 'monitorLost', epoch: effect.epoch });
+        }
+        return;
+      case 'listenOnMonitor':
+        void takeOverMonitor(effect.epoch);
         return;
       case 'closeMic':
         closeCapture();
@@ -584,16 +674,12 @@ export function createVoiceSystem({ bridge, submit, answer }: VoiceSystemDeps): 
   };
 
   /**
-   * The start that the machine asked for: the engine is chosen, the microphone is opened, and a listening session is made for
-   * it. At every wait a stop (or a new request) may have moved the epoch: the capture is over then, and what comes is dropped.
+   * What hears the capture of this epoch: Azure Speech when the user chose it and it can issue a token; otherwise Whisper or the
+   * small offline model, whichever is installed (see resolveEngines). Null when nothing can be chosen: a stop (or a newer request)
+   * came while it was asked, and what comes is dropped; or nothing is installed, which the user is told and the machine is told
+   * to have failed. At every wait a stop may have moved the epoch.
    */
-  const begin = async (epoch: number, source: AssistantShowEvent['source']): Promise<void> => {
-    const state = store.getState();
-    cancelSpeech();
-    state.setNotice(null);
-
-    // Azure Speech when the user chose it and it can issue a token; otherwise Whisper or the
-    // small offline model, whichever is installed (see resolveEngines).
+  const chooseEngine = async (epoch: number): Promise<Chosen | null> => {
     const settings = store.getState().settings;
     const wantsAzure = settings?.voice.sttEngine === 'azure' && settings.ai.useAzureSpeech;
     const azure = wantsAzure ? await prepareAzure() : null;
@@ -605,9 +691,9 @@ export function createVoiceSystem({ bridge, submit, answer }: VoiceSystemDeps): 
     await speechStateReady;
     // A stop that came while the start waited (Esc, the bar closing, dictation taking the
     // microphone) ends it.
-    if (loop.epoch !== epoch) return;
+    if (loop.epoch !== epoch) return null;
     const status = await bridge.invoke('voice:modelStatus');
-    if (loop.epoch !== epoch) return;
+    if (loop.epoch !== epoch) return null;
     const engines = settings
       ? resolveEngines(settings.voice, availability(status.state === 'ready', azure !== null))
       : null;
@@ -630,9 +716,21 @@ export function createVoiceSystem({ bridge, submit, answer }: VoiceSystemDeps): 
       if (settings?.voice.sttEngine === 'offline') showDownloadNotice(status, question);
       else showSpeechDownloadNotice(speechState, question);
       dispatch({ type: 'micFailed', epoch });
-      return;
+      return null;
     }
     if (engine === 'whisper') warmUp({ listening: true });
+    return { engine, azure, status, fallbackNotice };
+  };
+
+  /**
+   * The start that the machine asked for: the engine is chosen, the microphone is opened, and a listening session is made for
+   * it. At every wait a stop (or a new request) may have moved the epoch: the capture is over then, and what comes is dropped.
+   */
+  const begin = async (epoch: number, source: AssistantShowEvent['source']): Promise<void> => {
+    cancelSpeech();
+    store.getState().setNotice(null);
+    const chosen = await chooseEngine(epoch);
+    if (chosen === null) return;
 
     let mic: MicSession;
     try {
@@ -652,7 +750,23 @@ export function createVoiceSystem({ bridge, submit, answer }: VoiceSystemDeps): 
     dispatch({ type: 'micOpened', epoch });
     if (arrived === null) return;
     arrived = null;
+    listenOn(mic, epoch, source, chosen, null);
+  };
 
+  /**
+   * The microphone is open for this capture and what hears it is chosen: the listening session is made and the bar shows it.
+   * `heard` is what a microphone that was open already gave before there was a recognizer to give it to (the start of a voice that
+   * cut an answer): it goes to the recognizer first, and nothing tells the start by a sound, as the user is speaking already. Null
+   * for a start of its own.
+   */
+  const listenOn = (
+    mic: MicSession,
+    epoch: number,
+    source: AssistantShowEvent['source'],
+    chosen: Chosen,
+    heard: readonly Float32Array[] | null,
+  ): void => {
+    const { engine, azure, status, fallbackNotice } = chosen;
     const pushToTalk = store.getState().settings?.voice.pushToTalk ?? false;
     const detector = new EndpointDetector(endpointOptionsFor(pushToTalk));
     // What a recognizer says is for the session that made it, while that session is the one that listens or decodes: after a
@@ -692,6 +806,15 @@ export function createVoiceSystem({ bridge, submit, answer }: VoiceSystemDeps): 
       dispatch({ type: 'micFailed', epoch });
       throw error;
     }
+    // What the microphone gave before there was a recognizer to give it to is heard first, and by the end of the utterance as well: a
+    // voice that cut an answer and stops soon after has been speaking all along, and it is what the wait for the next request and the
+    // end of the utterance are about. What that finds is told by the first frame, once the microphone is the capture's.
+    const replayed: EndpointEvent[] = [];
+    for (const frame of heard ?? []) {
+      recognition.feed(frame, mic.sampleRate);
+      const event = detector.push(levelOf(frame), (frame.length / mic.sampleRate) * 1000);
+      if (event !== 'none') replayed.push(event);
+    }
     mic.onSamples((samples, rate) => recognition.feed(samples, rate));
 
     const session: ListeningSession = {
@@ -713,12 +836,24 @@ export function createVoiceSystem({ bridge, submit, answer }: VoiceSystemDeps): 
     next.setOrb('listening');
     next.setTranscript({ partial: '', final: '' });
     if (fallbackNotice) next.setNotice({ text: fallbackNotice });
-    playEarcon('start');
+    if (heard === null) playEarcon('start');
     void bridge.invoke('glow:set', { active: true }).catch(() => undefined);
     void bridge.invoke('voice:micActive', { active: true }).catch(() => undefined);
 
+    /** What the end of the utterance says: whether the capture is over. */
+    const onEndpoint = (event: EndpointEvent): boolean => {
+      // The wait for the next request is for the start of what the user says, not for the end of it.
+      if (event === 'speech-start') dispatch({ type: 'speechStarted', epoch });
+      if (event === 'speech-end' || event === 'max-duration' || event === 'no-speech') {
+        endCapture();
+        return true;
+      }
+      return false;
+    };
+
     const tick = (now: number): void => {
       if (active !== session || loop.capture !== 'listening' || loop.epoch !== epoch) return;
+      if (replayed.splice(0).some(onEndpoint)) return;
       const dtMs = Math.min(100, now - session.lastFrame);
       session.lastFrame = now;
       const rms = session.mic.readLevel();
@@ -730,17 +865,128 @@ export function createVoiceSystem({ bridge, submit, answer }: VoiceSystemDeps): 
         0.04,
         0.2,
       );
-      const event = session.detector.push(rms, dtMs);
-      // The wait for the next request is for the start of what the user says, not for the end of it.
-      if (event === 'speech-start') dispatch({ type: 'speechStarted', epoch });
-      if (event === 'speech-end' || event === 'max-duration' || event === 'no-speech') {
-        endCapture();
-        return;
-      }
+      if (onEndpoint(session.detector.push(rms, dtMs))) return;
       session.frame = requestAnimationFrame(tick);
     };
     session.frame = requestAnimationFrame(tick);
   };
+
+  /** The microphone that listened over an answer is let go of, and the indicator goes out. */
+  const stopMonitor = (): void => {
+    const held = monitor;
+    if (held === null) return;
+    monitor = null;
+    held.mic.stop();
+    const state = store.getState();
+    state.setListening(false);
+    // The orb shows the speech while it lasts; once it is over, nothing shows it.
+    if (!state.speaking) state.setOrb('idle');
+    void bridge.invoke('glow:set', { active: false }).catch(() => undefined);
+    void bridge.invoke('voice:micActive', { active: false }).catch(() => undefined);
+  };
+
+  /**
+   * Opens the microphone that listens for a voice over the answer that is said, and shows that it is open (the glow, the indicator of
+   * the bar and of the main process), with no sound, as it is not the start of anything. It is the machine's to ask for and to
+   * give up: a microphone that does not open, or a judge that cannot be made, is no loss, and the answer is said as it always was.
+   */
+  const beginMonitor = async (
+    epoch: number,
+    heardBy: NonNullable<typeof listening>,
+  ): Promise<void> => {
+    let opened: MicSession;
+    try {
+      opened = await openMic(store.getState().settings?.voice.micDeviceId ?? 'default');
+    } catch {
+      // Nothing was asked of the user, and nothing is told: the next capture asks for the microphone itself.
+      dispatch({ type: 'micFailed', epoch });
+      return;
+    }
+    arrived = opened;
+    dispatch({ type: 'micOpened', epoch });
+    if (arrived === null) return;
+    arrived = null;
+
+    // The judge hears 16 kHz: a microphone that could not be had at that rate (the device has none) is no one to listen over an answer.
+    if (opened.sampleRate !== BARGE_RATE) {
+      opened.stop();
+      dispatch({ type: 'monitorLost', epoch });
+      return;
+    }
+    const mic = switchable(opened);
+    const heard: Float32Array[] = [];
+    let watcher: BargeMonitor;
+    try {
+      watcher = new BargeMonitor({
+        detector: heardBy.support.createDetector(),
+        ring: heardBy.played,
+        now: () => performance.now(),
+        frameMs: BARGE_FRAME_MS,
+        assumedDelayMs: BARGE_ASSUMED_DELAY_MS,
+        keepFrames: BARGE_KEEP_FRAMES,
+        onCut: (frames) => {
+          heard.push(...frames);
+          dispatch({ type: 'barge', epoch, now: Date.now() });
+        },
+        onLost: () => dispatch({ type: 'monitorLost', epoch }),
+      });
+    } catch {
+      // The judge cannot be made: the microphone is let go of at once and the machine is told.
+      opened.stop();
+      dispatch({ type: 'monitorLost', epoch });
+      return;
+    }
+    monitor = { mic, heard };
+    mic.onSamples((samples) => watcher.feed(samples));
+    // The bar shows a microphone that listens: with no words, and not the ones of the request that is being answered.
+    store.getState().setTranscript({ partial: '', final: '' });
+    store.getState().setListening(true);
+    void bridge.invoke('glow:set', { active: true }).catch(() => undefined);
+    void bridge.invoke('voice:micActive', { active: true }).catch(() => undefined);
+  };
+
+  /**
+   * A voice cut the answer: the microphone that heard it goes on as the capture of what it says. What it heard since the voice began
+   * is given to the recognizer first, and what it hears while the recognizer is chosen is kept for it.
+   */
+  const takeOverMonitor = async (epoch: number): Promise<void> => {
+    const held = monitor;
+    if (held === null) return;
+    store.getState().setOrb('listening');
+    held.mic.onSamples((samples) => {
+      if (held.heard.length < HANDOVER_FRAMES) held.heard.push(samples.slice());
+    });
+    const chosen = await chooseEngine(epoch);
+    // A stop came meanwhile (it let go of the microphone), or nothing can hear the voice (the machine was told, and it did).
+    if (chosen === null || monitor !== held) return;
+    try {
+      listenOn(held.mic, epoch, startedBy, chosen, held.heard);
+    } catch {
+      // `listenOn` told the machine that the capture failed, which let go of the microphone.
+      return;
+    }
+    monitor = null;
+  };
+
+  /**
+   * Whether a voice over the answer that is said cuts it: the user turned it on, and the voice that is chosen is the natural one.
+   * Asked before the microphone is opened for each answer, and whenever the settings change: the switch can be turned off, or
+   * the voice changed, in the middle of a conversation (an open microphone is let go of at once, and the next answers are not
+   * listened over). A natural voice that is not ready and is stood in for by the voice of Windows gives no sound to tell a voice
+   * by: it says so when it speaks, before the microphone is asked for, and the machine gives the listening up (`monitorLost`);
+   * a voice that is switched off says nothing, and the answer is over at once.
+   */
+  const bargeWanted = (): boolean => {
+    const voice = store.getState().settings?.voice;
+    return listening !== undefined && voice?.bargeIn === true && bargeInAvailable(voice);
+  };
+
+  // Turned off, or the voice changed to one that cannot be listened over, while the microphone listens over an answer: nothing
+  // that was asked for by the user stays open. The machine ignores the word when no microphone listens over an answer.
+  const unwatchSettings = store.subscribe((state, before) => {
+    if (state.settings?.voice === before.settings?.voice || loop.barge === 'off') return;
+    if (!bargeWanted()) dispatch({ type: 'monitorLost', epoch: loop.epoch });
+  });
 
   /** Asks to listen: the machine says whether that is a start, and the microphone is opened if it is. */
   const startListening = async (
@@ -751,7 +997,12 @@ export function createVoiceSystem({ bridge, submit, answer }: VoiceSystemDeps): 
     startedBy = source;
     starting = Promise.resolve();
     const before = loop.epoch;
-    dispatch({ type: 'activate', mode, now: Date.now() });
+    dispatch({
+      type: 'activate',
+      mode,
+      now: Date.now(),
+      ...(mode === 'conversation' && listening !== undefined ? { barge: true } : {}),
+    });
     // Only a capture that begins is for the question: a press that the loop did not take (it is busy, or a question of Guardian
     // is open) leaves what is under way as it was.
     if (answering !== null && loop.epoch !== before) setRoute({ ...answering, epoch: loop.epoch });
@@ -759,7 +1010,11 @@ export function createVoiceSystem({ bridge, submit, answer }: VoiceSystemDeps): 
   };
 
   /** Says a reply with the voice of the settings. `onDone` runs when it is over: said to the end (`cut` is false), cut, or never begun. */
-  const speakAloud = (text: string, onDone: (cut: boolean) => void): void => {
+  const speakAloud = (
+    text: string,
+    onDone: (cut: boolean) => void,
+    onNoReference?: () => void,
+  ): void => {
     const settings = store.getState().settings;
     const voice = settings?.voice;
     if (!voice?.ttsEnabled) {
@@ -779,11 +1034,15 @@ export function createVoiceSystem({ bridge, submit, answer }: VoiceSystemDeps): 
       onEnd: () => {
         setSpeaking(false);
         if (!store.getState().listening) setOrb('idle');
+        // What was played has no use once the speech is over, whether it was said to its end or cut.
+        forgetPlayed();
         // A cut (`cancelSpeech`) moves the count on before it ends the speech that is playing.
         onDone(epoch !== speechEpoch);
       },
     };
     const speakWithSystemVoice = (): void => {
+      // The Windows voice gives no sound that can be told from a voice over it.
+      onNoReference?.();
       void speaker.speak(text, {
         voiceUri: voice.ttsVoiceUri,
         rate: voice.ttsRate,
@@ -803,7 +1062,8 @@ export function createVoiceSystem({ bridge, submit, answer }: VoiceSystemDeps): 
       speakWithSystemVoice();
       return;
     }
-    // Azure neural voice; any problem falls back to the installed Windows voice.
+    // Azure neural voice; any problem falls back to the installed Windows voice. The SDK plays it itself: nothing is known of its sound,
+    // and it is never listened over (`bargeInAvailable`).
     pendingSpeechEnd = callbacks.onEnd;
     void prepareAzure().then((azure) => {
       // Stopped, or replaced by a newer reply, while the token was fetched.
@@ -874,6 +1134,8 @@ export function createVoiceSystem({ bridge, submit, answer }: VoiceSystemDeps): 
     levelRef,
     toggleListening() {
       if (loop.capture === 'listening') endCapture();
+      // The microphone that listens over an answer shows as one that is on, and a press on it is a stop, as any stop is.
+      else if (loop.capture === 'monitoring') dispatch({ type: 'stop' });
       else void startListening('api');
     },
     toggleConversation() {
@@ -883,6 +1145,7 @@ export function createVoiceSystem({ bridge, submit, answer }: VoiceSystemDeps): 
       if (!wasConversation) void startListening('api', 'conversation');
     },
     dispose() {
+      unwatchSettings();
       progressOff?.();
       offSpeechState();
       offShow();

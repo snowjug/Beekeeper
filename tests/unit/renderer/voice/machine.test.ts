@@ -413,6 +413,215 @@ describe('a conversation', () => {
   });
 });
 
+describe('talking over an answer', () => {
+  /** A conversation that was begun for it, up to the answer that is spoken (the microphone for the voice over it is asked for). */
+  const speaking: readonly VoiceEvent[] = [
+    { type: 'activate', mode: 'conversation', now: 0, barge: true },
+    { type: 'micOpened', epoch: 1 },
+    { type: 'captureEnded', epoch: 1, hadSpeech: true },
+    { type: 'heard', epoch: 1, text: 'tell me about bees' },
+    { type: 'answered', epoch: 1, spoken: true, now: 100 },
+  ];
+  /** The same, with the microphone that listens over the answer open. */
+  const monitoring: readonly VoiceEvent[] = [...speaking, { type: 'micOpened', epoch: 1 }];
+
+  it('asks for the microphone as the answer is spoken, and shows it as open from then on', () => {
+    const asked = run(speaking);
+    expect(asked.effects.slice(-2)).toEqual([
+      { type: 'speak', epoch: 1 },
+      { type: 'openMonitor', epoch: 1 },
+    ]);
+    expect(asked.state).toMatchObject({ capture: 'opening', turn: 'speaking', barge: 'armed' });
+    expect(indicatorOf(asked.state)).toBe('opening');
+
+    const open = run(monitoring);
+    expect(open.state).toMatchObject({ capture: 'monitoring', turn: 'speaking' });
+    expect(indicatorOf(open.state)).toBe('listening');
+    // It listens for a voice and no more: what ends a capture, or begins a word, is nothing to it.
+    expect(
+      voiceStep(open.state, { type: 'captureEnded', epoch: 1, hadSpeech: true }, CONFIG).state,
+    ).toBe(open.state);
+    expect(voiceStep(open.state, { type: 'speechStarted', epoch: 1 }, CONFIG).state).toBe(
+      open.state,
+    );
+  });
+
+  it('keeps the microphone closed while an answer is spoken when the conversation was not begun for it, and in a request by voice', () => {
+    /** The same walk, begun another way. */
+    const begun = (start: VoiceEvent): VoiceEvent[] => [start, ...speaking.slice(1)];
+    const notAsked = run(begun({ type: 'activate', mode: 'conversation', now: 0, barge: false }));
+    expect(kinds(notAsked.effects)).not.toContain('openMonitor');
+    expect(notAsked.state).toMatchObject({ capture: 'closed', turn: 'speaking', barge: 'off' });
+
+    const oneShot = run(begun({ type: 'activate', mode: 'one-shot', now: 0, barge: true }));
+    expect(kinds(oneShot.effects)).not.toContain('openMonitor');
+    expect(oneShot.state).toMatchObject({ capture: 'closed', barge: 'off' });
+
+    // An answer with nothing to say has nothing to talk over.
+    const silent = run([
+      ...speaking.slice(0, -1),
+      { type: 'answered', epoch: 1, spoken: false, now: 100 },
+    ]);
+    expect(kinds(silent.effects)).not.toContain('openMonitor');
+  });
+
+  it('cuts the answer when a voice is heard over it, and listens for what the voice says on the same microphone', () => {
+    const { state, effects } = voiceStep(
+      run(monitoring).state,
+      { type: 'barge', epoch: 1, now: 2_000 },
+      CONFIG,
+    );
+    expect(effects).toEqual([{ type: 'stopSpeaking' }, { type: 'listenOnMonitor', epoch: 2 }]);
+    expect(state).toMatchObject({
+      epoch: 2,
+      capture: 'listening',
+      turn: 'none',
+      barge: 'cut',
+      followUpUntil: 2_000 + CONFIG.followUpMs,
+    });
+    // The microphone was open the whole time: it is not closed and asked for again (the effects above are all there are).
+    expect(indicatorOf(state)).toBe('listening');
+    // The end of the speech that was cut changes nothing: it is of an answer that is over.
+    expect(voiceStep(state, { type: 'spoken', epoch: 1, now: 2_100 }, CONFIG).state).toBe(state);
+  });
+
+  it('is ignored when it is late, or when no microphone listens over an answer, or when the answer was cut once already', () => {
+    const open = run(monitoring);
+    expect(voiceStep(open.state, { type: 'barge', epoch: 0, now: 5 }, CONFIG).state).toBe(
+      open.state,
+    );
+    expect(voiceStep(run(speaking).state, { type: 'barge', epoch: 1, now: 5 }, CONFIG)).toEqual({
+      state: run(speaking).state,
+      effects: [],
+    });
+    const cut = run([...monitoring, { type: 'barge', epoch: 1, now: 2_000 }]);
+    expect(voiceStep(cut.state, { type: 'barge', epoch: 2, now: 2_001 }, CONFIG).state).toBe(
+      cut.state,
+    );
+    // No answer is cut when nothing was asked for.
+    const plain = run([
+      { type: 'activate', mode: 'conversation', now: 0 },
+      { type: 'micOpened', epoch: 1 },
+      { type: 'captureEnded', epoch: 1, hadSpeech: true },
+      { type: 'heard', epoch: 1, text: 'hello' },
+      { type: 'answered', epoch: 1, spoken: true, now: 5 },
+    ]);
+    expect(voiceStep(plain.state, { type: 'barge', epoch: 1, now: 6 }, CONFIG).state).toBe(
+      plain.state,
+    );
+  });
+
+  it('arms again when something was said after a cut, and ends the conversation when nothing was: a cut that was no voice is not repeated', () => {
+    const cut = [...monitoring, { type: 'barge', epoch: 1, now: 2_000 } as const];
+    const spoke = run([
+      ...cut,
+      { type: 'speechStarted', epoch: 2 },
+      { type: 'captureEnded', epoch: 2, hadSpeech: true },
+    ]);
+    expect(spoke.state).toMatchObject({ turn: 'recognizing', barge: 'armed' });
+
+    const quiet = run([...cut, { type: 'captureEnded', epoch: 2, hadSpeech: false }]);
+    expect(quiet.state).toMatchObject({ mode: 'idle', capture: 'closed', barge: 'off' });
+    expect(quiet.effects.slice(-2)).toEqual([
+      { type: 'closeMic' },
+      { type: 'notice', kind: 'conversation-ended' },
+    ]);
+  });
+
+  it('lets the answer be said to its end when nobody talks over it: the microphone that listened is let go of, and the next one is asked for', () => {
+    const { state, effects } = voiceStep(
+      run(monitoring).state,
+      { type: 'spoken', epoch: 1, now: 3_000 },
+      CONFIG,
+    );
+    expect(effects).toEqual([{ type: 'closeMic' }, { type: 'openMic', epoch: 2 }]);
+    expect(state).toMatchObject({
+      epoch: 2,
+      capture: 'opening',
+      turn: 'none',
+      followUpUntil: 3_000 + CONFIG.followUpMs,
+    });
+  });
+
+  it('is ended with the conversation, and not before the answer: the microphone goes, the speech goes on, and the conversation ends when it is said', () => {
+    const open = run(monitoring);
+    const capped = voiceStep(open.state, { type: 'tick', now: CONFIG.conversationMs }, CONFIG);
+    expect(capped.effects).toEqual([{ type: 'closeMic' }]);
+    expect(capped.state).toMatchObject({ capture: 'closed', turn: 'speaking', barge: 'off' });
+    expect(voiceStep(open.state, { type: 'tick', now: 10 }, CONFIG).state).toBe(open.state);
+
+    const over = voiceStep(
+      capped.state,
+      { type: 'spoken', epoch: 1, now: CONFIG.conversationMs + 5 },
+      CONFIG,
+    );
+    expect(over.state).toMatchObject({ mode: 'idle' });
+    expect(over.effects).toEqual([{ type: 'notice', kind: 'conversation-ended' }]);
+  });
+
+  it('is not asked for when the conversation is over by the time the answer comes', () => {
+    const { state, effects } = run([
+      ...speaking.slice(0, -1),
+      { type: 'answered', epoch: 1, spoken: true, now: CONFIG.conversationMs },
+    ]);
+    expect(effects.at(-1)).toEqual({ type: 'speak', epoch: 1 });
+    expect(kinds(effects)).not.toContain('openMonitor');
+    expect(state).toMatchObject({ capture: 'closed', turn: 'speaking' });
+  });
+
+  it('cuts the answer and ends the conversation, when a voice is heard after the end of the conversation', () => {
+    const { state, effects } = run([
+      ...monitoring,
+      { type: 'barge', epoch: 1, now: CONFIG.conversationMs + 1 },
+    ]);
+    expect(state).toMatchObject({ mode: 'idle', capture: 'closed', turn: 'none', epoch: 2 });
+    expect(effects.slice(-3)).toEqual([
+      { type: 'stopSpeaking' },
+      { type: 'closeMic' },
+      { type: 'notice', kind: 'conversation-ended' },
+    ]);
+  });
+
+  it('gives up the microphone quietly when it cannot be opened or when what is said can no longer be told from a voice: the answer goes on', () => {
+    const failed = run([...speaking, { type: 'micFailed', epoch: 1 }]);
+    expect(failed.state).toMatchObject({ capture: 'closed', turn: 'speaking', barge: 'off' });
+    expect(failed.effects.slice(-2)).toEqual([
+      { type: 'speak', epoch: 1 },
+      { type: 'openMonitor', epoch: 1 },
+    ]);
+    // The conversation is not ended: the next request is listened for once the answer has been said.
+    const next = voiceStep(failed.state, { type: 'spoken', epoch: 1, now: 500 }, CONFIG);
+    expect(next.effects).toEqual([{ type: 'openMic', epoch: 2 }]);
+
+    const lost = voiceStep(run(monitoring).state, { type: 'monitorLost', epoch: 1 }, CONFIG);
+    expect(lost.effects).toEqual([{ type: 'closeMic' }]);
+    expect(lost.state).toMatchObject({ capture: 'closed', turn: 'speaking', barge: 'off' });
+    // Late, or with nothing to lose: nothing.
+    expect(voiceStep(lost.state, { type: 'monitorLost', epoch: 1 }, CONFIG).state).toBe(lost.state);
+    expect(
+      voiceStep(run(monitoring).state, { type: 'monitorLost', epoch: 0 }, CONFIG).effects,
+    ).toEqual([]);
+  });
+
+  it('is ended by a stop, and by a question of Guardian that opens: the microphone and the speech go, and a microphone that arrives late is let go of', () => {
+    const stopped = voiceStep(run(monitoring).state, { type: 'stop' }, CONFIG);
+    expect(stopped.effects).toEqual([{ type: 'closeMic' }, { type: 'stopSpeaking' }]);
+    expect(stopped.state).toMatchObject({ mode: 'idle', capture: 'closed', barge: 'off' });
+
+    const gated = voiceStep(run(monitoring).state, { type: 'gate', open: true }, CONFIG);
+    expect(gated.effects).toEqual([
+      { type: 'closeMic' },
+      { type: 'stopSpeaking' },
+      { type: 'notice', kind: 'look-at-screen' },
+    ]);
+
+    // Stopped while the microphone was being opened: it is let go of unread when it arrives.
+    const pending = run([...speaking, { type: 'stop' }, { type: 'micOpened', epoch: 1 }]);
+    expect(pending.effects.at(-1)).toEqual({ type: 'releaseLateMic' });
+    expect(pending.state.capture).toBe('closed');
+  });
+});
+
 /** What the runner is, for the walk: it opens, closes, speaks and submits as the machine says, and nothing else. */
 class World {
   state = idleVoice();
@@ -438,6 +647,8 @@ class World {
     staleIgnored: 0,
     capped: 0,
     ended: 0,
+    monitoring: 0,
+    barged: 0,
   };
   /** The end that each conversation was given when it began. */
   private cap: number | null = null;
@@ -464,8 +675,12 @@ class World {
     for (const effect of effects) {
       switch (effect.type) {
         case 'openMic':
+        case 'openMonitor':
           this.pending.push(effect.epoch);
           this.opens.push(effect.epoch);
+          break;
+        case 'listenOnMonitor':
+          // The microphone that listened over the answer is the one that listens now: nothing is opened or closed.
           break;
         case 'closeMic':
           this.open = [];
@@ -521,8 +736,18 @@ class World {
     if (this.reading && state.turn !== 'recognizing')
       fail('a recognizer is still reading words that nobody waits for');
     // The microphone that is open is the one that is listened to, and none else.
-    if (this.open.length !== (state.capture === 'listening' ? 1 : 0))
+    if (
+      this.open.length !== (state.capture === 'listening' || state.capture === 'monitoring' ? 1 : 0)
+    )
       fail('the microphones that are open are not those of the state');
+    // A voice over an answer is for a conversation that was begun for it, and the microphone that listens for it is open only
+    // while the answer is said.
+    if (state.barge !== 'off' && state.mode !== 'conversation')
+      fail('a voice over an answer is allowed outside a conversation');
+    if (state.capture === 'monitoring' && (state.turn !== 'speaking' || state.barge !== 'armed'))
+      fail('a microphone listens over an answer that is not said, or that may not be cut');
+    if (state.turn === 'speaking' && state.capture === 'listening')
+      fail('a capture for a request listens while an answer is said');
     // The speech that is played is the one of the turn that speaks, in its epoch.
     if ((this.speaking !== null) !== (state.turn === 'speaking'))
       fail('the speech and the turn do not agree');
@@ -549,6 +774,28 @@ class World {
       }
       if (effect.type === 'speak' && effect.epoch !== state.epoch)
         fail('a speech of another epoch');
+      if (effect.type === 'openMonitor') {
+        if (
+          effect.epoch !== state.epoch ||
+          state.capture !== 'opening' ||
+          state.turn !== 'speaking'
+        )
+          fail('a microphone for a voice over an answer asked for when no answer is said');
+        if (state.mode !== 'conversation' || state.barge !== 'armed')
+          fail('a microphone for a voice over an answer asked for without the arm');
+        if (state.endsAt === null || this.now >= state.endsAt)
+          fail(
+            'a microphone for a voice over an answer asked for after the end of the conversation',
+          );
+      }
+      if (effect.type === 'listenOnMonitor') {
+        if (effect.epoch !== state.epoch || state.capture !== 'listening')
+          fail('the microphone that listened over an answer goes on as a capture that is not one');
+        if (this.open.length !== 1)
+          fail('a voice over an answer goes on with no microphone, or two');
+        if (!effects.some((other) => other.type === 'stopSpeaking'))
+          fail('a voice over an answer did not cut it');
+      }
       if (effect.type === 'openMic') {
         if (effect.epoch !== state.epoch || state.capture !== 'opening')
           fail('a microphone asked for without a capture that opens');
@@ -597,6 +844,9 @@ class World {
       this.seen.staleIgnored += 1;
     }
 
+    if (state.capture === 'monitoring') this.seen.monitoring += 1;
+    if (event.type === 'barge' && state.barge === 'cut' && before.barge === 'armed')
+      this.seen.barged += 1;
     if (state.capture === 'listening') this.seen.listening += 1;
     if (state.turn === 'recognizing') this.seen.recognizing += 1;
     if (state.turn === 'answering') this.seen.answering += 1;
@@ -631,21 +881,28 @@ function nextEvent(world: World, random: Random): VoiceEvent {
     if (state.turn === 'recognizing') return { type: 'heard', epoch, text: random.pick(TEXTS) };
     if (state.turn === 'answering')
       return { type: 'answered', epoch, spoken: random.chance(0.6), now: world.now };
-    if (state.turn === 'speaking') return { type: 'spoken', epoch, now: world.now };
+    if (state.turn === 'speaking') {
+      // A microphone that listens over the answer hears a voice now and then: that cuts the answer.
+      if (state.capture === 'monitoring' && random.chance(0.3))
+        return { type: 'barge', epoch, now: world.now };
+      return { type: 'spoken', epoch, now: world.now };
+    }
     if (state.mode === 'idle') {
       return {
         type: 'activate',
         mode: random.chance(0.5) ? 'conversation' : 'one-shot',
         now: world.now,
+        barge: random.chance(0.7),
       };
     }
   }
-  switch (random.int(0, 11)) {
+  switch (random.int(0, 13)) {
     case 0:
       return {
         type: 'activate',
         mode: random.chance(0.5) ? 'conversation' : 'one-shot',
         now: world.now,
+        barge: random.chance(0.7),
       };
     case 1:
       return {
@@ -671,6 +928,10 @@ function nextEvent(world: World, random: Random): VoiceEvent {
       return { type: 'gate', open: random.chance(0.5) };
     case 9:
       return { type: 'stop' };
+    case 10:
+      return { type: 'barge', epoch, now: world.now };
+    case 11:
+      return { type: 'monitorLost', epoch };
     default:
       return { type: 'tick', now: world.now };
   }
@@ -715,6 +976,8 @@ describe('every walk through the machine', () => {
       staleIgnored: 0,
       capped: 0,
       ended: 0,
+      monitoring: 0,
+      barged: 0,
     };
     for (let seed = 1; seed <= 200; seed += 1) {
       const world = walk(new Random(seed), 120);
