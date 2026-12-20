@@ -123,12 +123,25 @@ describe('preferredBrowser: what the memory says of the browser of the user', ()
     ).toEqual({ state: 'known', browser: 'Edge' });
   });
 
-  it('says that there are two, and takes none of them, when two different ones were kept', () => {
+  it('says that there are two, names them in order, and takes none of them, when two different ones were kept', () => {
     expect(
       preferredBrowser(
         view([item('default_browser', 'Edge'), item('default_browser', 'Chrome', 'memory-bbbb')]),
       ),
-    ).toEqual({ state: 'conflict' });
+    ).toEqual({ state: 'conflict', browsers: ['Chrome', 'Edge'] });
+  });
+
+  it('names every browser that was kept, once, when there are three, whatever order they were kept in', () => {
+    expect(
+      preferredBrowser(
+        view([
+          item('default_browser', 'Firefox'),
+          item('default_browser', 'edge', 'memory-bbbb'),
+          item('default_browser', 'Brave', 'memory-cccc'),
+          item('default_browser', 'Microsoft Edge', 'memory-dddd'),
+        ]),
+      ),
+    ).toEqual({ state: 'conflict', browsers: ['Brave', 'Edge', 'Firefox'] });
   });
 
   it('does not read a memory that is off, and says that it is off', () => {

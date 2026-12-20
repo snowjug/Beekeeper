@@ -77,8 +77,8 @@ export type BrowserPreference =
   | { state: 'unknown' }
   /** The memory is off: the assistant neither reads nor writes it, so nothing is known of the browser from it. */
   | { state: 'off' }
-  /** Two different browsers were said: none is taken, and the user is asked. */
-  | { state: 'conflict' }
+  /** Two different browsers were said: none is taken, and the user is asked. They are named, by the names that are kept, in order. */
+  | { state: 'conflict'; browsers: readonly string[] }
   /** The memory cannot be read (locked, damaged, not reachable). */
   | { state: 'unavailable' };
 
@@ -93,7 +93,9 @@ export function preferredBrowser(view: MemoryView): BrowserPreference {
     const browser = canonicalBrowser(item.value);
     if (browser !== null) browsers.add(browser);
   }
-  const [only, ...others] = [...browsers];
+  const [only, ...others] = [...browsers].sort();
   if (only === undefined) return { state: 'unknown' };
-  return others.length === 0 ? { state: 'known', browser: only } : { state: 'conflict' };
+  return others.length === 0
+    ? { state: 'known', browser: only }
+    : { state: 'conflict', browsers: [only, ...others] };
 }
