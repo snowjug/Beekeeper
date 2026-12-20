@@ -69,8 +69,8 @@ export interface AuditSink {
 }
 
 export class AuditWriteError extends Error {
-  constructor(cause: unknown) {
-    super('The audit log could not be written.', { cause });
+  constructor(cause: unknown, message = 'The audit log could not be written.') {
+    super(message, { cause });
     this.name = 'AuditWriteError';
   }
 }
@@ -604,34 +604,21 @@ export class AuditLog implements AuditSink {
   }
 
   /**
-   * Deletes every file and starts a new chain. The first entry of the new log says so. What the log found failing is
-   * forgotten here and nowhere else, and first: when that cannot be done nothing is taken away, so that the log is not
-   * failed again by the next start for something that was cleared.
+   * Deletes every file and starts a new chain. The first entry of the new log says so. The files go first, then the record
+   * of the ends, and what the log found failing last: that is forgotten only once nothing is left that it was found in,
+   * so that a clear that stops on the way (a file that cannot be removed, the power) leaves a log that had failed still
+   * failed, with what was found first, and clearing again ends it. Throws AuditWriteError when it stops.
    */
   clear(): number {
-    try {
-      this.storage.removeFailure();
-    } catch (error) {
-      throw new AuditWriteError(error);
-    }
-    const names = this.storage.list();
-    for (const name of names) this.storage.remove(name);
+    const removed = this.takeEverythingAway();
     this.seq = 0;
     this.lastHash = GENESIS_HASH;
     // The files that a half-written end was waiting to be put right in are gone.
     this.mend = null;
     this.held = false;
     this.starts.clear();
-    // A new chain begins: its first entry is where it begins and where it ends, and the record of the old one goes.
+    // A new chain begins: its first entry is where it begins and where it ends.
     this.anchor = null;
-    try {
-      this.storage.removeAnchor();
-    } catch (error) {
-      this.logger.warn(
-        'The record of the ends of the Guardian audit log could not be removed',
-        error,
-      );
-    }
     this.healthy = true;
     this.problem = null;
     this.failure = null;
@@ -641,7 +628,30 @@ export class AuditLog implements AuditSink {
       actor: 'user',
       note: 'The audit log was cleared by the user.',
     });
-    return names.length;
+    return removed;
+  }
+
+  /**
+   * The files, then the record of the ends, then the record of what was found. The record of the ends outlives the files,
+   * so that what is left of them is held to it; what was found outlives both, so that a clear that did not finish does
+   * not forget it. When a step fails the ones after it are not done, and the log is checked, so that it says what of it
+   * is gone now and does not wait for the next check.
+   */
+  private takeEverythingAway(): number {
+    try {
+      const names = this.storage.list();
+      for (const name of names) this.storage.remove(name);
+      this.storage.removeAnchor();
+      this.storage.removeFailure();
+      return names.length;
+    } catch (error) {
+      try {
+        this.verify();
+      } catch {
+        // The files cannot be read either: the next check says what it finds.
+      }
+      throw new AuditWriteError(error, 'The audit log could not be cleared.');
+    }
   }
 
   private open(): void {

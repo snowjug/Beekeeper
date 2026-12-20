@@ -212,18 +212,19 @@ describe('a log that a check has found failing', () => {
     expect(reopened.verify()).toMatchObject({ ok: true, entries: 1 });
   });
 
-  it('is not cleared when it cannot be forgotten: nothing of the log is taken away then', () => {
-    const { storage, log } = failed();
+  it('is not forgotten when it cannot be taken away: clearing says so, the log stays failed, and clearing again ends it', () => {
+    const { storage, open, log } = failed();
     storage.failFailureRemoval = true;
     expect(() => log.clear()).toThrow(AuditWriteError);
-    expect(storage.list()).toEqual([FILE]);
-    expect(storage.lines(FILE)).toHaveLength(3);
     expect(storage.failure).not.toBeNull();
     expect(log.status().healthy).toBe(false);
+    expect(open().status().healthy).toBe(false);
 
     storage.failFailureRemoval = false;
-    expect(log.clear()).toBe(1);
+    // The files went the first time: what is left to clear is the record.
+    expect(log.clear()).toBe(0);
     expect(log.status().healthy).toBe(true);
+    expect(storage.failure).toBeNull();
   });
 });
 
