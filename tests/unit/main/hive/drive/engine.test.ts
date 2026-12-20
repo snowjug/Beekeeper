@@ -1867,6 +1867,46 @@ describe('letting the program go, and when it may not start', () => {
     expect(launcher.started).toHaveLength(1);
   });
 
+  describe('an answer of a program that was let go of, which comes in the very moment it was', () => {
+    it('is not held against the program that took its place when it cannot be understood', async () => {
+      const { engine, deskdive, launcher, signal } = setup();
+      await engine.state(signal);
+      deskdive.silent.add('desktop_observe');
+      const old = codeOf(engine.observe(signal));
+      await settle();
+      const previous = launcher.last;
+      previous.reply(previous.idOf(), { content: [] });
+      engine.release();
+      deskdive.silent.delete('desktop_observe');
+      const next = engine.state(signal);
+
+      expect(await old).toBe('crashed');
+      await expect(next).resolves.toBe('ready');
+      expect(launcher.started).toHaveLength(2);
+      expect(launcher.last.killed).toBe(false);
+      await expect(engine.state(signal)).resolves.toBe('ready');
+      expect(launcher.started).toHaveLength(2);
+    });
+
+    it('does not say where the screen is for the program that took its place: that has seen nothing', async () => {
+      const { engine, deskdive, signal } = setup();
+      await engine.state(signal);
+      deskdive.hold.add('desktop_observe');
+      const old = engine.observe(signal).catch((error: unknown) => error);
+      await settle();
+      deskdive.releaseHeld();
+      engine.release();
+      const next = engine.state(signal);
+      await old;
+      await next;
+
+      expect(
+        await codeOf(engine.show([{ type: 'box', from: ORIGIN, to: { x: 0.6, y: 0.6 } }], signal)),
+      ).toBe('rejected');
+      expect(deskdive.called('overlay_annotate')).toHaveLength(0);
+    });
+  });
+
   it('does not count a release as the program failing, also when it came while the program started', async () => {
     const { engine, launcher, signal } = setup();
     for (let round = 0; round < 4; round += 1) {

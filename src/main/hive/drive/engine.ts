@@ -103,6 +103,12 @@ interface Heard {
   generation: number;
 }
 
+/** What a program answered to a call, and which program it was: what is made of the answer is held to that program. */
+interface Reply {
+  result: ToolResult;
+  client: RpcClient;
+}
+
 /** What a stop of the engine's own came to: the program that was stopped, and what is known of its session around the stop. */
 interface Stopped {
   client: RpcClient;
@@ -179,7 +185,7 @@ export class DeskDiveEngine implements DesktopPort {
       options.small === true
         ? (this.deps.sizes?.small ?? SMALL_SIZE)
         : (this.deps.sizes?.full ?? FULL_SIZE);
-    const result = await this.call(
+    const { result, client } = await this.call(
       'desktop_observe',
       {
         max_size: [size.width, size.height],
@@ -189,18 +195,23 @@ export class DeskDiveEngine implements DesktopPort {
       signal,
       this.timeouts.observeMs,
     );
-    const seen = this.parse(() => parseObservation(result));
-    this.bounds = seen.bounds;
+    const seen = this.parse(client, () => parseObservation(result));
+    // A program that was let go of meanwhile has a successor that has seen nothing: where the screen was is not its news.
+    if (this.client === client) this.bounds = seen.bounds;
     return seen.view;
   }
 
   async act(action: DesktopAction, signal: AbortSignal): Promise<ActResult> {
     const wire = toWireAction(action);
     try {
-      const result = await this.call('desktop_act', { action: wire }, signal, this.timeouts.actMs, {
-        stopIfGivenUp: true,
-      });
-      const outcome = this.parse(() => parseActOutcome(result));
+      const { result, client } = await this.call(
+        'desktop_act',
+        { action: wire },
+        signal,
+        this.timeouts.actMs,
+        { stopIfGivenUp: true },
+      );
+      const outcome = this.parse(client, () => parseActOutcome(result));
       // The program holds the step for the user to confirm: that is the state it is in, and it is not one to go on from.
       if (outcome === 'held' && this.heard !== null)
         this.heard = { ...this.heard, state: 'reviewing' };
@@ -229,7 +240,7 @@ export class DeskDiveEngine implements DesktopPort {
     shapes: Array<Record<string, unknown>>,
     signal: AbortSignal,
   ): Promise<void> {
-    const result = await this.call('overlay_annotate', { shapes }, signal, this.timeouts.actMs);
+    const { result } = await this.call('overlay_annotate', { shapes }, signal, this.timeouts.actMs);
     if (result.isError === true) {
       this.deps.logger.warn('DeskDive answered that it could not change the marks');
       throw failure('rejected');
@@ -237,8 +248,13 @@ export class DeskDiveEngine implements DesktopPort {
   }
 
   async state(signal: AbortSignal): Promise<EngineState> {
-    const result = await this.call('session_status', {}, signal, this.timeouts.observeMs);
-    return this.parse(() => parseSessionState(result));
+    const { result, client } = await this.call(
+      'session_status',
+      {},
+      signal,
+      this.timeouts.observeMs,
+    );
+    return this.parse(client, () => parseSessionState(result));
   }
 
   async peek(signal: AbortSignal): Promise<EngineState | null> {
@@ -347,9 +363,13 @@ export class DeskDiveEngine implements DesktopPort {
     this.stoppedOnPurpose = false;
     // A stop that is asked for from here on is not undone by this resume, however late the program gets to it.
     const asked = this.stops;
-    const answer = await this.call('session_resume', {}, signal, this.timeouts.observeMs, {
-      endIfGivenUp: true,
-    });
+    const { result: answer, client } = await this.call(
+      'session_resume',
+      {},
+      signal,
+      this.timeouts.observeMs,
+      { endIfGivenUp: true },
+    );
     // The program may have applied the resume after a stop that came while it was on its way (what was sent is not taken back):
     // the session is put back, whatever the answer says of it.
     if (this.stops !== asked) {
@@ -370,7 +390,7 @@ export class DeskDiveEngine implements DesktopPort {
     }
     // And the session is going on, as the answer says: one that says that it is still stopped, taken over or held for a review
     // is not.
-    const state = this.parse(() => parseSessionState(answer));
+    const state = this.parse(client, () => parseSessionState(answer));
     if (state !== 'ready' && state !== 'running') throw failure(state);
   }
 
@@ -593,15 +613,15 @@ export class DeskDiveEngine implements DesktopPort {
 
   // -------------------------------------------------------------------------------------------------------------------
 
-  private parse<T>(read: () => T): T {
+  /** What a program sent that makes no sense is held to that program, and to no other: its successor may be healthy. */
+  private parse<T>(client: RpcClient, read: () => T): T {
     try {
       return read();
     } catch (error) {
       if (error instanceof DesktopError && error.code === 'crashed') {
         // What the program sent makes no sense: it is not trusted again until it is started afresh.
         this.deps.logger.warn('DeskDive sent something that was not understood', error.message);
-        const client = this.client;
-        if (client !== null) this.crashed(client);
+        this.crashed(client);
       }
       throw error;
     }
@@ -613,7 +633,7 @@ export class DeskDiveEngine implements DesktopPort {
     signal: AbortSignal,
     timeoutMs: number,
     options: { stopIfGivenUp?: boolean; endIfGivenUp?: boolean } = {},
-  ): Promise<ToolResult> {
+  ): Promise<Reply> {
     // What was asked for before a stop is not sent after it: a resume that waited for the engine's own stop to be over
     // and was asked before the user's stop came in the meantime is not sent either, so the counter is taken first.
     const asked = this.stops;
@@ -633,9 +653,9 @@ export class DeskDiveEngine implements DesktopPort {
         { name: tool, arguments: args },
         { signal, timeoutMs },
       );
-      const result = this.parse(() => parseToolResult(raw));
+      const result = this.parse(client, () => parseToolResult(raw));
       this.listen(client, tool, result);
-      return result;
+      return { result, client };
     } catch (error) {
       const failed = this.failureOf(error, client);
       // The task gave up on a step that is under way (it was cancelled): the program has the step, and a reply that
