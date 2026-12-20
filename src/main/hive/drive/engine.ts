@@ -63,6 +63,14 @@ export interface DeskDiveDeps {
   sizes?: { full?: Size; small?: Size };
   /** Epoch milliseconds. */
   now?: () => number;
+  /**
+   * Lets go of every key and mouse button that a step of the program may have left pressed: a key or a button that was
+   * pressed by an injected event stays pressed until an event lets go of it, and is not tied to the program that pressed it.
+   * Called, once the program has gone, only when it was given a step and was ended without having said that it stopped,
+   * which is what lets go of them (it did not answer a stop in time, it crashed, it ended in the middle of a step): then
+   * nothing else can. May be asynchronous. A failure of it is only logged.
+   */
+  releaseInput?: () => void | Promise<void>;
 }
 
 const DEFAULT_TIMEOUTS: DeskDiveTimeouts = {
@@ -140,6 +148,11 @@ export class DeskDiveEngine implements DesktopPort {
   private readonly letGo = new WeakSet<RpcClient>();
   /** Programs that were told to end and have not said that they are gone: removing the file waits for these too. */
   private readonly retiring = new Set<RpcClient>();
+  /**
+   * The programs that were given a step and have not said since that they stopped: a step may have pressed a key or a button,
+   * which only a stop lets go of. One of these that is ended without having said so has them let go of by Beekeeper.
+   */
+  private readonly holding = new WeakSet<RpcClient>();
   /** What was last seen of the screen: where it is, for the marks that are drawn in its pixels. */
   private bounds: Rect | null = null;
   private shut = false;
@@ -436,6 +449,8 @@ export class DeskDiveEngine implements DesktopPort {
       if (after === null || after.state !== 'stopped') {
         throw new Error('The program did not say that the session was over.');
       }
+      // It said that it stopped, and a program that stops lets go of every key and button.
+      this.holding.delete(client);
       return { client, before: await before, after, known };
     } catch (error) {
       this.deps.logger.warn(
@@ -614,11 +629,17 @@ export class DeskDiveEngine implements DesktopPort {
    * program at once, and nothing of it can run after that: a key or a button that it holds down stays down. So one that
    * shook hands is asked to stop first, which lets go of every one, and is ended when it has said that it did, or when
    * the time for a stop is over. Not one that is gone, one that is known to be stopped already, and not one that is
-   * ended because it failed (`drop`): that one did not confirm a stop, or cannot.
+   * ended because it failed (`drop`): that one did not confirm a stop, or cannot. One that was given a step and did not
+   * say that it stopped, whichever way it ended, has what it held let go of by Beekeeper once it is gone.
    */
   private retire(client: RpcClient, stopFirst = false): void {
     this.retiring.add(client);
-    void client.gone.then(() => this.retiring.delete(client));
+    // A program that said that it is stopped let go of every key and button, whatever it was given before.
+    if (this.knownStopped(client)) this.holding.delete(client);
+    void client.gone.then(() => {
+      this.retiring.delete(client);
+      this.letGoOfInput(client);
+    });
     if (stopFirst && !client.closed && !this.knownStopped(client)) void this.stopThenClose(client);
     else client.close();
   }
@@ -629,15 +650,36 @@ export class DeskDiveEngine implements DesktopPort {
 
   private async stopThenClose(client: RpcClient): Promise<void> {
     try {
-      await client.request(
+      const raw = await client.request(
         'tools/call',
         { name: 'session_stop', arguments: {} },
         { timeoutMs: this.timeouts.stopMs },
       );
+      if (saidThatItStopped(raw)) this.holding.delete(client);
     } catch {
       // It did not say that it stopped, in time or at all: it is ended all the same, as one that does not confirm a stop is.
     }
     client.close();
+  }
+
+  /**
+   * A program that is gone, was given a step and did not say since that it stopped may have left a key or a button
+   * pressed: Beekeeper lets go of them, once, as the program cannot.
+   */
+  private letGoOfInput(client: RpcClient): void {
+    if (!this.holding.delete(client)) return;
+    const release = this.deps.releaseInput;
+    if (release === undefined) return;
+    this.deps.logger.warn(
+      'DeskDive ended without having let go of the keys and buttons of its steps, so they are let go of',
+    );
+    try {
+      Promise.resolve(release()).catch((error: unknown) => {
+        this.deps.logger.warn('The keys and buttons could not be let go of', failureForLog(error));
+      });
+    } catch (error) {
+      this.deps.logger.warn('The keys and buttons could not be let go of', failureForLog(error));
+    }
   }
 
   // -------------------------------------------------------------------------------------------------------------------
@@ -680,6 +722,8 @@ export class DeskDiveEngine implements DesktopPort {
     // A request of a signal that is aborted already is not sent, so there is nothing of it to stop.
     const sent = !signal.aborted;
     try {
+      // A step may press a key or a button, which the program holds until it lets go of it.
+      if (sent && tool === 'desktop_act') this.holding.add(client);
       const raw = await client.request(
         'tools/call',
         { name: tool, arguments: args },
@@ -833,5 +877,15 @@ export class DeskDiveEngine implements DesktopPort {
   private drop(client: RpcClient): void {
     if (this.client === client) this.client = null;
     this.retire(client);
+  }
+}
+
+/** Whether a program's answer to a stop says that the session is stopped, which is what lets go of every key and button. */
+function saidThatItStopped(raw: unknown): boolean {
+  try {
+    const answer = parseToolResult(raw);
+    return answer.isError !== true && parseSessionStatus(answer).state === 'stopped';
+  } catch {
+    return false;
   }
 }

@@ -2316,3 +2316,141 @@ describe('letting the program go while it may hold a key or a button down', () =
     expect(deskdive.called('session_stop')).toHaveLength(1);
   });
 });
+
+describe('a program that was given a step and is ended without having said that it stopped', () => {
+  const CLICK: DesktopAction = { type: 'click', at: ORIGIN, button: 'left', count: 1 };
+
+  /** A program that was given a step, and a count of the times that Beekeeper let go of its keys and buttons itself. */
+  async function stepGiven() {
+    const letGo = vi.fn();
+    const made = setup({ releaseInput: letGo });
+    await made.engine.act(CLICK, made.signal);
+    return { ...made, letGo };
+  }
+
+  it('has what the step held let go of by Beekeeper once it is gone, when it did not answer in the time for a stop', async () => {
+    vi.useFakeTimers();
+    const letGo = vi.fn();
+    const { engine, deskdive, launcher, logger, signal } = setup({ releaseInput: letGo });
+    launcher.slowToGo = true;
+    await engine.act(CLICK, signal);
+    deskdive.silent.add('session_stop');
+    engine.release();
+    await vi.advanceTimersByTimeAsync(501);
+    expect(launcher.last.killed).toBe(true);
+    // Not before it is gone: a program that still runs could press them again.
+    expect(letGo).not.toHaveBeenCalled();
+    launcher.last.exit('gone');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(letGo).toHaveBeenCalledTimes(1);
+    expect(loggedText(logger)).toContain('so they are let go of');
+  });
+
+  it('has them let go of too when the stop of the user is not confirmed in time and the program is ended instead', async () => {
+    vi.useFakeTimers();
+    const letGo = vi.fn();
+    const { engine, deskdive, launcher, signal } = setup({ releaseInput: letGo });
+    launcher.slowToGo = true;
+    await engine.act(CLICK, signal);
+    deskdive.silent.add('session_stop');
+    const stopped = engine.stop();
+    await vi.advanceTimersByTimeAsync(499);
+    expect(launcher.last.killed).toBe(false);
+    await vi.advanceTimersByTimeAsync(2);
+    // The stop never waits for longer than a stop may take, whatever the program does.
+    await expect(stopped).resolves.toBeUndefined();
+    expect(launcher.last.killed).toBe(true);
+    expect(letGo).not.toHaveBeenCalled();
+    launcher.last.exit('gone');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(letGo).toHaveBeenCalledTimes(1);
+  });
+
+  it('is not taken to have let go when its answer to the stop says that the session still runs', async () => {
+    const { engine, deskdive, launcher, letGo } = await stepGiven();
+    deskdive.stopAnswer = 'still-running';
+    engine.release();
+    await settle();
+    expect(launcher.last.killed).toBe(true);
+    expect(letGo).toHaveBeenCalledTimes(1);
+  });
+
+  it('has them let go of when the program ends by itself in the middle of the step', async () => {
+    const letGo = vi.fn();
+    const { engine, deskdive, launcher, signal } = setup({ releaseInput: letGo });
+    await engine.state(signal);
+    deskdive.silent.add('desktop_act');
+    const failing = codeOf(engine.act(CLICK, signal));
+    await settle();
+    launcher.last.exit('crashed');
+    expect(await failing).toBe('crashed');
+    await settle();
+    expect(letGo).toHaveBeenCalledTimes(1);
+  });
+
+  it('has nothing let go of when the program said that it stopped, whichever way it is ended after that', async () => {
+    const { engine, deskdive, launcher, letGo } = await stepGiven();
+    deskdive.hold.add('session_stop');
+    engine.release();
+    await settle();
+    deskdive.releaseHeld();
+    await settle();
+    expect(launcher.last.killed).toBe(true);
+    expect(letGo).not.toHaveBeenCalled();
+  });
+
+  it('has nothing let go of when the stop of the user was confirmed before, though the program is ended without an answer later', async () => {
+    const { engine, deskdive, launcher, letGo } = await stepGiven();
+    await engine.stop();
+    deskdive.stopAnswer = 'nothing';
+    engine.release();
+    await settle();
+    expect(launcher.last.killed).toBe(true);
+    expect(letGo).not.toHaveBeenCalled();
+  });
+
+  it('has nothing let go of when the program stopped by itself (the user pressed Escape twice) and was then let go of', async () => {
+    const { engine, deskdive, launcher, signal, letGo } = await stepGiven();
+    deskdive.userStops();
+    await expect(engine.peek(signal)).resolves.toBe('stopped');
+    deskdive.stopAnswer = 'nothing';
+    engine.release();
+    await settle();
+    expect(launcher.last.killed).toBe(true);
+    expect(letGo).not.toHaveBeenCalled();
+  });
+
+  it('has nothing let go of for a program that was given no step, though it is ended without an answer', async () => {
+    vi.useFakeTimers();
+    const letGo = vi.fn();
+    const { engine, deskdive, launcher, signal } = setup({ releaseInput: letGo });
+    await engine.state(signal);
+    deskdive.silent.add('session_stop');
+    const stopped = engine.stop();
+    await vi.advanceTimersByTimeAsync(501);
+    await stopped;
+    expect(launcher.last.killed).toBe(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(letGo).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [
+      'it throws',
+      () => {
+        throw new Error('no input adapter');
+      },
+    ],
+    ['it is refused', () => Promise.reject(new Error('no input adapter'))],
+  ])('says so in the log, and goes on, when letting go fails: %s', async (_how, failing) => {
+    const { engine, deskdive, launcher, logger, signal } = setup({ releaseInput: failing });
+    await engine.act(CLICK, signal);
+    deskdive.stopAnswer = 'nothing';
+    engine.release();
+    await settle();
+    expect(launcher.last.killed).toBe(true);
+    expect(loggedText(logger)).toContain('could not be let go of');
+    deskdive.stopAnswer = 'confirmed';
+    await expect(engine.state(signal)).resolves.toBeDefined();
+  });
+});
