@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import userEvent from '@testing-library/user-event';
 import { MotionConfig } from 'framer-motion';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { LlmProviderSchema } from '@shared/ai/settings';
 import type { Card, ConfirmCard, StatusCard } from '@shared/cards';
 import { taskCardOf, type TaskView, type TimelineStep } from '@shared/hive/task';
 import { App } from '@renderer/assistant/App';
@@ -561,6 +562,15 @@ describe('the card of a task that runs', () => {
     const name = `${'AnnualReportFinal2026'.repeat(6)}.docx`;
     renderCard(view({ steps: [step({ state: 'running', summary: `Open ${name}` })] }));
     expect(screen.getByRole('status')).toHaveClass('[overflow-wrap:anywhere]');
+  });
+
+  it('breaks a long model name in the line that says which model planned the task, so that the bar does not cut it off (c-ui 155428 F2)', () => {
+    // As long as the settings take a model name to be, with nothing in it that a line may break at.
+    const model = 'abcdefghij'.repeat(10);
+    expect(model).toHaveLength(100);
+    expect(LlmProviderSchema.shape.model.safeParse(model).success).toBe(true);
+    renderCard(view({ model }));
+    expect(screen.getByText(`Planned by ${model}`)).toHaveClass('[overflow-wrap:anywhere]');
   });
 
   it('keeps the steps behind a button, and lists them in order with what became of each', async () => {

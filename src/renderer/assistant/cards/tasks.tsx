@@ -359,7 +359,9 @@ export function TaskCardView({ card, index }: { card: TaskCard; index: number })
         </div>
       )}
       {task.model === undefined ? null : (
-        <p className="mt-2 text-[12px] text-fg-faint">Planned by {task.model}</p>
+        <p className="mt-2 text-[12px] text-fg-faint [overflow-wrap:anywhere]">
+          Planned by {task.model}
+        </p>
       )}
     </CardShell>
   );
