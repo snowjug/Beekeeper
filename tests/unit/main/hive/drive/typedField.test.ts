@@ -334,7 +334,9 @@ describe('deleting when the cursor is lost', () => {
   };
 
   it('is refused when one character is all that keeps a credential whose name has an accent from being one, wherever the cursor is', () => {
-    const field = lostAfter('api . k\u00e9yX = NotARealCredential123456');
+    // One accented letter too many in the name keeps it from being a credential's (a name that goes on after the word, as `apikeyX`
+    // does, is one: `KEY_VALUE` takes the whole name), and taking one of them away makes it one.
+    const field = lostAfter('api . k\u00e9\u00e9y = NotARealCredential123456');
     expect(field.check(erase('back'))).toBe('secret');
     expect(field.check(erase('forward'))).toBe('secret');
   });

@@ -10,8 +10,24 @@ const BEYOND_ASCII = /[\u0080-\uffff]/;
 const SENSITIVE_KEY = /key|token|secret|password|passwd|authorization|credential|subscription/i;
 
 const BEARER = /\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{12,}/gi;
-const KEY_VALUE =
-  /\b(api[-_]?key|apikey|subscription[-_]?key|ocp-apim-subscription-key|access[-_]?token|secret|password)\s*[=:]\s*["']?[^\s"',;&]{6,}["']?/gi;
+/**
+ * The words that make the name of a credential. The name may have more in it before and after them (client_secret, refreshToken,
+ * db.password, password_hash): `KEY_VALUE` takes the whole name, up to forty characters of the kinds that a name is made of on
+ * each side of the word (a bound, so that a long run of them is not read in time that grows with its square).
+ */
+const CREDENTIAL_WORD =
+  '(?:subscription[-_]?key|api[-_]?key|access[-_]?key|private[-_]?key|secret|password|passwd|passphrase|token|credential)';
+/**
+ * A credential and its value: `name=value`, `name: value`, and the forms that JSON, YAML and a program's own text give them: a name in
+ * quotes (`"password":"..."`, with a quote between the name and the colon, also written with escaped quotes inside a string), a
+ * value in quotes that has spaces in it (all of it is the value), or one whose quote is not closed.
+ */
+const KEY_VALUE = new RegExp(
+  `(?<![A-Za-z0-9])([A-Za-z0-9_.-]{0,40}?${CREDENTIAL_WORD}[A-Za-z0-9_.-]{0,40})` +
+    '(?:\\\\?["\'])?\\s*[=:]\\s*' +
+    '(?:\\\\?(["\'])[^\\r\\n]{1,200}?\\\\?\\2|\\\\?["\']?[^\\s"\',;&\\\\]{6,})',
+  'gi',
+);
 const OPENAI_STYLE = /\bsk-[A-Za-z0-9_-]{16,}\b/g;
 const ACCOUNT_KEY = /AccountKey=[A-Za-z0-9+/=]{20,}/g;
 // Azure Cognitive Services keys are 32 hex characters.

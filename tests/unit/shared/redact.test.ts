@@ -207,6 +207,81 @@ describe('redactString, against a secret that is written to look like something 
   );
 });
 
+describe('redactString, against a credential whose name is quoted or has more in it', () => {
+  const VALUE = 'FakeCredential123456';
+  const OTHER = 'AnotherFakeValue7890123';
+
+  // c-cor 121346 F1 (P0): `"password":"..."`, the shape of any JSON that a task is asked to save or type, had a quote between the name and the
+  // colon, and the pattern wanted the separator right after the name: the value went into the audit log with the instruction of the task.
+  it('redacts the value of a credential in JSON, and says what is redacted by its name', () => {
+    expect(redactString(`Save {"password":"${VALUE}"}`)).toBe('Save {"password=[redacted]}');
+  });
+
+  it.each([
+    ['a quoted name with spaces about the colon', `{ "password" : "${VALUE}" }`],
+    ['single quotes', `{'api_key': '${VALUE}'}`],
+    ['a name with something before it', `{"client_secret":"${VALUE}","refresh_token":"${OTHER}"}`],
+    ['a name in camel case', `{"clientSecret":"${VALUE}","accessToken":"${OTHER}"}`],
+    ['JSON inside a string, with escaped quotes', `{\\"password\\":\\"${VALUE}\\"}`],
+    [
+      'JSON inside a string, with escaped quotes and a value that has spaces in it',
+      `{\\"password\\":\\"my pass phrase ${VALUE}\\"}`,
+    ],
+    ['the name of an environment variable', `DB_PASSWORD=${VALUE} REFRESH_TOKEN=${OTHER}`],
+    ['a name with a dot', `user.password=${VALUE} service.token: ${OTHER}`],
+    ['a name that goes on after the word', `secret_key=${VALUE}; password_hash: ${OTHER}`],
+    ['a name in an address', `https://example.test/cb?client_secret=${VALUE}&state=1`],
+    [
+      'the other words of a credential',
+      `passwd=${VALUE} passphrase: ${OTHER} private_key=${VALUE} access-key=${OTHER} credential=${VALUE}`,
+    ],
+    ['a name quoted and a value that is not', `{"password": ${VALUE}}`],
+    ['a quote that is not closed', `{"password":"${VALUE}`],
+  ])('redacts every credential that is written with %s', (_what, text) => {
+    const shown = redactString(text);
+    expect(shown, JSON.stringify(text)).not.toContain(VALUE);
+    expect(shown, JSON.stringify(text)).not.toContain(OTHER);
+    expect(shown, JSON.stringify(text)).toContain('[redacted]');
+  });
+
+  it('redacts a value in quotes that has spaces in it, all of it', () => {
+    const shown = redactString('password="my pass phrase with spaces" and more');
+    expect(shown).toBe('password=[redacted] and more');
+  });
+
+  it.each([
+    ['an accent on a letter of the name', `{"p\u00e1ssword":"${VALUE}"}`],
+    ['an accent on a letter before the word', `{"cl\u00efent_secret":"${VALUE}"}`],
+    ['a mark that is a code point of the second plane', `{"pa\ud834\udd65ssword":"${VALUE}"}`],
+    ['a letter of Turkish', `{"ap\u0131_key":"${VALUE}"}`],
+  ])('redacts a quoted credential whose name is written with %s', (_what, text) => {
+    const shown = redactString(text);
+    expect(shown, JSON.stringify(text)).not.toContain(VALUE);
+    expect(shown, JSON.stringify(text)).toContain('[redacted]');
+  });
+
+  it.each([
+    'Reset your password.',
+    'Opening Notepad: the token is valid',
+    'the secret garden: a story',
+    'password: n/a',
+    'tokens=few',
+    '{"title":"A long walk","count":123456789}',
+    'key: value',
+  ])('leaves text that only mentions a credential alone: %j', (text) => {
+    expect(redactString(text)).toBe(text);
+  });
+
+  it('is not made slow by a long run of what a name is made of: the work grows with the length of the text and not with its square', () => {
+    for (const unit of ['a.', 'a_', 'a-', 'ab']) {
+      const text = unit.repeat(100_000);
+      const started = performance.now();
+      expect(redactString(text)).toBe(text);
+      expect(performance.now() - started, JSON.stringify(unit)).toBeLessThan(4_000);
+    }
+  });
+});
+
 describe('redactValue', () => {
   it('redacts values under sensitive keys at any depth without mutating the input', () => {
     const input = {

@@ -83,6 +83,27 @@ describe('a step the policy allows', () => {
     },
   );
 
+  // c-cor 121346 F1 (P0): the instruction of a task is on record the moment that the task begins, before any step of it is asked about,
+  // and a credential in the quoted form of JSON went into the log with it. c-wire 122147 F1 (P0): so did the second of two credentials
+  // when the first was written as it is and the second with an accent on a letter of its name (both readings of the text now run).
+  it.each([
+    'save {"password":"FakeCredential123456"}',
+    "save {'client_secret': 'FakeCredential123456'}",
+    'save {"p\u00e1ssword":"FakeCredential123456"}',
+    'save {\\"api_key\\":\\"FakeCredential123456\\"}',
+    'type password=FakeCredential123456 and p\u00e1ssword=AnotherFakeValue7890123 into the box',
+    'type p\u00e1ssword=AnotherFakeValue7890123 and {"password":"FakeCredential123456"}',
+  ])(
+    'does not write a credential that is quoted, or spelled in two ways, in the instruction of a task into the audit log: %s',
+    (instruction) => {
+      const { guardian, entries } = setup(allowNotepad);
+      guardian.beginTask({ taskId: 't1', actor: 'queen', instruction });
+      const [started] = entries();
+      expect(started?.summary).toContain('[redacted]');
+      expect(JSON.stringify(entries())).not.toMatch(/FakeCredential123456|AnotherFakeValue7890123/);
+    },
+  );
+
   it('records which task and agent asked, and how long the step took', async () => {
     let time = 0;
     const clock = () => {
