@@ -1,6 +1,6 @@
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, basename } from 'node:path';
+import { join, basename, win32 } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createDiskFileSystem } from '@main/hive/files/disk';
 
@@ -165,7 +165,8 @@ describe('the disk as the file port sees it', () => {
     /** The disk with a `readlink` that says which of the names are links and where they lead, as Windows does. */
     function linkedTo(links: Readonly<Record<string, string>>, unreadable: readonly string[] = []) {
       return createDiskFileSystem({ isHidden: () => Promise.resolve(false) }, (path) => {
-        const name = basename(path);
+        // The path is read the way Windows writes it, whatever this PC writes: the name is what follows the last `\`.
+        const name = win32.basename(path);
         if (unreadable.includes(name)) {
           return Promise.reject(Object.assign(new Error('EACCES'), { code: 'EACCES' }));
         }
@@ -217,6 +218,109 @@ describe('the disk as the file port sees it', () => {
       const file = reportFile();
       expect(await linkedTo({}, ['evil']).realpath(file)).toBeNull();
       expect(await linkedTo({ evil: join(root, 'evil') }).realpath(file)).toBeNull();
+    });
+  });
+
+  describe('a path as Windows reads it, whichever way it is written', () => {
+    const notALink = (): Error =>
+      Object.assign(new Error('EINVAL: invalid argument'), { code: 'EINVAL' });
+    const SHARE = '\\\\attacker\\share';
+
+    /** A disk where only the folders named in `links` are links, that notes what it was asked and what it resolved. */
+    function diskWith(links: Readonly<Record<string, string>>) {
+      const asked: string[] = [];
+      const resolved: string[] = [];
+      const fs = createDiskFileSystem(
+        { isHidden: () => Promise.resolve(false) },
+        (path) => {
+          asked.push(path);
+          const name = win32.basename(path);
+          return name in links ? Promise.resolve(links[name]) : Promise.reject(notALink());
+        },
+        (path) => {
+          resolved.push(path);
+          return Promise.resolve(win32.normalize(path));
+        },
+      );
+      return { fs, asked, resolved };
+    }
+
+    const WRITTEN: ReadonlyArray<readonly [string, string]> = [
+      ['with forward slashes', 'C:/docs/evil/file.txt'],
+      ['with both kinds of separator', 'C:\\docs/evil\\file.txt'],
+      ['with a separator after the last name', 'C:/docs/evil/'],
+      ['with double separators and dots', 'C:/docs//./other/../evil/file.txt'],
+      ['as a share, with forward slashes', '//server/share/docs/evil/file.txt'],
+    ];
+
+    it.each(WRITTEN)(
+      'is not resolved when a folder on the way leads to a share, written %s',
+      async (_how, path) => {
+        const { fs, asked, resolved } = diskWith({ evil: SHARE });
+        expect(await fs.realpath(path)).toBeNull();
+        expect(resolved).toEqual([]);
+        // The folder was asked about as a folder of its own, the way Windows reads the path.
+        expect(asked.some((one) => /^(C:|\\\\server\\share)\\docs\\evil$/.test(one))).toBe(true);
+      },
+    );
+
+    it.each(WRITTEN)(
+      'is resolved when no folder on the way is a link, written %s',
+      async (_how, path) => {
+        const { fs, resolved } = diskWith({});
+        expect(await fs.realpath(path)).not.toBeNull();
+        expect(resolved).toHaveLength(1);
+      },
+    );
+
+    it('asks about the same folders, in the same order, whichever way the path is written', async () => {
+      const seen = new Set<string>();
+      for (const path of [
+        'C:\\docs\\evil\\file.txt',
+        'C:/docs/evil/file.txt',
+        'C:\\docs/evil\\file.txt',
+        'C://docs//evil//file.txt',
+      ]) {
+        const { fs, asked } = diskWith({});
+        await fs.realpath(path);
+        seen.add(JSON.stringify(asked));
+      }
+      expect([...seen]).toEqual([
+        JSON.stringify(['C:\\docs', 'C:\\docs\\evil', 'C:\\docs\\evil\\file.txt']),
+      ]);
+    });
+
+    it('does not ask about the place where a path starts, whichever way a share is written: it may be the share of the user', async () => {
+      const { fs, asked } = diskWith({});
+      await fs.realpath('//server/share/docs/file.txt');
+      expect(asked).toEqual(['\\\\server\\share\\docs', '\\\\server\\share\\docs\\file.txt']);
+    });
+
+    it.each([
+      ['a drive and no folder', 'C:docs/evil/file.txt'],
+      ['no drive and no root', 'docs\\evil\\file.txt'],
+      ['only a name', 'file.txt'],
+    ])(
+      'is not resolved when it names %s: it is where the process is, which is not known',
+      async (_what, path) => {
+        const { fs, asked, resolved } = diskWith({});
+        expect(await fs.realpath(path)).toBeNull();
+        expect(asked).toEqual([]);
+        expect(resolved).toEqual([]);
+      },
+    );
+
+    it('reads where a link leads the same way: a target written with forward slashes is walked part by part', async () => {
+      // `x` leads to C:/a/b, and `a` is a link to a share.
+      const { fs, resolved } = diskWith({ x: 'C:/a/b', a: SHARE });
+      expect(await fs.realpath('C:/docs/x/file.txt')).toBeNull();
+      expect(resolved).toEqual([]);
+    });
+
+    it('does not follow a link that leads to a drive and not to a folder on it: where that is, is not known', async () => {
+      const { fs, resolved } = diskWith({ evil: 'D:docs' });
+      expect(await fs.realpath('C:/docs/evil/file.txt')).toBeNull();
+      expect(resolved).toEqual([]);
     });
   });
 

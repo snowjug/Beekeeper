@@ -501,6 +501,25 @@ describe('opening a file', () => {
     expect(await port.open(REPORT.toUpperCase().replace('.DOCX', '.docx'), never)).toBe(true);
   });
 
+  it('asks the disk about a path as Windows reads it, whichever way it was written: a link on the way is read the same', async () => {
+    for (const written of [
+      'C:/Users/me/Documents/Work/Q3 Report.docx',
+      'C:\\Users/me\\Documents//Work/./Q3 Report.docx',
+    ]) {
+      const fake = withReport();
+      const { port, openPath } = setup(fake);
+      expect(await port.open(written, never), written).toBe(true);
+      // The first thing that the disk is asked is the path with the separators of Windows, and nothing is asked of it
+      // with the separators that the caller chose.
+      expect(fake.touched[0]).toBe(REPORT);
+      expect(
+        fake.touched.filter((path) => path.includes('/')),
+        written,
+      ).toEqual([]);
+      expect(openPath).toHaveBeenCalledWith(REPORT);
+    }
+  });
+
   it('opens what a link leads to only when that is inside a folder too', async () => {
     const fake = withReport();
     put(fake, `${DOCUMENTS}\\shortcut.docx`, { kind: 'link', target: REPORT });
@@ -736,6 +755,13 @@ describe('a folder of documents that Windows redirected to a share', () => {
     const found = await port.find('report', 10, never);
     expect(found.map((file) => file.path)).toEqual([REPORT]);
     expect(await port.open(REPORT, never)).toBe(true);
+    expect(openPath).toHaveBeenCalledWith(REPORT);
+  });
+
+  it('opens a document of the share written with forward slashes, and asks the disk for it with the separators of Windows', async () => {
+    const { fake, port, openPath } = redirected();
+    expect(await port.open('//fileserver/home$/me/Documents/Q3/report.docx', never)).toBe(true);
+    expect(fake.touched[0]).toBe(REPORT);
     expect(openPath).toHaveBeenCalledWith(REPORT);
   });
 

@@ -1,5 +1,5 @@
 import { readdir, readlink, realpath, stat } from 'node:fs/promises';
-import { dirname, isAbsolute, join, parse, resolve, sep } from 'node:path';
+import { join, win32 } from 'node:path';
 import type { DirEntry, FileSystemPort } from './port';
 
 /** What Windows says of a file that Node does not: handed in, since the native call is no part of the logic of tasks. */
@@ -9,6 +9,7 @@ export interface DiskAttributes {
 }
 
 type ReadLink = (path: string) => Promise<unknown>;
+type ResolvePath = (path: string) => Promise<string>;
 
 /**
  * Whether a folder is a link: `readlink` answers for a symbolic link and for a junction, and fails with EINVAL for what is
@@ -46,7 +47,11 @@ async function linkTarget(path: string, read: ReadLink): Promise<string | null |
   }
 }
 
-const partsOf = (path: string): string[] => path.split(sep).filter((part) => part !== '');
+/** The parts of a Windows path below its root; the path is written with `\` by now (`win32.normalize`). */
+const partsOf = (path: string): string[] => path.split('\\').filter((part) => part !== '');
+
+/** A link that leads to a drive and not to a folder on it (`C:docs`): it is where the process is on that drive, which is not known here. */
+const isDriveRelative = (path: string): boolean => /^[a-z]:(?![\\/])/i.test(path);
 
 /**
  * Whether resolving a path could take Windows to another PC. Resolving a link that leads to a share makes Windows contact
@@ -54,19 +59,26 @@ const partsOf = (path: string): string[] => path.split(sep).filter((part) => par
  * where it leads is followed from what was read, without asking the place it leads to. A link to a share, a link that
  * cannot be read, and links that go round are all taken to lead there. The place where the path starts is not asked: a
  * folder of documents may be a share of the user's own.
+ *
+ * The path is read as Windows reads it, on any PC: written with `/`, with `\` or with both, with a trailing separator, as
+ * `//server/share/...` or with the drive, each of its parts is asked about as a part of its own, and so is each part of
+ * where a link leads. A path that is not absolute (one that names a drive and not the folder on it, `C:docs`, is not) is
+ * where the process is, which is not known: it leads away.
  */
 async function leadsAway(start: string, read: ReadLink): Promise<boolean> {
-  const { root } = parse(start);
-  const todo = partsOf(start.slice(root.length));
+  const written = win32.normalize(start);
+  if (!win32.isAbsolute(written)) return true;
+  const { root } = win32.parse(written);
+  const todo = partsOf(written.slice(root.length));
   let current = root;
   let hops = 0;
   for (let part = todo.shift(); part !== undefined; part = todo.shift()) {
     if (part === '.') continue;
     if (part === '..') {
-      current = dirname(current);
+      current = win32.dirname(current);
       continue;
     }
-    const next = join(current, part);
+    const next = win32.join(current, part);
     const target = await linkTarget(next, read);
     if (target === null) {
       current = next;
@@ -74,8 +86,11 @@ async function leadsAway(start: string, read: ReadLink): Promise<boolean> {
     }
     hops += 1;
     if (target === NOT_KNOWN || hops > MAX_LINK_HOPS || isNetworkPath(target)) return true;
-    const absolute = isAbsolute(target) ? target : resolve(current, target);
-    const where = parse(absolute);
+    if (isDriveRelative(target)) return true;
+    const absolute = win32.isAbsolute(target)
+      ? win32.normalize(target)
+      : win32.resolve(current, target);
+    const where = win32.parse(absolute);
     current = where.root;
     todo.unshift(...partsOf(absolute.slice(where.root.length)));
   }
@@ -89,6 +104,7 @@ async function leadsAway(start: string, read: ReadLink): Promise<boolean> {
 export function createDiskFileSystem(
   attributes: DiskAttributes,
   readLink: ReadLink = readlink,
+  resolvePath: ResolvePath = realpath,
 ): FileSystemPort {
   return {
     readdir: async (path) => {
@@ -118,7 +134,7 @@ export function createDiskFileSystem(
       // Before anything is resolved, where the links on the way lead is read: a link to a share would be signed in to.
       if (await leadsAway(path, readLink)) return null;
       try {
-        return await realpath(path);
+        return await resolvePath(path);
       } catch {
         return null;
       }

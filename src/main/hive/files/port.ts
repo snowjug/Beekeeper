@@ -182,8 +182,9 @@ export function createFilePort(deps: FilePortDeps): FilePort {
       // look at, and looking at a share that is not the user's own would make Windows contact that server.
       const named = win32.normalize(path);
       if (!roots().some((root) => inside(root, named))) return false;
-      // What counts is where the path really leads, whatever links it goes through.
-      const real = await deps.fs.realpath(path);
+      // What counts is where the path really leads, whatever links it goes through. It is asked as it was checked, with
+      // the separators that Windows reads: a path written with `/` is the same path, and is not asked any other way.
+      const real = await deps.fs.realpath(named);
       if (signal.aborted) return false;
       if (real === null || !isOpenablePath(real)) return false;
       // The program that opens a file is the one for its kind, which the end of the name tells. What the user was asked
