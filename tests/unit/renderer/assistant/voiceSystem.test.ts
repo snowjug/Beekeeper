@@ -8,13 +8,13 @@ import type {
 import type { ConfirmCard } from '@shared/cards';
 import type { SettingsView } from '@shared/settings';
 import type { SpeechPackId } from '@shared/speech/packs';
-import type { VoiceReply } from '@renderer/assistant/controller';
+import { AssistantController, type VoiceReply } from '@renderer/assistant/controller';
 import { useAssistantStore } from '@renderer/assistant/store';
 import type { AzureSpeakOptions } from '@renderer/assistant/voice/azure';
 import { createVoiceSystem, type VoiceSystem } from '@renderer/assistant/voice/system';
 import { MIC_ERROR_HELP, MicError, type MicSession } from '@renderer/lib/voice/mic';
 import { propertyAsync } from '../../support/property';
-import { createBridge, VIEW, type Handler } from './support';
+import { baseHandlers, createBridge, VIEW, type Handler } from './support';
 import {
   DAVID,
   ZIRA,
@@ -208,7 +208,7 @@ async function boot(options: BootOptions = {}) {
     ...options.handlers,
   });
   store().setSettings(options.settings ?? VIEW);
-  const submit = vi.fn<(text: string) => Promise<VoiceReply>>(() =>
+  const submit = vi.fn<(text: string, superseded: () => boolean) => Promise<VoiceReply>>(() =>
     Promise.resolve({ speech: null }),
   );
   const system = createVoiceSystem({ bridge: fake.bridge, submit });
@@ -293,7 +293,7 @@ describe('the voice system: an ordinary turn', () => {
     recognition().decoded('open notepad');
     await settle();
     expect(bed.submit).toHaveBeenCalledTimes(1);
-    expect(bed.submit).toHaveBeenCalledWith('open notepad');
+    expect(bed.submit).toHaveBeenCalledWith('open notepad', expect.any(Function));
     expect(store().transcript.final).toBe('open notepad');
     expect(recognition().close).toHaveBeenCalledTimes(1);
   });
@@ -407,7 +407,7 @@ describe('the voice system: an ordinary turn', () => {
     recognition(1).decoded('and tomorrow');
     await settle();
     expect(bed.submit).toHaveBeenCalledTimes(2);
-    expect(bed.submit).toHaveBeenLastCalledWith('and tomorrow');
+    expect(bed.submit).toHaveBeenLastCalledWith('and tomorrow', expect.any(Function));
   });
 
   it('does not open a second microphone while the words of the first request are being read', async () => {
@@ -440,7 +440,7 @@ describe('the voice system: an ordinary turn', () => {
     expect(heard?.finish).toHaveBeenCalledTimes(1);
     heard?.decoded('open notepad');
     await settle();
-    expect(bed.submit).toHaveBeenCalledWith('open notepad');
+    expect(bed.submit).toHaveBeenCalledWith('open notepad', expect.any(Function));
   });
 
   it('a stop while listening lets the microphone go and sends nothing', async () => {
@@ -741,7 +741,7 @@ describe('the voice system: a stop while the utterance is being decoded', () => 
     bed.utter(mic);
     recognition().decoded('what time is it');
     await settle();
-    expect(bed.submit).toHaveBeenCalledWith('what time is it');
+    expect(bed.submit).toHaveBeenCalledWith('what time is it', expect.any(Function));
 
     recognition().failed('the recognizer went on after the end');
     expect(store().notice).toBeNull();
@@ -807,7 +807,7 @@ describe('the voice system: a stop while the utterance is being decoded', () => 
     recognition(1).decoded('what time is it');
     await settle();
     expect(bed.submit).toHaveBeenCalledTimes(1);
-    expect(bed.submit).toHaveBeenCalledWith('what time is it');
+    expect(bed.submit).toHaveBeenCalledWith('what time is it', expect.any(Function));
   });
 });
 
@@ -1056,6 +1056,45 @@ describe('the voice system: the natural voice', () => {
   });
 });
 
+describe('the voice system with the controller of the bar: a request that was asked again', () => {
+  it('does not stop the capture that replaced it when its answer says to close the bar, nor close the bar, wipe the words of the new capture or quiet its orb (c-cor 042244 F3)', async () => {
+    const bed = await boot();
+    const answer = deferred<unknown>();
+    const bar = createBridge(
+      baseHandlers({
+        'assistant:submit': () => answer.promise,
+        'assistant:close': () => undefined,
+        'assistant:setSpeaking': () => undefined,
+      }),
+    );
+    const controller = new AssistantController(bar.bridge, bed.hooks);
+    const stopController = await controller.start();
+    bed.submit.mockImplementation((text, superseded) =>
+      controller.submit(text, 'voice', superseded),
+    );
+    const first = await bed.listen();
+    bed.utter(first);
+    recognition(0).decoded('close this');
+    await settle();
+    expect(bar.inputsOf('assistant:submit')).toHaveLength(1);
+
+    // The user asks again while the first request is being answered.
+    const second = await bed.listen();
+    store().setTranscript({ partial: 'and then', final: '' });
+    expect(hoisted.openMic).toHaveBeenCalledTimes(2);
+    expect(ui()).toMatchObject({ listening: true, orb: 'listening' });
+
+    answer.resolve({ turnId: 't1', cards: [], closeNow: true, speech: 'Closing.' });
+    await settle();
+
+    expect(second.stop).not.toHaveBeenCalled();
+    expect(ui()).toMatchObject({ listening: true, orb: 'listening' });
+    expect(store().transcript.partial).toBe('and then');
+    expect(bar.inputsOf('assistant:close')).toHaveLength(0);
+    stopController();
+  });
+});
+
 describe('the voice system: a conversation', () => {
   const ASK: ConfirmCard = {
     kind: 'confirm',
@@ -1102,7 +1141,7 @@ describe('the voice system: a conversation', () => {
 
     await say(bed, first, 0, 'what time is it');
 
-    expect(bed.submit).toHaveBeenCalledWith('what time is it');
+    expect(bed.submit).toHaveBeenCalledWith('what time is it', expect.any(Function));
     expect(bed.synth.speak).toHaveBeenCalledTimes(1);
     const utterance = bed.synth.speak.mock.calls[0]?.[0];
     expect(utterance?.text).toBe('It is ten o clock.');

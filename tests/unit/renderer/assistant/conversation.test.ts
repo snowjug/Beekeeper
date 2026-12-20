@@ -281,6 +281,47 @@ describe('the answer of a model, to a request by voice', () => {
   );
 });
 
+describe('a request by voice that the voice loop has gone on from', () => {
+  it('shows what it came to and acts on nothing: no close, no speech, the words and the orb of the capture that is open stay', async () => {
+    const answer = deferred<SubmitResult>();
+    const bar = await startBar({
+      conversation: false,
+      handlers: { 'assistant:submit': () => answer.promise },
+    });
+    const asked = bar.controller.submit('open notepad', 'voice', () => true);
+    await settle();
+    // The user asked again while the request was being answered: a capture of its own is open now.
+    act(() => {
+      store().setTranscript({ partial: 'and then', final: '' });
+      store().setOrb('listening');
+    });
+
+    answer.resolve({ ...COMMAND, closeNow: true });
+    const reply = await asked;
+
+    expect(reply).toEqual({ speech: null });
+    expect(bar.inputsOf('assistant:close')).toHaveLength(0);
+    expect(bar.speak).not.toHaveBeenCalled();
+    expect(store().transcript.partial).toBe('and then');
+    expect(store().orb).toBe('listening');
+    expect(store().pending).toBe(false);
+    expect(store().cards).toEqual([STATUS]);
+    bar.stop();
+  });
+
+  it('is answered as any other when the loop has not gone on from it', async () => {
+    const bar = await startBar({
+      conversation: false,
+      handlers: { 'assistant:submit': () => COMMAND },
+    });
+
+    expect(await bar.controller.submit('what time is it', 'voice', () => false)).toEqual({
+      speech: 'It is ten o clock.',
+    });
+    bar.stop();
+  });
+});
+
 describe('the bar in a conversation', () => {
   it('does not close on its own after an answer, as it does outside a conversation: the next request is on its way', async () => {
     vi.useFakeTimers();

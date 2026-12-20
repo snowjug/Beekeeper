@@ -36,7 +36,7 @@ window.addEventListener('unhandledrejection', (event) =>
 // Voice submits recognised text through the controller; the controller drives voice (speak, listen).
 const voice = createVoiceSystem({
   bridge,
-  submit: (text) => controller.submit(text, 'voice'),
+  submit: (text, superseded) => controller.submit(text, 'voice', superseded),
 });
 const controller: AssistantController = new AssistantController(bridge, voice.hooks);
 void controller.start();

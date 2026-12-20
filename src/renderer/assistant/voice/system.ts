@@ -54,8 +54,11 @@ export interface VoiceSystem {
 
 export interface VoiceSystemDeps {
   bridge: Bridge<'assistant'>;
-  /** Sends a request, and answers with the words to say once its answer is whole (see `VoiceReply`). */
-  submit: (text: string) => Promise<VoiceReply>;
+  /**
+   * Sends a request, and answers with the words to say once its answer is whole (see `VoiceReply`). `superseded` says that the
+   * loop has gone on since (a new request, a stop): the answer then acts on nothing.
+   */
+  submit: (text: string, superseded: () => boolean) => Promise<VoiceReply>;
 }
 
 const PTT_SILENCE_MS = 2600;
@@ -381,7 +384,7 @@ export function createVoiceSystem({ bridge, submit }: VoiceSystemDeps): VoiceSys
   const send = async (epoch: number, text: string): Promise<void> => {
     let speech: string | null = null;
     try {
-      speech = (await submit(text)).speech;
+      speech = (await submit(text, () => loop.epoch !== epoch)).speech;
     } catch {
       // What went wrong is shown in the bar: the request is over.
     }

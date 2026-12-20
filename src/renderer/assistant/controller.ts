@@ -252,9 +252,14 @@ export class AssistantController {
   /**
    * Sends a request. A request by voice is answered with the words that the voice loop says (`VoiceReply`), once its answer is
    * whole: the loop plays them when it is its turn, and a stop before that drops them. A request from anywhere else is spoken
-   * by the bar itself, and its reply has nothing in it.
+   * by the bar itself, and its reply has nothing in it. `superseded` says that the voice loop has gone on to something else
+   * (the user asked again, or stopped): what the answer says is shown, and nothing of it acts on what is going on now.
    */
-  async submit(text: string, source: 'text' | 'voice' | 'chip' | 'circle'): Promise<VoiceReply> {
+  async submit(
+    text: string,
+    source: 'text' | 'voice' | 'chip' | 'circle',
+    superseded: () => boolean = () => false,
+  ): Promise<VoiceReply> {
     const trimmed = text.trim();
     if (trimmed.length === 0) return NO_REPLY;
     this.clearAutoClose();
@@ -273,6 +278,14 @@ export class AssistantController {
       // not for this bar any more. It is not spoken, shown or acted on: the next showing starts empty, and the request is in
       // the history. (A click away only hides the bar: the answer is still spoken, and is not held back by it.)
       if (epoch !== this.stopEpoch) return NO_REPLY;
+      if (superseded()) {
+        // What the older request came to is on the screen, but it does not close the bar, speak, quiet the orb or wipe the words of
+        // the capture that is open now.
+        const older = this.store.getState();
+        older.setPending(false);
+        older.addCards(result.cards);
+        return NO_REPLY;
+      }
       const next = this.store.getState();
       next.setPending(false);
       next.setTranscript({ partial: '' });
