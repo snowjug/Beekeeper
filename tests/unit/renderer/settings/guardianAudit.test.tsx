@@ -145,6 +145,30 @@ describe('Audit log group', () => {
     h.stop();
   });
 
+  it('offers to clear a log that failed its check though no entry is left in it: that is the way out', async () => {
+    const h = await startController({
+      section: 'guardian',
+      handlers: {
+        'guardian:audit': () => ({
+          entries: [],
+          status: makeStatus({
+            entries: 0,
+            files: 0,
+            bytes: 0,
+            lastSeq: 0,
+            lastAt: null,
+            healthy: false,
+            problem: 'An entry was changed after it was written. (audit-000002.jsonl, line 1)',
+          }),
+        }),
+      },
+    });
+    renderWithController(<AuditGroup />, h.controller);
+    expect(await screen.findByText('Failed its check')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Clear log' })).toBeEnabled();
+    h.stop();
+  });
+
   it('says so when the log cannot be read', async () => {
     const h = await startController({
       section: 'guardian',

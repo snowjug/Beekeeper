@@ -108,7 +108,7 @@ export function AuditGroup() {
             label="Clear log"
             confirmLabel="Yes, clear it"
             icon="trash-can"
-            disabled={status === null || status.entries === 0}
+            disabled={status === null || (status.entries === 0 && status.healthy)}
             onConfirm={clear}
           />
         </div>
