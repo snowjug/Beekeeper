@@ -16,6 +16,7 @@ import { Suggestions } from './Suggestions';
 export interface AppProps {
   levelRef: MutableRefObject<number>;
   onToggleListening: () => void;
+  onToggleConversation: () => void;
 }
 
 const CONTENT_MAX_HEIGHT = 'calc(100vh - 72px - 140px)';
@@ -43,7 +44,7 @@ function usePushToTalk(onRelease: () => void): void {
   }, [pushToTalk, listening, source, accelerator, onRelease]);
 }
 
-export function App({ levelRef, onToggleListening }: AppProps) {
+export function App({ levelRef, onToggleListening, onToggleConversation }: AppProps) {
   const controller = useController();
   const visible = useAssistantStore((state) => state.visible);
   const view = useAssistantStore((state) => state.view);
@@ -130,7 +131,11 @@ export function App({ levelRef, onToggleListening }: AppProps) {
                 {showSuggestions ? <Suggestions /> : null}
               </AutoHeight>
             )}
-            <InputBar levelRef={levelRef} onToggleListening={onToggleListening} />
+            <InputBar
+              levelRef={levelRef}
+              onToggleListening={onToggleListening}
+              onToggleConversation={onToggleConversation}
+            />
             <div className="sr-only" role="status" aria-live="polite" aria-atomic>
               {announcement}
             </div>

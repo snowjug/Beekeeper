@@ -115,7 +115,11 @@ describe('the private session in the input bar', () => {
     const controller = { togglePrivate: vi.fn(() => Promise.resolve()) };
     render(
       <ControllerContext.Provider value={controller as unknown as AssistantController}>
-        <InputBar levelRef={{ current: 0 }} onToggleListening={vi.fn()} />
+        <InputBar
+          levelRef={{ current: 0 }}
+          onToggleListening={vi.fn()}
+          onToggleConversation={vi.fn()}
+        />
       </ControllerContext.Provider>,
     );
     return controller;

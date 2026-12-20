@@ -49,7 +49,11 @@ createRoot(container).render(
     <ErrorBoundary scope="assistant" onError={(error) => report(error, 'react')}>
       <MotionConfig reducedMotion="user">
         <ControllerContext.Provider value={controller}>
-          <App levelRef={voice.levelRef} onToggleListening={voice.toggleListening} />
+          <App
+            levelRef={voice.levelRef}
+            onToggleListening={voice.toggleListening}
+            onToggleConversation={voice.toggleConversation}
+          />
           <ToastHost className="fixed bottom-[104px] left-1/2 z-50 flex -translate-x-1/2 flex-col items-center gap-2" />
         </ControllerContext.Provider>
       </MotionConfig>

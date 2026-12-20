@@ -12,16 +12,19 @@ export interface InputBarProps {
   /** Smoothed microphone level driving the orb and waveform. */
   levelRef: MutableRefObject<number>;
   onToggleListening: () => void;
+  /** Begins a conversation (the assistant listens again after every answer), or ends the one that is on. */
+  onToggleConversation: () => void;
 }
 
-/** Orb + text field + mic / history / settings / pin buttons (spec 4.1: text input always available). */
-export function InputBar({ levelRef, onToggleListening }: InputBarProps) {
+/** Orb + text field + mic / conversation / history / settings / pin buttons (spec 4.1: text input always available). */
+export function InputBar({ levelRef, onToggleListening, onToggleConversation }: InputBarProps) {
   const controller = useController();
   const input = useAssistantStore((state) => state.input);
   const setInput = useAssistantStore((state) => state.setInput);
   const orb = useAssistantStore((state) => state.orb);
   const pulse = useAssistantStore((state) => state.pulse);
   const listening = useAssistantStore((state) => state.listening);
+  const conversation = useAssistantStore((state) => state.conversation);
   const pending = useAssistantStore((state) => state.pending);
   const pinned = useAssistantStore((state) => state.pinned);
   const privateSession = useAssistantStore((state) => state.privateSession);
@@ -96,9 +99,11 @@ export function InputBar({ levelRef, onToggleListening }: InputBarProps) {
                 ? 'Listening - or just type'
                 : pending
                   ? 'Working on it...'
-                  : privateSession
-                    ? 'Private session: nothing you ask is saved'
-                    : 'Ask Beekeeper, or press the orb to talk'
+                  : conversation
+                    ? 'In a conversation: say stop, or press Esc, to end it'
+                    : privateSession
+                      ? 'Private session: nothing you ask is saved'
+                      : 'Ask Beekeeper, or press the orb to talk'
             }
             aria-label="Ask Beekeeper"
             autoComplete="off"
@@ -113,6 +118,13 @@ export function InputBar({ levelRef, onToggleListening }: InputBarProps) {
           label={listening ? 'Stop listening' : 'Start listening'}
           active={listening}
           onClick={onToggleListening}
+        />
+        <IconButton
+          icon="volume"
+          label={conversation ? 'End the voice conversation' : 'Start a voice conversation'}
+          active={conversation}
+          aria-pressed={conversation}
+          onClick={onToggleConversation}
         />
         <IconButton
           icon="lock"

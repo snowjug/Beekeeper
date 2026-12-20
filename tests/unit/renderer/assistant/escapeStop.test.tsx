@@ -141,7 +141,11 @@ async function openBar(view: 'history' | 'home') {
   render(
     <MotionConfig reducedMotion="always">
       <ControllerContext.Provider value={controller}>
-        <App levelRef={{ current: 0 }} onToggleListening={() => undefined} />
+        <App
+          levelRef={{ current: 0 }}
+          onToggleListening={() => undefined}
+          onToggleConversation={() => undefined}
+        />
       </ControllerContext.Provider>
     </MotionConfig>,
   );

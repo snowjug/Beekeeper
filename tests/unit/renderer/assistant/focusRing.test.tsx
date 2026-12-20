@@ -36,7 +36,13 @@ describe('the focus ring of the fields of the bar', () => {
         disconnect = vi.fn();
       },
     );
-    inBar(<InputBar levelRef={{ current: 0 }} onToggleListening={() => undefined} />);
+    inBar(
+      <InputBar
+        levelRef={{ current: 0 }}
+        onToggleListening={() => undefined}
+        onToggleConversation={() => undefined}
+      />,
+    );
     const field = screen.getByRole('textbox', { name: 'Ask Beekeeper' });
     expect(field.className).not.toMatch(/outline-none/);
     vi.unstubAllGlobals();

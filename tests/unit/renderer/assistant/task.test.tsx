@@ -733,7 +733,11 @@ describe('what the bar announces of a task, from its own live region', () => {
     const { container } = render(
       <MotionConfig reducedMotion="always">
         <ControllerContext.Provider value={controller as unknown as AssistantController}>
-          <App levelRef={{ current: 0 }} onToggleListening={() => undefined} />
+          <App
+            levelRef={{ current: 0 }}
+            onToggleListening={() => undefined}
+            onToggleConversation={() => undefined}
+          />
         </ControllerContext.Provider>
       </MotionConfig>,
     );
