@@ -363,4 +363,47 @@ describe('Audit log group: clearing', () => {
     expect(screen.getByRole('list', { name: 'Newest audit entries' })).toBeInTheDocument();
     h.stop();
   });
+
+  it('reads the log again after a clear that failed and forgets the check that went before it: a clear that stopped may have taken part of the log', async () => {
+    const user = userEvent.setup();
+    let stopped = false;
+    const h = await startController({
+      section: 'guardian',
+      handlers: {
+        'guardian:audit': () => ({
+          entries: ENTRIES,
+          status: stopped
+            ? makeStatus({
+                healthy: false,
+                problem:
+                  'The log does not begin where it did: its oldest entries were removed or replaced. (audit-000002.jsonl, line 1)',
+              })
+            : makeStatus(),
+        }),
+        'guardian:verifyAudit': () => ({
+          ok: true as const,
+          entries: 3,
+          files: 1,
+          firstSeq: 1,
+          lastSeq: 3,
+        }),
+        'guardian:clearAudit': () => {
+          stopped = true;
+          throw new Error('in use');
+        },
+      },
+    });
+    renderWithController(<AuditGroup />, h.controller);
+    await user.click(await screen.findByRole('button', { name: 'Check' }));
+    await screen.findByText(/The chain is intact/);
+
+    await user.click(screen.getByRole('button', { name: 'Clear log' }));
+    await user.click(screen.getByRole('button', { name: 'Yes, clear it' }));
+
+    await waitFor(() => expect(toastTitles()).toEqual(['Could not clear the audit log']));
+    expect(await screen.findByText('Failed its check')).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent('The log does not begin where it did');
+    expect(screen.queryByText(/The chain is intact/)).toBeNull();
+    h.stop();
+  });
 });

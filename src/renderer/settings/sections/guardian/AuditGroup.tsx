@@ -60,9 +60,10 @@ export function AuditGroup() {
     const result = await controller.run('Could not clear the audit log', (bridge) =>
       bridge.invoke('guardian:clearAudit'),
     );
-    if (result === undefined) return;
+    // A clear that stopped may have taken part of the log: what was checked before is out of date, and the screen says
+    // what the log says now.
     setVerification(null);
-    showToast({ title: 'Audit log cleared', tone: 'success' });
+    if (result !== undefined) showToast({ title: 'Audit log cleared', tone: 'success' });
     await load();
   };
 
