@@ -787,7 +787,11 @@ Turn the wake word on (it needs the small offline model) and leave the assistant
    History has no entry for it.
 3. Ask something that takes a while (a question to a slow model), press Esc and wait: nothing is spoken afterwards, and no
    card appears the next time the bar opens.
-4. Ask something that takes a while and click on another window: the bar goes away and the answer is still spoken.
+4. Ask for something that a command answers and that takes a while (`what's the weather in Delhi` on a slow connection: the
+   command waits for the weather service) and click on another window before it answers: the bar goes away, and the answer
+   is spoken when it comes. Then ask something that only a model can answer (`why is the sky blue`) and click on another
+   window: the bar stays, because the answer of a model is kept on the screen, and the answer comes in as text and is not
+   spoken.
 5. Press the hotkey twice quickly: one microphone at most opens (the tray icon shows one).
 
 ## HiveGuardian
