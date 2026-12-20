@@ -8,6 +8,7 @@ import type { Card, CardAction, StatusCard, TextCard } from '@shared/cards';
 import type { MemoryItem, MemoryRefusal } from '@shared/memory/types';
 import type { MemoryRequest, NotUnderstood } from './grammar';
 import type { MemoryStorePort } from './ports';
+import { BROWSER_KEY, canonicalBrowser, typedMemoryOf } from './typed';
 
 export interface MemoryAnswer {
   cards: Card[];
@@ -66,6 +67,9 @@ const OFF: Words = {
   speech: 'Memory is off.',
   tone: 'warning',
 };
+
+/** What is said when the user tells again what is remembered already. */
+const ALREADY: Words = { title: 'I already remember that', speech: 'I already know that.' };
 
 /** Why a memory was not kept, forgotten or read, in words. */
 const REFUSED: Record<MemoryRefusal, Words> = {
@@ -205,7 +209,18 @@ export class MemoryAssistant {
 
   private async remember(text: string, now: number): Promise<MemoryAnswer> {
     if (this.deps.readOnly()) return this.say(now, READ_ONLY);
-    const result = await this.deps.store.remember(text, 'fact');
+    // A statement of the browser, in one of the few plain forms, is kept with the name of the browser as a value that a command reads. A
+    // second one is not kept beside it: the one that is kept is the user's, and which of two is wanted is not for the assistant to say.
+    const typed = typedMemoryOf(text);
+    if (typed !== null) {
+      const held = this.heldOfBrowser(typed.value);
+      if (held?.kind === 'same') return this.say(now, ALREADY);
+      if (held?.kind === 'other') return this.differentBrowser(now, held.item);
+    }
+    const result =
+      typed === null
+        ? await this.deps.store.remember(text, 'fact')
+        : await this.deps.store.remember(text, 'preference', typed);
     if (!result.ok) return this.say(now, REFUSED[result.reason]);
     this.shown = {
       items: [{ id: result.item.id, version: result.item.version }],
@@ -223,6 +238,44 @@ export class MemoryAssistant {
         }),
       ],
       speech: 'Remembered.',
+    };
+  }
+
+  /** What the memory holds of the browser of the user already: the same one that is told, another, or none. */
+  private heldOfBrowser(
+    browser: string,
+  ): { kind: 'same' } | { kind: 'other'; item: MemoryItem } | null {
+    const view = this.deps.store.view();
+    if (view.state !== 'ready') return null;
+    let other: MemoryItem | null = null;
+    for (const item of view.items) {
+      if (item.key !== BROWSER_KEY || item.value === undefined) continue;
+      const kept = canonicalBrowser(item.value);
+      if (kept === null) continue;
+      if (kept === browser) return { kind: 'same' };
+      other ??= item;
+    }
+    return other === null ? null : { kind: 'other', item: other };
+  }
+
+  /** Another browser is told than the one that is kept: nothing is changed, and the old one is offered for forgetting, which is the next thing to say. */
+  private differentBrowser(now: number, old: MemoryItem): MemoryAnswer {
+    this.shown = {
+      items: [{ id: old.id, version: old.version }],
+      at: now,
+      generation: this.deps.store.generation,
+    };
+    return {
+      cards: [
+        this.status(now, {
+          tone: 'warning',
+          icon: 'warning',
+          title: 'I remember a different browser',
+          detail: `You told me "${old.text}". Forget that first, and then tell me again.`,
+          actions: [{ type: 'command', label: 'Forget it', text: 'forget that' }],
+        }),
+      ],
+      speech: 'I remember a different browser. Forget that one first.',
     };
   }
 

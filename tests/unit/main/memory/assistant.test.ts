@@ -22,6 +22,12 @@ class FakeStore implements MemoryStorePort {
   generation = 0;
   refuse: MemoryRefusal | null = null;
   readonly calls: string[] = [];
+  /** What each call of `remember` was given besides the words: the kind, and the typed pair when there was one. */
+  readonly typedCalls: Array<{
+    text: string;
+    kind: MemoryKind;
+    typed: { key: string; value: string } | undefined;
+  }> = [];
   private count = 0;
 
   view(): MemoryView {
@@ -33,26 +39,32 @@ class FakeStore implements MemoryStorePort {
     };
   }
 
-  add(text: string, version = 1): MemoryItem {
+  add(text: string, version = 1, typed?: { key: string; value: string }): MemoryItem {
     this.count += 1;
     const item: MemoryItem = {
       id: `memory-${String(this.count).padStart(4, '0')}`,
       version,
-      kind: 'fact',
+      kind: typed === undefined ? 'fact' : 'preference',
       text,
       createdAt: 1_000 * this.count,
       updatedAt: 1_000 * this.count,
+      ...(typed === undefined ? {} : typed),
     };
     this.items.push(item);
     return item;
   }
 
-  remember(text: string, kind: MemoryKind = 'fact'): Promise<MemoryResult<{ item: MemoryItem }>> {
+  remember(
+    text: string,
+    kind: MemoryKind = 'fact',
+    typed?: { key: string; value: string },
+  ): Promise<MemoryResult<{ item: MemoryItem }>> {
     this.calls.push(`remember ${text} ${kind}`);
+    this.typedCalls.push({ text, kind, typed });
     if (this.refuse !== null) return Promise.resolve({ ok: false, reason: this.refuse });
     if (!this.enabled) return Promise.resolve({ ok: false, reason: 'off' });
     if (this.private) return Promise.resolve({ ok: false, reason: 'private' });
-    return Promise.resolve({ ok: true, item: this.add(text) });
+    return Promise.resolve({ ok: true, item: this.add(text, 1, typed) });
   }
 
   forget(id: string, version: number): Promise<MemoryResult> {
@@ -592,5 +604,162 @@ describe('MemoryAssistant: what a request is made of', () => {
     const { assistant } = setup();
     const odd = { type: 'something-else' } as unknown as MemoryRequest;
     await expect(assistant.answer(odd, AT)).rejects.toThrow();
+  });
+});
+
+describe('MemoryAssistant: the browser of the user', () => {
+  const EDGE = { key: 'default_browser', value: 'Edge' } as const;
+
+  it.each([
+    ['remember that my browser is Edge', 'my browser is Edge', 'Edge'],
+    ['remember that I prefer Chrome', 'I prefer Chrome', 'Chrome'],
+    ['remember that Firefox is my default browser', 'Firefox is my default browser', 'Firefox'],
+    ['remember that I use Brave as my browser', 'I use Brave as my browser', 'Brave'],
+    ['remember that my browser is Google Chrome', 'my browser is Google Chrome', 'Chrome'],
+  ])(
+    'keeps "%s" as a preference with its key and the name of the browser',
+    async (words, text, value) => {
+      const { store, say } = setup();
+      const answer = await say(words);
+      expect(store.typedCalls).toEqual([
+        { text, kind: 'preference', typed: { key: 'default_browser', value } },
+      ]);
+      expect(statusOf(answer?.cards ?? []).title).toBe('Remembered');
+      expect(answer?.speech).toBe('Remembered.');
+    },
+  );
+
+  it.each([
+    'remember that my cat is Mo',
+    "remember that I don't use Edge",
+    'remember that my browser is not Edge',
+    'remember that I prefer Edge when it is not on battery',
+    'remember that my browser is Edge or Chrome',
+    'remember that I prefer Edge and Chrome',
+    'remember that my browser is Netscape',
+  ])('keeps "%s" as words, with no key that a command could read', async (words) => {
+    const { store, say } = setup();
+    await say(words);
+    expect(store.typedCalls).toHaveLength(1);
+    expect(store.typedCalls[0]).toMatchObject({ kind: 'fact', typed: undefined });
+  });
+
+  it('says that it knows already what it is told twice, and keeps nothing again', async () => {
+    const { store, say } = setup();
+    store.add('my browser is Edge', 1, EDGE);
+    const answer = await say('remember that I prefer Microsoft Edge');
+    expect(store.typedCalls).toEqual([]);
+    const card = statusOf(answer?.cards ?? []);
+    expect(card.title).toBe('I already remember that');
+    expect(card.tone).toBe('neutral');
+    expect(answer?.speech).toBe('I already know that.');
+    expect(store.items).toHaveLength(1);
+  });
+
+  it('does not keep another browser beside the one that is kept: it says so, and offers to forget the old one', async () => {
+    const { store, say } = setup();
+    store.add('my browser is Edge', 1, EDGE);
+    const answer = await say('remember that my browser is Chrome');
+    expect(store.typedCalls).toEqual([]);
+    const card = statusOf(answer?.cards ?? []);
+    expect(card.title).toBe('I remember a different browser');
+    expect(card.tone).toBe('warning');
+    expect(card.detail).toContain('my browser is Edge');
+    expect(card.actions).toEqual([{ type: 'command', label: 'Forget it', text: 'forget that' }]);
+    // What is said aloud never holds what the user said.
+    expect(answer?.speech).toBe('I remember a different browser. Forget that one first.');
+    expect(store.items).toHaveLength(1);
+  });
+
+  it('forgets the old browser when the user says so next, and takes the new one after that', async () => {
+    const { store, say } = setup();
+    store.add('my browser is Edge', 1, EDGE);
+    await say('remember that my browser is Chrome');
+    const forgotten = await say('forget that');
+    expect(statusOf(forgotten?.cards ?? []).title).toBe('Forgotten');
+    expect(store.items).toEqual([]);
+    await say('remember that my browser is Chrome');
+    expect(store.typedCalls).toEqual([
+      {
+        text: 'my browser is Chrome',
+        kind: 'preference',
+        typed: { key: 'default_browser', value: 'Chrome' },
+      },
+    ]);
+  });
+
+  it('offers the first of the browsers that are kept when there is more than one, and does not add a third', async () => {
+    const { store, say } = setup();
+    store.add('my browser is Edge', 1, EDGE);
+    store.add('I prefer Firefox', 1, { key: 'default_browser', value: 'Firefox' });
+    const answer = await say('remember that my browser is Brave');
+    expect(store.typedCalls).toEqual([]);
+    expect(statusOf(answer?.cards ?? []).title).toBe('I remember a different browser');
+  });
+
+  it('knows the browser that is kept when it is the same as another that is kept beside it', async () => {
+    const { store, say } = setup();
+    store.add('I prefer Firefox', 1, { key: 'default_browser', value: 'Firefox' });
+    store.add('my browser is Edge', 1, EDGE);
+    const answer = await say('remember that my browser is Edge');
+    expect(statusOf(answer?.cards ?? []).title).toBe('I already remember that');
+  });
+
+  it('is not troubled by what is kept as words about a browser', async () => {
+    const { store, say } = setup();
+    store.add('I do not like Chrome');
+    await say('remember that my browser is Edge');
+    expect(store.typedCalls).toHaveLength(1);
+  });
+
+  it('is not troubled by a key whose value is not the name of a browser that is known', async () => {
+    const { store, say } = setup();
+    store.add('my browser is Netscape', 1, { key: 'default_browser', value: 'Netscape' });
+    await say('remember that my browser is Edge');
+    expect(store.typedCalls).toHaveLength(1);
+  });
+
+  it('is not troubled by a thing that is kept under another key, whatever its value is', async () => {
+    const { store, say } = setup();
+    store.add('my colour is Edge', 1, { key: 'favourite_colour', value: 'Edge' });
+    store.add('my colour is Chrome', 1, { key: 'favourite_colour', value: 'Chrome' });
+    const answer = await say('remember that my browser is Edge');
+    expect(statusOf(answer?.cards ?? []).title).toBe('Remembered');
+    expect(store.typedCalls).toHaveLength(1);
+  });
+
+  it('lets the store say why when the memory cannot be read, and looks at nothing of it', async () => {
+    const { store, say } = setup();
+    store.add('my browser is Edge', 1, EDGE);
+    store.state = 'locked';
+    store.refuse = 'locked';
+    const answer = await say('remember that my browser is Chrome');
+    expect(store.typedCalls).toHaveLength(1);
+    expect(statusOf(answer?.cards ?? []).title).toBe('I cannot open my memory');
+  });
+
+  it('is refused in read-only mode before it looks at anything, as every request that changes the memory is', async () => {
+    const { store, readOnly, say } = setup();
+    store.add('my browser is Edge', 1, EDGE);
+    readOnly.on = true;
+    const answer = await say('remember that my browser is Chrome');
+    expect(statusOf(answer?.cards ?? []).title).toBe('Read-only mode is on');
+    expect(store.typedCalls).toEqual([]);
+  });
+
+  it('is told that the memory is off, and keeps nothing', async () => {
+    const { store, say } = setup();
+    store.enabled = false;
+    const answer = await say('remember that my browser is Edge');
+    expect(statusOf(answer?.cards ?? []).title).toBe('Memory is off');
+    expect(store.typedCalls).toEqual([]);
+  });
+
+  it('shows the memory that was kept as one that "forget that" is about', async () => {
+    const { store, say } = setup();
+    await say('remember that my browser is Edge');
+    const forgotten = await say('forget that');
+    expect(statusOf(forgotten?.cards ?? []).title).toBe('Forgotten');
+    expect(store.items).toEqual([]);
   });
 });
