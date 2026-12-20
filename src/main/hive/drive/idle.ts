@@ -5,6 +5,7 @@
  * while a task works the screen: a step lands where the engine's last look was, and a program that was started
  * afresh has not looked at anything.
  */
+import { failureForLog } from '@shared/failure';
 import type { Logger } from '@shared/logger';
 
 /** How long the engine is kept after the last task that worked the screen: the next task may follow at once. */
@@ -40,7 +41,7 @@ export class IdleRelease {
       } catch (error) {
         this.deps.logger.warn(
           'The screen engine could not be ended while nothing needed it',
-          error,
+          failureForLog(error),
         );
       }
     }, this.deps.afterMs ?? IDLE_RELEASE_MS);

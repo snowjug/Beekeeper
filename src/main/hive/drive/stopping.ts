@@ -4,6 +4,7 @@
  * reached something, which is what puts it in the audit log and keeps the toast from saying that nothing was running.
  */
 import type { StoppableOperation } from '@main/guardian/stop';
+import { failureForLog } from '@shared/failure';
 import type { Logger } from '@shared/logger';
 
 /** What the stop needs of the engine. */
@@ -22,7 +23,7 @@ export function screenEngineStop(engine: StoppableEngine, logger: Logger): Stopp
       // there is no program as well, so that a call that is waiting for its turn is not sent after it.
       const reached = engine.running;
       engine.stop().catch((error: unknown) => {
-        logger.warn('The screen engine could not be stopped', error);
+        logger.warn('The screen engine could not be stopped', failureForLog(error));
       });
       return reached ? 1 : 0;
     },

@@ -478,6 +478,12 @@ All notable changes to Beekeeper are documented here. The format follows
 - The wake word no longer leaves the microphone open when its recognizer fails (a model that cannot be loaded, a recognizer
   that stops): the hidden listener lets go of the microphone and of the recognition before it tells the failure. Before, the
   tray icon went idle while the microphone stayed in use, and the same settings could not listen again until they changed.
+- The log no longer holds what the screen engine says, nor the words of a failure of a task. When the program refused a
+  request its own message (which can hold a file name, a text or a place that the task was about) was written to
+  `main.log`, also in a private session, and so were the messages of the other failures of the engine and of a task (the end
+  of a task, a window that could not be read, a stop that failed). A line now says what kind of failure it was and, for a
+  refusal, the code of the program, and nothing else. A test reads every call of a logger in the agent layer and fails on one
+  that is given an error or its words.
 - A model whose address is edited while an earlier one is being asked is no longer sent the question: each model of the
   route is for the address it was chosen for, and one that was changed to another is skipped, with the picture that may be in
   the question and the key (the same address written another way, with capitals, a default port or a slash at the end, is

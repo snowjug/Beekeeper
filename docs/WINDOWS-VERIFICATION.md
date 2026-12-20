@@ -1311,3 +1311,14 @@ You need one working model, for example "Quick" from AI-04 (the group below appe
 3. The picture is still in `Pictures\Beekeeper`, as PRIVACY.md says under "Your control": the folder removes what
    Beekeeper keeps in your user profile (settings, history, notes, logs, audit log, usage counts, models, wallpaper
    copies) and not the pictures you saved. Delete them yourself.
+
+### PV-02: What the logs hold of a task
+
+1. After a session in which tasks worked the screen (the checks of DR-02, DR-09 and DR-11 will do), including some that
+   failed or were stopped, open Settings > Privacy > Open logs folder and open `main.log` in a text editor.
+2. Search it for the words that you used in those tasks: a file name, a name of a person, a word that you typed into a
+   window, the title of a window that you read. None is there. The lines of the screen engine and of the tasks say what
+   happened and how it failed ("DeskDive refused a request", "A task ended with an error", a kind of error and a few
+   places in the code, and for a refusal of the program the number of its code), and no sentence of the program, of an error
+   message or of a window. Do the same after a private session (Settings > Privacy); a line that holds a word of yours is a
+   failure of this check: copy the line and keep it.

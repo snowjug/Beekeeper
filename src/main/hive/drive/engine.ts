@@ -6,6 +6,7 @@
  * the tools ask Guardian first, and the program has its own checks as well (the user's mouse, a double Escape and a
  * confirmation of its own for a step that looks destructive).
  */
+import { failureForLog } from '@shared/failure';
 import type { Logger } from '@shared/logger';
 import type { DesktopAction, EngineState, ScreenView, Shape } from '@shared/hive/drive';
 import { DesktopError, type ActResult, type DesktopPort, type ObserveOptions } from './ports';
@@ -437,7 +438,10 @@ export class DeskDiveEngine implements DesktopPort {
       }
       return { client, before: await before, after, known };
     } catch (error) {
-      this.deps.logger.warn('DeskDive did not confirm the stop, so it was ended', describe(error));
+      this.deps.logger.warn(
+        'DeskDive did not confirm the stop, so it was ended',
+        failureForLog(error),
+      );
       this.drop(client);
       return null;
     }
@@ -540,7 +544,7 @@ export class DeskDiveEngine implements DesktopPort {
       // it is ended, and a new one is started at the next look.
       this.deps.logger.warn(
         'DeskDive did not go on after a stop of the engine, so it was ended',
-        describe(error),
+        failureForLog(error),
       );
       this.drop(client);
     }
@@ -620,7 +624,10 @@ export class DeskDiveEngine implements DesktopPort {
     } catch (error) {
       if (error instanceof DesktopError && error.code === 'crashed') {
         // What the program sent makes no sense: it is not trusted again until it is started afresh.
-        this.deps.logger.warn('DeskDive sent something that was not understood', error.message);
+        this.deps.logger.warn(
+          'DeskDive sent something that was not understood',
+          failureForLog(error),
+        );
         this.crashed(client);
       }
       throw error;
@@ -696,12 +703,13 @@ export class DeskDiveEngine implements DesktopPort {
         case 'error': {
           const blocked = error.code === -32001 ? blockedFailure(error.data) : null;
           if (blocked !== null) return failure(blocked);
-          this.deps.logger.warn('DeskDive refused a request', error.code, error.message);
+          // What the program says is its own: a name or a text that a task is about may be in it, and the log stays on the disk.
+          this.deps.logger.warn('DeskDive refused a request', failureForLog(error));
           return failure('rejected');
         }
       }
     }
-    this.deps.logger.error('DeskDive failed in a way that was not expected', describe(error));
+    this.deps.logger.error('DeskDive failed in a way that was not expected', failureForLog(error));
     return failure('crashed');
   }
 
@@ -737,7 +745,7 @@ export class DeskDiveEngine implements DesktopPort {
     try {
       proc = this.deps.launcher.start(binary, args);
     } catch (error) {
-      this.deps.logger.warn('DeskDive could not be started', describe(error));
+      this.deps.logger.warn('DeskDive could not be started', failureForLog(error));
       throw failure('unavailable');
     }
     const client = new RpcClient(proc, {
@@ -760,7 +768,7 @@ export class DeskDiveEngine implements DesktopPort {
       client.notify('notifications/initialized');
     } catch (error) {
       if (this.beginning === client) this.beginning = null;
-      this.deps.logger.warn('DeskDive could not be started', describe(error));
+      this.deps.logger.warn('DeskDive could not be started', failureForLog(error));
       this.crashed(client);
       this.retire(client);
       throw failure('unavailable');
@@ -801,8 +809,4 @@ export class DeskDiveEngine implements DesktopPort {
     if (this.client === client) this.client = null;
     this.retire(client);
   }
-}
-
-function describe(error: unknown): string {
-  return error instanceof Error ? error.message.slice(0, 200) : 'unknown';
 }

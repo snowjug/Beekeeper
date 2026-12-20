@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { DesktopAction, Shape } from '@shared/hive/drive';
 import { DeskDiveEngine, type DeskDiveDeps } from '@main/hive/drive/engine';
 import { DesktopError } from '@main/hive/drive/ports';
-import { createFakeLogger } from '../../commands/helpers';
+import { createFakeLogger, loggedText } from '../../commands/helpers';
 import { FakeDeskDive, FakeLauncher, TINY_PNG } from './fakeDeskDive';
 
 const BINARY = '/opt/deskdive/deskdive';
@@ -2105,5 +2105,76 @@ describe('letting the program go, and when it may not start', () => {
       await expect(engine.terminate()).resolves.toBeUndefined();
       expect(launcher.started).toHaveLength(0);
     });
+  });
+});
+
+describe('what the engine writes to the log', () => {
+  // What the program says is not the engine's own: it may be a name, a text or a place that a task is about, and the log is a
+  // file that stays on the disk, also for a task of a private session. Only what kind of failure it was is written.
+  const SECRET = 'CONFIDENTIAL note for Priya about the divorce';
+  const leaksNothing = (written: string): void => {
+    expect(written).not.toContain('CONFIDENTIAL');
+    expect(written).not.toContain('Priya');
+    expect(written).not.toContain('divorce');
+  };
+
+  it('does not write what the program says when it refuses a request, but that it did, and with which code (c-sec 023804 F1)', async () => {
+    const { engine, deskdive, logger, signal } = setup();
+    deskdive.nextRefusal = { code: -32602, message: `Invalid params: ${SECRET}` };
+    expect(await codeOf(engine.observe(signal))).toBe('rejected');
+    const written = loggedText(logger);
+    expect(written).toContain('DeskDive refused a request');
+    expect(written).toContain('-32602');
+    leaksNothing(written);
+  });
+
+  it('does not write what the program says when it does not confirm a stop', async () => {
+    const { engine, deskdive, logger, signal } = setup();
+    await engine.state(signal);
+    deskdive.refusals.set('session_stop', SECRET);
+    await engine.stop();
+    const written = loggedText(logger);
+    expect(written).toContain('did not confirm the stop');
+    leaksNothing(written);
+  });
+
+  it('does not write what the program says when it cannot be let go on after a stop of the engine', async () => {
+    const { engine, deskdive, logger, signal } = setup();
+    await engine.state(signal);
+    deskdive.silent.add('desktop_act');
+    const cancel = new AbortController();
+    const failed = codeOf(
+      engine.act({ type: 'click', at: ORIGIN, button: 'left', count: 1 }, cancel.signal),
+    );
+    await settle();
+    deskdive.refusals.set('session_resume', SECRET);
+    cancel.abort();
+    expect(await failed).toBe('stopped');
+    await vi.waitFor(() => expect(deskdive.called('session_resume')).toHaveLength(1));
+    await vi.waitFor(() =>
+      expect(loggedText(logger)).toContain('did not go on after a stop of the engine'),
+    );
+    leaksNothing(loggedText(logger));
+  });
+
+  it('does not write what the program says when it refuses the handshake, nor what the system says when it cannot be started', async () => {
+    const refused = setup();
+    refused.deskdive.initializeRefusal = SECRET;
+    expect(await codeOf(refused.engine.observe(refused.signal))).toBe('unavailable');
+    expect(loggedText(refused.logger)).toContain('could not be started');
+    leaksNothing(loggedText(refused.logger));
+
+    const logger = createFakeLogger();
+    const { engine, signal } = setup({
+      logger,
+      launcher: {
+        start: () => {
+          throw new Error(`spawn ${SECRET} ENOENT`);
+        },
+      },
+    });
+    expect(await codeOf(engine.observe(signal))).toBe('unavailable');
+    expect(loggedText(logger)).toContain('could not be started');
+    leaksNothing(loggedText(logger));
   });
 });

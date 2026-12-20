@@ -5,6 +5,7 @@
  * times a second, what state it is in, and what the user did is told to whoever must react: the task is paused, or
  * everything is stopped. Asking never starts the engine, and an answer that does not come is no news.
  */
+import { failureForLog } from '@shared/failure';
 import type { Logger } from '@shared/logger';
 import type { EngineState } from '@shared/hive/drive';
 
@@ -116,7 +117,7 @@ export class TakeoverWatch {
     try {
       this.deps.react(watched.taskId, what);
     } catch (error) {
-      this.deps.logger.warn('Something that reacts to a takeover failed', error);
+      this.deps.logger.warn('Something that reacts to a takeover failed', failureForLog(error));
     }
     // After a stop there is nothing left to watch: the task is about to end.
     if (what === 'stopped') this.end(watched.taskId);

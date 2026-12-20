@@ -6,6 +6,7 @@
  * trusted at all.
  */
 import { z } from 'zod';
+import { failureForLog } from '@shared/failure';
 import { countHidden, singleLine, stripHidden } from '@shared/guardian/text';
 import type { Logger } from '@shared/logger';
 import {
@@ -320,7 +321,7 @@ export function createWindowReader(deps: WindowReaderDeps): WindowReader {
         );
       } catch (error) {
         if (error instanceof UiReadError) throw error;
-        deps.logger.warn('A window could not be read', error);
+        deps.logger.warn('A window could not be read', failureForLog(error));
         throw new UiReadError(signal.aborted ? 'stopped' : failureOf(error));
       }
       // A stop that came while the helper ran is not answered with what it found.

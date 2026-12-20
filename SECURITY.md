@@ -428,6 +428,10 @@ architecture is built around "renderers cannot do anything the main process has 
   the screen engine off, in the middle of a task stops the next picture, drops the one that is being taken or whose
   words are being read, does not do a step whose mark is on the screen, and takes the screen tools away from the
   model,
+  what the program says in its error messages, and what a step of a task fails with, are never written to the log, which
+  stays on the disk also for a private session (a line says that the program refused a request and with which code, or
+  what kind of failure it was, and no word of what it was about; a test reads every call of a logger in the agent layer
+  and fails on one that is given an error or its words),
   and DeskDive keeps its own safety: your physical mouse or keyboard pauses it, a double
   Escape stops it, and a step it finds destructive waits for a Confirm on its own overlay that nothing in Beekeeper can
   press. While a task works the screen Beekeeper asks the program a few times a second (it never starts it to ask)

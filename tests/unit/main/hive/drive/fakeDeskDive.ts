@@ -55,6 +55,10 @@ export class FakeDeskDive {
   nextObserve: { text: string; image?: { data: string } } | null = null;
   /** The next picture is refused with this error. */
   nextRefusal: { code: number; message: string } | null = null;
+  /** Tools whose requests are refused, as a protocol error, with this text whatever the state is. */
+  readonly refusals = new Map<string, string>();
+  /** The handshake is refused as a protocol error with this text. */
+  initializeRefusal: string | null = null;
   /** How session_stop is answered: as the program does, or in a way that does not confirm that it stopped. */
   stopAnswer: 'confirmed' | 'nothing' | 'error' | 'still-running' = 'confirmed';
   /** How the next overlay_annotate calls are answered, one each; it is done when nothing is left to say otherwise. */
@@ -129,6 +133,10 @@ export class FakeDeskDive {
     if (typeof id !== 'number') return;
     if (method === 'initialize') {
       this.initializes += 1;
+      if (this.initializeRefusal !== null) {
+        proc.fail(id, -32000, this.initializeRefusal);
+        return;
+      }
       proc.reply(id, {
         protocolVersion: '2024-11-05',
         capabilities: { tools: { listChanged: false } },
@@ -178,6 +186,11 @@ export class FakeDeskDive {
   }
 
   private answer(proc: Speaker, id: number, tool: string): void {
+    const refusal = this.refusals.get(tool);
+    if (refusal !== undefined) {
+      proc.fail(id, -32000, refusal);
+      return;
+    }
     switch (tool) {
       case 'session_status':
         proc.reply(id, this.result(this.status()));

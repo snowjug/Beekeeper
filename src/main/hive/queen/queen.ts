@@ -4,6 +4,7 @@
  * (files, the mail app, the commands' services) are handed in by `app.ts`; nothing here reaches past a port.
  */
 import type { ConversationTurn } from '@shared/cards';
+import { failureForLog } from '@shared/failure';
 import { isGuideOnly, isOffLimits } from '@shared/guardian/policy';
 import type { EngineState } from '@shared/hive/drive';
 import { wantsAction } from '@shared/hive/intent';
@@ -318,14 +319,14 @@ export function createQueen(deps: QueenDeps): Queen {
     try {
       from = pauseOf(desktop);
     } catch (error) {
-      deps.logger.warn('The screen engine could not be let go on', error);
+      deps.logger.warn('The screen engine could not be let go on', failureForLog(error));
       return;
     }
     void desktop
       .resume(signal, from)
       .then(() => watch?.resumed(taskId))
       .catch((error: unknown) => {
-        deps.logger.warn('The screen engine could not be let go on', error);
+        deps.logger.warn('The screen engine could not be let go on', failureForLog(error));
       });
   }
   manager.onChange((view) => {
@@ -337,7 +338,10 @@ export function createQueen(deps: QueenDeps): Queen {
     deps.drive?.screenText.release?.();
     if (worked.delete(view.id)) {
       cleaning = cleaning.then(dropHeldStep).catch((error: unknown) => {
-        deps.logger.warn('The screen engine could not be cleaned up after a task', error);
+        deps.logger.warn(
+          'The screen engine could not be cleaned up after a task',
+          failureForLog(error),
+        );
       });
     }
     stateAtStart.delete(view.id);
@@ -363,7 +367,10 @@ export function createQueen(deps: QueenDeps): Queen {
     try {
       await desktop.stop();
     } catch (error) {
-      deps.logger.warn('A step that the screen engine held could not be dropped', error);
+      deps.logger.warn(
+        'A step that the screen engine held could not be dropped',
+        failureForLog(error),
+      );
     }
   }
 

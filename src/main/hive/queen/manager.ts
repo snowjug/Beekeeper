@@ -15,6 +15,7 @@ import {
   type TaskView,
   type TimelineStep,
 } from '@shared/hive/task';
+import { failureForLog } from '@shared/failure';
 import { singleLine } from '@shared/guardian/text';
 import type { Logger } from '@shared/logger';
 import type { GuardTask, TaskInfo } from '../../guardian/gate';
@@ -288,7 +289,7 @@ export class TaskManager {
         await ask(run.view.id, run.task.signal);
         engineIsOn = true;
       } catch (error) {
-        this.deps.logger.warn('The screen engine could not be let go on', error);
+        this.deps.logger.warn('The screen engine could not be let go on', failureForLog(error));
         if (error instanceof StillTakenOver) refusal = TAKEOVER;
       } finally {
         run.resuming = false;
@@ -402,7 +403,7 @@ export class TaskManager {
         (event) => this.apply(run, event),
       );
     } catch (error) {
-      this.deps.logger.error('A task ended with an error', error);
+      this.deps.logger.error('A task ended with an error', failureForLog(error));
       result = { state: 'failed', answer: BROKEN, steps: 0, toolCalls: 0 };
     }
     try {
@@ -410,7 +411,7 @@ export class TaskManager {
         result.state === 'succeeded' ? 'ok' : result.state === 'failed' ? 'failed' : 'cancelled',
       );
     } catch (error) {
-      this.deps.logger.error('The end of a task could not be recorded', error);
+      this.deps.logger.error('The end of a task could not be recorded', failureForLog(error));
     }
     this.finish(run, result);
   }
@@ -549,7 +550,7 @@ export class TaskManager {
       try {
         listener(view);
       } catch (error) {
-        this.deps.logger.warn('A listener of the task view failed', error);
+        this.deps.logger.warn('A listener of the task view failed', failureForLog(error));
       }
     }
   }
