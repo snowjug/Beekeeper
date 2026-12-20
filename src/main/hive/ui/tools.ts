@@ -566,6 +566,10 @@ export function createUiTools(host: UiToolsHost): UiTools {
             // No read was ever compared (the first did not answer before the end, or none could be read): that is no
             // evidence of no change.
             said = notReadable ? NOT_READABLE_WAIT : NOT_COMPARED;
+          } else if (notReadable) {
+            // A look that could not read the window is no evidence that it is as it was, however the looks before it
+            // compared: the window may have changed, or hold something that is not to be read, since.
+            said = NOT_READABLE_WAIT;
           } else if (partial) {
             said = `No change was seen in what was read in ${elapsed} ${elapsed === 1 ? 'second' : 'seconds'}, but not all of the window was read (it held more than was read, or a step of reading it failed), so it is not known whether the rest changed.`;
           } else {

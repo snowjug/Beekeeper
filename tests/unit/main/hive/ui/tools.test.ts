@@ -1059,6 +1059,22 @@ describe('waiting for a change', () => {
       expect(reader.calls.length).toBe(Math.ceil((SECONDS * 1000) / POLL_MS));
     });
 
+    it('does not say that nothing changed when a read after the ones that showed no change could not read the window: the last look saw nothing', async () => {
+      const { run, task } = await watching([same, readOf([], { unreadable: true })]);
+      const outcome = await run(task, 'wait_for_change', { seconds: SECONDS });
+      expect(outcome.status).toBe('done');
+      expect(outcome.observation).not.toContain('Nothing changed');
+      expect(outcome.observation).toContain('cannot be read by name');
+      expect(outcome.observation).toContain('look_at_screen');
+    });
+
+    it('still tells a change that two reads showed, though a later read could not read the window', async () => {
+      const { run, task } = await watching([switched, switched, readOf([], { unreadable: true })]);
+      const outcome = await run(task, 'wait_for_change', { seconds: SECONDS });
+      expect(outcome.observation).toContain('Something changed in the window');
+      expect(outcome.observation).toContain('button "Open" is disabled now.');
+    });
+
     it('does not take a read that could not be made for a comparison, and goes on when the next one can be made', async () => {
       const { run, task } = await watching([readOf([], { unreadable: true }), switched, switched]);
       const outcome = await run(task, 'wait_for_change', { seconds: SECONDS });

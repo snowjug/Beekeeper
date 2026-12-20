@@ -186,9 +186,11 @@ function wordsOf(window: UiWindow): { text: string; cut: boolean } {
 
 /** What every line of the words of a window starts with: it is a quotation, and it is the only thing that the line is. */
 const WORDS_MARK = '> ';
+/** What ends a line of words: a line feed, and the separators of Unicode, which a reader may break a line at as well. */
+const LINE_ENDS = /\n|\u2028|\u2029/;
 const markedLines = (words: string): string =>
   words
-    .split('\n')
+    .split(LINE_ENDS)
     .map((line) => `${WORDS_MARK}${line}`)
     .join('\n');
 
