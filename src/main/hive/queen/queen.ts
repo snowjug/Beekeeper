@@ -173,6 +173,9 @@ export function createQueen(deps: QueenDeps): Queen {
   // a picture comes, and a task whose only model for tools cannot be shown one would fail after the screen was used.
   const canSee = (): boolean =>
     deps.chat.isAvailable({ ...PLAN_OPTIONS, needs: [...(PLAN_OPTIONS.needs ?? []), 'vision'] });
+  // A user who chose to do the steps themselves (Suggest only, or read-only mode) gets no hands to work the screen
+  // with: Guardian would refuse every one of them, so the model is not shown them, and is told to show and not act.
+  const guided = (): boolean => isGuideOnly(deps.settings().guardian);
   const screen =
     deps.drive === undefined
       ? null
@@ -195,6 +198,8 @@ export function createQueen(deps: QueenDeps): Queen {
           // is asked again inside every step, because a task that was allowed once goes on after the user took it back.
           mayCapture: screenAllowed,
           canSee,
+          // That user touches the mouse and the keyboard as is expected: it is no takeover of what the tools read of a window.
+          userDrives: guided,
           engineAtStart: (taskId) => stateAtStart.get(taskId) ?? Promise.resolve(null),
           // The task owns the engine from its first ask on, whatever that comes to: it is watched for a takeover and
           // kept from the idle release, so a first look that fails does not leave the program running for good.
@@ -217,9 +222,6 @@ export function createQueen(deps: QueenDeps): Queen {
         });
   const screenTools = new Set<string>((screen?.tools ?? []).map((tool) => tool.name));
   const handTools = new Set<string>(screen?.hands ?? []);
-  // A user who chose to do the steps themselves (Suggest only, or read-only mode) gets no hands to work the screen
-  // with: Guardian would refuse every one of them, so the model is not shown them, and is told to show and not act.
-  const guided = (): boolean => isGuideOnly(deps.settings().guardian);
   const toolbox = new Toolbox(
     [...COMMAND_TOOLS, ...fileTools.tools, ...(screen?.tools ?? []), askUserTool],
     {

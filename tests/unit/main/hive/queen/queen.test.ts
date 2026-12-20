@@ -1843,6 +1843,28 @@ describe('the Queen and the screen', () => {
       }
     });
 
+    it('are not stopped by the touch of a user who does the steps themselves, which is expected of them: the mode reaches the tools', async () => {
+      const turns: readonly (readonly RunEvent[])[] = [
+        [call('use_screen', WHY, 'u'), done],
+        [call('read_window', {}, 'r'), done],
+        [text('Done.'), done],
+      ];
+      // The engine is paused because the user touched the mouse, as a user who does the steps themselves does all the time.
+      const guided = withScreen({
+        windowReader: reader,
+        guardian: { autonomy: 'suggest' },
+        peek: () => 'paused',
+        turns,
+      });
+      guided.queen.port.start(REQUEST);
+      await guided.queen.manager.idle();
+
+      const told = JSON.stringify(guided.requests[2]?.messages);
+      expect(told).toContain('Save');
+      expect(told).not.toContain('took over');
+      expect(guided.queen.manager.list()[0]).toMatchObject({ state: 'succeeded' });
+    });
+
     it('are not there when the Queen was not given a reader, or the screen is not allowed', async () => {
       const without = withScreen({ turns: OPENS });
       without.queen.port.start(REQUEST);

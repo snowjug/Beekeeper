@@ -93,6 +93,12 @@ export interface DriveToolsDeps {
    * that bring or need a picture (`seeing`), and does not tell it to begin with a look. Without it a model can see.
    */
   canSee?: () => boolean;
+  /**
+   * Whether the user does the steps themselves (a task that only shows the way and waits for them): they touch the mouse and
+   * the keyboard as is expected, so a touch is no takeover of what a tool reads of a window, though a stop is one. Without it
+   * the user does not.
+   */
+  userDrives?: () => boolean;
   /** Waits; the engine needs a moment to show what a step did. */
   sleep: (milliseconds: number, signal: AbortSignal) => Promise<void>;
   /** The first look of a task worked: from now on the task works the screen, and what the user does to it matters. */
@@ -1602,7 +1608,13 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
       : createUiTools({
           reader: deps.ui.reader,
           windows: deps.windows,
-          desktop: { show: showMarks },
+          // What the engine says of itself, asked without starting it: a window that is read while the user takes the screen is not used.
+          desktop: {
+            show: showMarks,
+            peek: (signal) => desktop.peek?.(signal) ?? Promise.resolve(null),
+            interruptions: () => desktop.interruptions?.() ?? null,
+          },
+          ...(deps.userDrives === undefined ? {} : { userDrives: deps.userDrives }),
           mayLookAt: (window) => deps.mayLookAt?.(window) !== false,
           mayCapture: () => deps.mayCapture?.() !== false,
           sleep: deps.sleep,

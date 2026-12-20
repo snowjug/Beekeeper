@@ -211,6 +211,13 @@ class FakeDesktop implements DesktopPort {
     return this.interrupted;
   }
 
+  /** What the engine says of its session when it is asked without being started: null, as one that does not run. */
+  peeked: EngineState | null = null;
+
+  peek(): Promise<EngineState | null> {
+    return Promise.resolve(this.peeked);
+  }
+
   resume(_signal?: AbortSignal, only?: string): Promise<void> {
     this.resumed += 1;
     this.resumedOnly.push(only);
@@ -250,6 +257,8 @@ function setup(
     canSee?: () => boolean;
     /** The tools that read a window: absent, the task has none of them. */
     ui?: DriveToolsDeps['ui'];
+    /** Whether the user does the steps themselves: absent, they do not. */
+    userDrives?: () => boolean;
   } = {},
 ) {
   const approvals = new FakeApprovals();
@@ -308,6 +317,7 @@ function setup(
       ...(options.mayCapture === undefined ? {} : { mayCapture: options.mayCapture }),
       ...(options.canSee === undefined ? {} : { canSee: options.canSee }),
       ...(options.ui === undefined ? {} : { ui: options.ui }),
+      ...(options.userDrives === undefined ? {} : { userDrives: options.userDrives }),
       ...(options.engineAtStart === undefined
         ? {}
         : { engineAtStart: () => Promise.resolve(options.engineAtStart?.() ?? null) }),
@@ -374,6 +384,70 @@ const afterTheStop = (): Promise<void> => new Promise((resolve) => setImmediate(
 /** How many times the tools waited for the screen to settle (not for a mark to be seen). */
 const settlePauses = (sleep: { mock: { calls: ReadonlyArray<readonly unknown[]> } }): number =>
   sleep.mock.calls.filter(([milliseconds]) => milliseconds === SETTLE_MS).length;
+
+describe('a window that is read while the user takes the screen', () => {
+  /** Runs while a window is read, as the user does something to the screen in the middle of it. */
+  const reading = { meanwhile: (): void => undefined };
+  const reader: WindowReader = {
+    read: (target: ReadTarget): Promise<UiWindow> => {
+      reading.meanwhile();
+      return Promise.resolve({
+        handle: target.id,
+        pid: target.pid,
+        title: NOTEPAD.title,
+        app: NOTEPAD.app,
+        rect: target.bounds,
+        controls: [],
+        texts: [],
+        concealed: '',
+        truncated: false,
+        failed: false,
+        textCut: false,
+        unreadable: false,
+      });
+    },
+  };
+
+  it('is not used when the engine says that the user has the screen, and the task is told of the takeover at once', async () => {
+    const { run, begin, desktop, onTakeover } = setup({ ui: { reader } });
+    desktop.peeked = 'paused';
+
+    const outcome = await run(begin(), 'read_window');
+
+    expect(outcome.status).toBe('failed');
+    expect(outcome.observation).toContain('took over');
+    expect(onTakeover).toHaveBeenCalledWith('task-1', 'paused');
+  });
+
+  it('is not used when the user took the screen and gave it back while it was read: the engine counts every takeover', async () => {
+    const { run, begin, desktop, onTakeover } = setup({ ui: { reader } });
+    // The engine is running and free again, as it is once the user gave the screen back.
+    desktop.peeked = 'ready';
+    desktop.interrupted = 'one';
+    reading.meanwhile = () => {
+      desktop.interrupted = 'two';
+    };
+
+    const outcome = await run(begin(), 'read_window');
+    reading.meanwhile = () => undefined;
+
+    expect(outcome.status).toBe('failed');
+    expect(outcome.observation).toContain('given it back');
+    expect(onTakeover).not.toHaveBeenCalled();
+  });
+
+  it('is used when the user does the steps themselves and touched the mouse, as is expected, and not when they stopped the screen', async () => {
+    const { run, begin, desktop, onTakeover } = setup({ ui: { reader }, userDrives: () => true });
+    const task = begin();
+    desktop.peeked = 'paused';
+    expect((await run(task, 'read_window')).status).toBe('done');
+    expect(onTakeover).not.toHaveBeenCalled();
+
+    desktop.peeked = 'stopped';
+    expect((await run(task, 'read_window')).status).toBe('failed');
+    expect(onTakeover).toHaveBeenCalledWith('task-1', 'stopped');
+  });
+});
 
 describe('the tools that need a picture, for a model that cannot be shown one', () => {
   const reason = { reason: 'no command can click the Save button' };
