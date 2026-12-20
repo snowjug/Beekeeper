@@ -111,7 +111,7 @@ $maxNameChars = 300
 $deadline = [DateTime]::UtcNow.AddSeconds(7)
 $walker = [System.Windows.Automation.TreeWalker]::ControlViewWalker
 $secretName = [System.Text.RegularExpressions.Regex]::new(
-  'pass[\s_.\u2010-\u2015\u2212-]*(word|code|phrase)|secret|(?<![a-z])(pin|cvv|cvc|otp)(?![a-z])|pin[\s_.\u2010-\u2015\u2212-]*(code|number)|security[\s_.\u2010-\u2015\u2212-]*code|card[\s_.\u2010-\u2015\u2212-]*number|api[\s_.\u2010-\u2015\u2212-]*key|token|recovery[\s_.\u2010-\u2015\u2212-]*(key|code|phrase)|private[\s_.\u2010-\u2015\u2212-]*key|seed[\s_.\u2010-\u2015\u2212-]*(phrase|words?)|mnemonic|backup[\s_.\u2010-\u2015\u2212-]*(code|key)|one[\s_.\u2010-\u2015\u2212-]*time[\s_.\u2010-\u2015\u2212-]*(code|pass)|verification[\s_.\u2010-\u2015\u2212-]*code|auth(entication)?[\s_.\u2010-\u2015\u2212-]*(code|key)|credential',
+  'pass[^a-z0-9]*(word|code|phrase)|secret|(?<![a-z])(pin|cvv|cvc|otp)(?![a-z])|pin[^a-z0-9]*(code|number)|security[^a-z0-9]*code|card[^a-z0-9]*number|api[^a-z0-9]*key|token|recovery[^a-z0-9]*(key|code|phrase)|private[^a-z0-9]*key|seed[^a-z0-9]*(phrase|words?)|mnemonic|backup[^a-z0-9]*(code|key)|one[^a-z0-9]*time[^a-z0-9]*(code|pass)|verification[^a-z0-9]*code|auth(entication)?[^a-z0-9]*(code|key)|credential',
   [System.Text.RegularExpressions.RegexOptions]::IgnoreCase -bor [System.Text.RegularExpressions.RegexOptions]::CultureInvariant)
 # What cannot be seen when text is drawn, as Unicode defines it: the characters that are to be ignored (zero-width and direction
 # marks, variation selectors, the fillers of Hangul and Khmer, tags), the format characters and the control characters. They are

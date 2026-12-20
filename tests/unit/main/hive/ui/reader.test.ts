@@ -14,6 +14,7 @@ import {
   MAX_UI_VISITS,
   UI_STATES,
 } from '@shared/hive/ui';
+import { describeWindow } from '@main/hive/ui/describe';
 import {
   UiReadError,
   createWindowReader,
@@ -675,6 +676,29 @@ describe('what an app chose to call things', () => {
     expect(JSON.stringify(window)).not.toMatch(/one two three|sk-abc|123456/);
   });
 
+  it.each([
+    ['a two-em dash', '\u2e3a'],
+    ['a three-em dash', '\u2e3b'],
+    ['a double oblique hyphen', '\u2e17'],
+    ['a double hyphen', '\u2e40'],
+    ['an Armenian hyphen', '\u058a'],
+  ])(
+    'does not export the words of a box whose name has %s between api and key, to a model that is told what the window shows',
+    async (_what, dash) => {
+      const name = `API${dash}key`;
+      const { reader } = setup(
+        reply({
+          controls: [control(name, 'Edit', { x: 110, y: 130 }, { id: '7.1' })],
+          texts: [{ control: name, named: [name], text: 'PRIVATE-KEY-CANARY', ...BOX }],
+        }),
+      );
+      const window = await reader.read(TARGET, SIGNAL);
+      expect(window.texts).toEqual([]);
+      expect(JSON.stringify(window)).not.toMatch(/PRIVATE-KEY-CANARY|API/);
+      expect(describeWindow(window, 1, { text: true }).text).not.toContain('PRIVATE-KEY-CANARY');
+    },
+  );
+
   describe('the control of a box that holds a secret', () => {
     const entry = (name: string, kind = 'Edit') =>
       control(name, kind, { x: 110, y: 130 }, { id: '42.7' });
@@ -691,6 +715,12 @@ describe('what an app chose to call things', () => {
     it.each([
       ['recovery key', 'Recovery key'],
       ['an api key with a non-breaking hyphen', 'API\u2011key'],
+      ['an api key with a two-em dash', 'API\u2e3akey'],
+      ['an api key with a three-em dash', 'API\u2e3bkey'],
+      ['an api key with a double oblique hyphen', 'API\u2e17key'],
+      ['an api key with a double hyphen', 'API\u2e40key'],
+      ['an api key with an Armenian hyphen', 'API\u058akey'],
+      ['an api key with a slash', 'API/key'],
       ['a PIN with a dotted capital I', 'P\u0130N'],
       ['a password', 'Password'],
       ['a password with a hidden character in it', 'Pass\u200bword'],

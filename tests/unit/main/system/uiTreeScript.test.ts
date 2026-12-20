@@ -120,11 +120,11 @@ describe('ui-tree.ps1', () => {
     );
     expect(CODE).toContain('if ($password) { return $true }');
     for (const word of [
-      'pass[\\s_.\\u2010-\\u2015\\u2212-]*(word|code|phrase)',
+      'pass[^a-z0-9]*(word|code|phrase)',
       'secret',
       '(?<![a-z])(pin|cvv|cvc|otp)(?![a-z])',
-      'card[\\s_.\\u2010-\\u2015\\u2212-]*number',
-      'recovery[\\s_.\\u2010-\\u2015\\u2212-]*(key|code|phrase)',
+      'card[^a-z0-9]*number',
+      'recovery[^a-z0-9]*(key|code|phrase)',
       'token',
     ]) {
       expect(CODE).toContain(word);

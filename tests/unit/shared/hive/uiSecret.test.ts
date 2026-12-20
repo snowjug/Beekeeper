@@ -5,6 +5,7 @@
  * UTF-16 units) is left to it.
  */
 import { describe, expect, it } from 'vitest';
+import { asRead } from '@shared/guardian/text';
 import { namesSecret } from '@shared/hive/ui';
 import { SECRET_CASES } from '../../support/uiTreeDriver';
 
@@ -40,6 +41,42 @@ describe('a name that says that a box holds a secret', () => {
       'securityCode',
     ]) {
       expect(namesSecret(name), name).toBe(true);
+    }
+  });
+
+  it.each([
+    ['a two-em dash', '\u2e3a'],
+    ['a three-em dash', '\u2e3b'],
+    ['a double oblique hyphen', '\u2e17'],
+    ['a double hyphen', '\u2e40'],
+    ['an Armenian hyphen', '\u058a'],
+    ['a Hebrew maqaf', '\u05be'],
+    ['a minus sign', '\u2212'],
+  ])('is a secret when the words of its name are apart by %s', (_what, dash) => {
+    for (const name of [`API${dash}key`, `Pass${dash}word`, `One${dash}time${dash}code`]) {
+      expect(namesSecret(name), name).toBe(true);
+    }
+  });
+
+  it('keeps no list of what may stand between the words of a secret: anything that is no letter and no digit, once the name is written plainly, does', () => {
+    const missed: string[] = [];
+    for (let codePoint = 0; codePoint <= 0x10ffff; codePoint += 1) {
+      if (codePoint >= 0xd800 && codePoint <= 0xdfff) continue;
+      const apart = String.fromCodePoint(codePoint);
+      // What a name is matched on is `asRead` of it: a character that comes out as a letter or a digit is one of the words.
+      if (/[\p{L}\p{N}]/u.test(asRead(apart))) continue;
+      // Between marks of its own, so that what it is made of stays what it is (a combining mark would join the letter before it).
+      if (!namesSecret(`API_${apart}_key`) || !namesSecret(`Security_${apart}${apart}_code`)) {
+        missed.push(`U+${codePoint.toString(16).toUpperCase()}`);
+        if (missed.length === 10) break;
+      }
+    }
+    expect(missed).toEqual([]);
+  }, 60_000);
+
+  it('does not take words that stand between two words of a secret for a gap: a letter is a word of its own', () => {
+    for (const name of ['API of the key', 'Pass the word']) {
+      expect(namesSecret(name), name).toBe(false);
     }
   });
 
