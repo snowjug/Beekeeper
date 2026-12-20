@@ -118,8 +118,13 @@ const ToolCallSchema = z.object({
   function: z.object({ name: z.string().nullish(), arguments: z.string().nullish() }).nullish(),
 });
 
-/** One choice of a frame: what is new in the answer, and why it stopped when it did. The last delta may be null. */
+/**
+ * One choice of a frame: which alternative of the answer it is, what is new in it, and why it stopped when it did. The last delta
+ * may be null. The index is a whole number from 0 on, as a server that numbers its choices writes it, or nothing: a choice that is
+ * not numbered is the first. One that is numbered with anything else cannot be read, and is not guessed at.
+ */
 const ChoiceSchema = z.object({
+  index: z.number().int().min(0).nullish(),
   delta: z
     .object({
       content: z.string().nullish(),
@@ -133,6 +138,16 @@ const ChoiceSchema = z.object({
 });
 
 type Choice = z.infer<typeof ChoiceSchema>;
+
+/**
+ * The alternative that is the answer. A request asks for one answer (it has no `n`), and a server that gives more than one anyway
+ * numbers them from 0: the first is the one that was asked for, and it is the answer. What the others hold is no part of it and no
+ * other answer to be shown, but output that was billed all the same.
+ */
+const ANSWER = 0;
+
+/** The alternative that a choice is of: one that is not numbered is the first. */
+const alternativeOf = (choice: Choice): number => choice.index ?? ANSWER;
 
 /**
  * One piece of a tool call, as far as it can be read: each field on its own, so that one that is broken (an index that is no
@@ -160,6 +175,7 @@ const WrittenToolCallSchema = z
  */
 const WrittenChoiceSchema = z
   .object({
+    index: z.number().int().min(0).nullish().catch(undefined),
     delta: z
       .object({
         content: z.string().nullish().catch(undefined),
@@ -258,6 +274,7 @@ function finishReasonOf(reason: string, hasToolCalls: boolean): FinishReason {
 
 /** Turns the chunks of one streamed answer into events, tool calls whole and `done` only if it was said. */
 class Assembler {
+  /** The calls of the answer. What another alternative writes is never put here: see `discard`. */
   private readonly calls = new Map<number, PendingCall>();
   private lastIndex = -1;
   private finish: FinishReason | null = null;
@@ -266,10 +283,13 @@ class Assembler {
   private settled = false;
   private readonly handedOver = new Set<number>();
   private characters = 0;
+  /** A choice of the answer was read, and a choice of another alternative was: an answer that is only the second is none. */
+  private answered = false;
+  private others = false;
   /**
    * What the answer wrote in words and never handed over, which was written and billed all the same: its refusal, what came
-   * after it, what could be read in a frame that was lost or that told of an error, and what came for a call that had been
-   * handed over.
+   * after it, what could be read in a frame that was lost or that told of an error, what came for a call that had been handed
+   * over, and everything that the other alternatives wrote.
    */
   private heldBackChars = 0;
 
@@ -365,6 +385,13 @@ class Assembler {
     }
 
     for (const choice of choices.list) {
+      // Only the answer is put together and handed over, and only it says when the answer ends: the other alternatives are
+      // counted, and no more of them is looked at.
+      if (alternativeOf(choice) !== ANSWER) {
+        this.discard(choice);
+        continue;
+      }
+      this.answered = true;
       const delta = choice.delta;
       if (delta?.content) {
         this.count(delta.content.length);
@@ -394,6 +421,10 @@ class Assembler {
   /** Counts what choices wrote, and hands none of it over: not a word, not a refusal, not a call. */
   private account(choices: readonly Choice[]): void {
     for (const choice of choices) {
+      if (alternativeOf(choice) !== ANSWER) {
+        this.discard(choice);
+        continue;
+      }
       const written = (choice.delta?.content?.length ?? 0) + (choice.delta?.refusal?.length ?? 0);
       this.heldBackChars += written;
       this.count(written);
@@ -402,22 +433,46 @@ class Assembler {
   }
 
   /**
+   * What an alternative that is not the answer wrote. It was billed all the same, so it is counted as written, and it is handed
+   * over to no one: not its words, and not its calls, which are not put together at all (they are not the calls of the answer,
+   * and a piece that has no index does not continue one of them), nor does it say when the answer ends. A server that repeats
+   * the name of a call in each of its pieces is counted for it each time: what is not handed over is counted on the side of the
+   * limit, up to the same bound as any answer.
+   */
+  private discard(choice: Choice): void {
+    this.others = true;
+    const delta = choice.delta;
+    let held = (delta?.content?.length ?? 0) + (delta?.refusal?.length ?? 0);
+    let room = held;
+    for (const call of delta?.tool_calls ?? []) {
+      const said = (call.function?.name?.length ?? 0) + (call.function?.arguments?.length ?? 0);
+      held += said;
+      room += said + (call.id?.length ?? 0) + CALL_COST_CHARS;
+    }
+    this.heldBackChars += held;
+    this.count(room);
+  }
+
+  /**
    * The end of the stream: what was written and not handed over is counted, a refusal is raised, and `done` is only
-   * said when the server said why it stopped.
+   * said when the server said why it stopped. An answer that is only other alternatives is no answer to the request.
    */
   *end(): Generator<ChatEvent> {
     yield* this.withhold();
     if (this.filtered) {
       throw new AiError('content-filter', failureMessage('content-filter', this.label));
     }
+    if (this.others && !this.answered) {
+      throw new AiError('server', failureMessage('server', this.label));
+    }
     if (this.finish !== null) yield { type: 'done', reason: this.finish };
   }
 
   /**
    * Says how much the model wrote that was never handed over: calls that were cut off, what came for a call that had been
-   * handed over, and the words and the calls of an answer that was declined (its refusal, and what came after it, included), of
-   * a frame that was lost or that told of an error. It was produced and billed all the same. Nothing is said when there is
-   * nothing to say, except for a refusal, which is a request that was answered.
+   * handed over, the words and the calls of an answer that was declined (its refusal, and what came after it, included), of a
+   * frame that was lost or that told of an error, and of the alternatives that are not the answer. It was produced and billed
+   * all the same. Nothing is said when there is nothing to say, except for a refusal, which is a request that was answered.
    */
   *withhold(): Generator<ChatEvent> {
     if (this.settled) return;
