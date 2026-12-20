@@ -44,6 +44,15 @@ describe('applyPatch', () => {
     expect(next.guardian.readOnly).toBe(false);
     expect(view.guardian.appRules).toEqual([{ app: 'notepad', access: 'allow' }]);
   });
+
+  it('applies a patch of the memory, one switch at a time', () => {
+    const view = makeView();
+    const on = applyPatch(view, patchOf('memory', 'enabled', true));
+    expect(on.memory).toEqual({ enabled: true, useWithCloud: false });
+    const cloud = applyPatch(on, patchOf('memory', 'useWithCloud', true));
+    expect(cloud.memory).toEqual({ enabled: true, useWithCloud: true });
+    expect(view.memory).toEqual({ enabled: false, useWithCloud: false });
+  });
 });
 
 describe('isNoopPatch', () => {
@@ -66,6 +75,9 @@ describe('isNoopPatch', () => {
     ],
     ['an empty patch', {}, true],
     ['an empty section', { voice: {} }, true],
+    ['an unchanged memory switch', { memory: { enabled: false } }, true],
+    ['a changed memory switch', { memory: { enabled: true } }, false],
+    ['a changed switch of the use with a cloud model', { memory: { useWithCloud: true } }, false],
   ] as const)('%s', (_name, patch, expected) => {
     expect(isNoopPatch(view, patch)).toBe(expected);
   });
