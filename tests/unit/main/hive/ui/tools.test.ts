@@ -135,6 +135,20 @@ class FakeDesktop implements DesktopPort {
     return Promise.resolve(this.engineState);
   }
 
+  /** What the engine says when it is asked what state it is in without being started: null, it is not running. */
+  peeked: EngineState | null = 'ready';
+
+  peek(): Promise<EngineState | null> {
+    return Promise.resolve(this.peeked);
+  }
+
+  /** Which stop or takeover of the session the engine says it is in: another one once the user took over or stopped again, whatever the state is. */
+  generation: string | null = '1.1';
+
+  interruptions(): string | null {
+    return this.generation;
+  }
+
   resume(): Promise<void> {
     this.resumed += 1;
     this.engineState = 'ready';
@@ -1380,5 +1394,144 @@ describe('waiting for a change', () => {
       expect(outcome.observation).not.toContain('Nothing changed');
       expect(reader.calls).toHaveLength(Math.ceil((SECONDS * 1000) / POLL_MS));
     });
+
+    it.each(['paused', 'stopped'] as const)(
+      'ends with the words that the user took over, and tells nothing of what was seen, when the engine says %s as a poll is read',
+      async (state) => {
+        const { run, task, reader, desktop, onTakeover } = await watching([switched]);
+        reader.whileReading = (call) => {
+          if (call === 2) desktop.peeked = state;
+        };
+        const outcome = await run(task, 'wait_for_change', { seconds: SECONDS });
+        expect(outcome.status).toBe('failed');
+        expect(outcome.observation).toContain('took over');
+        expect(outcome.observation).not.toContain('Something changed');
+        expect(onTakeover).toHaveBeenCalledWith('task-1', state);
+      },
+    );
+
+    it('ends with the words that the user took over, and does not say that they still hold the screen, when they took over and gave it back between two polls', async () => {
+      const { run, task, reader, desktop, sleep, clock, onTakeover } = await watching([
+        same,
+        same,
+        same,
+        same,
+      ]);
+      let pauses = 0;
+      sleep.mockImplementation((milliseconds: number) => {
+        clock.now += milliseconds;
+        pauses += 1;
+        if (pauses === 2) desktop.generation = '1.2';
+        return Promise.resolve();
+      });
+      const outcome = await run(task, 'wait_for_change', { seconds: SECONDS });
+      expect(outcome.status).toBe('failed');
+      expect(outcome.observation).toContain('given it back');
+      expect(outcome.observation).not.toContain('Nothing changed');
+      expect(reader.calls).toHaveLength(2);
+      expect(onTakeover).not.toHaveBeenCalled();
+    });
+
+    it('does not hold a takeover that was given back before the wait began against the wait', async () => {
+      const { run, task, desktop } = await watching([switched]);
+      desktop.generation = '1.2';
+      const outcome = await run(task, 'wait_for_change', { seconds: SECONDS });
+      expect(outcome.status).toBe('done');
+      expect(outcome.observation).toContain('Something changed');
+    });
   });
+});
+
+describe('when the user takes over the screen while a window is being read', () => {
+  it.each(['paused', 'stopped'] as const)(
+    'uses nothing of a read that the engine says was under way as it was %s, and keeps none of it',
+    async (state) => {
+      const { run, task, reader, desktop, onTakeover } = await started();
+      reader.whileReading = () => {
+        desktop.peeked = state;
+      };
+      const outcome = await run(task, 'read_window');
+      expect(outcome.status).toBe('failed');
+      expect(outcome.observation).toContain('took over');
+      expect(outcome.observation).not.toContain('Save');
+      expect(onTakeover).toHaveBeenCalledWith('task-1', state);
+      // It is not kept to point at: the next read is the first.
+      reader.whileReading = null;
+      desktop.peeked = 'ready';
+      expect((await run(task, 'read_window')).observation).toContain('r1.1 button "Save"');
+    },
+  );
+
+  it.each([
+    ['is not running', null],
+    ['says that it is ready', 'ready'],
+  ] as const)('goes on with a read when the engine %s', async (_what, said) => {
+    const { run, task, desktop } = await started();
+    desktop.peeked = said;
+    const outcome = await run(task, 'read_window');
+    expect(outcome.status).toBe('done');
+    expect(outcome.observation).toContain('r1.1 button "Save"');
+  });
+
+  it('goes on with a read when the engine cannot be asked: that is no news of a takeover', async () => {
+    const { run, task, desktop } = await started();
+    desktop.peek = () => Promise.reject(new Error('no answer'));
+    expect((await run(task, 'read_window')).status).toBe('done');
+  });
+
+  it('draws no mark when the engine says that the user took over while the control was looked for again', async () => {
+    const { run, task, reader, desktop } = await readyToPoint();
+    reader.whileReading = () => {
+      desktop.peeked = 'paused';
+    };
+    const outcome = await run(task, 'highlight_control', { control: 'r1.1' });
+    expect(outcome.status).toBe('failed');
+    expect(outcome.observation).toContain('took over');
+    expect(desktop.shown).toEqual([]);
+  });
+
+  it('uses nothing of a read during which the user took over and gave the screen back, and does not say that they still hold it', async () => {
+    const { run, task, reader, desktop, onTakeover } = await started();
+    reader.whileReading = () => {
+      desktop.generation = '1.2';
+    };
+    const outcome = await run(task, 'read_window');
+    expect(outcome.status).toBe('failed');
+    expect(outcome.observation).toContain('given it back');
+    expect(outcome.observation).not.toContain('Save');
+    expect(onTakeover).not.toHaveBeenCalled();
+    // Nothing of it is kept: the next read is the first.
+    reader.whileReading = null;
+    expect((await run(task, 'read_window')).observation).toContain('r1.1 button "Save"');
+  });
+
+  it('draws no mark when the user took over and gave the screen back while the control was looked for again', async () => {
+    const { run, task, reader, desktop } = await readyToPoint();
+    reader.whileReading = () => {
+      desktop.generation = '1.2';
+    };
+    const outcome = await run(task, 'highlight_control', { control: 'r1.1' });
+    expect(outcome.status).toBe('failed');
+    expect(outcome.observation).toContain('given it back');
+    expect(desktop.shown).toEqual([]);
+  });
+
+  it.each([
+    ['an engine that does not answer', '1.1', '1.2', null],
+    ['an engine that did not say which stop it was in when the read began', null, '1.2', 'ready'],
+    ['an engine that does not say which stop it is in any more', '1.1', null, 'ready'],
+  ] as const)(
+    'goes on with a read with %s: a stop that cannot be counted against is no news',
+    async (_what, before, after, peeked) => {
+      const { run, task, reader, desktop } = await started();
+      desktop.generation = before;
+      desktop.peeked = peeked;
+      reader.whileReading = () => {
+        desktop.generation = after;
+      };
+      const outcome = await run(task, 'read_window');
+      expect(outcome.status).toBe('done');
+      expect(outcome.observation).toContain('r1.1 button "Save"');
+    },
+  );
 });

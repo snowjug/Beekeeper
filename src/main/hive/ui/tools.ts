@@ -50,6 +50,10 @@ const OBSERVATION_CHARS = 12_000;
 
 const NO_WINDOW = 'Beekeeper cannot tell which window is in front, so nothing was read.';
 const NOTHING_IN_FRONT = 'No window of the user is in front, so there is nothing to read.';
+const TAKEN_OVER =
+  'The user took over the mouse or keyboard while the window was being read, so nothing that was read is used. Wait until they give the screen back, then read the window again.';
+const TAKEN_OVER_AND_GIVEN_BACK =
+  'The user took over the mouse or keyboard, or stopped the screen, while the window was being read, and has given it back since, so nothing that was read is used. Read the window again.';
 const UNKNOWN_PROGRAM =
   'The window in front belongs to a program that Beekeeper cannot tell, so nothing was read.';
 const CHANGED_WHILE_READ =
@@ -76,8 +80,11 @@ export interface UiToolsHost {
   reader: WindowReader;
   /** Which window is in front, as the operating system tells it. */
   windows: WindowProbe;
-  /** Where the marks are drawn. */
-  desktop: Pick<DesktopPort, 'show'>;
+  /**
+   * Where the marks are drawn, and what the engine says of itself: whether the user took over (asked without starting it), and
+   * which stop or takeover of its session it is in (a mark that is only compared).
+   */
+  desktop: Pick<DesktopPort, 'show' | 'peek' | 'interruptions'>;
   /** Whether a window may be looked at: one that never is is neither read nor named. */
   mayLookAt: (window: WindowInfo) => boolean;
   /** Whether the user still allows the screen to be used for tasks, right now. */
@@ -202,6 +209,47 @@ export function createUiTools(host: UiToolsHost): UiTools {
     return host.mayLookAt(infoOf(window))
       ? { ok: true }
       : { ok: false, message: host.words.offLimits };
+  }
+
+  /**
+   * Which stop or takeover of the engine's session the task is in, as far as it was told: the engine counts one more at every
+   * takeover and stop and none at a resume, so the same mark twice means that the user did none of them between. Null when
+   * it cannot be told.
+   */
+  const stopsHeard = (): string | null => host.desktop.interruptions?.() ?? null;
+
+  /**
+   * Whether the user took over the screen (the engine paused itself at a touch of the mouse or the keyboard) or stopped it
+   * while a read was under way, or since the mark `since` was taken. The engine says so at once when it is asked, whatever
+   * the watch of the task has heard of it so far; it is asked without being started, and one that is not running, or does
+   * not answer, says nothing: that is no news. A takeover that was given back since is told apart from one that goes on:
+   * the first is not the watch's to hear of again. What was read while the user had the screen is not used.
+   */
+  async function takenOver(
+    signal: AbortSignal,
+    since: string | null,
+  ): Promise<'paused' | 'stopped' | 'given back' | null> {
+    if (host.desktop.peek === undefined) return null;
+    try {
+      const state = await host.desktop.peek(signal);
+      if (state === 'paused' || state === 'stopped') return state;
+      if (state === null) return null;
+      const now = stopsHeard();
+      return since !== null && now !== null && now !== since ? 'given back' : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /** The words for a read that the user took the screen from; the task is told of a takeover that goes on at once. */
+  function takeoverFailure(
+    taskId: string,
+    ctx: RunContext,
+    taken: 'paused' | 'stopped' | 'given back',
+  ): CommandResult {
+    if (taken === 'given back') return host.failure(ctx, TAKEN_OVER_AND_GIVEN_BACK);
+    host.met(taskId, new DesktopError(taken, TAKEN_OVER));
+    return host.failure(ctx, TAKEN_OVER);
   }
 
   /**
@@ -394,8 +442,12 @@ export function createUiTools(host: UiToolsHost): UiTools {
       try {
         await host.engage(taskId, ctx.signal);
         announce(taskId);
+        const since = stopsHeard();
         const got = await readFront(ctx.signal);
         if (!got.ok) return host.failure(ctx, got.message);
+        // What was read while the user took the screen is not used, nor kept.
+        const taken = await takenOver(ctx.signal, since);
+        if (taken !== null) return takeoverFailure(taskId, ctx, taken);
         const n = keep(taskId, got.read, got.window);
         const described = describeWindow(got.read, n, {
           text,
@@ -424,8 +476,11 @@ export function createUiTools(host: UiToolsHost): UiTools {
           if (kept === undefined || old === undefined) return host.failure(ctx, READ_AGAIN);
           await host.engage(taskId, ctx.signal);
           announce(taskId);
+          const since = stopsHeard();
           const got = await readFront(ctx.signal, kept.probed);
           if (!got.ok) return host.failure(ctx, got.message);
+          const taken = await takenOver(ctx.signal, since);
+          if (taken !== null) return takeoverFailure(taskId, ctx, taken);
           const fresh = relocate(old, got.read.controls);
           if (fresh === null) return host.failure(ctx, GONE_OR_RENAMED);
           const frame = host.frameOf(taskId);
@@ -496,6 +551,8 @@ export function createUiTools(host: UiToolsHost): UiTools {
           await host.engage(taskId, ctx.signal);
           announce(taskId);
           reads.waits += 1;
+          // A takeover at any time from here on, even one that is given back before the end, ends the wait.
+          const since = stopsHeard();
           const started = host.now();
           const limit = host.deadline(seconds * 1000);
           const signal = AbortSignal.any([ctx.signal, limit]);
@@ -534,6 +591,9 @@ export function createUiTools(host: UiToolsHost): UiTools {
                 other = true;
                 break;
               }
+              // What was read while the user took the screen is not used: the wait is over, and is told so.
+              const taken = await takenOver(ctx.signal, since);
+              if (taken !== null) return takeoverFailure(taskId, ctx, taken);
               if (got.read.concealed !== '') hidden.push(got.read.concealed);
               // What could not be read says nothing of the window, however it differs from what was read: no evidence
               // of a change, and none that there was no change.
