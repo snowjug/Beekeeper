@@ -137,15 +137,26 @@ function Question({
   const controller = useController();
   const field = useRef<HTMLInputElement>(null);
   const [answer, setAnswer] = useState('');
+  // One answer for a question, whatever is pressed after it: the form is new for the next question (see the key of the card).
+  const [sent, setSent] = useState(false);
 
   useEffect(() => {
     field.current?.focus();
   }, []);
 
+  const reply = (text: string | null): void => {
+    if (sent) return;
+    setSent(true);
+    // An answer that the task did not take (it said so with a notice) can be sent again.
+    void controller.answerTask(taskId, questionId, text).then((taken) => {
+      if (!taken) setSent(false);
+    });
+  };
+
   const send = (event: FormEvent): void => {
     event.preventDefault();
     const text = answer.trim();
-    if (text !== '') void controller.answerTask(taskId, questionId, text);
+    if (text !== '') reply(text);
   };
 
   return (
@@ -162,19 +173,16 @@ function Question({
           ref={field}
           value={answer}
           maxLength={MAX_ANSWER_CHARS}
+          readOnly={sent}
           onChange={(event) => setAnswer(event.target.value)}
           autoComplete="off"
           className="h-9 min-w-0 flex-1 rounded-control border border-line bg-surface px-3 text-sm text-fg placeholder:text-fg-faint focus:border-accent"
           placeholder="Type your answer"
         />
-        <Button type="submit" size="sm" variant="primary" disabled={answer.trim() === ''}>
+        <Button type="submit" size="sm" variant="primary" disabled={sent || answer.trim() === ''}>
           Send
         </Button>
-        <Button
-          size="sm"
-          variant="secondary"
-          onClick={() => void controller.answerTask(taskId, questionId, null)}
-        >
+        <Button size="sm" variant="secondary" disabled={sent} onClick={() => reply(null)}>
           Skip
         </Button>
       </div>

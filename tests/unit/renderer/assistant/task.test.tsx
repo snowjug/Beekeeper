@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MotionConfig } from 'framer-motion';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -329,8 +329,8 @@ describe('tasks in the controller of the bar', () => {
       },
     });
     expect(await bar.controller.amendTask('t1', 'to Sam')).toBe(true);
-    await bar.controller.answerTask('t1', 2, 'priya@example.com');
-    await bar.controller.answerTask('t1', 2, null);
+    expect(await bar.controller.answerTask('t1', 2, 'priya@example.com')).toBe(true);
+    expect(await bar.controller.answerTask('t1', 2, null)).toBe(true);
     expect(seen).toEqual([
       { taskId: 't1', text: 'to Sam' },
       { taskId: 't1', questionId: 2, text: 'priya@example.com' },
@@ -340,7 +340,7 @@ describe('tasks in the controller of the bar', () => {
 
     ok = false;
     expect(await bar.controller.amendTask('t1', 'again')).toBe(false);
-    await bar.controller.answerTask('t1', 2, 'late');
+    expect(await bar.controller.answerTask('t1', 2, 'late')).toBe(false);
     expect(useToastStore.getState().toasts.map((toast) => toast.title)).toEqual([
       "I couldn't add that to the task",
       'That question is not open any more',
@@ -483,12 +483,12 @@ describe('a bar that comes back while a task went on', () => {
   });
 });
 
-function renderCard(task: TaskView) {
+function renderCard(task: TaskView, taken: () => boolean = () => true) {
   const controller = {
     controlTask: vi.fn(() => Promise.resolve()),
     amendTask: vi.fn((_id: string, _text: string) => Promise.resolve(true)),
     answerTask: vi.fn((_id: string, _questionId: number, _text: string | null) =>
-      Promise.resolve(),
+      Promise.resolve(taken()),
     ),
     runAction: vi.fn(),
     copyCard: vi.fn(),
@@ -785,12 +785,19 @@ describe('the question of a task', () => {
     expect(controller.answerTask).toHaveBeenCalledWith('t1', 4, 'priya@example.com');
   });
 
-  it('can be sent with Enter, and turned down with Skip', async () => {
+  it('can be sent with Enter', async () => {
     const user = userEvent.setup();
     const controller = renderCard(view({ question: 'Which Priya?', questionId: 7 }));
     await user.type(screen.getByLabelText('Which Priya?'), 'Rao{Enter}');
+    expect(controller.answerTask).toHaveBeenCalledTimes(1);
     expect(controller.answerTask).toHaveBeenLastCalledWith('t1', 7, 'Rao');
+  });
+
+  it('can be turned down with Skip', async () => {
+    const user = userEvent.setup();
+    const controller = renderCard(view({ question: 'Which Priya?', questionId: 7 }));
     await user.click(screen.getByRole('button', { name: 'Skip' }));
+    expect(controller.answerTask).toHaveBeenCalledTimes(1);
     expect(controller.answerTask).toHaveBeenLastCalledWith('t1', 7, null);
   });
 
@@ -799,6 +806,46 @@ describe('the question of a task', () => {
     const controller = renderCard(view({ question: 'Which Priya?', questionId: 1 }));
     await user.type(screen.getByLabelText('Which Priya?'), '   {Enter}');
     expect(controller.answerTask).not.toHaveBeenCalled();
+  });
+
+  it('sends one answer for a question: a second press of Send or Enter, or Skip after it, changes nothing, and the next question is open to its own answer', async () => {
+    const user = userEvent.setup();
+    const controller = renderCard(view({ question: 'Which Priya?', questionId: 1 }));
+    await user.type(screen.getByLabelText('Which Priya?'), 'Rao{Enter}');
+    // What was sent is shown as sent: the field and the buttons are still, and the words stay where they are.
+    expect(screen.getByLabelText('Which Priya?')).toHaveAttribute('readonly');
+    expect(screen.getByLabelText('Which Priya?')).toHaveValue('Rao');
+    expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Skip' })).toBeDisabled();
+    await user.keyboard('{Enter}');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    await user.click(screen.getByRole('button', { name: 'Skip' }));
+    // A submit that does not come from a button (a script, a screen reader that submits the form) is held to the same rule.
+    const form = screen.getByLabelText('Which Priya?').closest('form');
+    if (form === null) throw new Error('the question has no form');
+    fireEvent.submit(form);
+    expect(controller.answerTask).toHaveBeenCalledTimes(1);
+    expect(controller.answerTask).toHaveBeenCalledWith('t1', 1, 'Rao');
+
+    act(() => controller.show(view({ question: 'Which day?', questionId: 2 })));
+    await user.click(screen.getByRole('button', { name: 'Skip' }));
+    await user.click(screen.getByRole('button', { name: 'Skip' }));
+    expect(controller.answerTask).toHaveBeenCalledTimes(2);
+    expect(controller.answerTask).toHaveBeenLastCalledWith('t1', 2, null);
+  });
+
+  it('lets the answer be sent again when the task did not take it, and not before', async () => {
+    const user = userEvent.setup();
+    let taken = false;
+    const controller = renderCard(view({ question: 'Which Priya?', questionId: 1 }), () => taken);
+    await user.type(screen.getByLabelText('Which Priya?'), 'Rao{Enter}');
+    expect(controller.answerTask).toHaveBeenCalledTimes(1);
+    // The task said no (a notice told the user): the same words go again, and the task takes them this time.
+    taken = true;
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    expect(controller.answerTask).toHaveBeenCalledTimes(2);
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    expect(controller.answerTask).toHaveBeenCalledTimes(2);
   });
 
   it('starts the next question of the same task with an empty field: what was typed for the question before is not its answer', async () => {

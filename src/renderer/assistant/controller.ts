@@ -380,13 +380,14 @@ export class AssistantController {
     return ok;
   }
 
-  /** Answers the question of the Queen that has this number, or turns it down with null. */
-  async answerTask(taskId: string, questionId: number, text: string | null): Promise<void> {
+  /** Answers the question of the Queen that has this number, or turns it down with null. True when the task took it. */
+  async answerTask(taskId: string, questionId: number, text: string | null): Promise<boolean> {
     const ok = await this.bridge
       .invoke('hive:answer', { taskId, questionId, text })
       .then((ack) => ack.ok)
       .catch(() => false);
     if (!ok) showToast({ title: 'That question is not open any more', tone: 'warning' });
+    return ok;
   }
 
   /** Starts or ends a private session: while it lasts, what you ask is not saved. */
