@@ -42,7 +42,11 @@ export function createFolderAuditStorage(dir: string): AuditStorage {
       writeFileSync(beside, text, 'utf8');
       renameSync(beside, join(dir, name));
     } catch (error) {
-      rmSync(beside, { force: true });
+      try {
+        rmSync(beside, { force: true });
+      } catch {
+        // The reason that it could not be written is the one to give; clearing up after it is only tried.
+      }
       throw error;
     }
   };

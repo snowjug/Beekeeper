@@ -344,14 +344,14 @@ const RECORDS = [
   {
     which: 'of the ends',
     name: 'audit-anchor.json',
-    write: (storage: AuditStorage) => storage.writeAnchor('kept'),
+    write: (storage: AuditStorage, text = 'kept') => storage.writeAnchor(text),
     read: (storage: AuditStorage) => storage.readAnchor(),
     remove: (storage: AuditStorage) => storage.removeAnchor(),
   },
   {
     which: 'of what was found',
     name: 'audit-failed.json',
-    write: (storage: AuditStorage) => storage.writeFailure('kept'),
+    write: (storage: AuditStorage, text = 'kept') => storage.writeFailure(text),
     read: (storage: AuditStorage) => storage.readFailure(),
     remove: (storage: AuditStorage) => storage.removeFailure(),
   },
@@ -475,6 +475,41 @@ describe('a log that a check has found failing, in the folder on disk', () => {
       // A folder where the file of the record would be: it is there, and a folder is not read as a file is.
       mkdirSync(join(dir, name), { recursive: true });
       expect(() => read(storage)).toThrow();
+    },
+  );
+
+  it.each(RECORDS)(
+    'gives the reason that the record $which could not be written, and not that of the clean-up after it, which is best effort',
+    ({ name, write, read }) => {
+      const dir = folder();
+      const storage = createFolderAuditStorage(dir);
+      write(storage);
+
+      // A folder where the record is written beside its place: it cannot be written to, and neither taken away as a file is.
+      mkdirSync(join(dir, `${name}.tmp`));
+      let thrown: unknown;
+      try {
+        write(storage, 'new');
+      } catch (error) {
+        thrown = error;
+      }
+
+      expect(thrown).toHaveProperty('code', 'EISDIR');
+      expect(thrown).toHaveProperty('syscall', 'open');
+      expect(read(storage)).toBe('kept');
+    },
+  );
+
+  it.each(RECORDS)(
+    'leaves nothing beside the record $which when what was written cannot be put in its place',
+    ({ name, write }) => {
+      const dir = folder();
+      const storage = createFolderAuditStorage(dir);
+      // A folder in the place of the record: what was written beside it cannot be put there.
+      mkdirSync(join(dir, name), { recursive: true });
+
+      expect(() => write(storage)).toThrow();
+      expect(readdirSync(dir)).toEqual([name]);
     },
   );
 });
