@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { isActionKind } from '@shared/guardian/actions';
 import type { ActionTarget, Decision } from '@shared/guardian/policy';
 import { SelectField, SettingRow, SettingsGroup, StatusPill } from '@renderer/components/forms';
@@ -9,7 +9,9 @@ const PREVIEW_DELAY_MS = 250;
 const INPUT_CLASS =
   'h-9 min-w-0 rounded-control border border-line bg-sunken px-3 text-[14px] text-fg placeholder:text-fg-faint';
 
-type Outcome = { decision: Decision } | { error: string } | null;
+type Answer = { decision: Decision } | { error: string };
+/** What Guardian said and the question that it was asked: an answer is shown only for the question that is on the page. */
+type Outcome = { question: string; answer: Answer } | null;
 
 /** "Try it": asks Guardian what it would do with a step, right now. Nothing is run or recorded. */
 export function PreviewGroup() {
@@ -27,15 +29,20 @@ export function PreviewGroup() {
   // saved is not asked about yet, and a change in another section is none of its business.
   const rules = useSettingsStore((state) => JSON.stringify(state.committed?.guardian ?? null));
 
-  useEffect(() => {
-    if (!isActionKind(kind)) return undefined;
-    const target: ActionTarget = {
+  const target = useMemo<ActionTarget>(
+    () => ({
       ...(app.trim() === '' ? {} : { app: app.trim() }),
       ...(title.trim() === '' ? {} : { title: title.trim() }),
       ...(label.trim() === '' ? {} : { label: label.trim() }),
       ...(!fileStep || path.trim() === '' ? {} : { path: path.trim() }),
       ...(passwordField ? { passwordField: true } : {}),
-    };
+    }),
+    [app, title, label, path, passwordField, fileStep],
+  );
+  const question = useMemo(() => JSON.stringify({ kind, target, rules }), [kind, target, rules]);
+
+  useEffect(() => {
+    if (!isActionKind(kind)) return undefined;
     latest.current += 1;
     const request = latest.current;
     const timer = window.setTimeout(() => {
@@ -45,19 +52,25 @@ export function PreviewGroup() {
           ...(Object.keys(target).length === 0 ? {} : { target }),
         })
         .then((decision) => {
-          if (latest.current === request) setOutcome({ decision });
+          if (latest.current === request) setOutcome({ question, answer: { decision } });
         })
         .catch((error: unknown) => {
           controller.report('guardian:preview', error);
           if (latest.current === request) {
-            setOutcome({ error: 'Guardian could not answer right now. Try again in a moment.' });
+            setOutcome({
+              question,
+              answer: { error: 'Guardian could not answer right now. Try again in a moment.' },
+            });
           }
         });
     }, PREVIEW_DELAY_MS);
     return () => window.clearTimeout(timer);
-  }, [controller, rules, kind, fileStep, app, title, label, path, passwordField]);
+  }, [controller, question, kind, target]);
 
-  const decision = outcome !== null && 'decision' in outcome ? outcome.decision : null;
+  // The answer to an earlier question is not shown for a new one, whatever it said: a step that was allowed under the old
+  // settings is not shown as allowed while the new settings are being asked.
+  const answer = outcome !== null && outcome.question === question ? outcome.answer : null;
+  const decision = answer !== null && 'decision' in answer ? answer.decision : null;
   const presentation = decision === null ? null : verdictPresentation(decision);
 
   return (
@@ -143,11 +156,11 @@ export function PreviewGroup() {
         }
         description={
           <span role="status">
-            {outcome === null
+            {answer === null
               ? 'Asking...'
-              : 'error' in outcome
-                ? outcome.error
-                : `${[outcome.decision.message, ...outcome.decision.warnings].join(' ')} Risk: ${outcome.decision.risk}.`}
+              : 'error' in answer
+                ? answer.error
+                : `${[answer.decision.message, ...answer.decision.warnings].join(' ')} Risk: ${answer.decision.risk}.`}
           </span>
         }
       />

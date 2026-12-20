@@ -545,6 +545,65 @@ describe('Guardian page: try it', () => {
     h.stop();
   });
 
+  it('does not show the answer to the old settings while the new ones are asked, though the answer to them is slow (c-ui 014240 F1)', async () => {
+    const user = userEvent.setup();
+    const slow = gate();
+    const held: { main?: Harness['main'] } = {};
+    const h = await startController({
+      section: 'guardian',
+      handlers: {
+        'guardian:preview': async () => {
+          if (held.main?.view.guardian.readOnly) {
+            await slow.promise;
+            return DENY;
+          }
+          return ASK;
+        },
+      },
+    });
+    held.main = h.main;
+    renderWithController(<GuardianSection />, h.controller);
+    expect(await screen.findByText('Asks you first')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('switch', { name: 'Observe and answer, never act' }));
+    await waitFor(() => expect(h.inputsOf('guardian:preview')).toHaveLength(2));
+    // Read-only mode is confirmed and Guardian is being asked again: what it said before is not what it says now.
+    expect(screen.queryByText('Asks you first')).toBeNull();
+    expect(screen.getByText('Asking...')).toBeInTheDocument();
+
+    slow.open();
+    expect(await screen.findByText('Refused')).toBeInTheDocument();
+    expect(screen.queryByText('Asking...')).toBeNull();
+    h.stop();
+  });
+
+  it('does not show the answer to another step while the one that was typed is asked', async () => {
+    const user = userEvent.setup();
+    const slow = gate();
+    const h = await startController({
+      section: 'guardian',
+      handlers: {
+        'guardian:preview': async (input) => {
+          if (input.target?.app === 'mail') {
+            await slow.promise;
+            return DENY;
+          }
+          return ASK;
+        },
+      },
+    });
+    renderWithController(<GuardianSection />, h.controller);
+    expect(await screen.findByText('Asks you first')).toBeInTheDocument();
+
+    await user.type(screen.getByRole('textbox', { name: 'Program it touches' }), 'mail');
+    expect(screen.queryByText('Asks you first')).toBeNull();
+    expect(screen.getByText('Asking...')).toBeInTheDocument();
+
+    slow.open();
+    expect(await screen.findByText('Refused')).toBeInTheDocument();
+    h.stop();
+  });
+
   it('drops the answer that was asked under settings that have changed since, if it comes late', async () => {
     const user = userEvent.setup();
     const slow = gate();
