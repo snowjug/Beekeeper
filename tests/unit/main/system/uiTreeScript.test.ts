@@ -47,9 +47,14 @@ describe('ui-tree.ps1', () => {
       '[System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]$WindowHandle)',
     );
     const asked = CODE.indexOf('$windowProcess -ne $ProcessId');
-    const walked = CODE.indexOf('$queue.Enqueue(@($window, 0))');
+    const bound = CODE.indexOf('$walkRoot = $inside');
+    const walked = CODE.indexOf('$queue.Enqueue(@($walkRoot, 0))');
     expect(asked).toBeGreaterThan(0);
-    expect(walked).toBeGreaterThan(asked);
+    // A window of another process is read from the verified window inside it and from nothing else that it holds.
+    expect(bound).toBeGreaterThan(asked);
+    expect(walked).toBeGreaterThan(bound);
+    expect(CODE).toContain('$walkRoot = $window\n');
+    expect(CODE).not.toContain('$queue.Enqueue(@($window, 0))');
     expect(CODE).toMatch(/Exit-Failure 'not-found' 'That window belongs to another program now\.'/);
   });
 

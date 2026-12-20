@@ -256,6 +256,8 @@ if ($null -eq $window) { Exit-Failure 'not-found' 'That window is gone.' }
 $unreadable = $false
 $title = ''
 $windowRect = [System.Windows.Rect]::new(0, 0, 0, 0)
+# Where the walk starts: the window itself, or the window inside a frame that belongs to another process (see below).
+$walkRoot = $window
 try {
   # PowerShell gives $null, and no error, for a property that cannot be read: a window that gave nothing is told by that, and is
   # one that cannot be read, as if it had thrown. A window whose Current is $null gives $null for every property, which the first
@@ -271,7 +273,9 @@ try {
   $windowRect = $windowPlace
   if (-not (Test-UsableRect $windowRect)) { $windowRect = [System.Windows.Rect]::new(0, 0, 0, 0) }
   if ($windowProcess -ne $ProcessId) {
-    # A program of the store is shown in a frame that belongs to Windows: its own process is the one of the window inside.
+    # A program of the store is shown in a frame that belongs to Windows: its own process is the one of the window inside. Only
+    # that window is read, and never what the frame holds besides (its own parts, or what another process shows in it): the process
+    # that the caller was told about is the one that the walk is bound to.
     $inside = $null
     try {
       $belongs = [System.Windows.Automation.PropertyCondition]::new(
@@ -279,6 +283,7 @@ try {
       $inside = $window.FindFirst([System.Windows.Automation.TreeScope]::Children, $belongs)
     } catch { }
     if ($null -eq $inside) { Exit-Failure 'not-found' 'That window belongs to another program now.' }
+    $walkRoot = $inside
   }
 } catch {
   # Windows would not tell what the window is: it is there, and it cannot be read.
@@ -304,7 +309,7 @@ $partial = $false
 $textCut = $false
 $failedReads = 0
 $visits = 0
-if (-not $unreadable) { $queue.Enqueue(@($window, 0)) }
+if (-not $unreadable) { $queue.Enqueue(@($walkRoot, 0)) }
 
 while (($queue.Count -gt 0 -or $later.Count -gt 0) -and -not $truncated) {
   if ($queue.Count -gt 0) { $item = $queue.Dequeue() } else { $item = $later.Dequeue() }

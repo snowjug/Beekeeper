@@ -345,7 +345,7 @@ export type WalkRect =
 export interface WalkNode {
   /** Names the node in the facts: no two of a case have the same one (letters are not told apart), and none is `root`. */
   id: string;
-  /** The window (`root`) or the node that this one is a child of; the children of one node come in the order of the list. */
+  /** The window (`root`), the window inside a frame (`inside`, see `setup.inside`) or the node that this one is a child of; the children of one node come in the order of the list. */
   parent: string;
   /** What it is called: its id when left out. */
   name?: string;
@@ -917,10 +917,15 @@ export const WALK_CASES: readonly WalkCase[] = [
     facts: { exit: 'not-found' },
   },
   {
-    key: 'a program of the store, shown in a frame that belongs to Windows, is read when the window inside it is its own',
-    nodes: [{ id: 'A', parent: 'root' }],
+    key: 'a program of the store, shown in a frame that belongs to Windows, is read from the window inside it that is its own: what is under that window, and nothing that the frame holds besides',
+    nodes: [
+      { id: 'Frame', parent: 'root' },
+      { id: 'A', parent: 'inside' },
+      { id: 'A1', parent: 'A' },
+      { id: 'Chrome', parent: 'root' },
+    ],
     setup: { windowProcess: 4242, inside: true },
-    facts: { listed: ['A'] },
+    facts: { listed: ['A', 'A1'] },
   },
   {
     key: 'a control that has no place on the screen is not listed, and what is under it is walked',
@@ -1692,7 +1697,11 @@ function New-StandInTree {
     if ($null -eq $one) { continue }
     $node = $byId[[string]$one.id]
     $parent = $root
-    if ([string]$one.parent -ne 'root') { $parent = $byId[[string]$one.parent] }
+    if ([string]$one.parent -eq 'inside') {
+      $parent = $root.Inside
+    } elseif ([string]$one.parent -ne 'root') {
+      $parent = $byId[[string]$one.parent]
+    }
     if ($null -eq $parent) { throw ('there is no node called ' + [string]$one.parent) }
     $node.Parent = $parent
     $parent.Children.Add($node)
