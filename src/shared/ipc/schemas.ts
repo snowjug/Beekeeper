@@ -13,6 +13,7 @@ import { dictationEventSchemas, dictationInvokeSchemas } from './areas/dictation
 import { driveEventSchemas, driveInvokeSchemas } from './areas/drive.contract';
 import { guardianEventSchemas, guardianInvokeSchemas } from './areas/guardian.contract';
 import { hiveEventSchemas, hiveInvokeSchemas } from './areas/hive.contract';
+import { memoryEventSchemas, memoryInvokeSchemas } from './areas/memory.contract';
 import { speechEventSchemas, speechInvokeSchemas } from './areas/speech.contract';
 import { studioEventSchemas, studioInvokeSchemas } from './areas/studio.contract';
 import { EVENT_CHANNELS, INVOKE_CHANNELS, type EventChannel, type InvokeChannel } from './channels';
@@ -100,6 +101,7 @@ export const invokeSchemas = {
   ...guardianInvokeSchemas,
   ...hiveInvokeSchemas,
   ...driveInvokeSchemas,
+  ...memoryInvokeSchemas,
   'app:info': { input: z.void(), output: out<AppInfo>() },
   'app:log': {
     input: z.object({
@@ -262,6 +264,7 @@ export const eventSchemas = {
   ...guardianEventSchemas,
   ...hiveEventSchemas,
   ...driveEventSchemas,
+  ...memoryEventSchemas,
   'theme:changed': out<{ theme: 'light' | 'dark' }>(),
   'settings:changed': out<SettingsView>(),
   'settings:navigate': out<{ section: (typeof SETTINGS_PAGES)[number] }>(),

@@ -167,6 +167,11 @@ export const OnboardingSchema = z.object({
   completed: z.boolean().default(false),
 });
 
+/** The memory of Beekeeper (what you asked it to remember), which is off until you turn it on. */
+export const MemorySchema = z.object({
+  enabled: z.boolean().default(false),
+});
+
 export const SettingsSchema = z.object({
   general: GeneralSchema.prefault({}),
   voice: VoiceSchema.prefault({}),
@@ -179,6 +184,7 @@ export const SettingsSchema = z.object({
   guardian: GuardianSchema.prefault({}),
   updates: UpdatesSchema.prefault({}),
   onboarding: OnboardingSchema.prefault({}),
+  memory: MemorySchema.prefault({}),
 });
 
 export type Settings = z.infer<typeof SettingsSchema>;
@@ -196,6 +202,7 @@ export const SETTINGS_SECTIONS = [
   'guardian',
   'updates',
   'onboarding',
+  'memory',
 ] as const satisfies readonly SettingsSection[];
 
 export const DEFAULT_SETTINGS: Settings = SettingsSchema.parse({});
@@ -227,6 +234,7 @@ export const SettingsPatchSchema = z
     guardian: patchOf(GuardianSchema).optional(),
     updates: patchOf(UpdatesSchema).optional(),
     onboarding: patchOf(OnboardingSchema).optional(),
+    memory: patchOf(MemorySchema).optional(),
   })
   .strict() as unknown as z.ZodType<SettingsPatch, SettingsPatch>;
 

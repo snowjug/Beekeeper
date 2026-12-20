@@ -23,10 +23,29 @@ describe('defaults', () => {
     expect(DEFAULT_SETTINGS.onboarding.completed).toBe(false);
     expect(DEFAULT_SETTINGS.ai.useAzureOpenAi).toBe(false);
     expect(DEFAULT_SETTINGS.ai.useAzureSpeech).toBe(false);
+    // What Beekeeper keeps of what you tell it to remember is opt-in.
+    expect(DEFAULT_SETTINGS.memory).toEqual({ enabled: false });
   });
 
   it('are a complete, valid settings object', () => {
     expect(SettingsSchema.safeParse(DEFAULT_SETTINGS).success).toBe(true);
+  });
+});
+
+describe('the switch of the memory', () => {
+  it('is off in a settings file that was written before there was one', () => {
+    expect(parseStoredSettings({ general: { theme: 'dark' } }).memory).toEqual({ enabled: false });
+  });
+
+  it('is kept as it was written, and is off when what was written is not a switch', () => {
+    expect(parseStoredSettings({ memory: { enabled: true } }).memory.enabled).toBe(true);
+    expect(parseStoredSettings({ memory: { enabled: 'yes' } }).memory.enabled).toBe(false);
+  });
+
+  it('is changed by a patch of the settings window', () => {
+    const patch = SettingsPatchSchema.parse({ memory: { enabled: true } });
+    expect(applySettingsPatch(DEFAULT_SETTINGS, patch).memory.enabled).toBe(true);
+    expect(SettingsPatchSchema.safeParse({ memory: { enabled: 1 } }).success).toBe(false);
   });
 });
 
