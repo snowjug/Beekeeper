@@ -76,7 +76,7 @@ import { registerCoreHandlers } from './ipc/handlers';
 import { IpcRouter } from './ipc/router';
 import { initLogging } from './logging';
 import { createMemory } from './memory/compose';
-import { memoriesMayGoTo } from './memory/consent';
+import { memoryFilter } from './memory/consent';
 import { resolveAppPaths } from './paths';
 import { registerAppProtocol } from './protocol';
 import { installSecurity, isTrustedUrl } from './security';
@@ -329,6 +329,19 @@ export function bootstrap(mainDir: string): AppContext {
   usageMeter.prune();
   const usagePrune = setInterval(() => usageMeter.prune(), 24 * 60 * 60_000);
   usagePrune.unref();
+  // What the user asked Beekeeper to remember: off until it is turned on, sealed with a key that only this user of Windows can open. The files are
+  // read when the memory is first used, and nothing is made on the disk for a user who never turns it on.
+  const memory = createMemory({
+    dir: join(paths.userData, 'memory'),
+    secret: safeStorage,
+    enabled: () => settings.get().memory.enabled,
+    readOnly: () => settings.get().guardian.readOnly,
+    isPrivate: () => privateSession.isOn(),
+    changed: (view) => windows.send('settings', 'memory:changed', view),
+    newId: randomUUID,
+    now: Date.now,
+  });
+
   const chat = createChatRunner({
     registry: createRegistry({
       settings: () => settings.get(),
@@ -340,9 +353,13 @@ export function bootstrap(mainDir: string): AppContext {
     meter: usageMeter,
     settings: () => settings.get(),
     logger,
-    // The memories of a request go to a model on this PC, and to one in the cloud only when the user allowed it (Settings > Memory): the
-    // switch is read for every provider that is tried, so turning it off holds for the very next request.
-    memoryAllowed: (info) => memoriesMayGoTo(info, settings.get().memory),
+    // The memories of a request go to a model on this PC, and to one in the cloud only when the user allowed it (Settings > Memory): the switch is
+    // read for every provider that is tried, so turning it off holds for the very next request. A block that the memory has moved on from (a
+    // forget, the switch) goes to no model at all, and a conversation that holds what the memories said goes only where the memories may go.
+    memoryAllowed: memoryFilter({
+      memory: () => settings.get().memory,
+      isLive: (block) => memory.isLive(block),
+    }),
   });
   const ai = new AiService({
     client: new AzureOpenAiClient({ fetch: netFetch, logger }),
@@ -420,19 +437,6 @@ export function bootstrap(mainDir: string): AppContext {
   let features: Features | null = null;
   // The Queen needs Guardian, which needs the IPC router: she is built once both exist.
   let queen: Queen | null = null;
-
-  // What the user asked Beekeeper to remember: off until it is turned on, sealed with a key that only this user of Windows can open. The files are
-  // read when the memory is first used, and nothing is made on the disk for a user who never turns it on.
-  const memory = createMemory({
-    dir: join(paths.userData, 'memory'),
-    secret: safeStorage,
-    enabled: () => settings.get().memory.enabled,
-    readOnly: () => settings.get().guardian.readOnly,
-    isPrivate: () => privateSession.isOn(),
-    changed: (view) => windows.send('settings', 'memory:changed', view),
-    newId: randomUUID,
-    now: Date.now,
-  });
 
   const assistantService: AssistantService = new AssistantService({
     engine: createCommandEngine({ modules: allCommands, logger }),

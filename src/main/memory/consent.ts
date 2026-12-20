@@ -12,3 +12,18 @@ export function memoriesMayGoTo(
 ): boolean {
   return info.local || memory.useWithCloud;
 }
+
+/**
+ * What the runner asks of the memories for every provider that it tries (`ChatRunnerDeps.memoryAllowed`). With a block, which is about to be sent:
+ * the provider may have the memories (`memoriesMayGoTo`), and the memory is still what the block was made from (`isLive`: what was forgotten, or
+ * switched off, since the block was made is not sent to any model, one on this PC included). With no block, which is a conversation that holds
+ * what was made from them: only the first. What the user said about the cloud is read for every question, so that turning it off holds for the
+ * very next request.
+ */
+export function memoryFilter(deps: {
+  memory: () => { readonly useWithCloud: boolean };
+  isLive: (block: string) => boolean;
+}): (info: Pick<ProviderInfo, 'local'>, block?: string) => boolean {
+  return (info, block) =>
+    memoriesMayGoTo(info, deps.memory()) && (block === undefined || deps.isLive(block));
+}

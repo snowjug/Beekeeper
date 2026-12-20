@@ -533,6 +533,214 @@ describe('the memory as the application puts it together: the memories for a pla
   });
 });
 
+// p5-security-review #2 and p5-code-review P0 #2: the block of a request is made once, before the providers are tried, and a provider that
+// is tried later (a model in the cloud after a slow one on this PC that failed) must not be given what the user has forgotten or
+// switched off meanwhile. `isLive` tells a block that is still what the memory was made from.
+describe('the memory as the application puts it together: whether a block that was given is still good', () => {
+  async function gave() {
+    const made = world();
+    made.state.enabled = true;
+    await made.say('remember that my sister is called Maya');
+    const block = made.memory.forPlanner('text my sister') ?? '';
+    expect(block).toContain('Maya');
+    return { ...made, block };
+  }
+
+  it('says yes to a block that it gave while the memory is as it was, and no to any other text: a part of the block, the words of a memory, nothing', async () => {
+    const { memory, block } = await gave();
+    expect(memory.isLive(block)).toBe(true);
+    expect(memory.isLive(block.slice(0, block.length - 1))).toBe(false);
+    expect(memory.isLive('my sister is called Maya')).toBe(false);
+    expect(memory.isLive('')).toBe(false);
+  });
+
+  it('says yes to a block that it gave when something was kept after it: what a block holds is still what the memory holds', async () => {
+    const { memory, block, say } = await gave();
+    await say('remember that my cat is Mo');
+    expect(memory.isLive(block)).toBe(true);
+  });
+
+  it.each([
+    [
+      'a memory is forgotten',
+      async (made: Awaited<ReturnType<typeof gave>>) => {
+        await made.say('what do you remember');
+        expect(titleOf(await made.say('forget that'))).toBe('Forgotten');
+      },
+    ],
+    [
+      'everything is forgotten from the page of the settings',
+      async (made: Awaited<ReturnType<typeof gave>>) => {
+        await made.ask('settings', 'memory:forgetAll', { confirm: true });
+      },
+    ],
+    [
+      'the switch is turned off',
+      (made: Awaited<ReturnType<typeof gave>>) => {
+        made.state.enabled = false;
+        return Promise.resolve();
+      },
+    ],
+    [
+      'a private session begins',
+      (made: Awaited<ReturnType<typeof gave>>) => {
+        made.state.isPrivate = true;
+        return Promise.resolve();
+      },
+    ],
+  ])('says no to a block that it gave once %s', async (_what, change) => {
+    const made = await gave();
+    await change(made);
+    expect(made.memory.isLive(made.block)).toBe(false);
+  });
+
+  it('says yes again to the same words when they are given again after the change, as the memory is now, and not before', async () => {
+    const made = await gave();
+    await made.say('remember that my cat is Mo');
+    await made.say('forget that');
+    expect(made.memory.isLive(made.block)).toBe(false);
+    expect(made.memory.forPlanner('text my sister')).toBe(made.block);
+    expect(made.memory.isLive(made.block)).toBe(true);
+  });
+
+  it('keeps saying no to a block that was given before the change when another is given after it', async () => {
+    const made = await gave();
+    await made.say('remember that my cat is Mo');
+    await made.say('forget that');
+    await made.say('remember that my dog is Bo');
+    const later = made.memory.forPlanner('text my dog') ?? '';
+    expect(later).toContain('my dog is Bo');
+    expect(made.memory.isLive(later)).toBe(true);
+    expect(made.memory.isLive(made.block)).toBe(false);
+  });
+
+  it('does not let the same block, given turn after turn, push the others out of the ones that it knows', async () => {
+    const { say, memory, state } = world();
+    state.enabled = true;
+    await say('remember that my sister is called Maya');
+    await say('remember that my cat is Mo');
+    const sister = memory.forPlanner('text my sister') ?? '';
+    const cat = memory.forPlanner('text my cat') ?? '';
+    for (let turn = 0; turn < 12; turn += 1) memory.forPlanner('text my sister');
+    expect(memory.isLive(sister)).toBe(true);
+    expect(memory.isLive(cat)).toBe(true);
+  });
+
+  it('keeps the latest eight blocks in mind and no more: a block that it cannot vouch for any longer is not good', async () => {
+    const { say, memory, state } = world();
+    state.enabled = true;
+    const names = ['zebra', 'yak', 'wolf', 'viper', 'urchin', 'tapir', 'seal', 'raven', 'quokka'];
+    for (const name of names) await say(`remember that my ${name} is called Bo`);
+    const blocks = names.map((name) => memory.forPlanner(`text ${name}`) ?? '');
+    expect(new Set(blocks).size).toBe(9);
+    expect(blocks.map((block) => memory.isLive(block))).toEqual([
+      false,
+      ...names.slice(1).map(() => true),
+    ]);
+  });
+
+  it('gives no block, and registers none, when the memory is off', () => {
+    const { memory, state } = world();
+    expect(memory.forPlanner('text my sister')).toBeUndefined();
+    state.enabled = true;
+    expect(memory.isLive('')).toBe(false);
+  });
+});
+
+// p5-code-review P0 #2: a forget that waits behind another change (a file that is held, an antivirus that has it open) has not been done, and
+// what the user asked to forget is not used meanwhile: not given to a planner, and not the browser that is opened.
+describe('the memory as the application puts it together: what is asked to be forgotten is not used while it waits', () => {
+  /** A memory with a sister and a browser in it, and a way to hold the file, as an antivirus that has it open does. */
+  async function holdable() {
+    const made = world();
+    made.state.enabled = true;
+    await made.say('remember that my sister is called Maya');
+    await made.say('remember that my browser is Edge');
+    let open: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      open = resolve;
+    });
+    const itemAbout = (word: string): { id: string; version: number } => {
+      const found = made.memory.store.view().items.find((item) => item.text.includes(word));
+      if (found === undefined) throw new Error(`nothing is kept about ${word}`);
+      return { id: found.id, version: found.version };
+    };
+    return {
+      ...made,
+      itemAbout,
+      hold: () => {
+        made.files.held = gate;
+      },
+      release: () => {
+        made.files.held = null;
+        open();
+      },
+    };
+  }
+
+  it('does not give a planner the memory that the user asked to forget, from the moment that they asked until the forget is over', async () => {
+    const made = await holdable();
+    const maya = made.itemAbout('Maya');
+    expect(made.memory.forPlanner('text my sister')).toContain('Maya');
+    made.hold();
+    const forgetting = made.memory.store.forget(maya.id, maya.version);
+    // The file has not been written, and the memory still holds it: it is only not used.
+    expect(made.memory.store.view().items.map((item) => item.text)).toContain(
+      'my sister is called Maya',
+    );
+    expect(made.memory.forPlanner('text my sister')).toBeUndefined();
+    made.release();
+    expect(await forgetting).toEqual({ ok: true });
+    expect(made.memory.forPlanner('text my sister')).toBeUndefined();
+  });
+
+  it('does not vouch for a block that was given before the forget was asked for, from the moment that it was asked for', async () => {
+    const made = await holdable();
+    const block = made.memory.forPlanner('text my sister') ?? '';
+    expect(made.memory.isLive(block)).toBe(true);
+    const maya = made.itemAbout('Maya');
+    made.hold();
+    const forgetting = made.memory.store.forget(maya.id, maya.version);
+    expect(made.memory.isLive(block)).toBe(false);
+    made.release();
+    await forgetting;
+    expect(made.memory.isLive(block)).toBe(false);
+  });
+
+  it('gives it again when the forget could not be made: the user was told that it was not forgotten', async () => {
+    const made = await holdable();
+    const maya = made.itemAbout('Maya');
+    made.state.isPrivate = true;
+    const forgetting = made.memory.store.forget(maya.id, maya.version);
+    expect(made.memory.forPlanner('text my sister')).toBeUndefined();
+    expect(await forgetting).toEqual({ ok: false, reason: 'private' });
+    expect(made.memory.forPlanner('text my sister')).toContain('Maya');
+  });
+
+  it('does not give the browser that the user asked to forget, from the moment that they asked', async () => {
+    const made = await holdable();
+    const edge = made.itemAbout('Edge');
+    expect(made.memory.commands.browser()).toEqual({ state: 'known', browser: 'Edge' });
+    made.hold();
+    const forgetting = made.memory.store.forget(edge.id, edge.version);
+    expect(made.memory.commands.browser()).toEqual({ state: 'unknown' });
+    made.release();
+    await forgetting;
+    expect(made.memory.commands.browser()).toEqual({ state: 'unknown' });
+  });
+
+  it('gives nothing while the forget of all of it waits', async () => {
+    const made = await holdable();
+    made.hold();
+    const forgetting = made.memory.store.forgetAll();
+    expect(made.memory.forPlanner('text my sister')).toBeUndefined();
+    expect(made.memory.commands.browser()).toEqual({ state: 'unknown' });
+    made.release();
+    await forgetting;
+    expect(made.memory.forPlanner('text my sister')).toBeUndefined();
+  });
+});
+
 describe('the memory as the application puts it together: the browser of the user, from what is said to the app that opens', () => {
   it('opens the browser that was taught, and asks first when none was', async () => {
     const { say, state, launchApp, services } = world({ findApps: [EDGE] });

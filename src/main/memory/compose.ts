@@ -55,12 +55,23 @@ export interface Memory {
    * The memories that match the words of a task, as the one block that its planner is given (`memoryBlock`), or nothing when there is none
    * to give: the memory is off (the files are then not opened), cannot be opened by this user of Windows, is damaged, or holds nothing that
    * matches. It is asked before every turn of a task, so that what was forgotten, or switched off, meanwhile is not given again. It reads, it
-   * never writes (a private session may read), and it never gives an id, a key or a value: only the words that the user used.
+   * never writes (a private session may read), and it never gives an id, a key or a value: only the words that the user used. What is asked
+   * to be forgotten, and is not forgotten yet, is not given.
    */
   forPlanner: (request: string) => string | undefined;
+  /**
+   * Whether a block that `forPlanner` gave is still what the memory is made of: the memory has not changed in a way that matters since (a
+   * forget that was asked for, the switch, a private session). The block of a request is made once, and a model that is tried later (one in
+   * the cloud, after a slow one on this PC failed) must not be given what the user has forgotten or switched off meanwhile. Only the latest
+   * few blocks are known; any other text, one that was not given or one that is too old to be known, is not good.
+   */
+  isLive: (block: string) => boolean;
   /** Answers the four channels of the page of the settings. */
   handle: (router: Pick<IpcRouter, 'handle'>) => void;
 }
+
+/** How many of the latest blocks that were given for planners are known to `isLive`: far more than the one task at a time has under way. */
+const BLOCKS_KNOWN = 8;
 
 export function createMemory(deps: MemoryDeps): Memory {
   const file = new MemoryFile({
@@ -77,20 +88,30 @@ export function createMemory(deps: MemoryDeps): Memory {
     changed: () => deps.changed(store.view()),
   });
   const assistant = new MemoryAssistant({ store, readOnly: deps.readOnly, newId: deps.newId });
+  // The latest blocks that were given, and the epoch of the memory that they were made under: `isLive` knows a block of them from any other text
+  // while the memory is still under that epoch. It never holds more than a few, so that a text that is not one of them is not good.
+  let given: { epoch: number; blocks: readonly string[] } = { epoch: -1, blocks: [] };
   return {
     store,
     assistant,
     // A memory that is off is not opened to be asked: the files are not read, nothing is decrypted, and no stale file is removed.
     commands: {
-      browser: () => (store.mode().enabled ? preferredBrowser(store.view()) : { state: 'off' }),
+      browser: () => (store.mode().enabled ? preferredBrowser(store.forUse()) : { state: 'off' }),
     },
     forPlanner: (request) => {
       if (!store.mode().enabled) return undefined;
-      const view = store.view();
+      // The epoch is read before the memory is, in the same turn: nothing can change between the two.
+      const epoch = store.epoch;
+      const view = store.forUse();
       if (view.state !== 'ready') return undefined;
       const block = memoryBlock(recall(view.items, request).items);
-      return block === '' ? undefined : block;
+      if (block === '') return undefined;
+      const known = given.epoch === epoch ? given.blocks.filter((other) => other !== block) : [];
+      given = { epoch, blocks: [...known, block].slice(-BLOCKS_KNOWN) };
+      return block;
     },
+    // The switch and the private session are in the epoch: a block that was made before either changed is not good.
+    isLive: (block) => given.epoch === store.epoch && given.blocks.includes(block),
     handle: (router) => registerMemoryHandlers({ router, store }),
   };
 }

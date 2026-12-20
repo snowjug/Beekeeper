@@ -59,6 +59,12 @@ export class MemoryStore implements MemoryStorePort {
   /** The end of the operations that are queued: the next one begins when it is over, whatever came of it. */
   private queue: Promise<unknown> = Promise.resolve();
   private changes = 0;
+  /** How many forgets (of one memory or of all of them) were asked for: they count from the moment that they are asked for, and not from the turn of the change. */
+  private asked = 0;
+  /** The memories that are asked to be forgotten and are not forgotten yet, with how many forgets wait for each. */
+  private readonly forgetting = new Map<string, number>();
+  /** How many forgets of all of the memories wait. */
+  private forgettingAll = 0;
   private seen: { enabled: boolean; isPrivate: boolean } | null = null;
 
   constructor(private readonly deps: MemoryStoreDeps) {}
@@ -66,6 +72,15 @@ export class MemoryStore implements MemoryStorePort {
   get generation(): number {
     this.noteMode();
     return this.changes;
+  }
+
+  /**
+   * Goes up with everything that makes the generation go up, and also at the moment that a forget is asked for, which the generation does not
+   * mark until the turn of the forget comes: a block that was made from the memory before is not what the memory is made of any more once what
+   * it holds may be forgotten, and it is not good under a later epoch.
+   */
+  get epoch(): number {
+    return this.generation + this.asked;
   }
 
   view(): MemoryView {
@@ -77,6 +92,18 @@ export class MemoryStore implements MemoryStorePort {
       private: this.deps.isPrivate(),
       items: load.state === 'ready' ? [...load.items] : [],
     };
+  }
+
+  /**
+   * What the memory holds, to be used (given to a planner, read for the browser) and not shown: without the memories that are asked to be
+   * forgotten and are not forgotten yet, and with none when all of them are. A forget that waits behind another change has not been made, but
+   * what it is about is not used while it waits; if it is refused the memories are back.
+   */
+  forUse(): MemoryView {
+    const view = this.view();
+    if (this.forgettingAll > 0) return { ...view, items: [] };
+    if (this.forgetting.size === 0) return view;
+    return { ...view, items: view.items.filter((item) => !this.forgetting.has(item.id)) };
   }
 
   mode(): { enabled: boolean; private: boolean } {
@@ -122,34 +149,49 @@ export class MemoryStore implements MemoryStorePort {
     });
   }
 
-  forget(id: string, version: number, guard?: MemoryGuard): Promise<MemoryResult> {
-    return this.locked(async (): Promise<MemoryResult> => {
-      const stopped = guard?.() ?? null;
-      if (stopped !== null) return refused(stopped);
-      if (this.deps.isPrivate()) return refused('private');
-      const items = this.itemsToChange();
-      if ('reason' in items) return items;
-      const found = items.find((item) => item.id === id);
-      if (found === undefined) return refused('not-found');
-      if (found.version !== version) return refused('stale');
-      // Whatever was made from this memory and is still under way is no longer good, so that is said before the file is changed.
-      this.changes += 1;
-      return this.put(
-        items.filter((item) => item.id !== id),
-        { ok: true },
-      );
-    });
+  async forget(id: string, version: number, guard?: MemoryGuard): Promise<MemoryResult> {
+    // From now on, and not from the turn of the change: what is asked to be forgotten is not used while the change waits.
+    this.asked += 1;
+    this.forgetting.set(id, (this.forgetting.get(id) ?? 0) + 1);
+    try {
+      return await this.locked(async (): Promise<MemoryResult> => {
+        const stopped = guard?.() ?? null;
+        if (stopped !== null) return refused(stopped);
+        if (this.deps.isPrivate()) return refused('private');
+        const items = this.itemsToChange();
+        if ('reason' in items) return items;
+        const found = items.find((item) => item.id === id);
+        if (found === undefined) return refused('not-found');
+        if (found.version !== version) return refused('stale');
+        // Whatever was made from this memory and is still under way is no longer good, so that is said before the file is changed.
+        this.changes += 1;
+        return this.put(
+          items.filter((item) => item.id !== id),
+          { ok: true },
+        );
+      });
+    } finally {
+      const waiting = (this.forgetting.get(id) ?? 1) - 1;
+      if (waiting > 0) this.forgetting.set(id, waiting);
+      else this.forgetting.delete(id);
+    }
   }
 
-  forgetAll(): Promise<MemoryResult> {
-    return this.locked(async (): Promise<MemoryResult> => {
-      if (this.deps.isPrivate()) return refused('private');
-      const items = this.itemsToChange();
-      if ('reason' in items) return items;
-      this.changes += 1;
-      // A memory with nothing in it has nothing to forget, and no file is made for that.
-      return items.length === 0 ? { ok: true } : this.put([], { ok: true });
-    });
+  async forgetAll(): Promise<MemoryResult> {
+    this.asked += 1;
+    this.forgettingAll += 1;
+    try {
+      return await this.locked(async (): Promise<MemoryResult> => {
+        if (this.deps.isPrivate()) return refused('private');
+        const items = this.itemsToChange();
+        if ('reason' in items) return items;
+        this.changes += 1;
+        // A memory with nothing in it has nothing to forget, and no file is made for that.
+        return items.length === 0 ? { ok: true } : this.put([], { ok: true });
+      });
+    } finally {
+      this.forgettingAll -= 1;
+    }
   }
 
   startFresh(): Promise<MemoryResult> {

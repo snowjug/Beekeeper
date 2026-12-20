@@ -827,6 +827,115 @@ describe('MemoryStore: the generation', () => {
   });
 });
 
+// p5-code-review P0 #2: a forget that waits behind another change has not been made, and what it is about is not used meanwhile. The epoch goes up
+// when a forget is asked for, which the generation does not (it goes up when the turn of the forget comes), so that a block that was made before is
+// told from one that was made after; and what is asked to be forgotten is left out of what is given for use.
+describe('MemoryStore: a forget that waits', () => {
+  async function waiting() {
+    const world = setup();
+    const kept: MemoryItem[] = [];
+    for (const text of ['one', 'two']) {
+      const result = await world.store.remember(text);
+      if (result.ok) kept.push(result.item);
+    }
+    let open: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      open = resolve;
+    });
+    return {
+      ...world,
+      kept,
+      hold: () => {
+        world.file.held = gate;
+      },
+      release: () => {
+        world.file.held = null;
+        open();
+      },
+    };
+  }
+  const textsOf = (view: { items: readonly MemoryItem[] }): string[] =>
+    view.items.map((item) => item.text);
+
+  it('goes up the moment that a forget, or a forget of all of it, is asked for, and not only when its turn comes, as the generation does', async () => {
+    const { store, kept, hold, release } = await waiting();
+    const epoch = store.epoch;
+    const generation = store.generation;
+    hold();
+    const forgetting = store.forget(kept[0]?.id ?? '', 1);
+    expect(store.epoch).toBe(epoch + 1);
+    expect(store.generation).toBe(generation);
+    const forgettingAll = store.forgetAll();
+    expect(store.epoch).toBe(epoch + 2);
+    release();
+    await Promise.all([forgetting, forgettingAll]);
+    expect(store.generation).toBe(generation + 2);
+  });
+
+  it('goes up for a forget that is refused too, which it cannot know yet, and with the generation', async () => {
+    const { store, mode } = await waiting();
+    const epoch = store.epoch;
+    await store.forget('memory-nothing', 1);
+    expect(store.epoch).toBe(epoch + 1);
+    mode.enabled = false;
+    expect(store.epoch).toBe(epoch + 2);
+  });
+
+  it('leaves out of what is given for use the memory whose forget is asked for, though the memory still holds it, and puts it back when the forget was refused', async () => {
+    const { store, file, kept, hold, release } = await waiting();
+    file.script = ['io'];
+    hold();
+    const forgetting = store.forget(kept[0]?.id ?? '', 1);
+    expect(textsOf(store.view())).toEqual(['one', 'two']);
+    expect(textsOf(store.forUse())).toEqual(['two']);
+    release();
+    expect(await forgetting).toEqual({ ok: false, reason: 'write-failed' });
+    expect(textsOf(store.forUse())).toEqual(['one', 'two']);
+  });
+
+  it('gives nothing for use while the forget of all of it waits, and gives what is left when it was refused', async () => {
+    const { store, file, hold, release } = await waiting();
+    file.script = ['io'];
+    hold();
+    const forgetting = store.forgetAll();
+    expect(store.forUse().items).toEqual([]);
+    expect(textsOf(store.view())).toEqual(['one', 'two']);
+    release();
+    expect(await forgetting).toEqual({ ok: false, reason: 'write-failed' });
+    expect(textsOf(store.forUse())).toEqual(['one', 'two']);
+  });
+
+  it('keeps a memory out of what is given for use until the last of the forgets that were asked for it is over', async () => {
+    const { store, file, kept } = await waiting();
+    file.script = ['io', 'none'];
+    let commits = 0;
+    let open: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      open = resolve;
+    });
+    // The second forget reaches the file after the first was refused, and waits there.
+    file.onCommit = () => {
+      commits += 1;
+      if (commits === 2) file.held = gate;
+    };
+    const id = kept[0]?.id ?? '';
+    const first = store.forget(id, 1);
+    const second = store.forget(id, 1);
+    expect(await first).toEqual({ ok: false, reason: 'write-failed' });
+    await vi.waitFor(() => expect(commits).toBe(2));
+    expect(textsOf(store.forUse())).toEqual(['two']);
+    open();
+    expect(await second).toEqual({ ok: true });
+    expect(textsOf(store.forUse())).toEqual(['two']);
+    expect(textsOf(store.view())).toEqual(['two']);
+  });
+
+  it('shows what the state is, the switch and the private session as the memory does, and the memory itself when nothing waits', async () => {
+    const { store } = await waiting();
+    expect(store.forUse()).toEqual(store.view());
+  });
+});
+
 /** A generator of numbers from a seed, so that a failure can be run again. */
 function seeded(seed: number): () => number {
   let state = seed >>> 0;
