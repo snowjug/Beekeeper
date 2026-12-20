@@ -6,7 +6,7 @@ import type { WindowRole } from '@shared/windows';
 import { AssistantService } from '@main/assistant/assistantService';
 import { allCommands, createCommandEngine } from '@main/commands';
 import { EmergencyStop } from '@main/guardian/stop';
-import { STOP_OPERATIONS } from '@main/guardian/stopReport';
+import { STOP_OPERATIONS, stopMattered } from '@main/guardian/stopReport';
 import { createMemory, type Memory } from '@main/memory/compose';
 import type { MemoryFileName, MemoryFiles } from '@main/memory/ports';
 import type { AppMatch } from '@main/system/types';
@@ -395,7 +395,11 @@ describe('the memory as the application puts it together: what is said to it, fr
     await flush();
     const second = say('remember that my dog is Rex');
     await flush();
-    stop.trigger('esc');
+    const stopped = stop.trigger('esc');
+    // c-wire 222913 F3: the stop says that it reached the two requests, so that it is not "Nothing was running" and the audit log has a line for it.
+    expect(stopped.cancelled[STOP_OPERATIONS.memory]).toBe(2);
+    expect(stopMattered(stopped)).toBe(true);
+    expect(stop.trigger('esc').cancelled[STOP_OPERATIONS.memory]).toBe(0);
     release();
     // What was already being written is finished whole; what waited was not made, and the answer says so.
     expect(titleOf(await first)).toBe('Remembered');

@@ -172,10 +172,17 @@ export class AssistantService {
   /**
    * The emergency stop (Esc, a stop button, "stop", the hotkey) reaches the requests to the memory that are waiting for their turn: a change that
    * waits behind another is not made after the user stopped. One whose turn has come is finished whole, as a file is never left half written. A
-   * request that is made after the stop is not affected by it.
+   * request that is made after the stop is not affected by it. Says how many requests it reached (the ones that were not stopped already), so that a
+   * stop that reached only the memory is not reported as one that reached nothing, and is written in the audit log.
    */
-  cancelMemory(): void {
-    for (const run of this.memoryRuns) run.abort();
+  cancelMemory(): number {
+    let reached = 0;
+    for (const run of this.memoryRuns) {
+      if (run.signal.aborted) continue;
+      run.abort();
+      reached += 1;
+    }
+    return reached;
   }
 
   getTurns(): readonly ConversationTurn[] {

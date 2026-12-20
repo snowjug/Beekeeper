@@ -173,7 +173,7 @@ describe('a spoken stop, through everything that the bar relies on', () => {
 
     expect(result).toMatchObject({ cards: [], closeNow: true });
     expect(stopped.map((one) => one.source)).toEqual(['voice']);
-    expect(stopped[0]?.cancelled).toEqual({ 'task:t1': 1 });
+    expect(stopped[0]?.cancelled).toEqual({ 'task:t1': 1, memory: 0 });
     expect(task.signal.aborted).toBe(true);
     expect(task.signal.reason).toBeInstanceOf(StopError);
     expect(task.signal.reason).toMatchObject({ source: 'voice' });
@@ -240,7 +240,7 @@ describe('a stop that is also a request of the memory, while a task is under way
 
       expect(result).toMatchObject({ cards: [], closeNow: true });
       expect(w.stopped.map((one) => one.source)).toEqual(['voice']);
-      expect(w.stopped[0]?.cancelled).toEqual({ 'task:t1': 1 });
+      expect(w.stopped[0]?.cancelled).toEqual({ 'task:t1': 1, memory: 0 });
       expect(task.signal.aborted).toBe(true);
       expect(kept(w)).toEqual(['my cat is Mo']);
     },
@@ -442,7 +442,7 @@ describe('a stop that is also a request of the memory, while a confirmation wait
 
       expect(result).toMatchObject({ cards: [], closeNow: true });
       expect(w.stopped.map((one) => one.source)).toEqual(['voice']);
-      expect(w.stopped[0]?.cancelled).toEqual({ confirmations: 1 });
+      expect(w.stopped[0]?.cancelled).toEqual({ confirmations: 1, memory: 0 });
       expect(confirmationsOf(w).activeCount()).toBe(0);
       expect(run).not.toHaveBeenCalled();
       expect(kept(w)).toEqual(['my cat is Mo']);
@@ -457,7 +457,7 @@ describe('a stop that is also a request of the memory, while a confirmation wait
     const result = await w.service.submit('forget that', 'voice');
 
     expect(result).toMatchObject({ cards: [], closeNow: true });
-    expect(w.stopped[0]?.cancelled).toEqual({ confirmations: 1 });
+    expect(w.stopped[0]?.cancelled).toEqual({ confirmations: 1, memory: 0 });
     expect(run).not.toHaveBeenCalled();
     expect(kept(w)).toEqual(['my cat is Mo']);
   });
@@ -472,7 +472,7 @@ describe('a stop that is also a request of the memory, while a confirmation wait
     const result = await w.service.submit('forget that', 'voice');
 
     expect(result).toMatchObject({ cards: [], closeNow: true });
-    expect(w.stopped[0]?.cancelled).toEqual({ confirmations: 1 });
+    expect(w.stopped[0]?.cancelled).toEqual({ confirmations: 1, memory: 0 });
     expect(await outcome).toMatchObject({ status: 'stopped' });
     expect(kept(w)).toEqual(['my cat is Mo']);
   });

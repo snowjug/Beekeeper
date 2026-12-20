@@ -1270,6 +1270,30 @@ describe('requests to the memory', () => {
     }
     expect(asked).toHaveBeenCalledTimes(3);
   });
+
+  // c-wire 222913 F3: the emergency stop counts what each of the things that it reaches says that it cancelled, and a stop that cancelled nothing
+  // is "Nothing was running" and leaves no line in the audit log: the requests to the memory that wait are a thing that it reaches.
+  it('tells the emergency stop how many requests to the memory it reached: none when nothing waits, one for each that does, and none for a stop that comes again', async () => {
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const { service } = withMemory(async () => {
+      await held;
+      return REMEMBERED;
+    });
+    expect(service.cancelMemory()).toBe(0);
+
+    const first = service.submit('remember that my cat is Mo', 'text');
+    const second = service.submit('remember that my dog is Bo', 'text');
+    await flush();
+    expect(service.cancelMemory()).toBe(2);
+    expect(service.cancelMemory()).toBe(0);
+
+    release();
+    await Promise.all([first, second]);
+    expect(service.cancelMemory()).toBe(0);
+  });
 });
 
 describe('helpers', () => {
