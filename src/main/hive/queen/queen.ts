@@ -28,7 +28,7 @@ import { createFileTools } from '../tools/fileTools';
 import type { FilePort, HandlerPort, MailPort } from '../tools/ports';
 import { Toolbox } from '../tools/toolbox';
 import { budgetFromSettings } from './budget';
-import { TaskManager, type StartResult, type TaskGate } from './manager';
+import { StillTakenOver, TaskManager, type StartResult, type TaskGate } from './manager';
 import { PLAN_OPTIONS } from './planner';
 import { plannerPrompt } from './prompt';
 
@@ -107,6 +107,16 @@ function pauseOf(desktop: DesktopPort): string | undefined {
   const mark = desktop.interruptions();
   if (mark === null) throw new Error('The screen engine could not say which pause it is in.');
   return mark;
+}
+
+/** Whether a press of Resume has a pause to go on from: the engine says which pause it is in, or has no marks at all. */
+function tellsItsPause(desktop: DesktopPort): boolean {
+  try {
+    pauseOf(desktop);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export function createQueen(deps: QueenDeps): Queen {
@@ -285,7 +295,14 @@ export function createQueen(deps: QueenDeps): Queen {
           deps.drive?.stopAll?.();
           throw new Error('The screen engine was stopped by the user.');
         }
-        if (fresh !== 'ready') throw new Error('The screen engine is not free to go on.');
+        if (fresh !== 'ready') {
+          // The user has the mouse or keyboard: the task stays held and says so, and the next press of Resume, which they
+          // were told about, goes on from the pause that the program is in. A program that cannot say which pause that is
+          // is no better for a second press, and the notice says that it could not be let go on.
+          throw fresh === 'paused' && tellsItsPause(desktop)
+            ? new StillTakenOver('The screen engine is paused by the user.')
+            : new Error('The screen engine is not free to go on.');
+        }
         from = pauseOf(desktop);
       }
       await desktop.resume(signal, from);

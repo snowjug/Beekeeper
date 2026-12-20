@@ -76,6 +76,12 @@ export interface TaskManagerDeps {
 export type StartResult =
   { ok: true; view: TaskView } | { ok: false; reason: 'busy' | 'empty'; message: string };
 
+/**
+ * What `resumeScreen` fails with when the program says that the user has their hands on the mouse or keyboard: the task
+ * stays held, and says that they took over, which is what the next press of Resume lets go on.
+ */
+export class StillTakenOver extends Error {}
+
 interface Run {
   view: TaskView;
   task: GuardTask;
@@ -275,6 +281,7 @@ export class TaskManager {
     const seen = run.takeovers;
     void (async () => {
       let engineIsOn = false;
+      let refusal = RESUME_FAILED;
       try {
         // With the signal of the task itself: a task that was cancelled sends the engine nothing, and one that is
         // cancelled while the engine is asked ends the ask.
@@ -282,6 +289,7 @@ export class TaskManager {
         engineIsOn = true;
       } catch (error) {
         this.deps.logger.warn('The screen engine could not be let go on', error);
+        if (error instanceof StillTakenOver) refusal = TAKEOVER;
       } finally {
         run.resuming = false;
       }
@@ -290,7 +298,7 @@ export class TaskManager {
       if (engineIsOn) {
         this.letGoOn(run);
       } else {
-        run.view.notice = RESUME_FAILED;
+        run.view.notice = refusal;
         this.emit(run);
       }
     })();

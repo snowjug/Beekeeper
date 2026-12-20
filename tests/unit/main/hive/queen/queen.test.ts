@@ -1432,9 +1432,13 @@ describe('the Queen and the screen', () => {
           deskdive.releaseDeferred();
 
           if (how === 'takeOver') {
-            await vi.waitFor(() =>
-              expect(queen.manager.current()?.notice).toContain('could not be let go on'),
-            );
+            // The user is told that they took over (and not only that the program could not go on): that is the pause that the
+            // next press of Resume lets go on. The notice of the first takeover says it too, so it is looked at once the
+            // look of the recovery was answered and what the task makes of the answer is done.
+            await vi.waitFor(() => expect(engine.interruptions()).not.toBeNull());
+            await new Promise((resolve) => setTimeout(resolve, 20));
+            expect(queen.manager.current()?.notice).toContain('You took over');
+            expect(queen.manager.current()?.notice).not.toContain('could not be let go on');
             expect(deskdive.called('session_resume')).toHaveLength(0);
             expect(queen.manager.current()?.state).toBe('paused');
           } else {
@@ -1449,6 +1453,49 @@ describe('the Queen and the screen', () => {
         }
       },
     );
+
+    it('goes on at the next press of Resume when the first look of the recovery found the program paused by the user and nothing happened since: they were told that they took over, and pressed it again', async () => {
+      const { queen, deskdive, engine, approvals, launcher } = withEngine();
+      approvals.autoAnswer = null;
+      try {
+        const signal = new AbortController().signal;
+        await engine.state(signal);
+        const started = queen.port.start(REQUEST);
+        if (!started.ok) throw new Error('the task did not start');
+        await vi.waitFor(() => expect(approvals.asked).toHaveLength(1));
+        deskdive.userTakesOver();
+        await engine.peek(signal);
+        expect(queen.manager.pauseForTakeover(started.view.id)).toBe(true);
+        launcher.last.exit('crashed');
+        deskdive.state = 'ready';
+        await vi.waitFor(() => expect(engine.interruptions()).toBeNull());
+
+        const looks = deskdive.called('session_status').length;
+        deskdive.defer.add('session_status');
+        expect(queen.manager.control(started.view.id, 'resume')).toBe(true);
+        await vi.waitFor(() =>
+          expect(deskdive.called('session_status').length).toBeGreaterThan(looks),
+        );
+        // The user has the mouse when the program of the recovery answers: it is paused, and the task is held again. The
+        // notice of the first takeover says the same, so what the task makes of the answer is waited for.
+        deskdive.userTakesOver();
+        deskdive.defer.delete('session_status');
+        deskdive.releaseDeferred();
+        await vi.waitFor(() => expect(engine.interruptions()).not.toBeNull());
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        expect(queen.manager.current()?.notice).toContain('You took over');
+        expect(deskdive.called('session_resume')).toHaveLength(0);
+
+        // They were told, and press Resume again: the pause that the program is in is the one that they were told about.
+        expect(queen.manager.control(started.view.id, 'resume')).toBe(true);
+        await vi.waitFor(() => expect(queen.manager.current()?.state).toBe('running'));
+        expect(deskdive.called('session_resume')).toHaveLength(1);
+        queen.manager.control(started.view.id, 'cancel');
+        await queen.manager.idle();
+      } finally {
+        engine.shutdown();
+      }
+    });
   });
 
   describe('a step that the engine holds for the user to confirm on the screen', () => {
