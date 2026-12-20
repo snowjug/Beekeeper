@@ -478,6 +478,19 @@ All notable changes to Beekeeper are documented here. The format follows
 - The wake word no longer leaves the microphone open when its recognizer fails (a model that cannot be loaded, a recognizer
   that stops): the hidden listener lets go of the microphone and of the recognition before it tells the failure. Before, the
   tray icon went idle while the microphone stayed in use, and the same settings could not listen again until they changed.
+- A model whose address is edited while an earlier one is being asked is no longer sent the question: each model of the
+  route is for the address it was chosen for, and one that was changed to another is skipped, with the picture that may be in
+  the question and the key (the same address written another way, with capitals, a default port or a slash at the end, is
+  the same address).
+- In a task, a Store app, and a shortcut to a program that starts what its arguments say (File Explorer itself, rundll32, a
+  script host, msiexec and others), are asked about whatever the rules allow, because Beekeeper cannot read what they start:
+  before, a shortcut called like an app on the allow-list but leading to such a program was opened without a question. The
+  rules for the program that the shortcut names still hold ("Never touch" still refuses), and what was asked about is that
+  app: another shortcut or Store app of the same name is not opened in its place. What you say yourself ("open Notepad") is
+  as it was. The cost is a question for each Store app that a task opens.
+- A link in a folder of documents that leads to a share on another PC (or one that cannot be read, or links that go round) is
+  no longer resolved: resolving it made Windows contact that server and sign in to it before anything was checked, so a file
+  in your documents could make your PC authenticate to a server of someone else.
 
 ## [1.1.1] - 2026-11-11
 

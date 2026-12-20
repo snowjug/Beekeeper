@@ -84,7 +84,11 @@ architecture is built around "renderers cannot do anything the main process has 
   return and a line feed, or a carriage return alone, and the 1,000,000-character limit holds for each. The monthly
   spending limit also counts the requests that are under way: a cloud request promises what its input is expected to cost
   from the moment it is let in until what it used is counted, so requests that run together are not all let in just under
-  the limit (a request that is alone may still finish a little over, because its length is not known in advance).
+  the limit (a request that is alone may still finish a little over, because its length is not known in advance). Where a
+  request goes is part of what was chosen: a model whose address was edited while an earlier one was being asked is
+  skipped, like one that changed from this PC to the cloud or to another price. The question, a picture in it and the key
+  are never sent to another address than the one the route was made for; the same address written another way is the
+  same address.
 - **Files.** The custom protocol serves only the bundled renderer, the voice model file and
   in-memory captures; path traversal is rejected. Paths received from the UI are checked against
   Beekeeper-owned folders; the Capture Studio only ever touches files it created itself.
@@ -223,6 +227,10 @@ architecture is built around "renderers cannot do anything the main process has 
   is not inside one of the folders, as they are named, is not looked at at all (a share of another server would be
   contacted by looking). A folder is entered only when it is plainly one: a symbolic link or a junction is told by asking
   the link itself (Node does not always call a junction one), and a folder of which that cannot be told is not entered.
+  A path that goes through a link is resolved only after every link on the way was read: a link to a share on another PC,
+  or one that cannot be read, is not resolved, so Windows is not made to sign in to a server because of a file in a folder
+  of documents. (A link to a drive that is mapped to a share is not told by this check: Windows says which drives are
+  network drives, and that is not asked here yet.)
   A search lists no file that Windows keeps out of sight (a name that starts with a dot, or the
   hidden attribute of Windows, which an ordinary name does not show and which the protected files of the system have
   too) and enters no folder that it keeps out
@@ -268,7 +276,12 @@ architecture is built around "renderers cannot do anything the main process has 
   kind of file with, which is asked of Windows and never taken to be the one that is usual for it, since the program
   for the files of JavaScript may be an editor that you never want touched. A shortcut that cannot be read, or leads to
   something that is not looked at (below) or to a file that Windows cannot name a program for, asks at every level, and
-  is opened only while it still leads to what was checked, which is looked at again just before it is opened. Nothing
+  is opened only while it still leads to what was checked, which is looked at again just before it is opened. An app whose
+  program Beekeeper cannot read is asked about, whatever the rules allow: a packaged app, and a shortcut to a program that
+  starts what its arguments say (File Explorer itself, rundll32, a script host, msiexec), whose arguments are not read; the
+  list of such programs is a list that was made, so a launcher that is not on it is judged by its name. The rules for the
+  program that the shortcut names still hold, so never stays never. What was asked about is that app: another shortcut or
+  packaged app of the same name is not opened in its place. Nothing
   is looked at on a share (a target that begins with two backslashes), nothing on a drive that is mapped to a share (a
   letter that Windows says is a network drive, which it says without contacting the server, or that it cannot say
   anything of), and nothing through a link (a symbolic link or a junction can lead to a share, so looking through one is
