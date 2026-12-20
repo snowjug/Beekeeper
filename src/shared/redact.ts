@@ -30,6 +30,12 @@ const KEY_VALUE = new RegExp(
 );
 const OPENAI_STYLE = /\bsk-[A-Za-z0-9_-]{16,}\b/g;
 /**
+ * A private key in PEM form (or the armour of a PGP one): the whole block when its end is there, and the body of it, as far as it
+ * goes, when the end was cut off. The body is not made of letters alone: it holds the headers of an encrypted one (`Proc-Type:
+ * 4,ENCRYPTED`), blank lines, and the line breaks that JSON writes as `\n`.
+ */
+const PEM_LABEL = '[A-Z ]{0,30}PRIVATE KEY(?: BLOCK)?';
+/**
  * The tokens that services give have a shape of their own and are as secret with no name beside them: GitHub, AWS, Slack and Google
  * keys, a JSON Web Token, and the body of a private key in PEM form (it goes whether or not the end of the block is there).
  */
@@ -41,7 +47,8 @@ const KNOWN_TOKEN = new RegExp(
     '\\bxox[abprs]-[A-Za-z0-9-]{10,}(?![A-Za-z0-9-])',
     '\\bAIza[0-9A-Za-z_-]{35}(?![0-9A-Za-z_-])',
     '\\beyJ[A-Za-z0-9_-]{8,}\\.eyJ[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]*',
-    '-{5}BEGIN [A-Z ]{0,30}PRIVATE KEY-{5}[A-Za-z0-9+/=\\s]{0,8000}',
+    `-{5}BEGIN ${PEM_LABEL}-{5}[\\s\\S]{0,12000}?-{5}END ${PEM_LABEL}-{5}`,
+    `-{5}BEGIN ${PEM_LABEL}-{5}(?:[A-Za-z0-9+/=:,\\s-]|\\\\+[nrt]){0,8000}`,
   ].join('|'),
   'g',
 );
@@ -49,13 +56,18 @@ const ACCOUNT_KEY = /AccountKey=[A-Za-z0-9+/=]{20,}/g;
 // Azure Cognitive Services keys are 32 hex characters.
 const HEX_KEY = /\b[a-f0-9]{32}\b/gi;
 
+/**
+ * The tokens that have a shape come before the credentials that have a name: a block that a name is written beside (`private_key=` and
+ * a PEM key, whose words and lines the value of a name would stop at) is read whole, and what a name leaves of it cannot be taken for
+ * anything else.
+ */
 function redactPlain(input: string): string {
   return input
     .replace(BEARER, (_match, scheme: string) => `${scheme} ${REDACTED}`)
-    .replace(KEY_VALUE, (_match, name: string) => `${name}=${REDACTED}`)
     .replace(OPENAI_STYLE, REDACTED)
     .replace(KNOWN_TOKEN, REDACTED)
     .replace(ACCOUNT_KEY, `AccountKey=${REDACTED}`)
+    .replace(KEY_VALUE, (_match, name: string) => `${name}=${REDACTED}`)
     .replace(HEX_KEY, REDACTED);
 }
 

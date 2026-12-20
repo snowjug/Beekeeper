@@ -104,6 +104,40 @@ describe('a step the policy allows', () => {
     },
   );
 
+  // c-cor 130719 F1 (P0): a private key that the instruction names (`private_key=` and a PEM block) kept its body in the log: the value of
+  // a name stopped at the first space, and what it left no longer looked like a key.
+  it.each([
+    ['as it is', (block: string) => `save private_key=${block} for later`],
+    [
+      'with its line breaks written as \\n',
+      (block: string) => `save private_key=${block.replaceAll('\n', '\\n')} for later`,
+    ],
+    [
+      'in the JSON of a file of a service account',
+      (block: string) =>
+        `type ${JSON.stringify({ private_key: block, client_email: 'svc@example.test' })}`,
+    ],
+  ])(
+    'does not write the body of a private key that is named in the instruction of a task into the audit log, %s',
+    (_how, instruction) => {
+      const lines = Array.from({ length: 26 }, (_, line) =>
+        `K${line}z+/Qw9`.repeat(8).slice(0, 64),
+      );
+      const block = [
+        ['-----BEGIN', 'PRIVATE KEY-----'].join(' '),
+        ...lines,
+        ['-----END', 'PRIVATE KEY-----'].join(' '),
+        '',
+      ].join('\n');
+      const { guardian, entries } = setup(allowNotepad);
+      guardian.beginTask({ taskId: 't1', actor: 'queen', instruction: instruction(block) });
+      const [started] = entries();
+      expect(started?.summary).toContain('[redacted]');
+      const written = JSON.stringify(entries());
+      for (const line of lines) expect(written).not.toContain(line.slice(0, 24));
+    },
+  );
+
   it('records which task and agent asked, and how long the step took', async () => {
     let time = 0;
     const clock = () => {

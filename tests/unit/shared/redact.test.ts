@@ -342,6 +342,121 @@ describe('redactString, against the tokens that services give, which are no less
   });
 });
 
+describe('redactString, against a private key in PEM form, whatever is written beside it', () => {
+  // Built here, so that no key-shaped text is committed. Every line of the body is another one, so that a line that is left shows.
+  const run = (length: number, alphabet: string): string =>
+    alphabet.repeat(Math.ceil(length / alphabet.length)).slice(0, length);
+  const mark = (edge: 'BEGIN' | 'END', kind = ''): string =>
+    [`-----${edge}`, kind, 'PRIVATE KEY-----'].filter((part) => part !== '').join(' ');
+  const LINES = Array.from({ length: 26 }, (_, line) => run(64, `K${line}z+/Qw9`));
+  const BODY = LINES.join('\n');
+  const BLOCK = `${mark('BEGIN')}\n${BODY}\n${mark('END')}\n`;
+  /** The line breaks as JSON writes them inside a string. */
+  const escaped = (text: string): string => text.replaceAll('\n', '\\n');
+  const leftOf = (shown: string): string[] =>
+    LINES.filter((line) => shown.includes(line.slice(0, 24)));
+
+  // c-cor 130719 F1 (P0): `KEY_VALUE` ran before the PEM pattern, and its value stops at the first space: only `-----BEGIN` of a block that
+  // a name is written beside was replaced, and the rest of it ("PRIVATE KEY-----" and the body) no longer looked like a block.
+  it.each([
+    ['a name and an equals sign', `private_key=${BLOCK}`],
+    ['a name and a colon', `private_key: ${BLOCK}`],
+    ['a name in camel case', `{ privateKey: ${BLOCK} }`],
+    ['a name that goes on after the word', `private_key_pem=${BLOCK}`],
+    ['the line breaks written as \\n', `private_key=${escaped(BLOCK)}`],
+    [
+      'a name in JSON, as a file of a service account holds it',
+      JSON.stringify({ type: 'service_account', private_key: BLOCK }),
+    ],
+    ['JSON inside a string', JSON.stringify(JSON.stringify({ private_key: BLOCK }))],
+    ['a name in quotes and the line breaks as they are', `"private_key": "${BLOCK}"`],
+    ['no name, and the line breaks written as \\n', `a note ${escaped(BLOCK)} and more`],
+    ['no name, and the block on lines of its own', `a note\n${BLOCK}and more`],
+    ['a name, and the end of the block cut off', `private_key=${mark('BEGIN')}\n${BODY}`],
+    [
+      'a name, the end cut off and the line breaks written as \\n',
+      `private_key=${escaped(`${mark('BEGIN')}\n${BODY}`)}`,
+    ],
+  ])('leaves none of a key that is written with %s', (_what, text) => {
+    const shown = redactString(text);
+    expect(leftOf(shown), JSON.stringify(shown).slice(0, 200)).toEqual([]);
+    expect(shown).toContain('[redacted]');
+  });
+
+  it.each([
+    ['an RSA key', 'RSA'],
+    ['an EC key', 'EC'],
+    ['a key in the form of OpenSSH', 'OPENSSH'],
+    ['an encrypted key', 'ENCRYPTED'],
+  ])('redacts the whole block of %s', (_what, kind) => {
+    const shown = redactString(`key: ${mark('BEGIN', kind)}\n${BODY}\n${mark('END', kind)}`);
+    expect(leftOf(shown)).toEqual([]);
+    expect(shown).toContain('[redacted]');
+  });
+
+  it('redacts a key whose block has headers before its body, as an old encrypted one does', () => {
+    const headers =
+      'Proc-Type: 4,ENCRYPTED\nDEK-Info: AES-128-CBC,1A2B3C4D5E6F7A8B9C0D1E2F3A4B5C6D\n\n';
+    for (const text of [
+      `private_key=${mark('BEGIN', 'RSA')}\n${headers}${BODY}\n${mark('END', 'RSA')}`,
+      `${mark('BEGIN', 'RSA')}\n${headers}${BODY}`,
+      escaped(`${mark('BEGIN', 'RSA')}\n${headers}${BODY}\n${mark('END', 'RSA')}`),
+    ]) {
+      const shown = redactString(text);
+      expect(leftOf(shown), JSON.stringify(shown).slice(0, 200)).toEqual([]);
+      expect(shown).not.toContain('DEK-Info');
+      expect(shown).not.toContain('1A2B3C4D5E6F7A8B9C0D1E2F3A4B5C6D');
+    }
+  });
+
+  it('redacts the armour of a PGP private key, which is called a block', () => {
+    const armour = (edge: 'BEGIN' | 'END'): string => `-----${edge} PGP PRIVATE KEY BLOCK-----`;
+    const shown = redactString(
+      `${armour('BEGIN')}\nVersion: Test 1.0\n\n${BODY}\n=AbCd\n${armour('END')}`,
+    );
+    expect(leftOf(shown)).toEqual([]);
+    expect(shown).not.toContain('Version: Test');
+  });
+
+  it('stops where the block ends: the words after it, and the fields after it in JSON, are kept', () => {
+    const shown = redactString(`private_key=${BLOCK.trimEnd()} and then ordinary words, 12345.`);
+    expect(leftOf(shown)).toEqual([]);
+    expect(shown).toContain('and then ordinary words, 12345.');
+    const json = redactString(
+      JSON.stringify({ private_key: BLOCK, client_email: 'svc@example.test', note: 'kept' }),
+    );
+    expect(leftOf(json)).toEqual([]);
+    expect(json).toContain('svc@example.test');
+    expect(json).toContain('"note":"kept"');
+  });
+
+  it('leaves a public key and a certificate alone, which are no secret', () => {
+    for (const kind of ['PUBLIC KEY', 'CERTIFICATE']) {
+      const text = `-----BEGIN ${kind}-----\n${BODY}\n-----END ${kind}-----`;
+      expect(redactString(text)).toBe(text);
+    }
+  });
+
+  it('redacts every key of a text, and not the first one only', () => {
+    const shown = redactString(
+      `first: private_key=${BLOCK}\nsecond: ${BLOCK}\nthird: ${escaped(BLOCK)}`,
+    );
+    expect(leftOf(shown)).toEqual([]);
+    expect(shown.match(/\[redacted\]/g)?.length).toBeGreaterThanOrEqual(3);
+  });
+
+  it('is not made slow by many starts of a block that never ends', () => {
+    for (const text of [
+      `${mark('BEGIN')} `.repeat(4_000),
+      `${mark('BEGIN')}\n${run(60, 'abc')}\n`.repeat(2_000),
+    ]) {
+      const started = performance.now();
+      expect(redactString(text)).toContain('[redacted]');
+      expect(performance.now() - started).toBeLessThan(4_000);
+    }
+  });
+});
+
 describe('redactValue', () => {
   it('redacts values under sensitive keys at any depth without mutating the input', () => {
     const input = {
