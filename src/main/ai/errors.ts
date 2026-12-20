@@ -20,9 +20,10 @@ export class AiError extends Error {
   /**
    * The request had been sent to the provider when this failure came, and the provider did not say that it refused it: it may
    * have taken it, and bill for what its input holds, though nothing came of it that is counted (a cancel, a timeout, a
-   * connection that was cut). The provider that sent the request says so (see `createWireProvider`). A failure that comes from
-   * elsewhere (a limit, a setting, a provider that is not set up), one that the provider answered with a status or with a
-   * redirect, and one of a request that never left, do not.
+   * connection that was cut, a status of 500 or more, which a gateway can give after what is behind it took the request). The
+   * provider that sent the request says so (see `createWireProvider`). A failure that comes from elsewhere (a limit, a setting,
+   * a provider that is not set up), one that the provider answered with a status below 500 or with a redirect, and one of a
+   * request that never left, do not.
    */
   billable = false;
 

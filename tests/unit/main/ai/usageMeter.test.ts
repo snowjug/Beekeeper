@@ -999,8 +999,6 @@ describe('a request that the real provider sent, and that failed before anything
     ['a model that is not there', 404],
     ['a request that is too big', 400],
     ['a rate limit', 429],
-    ['a server that failed', 500],
-    ['a gateway that gave up', 504],
   ])(
     'counts nothing for a request that the provider answered with %s: it did not take it',
     async (_what, status) => {
@@ -1009,6 +1007,24 @@ describe('a request that the real provider sent, and that failed before anything
       expect(failure()).toMatchObject({ status });
       expect(meter.summary().total.requests).toBe(0);
       expect(() => meter.assertAllowed(CLOUD)).not.toThrow();
+    },
+  );
+
+  // A status of 500 or more does not say that the provider did not take the request: a gateway can answer so after what is behind
+  // it took the request and went on with it. It is counted as any request that was sent and gave nothing to show for it.
+  it.each([
+    ['a server that failed', 500],
+    ['a bad gateway', 502],
+    ['a service that is not there', 503],
+    ['a gateway that gave up', 504],
+  ])(
+    'counts the input of a request that the provider answered with %s, and keeps the next cloud request out',
+    async (_what, status) => {
+      const { meter, finished, failure } = sentTo(() => new Response('{"error":"no"}', { status }));
+      await finished;
+      expect(failure()).toMatchObject({ status });
+      expect(meter.summary().total).toMatchObject(COUNTED);
+      expect(() => meter.assertAllowed(CLOUD)).toThrow(/monthly spending limit/i);
     },
   );
 

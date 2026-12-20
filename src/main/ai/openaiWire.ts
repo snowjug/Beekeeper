@@ -627,8 +627,9 @@ export function createWireProvider(config: WireProviderConfig): ChatProvider {
         // The headers are here: from now on only silence between pieces counts, not the length of the answer.
         arm(idleTimeoutMs);
         if (!response.ok) {
-          // The provider answered that it does not take the request: whatever the status, it is not billed for it.
-          mayBeBilled = false;
+          // A status below 500 says that the provider does not take the request, and it is not billed for it. A status of 500
+          // or more does not say so: a gateway can answer 502, 503 or 504 after what is behind it took the request and went on.
+          if (response.status < 500) mayBeBilled = false;
           const text = await readLimitedText(response.body, MAX_ERROR_BODY_BYTES).catch(() => '');
           logger.warn(`Language model "${info.id}" answered HTTP ${response.status}`);
           throw errorFromHttpStatus(response.status, text, info.label);

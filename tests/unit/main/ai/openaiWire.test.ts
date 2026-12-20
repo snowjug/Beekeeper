@@ -2023,7 +2023,7 @@ describe('time', () => {
 
 describe('a failure, and whether the provider may bill for the request that it ended', () => {
   // A request that went out may be billed for its input whatever comes of it: a cancel or a cut connection after it was sent
-  // does not undo that. The failure says so (`billable`) unless the provider refused the request (an error status), or it
+  // does not undo that. The failure says so (`billable`) unless the provider refused the request (a status below 500), or it
   // never left (it was cancelled first, the credentials could not be had, or the connection failed before it could carry it).
   const hangs = (_url: string, init: RequestInit): Promise<Response> =>
     new Promise<Response>((_resolve, reject) => {
@@ -2062,7 +2062,7 @@ describe('a failure, and whether the provider may bill for the request that it e
       expect(harness.fetchMock).not.toHaveBeenCalled();
     });
 
-    it.each([400, 401, 403, 404, 408, 422, 429, 500, 502, 503, 504])(
+    it.each([400, 401, 403, 404, 408, 422, 429, 499])(
       'as when the provider answered with the status %i: it did not take the request',
       async (status) => {
         const harness = setup(() => new Response('{"error":"no"}', { status }));
@@ -2134,6 +2134,17 @@ describe('a failure, and whether the provider may bill for the request that it e
   });
 
   describe('may be billed when it went out', () => {
+    // A status of 500 or more does not say that the provider did not take the request: a gateway can answer 502, 503 or 504 after
+    // what is behind it took the request and went on with it.
+    it.each([500, 502, 503, 504, 529])(
+      'as when the provider answered with the status %i, which does not say that it did not take the request',
+      async (status) => {
+        const harness = setup(() => new Response('{"error":"no"}', { status }));
+        const { error } = await collect(harness);
+        expect(error).toMatchObject({ status, billable: true });
+      },
+    );
+
     it.each([
       ['a connection that was cut', () => new TypeError('terminated')],
       ['a connection that was reset', () => cause('ECONNRESET', 'read ECONNRESET')],
