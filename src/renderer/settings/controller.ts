@@ -49,6 +49,8 @@ export class SettingsController {
   readonly store: SettingsStore;
   private nextPatchId = 1;
   private readonly pending = new Set<Promise<void>>();
+  /** How many times the state of the screen engine was asked: an answer that comes after a later ask is not taken. */
+  private driveReads = 0;
 
   constructor(
     readonly bridge: SettingsBridge,
@@ -297,11 +299,17 @@ export class SettingsController {
 
   /** Reads whether the screen engine is downloaded. Failing leaves a friendly reason in the store. */
   async refreshDrive(): Promise<void> {
+    this.driveReads += 1;
+    const mine = this.driveReads;
     try {
-      this.store.setState({ drive: await this.bridge.invoke('drive:status'), driveError: null });
+      const drive = await this.bridge.invoke('drive:status');
+      if (mine === this.driveReads) this.store.setState({ drive, driveError: null });
     } catch (error) {
+      if (mine !== this.driveReads) return;
       this.report('drive:status', error);
-      this.store.setState({ driveError: friendlyError(error, DRIVE_UNAVAILABLE) });
+      // What was read before is not known to be true any more: the card says that its state cannot be read, and offers to
+      // try again, also when what was read before was that nothing is downloaded.
+      this.store.setState({ drive: null, driveError: friendlyError(error, DRIVE_UNAVAILABLE) });
     }
   }
 

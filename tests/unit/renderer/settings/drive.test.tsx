@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { LlmProvider } from '@shared/ai/settings';
@@ -73,6 +73,108 @@ describe('Using the screen: when the card is there', () => {
     await user.click(group.getByRole('button', { name: 'Try again' }));
     expect(await group.findByRole('button', { name: 'Remove' })).toBeInTheDocument();
     expect(group.queryByText('Unavailable')).toBeNull();
+    h.stop();
+  });
+
+  it.each([
+    ['the older one answers first', true],
+    ['the later one answers first', false],
+  ])(
+    'stays with "Unavailable" and "Try again" when two reads of its state are under way and the later one fails: an answer that is older than the last read is not taken (%s)',
+    async (_order, olderFirst) => {
+      let reads = 0;
+      let completeMissing: (status: ReturnType<typeof makeEngine>) => void = () => undefined;
+      let failLater: (error: Error) => void = () => undefined;
+      const missing = new Promise<ReturnType<typeof makeEngine>>((resolve) => {
+        completeMissing = resolve;
+      });
+      const failed = new Promise<ReturnType<typeof makeEngine>>((_resolve, reject) => {
+        failLater = reject;
+      });
+      const { h } = await mount(withAi({}), {
+        handlers: {
+          'drive:status': () => {
+            reads += 1;
+            if (reads === 1) throw new Error('Initial status is unavailable');
+            return reads === 2 ? missing : failed;
+          },
+        },
+      });
+      const group = within(await screen.findByRole('group', { name: 'Using the screen' }));
+      // A double click: the second read is asked before the first has answered.
+      const retry = await group.findByRole('button', { name: 'Try again' });
+      fireEvent.click(retry);
+      fireEvent.click(retry);
+      await waitFor(() => expect(reads).toBe(3));
+
+      // The older read answers that nothing is downloaded, and the later one fails.
+      const answerOlder = async (): Promise<void> => {
+        completeMissing(makeEngine({ state: 'missing' }));
+        await missing;
+      };
+      const failLaterRead = async (): Promise<void> => {
+        failLater(new Error('The later status is unavailable'));
+        await failed.catch(() => undefined);
+      };
+      await act(olderFirst ? answerOlder : failLaterRead);
+      await act(olderFirst ? failLaterRead : answerOlder);
+
+      expect(await group.findByText('Unavailable')).toBeInTheDocument();
+      expect(group.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+      h.stop();
+    },
+  );
+
+  it('does not let a read that failed after a later one answered take back what the later one found', async () => {
+    let reads = 0;
+    let failEarlier: (error: Error) => void = () => undefined;
+    const failed = new Promise<ReturnType<typeof makeEngine>>((_resolve, reject) => {
+      failEarlier = reject;
+    });
+    const { h } = await mount(withAi({}), {
+      handlers: {
+        'drive:status': () => {
+          reads += 1;
+          if (reads === 1) throw new Error('Initial status is unavailable');
+          return reads === 2 ? failed : makeEngine({ state: 'ready', receivedBytes: 5_742_948 });
+        },
+      },
+    });
+    const group = within(await screen.findByRole('group', { name: 'Using the screen' }));
+    const retry = await group.findByRole('button', { name: 'Try again' });
+    fireEvent.click(retry);
+    fireEvent.click(retry);
+    await waitFor(() => expect(reads).toBe(3));
+    // The later read found the engine, and then the older one fails: that is no news about the engine.
+    expect(await group.findByRole('button', { name: 'Remove' })).toBeInTheDocument();
+    await act(async () => {
+      failEarlier(new Error('The earlier status is unavailable'));
+      await failed.catch(() => undefined);
+    });
+    expect(group.getByRole('button', { name: 'Remove' })).toBeInTheDocument();
+    expect(group.queryByText('Unavailable')).toBeNull();
+    h.stop();
+  });
+
+  it('keeps the card of an engine that was read when a later read fails: it says that it cannot be read, and offers to try again', async () => {
+    let reads = 0;
+    const { h } = await mount(withAi({}), {
+      handlers: {
+        'drive:status': () => {
+          reads += 1;
+          if (reads === 1) return makeEngine({ state: 'missing' });
+          throw new Error('not now');
+        },
+      },
+    });
+    // Nothing is downloaded and there is no model: no card, until a read fails.
+    await waitFor(() => expect(reads).toBe(1));
+    expect(screen.queryByRole('group', { name: 'Using the screen' })).toBeNull();
+    await act(async () => {
+      await h.controller.refreshDrive();
+    });
+    const group = within(await screen.findByRole('group', { name: 'Using the screen' }));
+    expect(await group.findByText('Unavailable')).toBeInTheDocument();
     h.stop();
   });
 
