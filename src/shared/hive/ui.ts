@@ -77,6 +77,17 @@ export interface UiControl {
   enabled: boolean;
   focused: boolean;
   state: UiState;
+  /**
+   * The whole of the name, as far as the helper kept it, when what is shown of it (`name`) is shorter: two controls whose
+   * names differ only past the end of what is shown are told apart by this, and by nothing else. Left out when `name` is
+   * the whole of it.
+   */
+  fullName?: string;
+  /**
+   * The helper itself cut the name short: what is left of it cannot tell this control from another, and no control is
+   * found again by it. Left out when it did not.
+   */
+  nameCut?: boolean;
 }
 
 /** The words in a document or an edit box of the window, as far as they are in view. */

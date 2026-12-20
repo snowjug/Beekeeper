@@ -119,16 +119,23 @@ export function relocate(old: UiControl, controls: readonly UiControl[]): UiCont
     const only = same.length === 1 ? same[0] : undefined;
     // The program may give the id of a control to another thing (a button that says Save, and then Send): it is the same
     // control only if it is called what it was called.
-    if (only !== undefined && only.kind === old.kind && plain(only.name) === plain(old.name)) {
+    if (only !== undefined && only.kind === old.kind && sameName(only, old)) {
       return only;
     }
   }
   if (old.name === '') return null;
-  const wanted = plain(old.name);
-  const alike = controls.filter(
-    (control) => control.kind === old.kind && plain(control.name) === wanted,
-  );
+  const alike = controls.filter((control) => control.kind === old.kind && sameName(control, old));
   return alike.length === 1 ? (alike[0] ?? null) : null;
+}
+
+/**
+ * Whether two controls are called the same: by the whole of the name, as far as it was kept (what is shown of a long name is
+ * cut short, and two names that differ past the end of it are two names), and never by a name that the helper cut short
+ * (what is left of it cannot tell controls apart).
+ */
+function sameName(left: UiControl, right: UiControl): boolean {
+  if (left.nameCut === true || right.nameCut === true) return false;
+  return plain(left.fullName ?? left.name) === plain(right.fullName ?? right.name);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

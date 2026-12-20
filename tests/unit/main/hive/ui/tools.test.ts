@@ -771,6 +771,34 @@ describe('pointing at a control', () => {
       expect(desktop.shown).toEqual([]);
     });
 
+    it('for a control whose long name was cut short for display, and is another name now that is cut to the same', async () => {
+      const shown = `Open ${'x'.repeat(100)}\u2026`;
+      const made = await started();
+      made.reader.answers = [
+        readOf([control(shown, 'button', { id: '7.1', fullName: `${shown} draft` })]),
+      ];
+      expect((await made.run(made.task, 'look_at_screen')).status).toBe('done');
+      expect((await made.run(made.task, 'read_window')).status).toBe('done');
+      made.reader.answers = [
+        readOf([control(shown, 'button', { id: '7.1', fullName: `${shown} archived copy` })]),
+      ];
+      const outcome = await made.run(made.task, 'highlight_control', { control: 'r1.1' });
+      expect(outcome.status).toBe('failed');
+      expect(outcome.observation).toContain('not in the window any more');
+      expect(made.desktop.shown).toEqual([]);
+    });
+
+    it('for a name for a control that the helper cut short: what is left of it tells nothing', async () => {
+      const made = await started();
+      const cut = control('x'.repeat(100), 'button', { id: '7.1', nameCut: true });
+      made.reader.answers = [readOf([cut])];
+      expect((await made.run(made.task, 'look_at_screen')).status).toBe('done');
+      expect((await made.run(made.task, 'read_window')).status).toBe('done');
+      const outcome = await made.run(made.task, 'highlight_control', { control: 'r1.1' });
+      expect(outcome.status).toBe('failed');
+      expect(made.desktop.shown).toEqual([]);
+    });
+
     it('for a name that two controls have now, since there is no telling which is meant', async () => {
       const { run, task, reader, desktop } = await readyToPoint();
       reader.answers = [

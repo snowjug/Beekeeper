@@ -276,6 +276,35 @@ describe('turning what the helper says into the window', () => {
     expect(left).toBe(false);
     expect(await setup(older).reader.read(TARGET, SIGNAL)).toMatchObject({ failed: false });
   });
+
+  describe('the name of a control that is longer than what is shown of it', () => {
+    const long = `Open ${'x'.repeat(130)}`;
+    const named = (name: string, extra: Record<string, unknown> = {}) =>
+      reply({ controls: [{ ...control(name, 'Button', { x: 10, y: 10 }), ...extra }] });
+
+    it('keeps the whole of it, as far as the helper kept it, next to what is shown, so that two names that differ past the end of what is shown are not taken for the same', async () => {
+      const first = (await setup(named(`${long} draft`)).reader.read(TARGET, SIGNAL)).controls[0];
+      const second = (await setup(named(`${long} archived`)).reader.read(TARGET, SIGNAL))
+        .controls[0];
+      expect(first?.name).toBe(second?.name);
+      expect(first?.name.length).toBeLessThan(long.length);
+      expect(first?.fullName).toBe(`${long} draft`);
+      expect(second?.fullName).toBe(`${long} archived`);
+      expect(first?.nameCut).toBeUndefined();
+    });
+
+    it('has no whole name when what is shown is the whole of it', async () => {
+      const [one] = (await setup(named('Save')).reader.read(TARGET, SIGNAL)).controls;
+      expect(one?.fullName).toBeUndefined();
+      expect(one?.nameCut).toBeUndefined();
+    });
+
+    it('says that the helper cut the name when it did: what is left of it is no name to tell a control by', async () => {
+      const [one] = (await setup(named(long, { nameCut: true })).reader.read(TARGET, SIGNAL))
+        .controls;
+      expect(one?.nameCut).toBe(true);
+    });
+  });
 });
 
 describe('a reply that is not about the window that was asked for', () => {

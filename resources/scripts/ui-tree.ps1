@@ -25,7 +25,7 @@ param(
 # Every word is something an app or a page chose: the caller treats it all as data.
 #
 #   data: {"window":{"handle","pid","title","app","x","y","width","height"},
-#          "controls":[{"id","name","kind","x","y","width","height","enabled","focused","state"}],
+#          "controls":[{"id","name","kind","x","y","width","height","enabled","focused","state","nameCut"}],
 #          "texts":[{"control","text"}], "truncated":true|false, "failed":true|false, "textCut":true|false, "unreadable":true|false}
 #
 # Rectangles are in the pixels of the screen (this program is made aware of the screen's scaling first, or Windows would
@@ -325,13 +325,14 @@ while (($queue.Count -gt 0 -or $later.Count -gt 0) -and -not $truncated) {
           if ($null -eq $enabled) { throw 'A node cannot be read.' }
           $focused = $info.HasKeyboardFocus
           if ($null -eq $focused) { throw 'A node cannot be read.' }
+          $nameCut = $name.Length -gt $maxNameChars
           $name = Cut-Text $name $maxNameChars
           $state = ''
           if ($stateKinds -contains $kind) { $state = Get-State $child }
           $controls.Add('{"id":' + (ConvertTo-JsonString (Get-RuntimeId $child)) + ',"name":' + (ConvertTo-JsonString $name) +
             ',"kind":' + (ConvertTo-JsonString $kind) + ',' + (Get-RectJson $rect) +
             ',"enabled":' + (ConvertTo-JsonBool $enabled) + ',"focused":' + (ConvertTo-JsonBool $focused) +
-            ',"state":' + (ConvertTo-JsonString $state) + '}')
+            ',"state":' + (ConvertTo-JsonString $state) + ',"nameCut":' + (ConvertTo-JsonBool $nameCut) + '}')
           $holdsWords = ($kind -eq 'ControlType.Edit') -or ($kind -eq 'ControlType.Document')
           if ($holdsWords -and -not (Test-Secret $info)) {
             if ($texts.Count -lt $textLimit) {

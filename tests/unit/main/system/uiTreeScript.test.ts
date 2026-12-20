@@ -280,6 +280,7 @@ describe('ui-tree.ps1', () => {
       'unreadable',
       'id',
       'name',
+      'nameCut',
       'kind',
       'enabled',
       'focused',

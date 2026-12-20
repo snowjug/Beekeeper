@@ -369,6 +369,8 @@ export interface WalkControl {
   enabled: boolean;
   focused: boolean;
   state: string;
+  /** The name was cut to the length that the script keeps: what is left of it cannot tell controls apart. */
+  nameCut: boolean;
 }
 
 export interface WalkText {
@@ -712,6 +714,18 @@ export const WALK_CASES: readonly WalkCase[] = [
     ],
     setup: { deadlineMs: 1500 },
     facts: { listed: ['P', 'B'], truncated: true },
+  },
+  {
+    key: 'a name that was cut to the length that is kept says so, and one that was not does not',
+    nodes: [
+      { id: 'Wide', parent: 'root', name: 'x'.repeat(400) },
+      { id: 'Edge', parent: 'root', name: 'y'.repeat(300) },
+      { id: 'Short', parent: 'root' },
+    ],
+    facts: {
+      listed: ['x'.repeat(300), 'y'.repeat(300), 'Short'],
+      controls: [{ nameCut: true }, { nameCut: false }, { nameCut: false }],
+    },
   },
   {
     key: 'once the depth is reached, what is still to be walked is left, and the read is not whole',

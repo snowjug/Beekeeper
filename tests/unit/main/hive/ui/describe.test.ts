@@ -414,6 +414,43 @@ describe('finding a control again in a later read of the window', () => {
     expect(relocate(icon, later)).toBe(later[0]);
   });
 
+  it('is not the control that has the same id when its name was cut short for display and what was cut off differs: it was renamed', () => {
+    const shown = `Open ${'x'.repeat(100)}\u2026`;
+    const was = control(shown, 'button', { y: 50 }, { id: '7.8', fullName: `${shown} draft` });
+    const renamed = control(
+      shown,
+      'button',
+      { y: 50 },
+      { id: '7.8', fullName: `${shown} archived copy` },
+    );
+    expect(relocate(was, [renamed])).toBeNull();
+    // The very same long name is the same control.
+    const same = control(shown, 'button', { y: 60 }, { id: '7.8', fullName: `${shown} draft` });
+    expect(relocate(was, [same])).toBe(same);
+  });
+
+  it('is not the control that is called the same up to where the name is cut short for display, when the id is not there any more and the whole names differ', () => {
+    const shown = `Open ${'x'.repeat(100)}\u2026`;
+    const was = control(shown, 'button', { y: 50 }, { fullName: `${shown} draft` });
+    const other = control(shown, 'button', { y: 50 }, { fullName: `${shown} archived copy` });
+    expect(relocate(was, [other])).toBeNull();
+    const same = control(shown, 'button', { y: 60 }, { fullName: `${shown} draft` });
+    expect(relocate(was, [other, same])).toBe(same);
+  });
+
+  it('is not found by a name that the helper cut short: what is left of it cannot tell controls apart, with an id or without', () => {
+    const cut = (id: string): UiControl =>
+      control('x'.repeat(100), 'button', { y: 50 }, { id, nameCut: true });
+    const whole = (id: string): UiControl => control('x'.repeat(100), 'button', { y: 50 }, { id });
+    expect(relocate(cut(''), [cut('')])).toBeNull();
+    expect(relocate(cut('7.9'), [cut('7.9')])).toBeNull();
+    // Either of the two cut is enough: a name that is cut in one read only is no name to tell a control by.
+    expect(relocate(cut(''), [whole('')])).toBeNull();
+    expect(relocate(whole(''), [cut('')])).toBeNull();
+    expect(relocate(cut('7.9'), [whole('7.9')])).toBeNull();
+    expect(relocate(whole('7.9'), [cut('7.9')])).toBeNull();
+  });
+
   it('is the only control of that kind with that name when the id is not there any more', () => {
     const later = [
       control('Open', 'button', { y: 10 }, { id: '9.1' }),

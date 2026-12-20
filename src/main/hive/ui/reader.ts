@@ -89,6 +89,8 @@ const LIMITS = {
 
 const MAX_APP_CHARS = 260;
 const MAX_KIND_CHARS = 30;
+/** What the helper keeps of a name (`$maxNameChars` of ui-tree.ps1): what is more of one is never seen. */
+const MAX_NAME_KEPT = 300;
 /** No screen is bigger than this: a control of another size is not a control that can be pointed at. */
 const MAX_EXTENT_PX = 20_000;
 /** Controls whose middles are this close in height are on one row of the window. */
@@ -129,6 +131,8 @@ const ReplySchema = z.object({
         enabled: z.boolean().default(true),
         focused: z.boolean().default(false),
         state: z.string().default(''),
+        /** The helper cut the name to what it keeps: what is left of it is no name to tell a control by. */
+        nameCut: z.boolean().default(false),
       }),
     )
     .max(MAX_ENTRIES),
@@ -240,6 +244,8 @@ function controlsOf(
     const rect = rectOf(entry);
     if (!usable(rect)) continue;
     const name = oneLine(entry.name, MAX_UI_NAME_CHARS, hidden);
+    // What is shown of a name is cut short; the whole of it (as far as the helper kept it) is what two controls are told apart by.
+    const whole = singleLine(entry.name, MAX_NAME_KEPT);
     const kind = singleLine(kindOfControlType(entry.kind), MAX_KIND_CHARS) || 'control';
     // A button without a name is still a button; a pane or a picture without one says nothing.
     if (name === '' && !INTERACTIVE_KINDS.includes(kind)) continue;
@@ -251,6 +257,8 @@ function controlsOf(
       enabled: entry.enabled,
       focused: entry.focused,
       state: stateOf(entry.state),
+      ...(whole === name ? {} : { fullName: whole }),
+      ...(entry.nameCut ? { nameCut: true } : {}),
     });
   }
   controls.sort((a, b) => rowOf(a) - rowOf(b) || a.rect.x - b.rect.x);
