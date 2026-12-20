@@ -1673,6 +1673,11 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
       looks.choose(taskId, monitor ?? undefined);
       if (first && taskId !== '') deps.onWorking?.(taskId);
       const { text: written, reading } = await readScreen(view, ctx.signal);
+      // The user may have taken over while the words were read: the picture is of a screen that may be no more, and neither
+      // it nor its words go anywhere, as when the user took over while it was taken. What the task saw is already given up.
+      if (looks.takeoverCount() !== takeovers) {
+        return failure(ctx, `${TOOK_OVER_AT_LOOK} Look at the screen again.`);
+      }
       looks.setReading(taskId, hashOf(view.png), reading);
       // Reading the words takes a while: the user may have taken the screen back meanwhile, and then neither the
       // picture nor what is written on it goes anywhere.

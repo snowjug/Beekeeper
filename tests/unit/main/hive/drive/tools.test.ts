@@ -3667,6 +3667,90 @@ describe('a takeover between the plan of a step and the step, or while a look is
     },
   );
 
+  it.each([false, true])(
+    'drops a look whose words were still being read when the user took over: neither the picture nor the words go on (the task looked before: %s)',
+    async (hadLooked) => {
+      const { run, begin, desktop, read, interrupted, onWorking } = setup({
+        screenText: 'Pay the invoice now',
+      });
+      const task = begin('task-1');
+      if (hadLooked) await run(task, 'look_at_screen');
+      // The picture was taken and is kept; its words are read on this PC, and that takes a while.
+      let words: (text: string) => void = () => undefined;
+      read.mockImplementationOnce(
+        () =>
+          new Promise<string>((resolve) => {
+            words = resolve;
+          }),
+      );
+      const reads = read.mock.calls.length;
+      const looking = run(task, 'look_at_screen');
+      await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(reads + 1));
+      interrupted('task-1');
+      words('Pay the invoice now');
+
+      const outcome = await looking;
+
+      expect(outcome.status).toBe('failed');
+      expect(outcome.observation).toContain('took over the mouse or keyboard');
+      expect(outcome.observation).not.toContain('Pay the invoice now');
+      expect(pixels(outcome)).toEqual([]);
+      const blind = await run(task, 'click', open);
+      expect(blind.status).toBe('refused');
+      expect(blind.observation).toContain('took over the mouse or keyboard');
+      expect(desktop.acts).toEqual([]);
+
+      // A look that nobody interrupts makes it right again.
+      expect((await run(task, 'look_at_screen')).status).toBe('done');
+      expect((await run(task, 'click', open)).status).toBe('done');
+      expect(onWorking).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it('does not drop a look because another task was taken over while its words were read', async () => {
+    const { run, begin, read, interrupted } = setup({ screenText: 'Pay the invoice now' });
+    const task = begin('task-1');
+    let words: (text: string) => void = () => undefined;
+    read.mockImplementationOnce(
+      () =>
+        new Promise<string>((resolve) => {
+          words = resolve;
+        }),
+    );
+    const looking = run(task, 'look_at_screen');
+    await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(1));
+    interrupted('another-task');
+    words('Pay the invoice now');
+
+    const outcome = await looking;
+
+    expect(outcome.status).toBe('done');
+    expect(pixels(outcome)).toHaveLength(1);
+    expect(outcome.observation).toContain('Pay the invoice now');
+  });
+
+  it('does not drop a look for a takeover that came before it began: only one while its words are read counts', async () => {
+    const { run, begin, read, interrupted } = setup({ screenText: 'Pay the invoice now' });
+    const task = begin('task-1');
+    await run(task, 'look_at_screen');
+    interrupted('task-1');
+    let words: (text: string) => void = () => undefined;
+    read.mockImplementationOnce(
+      () =>
+        new Promise<string>((resolve) => {
+          words = resolve;
+        }),
+    );
+    const looking = run(task, 'look_at_screen');
+    await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+    words('Pay the invoice now');
+
+    const outcome = await looking;
+
+    expect(outcome.status).toBe('done');
+    expect(pixels(outcome)).toHaveLength(1);
+  });
+
   it('does not drop a look because another task was taken over while it was taken', async () => {
     const { run, begin, desktop, interrupted } = setup();
     const task = begin('task-1');
