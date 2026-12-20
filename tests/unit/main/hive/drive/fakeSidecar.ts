@@ -8,6 +8,8 @@ export class FakeSidecar implements SidecarProcess {
   kills = 0;
   /** What the program started cannot be ended while this holds, as when taskkill is refused: ending the program fails then. */
   treeHolds = false;
+  /** The answer to ending the program and what it started, when the test holds it back (it settles when the test says so). */
+  treeEnd: (() => Promise<void>) | null = null;
   exited: string | null = null;
   /** A program that is slow to go: killing it does not end it until the test says so (`exit`). */
   exitOnKill = true;
@@ -46,6 +48,7 @@ export class FakeSidecar implements SidecarProcess {
     this.killed = true;
     this.kills += 1;
     if (this.exitOnKill) this.exit('killed');
+    if (this.treeEnd !== null) return this.treeEnd();
     return this.treeHolds ? Promise.reject(new Error('Access denied')) : undefined;
   }
 

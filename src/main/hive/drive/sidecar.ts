@@ -18,8 +18,10 @@ export interface SidecarProcess {
    * to stop first (the engine does). What it started is ended on its own time, and what is returned settles when that is done:
    * it rejects when that could not be done. Asked again after that failed it may try again, or tell the same failure (the real
    * one does: the program was ended alone then, and there is no process left to ask taskkill about); the engine asks again
-   * whenever it is asked to end the program, and tells what it is answered. A program that has nothing to end for it returns
-   * nothing.
+   * whenever it is asked to end the program (a stop, the removal of the engine, the quit), and tells what it is answered. One
+   * that tries again by the number of the process must be sure that the process is still the one that it started: the number
+   * of a process that is gone is given to another program, which is never to be ended for it (the probe of the windows holds
+   * the moment that a process began for that). A program that has nothing to end for it returns nothing.
    */
   kill(): void | Promise<void>;
 }

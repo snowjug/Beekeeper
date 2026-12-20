@@ -138,6 +138,8 @@ interface Stopped {
 interface Retirement {
   over: Promise<void>;
   failed: boolean;
+  /** It is ended again after what it started could not be ended: still not over, though the first end is. */
+  again: boolean;
 }
 
 export class DeskDiveEngine implements DesktopPort {
@@ -207,6 +209,17 @@ export class DeskDiveEngine implements DesktopPort {
    */
   get ending(): boolean {
     return this.retiring.size > 0;
+  }
+
+  /**
+   * How many programs were ended and could not be ended to the end, or are being ended again after that: what they started may
+   * run still, and holds the file. Not one that is being ended for the first time, which is on its way out (`ending`). A stop
+   * reaches them (see `stop`), and counts them.
+   */
+  get stranded(): number {
+    let count = 0;
+    for (const { failed, again } of this.retiring.values()) if (failed || again) count += 1;
+    return count;
   }
 
   private get timeouts(): DeskDiveTimeouts {
@@ -480,7 +493,16 @@ export class DeskDiveEngine implements DesktopPort {
     // a resume or a step that was only waiting for its turn, however long it waited.
     this.stops += 1;
     this.stoppedOnPurpose = true;
-    await this.halt(false);
+    const halting = this.halt(false);
+    // What could not be ended to the end is ended again behind this stop, which is not held for it and does not depend on it:
+    // the program that runs is asked to stop first, and the answer of the end that is tried again goes to the state of the
+    // engine (see `stranded`), to the log, and to the next stop.
+    try {
+      this.endAgain();
+    } catch (error) {
+      this.deps.logger.warn('What DeskDive started could not be ended again', failureForLog(error));
+    }
+    await halting;
   }
 
   /**
@@ -651,7 +673,7 @@ export class DeskDiveEngine implements DesktopPort {
     this.letGoOfAll();
     // What was ended and could not be ended to the end is not over because it was asked for before: what it started may run
     // still, and holds its file. It is ended again, and whoever asks is told, as the first time, when that cannot be done.
-    for (const [client, { failed }] of [...this.retiring]) if (failed) this.retire(client);
+    this.endAgain();
     // Also what was ended a moment ago and is not over yet: its file is just as held.
     const waiting = [...this.retiring.values()].map(({ over }) => over);
     if (waiting.length === 0) return;
@@ -708,22 +730,33 @@ export class DeskDiveEngine implements DesktopPort {
     // A program that fails is retired more than once: what finishes it is one thing, and is begun once. One whose end failed
     // (what it started could not be ended) is waited for anew, as it is ended again below.
     const known = this.retiring.get(client);
-    if (known === undefined || known.failed) this.awaitEnd(client);
+    if (known === undefined) this.awaitEnd(client, false);
+    else if (known.failed) this.awaitEnd(client, true);
     if (stopFirst && !client.closed && !this.knownStopped(client)) void this.stopThenClose(client);
     else client.close();
   }
 
   /**
-   * Waits for the end of a program, and remembers it until then. An end that fails stays remembered, and is not taken for done:
-   * the next request to end the program finds it there.
+   * Ends again each program whose end failed (what it started could not be ended): once for each, and not while that is under
+   * way, so that a stop that comes meanwhile does not begin a second one. What each of them answers is told to whoever waits for
+   * it (`terminate`), to the log, and to the next request to end it.
    */
-  private awaitEnd(client: RpcClient): void {
-    const retirement: Retirement = { over: this.untilOver(client), failed: false };
+  private endAgain(): void {
+    for (const [client, { failed }] of [...this.retiring]) if (failed) this.retire(client);
+  }
+
+  /**
+   * Waits for the end of a program, and remembers it until then. An end that fails stays remembered, and is not taken for done:
+   * the next request to end the program finds it there. One that is ended again says so when it is done at last.
+   */
+  private awaitEnd(client: RpcClient, again: boolean): void {
+    const retirement: Retirement = { over: this.untilOver(client), failed: false, again };
     this.retiring.set(client, retirement);
     // Whoever waits for it is told if it failed (`terminate`), and the log was (`untilOver`): it is not an unhandled one.
     retirement.over.then(
       () => {
         this.retiring.delete(client);
+        if (again) this.deps.logger.info('What DeskDive started has been ended now');
       },
       () => {
         retirement.failed = true;

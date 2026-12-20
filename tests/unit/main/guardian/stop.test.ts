@@ -55,6 +55,16 @@ describe('triggering', () => {
     expect(cancel).not.toHaveBeenCalled();
   });
 
+  it('counts what an operation cancelled, and lists it with those that could not cancel, when it says that some of what it reached could not be wound down', () => {
+    const stop = new EmergencyStop();
+    stop.register({ id: 'screen-engine', cancel: () => ({ cancelled: 2, incomplete: true }) });
+    stop.register({ id: 'speech', cancel: () => 1 });
+    const result = stop.trigger('esc');
+    expect(result.cancelled).toEqual({ 'screen-engine': 2, speech: 1 });
+    expect(result.failed).toEqual(['screen-engine']);
+    expect(result.operations).toBe(2);
+  });
+
   it('keeps going when one operation throws, and says which', () => {
     const logger = fakeLogger();
     const stop = new EmergencyStop({ logger });

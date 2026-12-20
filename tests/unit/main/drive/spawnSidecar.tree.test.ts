@@ -393,6 +393,29 @@ describe('the screen engine, ended while taskkill still has what its program sta
     expect(removeFolder).not.toHaveBeenCalled();
   });
 
+  it('is not run again by a stop that ends again what could not be ended: the number of the process is asked about once, so that one that another program was given since is never ended by it (c-wire 191041 F2)', async () => {
+    vi.useFakeTimers();
+    const child = connectedChild();
+    const { endTree, fail } = endOfTree();
+    const engine = engineOver(endTree);
+    await engine.observe(new AbortController().signal);
+    const terminating = expect(engine.terminate(3000)).rejects.toThrow('could not end everything');
+    await vi.advanceTimersByTimeAsync(0);
+    fail(new Error('Access denied'));
+    await vi.advanceTimersByTimeAsync(0);
+    child.emit('exit', null, 'SIGKILL');
+    await terminating;
+    expect(engine.stranded).toBe(1);
+
+    await engine.stop();
+    await vi.advanceTimersByTimeAsync(0);
+
+    // The program is ended again, and finds the answer that it found before: nothing is sent to a process that is gone, by its number.
+    expect(endTree).toHaveBeenCalledTimes(1);
+    expect(child.kill).toHaveBeenCalledTimes(1);
+    expect(engine.stranded).toBe(1);
+  });
+
   it('fails to be over in the time that terminate has when taskkill never finishes, though the program is gone', async () => {
     vi.useFakeTimers();
     const child = connectedChild();

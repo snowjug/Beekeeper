@@ -13,17 +13,36 @@ export interface StoppableOperation {
   /** Name for the audit log and the result ("confirmations", "task:7f3a"). */
   id: string;
   /**
-   * Cancels the operation. Returns how many things were cancelled, if it knows. It must not wait for
-   * the work to wind down: a promise it returns is not awaited by the stop.
+   * Cancels the operation. Returns how many things were cancelled, if it knows (a number, or a `CancelCount` when some of what it
+   * reached could not be wound down). It must not wait for the work to wind down: a promise it returns is not awaited by the
+   * stop.
    */
-  cancel(source: StopSource): number | void | Promise<unknown>;
+  cancel(source: StopSource): number | CancelCount | void | Promise<unknown>;
 }
+
+/**
+ * What a cancel says when a number is not all of it: how many things it reached, and that some of them could not be wound down,
+ * so that they may be running still. The stop counts them, and lists the operation with those that could not cancel.
+ */
+export interface CancelCount {
+  cancelled: number;
+  incomplete: true;
+}
+
+const isCancelCount = (outcome: unknown): outcome is CancelCount =>
+  typeof outcome === 'object' &&
+  outcome !== null &&
+  'cancelled' in outcome &&
+  'incomplete' in outcome;
 
 export interface StopResult {
   source: StopSource;
   /** Things cancelled, per operation. */
   cancelled: Record<string, number>;
-  /** Operations whose cancel threw. They are still counted as asked to stop. */
+  /**
+   * Operations that could not cancel: their cancel threw, or it said that some of what it reached could not be wound down. They
+   * are still counted as asked to stop.
+   */
   failed: string[];
   operations: number;
   /** Milliseconds from the trigger until every cancel had been issued. */
@@ -124,6 +143,9 @@ export class EmergencyStop {
         const outcome = operation.cancel(source);
         if (typeof outcome === 'number') {
           cancelled[operation.id] = (cancelled[operation.id] ?? 0) + outcome;
+        } else if (isCancelCount(outcome)) {
+          cancelled[operation.id] = (cancelled[operation.id] ?? 0) + outcome.cancelled;
+          failed.push(operation.id);
         } else if (outcome instanceof Promise) {
           outcome.catch((error: unknown) => {
             this.logger.warn(`Stopping "${operation.id}" failed later`, failureForLog(error));

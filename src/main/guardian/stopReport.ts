@@ -34,6 +34,12 @@ export function describeStop(result: StopResult): string {
     .map(([id, count]) => `${id} ${count}`);
   const sentences: string[] = [];
   if (done.length > 0) sentences.push(`cancelled ${done.join(', ')}`);
-  if (result.failed.length > 0) sentences.push(`could not cancel ${result.failed.join(', ')}`);
+  if (result.failed.length > 0) {
+    // One that cancelled some and could not cancel the rest is not told as one that cancelled nothing.
+    const failed = result.failed.map((id) =>
+      (result.cancelled[id] ?? 0) > 0 ? `all of ${id}` : id,
+    );
+    sentences.push(`could not cancel ${failed.join(', ')}`);
+  }
   return sentences.length === 0 ? 'nothing was running' : sentences.join('; ');
 }

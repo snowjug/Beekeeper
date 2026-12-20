@@ -30,15 +30,16 @@ const settle = (): Promise<void> => new Promise((resolve) => setImmediate(resolv
 function realEngine() {
   const deskdive = new FakeDeskDive();
   const launcher = new FakeLauncher(deskdive);
+  const logger = createFakeLogger();
   const engine = new DeskDiveEngine({
     launcher,
     binary: () => '/opt/deskdive/deskdive',
-    logger: createFakeLogger(),
+    logger,
     version: '0.3.0',
     appVersion: '1.2.3',
     timeouts: { handshakeMs: 1000, observeMs: 2000, actMs: 3000, stopMs: 500 },
   });
-  return { engine, deskdive, launcher, signal: new AbortController().signal };
+  return { engine, deskdive, launcher, logger, signal: new AbortController().signal };
 }
 
 describe('the screen engine, as the emergency stop meets it', () => {
@@ -63,6 +64,24 @@ describe('the screen engine, as the emergency stop meets it', () => {
   it('is still asked to stop when no program is running, so that what waits to be sent is not sent, and counts nothing', () => {
     const engine = { running: false, stop: vi.fn(() => Promise.resolve()) };
     expect(screenEngineStop(engine, createFakeLogger()).cancel('esc')).toBe(0);
+    expect(engine.stop).toHaveBeenCalledTimes(1);
+  });
+
+  it('counts the programs that could not be ended with the one that runs, and says that not all that it reached could be ended', () => {
+    const engine = { running: true, stranded: 2, stop: vi.fn(() => Promise.resolve()) };
+    expect(screenEngineStop(engine, createFakeLogger()).cancel('esc')).toEqual({
+      cancelled: 3,
+      incomplete: true,
+    });
+    expect(engine.stop).toHaveBeenCalledTimes(1);
+  });
+
+  it('counts a program that could not be ended when none runs, and still asks the engine to stop, which ends it again', () => {
+    const engine = { running: false, stranded: 1, stop: vi.fn(() => Promise.resolve()) };
+    expect(screenEngineStop(engine, createFakeLogger()).cancel('esc')).toEqual({
+      cancelled: 1,
+      incomplete: true,
+    });
     expect(engine.stop).toHaveBeenCalledTimes(1);
   });
 
@@ -147,6 +166,152 @@ describe('the screen engine, as the emergency stop meets it', () => {
       await settle();
       expect(launcher.started).toHaveLength(0);
     });
+  });
+});
+
+describe('the emergency stop, and a program whose tree could not be ended (c-wire 191041 F2)', () => {
+  /** The program of the screen has gone, and what it started has not: ending that was refused, and the engine kept it. */
+  async function endedWithATreeThatStays() {
+    const made = realEngine();
+    await made.engine.state(made.signal);
+    const proc = made.launcher.last;
+    proc.treeHolds = true;
+    await expect(made.engine.terminate()).rejects.toThrow('could not end everything');
+    const stopLogger = createFakeLogger();
+    const core = createGuardianCore({ auditDir: join(scratch(), 'audit'), logger: stopLogger });
+    core.stop.register(screenEngineStop(made.engine, stopLogger));
+    return { ...made, proc, core };
+  }
+
+  it('is counted as something that the stop reached, is written in the audit log as not all ended, and is ended again', async () => {
+    const { engine, proc, core } = await endedWithATreeThatStays();
+    expect(engine.running).toBe(false);
+
+    const result = core.stop.trigger('ui');
+
+    expect(result.cancelled).toEqual({ 'screen-engine': 1 });
+    expect(result.failed).toEqual(['screen-engine']);
+    expect(core.audit().recent(5)).toMatchObject([
+      {
+        type: 'stop',
+        actor: 'ui',
+        note: 'cancelled screen-engine 1; could not cancel all of screen-engine',
+      },
+    ]);
+    await vi.waitFor(() => expect(proc.kills).toBe(2));
+  });
+
+  it('is ended again behind the stop: nothing waits for the answer, and the stop that is asked for is over while there is none', async () => {
+    const { engine, proc, core } = await endedWithATreeThatStays();
+    proc.treeEnd = () => new Promise<void>(() => undefined);
+
+    expect(core.stop.trigger('esc').cancelled).toEqual({ 'screen-engine': 1 });
+    const outcome = await Promise.race([
+      engine.stop().then(() => 'over'),
+      settle().then(() => 'held'),
+    ]);
+
+    expect(outcome).toBe('over');
+    expect(proc.kills).toBe(2);
+  });
+
+  it('is not ended a second time by a stop that comes while it is being ended again, and is still counted then, for it is not over', async () => {
+    const { engine, proc, core } = await endedWithATreeThatStays();
+    let finish: () => void = () => undefined;
+    proc.treeEnd = () =>
+      new Promise<void>((resolve) => {
+        finish = resolve;
+      });
+
+    core.stop.trigger('esc');
+    await vi.waitFor(() => expect(proc.kills).toBe(2));
+    const second = core.stop.trigger('ui');
+    await settle();
+
+    expect(proc.kills).toBe(2);
+    expect(second.cancelled).toEqual({ 'screen-engine': 1 });
+    expect(second.failed).toEqual(['screen-engine']);
+    finish();
+    await vi.waitFor(() => expect(engine.ending).toBe(false));
+  });
+
+  it('is forgotten once it is ended: the next stop says that nothing was running, and writes nothing, and the log says that it is ended', async () => {
+    const { engine, logger, proc, core } = await endedWithATreeThatStays();
+    proc.treeHolds = false;
+
+    core.stop.trigger('esc');
+    await vi.waitFor(() => expect(engine.ending).toBe(false));
+    const next = core.stop.trigger('esc');
+
+    expect(next.cancelled).toEqual({ 'screen-engine': 0 });
+    expect(next.failed).toEqual([]);
+    expect(core.audit().recent(5)).toHaveLength(1);
+    expect(loggedText(logger)).toContain('What DeskDive started has been ended now');
+  });
+
+  it('stays counted for as long as what the program started stays: each stop ends it again, says so, and the log tells that it is still not ended', async () => {
+    const { engine, logger, proc, core } = await endedWithATreeThatStays();
+
+    for (const kills of [2, 3]) {
+      const result = core.stop.trigger('esc');
+      expect(result.cancelled).toEqual({ 'screen-engine': 1 });
+      expect(result.failed).toEqual(['screen-engine']);
+      await vi.waitFor(() => expect(proc.kills).toBe(kills));
+      await settle();
+    }
+
+    expect(engine.ending).toBe(true);
+    expect(core.audit().recent(5)).toHaveLength(2);
+    expect(loggedText(logger).match(/What DeskDive started could not be ended/g)).toHaveLength(3);
+  });
+
+  it('counts the program that runs besides the one that could not be ended', async () => {
+    const { engine, signal, core } = await endedWithATreeThatStays();
+    await engine.state(signal);
+    expect(engine.running).toBe(true);
+
+    const result = core.stop.trigger('esc');
+
+    expect(result.cancelled).toEqual({ 'screen-engine': 2 });
+    expect(result.failed).toEqual(['screen-engine']);
+  });
+
+  it('stops the program that runs all the same when ending the other again throws: the stop does not depend on it, and the log says that it could not be tried again', async () => {
+    const { engine, deskdive, logger, proc, signal, core } = await endedWithATreeThatStays();
+    await engine.state(signal);
+    const stopsBefore = deskdive.called('session_stop').length;
+    proc.treeEnd = () => {
+      throw new Error('the adapter broke');
+    };
+
+    const result = core.stop.trigger('esc');
+
+    expect(result.cancelled).toEqual({ 'screen-engine': 2 });
+    await vi.waitFor(() => expect(deskdive.called('session_stop')).toHaveLength(stopsBefore + 1));
+    expect(loggedText(logger)).toContain('could not be ended again');
+    expect(loggedText(logger)).not.toContain('the adapter broke');
+    expect(engine.stranded).toBe(1);
+  });
+
+  it('does not count a program that is being ended for the first time: it is on its way out, and a stop has nothing to add', async () => {
+    const { engine, launcher, signal } = realEngine();
+    launcher.slowToGo = true;
+    await engine.state(signal);
+    engine.release();
+    expect(engine.ending).toBe(true);
+    const stopLogger = createFakeLogger();
+    const core = createGuardianCore({ auditDir: join(scratch(), 'audit'), logger: stopLogger });
+    core.stop.register(screenEngineStop(engine, stopLogger));
+
+    const result = core.stop.trigger('esc');
+
+    expect(result.cancelled).toEqual({ 'screen-engine': 0 });
+    expect(result.failed).toEqual([]);
+    expect(core.audit().recent(5)).toEqual([]);
+    // It is asked to stop and ended once, as it was when it was let go of: a stop does not end it again.
+    await vi.waitFor(() => expect(launcher.last.kills).toBe(1));
+    await settle();
+    expect(launcher.last.kills).toBe(1);
   });
 });
 

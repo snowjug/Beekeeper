@@ -50,4 +50,13 @@ describe('what a stop reports', () => {
     );
     expect(describeStop(result({ failed: ['a', 'b'] }))).toBe('could not cancel a, b');
   });
+
+  it('says that an operation that cancelled some of what it reached could not cancel all of it, and not that it cancelled nothing', () => {
+    expect(
+      describeStop(result({ cancelled: { 'screen-engine': 1 }, failed: ['screen-engine'] })),
+    ).toBe('cancelled screen-engine 1; could not cancel all of screen-engine');
+    expect(describeStop(result({ cancelled: { a: 2, b: 1 }, failed: ['a', 'speech'] }))).toBe(
+      'cancelled a 2, b 1; could not cancel all of a, speech',
+    );
+  });
 });
