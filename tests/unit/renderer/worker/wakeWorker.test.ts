@@ -9,10 +9,11 @@ import {
   MicError,
   openMic as openRealMic,
   type MicSession,
+  type OpenMicOptions,
 } from '@renderer/lib/voice/mic';
 import type { WakeRecognitionHandlers } from '@renderer/worker/WakeRecognition';
 import { WakeWorker, type WakeListener, type WakeWorkerDeps } from '@renderer/worker/WakeWorker';
-import { microphoneWorld, type MicFails, type MicWorld } from '../voice/micWorld';
+import { microphoneWorld, type HeldStep, type MicFails, type MicWorld } from '../voice/micWorld';
 import { chunk, createFakeMic, type FakeMic } from '../dictation/testUtils';
 
 /**
@@ -81,7 +82,7 @@ function setup(
   const bridge = { role: 'worker', invoke, on: vi.fn() } as unknown as Bridge<'worker'>;
   const mics: FakeMic[] = [];
   const listenings: FakeListening[] = [];
-  const openMic = vi.fn((_deviceId: string): Promise<MicSession> => {
+  const openMic = vi.fn((_deviceId: string, _options?: OpenMicOptions): Promise<MicSession> => {
     const mic = createFakeMic();
     mics.push(mic);
     return Promise.resolve(mic.session);
@@ -442,6 +443,158 @@ describe('WakeWorker: what is wanted changes while it starts', () => {
     expect(mic(0).stop).not.toHaveBeenCalled();
     expect(listenings).toHaveLength(1);
     expect(states().at(-1)).toEqual({ state: 'armed' });
+  });
+});
+
+describe('WakeWorker: the microphone that is being asked for when what is wanted changes', () => {
+  /** The signal that the worker gave to its n-th attempt to open the microphone: it is not given up without one. */
+  const signalOf = (openMic: ReturnType<typeof setup>['openMic'], attempt = 0): AbortSignal => {
+    const signal = openMic.mock.calls[attempt]?.[1]?.signal;
+    if (signal === undefined) throw new Error(`Attempt ${attempt} was made without a signal.`);
+    return signal;
+  };
+
+  let world: MicWorld | null = null;
+
+  /** A browser of fakes that makes the steps in `hold` wait for the test, for the page's own `openMic` to run over. */
+  const browser = (hold: readonly HeldStep[]): MicWorld => {
+    world = microphoneWorld({}, { hold });
+    world.install();
+    return world;
+  };
+
+  afterEach(() => {
+    world?.restore();
+    world = null;
+  });
+
+  it('lets go of the tracks and the context of a microphone that is being set up as a pause arrives, and never says armed', async () => {
+    const mic = browser(['addModule']);
+    const { worker, states } = setup(undefined, openRealMic);
+    worker.setConfig(config());
+    await settle();
+    // The browser has given the stream, and the capture module is being added.
+    expect(mic.contexts).toHaveLength(1);
+    for (const track of mic.tracks) expect(track.stop).not.toHaveBeenCalled();
+
+    worker.setPaused(true);
+
+    // At once: what is waited for has not come back.
+    for (const track of mic.tracks) expect(track.stop).toHaveBeenCalledOnce();
+    expect(mic.contexts[0]?.closes).toBe(1);
+    await settle();
+    expect(mic.nodes).toHaveLength(0);
+    expect(states()).toEqual([{ state: 'loading' }, { state: 'paused' }]);
+  });
+
+  it('lets go of a stream that is given after a pause as it is given, and builds nothing for it', async () => {
+    const mic = browser(['getUserMedia']);
+    const { worker, states } = setup(undefined, openRealMic);
+    worker.setConfig(config());
+    await settle();
+    expect(mic.getUserMedia).toHaveBeenCalledOnce();
+
+    worker.setPaused(true);
+    mic.release('getUserMedia');
+    await settle();
+
+    for (const track of mic.tracks) expect(track.stop).toHaveBeenCalledOnce();
+    expect(mic.contexts).toHaveLength(0);
+    expect(states()).toEqual([{ state: 'loading' }, { state: 'paused' }]);
+  });
+
+  it.each([
+    ['a pause arrives', (worker: WakeWorker) => worker.setPaused(true), [{ state: 'paused' }]],
+    [
+      'the wake word is turned off',
+      (worker: WakeWorker) => worker.setConfig(config({ enabled: false })),
+      [{ state: 'off' }],
+    ],
+    ['the worker is disposed', (worker: WakeWorker) => worker.dispose(), []],
+  ] as const)(
+    'gives up the attempt at once when %s, and tells nothing of the failure that is the end of it',
+    async (_what, change, told) => {
+      const { worker, openMic, listenings, states } = setup();
+      const opening = deferred<MicSession>();
+      openMic.mockImplementationOnce(() => opening.promise);
+      worker.setConfig(config());
+      await settle();
+      const given = signalOf(openMic);
+      expect(given.aborted).toBe(false);
+
+      change(worker);
+
+      expect(given.aborted).toBe(true);
+      // `openMic` ends an attempt that was given up with the reason of the abort.
+      opening.fail(given.reason);
+      await settle();
+      expect(listenings).toHaveLength(0);
+      expect(states()).toEqual([{ state: 'loading' }, ...told]);
+    },
+  );
+
+  it('gives up the attempt of what another phrase replaces, and asks for the microphone again with a signal of its own', async () => {
+    const { worker, openMic, listenings, listening, states } = setup();
+    const opening = deferred<MicSession>();
+    openMic.mockImplementationOnce(() => opening.promise);
+    worker.setConfig(config({ phrases: ['hey jarvis'] }));
+    await settle();
+    const first = signalOf(openMic);
+
+    worker.setConfig(config({ phrases: ['hey nova'] }));
+    expect(first.aborted).toBe(true);
+    opening.fail(first.reason);
+    await settle();
+
+    expect(openMic).toHaveBeenCalledTimes(2);
+    const second = signalOf(openMic, 1);
+    expect(second).not.toBe(first);
+    expect(second.aborted).toBe(false);
+    expect(listenings).toHaveLength(1);
+    expect(listening().grammar).toEqual(['hey nova', '[unk]']);
+    expect(states()).toEqual([{ state: 'loading' }, { state: 'loading' }, { state: 'armed' }]);
+  });
+
+  it('gives up the attempt of a pause that is over again before the microphone is there, and asks again at once', async () => {
+    const { worker, openMic, states } = setup();
+    const opening = deferred<MicSession>();
+    openMic.mockImplementationOnce(() => opening.promise);
+    worker.setConfig(config());
+    await settle();
+    const first = signalOf(openMic);
+
+    worker.setPaused(true);
+    worker.setPaused(false);
+    expect(first.aborted).toBe(true);
+    opening.fail(first.reason);
+    await settle();
+
+    expect(openMic).toHaveBeenCalledTimes(2);
+    expect(signalOf(openMic, 1).aborted).toBe(false);
+    expect(states().at(-1)).toEqual({ state: 'armed' });
+    expect(states().filter(({ state }) => state === 'error')).toEqual([]);
+  });
+
+  it('keeps the attempt while what is wanted is the same, however often it is said', async () => {
+    const { worker, openMic, states } = setup();
+    const opening = deferred<MicSession>();
+    openMic.mockImplementationOnce(() => opening.promise);
+    worker.setConfig(config());
+    await settle();
+    const given = signalOf(openMic);
+
+    worker.setConfig(config());
+    worker.setPaused(false);
+    worker.setConfig(config());
+    await settle();
+    expect(given.aborted).toBe(false);
+
+    const late = createFakeMic();
+    opening.settle(late.session);
+    await settle();
+    expect(openMic).toHaveBeenCalledOnce();
+    expect(late.stop).not.toHaveBeenCalled();
+    expect(states()).toEqual([{ state: 'loading' }, { state: 'armed' }]);
   });
 });
 

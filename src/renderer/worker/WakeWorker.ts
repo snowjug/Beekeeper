@@ -1,7 +1,13 @@
 import type { Bridge } from '@shared/ipc/bridge';
 import type { WorkerConfig, WorkerStatus } from '@shared/ipc/types';
 import { phraseMatches } from '@shared/wake/phrase';
-import { MIC_ERROR_HELP, MicError, openMic, type MicSession } from '@renderer/lib/voice/mic';
+import {
+  MIC_ERROR_HELP,
+  MicError,
+  openMic,
+  type MicSession,
+  type OpenMicOptions,
+} from '@renderer/lib/voice/mic';
 import { ModelHost } from '@renderer/lib/voice/recognizer';
 import { WakeRecognition, type WakeRecognitionHandlers } from './WakeRecognition';
 import { buildGrammar, SpeechGate, type WakeGrammar } from './wake';
@@ -18,7 +24,7 @@ export type WakeListener = Pick<WakeRecognition, 'feed' | 'flush' | 'close'>;
 
 /** What the worker takes from the page, so that a test can put its own in place of the microphone and Vosk. */
 export interface WakeWorkerDeps {
-  openMic: (deviceId: string) => Promise<MicSession>;
+  openMic: (deviceId: string, options?: OpenMicOptions) => Promise<MicSession>;
   listen: (
     models: ModelHost,
     modelUrl: string,
@@ -63,6 +69,12 @@ export class WakeWorker {
    * known to be late and is dropped, and a microphone that opens for a start that was stopped is let go of.
    */
   private version = 0;
+  /**
+   * The attempt to open the microphone that is under way (a start makes one at a time). A stop gives it up as it is made: what
+   * the attempt holds, a stream that the browser gave and the audio that is being set up for it, is let go of at once, and
+   * not when the set-up has come to its end, and the attempt fails with the reason of the abort, which is told to nobody.
+   */
+  private opening: AbortController | null = null;
 
   constructor(
     private readonly bridge: Bridge<'worker'>,
@@ -145,7 +157,14 @@ export class WakeWorker {
       // What was wanted may have been taken away while the main process was told that it loads: no microphone is asked for.
       if (version !== this.version) return;
       this.models.cancelRelease();
-      const mic = await this.deps.openMic(config.micDeviceId);
+      const attempt = new AbortController();
+      this.opening = attempt;
+      let mic: MicSession;
+      try {
+        mic = await this.deps.openMic(config.micDeviceId, { signal: attempt.signal });
+      } finally {
+        this.opening = null;
+      }
       if (version !== this.version) {
         mic.stop();
         return;
@@ -166,6 +185,7 @@ export class WakeWorker {
       );
       await this.report({ state: 'armed' }, version);
     } catch (error) {
+      // A start that was stopped, its attempt given up with it, fails with the reason of the abort: that is no failure to tell of.
       if (version !== this.version) return;
       this.stop();
       const message =
@@ -211,6 +231,9 @@ export class WakeWorker {
 
   private stop(): void {
     this.version += 1;
+    // A microphone that is being asked for is let go of now, whatever it waits for, and not when it arrives.
+    this.opening?.abort();
+    this.opening = null;
     if (this.rotateTimer !== null) {
       window.clearInterval(this.rotateTimer);
       this.rotateTimer = null;
