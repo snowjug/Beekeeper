@@ -268,6 +268,28 @@ describe('an engine that is there', () => {
     expect(again.status().message).toMatch(/changed/i);
   });
 
+  it('says where its program is for telling its windows from others, without reading the file, so that a survey of many windows does not hash it again and again', async () => {
+    const engines = await installed();
+    const place = join(root, '0.3.0', 'deskdive.exe');
+    // Not read at all: a file that is not the program any more is where it was, and is still the program's window.
+    await writeFile(place, Buffer.from('E'.repeat(PROGRAM.length)));
+    expect(engines.imagePath()).toBe(place);
+    expect(engines.status().state).toBe('ready');
+    // Starting it is another matter: that is checked, and the state says so.
+    expect(engines.binaryPath()).toBeNull();
+    expect(engines.status().state).toBe('error');
+  });
+
+  it('has no place to tell its windows by when there is no program, or while it is being removed', async () => {
+    const missing = manager();
+    expect(missing.imagePath()).toBeNull();
+    const engines = await installed();
+    expect(engines.imagePath()).not.toBeNull();
+    const removing = engines.remove();
+    expect(engines.imagePath()).toBeNull();
+    await removing;
+  });
+
   it('is missing when the file is gone or is a different size', async () => {
     await installed();
     await writeFile(join(root, '0.3.0', 'deskdive.exe'), 'short');

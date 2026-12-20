@@ -677,7 +677,7 @@ export function bootstrap(mainDir: string): AppContext {
       // windows and those of the screen engine are never worked. Where it cannot tell, nothing is done on the screen.
       windows: createLazyWindowProbe({
         selfPid: process.pid,
-        ownImages: () => [process.execPath, engines.binaryPath()],
+        ownImages: () => [process.execPath, engines.imagePath()],
       }),
       // The words on a picture of the screen, read on this PC: their text for the model, and where each of them is, by
       // which a step is judged besides what the model says it does.

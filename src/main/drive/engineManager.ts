@@ -161,6 +161,17 @@ export class EngineManager {
     return path;
   }
 
+  /**
+   * Where the program is, for telling its windows from other windows, and for nothing else: the file is not read. It is
+   * asked about for every window on the screen, and the file is megabytes that `binaryPath` reads and sums each time.
+   * Whether it is the program that was pinned is checked where it is started.
+   */
+  imagePath(): string | null {
+    const spec = this.spec;
+    if (spec === null || this.state !== 'ready' || this.removing) return null;
+    return join(this.dir(), spec.artifact.file);
+  }
+
   /** Downloads and installs the engine, or joins the install that runs. Never rejects: a failure is in the state. */
   install(): Promise<void> {
     // Not beside a removal: the two would work in the same folder. It is done when the removal is, if it is still due.

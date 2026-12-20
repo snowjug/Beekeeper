@@ -338,6 +338,33 @@ describe("a window that is Beekeeper's own", () => {
     ]);
     expect(await probe.at({ x: 1, y: 1 }, signal)).toMatchObject({ own: false });
   });
+
+  it('asks for the programs that are its own once for a survey of all the windows, and not once for each of them', async () => {
+    // The list holds the screen engine's file, which may be a big one that is read to be checked.
+    const ownImages = vi.fn(() => [SELF_IMAGE, ENGINE_IMAGE]);
+    const stack: FakeWindow[] = [
+      NOTEPAD,
+      MAIL,
+      mine,
+      { ...NOTEPAD, handle: 11 },
+      { ...MAIL, handle: 21 },
+    ];
+    const world = fake({ stack, images: IMAGES });
+    const probe = createWindowProbe(world.win32, { selfPid: SELF_PID, ownImages });
+    const windows = await probe.visible(signal);
+    expect(windows).toHaveLength(5);
+    expect(windows?.map((window) => window.own)).toEqual([false, false, true, false, false]);
+    expect(ownImages).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks again for the next survey: what a program is called changes when the engine is put in or taken away', async () => {
+    const ownImages = vi.fn(() => [SELF_IMAGE]);
+    const world = fake({ stack: [NOTEPAD, MAIL], images: IMAGES });
+    const probe = createWindowProbe(world.win32, { selfPid: SELF_PID, ownImages });
+    await probe.visible(signal);
+    await probe.visible(signal);
+    expect(ownImages).toHaveBeenCalledTimes(2);
+  });
 });
 
 describe('the windows that can be seen', () => {

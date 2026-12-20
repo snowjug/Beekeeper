@@ -197,12 +197,22 @@ export function createWindowProbe(win32: Win32Probe, options: WindowProbeOptions
   };
 
   /**
+   * The programs of its own, asked for the first time that they are needed and not again in the survey that this is made
+   * for: the list is of files that may be big and may be checked, and a survey asks about every window there is.
+   */
+  const ownOnce = (): (() => readonly (string | null)[]) => {
+    let own: readonly (string | null)[] | null = null;
+    return () => (own ??= options.ownImages());
+  };
+
+  /**
    * What is known of one top-level window: null when it cannot be told who owns it or where it is, and `'none'` for one
    * that holds no pixel.
    */
   const inspect = (
     handle: number,
     known: Map<number, string | null>,
+    ownImages: () => readonly (string | null)[],
   ): ProbedWindow | 'none' | null => {
     let pid = processOf(handle);
     if (pid === 0) return null;
@@ -221,7 +231,7 @@ export function createWindowProbe(win32: Win32Probe, options: WindowProbeOptions
     const own =
       pid === options.selfPid ||
       (image !== null &&
-        options.ownImages().some((candidate) => candidate !== null && sameImage(candidate, image)));
+        ownImages().some((candidate) => candidate !== null && sameImage(candidate, image)));
     // A window that lets every click through is a layered one with the transparent style: Microsoft documents that the
     // mouse is passed to the windows beneath only for a layered window that has WS_EX_TRANSPARENT (Window Features, Layered
     // Windows). The transparent style alone is about the order of painting among the windows of one thread, and a hit that a
@@ -252,7 +262,7 @@ export function createWindowProbe(win32: Win32Probe, options: WindowProbeOptions
 
   /** One window that is asked about by itself: it has to be there to be told, so one that holds no pixel is not. */
   const describe = (handle: number, known: Map<number, string | null>): ProbedWindow | null => {
-    const window = inspect(handle, known);
+    const window = inspect(handle, known, ownOnce());
     return window === 'none' ? null : window;
   };
 
@@ -281,11 +291,12 @@ export function createWindowProbe(win32: Win32Probe, options: WindowProbeOptions
     visible() {
       try {
         const known = new Map<number, string | null>();
+        const ownImages = ownOnce();
         const found: ProbedWindow[] = [];
         let handle = win32.getTopWindow(0);
         for (let walked = 0; handle !== 0 && walked < MAX_WINDOWS; walked += 1) {
           if (shown(handle)) {
-            const window = inspect(handle, known);
+            const window = inspect(handle, known, ownImages);
             // A window that is drawn and cannot be told is left out of the list, though a picture shows it all the same:
             // that is not a list to trust.
             if (window === null) return Promise.resolve(null);
