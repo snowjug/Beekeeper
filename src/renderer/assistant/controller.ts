@@ -251,10 +251,7 @@ export class AssistantController {
   // ---- submitting ---------------------------------------------------------------------------
 
   async submitInput(): Promise<void> {
-    const text = this.store.getState().input;
-    // A request that is typed ends what the voice loop was doing: a conversation does not go on beside it.
-    if (text.trim().length > 0) this.voice.stopListening(false);
-    await this.submit(text, 'text');
+    await this.submit(this.store.getState().input, 'text');
   }
 
   /**
@@ -270,6 +267,10 @@ export class AssistantController {
   ): Promise<VoiceReply> {
     const trimmed = text.trim();
     if (trimmed.length === 0) return NO_REPLY;
+    // A request that is not the voice loop's own (typed, a button of a card, a suggestion, an entry of the history) ends what the
+    // loop was doing: a conversation does not go on beside it, and the microphone that listens over a spoken answer is let go of
+    // (an answer that is cut never says that it was said, so nothing else would end that listening).
+    if (source !== 'voice') this.voice.stopListening(false);
     this.clearAutoClose();
     this.recallOffset = -1;
     const state = this.store.getState();

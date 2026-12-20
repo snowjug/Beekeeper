@@ -408,3 +408,49 @@ describe('a request that is typed', () => {
     bar.stop();
   });
 });
+
+// p4-code-review #1: a button of a card, a suggestion, an entry of the history and an example send a request by `submit` and not by
+// the field, so they did not end the voice loop: the microphone that listens over a spoken answer was left open (the answer that
+// was cut never says that it was said), and a conversation went on beside the request, to the limit of ten minutes.
+describe('a request that is sent by a button and not by the voice', () => {
+  it.each([
+    [
+      'a command of a card',
+      (controller: AssistantController) =>
+        controller.runAction({ type: 'command', label: 'My notes', text: 'show my notes' }),
+    ],
+    [
+      'a suggestion, an entry of the history or an example',
+      (controller: AssistantController) => controller.submit('what time is it', 'chip'),
+    ],
+  ])('ends the voice loop first, as a typed request does: %s', async (_what, send) => {
+    const bar = await startBar({
+      conversation: true,
+      handlers: { 'assistant:submit': () => COMMAND },
+    });
+
+    await send(bar.controller);
+
+    expect(bar.stopListening).toHaveBeenCalledTimes(1);
+    expect(bar.stopListening).toHaveBeenCalledWith(false);
+    // The loop is ended before the answer that it was saying is cut for the new one, and the new one is said by the bar.
+    expect(bar.stopListening.mock.invocationCallOrder[0]).toBeLessThan(
+      bar.stopSpeaking.mock.invocationCallOrder[0] ?? Infinity,
+    );
+    expect(bar.speak).toHaveBeenCalledWith('It is ten o clock.');
+    bar.stop();
+  });
+
+  it('does not end the voice loop that sends its own request, and does not for an empty one', async () => {
+    const bar = await startBar({
+      conversation: true,
+      handlers: { 'assistant:submit': () => COMMAND },
+    });
+
+    await bar.controller.submit('what time is it', 'voice');
+    await bar.controller.submit('   ', 'chip');
+
+    expect(bar.stopListening).not.toHaveBeenCalled();
+    bar.stop();
+  });
+});
