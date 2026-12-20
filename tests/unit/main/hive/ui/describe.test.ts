@@ -246,6 +246,57 @@ describe('what a model is told of a window', () => {
     expect(said).toContain('those near the end of it are missing');
   });
 
+  it('says that another window lies over the window and that the controls under it were left out, whether the words are asked for or not, and not that a step of reading failed', () => {
+    for (const text of [false, true]) {
+      const said = describeWindow(
+        windowOf([control('Save')], { failed: true, controlsCovered: true }),
+        1,
+        { text },
+      ).text;
+      expect(said).toContain(
+        'Another window lies over this one, and the controls that are under it were left out',
+      );
+      expect(said).toContain('controls may be missing anywhere in this list');
+      expect(said).not.toContain('A step of reading the window failed');
+      expect(said).not.toContain('near the end');
+    }
+  });
+
+  it('says both that controls were left out under another window and that part of the window was left out for a secret, when both are so', () => {
+    const said = describeWindow(
+      windowOf([control('Save')], { failed: true, controlsCovered: true, withheld: true }),
+      1,
+      { text: false },
+    ).text;
+    expect(said).toContain(
+      'Another window lies over this one, and the controls that are under it were left out',
+    );
+    expect(said).toContain('Part of the window was left out because it may hold a secret');
+  });
+
+  it('says nothing of another window when no control was left out under one', () => {
+    expect(describeWindow(windowOf([control('Save')]), 1, { text: true }).text).not.toContain(
+      'Another window lies over',
+    );
+  });
+
+  it('says of a control that another window lies over in part that some of it may be covered, after its states, and of no other control', () => {
+    const window = windowOf([
+      control('Dear Priya', 'text', { y: 10 }, { partlyCovered: true }),
+      control('Mute', 'check box', { y: 50 }, { state: 'on', partlyCovered: true }),
+      control('Save', 'button', { y: 90 }),
+    ]);
+    const lines = describeWindow(window, 1, { text: false }).text.split('\n');
+    expect(lines).toContain('r1.1 text "Dear Priya" (part of it may be covered by another window)');
+    expect(lines).toContain(
+      'r1.2 check box "Mute" [on] (part of it may be covered by another window)',
+    );
+    expect(lines).toContain('r1.3 button "Save"');
+    expect(describeWindow(window, 1, { text: false, find: 'priya' }).text).toContain(
+      'r1.1 text "Dear Priya" (part of it may be covered by another window)',
+    );
+  });
+
   it('says of a box of words that another window lies over in part that some of its words may be covered, and of no other box', () => {
     const window = windowOf([control('Body', 'document')], {
       texts: [

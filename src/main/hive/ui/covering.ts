@@ -1,11 +1,12 @@
 /**
- * Whether another window lies over a box of words. UI Automation tells that a control is on the screen (not scrolled away or
- * hidden) and nothing of the windows that lie over it, so that a document under a pinned window still gives the words that a
- * person does not see. What is known is where the windows are (the window probe lists them from the top down, and a window
- * is over those that come after it) and where each box is: a box that is covered all over is left out of a read, and one that
- * is covered in part is given with a mark, since what a program says of its words does not say which of them lie where.
+ * Whether another window lies over a box of words or a control. UI Automation tells that a control is on the screen (not
+ * scrolled away or hidden) and nothing of the windows that lie over it, so that a document under a pinned window still gives
+ * the words that a person does not see, and a label under it still gives its name, which is the words that it shows. What is
+ * known is where the windows are (the window probe lists them from the top down, and a window is over those that come after
+ * it) and where each box is: a box that is covered all over is left out of a read, and one that is covered in part is given
+ * with a mark, since what a program says of its words does not say which of them lie where.
  */
-import type { UiRect, UiText, UiWindow } from '@shared/hive/ui';
+import type { UiRect, UiWindow } from '@shared/hive/ui';
 
 /** How much of a box is covered: not at all, in part, or all over. */
 export type Cover = 'none' | 'part' | 'whole';
@@ -75,25 +76,41 @@ export function coverOf(place: UiRect, above: readonly UiRect[]): Cover {
   return 'part';
 }
 
+/** What is left of boxes once the windows that lie over them are counted: those that are covered all over go, those that are covered in part are marked. */
+function sift<T extends { rect: UiRect; partlyCovered?: true }>(
+  boxes: readonly T[],
+  above: readonly UiRect[],
+): { kept: T[]; left: boolean } {
+  const kept: T[] = [];
+  let left = false;
+  for (const box of boxes) {
+    const cover = coverOf(box.rect, above);
+    if (cover === 'whole') left = true;
+    else kept.push(cover === 'part' ? { ...box, partlyCovered: true as const } : box);
+  }
+  return { kept, left };
+}
+
 /**
- * A read without the words that other windows cover. The words of a box that is covered all over are left out, and the read
- * says so (`textCut`, which nothing that tells what changed takes for a read that held all the words, and `textCovered`, which
- * says why); the words of a box that is covered in part are kept and marked. `above` is where the windows are that lie over the
- * window that was read.
+ * A read without what other windows cover. The words of a box that is covered all over are left out, and the read says so
+ * (`textCut`, which nothing that tells what changed takes for a read that held all the words, and `textCovered`, which
+ * says why); the words of a box that is covered in part are kept and marked. The controls are judged on their own, whether
+ * the read holds words or not: UI Automation gives the words that a label shows as the name of its control, so a control that
+ * is covered all over is left out with its names (the read is one that may lack controls anywhere, which is what `failed` says,
+ * and `controlsCovered` says why), and one that is covered in part is kept and marked. `above` is where the windows are that
+ * lie over the window that was read, and those of Beekeeper's own are not among them.
  */
 export function leaveOutCovered(read: UiWindow, above: readonly UiRect[]): UiWindow {
-  if (above.length === 0 || read.texts.length === 0) return read;
-  const texts: UiText[] = [];
-  let left = false;
-  for (const one of read.texts) {
-    const cover = coverOf(one.rect, above);
-    if (cover === 'whole') left = true;
-    else texts.push(cover === 'part' ? { ...one, partlyCovered: true } : one);
-  }
+  if (above.length === 0) return read;
+  const words = sift(read.texts, above);
+  const controls = sift(read.controls, above);
   return {
     ...read,
-    texts,
-    textCut: read.textCut || left,
-    ...(left ? { textCovered: true as const } : {}),
+    texts: words.kept,
+    controls: controls.kept,
+    textCut: read.textCut || words.left,
+    failed: read.failed || controls.left,
+    ...(words.left ? { textCovered: true as const } : {}),
+    ...(controls.left ? { controlsCovered: true as const } : {}),
   };
 }

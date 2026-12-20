@@ -97,6 +97,11 @@ export interface UiControl {
    * found again by it. Left out when it did not.
    */
   nameCut?: boolean;
+  /**
+   * Another window lies over part of the control, so that some of its name may not be in view: all of the name is given, since
+   * what the program says of it does not say which of its words lie where. Left out when none does.
+   */
+  partlyCovered?: true;
 }
 
 /** The words in a document or an edit box of the window, as far as they are in view. */
@@ -143,6 +148,11 @@ export interface UiWindow {
   textCut: boolean;
   /** Words were left out because another window lies wholly over the control that holds them (`textCut` is true too). Left out when none were. */
   textCovered?: true;
+  /**
+   * Controls were left out, with their names, because another window lies wholly over them (`failed` is true too, as far as
+   * what is missing goes). Left out when none were.
+   */
+  controlsCovered?: true;
   /** Windows did not let Beekeeper read what is in the window (a program that runs with more rights, for one). */
   unreadable: boolean;
 }

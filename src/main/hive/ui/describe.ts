@@ -199,8 +199,11 @@ function flagsOf(control: UiControl): string {
   return flags.length === 0 ? '' : ` [${flags.join(', ')}]`;
 }
 
-const lineOf = (read: number, found: Found): string =>
-  `${controlRef(read, found.index)} ${labelOf(found.control)}${flagsOf(found.control)}`;
+const lineOf = (read: number, found: Found): string => {
+  const covered =
+    found.control.partlyCovered === true ? ' (part of it may be covered by another window)' : '';
+  return `${controlRef(read, found.index)} ${labelOf(found.control)}${flagsOf(found.control)}${covered}`;
+};
 
 function wordsOf(window: UiWindow): { text: string; cut: boolean } {
   let left = TEXT_BUDGET;
@@ -305,11 +308,16 @@ export function describeWindow(
     lines.push(
       'More controls were in the window than were read: those near the end of it are missing.',
     );
+  if (window.controlsCovered === true) {
+    lines.push(
+      'Another window lies over this one, and the controls that are under it were left out, so controls may be missing anywhere in this list: a control that is not listed may still be there.',
+    );
+  }
   if (window.withheld === true) {
     lines.push(
       'Part of the window was left out because it may hold a secret (a password box, a box that is called like one, or one that could not be told from one): nothing that is in it was read, and controls may be missing anywhere in this list.',
     );
-  } else if (window.failed) {
+  } else if (window.failed && window.controlsCovered !== true) {
     lines.push(
       'A step of reading the window failed, so controls may be missing anywhere in this list: a control that is not listed may still be there. Use look_at_screen to check what matters.',
     );

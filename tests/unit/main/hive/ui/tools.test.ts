@@ -552,7 +552,7 @@ describe('reading the window in front', () => {
     expect(reader.calls).toHaveLength(0);
   });
 
-  describe('the words that lie under another window are not words in view', () => {
+  describe('what lies under another window is not in view', () => {
     const WORDS = boxOfWords('Body', 'Dear Priya,\nthe report is ready.');
     /** A window of the user's that is always on top, as a calculator that is pinned: over what lies behind it. */
     const pinned = (bounds: PixelRect, extra: Partial<ProbedWindow> = {}): ProbedWindow =>
@@ -561,6 +561,10 @@ describe('reading the window in front', () => {
     const OVER_ALL: PixelRect = { x: 50, y: 50, width: 900, height: 500 };
     /** Over the right side of the box only. */
     const OVER_RIGHT: PixelRect = { x: 600, y: 0, width: 400, height: 700 };
+    /** A control that lies where the window over all of the box does not reach. */
+    const CLOSE = control('Close', 'button', {
+      rect: { x: 1000, y: 600, width: 80, height: 24 },
+    });
 
     /** The window of the user, which has the keys, among others in the order that is given (the first lies on top). */
     async function reading(order: (notepad: ProbedWindow) => ProbedWindow[]) {
@@ -572,8 +576,9 @@ describe('reading the window in front', () => {
       return { ...made, notepad, windows };
     }
 
-    it('leaves out the words of a box that a window lies wholly over, says so, and still lists the controls', async () => {
-      const { run, task } = await reading((notepad) => [pinned(OVER_ALL), notepad]);
+    it('leaves out the words of a box that a window lies wholly over, says so, and still lists the controls that it does not lie over', async () => {
+      const { run, task, reader } = await reading((notepad) => [pinned(OVER_ALL), notepad]);
+      reader.answers = [readOf([SAVE, OPEN, CLOSE], { texts: [WORDS] })];
       const outcome = await run(task, 'read_window', { text: true });
       expect(outcome.status).toBe('done');
       expect(outcome.observation).not.toContain('Dear Priya');
@@ -581,7 +586,7 @@ describe('reading the window in front', () => {
       expect(outcome.observation).toContain(
         'Another window lies over this one, and the words that are under it were left out.',
       );
-      expect(outcome.observation).toContain('button "Save"');
+      expect(outcome.observation).toContain('button "Close"');
     });
 
     it('gives the words of a box that a window lies over in part, and says that some of them may be covered', async () => {
@@ -689,6 +694,85 @@ describe('reading the window in front', () => {
       ]);
       const outcome = await run(task, 'read_window', { text: true });
       expect(outcome.observation).not.toContain('Dear Priya');
+    });
+
+    describe('for the controls, whether the words are asked for or not', () => {
+      // UI Automation gives the words that a label shows as the name of its control: a label that lies under a window shows
+      // nothing to the user, and has to tell nothing to a model.
+      const MARKER = 'lima-0042-delta';
+      const LABEL = control(`Your recovery phrase ${MARKER}`, 'text', {
+        rect: { x: 700, y: 300, width: 240, height: 20 },
+      });
+
+      it.each([false, true])(
+        'leaves out a control that a window lies wholly over, with its name, says that controls were left out, and lists the others (words asked for: %s)',
+        async (text) => {
+          const { run, task, reader } = await reading((notepad) => [pinned(OVER_RIGHT), notepad]);
+          reader.answers = [readOf([SAVE, LABEL, OPEN])];
+          const outcome = await run(task, 'read_window', { text });
+          expect(outcome.status).toBe('done');
+          expect(outcome.observation).not.toContain(MARKER);
+          expect(outcome.observation).toContain('button "Save"');
+          expect(outcome.observation).toContain('button "Open"');
+          expect(outcome.observation).toContain(
+            'Another window lies over this one, and the controls that are under it were left out',
+          );
+          expect(outcome.observation).not.toContain('A step of reading the window failed');
+        },
+      );
+
+      it('does not give it when the controls are looked for by its name, nor among those that are listed when none matches', async () => {
+        const { run, task, reader } = await reading((notepad) => [pinned(OVER_RIGHT), notepad]);
+        reader.answers = [readOf([SAVE, LABEL, OPEN])];
+        const outcome = await run(task, 'read_window', { find: 'recovery phrase' });
+        expect(outcome.observation).toContain('No control is called like that');
+        expect(outcome.observation).not.toContain(MARKER);
+      });
+
+      it('gives a control that a window lies over in part, with its name, and says that part of it may be covered', async () => {
+        const { run, task, reader } = await reading((notepad) => [pinned(OVER_RIGHT), notepad]);
+        const straddling = control('Your plan', 'text', {
+          rect: { x: 500, y: 300, width: 240, height: 20 },
+        });
+        reader.answers = [readOf([SAVE, straddling])];
+        const outcome = await run(task, 'read_window');
+        expect(outcome.observation).toContain(
+          'text "Your plan" (part of it may be covered by another window)',
+        );
+        expect(outcome.observation).not.toContain('were left out');
+      });
+
+      it('does not count a window of Beekeeper’s own: the user put it there, and knows it', async () => {
+        const { run, task, reader } = await reading((notepad) => [
+          pinned(OVER_RIGHT, { own: true, app: 'beekeeper', title: 'Beekeeper' }),
+          notepad,
+        ]);
+        reader.answers = [readOf([SAVE, LABEL, OPEN])];
+        const outcome = await run(task, 'read_window');
+        expect(outcome.observation).toContain(MARKER);
+        expect(outcome.observation).not.toContain('lies over');
+      });
+
+      it('lists no control, and says why, when a window lies over all of them', async () => {
+        const { run, task, reader } = await reading((notepad) => [pinned(SCREEN_BOUNDS), notepad]);
+        reader.answers = [readOf([SAVE, LABEL, OPEN])];
+        const outcome = await run(task, 'read_window');
+        expect(outcome.status).toBe('done');
+        expect(outcome.observation).not.toContain('button');
+        expect(outcome.observation).not.toContain(MARKER);
+        expect(outcome.observation).toContain('the controls that are under it were left out');
+      });
+
+      it('counts a window that lets every click through, which is drawn all the same, and is not Beekeeper’s', async () => {
+        const { run, task, reader } = await reading((notepad) => [
+          pinned(OVER_RIGHT, { clickThrough: true }),
+          notepad,
+        ]);
+        reader.answers = [readOf([SAVE, LABEL, OPEN])];
+        const outcome = await run(task, 'read_window');
+        expect(outcome.observation).not.toContain(MARKER);
+        expect(outcome.observation).toContain('the controls that are under it were left out');
+      });
     });
   });
 
@@ -1214,10 +1298,30 @@ describe('pointing at a control', () => {
       expect(desktop.shown).toEqual([]);
     });
 
-    it('for a window that lies over the control, whatever is read of the one beneath', async () => {
+    it('for a window that came to lie over the control after the window was read, whatever is read of the one beneath', async () => {
       const { run, task, windows, notepad, desktop } = await readyToPoint();
       if (windows === null) throw new Error('no probe');
-      // A pop-up that is always on top, over the control: the window in front is the Notepad still, and the Save is under it.
+      // A pop-up that is always on top comes over the control as the window on top of it is asked for, after the read: the
+      // window in front is the Notepad still, and the Save is under the pop-up.
+      const popup = win(
+        'popup',
+        'Pop-up',
+        { x: 150, y: 280, width: 200, height: 80 },
+        { topmost: true },
+      );
+      windows.front = notepad;
+      windows.whenAsked = (what) => {
+        if (what === 'at') windows.windows = [popup, notepad];
+      };
+      const outcome = await run(task, 'highlight_control', { control: 'r1.1' });
+      expect(outcome.status).toBe('failed');
+      expect(outcome.observation).toContain('Something else is over that control');
+      expect(desktop.shown).toEqual([]);
+    });
+
+    it('for a control that a window lies wholly over when the window is read again: it is left out of the read, so it is not found, and it is not said to be gone', async () => {
+      const { run, task, windows, notepad, desktop } = await readyToPoint();
+      if (windows === null) throw new Error('no probe');
       const popup = win(
         'popup',
         'Pop-up',
@@ -1228,7 +1332,8 @@ describe('pointing at a control', () => {
       windows.front = notepad;
       const outcome = await run(task, 'highlight_control', { control: 'r1.1' });
       expect(outcome.status).toBe('failed');
-      expect(outcome.observation).toContain('Something else is over that control');
+      expect(outcome.observation).toContain('may still be there');
+      expect(outcome.observation).not.toContain('not in the window any more');
       expect(desktop.shown).toEqual([]);
     });
 
@@ -1624,6 +1729,48 @@ describe('waiting for a change', () => {
       expect(outcome.observation).not.toContain('Something changed');
       expect(outcome.observation).toContain('the words under another window were left out');
       expect(outcome.observation).toContain('not known whether the rest changed');
+    });
+
+    describe('with a window over a control that says something', () => {
+      const MARKERS = ['AAAA-1111', 'BBBB-2222'] as const;
+      const code = (marker: string) =>
+        control(`Code: ${marker}`, 'text', { rect: { x: 700, y: 300, width: 240, height: 20 } });
+      const OVER_CODE = { x: 600, y: 0, width: 400, height: 700 };
+
+      /** The window of the user, with a window that is always on top over the right side of it, and what that window is over. */
+      function covered() {
+        const notepad = win('notepad', 'Untitled - Notepad');
+        const calc = win('calc', 'Calculator', OVER_CODE, { topmost: true });
+        const windows = new FakeWindows([calc, notepad]);
+        windows.front = notepad;
+        return { notepad, windows };
+      }
+
+      it('tells nothing of what the control says, nor that it changed: it is not in view in either read, and not all of the window was read', async () => {
+        const { windows } = covered();
+        const { run, task } = await watching([readOf([SAVE, OPEN, code(MARKERS[1])])], {
+          options: { windows },
+          baseline: readOf([SAVE, OPEN, code(MARKERS[0])]),
+        });
+        const outcome = await run(task, 'wait_for_change', { seconds: SECONDS });
+        for (const marker of MARKERS) expect(outcome.observation).not.toContain(marker);
+        expect(outcome.observation).not.toContain('Something changed');
+        expect(outcome.observation).not.toContain('Nothing changed');
+        expect(outcome.observation).toContain('not known whether the rest changed');
+      });
+
+      it('does not say that the control is new when the window that lay over it is gone: the read that it began from left it out', async () => {
+        const { windows, notepad } = covered();
+        const { run, task } = await watching([readOf([SAVE, OPEN, code(MARKERS[0])])], {
+          options: { windows },
+          baseline: readOf([SAVE, OPEN, code(MARKERS[0])]),
+        });
+        windows.windows = [notepad];
+        const outcome = await run(task, 'wait_for_change', { seconds: SECONDS });
+        expect(outcome.observation).not.toContain('New:');
+        expect(outcome.observation).not.toContain('Nothing changed');
+        expect(outcome.observation).toContain('not known whether the rest changed');
+      });
     });
 
     it('does not take a read that could not be made for a comparison, and goes on when the next one can be made', async () => {
