@@ -361,8 +361,9 @@ export class AuditLog implements AuditSink {
   }
 
   /**
-   * Writes the record as it is held, for what is not an entry that a step waits for (what a stop left undone, the files
-   * that are taken away). A record that cannot be written is the log's to tell, and fails nothing: the next entry writes it
+   * Writes the record as it is held, for what is not an entry that a step waits for (what a stop left undone, and where the
+   * log begins once a file has been taken away: where it is to begin is written before the file goes, with `store`, and
+   * has to be). A record that cannot be written is the log's to tell, and fails nothing: the next entry writes it
    * again, and where the log stopped in between is what the record is made to take for what it is.
    */
   private keep(): void {
@@ -727,14 +728,20 @@ export class AuditLog implements AuditSink {
       // file goes, and that it does after: a stop between the two is not taken for entries that were cut off. A file that is
       // not known (the log did not check out when it was opened) leaves the start as it was, and the check says so.
       const next = this.starts.get(names[index + 1] ?? '');
-      if (this.healthy && this.anchor !== null && next !== undefined) {
-        this.anchor = { ...this.anchor, pruning: next };
-        this.keep();
+      const anchor = this.anchor;
+      const moves = this.healthy && anchor !== null && next !== undefined;
+      if (moves) {
+        // The file does not go until the record says so: when it cannot be written the file stays (it is one more than the
+        // limit for a while, and the next entry tries again), since a log that has lost the file and whose record still
+        // begins in it would be found failed the next time it is opened.
+        const marked: Anchor = { ...anchor, pruning: next };
+        this.store(marked);
+        this.anchor = marked;
       }
       this.storage.remove(name);
       this.starts.delete(name);
-      if (this.healthy && this.anchor !== null && next !== undefined) {
-        this.anchor = { head: next, tail: this.anchor.tail };
+      if (moves) {
+        this.anchor = { head: next, tail: anchor.tail };
         this.keep();
       }
     }
