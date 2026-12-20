@@ -1038,6 +1038,53 @@ describe('a stop that the engine asks for itself', () => {
     deskdive.releaseDeferred();
   });
 
+  it('does not stop the program that took the place of the one whose step was given up: the step was not its own', async () => {
+    const { engine, deskdive, launcher, signal } = setup();
+    await engine.state(signal);
+    const replacement = new FakeDeskDive();
+    launcher.replacements.push(replacement);
+    // The first program has the step, and is let go of: it is asked to stop, and does not get to that, so it is still open.
+    deskdive.silent.add('desktop_act');
+    deskdive.defer.add('session_stop');
+    const cancel = new AbortController();
+    const failed = codeOf(engine.act(CLICK, cancel.signal));
+    await settle();
+    engine.release();
+    await settle();
+    await expect(engine.state(signal)).resolves.toBe('ready');
+    // The task gives up the step while the program that took its place is in use.
+    cancel.abort();
+    expect(await failed).toBe('stopped');
+    await settle();
+    // The program in use was asked how it is, and nothing else: it was not stopped, and not let go on again.
+    expect(replacement.calls.map((call) => call.tool)).toEqual(['session_status']);
+    await expect(engine.state(signal)).resolves.toBe('ready');
+    deskdive.releaseDeferred();
+  });
+
+  it('does not stop the program that took the place of the one whose step did not answer in time either', async () => {
+    vi.useFakeTimers();
+    // The program that is let go of has longer than a step to say that it stopped, so the step is late before it is closed.
+    const { engine, deskdive, launcher, signal } = setup({
+      timeouts: { handshakeMs: 1000, observeMs: 2000, actMs: 300, stopMs: 5000 },
+    });
+    await engine.state(signal);
+    const replacement = new FakeDeskDive();
+    launcher.replacements.push(replacement);
+    deskdive.silent.add('desktop_act');
+    deskdive.defer.add('session_stop');
+    const failed = codeOf(engine.act(CLICK, signal));
+    await vi.advanceTimersByTimeAsync(10);
+    engine.release();
+    await vi.advanceTimersByTimeAsync(10);
+    await expect(engine.state(signal)).resolves.toBe('ready');
+    await vi.advanceTimersByTimeAsync(300);
+    expect(await failed).toBe('timeout');
+    await vi.advanceTimersByTimeAsync(10);
+    expect(replacement.calls.map((call) => call.tool)).toEqual(['session_status']);
+    deskdive.releaseDeferred();
+  });
+
   it.each(['terminated', 'paused', 'reviewing'] as const)(
     'does not let go on a session that was %s already when the step was given up: that was not its own doing',
     async (state) => {

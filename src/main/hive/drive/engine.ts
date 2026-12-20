@@ -232,25 +232,19 @@ export class DeskDiveEngine implements DesktopPort {
 
   async act(action: DesktopAction, signal: AbortSignal): Promise<ActResult> {
     const wire = toWireAction(action);
-    try {
-      const { result, client } = await this.call(
-        'desktop_act',
-        { action: wire },
-        signal,
-        this.timeouts.actMs,
-        { stopIfGivenUp: true },
-      );
-      const outcome = this.parse(client, () => parseActOutcome(result));
-      // The program holds the step for the user to confirm: that is the state it is in, and it is not one to go on from. It is
-      // the state of the program that answered: one that was let go of meanwhile says nothing of the one that took its place.
-      if (outcome === 'held' && this.heard?.client === client)
-        this.heard = { ...this.heard, state: 'reviewing' };
-      return outcome === 'held' ? 'held' : 'done';
-    } catch (error) {
-      // A step that is late may still happen: nothing may be left running that nobody waits for.
-      if (error instanceof DesktopError && error.code === 'timeout') this.stopOwn();
-      throw error;
-    }
+    const { result, client } = await this.call(
+      'desktop_act',
+      { action: wire },
+      signal,
+      this.timeouts.actMs,
+      { stopIfGivenUp: true },
+    );
+    const outcome = this.parse(client, () => parseActOutcome(result));
+    // The program holds the step for the user to confirm: that is the state it is in, and it is not one to go on from. It is
+    // the state of the program that answered: one that was let go of meanwhile says nothing of the one that took its place.
+    if (outcome === 'held' && this.heard?.client === client)
+      this.heard = { ...this.heard, state: 'reviewing' };
+    return outcome === 'held' ? 'held' : 'done';
   }
 
   async show(shapes: readonly Shape[], signal: AbortSignal): Promise<void> {
@@ -560,18 +554,21 @@ export class DeskDiveEngine implements DesktopPort {
   }
 
   /**
-   * A stop that is the engine's own doing: a step that was given up, or one that was late. The session is let go on as
-   * soon as the program has confirmed it, so that nothing that reads the state of the program afterwards takes the stop
-   * for the user's, which would stop everything, and so that the task can go on. But only a session that this stop alone
-   * stopped (see `stoppedAlone`). Whatever else came between (the user took over, or pressed Escape twice, while the stop
-   * was being applied) is theirs, and is not undone: the session stays stopped, and the watch for a takeover tells it.
+   * A stop that is the engine's own doing: a step that was given up, or one that was late. It is the stop of the program
+   * that had the step (`client`) and of none other: one that was let go of meanwhile was asked to stop by that, and the
+   * program that took its place has no step of it. The session is let go on as soon as the program has confirmed it, so
+   * that nothing that reads the state of the program afterwards takes the stop for the user's, which would stop everything,
+   * and so that the task can go on. But only a session that this stop alone stopped (see `stoppedAlone`). Whatever else
+   * came between (the user took over, or pressed Escape twice, while the stop was being applied) is theirs, and is not
+   * undone: the session stays stopped, and the watch for a takeover tells it.
    */
-  private stopOwn(): void {
+  private stopOwn(client: RpcClient): void {
     // A stop that somebody asks for after this moment is not undone by this one, though they resumed again meanwhile.
     const asked = this.stops;
     // It does not count as a stop for what is asked meanwhile: that waits for it (see `call`) and goes on after it, and is
     // superseded only by a stop that somebody asked for.
     const run = async (): Promise<void> => {
+      if (this.client !== client) return;
       const stopped = await this.halt(true);
       if (stopped !== null && this.stoppedAlone(stopped)) {
         await this.goOn(stopped.client, stopped.after, asked);
@@ -825,10 +822,14 @@ export class DeskDiveEngine implements DesktopPort {
       return { result, client };
     } catch (error) {
       const failed = this.failureOf(error, client);
-      // The task gave up on a step that is under way (it was cancelled): the program has the step, and a reply that
-      // nobody waits for any more does not take it back. Only a stop does.
-      if (options.stopIfGivenUp === true && sent && failed.code === 'stopped' && signal.aborted) {
-        this.stopOwn();
+      // A step that was given up (the task was cancelled) or is late (the program did not answer in time) may still happen, and
+      // a reply that nobody waits for any more does not take it back: only a stop does, and it is the stop of this program.
+      if (
+        options.stopIfGivenUp === true &&
+        sent &&
+        (failed.code === 'timeout' || (failed.code === 'stopped' && signal.aborted))
+      ) {
+        this.stopOwn(client);
       }
       // A request whose answer is not heard (the task gave up on it, or the program did not answer in time) may still be
       // done, late, over a stop that came meanwhile, and nothing that was sent is taken back. For a resume that is not
