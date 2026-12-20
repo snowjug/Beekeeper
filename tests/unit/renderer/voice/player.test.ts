@@ -293,6 +293,37 @@ describe('SpeechPlayer: the order of the clips', () => {
     await second;
   });
 
+  // p4-code-review #9: a clip that fails left the line at once, before the clip ahead of it had its turn, so the clip behind it could be
+  // placed ahead of that one: with the first still being decoded, a second that cannot be decoded and a third that can, the third was
+  // said before the first.
+  it('keeps the order around a clip that cannot be decoded: the clip behind it waits for the one before it, as it would have for the clip', async () => {
+    const decoded = slowDecoder();
+    const player = new SpeechPlayer();
+    const first = player.enqueue(mp3());
+    const second = player.enqueue(mp3());
+    second.catch(() => undefined);
+    const third = player.enqueue(mp3());
+    await vi.waitFor(() => expect(decoded).toHaveLength(3));
+
+    decoded[1]?.(new Error('The audio cannot be decoded.'));
+    decoded[2]?.({ duration: 1 });
+    await expect(second).rejects.toThrow('cannot be decoded');
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    // The third is ready and the clip before it is gone, but the first has not had its turn: the third waits for it.
+    expect(contexts[0]?.sources).toHaveLength(0);
+
+    decoded[0]?.({ duration: 2 });
+    await vi.waitFor(() => expect(contexts[0]?.sources).toHaveLength(2));
+    const [a, b] = contexts[0]?.sources ?? [];
+    expect(a?.buffer?.duration).toBe(2);
+    expect(a?.starts[0]).toBeCloseTo(10.02);
+    expect(b?.buffer?.duration).toBe(1);
+    expect(b?.starts[0]).toBeCloseTo(12.02);
+    a?.onended?.();
+    b?.onended?.();
+    await Promise.all([first, third]);
+  });
+
   it('does not make a clip that is asked for after a stop wait for one that was asked for before it and is still being decoded', async () => {
     const decoded = slowDecoder();
     const player = new SpeechPlayer();

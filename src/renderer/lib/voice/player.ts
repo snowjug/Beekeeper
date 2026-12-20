@@ -106,7 +106,9 @@ export class SpeechPlayer {
         source.start(startAt);
       });
     } finally {
-      leave();
+      // The place is given up when the clip before it has given up its own: a clip that fails (its audio cannot be decoded) does not
+      // let the ones behind it go ahead of one that is still being decoded in front of it.
+      void before.then(leave);
     }
   }
 
