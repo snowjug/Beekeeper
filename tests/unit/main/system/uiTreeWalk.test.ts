@@ -146,6 +146,7 @@ describe('the walk of ui-tree.ps1', () => {
     '$Info.get_HelpText()',
     '$Info.get_LabeledBy()',
     '$label.get_Current().get_Name()',
+    '$pattern.get_Current().get_Value()',
   ])('reads a text through its getter method: %s', (source) => {
     expect(CODE).toContain(source);
   });

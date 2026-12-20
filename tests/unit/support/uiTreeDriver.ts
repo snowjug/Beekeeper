@@ -418,6 +418,11 @@ export interface WordsCase {
   key: string;
   ranges?: string[];
   value?: string;
+  /**
+   * What fails when the value of the box is read through its value pattern, as a getter of a real pattern may: the information
+   * of the pattern (`Current`) or the value in it (`Value`). PowerShell gives nothing, and no error, for a property whose getter fails.
+   */
+  valueFails?: 'Current' | 'Value';
   /** The range that is read fails. */
   fails?: boolean;
   words: string | null;
@@ -456,6 +461,31 @@ export const WORDS_CASES: readonly WordsCase[] = [
     words: null,
     left: false,
     asked: ['text', 'value'],
+  },
+  {
+    key: 'a box that only gives its value, whose pattern cannot give its information: that it has no words is not known',
+    value: '',
+    valueFails: 'Current',
+    words: null,
+    left: true,
+    asked: ['text', 'value'],
+  },
+  {
+    key: 'a box that only gives its value, whose value cannot be read: that it has no words is not known',
+    value: '',
+    valueFails: 'Value',
+    words: null,
+    left: true,
+    asked: ['text', 'value'],
+  },
+  {
+    key: 'a box that gives what is in view, and also a value that cannot be read: the words in view are read, and nothing is said to be left',
+    ranges: ['in view'],
+    value: SCROLLED,
+    valueFails: 'Value',
+    words: 'in view\n',
+    left: false,
+    asked: ['text'],
   },
   { key: 'a box that gives nothing', words: null, left: false, asked: ['text', 'value'] },
   {
@@ -500,6 +530,8 @@ export interface WalkNode {
   ranges?: readonly string[];
   /** The value that the box gives through its value pattern: left out, the box has no such pattern. */
   value?: string;
+  /** What fails when that value is read: the information of the pattern (`Current`) or the value in it (`Value`). */
+  valueFails?: 'Current' | 'Value';
   /** What the control says it is switched to (`On`, `Off`, `Indeterminate`), selected in (a boolean) or open to (`Expanded`, ...). */
   toggle?: string;
   selected?: boolean;
@@ -1840,6 +1872,16 @@ export const WALK_CASES: readonly WalkCase[] = [
     facts: { listed: ['Value'], textCut: true, asked: { Value: ['text', 'value'] } },
   },
   {
+    key: 'a box that only has a value that is the empty text has no words that were left out',
+    nodes: [{ id: 'Empty', parent: 'root', kind: 'Edit', value: '' }],
+    facts: { listed: ['Empty'], asked: { Empty: ['text', 'value'] } },
+  },
+  ...(['Current', 'Value'] as const).map((fails): WalkCase => ({
+    key: `a box that only has a value that cannot be read (its ${fails}) is not known to have none: the read says that words were left out`,
+    nodes: [{ id: 'Field', parent: 'root', kind: 'Edit', value: '', valueFails: fails }],
+    facts: { listed: ['Field'], textCut: true, asked: { Field: ['text', 'value'] } },
+  })),
+  {
     key: 'a box that has no words gives none, and the read does not say that any were left out',
     nodes: [{ id: 'Empty', parent: 'root', kind: 'Edit', ranges: [] }],
     facts: { listed: ['Empty'], asked: { Empty: ['text'] } },
@@ -2254,8 +2296,19 @@ namespace Fixture
             return Ranges;
         }
     }
-    public class ValueCurrent { public string Value; }
-    public class ValueProvider { public ValueCurrent Current = new ValueCurrent(); }
+    public class ValueCurrent
+    {
+        public string ValueText;
+        public bool Fails;
+        // A getter, as the value of a real pattern is: PowerShell gives nothing, and no error, for one that fails.
+        public string Value { get { if (Fails) { throw new System.InvalidOperationException("the value cannot be read"); } return ValueText; } }
+    }
+    public class ValueProvider
+    {
+        public ValueCurrent CurrentInformation = new ValueCurrent();
+        public bool CurrentFails;
+        public ValueCurrent Current { get { if (CurrentFails) { throw new System.InvalidOperationException("the information of the pattern cannot be read"); } return CurrentInformation; } }
+    }
     public class ToggleCurrent
     {
         public string ToggleStateText;
@@ -2550,7 +2603,9 @@ function New-StandInTree {
     }
     if ($null -ne $one.value) {
       $node.Value = New-Object Fixture.ValueProvider
-      $node.Value.Current.Value = [string]$one.value
+      $node.Value.CurrentInformation.ValueText = [string]$one.value
+      $node.Value.CurrentFails = ([string]$one.valueFails -eq 'Current')
+      $node.Value.CurrentInformation.Fails = ([string]$one.valueFails -eq 'Value')
     }
     if ($null -ne $one.toggle) {
       $node.Toggle = New-Object Fixture.ToggleProvider
@@ -2706,7 +2761,9 @@ export function buildDriver(script: string, common: string): string {
     '  }',
     '  if ($null -ne $case.value) {',
     '    $element.Value = New-Object Fixture.ValueProvider',
-    '    $element.Value.Current.Value = [string]$case.value',
+    '    $element.Value.CurrentInformation.ValueText = [string]$case.value',
+    "    $element.Value.CurrentFails = ([string]$case.valueFails -eq 'Current')",
+    "    $element.Value.CurrentInformation.Fails = ([string]$case.valueFails -eq 'Value')",
     '  }',
     '  $script:wordsLeft = $false',
     '  $words = Read-Words $element',
@@ -2795,7 +2852,13 @@ export function runUiTreeCases(options: UiTreeRunOptions): UiTreeOutcome {
             fails,
           }),
         ),
-        words: WORDS_CASES.map(({ key, ranges, value, fails }) => ({ key, ranges, value, fails })),
+        words: WORDS_CASES.map(({ key, ranges, value, valueFails, fails }) => ({
+          key,
+          ranges,
+          value,
+          valueFails,
+          fails,
+        })),
         walk: (options.walk ?? WALK_CASES).map(walkSpecOf),
       }),
       'utf8',

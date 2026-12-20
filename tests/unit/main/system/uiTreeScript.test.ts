@@ -303,9 +303,12 @@ describe('ui-tree.ps1', () => {
     expect(body.match(/\breturn\b/g)).toHaveLength(2);
     expect(body).toContain('return $builder.ToString()');
     expect(body).toMatch(/return \$null\s*\}$/);
-    // The value is only asked whether there is one.
-    expect(body.match(/\.Current\.Value/g)).toHaveLength(1);
-    expect(body).toContain('[string]::IsNullOrEmpty([string]$pattern.Current.Value)');
+    // The value is only asked whether there is one, and through its getter methods: a getter that fails is a value that cannot be read,
+    // which is no value that is empty (PowerShell gives nothing, and no error, for a property whose getter fails, as it does for none).
+    expect(body.match(/get_Value\(\)/g)).toHaveLength(1);
+    expect(body).toContain('$value = $pattern.get_Current().get_Value()');
+    expect(body).not.toMatch(/\.Current\.Value/);
+    expect(body).toContain('[string]::IsNullOrEmpty([string]$value)');
     // That words were left out is told, also when the ranges in view could not be read: the reader says that some words were not read.
     expect(body.match(/\$script:wordsLeft = \$true/g)).toHaveLength(2);
     expect(body).toMatch(/\} catch \{ \$script:wordsLeft = \$true \}/);

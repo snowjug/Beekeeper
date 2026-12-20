@@ -232,7 +232,11 @@ function Read-Words {
     }
     $pattern = $null
     if ($Element.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$pattern)) {
-      if (-not [string]::IsNullOrEmpty([string]$pattern.Current.Value)) { $script:wordsLeft = $true }
+      # The pattern is read through its getter methods, which fail when they cannot answer: PowerShell gives $null, and no error, for
+      # a property whose getter fails, which is what a box with no value gives too, so that a value that cannot be read would be
+      # taken for none. One that cannot be read is told as words that were not read, as one that is there is.
+      $value = $pattern.get_Current().get_Value()
+      if (-not [string]::IsNullOrEmpty([string]$value)) { $script:wordsLeft = $true }
     }
   } catch { $script:wordsLeft = $true }
   return $null
