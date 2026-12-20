@@ -68,8 +68,11 @@ export function registerCoreHandlers(router: IpcRouter, ctx: AppContext): void {
   // ---- settings & hotkeys -------------------------------------------------------------------
   // The router answers each window with the part of the view that it is given (see settingsViewFor.ts).
   router.handle('settings:get', () => ctx.settingsView());
-  router.handle('settings:update', (patch) => {
+  router.handle('settings:update', async (patch) => {
     ctx.settings.update(patch);
+    // That the memory is turned off is on disk before the page is told: the settings are written a moment after a change, and a crash in
+    // that moment would bring back a memory that was turned off.
+    if (patch.memory !== undefined) await ctx.settings.flush();
     return ctx.settingsView();
   });
   router.handle('hotkeys:status', () => ctx.hotkeys.status());
