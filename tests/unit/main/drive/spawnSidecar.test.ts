@@ -1,6 +1,11 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import type { SidecarProcess } from '@main/hive/drive/sidecar';
-import { cleanEnv, createSpawnLauncher } from '@main/drive/spawnSidecar';
+import {
+  cleanEnv,
+  createSpawnLauncher,
+  taskkillTree,
+  type ExecFileLike,
+} from '@main/drive/spawnSidecar';
 
 const started: SidecarProcess[] = [];
 
@@ -139,5 +144,70 @@ describe('a program that is started', () => {
     } finally {
       delete process.env['BEEKEEPER_TEST_SECRET'];
     }
+  });
+});
+
+describe('ending a program and what it started', () => {
+  it('has the way of ending a tree do it, by the id of the process, in place of a signal to the process alone', async () => {
+    const ended: number[] = [];
+    const endTree = (pid: number): Promise<void> => {
+      ended.push(pid);
+      process.kill(pid, 'SIGKILL');
+      return Promise.resolve();
+    };
+    const { proc, text, exit } = start('console.log(process.pid);setInterval(()=>{},1000)', {
+      endTree,
+    });
+    await until(() => text().trim() !== '');
+    proc.kill();
+    expect(await exit).toBe('ended by SIGKILL');
+    expect(ended).toEqual([Number(text().trim())]);
+  });
+
+  it('ends the process as the signal does, and at once, when the tree could not be ended', async () => {
+    const { proc, text, exit } = start('console.log(1);setInterval(()=>{},1000)', {
+      endTree: () => Promise.reject(new Error('no taskkill')),
+    });
+    await until(() => text().trim() !== '');
+    const asked = Date.now();
+    proc.kill();
+    expect(await exit).toBe('ended by SIGKILL');
+    // Not after the time that a program that was asked to end is given.
+    expect(Date.now() - asked).toBeLessThan(1500);
+  });
+});
+
+describe('taskkill', () => {
+  it('ends a process and what it started, by its id, with no window of its own, from the system folder of Windows', async () => {
+    const calls: Array<{ file: string; args: readonly string[]; options: unknown }> = [];
+    const run: ExecFileLike = (file, args, options, done) => {
+      calls.push({ file, args, options });
+      done(null);
+    };
+    await taskkillTree(1234, run, { SystemRoot: 'D:\\Windows' });
+    expect(calls).toEqual([
+      {
+        file: 'D:\\Windows\\System32\\taskkill.exe',
+        args: ['/PID', '1234', '/T', '/F'],
+        options: { windowsHide: true, timeout: 10_000 },
+      },
+    ]);
+  });
+
+  it('looks in C:\\Windows when the PC does not say where Windows is', async () => {
+    const files: string[] = [];
+    const run: ExecFileLike = (file, _args, _options, done) => {
+      files.push(file);
+      done(null);
+    };
+    await taskkillTree(1, run, {});
+    expect(files).toEqual(['C:\\Windows\\System32\\taskkill.exe']);
+  });
+
+  it('says so when it could not, so that the process is ended as a signal ends it', async () => {
+    const run: ExecFileLike = (_file, _args, _options, done) => done(new Error('Access denied'));
+    await expect(taskkillTree(1, run, { SystemRoot: 'C:\\Windows' })).rejects.toThrow(
+      'Access denied',
+    );
   });
 });

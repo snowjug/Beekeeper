@@ -3,7 +3,8 @@
  * the one place that starts DeskDive: no shell, the arguments as a list, and an environment that holds only what a
  * program needs to run (nothing of Beekeeper's own, so no key or token can reach a program that was downloaded).
  */
-import { spawn, type ChildProcess } from 'node:child_process';
+import { execFile, spawn, type ChildProcess } from 'node:child_process';
+import { win32 } from 'node:path';
 import type { SidecarLauncher, SidecarProcess } from '../hive/drive/sidecar';
 
 /** What a program needs of the environment to run and to find the screen; everything else is left out. */
@@ -41,6 +42,36 @@ const ENV_ALLOW: readonly string[] = [
 
 /** How long a program that was asked to end gets before it is made to. */
 const KILL_AFTER_MS = 2000;
+/** The longest that taskkill is waited for. */
+const END_TREE_TIMEOUT_MS = 10_000;
+
+/** What `execFile` is to the one place that runs taskkill: the file, its arguments, how, and what is told when it ended. */
+export type ExecFileLike = (
+  file: string,
+  args: readonly string[],
+  options: { windowsHide: boolean; timeout: number },
+  done: (error: Error | null) => void,
+) => unknown;
+
+/**
+ * Ends a process and everything that it started, by the id of the process: the signal that Node sends on Windows ends that
+ * one process alone, and what it started stays, holding its files. Rejects when taskkill could not do it.
+ */
+export function taskkillTree(
+  pid: number,
+  run: ExecFileLike = execFile,
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<void> {
+  const taskkill = win32.join(env['SystemRoot'] ?? 'C:\\Windows', 'System32', 'taskkill.exe');
+  return new Promise((resolve, reject) => {
+    run(
+      taskkill,
+      ['/PID', String(pid), '/T', '/F'],
+      { windowsHide: true, timeout: END_TREE_TIMEOUT_MS },
+      (error) => (error === null ? resolve() : reject(error)),
+    );
+  });
+}
 
 export function cleanEnv(
   source: NodeJS.ProcessEnv,
@@ -60,6 +91,11 @@ export interface SpawnLauncherOptions {
   env?: NodeJS.ProcessEnv;
   /** Variables to add on top, such as the display of a test. */
   extraEnv?: Readonly<Record<string, string>>;
+  /**
+   * Ends a process and everything it started, by the id of the process, or rejects when that could not be done. Default: on
+   * Windows, taskkill; elsewhere none, and a signal to the process is all.
+   */
+  endTree?: (pid: number) => Promise<void>;
 }
 
 function describeEnd(code: number | null, signal: NodeJS.Signals | null): string {
@@ -68,6 +104,9 @@ function describeEnd(code: number | null, signal: NodeJS.Signals | null): string
 }
 
 export function createSpawnLauncher(options: SpawnLauncherOptions = {}): SidecarLauncher {
+  const endTree =
+    options.endTree ??
+    (process.platform === 'win32' ? (pid: number) => taskkillTree(pid) : undefined);
   return {
     start(binary, args): SidecarProcess {
       const outputs: Array<(text: string) => void> = [];
@@ -131,8 +170,17 @@ export function createSpawnLauncher(options: SpawnLauncherOptions = {}): Sidecar
           const running = child;
           if (running === null || exited !== null) return;
           running.stdin?.destroy();
-          // On Windows this is an unconditional end, not a signal that the program can catch: nothing of it runs after it.
-          running.kill('SIGTERM');
+          const { pid } = running;
+          if (endTree !== undefined && pid !== undefined) {
+            // The signal ends this process alone on Windows: what it started would stay, and keep its files held. A tree that
+            // could not be ended is ended as the process alone is, at once.
+            new Promise<void>((resolve) => resolve(endTree(pid))).catch(() => {
+              if (exited === null) running.kill('SIGKILL');
+            });
+          } else {
+            // On Windows this is an unconditional end, not a signal that the program can catch: nothing of it runs after it.
+            running.kill('SIGTERM');
+          }
           setTimeout(() => {
             if (exited === null) running.kill('SIGKILL');
           }, KILL_AFTER_MS).unref();

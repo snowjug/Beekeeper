@@ -16,6 +16,7 @@ import {
   type EngineStatus,
 } from '@shared/hive/engine';
 import type { Logger } from '@shared/logger';
+import { failureForLog } from '@shared/failure';
 import { describeDownloadError, DownloadError, downloadVerified } from '../speech/download';
 
 export type ArchiveExtractor = (
@@ -31,6 +32,20 @@ const SPEED_SMOOTHING = 0.3;
 
 const CHANGED =
   'The engine file was changed after it was downloaded, so it will not be started. Remove it and download it again.';
+
+const REMOVE_FAILED =
+  'The engine could not be removed completely: a program still holds one of its files. Close it, or restart Windows, and remove the engine again.';
+/**
+ * How often a folder that something still holds is tried again, and how long is waited, a little longer each time. Windows
+ * keeps the file of a program that was ended a moment ago for as long as anything holds it (what the program started, a
+ * scan of a file that was downloaded), and says so when it is asked to delete it.
+ */
+const REMOVE_ATTEMPTS = 5;
+const REMOVE_RETRY_MS = 150;
+const HELD_CODES: ReadonlySet<string> = new Set(['EBUSY', 'EPERM', 'ENOTEMPTY']);
+
+const isHeld = (error: unknown): boolean =>
+  error instanceof Error && HELD_CODES.has((error as { code?: unknown }).code as string);
 
 /** Unpacks a .zip with the bsdtar that ships with Windows 10 and later (System32\tar.exe). */
 export const extractZipWithWindowsTar: ArchiveExtractor = (archivePath, destination, signal) =>
@@ -80,6 +95,10 @@ export interface EngineManagerOptions {
   extract?: ArchiveExtractor;
   now?: () => number;
   backoffMs?: (attempt: number) => number;
+  /** Deletes a folder with all that is in it. Default: `rm`. */
+  removeFolder?: (path: string) => Promise<void>;
+  /** Waits. Default: a timer. */
+  wait?: (ms: number) => Promise<void>;
 }
 
 export class EngineManager {
@@ -225,7 +244,9 @@ export class EngineManager {
   /**
    * Deletes the engine (after ending an install that runs). The program must not be running: `beforeDelete` ends it and
    * resolves when it is gone. The barrier goes up before that, so that nothing starts a program in the meantime, and
-   * stays up until the file is gone. A program that could not be ended leaves everything as it was.
+   * stays up until the file is gone. A program that could not be ended leaves everything as it was. A file that something
+   * still holds after the program was ended is tried again a few times; if it is held still, the engine is in the `error`
+   * state (never `ready` with part of its files gone), the failure is thrown, and removing or installing again is allowed.
    */
   async remove(beforeDelete?: () => Promise<void>): Promise<void> {
     // A second request joins the removal that is under way.
@@ -246,12 +267,48 @@ export class EngineManager {
       await this.run.promise;
     }
     await beforeDelete?.();
-    await rm(this.dir(), { recursive: true, force: true });
-    await rm(join(this.options.rootDir, WORK), { recursive: true, force: true });
+    try {
+      await this.deleteFolder(this.dir());
+      await this.deleteFolder(join(this.options.rootDir, WORK));
+    } catch (error) {
+      // Part of the engine may be gone and the rest held: what is left is no engine to start, and it is not said to be one.
+      // Removing it again, or fetching it again, is what is left to do.
+      this.state = 'error';
+      this.receivedBytes = 0;
+      this.message = REMOVE_FAILED;
+      this.options.logger.warn(
+        'The screen engine could not be removed completely',
+        failureForLog(error),
+      );
+      this.emit(true);
+      throw error;
+    }
     this.state = 'missing';
     this.receivedBytes = 0;
     this.message = undefined;
     this.emit(true);
+  }
+
+  /**
+   * Deletes a folder. A file that something still holds is tried again a few times, a little longer apart each time, and
+   * then the failure is told: the end of a program is not the file being free.
+   */
+  private async deleteFolder(path: string): Promise<void> {
+    const remove =
+      this.options.removeFolder ??
+      ((target: string) => rm(target, { recursive: true, force: true }));
+    const wait =
+      this.options.wait ??
+      ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+    for (let attempt = 1; ; attempt += 1) {
+      try {
+        await remove(path);
+        return;
+      } catch (error) {
+        if (!isHeld(error) || attempt >= REMOVE_ATTEMPTS) throw error;
+        await wait(REMOVE_RETRY_MS * attempt);
+      }
+    }
   }
 
   /** Aborts an install that runs (the quit of the app). */

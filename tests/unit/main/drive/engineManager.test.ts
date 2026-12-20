@@ -421,3 +421,91 @@ describe('an engine that is there', () => {
     expect((await stat(join(root, '0.3.0', 'deskdive.exe'))).size).toBe(PROGRAM.length);
   });
 });
+
+describe('a removal that cannot delete a file that something still holds', () => {
+  const held = (code: string): Error =>
+    Object.assign(new Error(`${code}: resource busy or locked`), { code });
+
+  /**
+   * An installed engine whose folder cannot be deleted for `times` tries, as Windows says while a file is held: a try that
+   * fails has deleted the note of the engine first, so that what is left is half of it.
+   */
+  async function installedWithHeldFile(code: string, times: number) {
+    const state = { held: 0 };
+    const waits: number[] = [];
+    const removeFolder = vi.fn(async (path: string) => {
+      if (state.held > 0 && path.endsWith('0.3.0')) {
+        state.held -= 1;
+        await rm(join(path, 'engine.json'), { force: true });
+        throw held(code);
+      }
+      await rm(path, { recursive: true, force: true });
+    });
+    const engines = manager({
+      removeFolder,
+      wait: (ms) => {
+        waits.push(ms);
+        return Promise.resolve();
+      },
+    });
+    await engines.install();
+    state.held = times;
+    const triesOfTheEngineFolder = (): number =>
+      removeFolder.mock.calls.filter(([path]) => path.endsWith('0.3.0')).length;
+    return { engines, state, waits, triesOfTheEngineFolder };
+  }
+
+  it.each(['EBUSY', 'EPERM', 'ENOTEMPTY'])(
+    'is tried again, a little longer apart each time, when the error is %s, and goes through when the file is let go of',
+    async (code) => {
+      const { engines, waits, triesOfTheEngineFolder } = await installedWithHeldFile(code, 2);
+      await engines.remove();
+      expect(engines.status().state).toBe('missing');
+      expect(waits).toEqual([150, 300]);
+      expect(triesOfTheEngineFolder()).toBe(3);
+      expect(await readdir(root)).toEqual([]);
+    },
+  );
+
+  it('gives up after a few tries, and the engine is then an error with part of its files gone, and never a ready one', async () => {
+    const { engines, waits, triesOfTheEngineFolder } = await installedWithHeldFile('EBUSY', 99);
+    await expect(engines.remove()).rejects.toMatchObject({ code: 'EBUSY' });
+    expect(triesOfTheEngineFolder()).toBe(5);
+    expect(waits).toEqual([150, 300, 450, 600]);
+    expect(engines.status().state).toBe('error');
+    expect(engines.status().message).toMatch(/could not be removed completely/);
+    expect(engines.binaryPath()).toBeNull();
+    // Half of it is gone, which is what the state says.
+    expect(await readdir(join(root, '0.3.0'))).toEqual(['deskdive.exe']);
+  });
+
+  it('can be asked again once the file is let go of, and the error is gone with the engine', async () => {
+    const { engines, state } = await installedWithHeldFile('EBUSY', 99);
+    await expect(engines.remove()).rejects.toMatchObject({ code: 'EBUSY' });
+    state.held = 0;
+    await engines.remove();
+    expect(engines.status().state).toBe('missing');
+    expect(engines.status().message).toBeUndefined();
+    expect(await readdir(root)).toEqual([]);
+  });
+
+  it('is not tried again for a failure that is none of a file that is held, and is an error all the same', async () => {
+    const { engines, waits, triesOfTheEngineFolder } = await installedWithHeldFile('EIO', 99);
+    await expect(engines.remove()).rejects.toMatchObject({ code: 'EIO' });
+    expect(triesOfTheEngineFolder()).toBe(1);
+    expect(waits).toEqual([]);
+    expect(engines.status().state).toBe('error');
+  });
+
+  it('does not leave an install that joined it with nothing to do: it fetches the engine again, and repairs it', async () => {
+    const { engines } = await installedWithHeldFile('EBUSY', 5);
+    fetchSpy.mockClear();
+    const removing = engines.remove();
+    const installing = engines.install();
+    await expect(removing).rejects.toMatchObject({ code: 'EBUSY' });
+    await installing;
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(engines.status().state).toBe('ready');
+    expect(engines.binaryPath()).toBe(join(root, '0.3.0', 'deskdive.exe'));
+  });
+});
