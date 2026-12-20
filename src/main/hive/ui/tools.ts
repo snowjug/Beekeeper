@@ -566,6 +566,8 @@ export function createUiTools(host: UiToolsHost): UiTools {
           let compared = 0;
           /** A read that could not give the window (its program does not say what it shows) is no comparison. */
           let notReadable = false;
+          /** A look that could not read the window came after the change that was seen once: it is not known whether it holds. */
+          let unreadAfterPending = false;
           /** The window, or the read that it was begun from, was only read in part. */
           let partial = false;
           /** The end of the wait came while a read was under way. */
@@ -599,6 +601,7 @@ export function createUiTools(host: UiToolsHost): UiTools {
               // of a change, and none that there was no change.
               if (got.read.unreadable || base.window.unreadable) {
                 notReadable = true;
+                if (pending !== null) unreadAfterPending = true;
                 continue;
               }
               if (got.read.truncated || got.read.failed || got.read.textCut) partial = true;
@@ -613,6 +616,7 @@ export function createUiTools(host: UiToolsHost): UiTools {
                 settled = changes;
               } else {
                 pending = changes;
+                unreadAfterPending = false;
               }
             }
           } catch (error) {
@@ -633,8 +637,14 @@ export function createUiTools(host: UiToolsHost): UiTools {
             said = OTHER_WINDOW_IN_FRONT;
           } else if (changes !== null) {
             const lines = changes.strong;
+            let seen = '';
+            if (settled === null) {
+              seen = unreadAfterPending
+                ? ' (seen once, and a look after it could not read the window, so it is not known whether it still holds)'
+                : ' (seen once, at the end of the wait)';
+            }
             said = [
-              `Something changed in the window after ${elapsed} ${elapsed === 1 ? 'second' : 'seconds'}${settled === null ? ' (seen once, at the end of the wait)' : ''}:`,
+              `Something changed in the window after ${elapsed} ${elapsed === 1 ? 'second' : 'seconds'}${seen}:`,
               ...lines.map((one) => `- ${one}`),
               'Read the window again with read_window to see it as it is now.',
             ].join('\n');

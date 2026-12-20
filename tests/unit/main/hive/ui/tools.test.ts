@@ -1150,6 +1150,37 @@ describe('waiting for a change', () => {
       expect(outcome.observation).toContain('button "Open" is disabled now.');
     });
 
+    it('does not tell a change that was seen once as seen at the end of the wait when the looks after it could not read the window: whether it still holds is not known', async () => {
+      const { run, task } = await watching([switched, readOf([], { unreadable: true })]);
+      const outcome = await run(task, 'wait_for_change', { seconds: SECONDS });
+      expect(outcome.status).toBe('done');
+      expect(outcome.observation).toContain('Something changed in the window');
+      expect(outcome.observation).toContain('button "Open" is disabled now.');
+      expect(outcome.observation).not.toContain('seen once, at the end of the wait');
+      expect(outcome.observation).toContain(
+        'seen once, and a look after it could not read the window',
+      );
+      expect(outcome.observation).toContain('not known whether it still holds');
+    });
+
+    it('tells a change as shown by two reads when a read that could not read the window came between them', async () => {
+      const { run, task } = await watching([switched, readOf([], { unreadable: true }), switched]);
+      const outcome = await run(task, 'wait_for_change', { seconds: SECONDS });
+      expect(outcome.observation).toContain('Something changed in the window');
+      expect(outcome.observation).toContain('button "Open" is disabled now.');
+      expect(outcome.observation).not.toContain('seen once');
+    });
+
+    it('tells a change that the last read showed as seen once, at the end of the wait, though a look before it could not read the window', async () => {
+      const renamed = readOf([SAVE, OPEN], { title: 'Saved - Notepad' });
+      const { run, task } = await watching([switched, readOf([], { unreadable: true }), renamed]);
+      const outcome = await run(task, 'wait_for_change', { seconds: 2 });
+      expect(outcome.observation).toContain('The title changed to "Saved - Notepad".');
+      expect(outcome.observation).toContain('seen once, at the end of the wait');
+      expect(outcome.observation).not.toContain('could not read the window');
+      expect(outcome.observation).not.toContain('button "Open" is disabled now.');
+    });
+
     it.each([
       ['truncated', { truncated: true }],
       ['text cut', { textCut: true }],
