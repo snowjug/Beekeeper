@@ -17,6 +17,7 @@ import {
   started,
   words,
   type FakeConnection,
+  type World,
 } from './support';
 
 interface Known {
@@ -30,10 +31,18 @@ function must(condition: boolean, what: string): void {
   if (!condition) throw new Error(what);
 }
 
+type SessionEvent = World['events'][number];
+
+/** The events after which a session is not what it was: what it does next is no longer what is being checked. */
+const endsTheConnection = (event: SessionEvent): boolean =>
+  event.type === 'closed' || event.type === 'disconnected' || event.type === 'error';
+
 /**
  * Whatever order the owner, the provider and the clock act in, the promises of the session hold: one live connection at most,
- * nothing written after the end, queues within their caps, no more played than was handed over, nothing heard after an
- * interruption until a new answer starts, and nothing left behind (timers, connections) once it has ended.
+ * nothing written after the end, queues within their caps, no more played than was handed over, nothing heard after the owner
+ * interrupts until a new answer starts, nothing left behind (timers, connections) once it has ended, and an interruption that
+ * the provider reports cuts the answer that it names and no other: what waits of an older answer is still heard, and a late
+ * one, about an answer that was played out to its end, cuts nothing.
  */
 propertyAsync(
   'keeps its promises through any order of what the owner, the provider and the clock do',
@@ -41,6 +50,8 @@ propertyAsync(
     const world = setup({ local: random.chance(0.5) });
     const known = new Map<string, Known>();
     const cancelled: string[] = [];
+    // The answers of this connection that the provider has ended.
+    const finished: string[] = [];
     let active: string | null = null;
     let muted = false;
     let counter = 0;
@@ -59,8 +70,15 @@ propertyAsync(
 
     const take = (afterInterruption: boolean): void => {
       const taken = world.session.takeAudio();
-      must(!afterInterruption || taken === null, 'audio was handed over after an interruption');
+      must(
+        !afterInterruption || taken === null,
+        'audio was handed over after the owner interrupted',
+      );
       if (taken === null) return;
+      must(
+        !cancelled.includes(taken.responseId),
+        `audio of ${taken.responseId}, which was cut, was handed over`,
+      );
       const entry = known.get(taken.responseId);
       must(entry !== undefined, `audio of an answer that nobody started: ${taken.responseId}`);
       if (entry !== undefined) entry.handedMs += taken.durationMs;
@@ -139,6 +157,7 @@ propertyAsync(
           const connection = live();
           if (connection === null || active === null) return;
           connection.emit(ended(active));
+          finished.push(active);
           active = null;
         },
       ],
@@ -162,14 +181,14 @@ propertyAsync(
         8,
         () => {
           // Whatever was handed to the player and not played out is still playing: an interruption has to mute it.
-          const expected =
-            world.session.stats().state === 'live'
-              ? [...held]
-                  .filter(
-                    ([id, playing]) => !cancelled.includes(id) && playing.played < playing.handed,
-                  )
-                  .map(([id]) => id)
-              : [];
+          const wasLive = world.session.stats().state === 'live';
+          const expected = wasLive
+            ? [...held]
+                .filter(
+                  ([id, playing]) => !cancelled.includes(id) && playing.played < playing.handed,
+                )
+                .map(([id]) => id)
+            : [];
           const traced = world.trace.length;
           const eventsBefore = world.events.length;
           world.session.interrupt();
@@ -179,6 +198,8 @@ propertyAsync(
               (event) => event.type === 'closed' && ['deadline', 'idle'].includes(event.reason),
             );
           if (expired) return;
+          // Every answer that was being heard or made is cut: nothing is heard until a new one starts.
+          if (wasLive) muted = true;
           const mutedIds = new Set(
             world.trace
               .slice(traced)
@@ -190,7 +211,7 @@ propertyAsync(
         },
       ],
       [
-        3,
+        6,
         () => {
           // Answers that come one after the other, short: some are played out as they come, the others are not.
           for (let count = random.int(5, 40); count > 0; count -= 1) {
@@ -202,6 +223,7 @@ propertyAsync(
             connection.emit(started(id));
             connection.emit(audio(id, 0, 20));
             connection.emit(ended(id));
+            finished.push(id);
             if (random.chance(0.5)) {
               take(false);
               for (const [handedId, playing] of [...held]) acknowledge(handedId, playing.handed);
@@ -210,12 +232,75 @@ propertyAsync(
         },
       ],
       [
-        3,
+        8,
         () => {
+          // The provider says that the answer which is being made was interrupted: that one is cut, and no other.
           const connection = live();
-          if (connection !== null && active !== null) {
-            connection.emit({ type: 'interrupted', responseId: active });
+          const entry = active === null ? undefined : known.get(active);
+          if (connection === null || active === null || entry === undefined) return;
+          const waitingBefore = world.session.stats().outputQueuedMs;
+          const eventsBefore = world.events.length;
+          const traced = world.trace.length;
+          connection.emit({ type: 'interrupted', responseId: active });
+          const news = world.events.slice(eventsBefore);
+          if (news.some(endsTheConnection)) return;
+          const cut = news.flatMap((event) =>
+            event.type === 'interrupted' ? [event.responseId] : [],
+          );
+          must(
+            cut.length === 1 && cut[0] === active,
+            `[${cut.join(', ')}] were cut when the provider named ${active}`,
+          );
+          for (const line of world.trace.slice(traced)) {
+            must(
+              line.split(':')[1] === active && !line.startsWith('cancel:'),
+              `${line}, when the provider named ${active} and had cut it itself`,
+            );
           }
+          // Of what waits to be heard, no more is gone than was left of that answer.
+          const waiting = world.session.stats().outputQueuedMs;
+          must(
+            waiting <= waitingBefore &&
+              waitingBefore - waiting <= entry.acceptedMs - entry.handedMs + 1e-6,
+            `${waitingBefore - waiting} ms of what waits went when ${active} was cut: it had ${entry.acceptedMs - entry.handedMs} at most`,
+          );
+        },
+      ],
+      [
+        4,
+        () => {
+          // The provider says, late, that an answer was interrupted which was played out to its end: nothing is left to cut.
+          const connection = live();
+          const playedOut = finished.filter((id) => {
+            const entry = known.get(id);
+            const playing = held.get(id);
+            return (
+              entry !== undefined &&
+              !cancelled.includes(id) &&
+              entry.acceptedMs === entry.handedMs &&
+              (playing === undefined || playing.played >= playing.handed)
+            );
+          });
+          if (connection === null || playedOut.length === 0) return;
+          const id = random.pick(playedOut);
+          const waitingBefore = world.session.stats().outputQueuedMs;
+          const eventsBefore = world.events.length;
+          const traced = world.trace.length;
+          connection.emit({ type: 'interrupted', responseId: id });
+          const news = world.events.slice(eventsBefore);
+          if (news.some(endsTheConnection)) return;
+          must(
+            !news.some((event) => event.type === 'interrupted'),
+            `an answer was cut, when ${id}, played out to its end, was said to be interrupted`,
+          );
+          must(
+            world.trace.length === traced,
+            `something was muted, cancelled or truncated, when ${id}, played out to its end, was said to be interrupted`,
+          );
+          must(
+            world.session.stats().outputQueuedMs === waitingBefore,
+            `what waits to be heard changed, when ${id}, played out to its end, was said to be interrupted`,
+          );
         },
       ],
       [4, () => world.session.touch()],
@@ -250,7 +335,6 @@ propertyAsync(
       for (; seen < world.events.length; seen += 1) {
         const event = world.events[seen];
         if (event?.type === 'interrupted') {
-          muted = true;
           cancelled.push(event.responseId);
           if (active === event.responseId) active = null;
         } else if (event?.type === 'turn' && event.phase === 'started') muted = false;
@@ -258,6 +342,7 @@ propertyAsync(
           // What belonged to that connection is gone with it: a late chunk of it is for nobody.
           active = null;
           cancelled.length = 0;
+          finished.length = 0;
           held.clear();
         }
       }
@@ -275,7 +360,7 @@ propertyAsync(
         stats.outputQueuedMs <= MAX_QUEUED_OUTPUT_MS,
         `${stats.outputQueuedMs} ms of answers wait`,
       );
-      must(!muted || stats.outputQueuedMs === 0, 'audio is queued after an interruption');
+      must(!muted || stats.outputQueuedMs === 0, 'audio is queued after the owner interrupted');
       for (const connection of world.provider.connections) {
         for (const write of connection.writes) {
           if (write.kind !== 'truncate') continue;

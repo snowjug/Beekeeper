@@ -1000,6 +1000,71 @@ describe('interrupting an answer', () => {
     ]);
   });
 
+  it('does not cut the answer that follows when the provider says, late, that one that was played out to its end was interrupted', async () => {
+    const world = setup();
+    const connection = await openLive(world);
+    connection.emit(started('old'));
+    connection.emit(audio('old', 0, 100));
+    connection.emit(ended('old'));
+    world.session.takeAudio();
+    world.session.ackPlayed('old', 100);
+    connection.emit(started('new'));
+    connection.emit(audio('new', 0, 100));
+    connection.emit({ type: 'interrupted', responseId: 'old' });
+    expect(world.trace).toEqual([]);
+    expect(connection.writes).toEqual([]);
+    expect(eventsOf(world, 'interrupted')).toEqual([]);
+    expect(eventsOf(world, 'error')).toEqual([]);
+    expect(world.session.takeAudio()).toMatchObject({ responseId: 'new', sequence: 0 });
+  });
+
+  it('cuts only the answer that the provider says was interrupted, and what is queued of it: another that waits to be heard goes on', async () => {
+    const world = setup();
+    const connection = await openLive(world);
+    connection.emit(started('old'));
+    connection.emit(audio('old', 0, 500));
+    connection.emit(audio('old', 1, 500));
+    connection.emit(ended('old'));
+    connection.emit(started('new'));
+    connection.emit(audio('new', 0, 500));
+    // The first piece of the old answer is with the player, and part of it was played; the second waits in the queue.
+    world.session.takeAudio();
+    world.session.ackPlayed('old', 200);
+    connection.emit({ type: 'interrupted', responseId: 'old' });
+    expect(world.trace).toEqual(['mute:old', 'truncate:old:200']);
+    expect(eventsOf(world, 'interrupted')).toEqual([
+      { type: 'interrupted', responseId: 'old', playedMs: 200 },
+    ]);
+    expect(world.session.stats().outputQueuedMs).toBe(500);
+    expect(world.session.takeAudio()).toMatchObject({ responseId: 'new', sequence: 0 });
+    // The new answer is still one to cut: what the owner asks for finds it.
+    world.session.interrupt();
+    expect(world.trace).toEqual([
+      'mute:old',
+      'truncate:old:200',
+      'mute:new',
+      'cancel:new',
+      'truncate:new:0',
+    ]);
+  });
+
+  it('cuts the answer that the provider names when it is still being made and nothing of it was played, and no other', async () => {
+    const world = setup();
+    const connection = await openLive(world);
+    connection.emit(started('old'));
+    connection.emit(audio('old', 0, 100));
+    connection.emit(ended('old'));
+    world.session.takeAudio();
+    world.session.ackPlayed('old', 100);
+    connection.emit(started('new'));
+    connection.emit(audio('new', 0, 100));
+    connection.emit({ type: 'interrupted', responseId: 'new' });
+    expect(world.trace).toEqual(['mute:new', 'truncate:new:0']);
+    expect(world.session.takeAudio()).toBeNull();
+    connection.emit(audio('new', 1, 100));
+    expect(world.session.takeAudio()).toBeNull();
+  });
+
   it('is a protocol failure when the provider reports the interruption of an answer it never started', async () => {
     const world = setup();
     const connection = await openLive(world);

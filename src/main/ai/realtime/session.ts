@@ -562,9 +562,11 @@ class Session implements RealtimeSession {
       this.fail('protocol');
       return;
     }
-    if (answer.state === 'cancelled') return;
+    // The provider names the answer that was interrupted: that one is cut and no other. What it says late of one that was played
+    // out to its end, or cut already, is about nothing that is left to cut, and the answer that came after it is left alone.
+    if (!unfinished(answer)) return;
     // The provider has cut it already: only the owner is muted, and the provider is told what was played.
-    this.cut(false);
+    this.cut(false, [answer]);
   }
 
   // ---- what is played --------------------------------------------------------------------------------------------------
@@ -597,17 +599,22 @@ class Session implements RealtimeSession {
   }
 
   /**
-   * Cuts every answer that is still being heard or made: the owner is muted, what is queued is thrown away, and then the
-   * provider is told, answer by answer, to stop it (unless it stopped it itself) and what was played of it. The session
-   * stays as it is: the microphone, the clocks and the connection are not touched.
+   * Cuts the answers that are given, or every answer that is still being heard or made: the owner is muted, what is queued of
+   * them is thrown away (and nothing that is queued of another), and then the provider is told, answer by answer, to stop it
+   * (unless it stopped it itself) and what was played of it. The session stays as it is: the microphone, the clocks and the
+   * connection are not touched.
    */
-  private cut(cancelRemote: boolean): void {
-    const targets = this.answers.filter(unfinished);
+  private cut(cancelRemote: boolean, only?: readonly Answer[]): void {
+    const targets = only ?? this.answers.filter(unfinished);
     if (targets.length === 0) return;
     for (const answer of targets) this.mute(answer.id);
-    this.output = [];
-    this.outputSamples = 0;
-    for (const answer of this.answers) answer.queuedSamples = 0;
+    const ids = new Set(targets.map((answer) => answer.id));
+    this.output = this.output.filter((queued) => !ids.has(queued.answerId));
+    this.outputSamples = this.output.reduce(
+      (total, queued) => total + queued.chunk.samples.length,
+      0,
+    );
+    for (const answer of targets) answer.queuedSamples = 0;
     for (const answer of targets) answer.state = 'cancelled';
     for (const answer of targets) {
       this.emit({
