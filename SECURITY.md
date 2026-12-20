@@ -131,8 +131,10 @@ architecture is built around "renderers cannot do anything the main process has 
   memory for three seconds and never written; what was scheduled to play is held in memory only until the speech is over), by a detector that has no recogniser, no network and no storage: nothing it
   hears is read, written or sent until it decides that a voice is over the answer, and then only what the microphone gave since
   that voice began (kept in memory, 1.2 seconds at the most, the first 0.3 of them from just before the detector was sure of
-  the voice, and never written) goes to the
-  recogniser, as the start of the next request, which is a request like any other (it is Guardian that holds what it asks
+  the voice, and never written) goes to the recogniser, together with what the microphone hears while the recogniser is made
+  ready (kept in memory in the same way, 3 seconds in all at the most, and handed over as soon as it is there), as the start of
+  the next request, which is a request like any other: with Azure Speech as the recogniser it goes to Azure as any request does
+  (it is Guardian that holds what it asks
   for, and a voice is never a way to approve anything). The microphone that listens over an answer is let go of when the answer is
   over, at any stop, when the conversation ends (ten minutes after it began, even while an answer is spoken), when a question of
   Guardian opens, and when the detector or the sound that it needs cannot be had; a microphone that cannot be opened, a voice

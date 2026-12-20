@@ -28,8 +28,11 @@ talking (Settings > Voice, off by default, natural voice only) - while Beekeeper
 listens on this PC to whether a voice is over the answer, with the same indicators (the glow, the tray icon and the bar), and
 reads, saves and sends nothing of what it hears unless it decides that you are speaking; what you say then is a request like any
 other. To tell your voice from the echo of the answer it keeps the last three seconds of what Beekeeper itself played, and at
-most 1.2 seconds of what the microphone heard while it is judged, in memory only: neither is saved or sent, and they are
-forgotten when the answer ends. The wake word listens
+most 1.2 seconds of what the microphone heard while it is judged, in memory only: neither is ever saved, and while it is judged
+neither is sent anywhere; they are forgotten when the answer ends with no voice over it. When a voice does cut the answer, that
+voice (the 1.2 seconds at the most, the first 0.3 of them from before it was told) and what the microphone hears until the
+recognizer you chose is ready (3 seconds in all at the most) are given to that recognizer as the start of your request, like what
+you say after it: they go to a service only if that recognizer is in the cloud (Azure Speech), and they are never saved. The wake word listens
 locally and forwards audio to the recognizer only while someone is speaking, and acts only on a finished result. The speech models are loaded into memory
 only while you use them and are released after three idle minutes.
 

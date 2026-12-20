@@ -168,7 +168,10 @@ All notable changes to Beekeeper are documented here. The format follows
   open (the glow, the tray icon and the bar show it, and no sound tells it), and a detector that runs on this PC and has no
   recogniser judges whether a voice is over the answer against what Beekeeper itself played; when it decides that there is, the
   answer stops and the microphone goes on as the capture of your request, from the start of your sentence, with no sound over
-  your voice, and a voice that is over just after it cut the answer ("no", "stop") is heard all the same. A cut that was no voice
+  your voice, and a voice that is over just after it cut the answer ("no", "stop") is heard all the same. The voice that cut the
+  answer (1.2 seconds of the microphone at the most) and what the microphone hears until the recognizer is ready (3 seconds in
+  all at the most) are given to the recognizer as the start of your request, to Azure when that is the recognizer, and are never
+  saved; what is kept while a voice is only judged is forgotten when the answer ends with none. A cut that was no voice
   ends the conversation after eight seconds, like a wait that nobody answers; what you say after a cut is the next request, and
   the answer to it can be talked over as well. It is for a conversation only, never for a single request, and the Windows voice,
   Azure and ElevenLabs are never listened over (the first two give no sound to judge by, the third is not tried); the switch is
