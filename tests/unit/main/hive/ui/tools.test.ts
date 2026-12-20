@@ -1055,6 +1055,15 @@ describe('waiting for a change', () => {
       expect(outcome.observation).not.toContain('Nothing changed');
     });
 
+    it('does not say that controls are gone when the later read has fewer because a step of it failed: they may be the ones that could not be read', async () => {
+      const { run, task } = await watching([readOf([], { failed: true })]);
+      const outcome = await run(task, 'wait_for_change', { seconds: SECONDS });
+      expect(outcome.observation).not.toContain('Gone:');
+      expect(outcome.observation).not.toContain('Something changed');
+      expect(outcome.observation).toContain('not known whether the rest changed');
+      expect(outcome.observation).not.toContain('Nothing changed');
+    });
+
     it('does not say that nothing changed when the read it began from was cut short', async () => {
       const { run, task } = await watching([same], {
         baseline: readOf([SAVE, OPEN], { truncated: true }),

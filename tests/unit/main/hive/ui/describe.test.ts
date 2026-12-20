@@ -594,6 +594,33 @@ describe('what changed between two reads of a window', () => {
       ]);
     });
 
+    describe('and a step of one of them failed', () => {
+      type Reads = [UiWindow, UiWindow];
+      const failedRead = (read: UiWindow): UiWindow => ({ ...read, failed: true });
+
+      it.each([
+        ['gone', 'the later read', (): Reads => [before, failedRead(fewer({}))]],
+        ['gone', 'the earlier read', (): Reads => [failedRead(before), fewer({})]],
+        ['new', 'the later read', (): Reads => [fewer({}), failedRead(copy())]],
+        ['new', 'the earlier read', (): Reads => [failedRead(fewer({})), copy()]],
+      ])(
+        'does not say that a control is %s when %s had a step that failed: it may be the one that could not be read',
+        (_what, _which, make) => {
+          const changes = changesBetween(...make());
+          expect(changes.strong).toEqual([]);
+          expect(changes.weak).toContain(NOT_WHOLE);
+        },
+      );
+
+      it('does not say where the focus went when the earlier read had a step that failed and shows none that had it', () => {
+        const unfocused: UiWindow = {
+          ...failedRead(before),
+          controls: before.controls.map((one) => ({ ...one, focused: false })),
+        };
+        expect(changesBetween(unfocused, copy()).strong).toEqual([]);
+      });
+    });
+
     describe('and the words of the window are not all in a read', () => {
       const body = { control: 'Body', text: 'Unchanged words' };
       const save = control('Save');
