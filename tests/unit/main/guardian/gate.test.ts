@@ -291,12 +291,17 @@ describe('a step that needs the human', () => {
         taskId: 't',
         actor: 'queen',
         onWaiting: () => {
-          throw new Error('listener broke');
+          throw new Error('the card of Project Firefly for jane could not be shown');
         },
       });
       const execute = vi.fn(() => Promise.resolve('ok'));
       expect(await task.run(click, execute)).toMatchObject({ status: 'done', value: 'ok' });
-      expect(logger.warn).toHaveBeenCalled();
+      expect(logger.warn).toHaveBeenCalledWith(
+        'The listener of a task that waits for the user failed',
+        expect.stringMatching(/^Error\b/),
+      );
+      // The log stays on the disk, also for a private session, and a task's words are not in it (PRIVACY.md).
+      expect(JSON.stringify(logger.warn.mock.calls)).not.toMatch(/Firefly|jane/);
     });
   });
 
@@ -503,6 +508,24 @@ describe('a step that fails', () => {
 });
 
 describe('no audit, no action', () => {
+  it('tells the log of the program what kind of failure the audit log had, and none of its words', async () => {
+    const { guardian, storage, logger } = setup(allowNotepad);
+    const append = vi.spyOn(storage, 'append').mockImplementation(() => {
+      throw new Error('EPERM: open C:\\Users\\jane\\Project Firefly\\audit.log');
+    });
+    const task = guardian.beginTask({ taskId: 't', actor: 'queen' });
+    expect(await task.run(click, vi.fn())).toMatchObject({
+      status: 'denied',
+      decision: { code: 'audit-failed' },
+    });
+    expect(logger.error).toHaveBeenCalledWith(
+      'The audit log could not be written',
+      expect.stringMatching(/^AuditWriteError\b/),
+    );
+    expect(JSON.stringify(logger.error.mock.calls)).not.toMatch(/Firefly|jane|EPERM/);
+    append.mockRestore();
+  });
+
   it('refuses a step when the decision cannot be written down, then recovers', async () => {
     const { guardian, storage } = setup(allowNotepad);
     const task = guardian.beginTask({ taskId: 't', actor: 'queen' });

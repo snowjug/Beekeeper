@@ -6,6 +6,7 @@
  * A model can ask; only this code can allow.
  */
 import { randomBytes } from 'node:crypto';
+import { failureForLog } from '@shared/failure';
 import type { ActionKind, Capability } from '@shared/guardian/actions';
 import type { AuditRecord } from '@shared/guardian/audit';
 import {
@@ -533,7 +534,10 @@ class Task implements GuardTask {
     try {
       this.info.onWaiting?.(waiting);
     } catch (error) {
-      this.logger.warn('The listener of a task that waits for the user failed', error);
+      this.logger.warn(
+        'The listener of a task that waits for the user failed',
+        failureForLog(error),
+      );
     }
   }
 
@@ -549,7 +553,7 @@ class Task implements GuardTask {
       }
       return true;
     } catch (error) {
-      this.logger.error('The audit log could not be written', error);
+      this.logger.error('The audit log could not be written', failureForLog(error));
       return false;
     }
   }

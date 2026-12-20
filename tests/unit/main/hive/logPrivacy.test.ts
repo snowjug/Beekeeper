@@ -20,8 +20,6 @@ const LOOKED_AT = [
   'src/main/assistant',
   'src/main/services/confirmation.ts',
 ];
-/** What is not looked at while another change is still making it right. */
-const LEFT_OUT = ['src/main/guardian/gate.ts'];
 
 /** What names a failure, or its words: handed to a logger as it is, any of them is written to the disk. */
 const FAILURE_WORDS = /\b(?:error|err|e|reason|cause|message|stack)\b/;
@@ -141,9 +139,9 @@ function sourcesIn(path: string): string[] {
 
 /** The files whose calls of a logger are looked at, as paths from the root of the repository. */
 function filesLookedAt(): string[] {
-  return LOOKED_AT.flatMap((path) => sourcesIn(join(ROOT, path)))
-    .map((file) => relative(ROOT, file).replaceAll('\\', '/'))
-    .filter((file) => !LEFT_OUT.includes(file));
+  return LOOKED_AT.flatMap((path) => sourcesIn(join(ROOT, path))).map((file) =>
+    relative(ROOT, file).replaceAll('\\', '/'),
+  );
 }
 
 describe('the checker of the calls of a logger', () => {
@@ -195,17 +193,17 @@ describe('the log of the agent layer, the guardian, the confirmations and the as
     expect(found).toEqual([]);
   });
 
-  it('looks at every folder and file that it names, and at nothing that is left out', () => {
+  it('looks at every folder and file that it names', () => {
     const files = filesLookedAt();
     for (const named of [
       'src/main/hive/queen/queen.ts',
       'src/main/guardian/audit.ts',
+      'src/main/guardian/gate.ts',
       'src/main/guardian/stop.ts',
       'src/main/assistant/assistantService.ts',
       'src/main/services/confirmation.ts',
     ]) {
       expect(files).toContain(named);
     }
-    for (const left of LEFT_OUT) expect(files).not.toContain(left);
   });
 });
