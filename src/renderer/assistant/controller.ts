@@ -81,6 +81,8 @@ export function statusCard(
  */
 export class AssistantController {
   private autoCloseTimer: number | null = null;
+  /** Puts the error orb out: one timer for the error that is shown, so that an older error cannot put out a newer one. */
+  private errorTimer: number | null = null;
   private recallOffset = -1;
   private recallDraft = '';
   /** When the bar last went away: a task that ended after that is one the user has not seen. */
@@ -342,8 +344,11 @@ export class AssistantController {
       failed.setOrb('error');
       failed.addCards([card]);
       this.voice.playEarcon('error');
-      // Only the error is put out: whatever took the orb meanwhile (a capture that began) keeps it.
-      window.setTimeout(() => {
+      // Only the error is put out: whatever took the orb meanwhile (a capture that began) keeps it. The timer of an error that was
+      // shown before is let go of: it would put this one out at the time of the older one, and not after its own 900 ms.
+      if (this.errorTimer !== null) window.clearTimeout(this.errorTimer);
+      this.errorTimer = window.setTimeout(() => {
+        this.errorTimer = null;
         const now = this.store.getState();
         if (now.orb === 'error') now.setOrb('idle');
       }, 900);

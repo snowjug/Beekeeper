@@ -382,3 +382,49 @@ describe('the answer that streams to a bar that is not there any more', () => {
     bar.stop();
   });
 });
+
+describe('the orb of a request that failed', () => {
+  const orb = () => useAssistantStore.getState().orb;
+  const failing = {
+    'assistant:submit': () => Promise.reject(new Error('the model cannot be reached')),
+  };
+
+  it('shows the error for 900 ms, and then goes quiet', async () => {
+    vi.useFakeTimers();
+    const bar = await startBar(failing);
+    await bar.controller.submit('what time is it', 'text');
+    expect(orb()).toBe('error');
+    await vi.advanceTimersByTimeAsync(899);
+    expect(orb()).toBe('error');
+    await vi.advanceTimersByTimeAsync(1);
+    expect(orb()).toBe('idle');
+    bar.stop();
+  });
+
+  it('shows a newer error for its own 900 ms: the timer of the older one does not put it out', async () => {
+    vi.useFakeTimers();
+    const bar = await startBar(failing);
+    await bar.controller.submit('what time is it', 'text');
+    await vi.advanceTimersByTimeAsync(800);
+    await bar.controller.submit('and the date', 'text');
+    expect(orb()).toBe('error');
+    // 900 ms after the first failure, and 100 ms after the second.
+    await vi.advanceTimersByTimeAsync(100);
+    expect(orb()).toBe('error');
+    await vi.advanceTimersByTimeAsync(799);
+    expect(orb()).toBe('error');
+    await vi.advanceTimersByTimeAsync(1);
+    expect(orb()).toBe('idle');
+    bar.stop();
+  });
+
+  it('leaves the orb to what took it while the error was shown: only the error is put out', async () => {
+    vi.useFakeTimers();
+    const bar = await startBar(failing);
+    await bar.controller.submit('what time is it', 'text');
+    act(() => useAssistantStore.getState().setOrb('listening'));
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(orb()).toBe('listening');
+    bar.stop();
+  });
+});
