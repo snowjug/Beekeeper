@@ -50,10 +50,35 @@ export interface MicSession {
 
 const SAMPLE_RATE = 16_000;
 
+/** What a microphone that is being opened holds. Until a session is returned nobody but `openMic` can let go of it. */
+interface Held {
+  stream: MediaStream;
+  context: AudioContext | null;
+  nodes: AudioNode[];
+}
+
+/** A step of letting go that fails neither keeps the next ones from being done nor replaces the error that is on its way. */
+function attempt(step: () => void): void {
+  try {
+    step();
+  } catch {
+    // Nothing more can be done about it.
+  }
+}
+
+/** Lets go of all that is held: the nodes, every track of the stream and the context. */
+function letGo(held: Held): void {
+  for (const node of held.nodes) attempt(() => node.disconnect());
+  for (const track of held.stream.getTracks()) attempt(() => track.stop());
+  const { context } = held;
+  if (context) attempt(() => void context.close().catch(() => undefined));
+}
+
 /**
  * Opens the selected microphone (getUserMedia) and exposes (a) an analyser level for the orb and
  * waveform and (b) 100 ms Float32 chunks from an AudioWorklet for the recognizer. Everything is
- * released by `stop()` so the mic is only active while listening (spec 6).
+ * released by `stop()` so the mic is only active while listening (spec 6), and by `openMic` itself
+ * when something fails after the stream was given: the error that is thrown is that of the step that failed.
  */
 export async function openMic(deviceId: string): Promise<MicSession> {
   let stream: MediaStream;
@@ -72,32 +97,50 @@ export async function openMic(deviceId: string): Promise<MicSession> {
     throw toMicError(error);
   }
 
+  const held: Held = { stream, context: null, nodes: [] };
+  try {
+    return await startCapture(held);
+  } catch (error) {
+    letGo(held);
+    throw error;
+  }
+}
+
+/** What comes after the stream: the context, the capture module, the nodes and the session. What fails here is let go of by the caller. */
+async function startCapture(held: Held): Promise<MicSession> {
+  const { stream } = held;
+  const hold = <T extends AudioNode>(node: T): T => {
+    held.nodes.push(node);
+    return node;
+  };
+
   let context: AudioContext;
   try {
     context = new AudioContext({ sampleRate: SAMPLE_RATE, latencyHint: 'interactive' });
   } catch {
     context = new AudioContext({ latencyHint: 'interactive' });
   }
+  held.context = context;
 
   try {
     await context.audioWorklet.addModule(captureWorkletUrl);
   } catch (error) {
-    stream.getTracks().forEach((track) => track.stop());
-    void context.close();
     throw new MicError('unknown', error instanceof Error ? error.message : 'Audio capture failed.');
   }
   if (context.state === 'suspended') await context.resume();
 
-  const source = context.createMediaStreamSource(stream);
-  const analyser = context.createAnalyser();
+  const source = hold(context.createMediaStreamSource(stream));
+  const analyser = hold(context.createAnalyser());
   analyser.fftSize = 1024;
   analyser.smoothingTimeConstant = 0;
-  const worklet = new AudioWorkletNode(context, 'beekeeper-capture', {
-    numberOfInputs: 1,
-    numberOfOutputs: 1,
-    outputChannelCount: [1],
-  });
-  const mute = context.createGain();
+  const worklet = hold(
+    new AudioWorkletNode(context, 'beekeeper-capture', {
+      numberOfInputs: 1,
+      numberOfOutputs: 1,
+      outputChannelCount: [1],
+    }),
+  );
+  const mute = hold(context.createGain());
   mute.gain.value = 0;
   source.connect(analyser);
   source.connect(worklet);
@@ -126,10 +169,7 @@ export async function openMic(deviceId: string): Promise<MicSession> {
       stopped = true;
       listeners.clear();
       worklet.port.onmessage = null;
-      source.disconnect();
-      worklet.disconnect();
-      stream.getTracks().forEach((track) => track.stop());
-      void context.close();
+      letGo(held);
     },
   };
 }

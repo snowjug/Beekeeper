@@ -4,9 +4,15 @@ import type { WorkerConfig, WorkerStatus } from '@shared/ipc/types';
 import { silentLogger } from '@shared/logger';
 import { SettingsSchema } from '@shared/settings';
 import { WakeWordController } from '@main/wake/controller';
-import { MIC_ERROR_HELP, MicError, type MicSession } from '@renderer/lib/voice/mic';
+import {
+  MIC_ERROR_HELP,
+  MicError,
+  openMic as openRealMic,
+  type MicSession,
+} from '@renderer/lib/voice/mic';
 import type { WakeRecognitionHandlers } from '@renderer/worker/WakeRecognition';
 import { WakeWorker, type WakeListener, type WakeWorkerDeps } from '@renderer/worker/WakeWorker';
+import { microphoneWorld, type MicFails, type MicWorld } from '../voice/micWorld';
 import { chunk, createFakeMic, type FakeMic } from '../dictation/testUtils';
 
 /**
@@ -63,7 +69,11 @@ const config = (change: Partial<WorkerConfig> = {}): WorkerConfig => ({
   ...change,
 });
 
-function setup(onStatus?: (status: WorkerStatus) => void) {
+function setup(
+  onStatus?: (status: WorkerStatus) => void,
+  /** The real adapter, over a browser of fakes, in place of the fake microphone. */
+  realOpenMic?: WakeWorkerDeps['openMic'],
+) {
   const invoke = vi.fn((channel: string, payload?: unknown) => {
     if (channel === 'voice:workerStatus') onStatus?.(payload as WorkerStatus);
     return Promise.resolve(undefined);
@@ -77,7 +87,7 @@ function setup(onStatus?: (status: WorkerStatus) => void) {
     return Promise.resolve(mic.session);
   });
   const deps: WakeWorkerDeps = {
-    openMic,
+    openMic: realOpenMic ?? openMic,
     listen: (_models, modelUrl, grammar, handlers) => {
       const listening = new FakeListening(modelUrl, JSON.parse(grammar) as string[], handlers);
       listenings.push(listening);
@@ -453,4 +463,63 @@ describe('WakeWorker run by the controller of the main process', () => {
     expect(mics).toHaveLength(2);
     expect(armed.at(-1)).toBe(true);
   });
+});
+
+describe('WakeWorker over the real microphone adapter', () => {
+  let world: MicWorld | null = null;
+
+  afterEach(() => {
+    world?.restore();
+    world = null;
+  });
+
+  it.each([
+    [
+      'the audio context cannot be resumed',
+      { resume: new Error('The context cannot be resumed.') },
+    ],
+    ['the capture node cannot be made', { worklet: new Error('The capture node cannot be made.') }],
+  ] as Array<[string, MicFails]>)(
+    'lets the microphone go and leaves the tray icon idle, with the error told, when %s',
+    async (_step, fails) => {
+      const mic = microphoneWorld(fails);
+      world = mic;
+      mic.install();
+      const armed: boolean[] = [];
+      let controller: WakeWordController | null = null;
+      const { worker, states } = setup((status) => controller?.handleStatus(status), openRealMic);
+      controller = new WakeWordController({
+        getSettings: () =>
+          SettingsSchema.parse({ voice: { wakeWord: true, micDeviceId: 'mic-1' } }),
+        modelUrl: () => 'beekeeper://app/models/m',
+        worker: {
+          run: (workerConfig, paused) => {
+            worker.setConfig(workerConfig);
+            worker.setPaused(paused);
+          },
+          stop: () => worker.dispose(),
+        },
+        publish: () => undefined,
+        setArmed: (value) => armed.push(value),
+        wake: () => undefined,
+        batterySaverOn: () => Promise.resolve(false),
+        logger: silentLogger,
+      });
+
+      controller.evaluate();
+      await settle();
+
+      const reported = states().map(({ state }) => state);
+      expect(reported.at(-1)).toBe('error');
+      expect(reported).not.toContain('armed');
+      expect(armed).not.toContain(true);
+      // The controller gives the worker its config and then its pause, and the worker tries again at once: every try
+      // that was made let go of what it got, since the fakes hand out the same stream each time.
+      const tries = mic.getUserMedia.mock.calls.length;
+      expect(tries).toBeGreaterThan(0);
+      expect(mic.contexts).toHaveLength(tries);
+      for (const track of mic.tracks) expect(track.stop).toHaveBeenCalledTimes(tries);
+      for (const context of mic.contexts) expect(context.closes).toBe(1);
+    },
+  );
 });
