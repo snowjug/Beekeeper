@@ -464,6 +464,17 @@ describe('reading the window in front', () => {
     expect(reader.calls[0]?.target.id).toBe(pinned.id);
   });
 
+  it('reads the first window that does not lie over the others while the bar has the keys, though a pinned window is behind it: the bar takes the keys when it is shown, by the hotkey and by the wake word alike (c-docs 035008 F2)', async () => {
+    const bar = win('beekeeper', 'Beekeeper', SCREEN_BOUNDS, { own: true, topmost: true });
+    const pinned = win('calc', 'Calculator', SCREEN_BOUNDS, { topmost: true });
+    const notepad = win('notepad', 'Untitled - Notepad');
+    const windows = new FakeWindows([bar, pinned, notepad]);
+    windows.front = bar;
+    const { run, task, reader } = await started({ windows });
+    expect((await run(task, 'read_window')).status).toBe('done');
+    expect(reader.calls[0]?.target.id).toBe(notepad.id);
+  });
+
   it('does not take a mark that lets every click through for the window of the user, though it says that it has the keys', async () => {
     const mark = win('deskdive', 'mark', SCREEN_BOUNDS, { clickThrough: true, topmost: true });
     const notepad = win('notepad', 'Untitled - Notepad');
