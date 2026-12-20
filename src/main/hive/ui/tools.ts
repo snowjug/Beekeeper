@@ -92,6 +92,13 @@ export interface UiToolsHost {
    * which stop or takeover of its session it is in (a mark that is only compared).
    */
   desktop: Pick<DesktopPort, 'show' | 'peek' | 'interruptions'>;
+  /**
+   * Whether the user does the steps themselves (a task that only shows the way and waits for them): they touch the mouse and
+   * the keyboard as is expected, and the engine that pauses itself at a touch is let go on at once, so that a touch is no
+   * takeover of what is read, and a wait for a step of theirs does not end at it. A stop is one all the same. Absent: the user
+   * does not do the steps, and a touch is a takeover.
+   */
+  userDrives?: () => boolean;
   /** Whether a window may be looked at: one that never is is neither read nor named. */
   mayLookAt: (window: WindowInfo) => boolean;
   /** Whether the user still allows the screen to be used for tasks, right now. */
@@ -230,7 +237,8 @@ export function createUiTools(host: UiToolsHost): UiTools {
    * while a read was under way, or since the mark `since` was taken. The engine says so at once when it is asked, whatever
    * the watch of the task has heard of it so far; it is asked without being started, and one that is not running, or does
    * not answer, says nothing: that is no news. A takeover that was given back since is told apart from one that goes on:
-   * the first is not the watch's to hear of again. What was read while the user had the screen is not used.
+   * the first is not the watch's to hear of again. What was read while the user had the screen is not used. A user who does
+   * the steps themselves touches the screen as is expected: only a stop is news then.
    */
   async function takenOver(
     signal: AbortSignal,
@@ -239,8 +247,10 @@ export function createUiTools(host: UiToolsHost): UiTools {
     if (host.desktop.peek === undefined) return null;
     try {
       const state = await host.desktop.peek(signal);
-      if (state === 'paused' || state === 'stopped') return state;
       if (state === null) return null;
+      if (state === 'stopped') return state;
+      if (host.userDrives?.() === true) return null;
+      if (state === 'paused') return state;
       const now = stopsHeard();
       return since !== null && now !== null && now !== since ? 'given back' : null;
     } catch {
