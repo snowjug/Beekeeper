@@ -206,7 +206,8 @@ All notable changes to Beekeeper are documented here. The format follows
 - An answer to a question of the task planner now says which question it is for, and is taken only for the one that is open.
   Before, a second press of Send, or words that were meant for a question that was already answered, could be taken for the
   answer to the next question that the task asked. The field of the question is also empty again for each new question,
-  where what you had typed for the one before stayed in it.
+  where what you had typed for the one before stayed in it, and the form takes one answer: after Send or Skip its field and
+  buttons are still.
 - Guardian's list of programs that are never touched, and the "never touch" and "ask first" rules of Settings >
   Guardian, now also hold when a task names a program in other words than Windows does. Before, a task that asked to
   open "Task Manager", "Command Prompt", "Registry Editor", "Git Bash" or "Windows Terminal" was not recognised as
