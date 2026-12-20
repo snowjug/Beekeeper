@@ -9,6 +9,7 @@ import '../styles/index.css';
 import { App } from './App';
 import { ControllerContext } from './context';
 import { AssistantController } from './controller';
+import { createBargeSupport } from './voice/bargeSupport';
 import { createVoiceSystem } from './voice/system';
 
 const bridge = getBridge('assistant');
@@ -35,6 +36,8 @@ const voice = createVoiceSystem({
   bridge,
   submit: (text, superseded) => controller.submit(text, 'voice', superseded),
   answer: (taskId, questionId, text) => controller.answerTask(taskId, questionId, text),
+  // What a voice over an answer is told from the answer by (off unless Interrupt by talking is on, and then for a conversation only).
+  barge: createBargeSupport(),
 });
 const controller: AssistantController = new AssistantController(bridge, voice.hooks);
 void controller.start();

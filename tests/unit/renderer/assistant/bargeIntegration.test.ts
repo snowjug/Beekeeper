@@ -1,6 +1,7 @@
 /**
  * The pieces of talking over an answer that the tests of each of them put fakes in place of, together: the ring of what was
- * played, what the player tells it (`PlayedReference`), the monitor that joins them to the microphone, and the detector. The
+ * played and the detector (made as the page makes them: `createBargeSupport`), what the player tells the ring
+ * (`PlayedReference`) and the monitor that joins them to the microphone. The
  * signals are made up (tests/unit/support/bargeFixtures.ts: an answer, its echo in a room, noise, a voice over it), so what they
  * show is that the pieces fit and in what order, and how much of a voice is handed over, and not how a real room sounds.
  */
@@ -10,8 +11,8 @@ import {
   BargeMonitor,
   type ReferenceTap,
 } from '@renderer/assistant/voice/bargeMonitor';
+import { createBargeSupport } from '@renderer/assistant/voice/bargeSupport';
 import { PlayedReference } from '@renderer/assistant/voice/playedReference';
-import { BargeDetector, ReferenceRing } from '@renderer/lib/voice/barge';
 import { framesOf, scenario, type ScenarioOptions } from '../../support/bargeFixtures';
 
 const RATE = 16_000;
@@ -37,8 +38,8 @@ function listen(
   told: 'at once' | 'by sentences' = 'at once',
 ): Run {
   const scn = scenario(seed, options);
-  const ring = new ReferenceRing();
-  const played = new PlayedReference(ring);
+  const support = createBargeSupport();
+  const played = new PlayedReference(support.ring);
   if (told === 'at once') {
     played.add(scn.reference, RATE, 0, 1);
   } else {
@@ -57,7 +58,7 @@ function listen(
   const tap: ReferenceTap = played;
   const monitor = new BargeMonitor({
     ...BARGE_MONITOR_DEFAULTS,
-    detector: new BargeDetector(),
+    detector: support.createDetector(),
     ring: tap,
     now: () => nowMs,
     onCut: (frames) => {
