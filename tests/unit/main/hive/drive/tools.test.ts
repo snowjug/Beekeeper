@@ -119,6 +119,12 @@ class FakeDesktop implements DesktopPort {
   readonly actSignals: AbortSignal[] = [];
   /** Steps stay under way until the signal that they were given ends them. */
   actsHang = false;
+  /** Looks stay under way until the signal that they were given ends them. */
+  looksHang = false;
+  /** Marks stay under way until the signal that they were given ends them. */
+  showsHang = false;
+  /** How many looks and marks are under way, waiting for their signal. */
+  hanging = 0;
   /** Runs while a step is under way, as something that happens to the user's screen meanwhile does. */
   whileActing: (() => void) | null = null;
   /** Runs while a picture is being taken, as something that happens to the user's settings meanwhile does. */
@@ -134,9 +140,20 @@ class FakeDesktop implements DesktopPort {
     return this.screens[Math.min(this.index, this.screens.length - 1)] ?? screen('none');
   }
 
-  observe(_signal: AbortSignal, options?: ObserveOptions): Promise<ScreenView> {
+  /** A request that the engine has and does not answer: the signal that it was given ends it, as a stop does. */
+  private untilEnded<T>(signal: AbortSignal | undefined): Promise<T> {
+    this.hanging += 1;
+    return new Promise<T>((_resolve, reject) => {
+      const ended = (): void => reject(new DesktopError('stopped', 'The request was stopped.'));
+      if (signal?.aborted === true) ended();
+      else signal?.addEventListener('abort', ended, { once: true });
+    });
+  }
+
+  observe(signal: AbortSignal, options?: ObserveOptions): Promise<ScreenView> {
     this.observed.push(options);
     this.whileObserving?.();
+    if (this.looksHang) return this.untilEnded(signal);
     const failure = this.observeFailures.shift();
     if (failure !== undefined) return Promise.reject(failure);
     if (this.observeError !== null) return Promise.reject(this.observeError);
@@ -170,8 +187,9 @@ class FakeDesktop implements DesktopPort {
     return Promise.resolve('done');
   }
 
-  show(shapes: readonly Shape[]): Promise<void> {
+  show(shapes: readonly Shape[], signal?: AbortSignal): Promise<void> {
     this.whileShowing?.();
+    if (this.showsHang) return this.untilEnded(signal);
     if (shapes.length === 0 && this.clearError !== null) return Promise.reject(this.clearError);
     if (shapes.length > 0 && this.drawError !== null) return Promise.reject(this.drawError);
     if (this.showError !== null) return Promise.reject(this.showError);
@@ -3593,6 +3611,82 @@ describe('a takeover between the plan of a step and the step, or while a look is
     };
     expect((await run(task, 'look_at_screen')).status).toBe('done');
     expect((await run(task, 'click', open)).status).toBe('done');
+  });
+});
+
+describe('a task that is cancelled while the engine is asked something', () => {
+  const open = { x: 0.5, y: 0.5, what: 'Open' };
+  const circle = { shapes: [{ type: 'circle', x: 0.5, y: 0.5 }] };
+  const tools = [
+    ['a look', 'look_at_screen', {}],
+    ['a step', 'click', open],
+    ['a mark', 'point_at', circle],
+  ] as const;
+
+  /** The engine has the request and does not answer: it ends when the signal that it was given is ended. */
+  function underWay(desktop: FakeDesktop, tool: (typeof tools)[number][1]): void {
+    if (tool === 'look_at_screen') desktop.looksHang = true;
+    else if (tool === 'click') desktop.actsHang = true;
+    else desktop.showsHang = true;
+  }
+
+  it.each(tools)(
+    'is not told as the user stopping or taking over the engine when %s ends because of it',
+    async (_what, tool, args) => {
+      const { run, begin, desktop, onTakeover } = setup();
+      const task = begin('task-1');
+      await run(task, 'look_at_screen');
+      underWay(desktop, tool);
+      const running = run(task, tool, args);
+      await vi.waitFor(() =>
+        expect(desktop.hanging + desktop.actSignals.length).toBeGreaterThan(0),
+      );
+
+      task.cancel();
+      expect((await running).status).toBe('stopped');
+      await afterTheStop();
+
+      expect(onTakeover).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(tools)(
+    'still tells at once that the user stopped or took over the engine when it is %s that finds out',
+    async (_what, tool, args) => {
+      for (const code of ['stopped', 'paused'] as const) {
+        const { run, begin, desktop, onTakeover } = setup();
+        const task = begin('task-1');
+        await run(task, 'look_at_screen');
+        const error = new DesktopError(code, 'raw');
+        if (tool === 'look_at_screen') desktop.observeError = error;
+        else if (tool === 'click') desktop.actError = error;
+        else desktop.showError = error;
+        await run(task, tool, args);
+        expect(onTakeover).toHaveBeenCalledWith('task-1', code);
+      }
+    },
+  );
+
+  it('asks nothing of the engine for a task that was cancelled while it waited for the engine to be free', async () => {
+    const made = setup();
+    let free: () => void = () => undefined;
+    made.onEngaged.mockImplementation(
+      () =>
+        new Promise<void>((resolve) => {
+          free = resolve;
+        }),
+    );
+    const task = made.begin('task-1');
+    const looking = made.run(task, 'look_at_screen');
+    await afterTheStop();
+    task.cancel();
+    expect(await looking).toMatchObject({ status: 'stopped' });
+
+    free();
+    await afterTheStop();
+
+    expect(made.desktop.observed).toEqual([]);
+    expect(made.onTakeover).not.toHaveBeenCalled();
   });
 });
 

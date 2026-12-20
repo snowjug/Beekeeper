@@ -1064,9 +1064,13 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
     }
   }
 
-  /** A refusal because the user took over the mouse or keyboard, or stopped the engine, is told at once. */
-  const met = (taskId: string, error: unknown): void => {
-    if (taskId === '') return;
+  /**
+   * A refusal because the user took over the mouse or keyboard, or stopped the engine, is told at once. A request that
+   * ends because its task was cancelled ends in the same words as a stop, and is nobody's doing but the task's: it is
+   * not told, or cancelling a task would stop everything.
+   */
+  const met = (taskId: string, error: unknown, signal?: AbortSignal): void => {
+    if (taskId === '' || signal?.aborted === true) return;
     if (error instanceof DesktopError && (error.code === 'paused' || error.code === 'stopped')) {
       deps.onTakeover?.(taskId, error.code);
     }
@@ -1086,6 +1090,8 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
     }
     // The ask waits until the engine is free for the task, however many asks come together.
     if (engagement?.taskId === taskId) await engagement.ready;
+    // The task was cancelled while it waited: nothing is asked of the engine for it.
+    if (signal.aborted) throw new DesktopError('stopped', 'The task was cancelled.');
     if (looks.checked(taskId)) return;
     const state = await desktop.state(signal);
     // Which stop or takeover that is, as of this very answer.
@@ -1599,7 +1605,7 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
         await giveBackKeys('under-the-bar', ctx.signal);
         seen = await seeWindows(taskId, ctx.signal, undefined, monitor);
       } catch (error) {
-        met(taskId, error);
+        met(taskId, error, ctx.signal);
         // The look was to replace what the task saw: that may be out of date now, and is not acted on without a new one.
         if (looks.of(taskId) !== null) looks.lose(taskId, LOOK_FAILED);
         const words = describeDesktopError(error);
@@ -1901,7 +1907,7 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
           );
           return unsure(failure(ctx, SWITCHED_ON_UNDER_WAY));
         }
-        met(taskId, error);
+        met(taskId, error, ctx.signal);
         if (happened) {
           // The engine did the step and only what came of it could not be seen (the user took over, or a look failed):
           // the step was done, and the model is told so, or it may do it again.
@@ -1945,7 +1951,7 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
           await engage(taskId, ctx.signal);
           await desktop.show(marks, ctx.signal);
         } catch (error) {
-          met(taskId, error);
+          met(taskId, error, ctx.signal);
           // The engine does not know where the screen is (it was started afresh): a look tells it.
           if (
             error instanceof DesktopError &&
