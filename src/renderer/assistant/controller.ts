@@ -3,6 +3,7 @@ import type {
   AssistantShowEvent,
   CardUpdateEvent,
   StreamEvent,
+  SubmitResult,
   TimerFiredEvent,
 } from '@shared/ipc/types';
 import type {
@@ -95,6 +96,8 @@ export class AssistantController {
    * spoken, as it always was.
    */
   private stopEpoch = 0;
+  /** Counts the stops that the main process sent to the bar (Esc, "stop", the key that stops the speech): see `submit`. */
+  private stopSignals = 0;
   /** The requests by voice in a conversation that wait for the answer of a model to be whole, to say it. */
   private readonly wholeWaiters = new Set<{ cardId: string; resolve: (whole: boolean) => void }>();
   /** The answers that the user stopped with the button of their card: what was made stays on the bar, and none of it is said. */
@@ -123,6 +126,7 @@ export class AssistantController {
       // Every stop (Esc, "stop", a Stop button) says this to the bar: the voice loop ends with the speech, and a conversation
       // does not go on listening.
       bridge.on('assistant:stopSpeaking', () => {
+        this.stopSignals += 1;
         this.voice.stopSpeaking();
         this.voice.stopListening(false);
       }),
@@ -283,6 +287,7 @@ export class AssistantController {
     state.setOrb('thinking');
     this.voice.stopSpeaking();
     const epoch = this.stopEpoch;
+    const stops = this.stopSignals;
 
     try {
       const result = await this.bridge.invoke('assistant:submit', { text: trimmed, source });
@@ -296,7 +301,7 @@ export class AssistantController {
         const older = this.store.getState();
         older.setPending(false);
         older.addCards(result.cards);
-        return NO_REPLY;
+        return await this.endOlder(result, stops);
       }
       const next = this.store.getState();
       next.setPending(false);
@@ -358,6 +363,19 @@ export class AssistantController {
       }, 900);
       return NO_REPLY;
     }
+  }
+
+  /**
+   * What is left to do for a request by voice that the voice loop has gone on from, once what it came to is on the screen: nothing, but
+   * for a command that closes the bar when a stop of the main process came while it was under way. A spoken "stop" is that: the stop
+   * that it sends to the bar ends the loop before its own answer is back, so that its answer always finds the loop gone on, and the
+   * close that it asks for is all that is left of it. A capture of its own that is open (the user asked again) is not cut by it.
+   */
+  private async endOlder(result: SubmitResult, stops: number): Promise<VoiceReply> {
+    if (result.closeNow && this.stopSignals !== stops && !this.store.getState().listening) {
+      await this.close('command');
+    }
+    return NO_REPLY;
   }
 
   /** The words of the answer of a model once it is whole, for a conversation to say: none when it failed, was only code, or was stopped. */

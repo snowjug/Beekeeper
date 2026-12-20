@@ -1249,6 +1249,86 @@ describe('the voice system with the controller of the bar: a request that was as
   });
 });
 
+// p4-code-review CR#6: a spoken "stop" sends the stop to the bar before its command answers, which ends the voice loop under the answer of the command.
+describe('the voice system with the controller of the bar: a stop that closes the bar', () => {
+  /** The bar on a fake bridge whose requests are answered by `handlers`, and the voice system sending its requests to it. */
+  async function withBar(bed: Bed, handlers: Record<string, Handler>) {
+    const bar = createBridge(
+      baseHandlers({
+        'assistant:close': () => undefined,
+        'assistant:setSpeaking': () => undefined,
+        ...handlers,
+      }),
+    );
+    const controller = new AssistantController(bar.bridge, bed.hooks);
+    const stopController = await controller.start();
+    bed.submit.mockImplementation((text, superseded) =>
+      controller.submit(text, 'voice', superseded),
+    );
+    return { bar, controller, stopController };
+  }
+
+  /** Asks for a conversation and lets its microphone open. */
+  const converse = async (bed: Bed): Promise<FakeMic> => {
+    bed.system.toggleConversation();
+    await settle();
+    const mic = bed.open(bed.opens.length - 1);
+    await settle();
+    return mic;
+  };
+
+  /** The user says `text` on the capture `mic`, which the `index`th recognizer reads, and the request is sent. */
+  const say = async (bed: Bed, mic: FakeMic, index: number, text: string): Promise<void> => {
+    bed.utter(mic);
+    recognition(index).decoded(text);
+    await settle();
+  };
+
+  const STOP = { turnId: 't1', cards: [], closeNow: true };
+
+  it('closes the bar when the user says stop in a conversation, though the stop that the command sends ends the loop before its answer is back (CR#6)', async () => {
+    const bed = await boot();
+    let send: (channel: string, payload: unknown) => void = () => undefined;
+    const { bar, stopController } = await withBar(bed, {
+      // What the stop command of the main process does: the stop goes to the bar first, and the command then answers that the bar is to close.
+      'assistant:submit': () => {
+        send('assistant:stopSpeaking', {});
+        return STOP;
+      },
+    });
+    send = bar.emit;
+    const mic = await converse(bed);
+
+    await say(bed, mic, 0, 'stop');
+
+    expect(bar.inputsOf('assistant:close')).toEqual([{ reason: 'command' }]);
+    expect(store().conversation).toBe(false);
+    expect(ui().listening).toBe(false);
+    expect(hoisted.openMic).toHaveBeenCalledTimes(1);
+    stopController();
+  });
+
+  it('does not close the bar for a command that a stop and then a capture of the user have gone on from: that capture is not cut (CR#6)', async () => {
+    const bed = await boot();
+    const answer = deferred<unknown>();
+    const { bar, stopController } = await withBar(bed, {
+      'assistant:submit': () => answer.promise,
+    });
+    const first = await converse(bed);
+    await say(bed, first, 0, 'open notepad');
+
+    bar.emit('assistant:stopSpeaking', {});
+    const second = await bed.listen();
+    answer.resolve(STOP);
+    await settle();
+
+    expect(bar.inputsOf('assistant:close')).toEqual([]);
+    expect(second.stop).not.toHaveBeenCalled();
+    expect(ui().listening).toBe(true);
+    stopController();
+  });
+});
+
 describe('the voice system: a conversation', () => {
   const ASK: ConfirmCard = {
     kind: 'confirm',
