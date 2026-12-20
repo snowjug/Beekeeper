@@ -1584,6 +1584,68 @@ describe('waiting for a change', () => {
       expect(outcome.observation).not.toContain('Secrets');
     });
 
+    it('says nothing of it when a rule that was added meanwhile forbids the title that the reads before it came back with, though the window is called something else', async () => {
+      const mode = { hidden: false };
+      const made = await hung({
+        mayLookAt: (window) => !(mode.hidden && window.title.includes('Budget')),
+      });
+      mode.hidden = true;
+      made.deadlines[0]?.end();
+      const outcome = await made.running;
+      expect(outcome.status).toBe('failed');
+      expect(outcome.observation).toContain('never looks at');
+      expect(outcome.observation).not.toContain('Confidential plan');
+      expect(outcome.observation).not.toContain('Budget');
+    });
+
+    it('holds that title to the rules with the program that the probe names for the window', async () => {
+      const mode = { hidden: false };
+      const made = await hung({
+        mayLookAt: (window) =>
+          !(mode.hidden && window.app === 'notepad' && window.title.includes('Budget')),
+      });
+      mode.hidden = true;
+      made.deadlines[0]?.end();
+      const outcome = await made.running;
+      expect(outcome.status).toBe('failed');
+      expect(outcome.observation).toContain('never looks at');
+      expect(outcome.observation).not.toContain('Confidential plan');
+    });
+
+    it('says nothing of it when the rule forbids the title of an earlier read, though the last read before the end came back with another', async () => {
+      const mode = { hidden: false };
+      const made = await watching(
+        [
+          readOf([SAVE, control('Confidential plan')], { title: 'Budget 2027 - Notepad' }),
+          readOf([SAVE, control('Another plan')], { title: 'Notes - Notepad' }),
+        ],
+        { options: { mayLookAt: (window) => !(mode.hidden && window.title.includes('Budget')) } },
+      );
+      made.reader.whileReading = (call) => {
+        if (call === 3) made.reader.hangs = true;
+      };
+      const running = made.run(made.task, 'wait_for_change', { seconds: 10 });
+      await vi.waitFor(() => expect(made.reader.calls).toHaveLength(3));
+      mode.hidden = true;
+      made.deadlines[0]?.end();
+      const outcome = await running;
+      expect(outcome.status).toBe('failed');
+      expect(outcome.observation).toContain('never looks at');
+      expect(outcome.observation).not.toContain('Another plan');
+    });
+
+    it('tells what it saw when the rule that was added meanwhile names no title that the reads came back with', async () => {
+      const mode = { hidden: false };
+      const made = await hung({
+        mayLookAt: (window) => !(mode.hidden && window.title.includes('Secrets')),
+      });
+      mode.hidden = true;
+      made.deadlines[0]?.end();
+      const outcome = await made.running;
+      expect(outcome.status).toBe('done');
+      expect(outcome.observation).toContain('Confidential plan');
+    });
+
     it('tells only that another window is in front when one is by then, and nothing of what it saw or of that window', async () => {
       const made = await hung();
       if (made.windows === null) throw new Error('no probe');

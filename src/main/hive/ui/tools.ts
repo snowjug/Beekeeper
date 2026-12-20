@@ -310,7 +310,7 @@ export function createUiTools(host: UiToolsHost): UiTools {
     const after = admit(second.window);
     if (!after.ok) return { ok: false, other: false, message: after.message };
     // What the window called itself in the read is held to the rules too, with the program that the probe named.
-    if (!host.mayLookAt(namedBy(read, second.window))) {
+    if (!host.mayLookAt(namedBy(read.title, second.window))) {
       return { ok: false, other: false, message: host.words.offLimits };
     }
     // Words that lie under a window that is over the window now, or was when the read began, are not words in view. The program
@@ -326,11 +326,11 @@ export function createUiTools(host: UiToolsHost): UiTools {
   }
 
   /** What a read called its window, with the program that the probe named: the rules are held to both. */
-  function namedBy(read: UiWindow, window: ProbedWindow): WindowInfo {
+  function namedBy(title: string, window: ProbedWindow): WindowInfo {
     return {
-      title: read.title,
+      title,
       app: window.app,
-      ...(window.titleCut === true || read.title.endsWith('\u2026') ? { titleCut: true } : {}),
+      ...(window.titleCut === true || title.endsWith('\u2026') ? { titleCut: true } : {}),
     };
   }
 
@@ -342,7 +342,7 @@ export function createUiTools(host: UiToolsHost): UiTools {
   function stillAllowed(got: { window: ProbedWindow; read: UiWindow }): Verdict {
     const verdict = admit(got.window);
     if (!verdict.ok) return verdict;
-    return host.mayLookAt(namedBy(got.read, got.window))
+    return host.mayLookAt(namedBy(got.read.title, got.window))
       ? { ok: true }
       : { ok: false, message: host.words.offLimits };
   }
@@ -350,18 +350,26 @@ export function createUiTools(host: UiToolsHost): UiTools {
   /**
    * Whether what was read of a window a while ago may still be handed on: the window in front is either that window, which
    * must still be one that may be looked at (the screen is still allowed, and its program and its name now are held to the
-   * rules), or another, of which nothing is said. It is asked of Windows once more because time went by since the last read
-   * was held to the rules (a read that did not answer until the end of a wait).
+   * rules, and so is every name that the reads were given by the window, as it came back with them), or another, of which
+   * nothing is said. It is asked of Windows once more because time went by since the last read was held to the rules (a read
+   * that did not answer until the end of a wait).
    */
   async function stillHolds(
     signal: AbortSignal,
     window: ProbedWindow,
+    titles: ReadonlySet<string>,
   ): Promise<{ ok: true; other: boolean } | { ok: false; message: string }> {
     const front = await frontWindow(signal);
     if (!front.ok) return front;
     if (!sameWindow(front.window, window)) return { ok: true, other: true };
     const verdict = admit(front.window);
-    return verdict.ok ? { ok: true, other: false } : verdict;
+    if (!verdict.ok) return verdict;
+    for (const title of titles) {
+      if (!host.mayLookAt(namedBy(title, front.window))) {
+        return { ok: false, message: host.words.offLimits };
+      }
+    }
+    return { ok: true, other: false };
   }
 
   const announce = (taskId: string): void => {
@@ -643,6 +651,8 @@ export function createUiTools(host: UiToolsHost): UiTools {
           let unreadAfterPending = false;
           /** The window, or the read that it was begun from, was only read in part. */
           let partial = false;
+          /** What the reads of the wait called the window: held to the rules once more when the end of the wait cuts a read short. */
+          const called = new Set<string>();
           /** The end of the wait came while a read was under way. */
           let cutOff = false;
           try {
@@ -672,6 +682,7 @@ export function createUiTools(host: UiToolsHost): UiTools {
               // Nothing of what a poll read is used once the screen was taken back, or a rule changed, while the engine was asked.
               const allowed = stillAllowed(got);
               if (!allowed.ok) return host.failure(ctx, allowed.message);
+              called.add(got.read.title);
               if (got.read.concealed !== '') hidden.push(got.read.concealed);
               // What could not be read says nothing of the window, however it differs from what was read: no evidence
               // of a change, and none that there was no change.
@@ -702,7 +713,7 @@ export function createUiTools(host: UiToolsHost): UiTools {
           }
           if (cutOff) {
             // The signal of the wait has ended: the task's own is the one that a stop of the task reaches.
-            const still = await stillHolds(ctx.signal, base.probed);
+            const still = await stillHolds(ctx.signal, base.probed, called);
             if (!still.ok) return host.failure(ctx, still.message);
             other = still.other;
           }
