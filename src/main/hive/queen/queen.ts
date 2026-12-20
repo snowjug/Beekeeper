@@ -264,6 +264,13 @@ export function createQueen(deps: QueenDeps): Queen {
       // program has not told yet) is theirs, and is not undone; and when it cannot be told which pause that is, nothing is
       // resumed.
       if (desktop === undefined) return;
+      // The screen was switched off (or its program removed) while the task was held: no program is asked to go on, and
+      // none is started for the task, which the engine would refuse. The task goes on without the screen, whose tools are not
+      // shown any more, and what it saw of it is forgotten, so that a screen that is switched on again is looked at afresh.
+      if (!screenAllowed()) {
+        screen?.forget(taskId);
+        return;
+      }
       let from: string | undefined;
       try {
         from = pauseOf(desktop);

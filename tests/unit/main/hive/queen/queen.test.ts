@@ -1969,7 +1969,7 @@ describe('the Queen and the screen', () => {
 
     /** A step that does not finish until the test lets it, and an engine whose state the test sets. */
     function underWay(
-      extra: { stopAll?: () => void; onResume?: () => void } = {},
+      extra: { stopAll?: () => void; onResume?: () => void; enabled?: () => boolean } = {},
       turns: readonly (readonly RunEvent[])[] = SCRIPT,
     ) {
       const engine = { state: 'running' as EngineState | null };
@@ -2018,6 +2018,57 @@ describe('the Queen and the screen', () => {
         answer: 'I clicked Save.\n\nChecked: the title bar no longer shows a star.',
       });
       expect(queen.manager.list()[0]?.notice).toBeUndefined();
+    });
+
+    it('lets the task go on without the screen when it was switched off while the task was held for a takeover: no program is asked to go on, and the task is not left held', async () => {
+      let on = true;
+      const { queen, acts, engine, release, resumed } = underWay({ enabled: () => on });
+      queen.port.start(REQUEST);
+      await vi.waitFor(() => expect(acts).toHaveLength(1));
+      engine.state = 'paused';
+      await vi.waitFor(() => expect(queen.manager.current()?.state).toBe('paused'));
+      release();
+      await vi.waitFor(() =>
+        expect(queen.manager.current()?.steps.at(-1)).toMatchObject({ state: 'done' }),
+      );
+
+      // Settings > AI > Let tasks use the screen is switched off while the task is held, and then the user lets it go on.
+      on = false;
+      const id = queen.manager.current()?.id ?? '';
+      expect(queen.manager.control(id, 'resume')).toBe(true);
+      await queen.manager.idle();
+
+      expect(resumed()).toBe(0);
+      expect(queen.manager.list()[0]).toMatchObject({ state: 'succeeded' });
+      expect(queen.manager.list()[0]?.notice).toBeUndefined();
+    });
+
+    it('forgets what the task saw of the screen when it goes on without it: a screen that is switched on again is not worked on the old picture', async () => {
+      let on = true;
+      const { queen, requests, acts, engine, release } = underWay({ enabled: () => on }, [
+        [call('use_screen', WHY, 'u'), done],
+        [call('look_at_screen', {}, 'a'), done],
+        [call('click', { x: 0.2, y: 0.1, what: 'the Save button' }, 'b'), done],
+        // After the resume the screen is on again, and the model goes on from the picture that it had.
+        [call('click', { x: 0.2, y: 0.1, what: 'the Save button' }, 'c'), done],
+        [text('I could not click it.'), done],
+      ]);
+      queen.port.start(REQUEST);
+      await vi.waitFor(() => expect(acts).toHaveLength(1));
+      engine.state = 'paused';
+      await vi.waitFor(() => expect(queen.manager.current()?.state).toBe('paused'));
+      release();
+      await vi.waitFor(() =>
+        expect(queen.manager.current()?.steps.at(-1)).toMatchObject({ state: 'done' }),
+      );
+
+      on = false;
+      expect(queen.manager.control(queen.manager.current()?.id ?? '', 'resume')).toBe(true);
+      on = true;
+      await queen.manager.idle();
+
+      expect(acts).toHaveLength(1);
+      expect(JSON.stringify(requests[4]?.messages.at(-1))).toContain('There is no tool called');
     });
 
     it('makes the task look again after the user had the mouse: a step on the old picture is refused', async () => {
