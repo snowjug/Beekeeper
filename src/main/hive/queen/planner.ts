@@ -62,8 +62,11 @@ export type PlanEvent =
   | { type: 'thinking' }
   | { type: 'model'; model: string }
   | { type: 'notice'; text: string }
-  /** The memories of the user were given to a model for the first time in this task: from then on it is tainted (see `PlanInput.memory`). */
-  | { type: 'memories' }
+  /**
+   * The memories of the user were given to a model for the first time in this task, or for the first time to a model of the other kind
+   * (on this PC, or in the cloud): from then on it is tainted (see `PlanInput.memory`). `label` is the name of the model's provider.
+   */
+  | { type: 'memories'; label: string; local: boolean }
   | { type: 'message'; text: string }
   | { type: 'step-started'; id: string; tool: string }
   | { type: 'step-finished'; id: string; tool: string; outcome: StepOutcome }
@@ -348,15 +351,17 @@ export async function runPlan(
     );
 
   // What a model that was given the memories may be led to is asked about: the task is tainted the first time that a provider was given them,
-  // with a note that says so (and never what they say).
-  let memoriesWereGiven = false;
+  // with a note that says so (and never what they say). A model in the cloud that is given them after one on this PC is told too, for the
+  // card says where they went: it is the one place that the user is not at, and the one that they allowed in Settings.
+  const wentTo = new Set<'this PC' | 'the cloud'>();
   const memoriesGiven = (info: ProviderInfo): void => {
-    if (memoriesWereGiven) return;
-    memoriesWereGiven = true;
+    const where = info.local === true ? 'this PC' : 'the cloud';
+    if (wentTo.has(where)) return;
+    wentTo.add(where);
     task.taint(
       `The memories that the user asked Beekeeper to keep were given to ${info.label}: a step of this task that changes something is asked about.`,
     );
-    emit({ type: 'memories' });
+    emit({ type: 'memories', label: info.label, local: where === 'this PC' });
   };
 
   for (;;) {

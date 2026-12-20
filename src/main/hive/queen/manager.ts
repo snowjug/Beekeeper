@@ -50,6 +50,19 @@ const TAINTED =
  */
 const MEMORY_TAINTED =
   'What you asked Beekeeper to remember was given to the model, so every change now needs your click. Anything that Beekeeper reads that looks like instructions meant for it is treated as plain text.';
+/** The same for a task whose memories went to a model in the cloud (the user allowed that in Settings): it names where they went. */
+const memoryInTheCloud = (label: string): string =>
+  `What you asked Beekeeper to remember was sent to ${label}, a model in the cloud, as you allowed in Settings, so every change now needs your click. Anything that Beekeeper reads that looks like instructions meant for it is treated as plain text.`;
+/** A name that a card shows: on one line and no longer than a card can hold. */
+const asName = (label: string): string => {
+  const one = label.replace(/\s+/g, ' ').trim();
+  return one.length > 60 ? `${one.slice(0, 59)}\u2026` : one;
+};
+/** What a tainted task's card says: where the memories went when they were given to a model, and what else was read otherwise. */
+const taintedWarning = (memories: { cloud: string | null } | null): string => {
+  if (memories === null) return TAINTED;
+  return memories.cloud === null ? MEMORY_TAINTED : memoryInTheCloud(memories.cloud);
+};
 const TAKEOVER =
   'You took over the mouse or keyboard, so the task is paused. Press Resume to let it go on.';
 const RESUME_FAILED =
@@ -113,8 +126,11 @@ interface Run {
   waiting: boolean;
   /** The user took over the screen while the task worked it: the engine is paused until the task is resumed. */
   takenOver: boolean;
-  /** A model of the task was given the memories of the user: the task is tainted by that, and its card says so. */
-  memoriesGiven: boolean;
+  /**
+   * Where the memories of the user went in this task: null when no model was given them (the task is tainted by it when one was, and
+   * its card says so), and the provider of the model in the cloud that was given them when there was one.
+   */
+  memoriesGiven: { cloud: string | null } | null;
   /** How many takeovers the task was held for: one that comes while the engine is asked to go on is told by it. */
   takeovers: number;
   /** The engine is being asked to go on: another press of Resume meanwhile changes nothing. */
@@ -233,7 +249,7 @@ export class TaskManager {
       questions: 0,
       waiting: false,
       takenOver: false,
-      memoriesGiven: false,
+      memoriesGiven: null,
       takeovers: 0,
       resuming: false,
       activeMs: 0,
@@ -515,7 +531,10 @@ export class TaskManager {
         view.model = event.model;
         break;
       case 'memories':
-        run.memoriesGiven = true;
+        // A model in the cloud that had them is named, whatever model had them before it.
+        run.memoriesGiven = {
+          cloud: event.local ? (run.memoriesGiven?.cloud ?? null) : asName(event.label),
+        };
         break;
       case 'notice':
         view.notice = event.text;
@@ -545,7 +564,7 @@ export class TaskManager {
     }
     // What is true of the task: the memories were given to a model (and that taints it), or text that looked like orders was read. The first
     // says the second too, so it replaces it when it comes after it.
-    if (run.task.tainted) view.warning = run.memoriesGiven ? MEMORY_TAINTED : TAINTED;
+    if (run.task.tainted) view.warning = taintedWarning(run.memoriesGiven);
     this.emit(run);
   }
 

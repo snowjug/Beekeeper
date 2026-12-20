@@ -258,6 +258,36 @@ describe('a task whose model was given the memories', () => {
     expect(world.task.taints).toHaveLength(1);
   });
 
+  it('says which provider was given them and whether it is on this PC, so that the card can say where they went', async () => {
+    const world = setup([[provider(LOCAL), memory(true, LOCAL), text('Done.'), done]], {
+      memory: () => BLOCK,
+    });
+    await world.start();
+    expect(world.events.filter((event) => event.type === 'memories')).toEqual([
+      { type: 'memories', label: 'Ollama', local: true },
+    ]);
+  });
+
+  it('tells it again when a model in the cloud is given them after one on this PC, and once for each of the two kinds, whatever the number of turns', async () => {
+    const world = setup(
+      [
+        [provider(LOCAL), memory(true, LOCAL), call('calculate', {}), done],
+        [provider(CLOUD), memory(true, CLOUD), call('calculate', {}, 'call-2'), done],
+        [provider(CLOUD), memory(true, CLOUD), call('calculate', {}, 'call-3'), done],
+        [provider(LOCAL), memory(true, LOCAL), text('Done.'), done],
+      ],
+      { memory: () => BLOCK },
+    );
+    await world.start();
+    expect(world.events.filter((event) => event.type === 'memories')).toEqual([
+      { type: 'memories', label: 'Ollama', local: true },
+      { type: 'memories', label: 'A cloud model', local: false },
+    ]);
+    expect(world.task.taints).toHaveLength(2);
+    expect(world.task.taints[1]).toContain('A cloud model');
+    expect(world.task.taints.join(' ')).not.toContain('Maya');
+  });
+
   it('is tainted the moment that it was told, and not when the turn is over: a turn that fails after it still counts', async () => {
     const failing = {
       // eslint-disable-next-line @typescript-eslint/require-await

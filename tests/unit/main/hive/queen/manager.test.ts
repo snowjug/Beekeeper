@@ -1439,7 +1439,12 @@ describe('what is kept and what is told', () => {
 // P5-C, part 2b: the memories of the user are asked for with the instruction of the task, before every turn, and a task whose model was
 // given them is tainted (every step of it that changes something is asked about) and says so on its card, in words that are true of it.
 describe('a task whose model was given the memories of the user', () => {
-  const memory = (included: boolean): RunEvent => ({ type: 'memory', included, info: MODEL });
+  const CLOUD: ProviderInfo = { ...MODEL, id: 'cloud', label: 'Azure OpenAI', local: false };
+  const memory = (included: boolean, info: ProviderInfo = MODEL): RunEvent => ({
+    type: 'memory',
+    included,
+    info,
+  });
 
   it('asks the memory for the instruction of the task before every turn, and gives the model what it says', async () => {
     const asked: string[] = [];
@@ -1524,6 +1529,76 @@ describe('a task whose model was given the memories of the user', () => {
     const warning = manager.list()[0]?.warning ?? '';
     expect(warning).toContain('you asked Beekeeper to remember');
     expect(warning).toContain('looks like instructions meant for it');
+  });
+
+  it('names the model in the cloud on the card, in words that say that the user allowed it, when the memories were sent to one', async () => {
+    const { manager, begin } = setup({
+      turns: [
+        [memory(true, CLOUD), call('open_app', {}, 'a'), done],
+        [text('Done.'), done],
+      ],
+      runTool: () => Promise.resolve(outcome()),
+      memory: () => 'my sister is called Maya',
+    });
+    begin('text my sister');
+    await manager.idle();
+    const warning = manager.list()[0]?.warning ?? '';
+    expect(warning).toContain('was sent to Azure OpenAI, a model in the cloud');
+    expect(warning).toContain('as you allowed in Settings');
+    expect(warning).toContain('every change now needs your click');
+    expect(warning).not.toContain('Maya');
+  });
+
+  it.each([
+    ['a model on this PC first and then one in the cloud', [true, false]],
+    ['a model in the cloud first and then one on this PC', [false, true]],
+  ] as const)('names the model in the cloud, whichever came first: %s', async (_what, locals) => {
+    const { manager, begin } = setup({
+      turns: [
+        [memory(true, locals[0] ? MODEL : CLOUD), call('open_app', {}, 'a'), done],
+        [memory(true, locals[1] ? MODEL : CLOUD), text('Done.'), done],
+      ],
+      runTool: () => Promise.resolve(outcome()),
+      memory: () => 'my sister is called Maya',
+    });
+    begin();
+    await manager.idle();
+    expect(manager.list()[0]?.warning).toContain('was sent to Azure OpenAI, a model in the cloud');
+  });
+
+  it('does not say "the cloud" for a model on this PC', async () => {
+    const { manager, begin } = setup({
+      turns: [
+        [memory(true), call('open_app', {}, 'a'), done],
+        [memory(true), text('Done.'), done],
+      ],
+      runTool: () => Promise.resolve(outcome()),
+      memory: () => 'my sister is called Maya',
+    });
+    begin();
+    await manager.idle();
+    const warning = manager.list()[0]?.warning ?? '';
+    expect(warning).toContain('was given to the model');
+    expect(warning).not.toContain('cloud');
+  });
+
+  it('shows a long or odd name of a provider on one line, cut at sixty characters', async () => {
+    const odd: ProviderInfo = { ...CLOUD, label: `My\n  server ${'x'.repeat(100)}` };
+    const { manager, begin } = setup({
+      turns: [
+        [memory(true, odd), call('open_app', {}, 'a'), done],
+        [text('Done.'), done],
+      ],
+      runTool: () => Promise.resolve(outcome()),
+      memory: () => 'my sister is called Maya',
+    });
+    begin();
+    await manager.idle();
+    const warning = manager.list()[0]?.warning ?? '';
+    expect(warning).toContain(
+      `was sent to My server ${'x'.repeat(49)}\u2026, a model in the cloud`,
+    );
+    expect(warning).not.toContain('\n');
   });
 
   it('gives nothing to a manager that has no memory', async () => {
