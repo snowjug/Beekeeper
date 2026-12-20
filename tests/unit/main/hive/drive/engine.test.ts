@@ -2454,3 +2454,50 @@ describe('a program that was given a step and is ended without having said that 
     await expect(engine.state(signal)).resolves.toBeDefined();
   });
 });
+
+describe('the screen that a program saw', () => {
+  const BOX: Shape[] = [{ type: 'box', from: { x: 0, y: 0 }, to: { x: 1, y: 1 } }];
+
+  it('is not the screen of the program that replaces it after it ended by itself: a box is refused until the new one has looked', async () => {
+    const { engine, launcher, signal } = setup();
+    await engine.observe(signal);
+    await engine.show(BOX, signal);
+    launcher.last.exit('crashed');
+    expect(await codeOf(engine.show(BOX, signal))).toBe('rejected');
+    // Nothing was started to draw it.
+    expect(launcher.started).toHaveLength(1);
+    await engine.observe(signal);
+    expect(launcher.started).toHaveLength(2);
+    await expect(engine.show(BOX, signal)).resolves.toBeUndefined();
+  });
+
+  it('is not drawn on by a program that replaced the one that saw it while the old marks were cleared', async () => {
+    const { engine, deskdive, launcher, signal } = setup();
+    await engine.observe(signal);
+    deskdive.hold.add('overlay_annotate');
+    const showing = codeOf(engine.show(BOX, signal));
+    await settle();
+    // The clearing is answered, and the program ends in the same moment.
+    deskdive.releaseHeld();
+    launcher.last.exit('crashed');
+    expect(await showing).toBe('rejected');
+    expect(deskdive.called('overlay_annotate')).toHaveLength(1);
+    expect(launcher.started).toHaveLength(1);
+  });
+
+  it('lets a mark that is no box be drawn by the program that replaced the one that saw the screen: it needs no screen', async () => {
+    const { engine, deskdive, launcher, signal } = setup();
+    await engine.observe(signal);
+    deskdive.hold.add('overlay_annotate');
+    const circle: Shape[] = [{ type: 'circle', at: { x: 0.5, y: 0.5 }, radiusPx: 20 }];
+    const showing = engine.show(circle, signal);
+    await settle();
+    // The clearing is answered, and the program ends in the same moment.
+    deskdive.releaseHeld();
+    launcher.last.exit('crashed');
+    deskdive.hold.delete('overlay_annotate');
+    await expect(showing).resolves.toBeUndefined();
+    expect(deskdive.called('overlay_annotate')).toHaveLength(2);
+    expect(launcher.started).toHaveLength(2);
+  });
+});

@@ -153,8 +153,11 @@ export class DeskDiveEngine implements DesktopPort {
    * which only a stop lets go of. One of these that is ended without having said so has them let go of by Beekeeper.
    */
   private readonly holding = new WeakSet<RpcClient>();
-  /** What was last seen of the screen: where it is, for the marks that are drawn in its pixels. */
-  private bounds: Rect | null = null;
+  /**
+   * What was last seen of the screen, and the program that saw it: where it is, for the marks that are drawn in its pixels.
+   * A program that is gone, or that another one replaced, has seen nothing for the next one (see `liveBounds`).
+   */
+  private bounds: { client: RpcClient; rect: Rect } | null = null;
   private shut = false;
   /**
    * The stop that this engine asked for itself (a step that was given up, or one that was late) and has not finished
@@ -211,7 +214,7 @@ export class DeskDiveEngine implements DesktopPort {
     );
     const seen = this.parse(client, () => parseObservation(result));
     // A program that was let go of meanwhile has a successor that has seen nothing: where the screen was is not its news.
-    if (this.client === client) this.bounds = seen.bounds;
+    if (this.client === client) this.bounds = { client, rect: seen.bounds };
     return seen.view;
   }
 
@@ -240,9 +243,34 @@ export class DeskDiveEngine implements DesktopPort {
   async show(shapes: readonly Shape[], signal: AbortSignal): Promise<void> {
     // A box is placed in the pixels of a screen that was seen. It is never seen for this: a picture of the screen is
     // taken by a look, which the user allowed and which is checked again at every step. Without one, the box is refused.
-    const wire = toWireShapes(shapes, this.bounds);
+    const seen = this.liveBounds();
+    const wire = toWireShapes(shapes, seen?.rect ?? null);
     await this.annotate([], signal);
-    if (wire.length > 0) await this.annotate(wire, signal);
+    if (wire.length > 0) {
+      // The program that saw the screen may have ended while the old marks were cleared: the one that replaces it has seen
+      // nothing, and does not draw a box in the pixels of a screen that was not its own.
+      if (
+        shapes.some((shape) => shape.type === 'box') &&
+        this.liveBounds()?.client !== seen?.client
+      ) {
+        throw failure('rejected');
+      }
+      await this.annotate(wire, signal);
+    }
+  }
+
+  /**
+   * Where the screen was when the program in use looked at it, or null for a program that has not looked, is gone (it ended
+   * by itself, or was let go of) or has been replaced: what a program saw is not what the next one has seen.
+   */
+  private liveBounds(): { client: RpcClient; rect: Rect } | null {
+    const held = this.bounds;
+    if (held === null) return null;
+    if (held.client !== this.client || held.client.closed) {
+      this.bounds = null;
+      return null;
+    }
+    return held;
   }
 
   /**
@@ -875,7 +903,11 @@ export class DeskDiveEngine implements DesktopPort {
   }
 
   private drop(client: RpcClient): void {
-    if (this.client === client) this.client = null;
+    if (this.client === client) {
+      this.client = null;
+      // What it saw of the screen goes with it: the program that replaces it has seen nothing.
+      this.bounds = null;
+    }
     this.retire(client);
   }
 }
