@@ -243,6 +243,8 @@ class Looks {
   private stateChecked = false;
   /** The user took over: the picture a step takes of its own result does not bring the old one back. */
   private interruption = false;
+  /** How many times the user took over the task in the slot, counted for good: a new task does not begin at nothing. */
+  private takeovers = 0;
   /** The monitor the task looks at and works on; none: the whole screen. A step lands on what was looked at last. */
   private monitor: string | undefined = undefined;
   /** The monitors the last look listed. Kept when that look is lost: their names are still good. */
@@ -369,12 +371,23 @@ class Looks {
 
   /** The user took over the mouse or keyboard: what the task saw is out of date until it looks again, and so is the field. */
   interrupt(taskId: string, why: string): void {
-    if (!this.began(taskId)) return;
+    if (taskId !== this.taskId) return;
+    // Counted when nothing was seen yet as well: a look that is under way then is of a screen that may be no more.
+    this.takeovers += 1;
+    if (!this.looked) return;
     this.look = null;
     this.lost = why;
     this.interruption = true;
     // The user may have moved the cursor or changed the text: what was typed is not followed as a field any more.
     this.field.takenOver();
+  }
+
+  /**
+   * How many times the user has taken over, so far. A step that was planned, and a look that was begun, in an earlier
+   * count are not carried on in a later one: the controls may have been moved, and the picture is of the old ones.
+   */
+  takeoverCount(): number {
+    return this.takeovers;
   }
 
   /** A step ended in doubt: what was seen before it cannot be acted on any more. */
@@ -561,6 +574,15 @@ const CONTROL_CHANGED =
   'What is at that place changed since you looked, so nothing was done. Look at the screen again.';
 const OFF_LIMITS_BESIDE_NOW =
   'A window that Beekeeper never looks at is on the screen now, so nothing was done. Ask the user to close it or move it out of the way, then look again.';
+/**
+ * What a task is told when the user took over after a step was planned: the step was planned for the controls as they
+ * were, and the user may have moved them. It is not done, whatever the screen shows now.
+ */
+const TOOK_OVER_AFTER_PLAN =
+  'The user took over the mouse or keyboard after this step was planned, so nothing was done. Look at the screen again with look_at_screen before you act.';
+/** What a task is told when the user took over while a picture was taken: it is of a screen that may be no more. */
+const TOOK_OVER_AT_LOOK =
+  'The user took over the mouse or keyboard while the picture was taken, so it was dropped: the screen may have changed.';
 /** What a task is told when the last word of a step was no: the mode that holds Beekeeper back from changes was switched on. */
 const NOT_NOW = 'Read-only mode was switched on, so nothing was done.';
 /**
@@ -605,6 +627,8 @@ export function describeDesktopError(error: unknown): string {
 interface ActSlots {
   taskId: string;
   action: DesktopAction;
+  /** How many times the user had taken over when the step was planned: the step is not done in a later count. */
+  takeovers: number;
   /** The window the user was asked about. */
   window: WindowInfo | null;
   /**
@@ -1115,6 +1139,7 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
         const slots: ActSlots = {
           taskId: ctx.taskId,
           action: step.action,
+          takeovers: looks.takeoverCount(),
           window: look.view.activeWindow,
           landing: window,
           front: look.front,
@@ -1485,6 +1510,8 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
     hidden('screen-look', 110, 'Look at the screen', async (slots, ctx): Promise<CommandResult> => {
       const { taskId, monitor } = slots as { taskId: string; monitor: string | null };
       const first = !looks.began(taskId);
+      // The user may take over while the picture is taken: a picture that was begun before a takeover is not kept.
+      const takeovers = looks.takeoverCount();
       let seen: Awaited<ReturnType<typeof seeWindows>>;
       try {
         await engage(taskId, ctx.signal);
@@ -1525,6 +1552,12 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
           `${OFF_LIMITS_BESIDE.slice(0, -1)}, so there is no picture of it. Ask the user to close it or move it out of the way, then look again.`,
         );
       }
+      if (looks.takeoverCount() !== takeovers) {
+        // Dropped like a picture of a window that is not looked at: it goes to nobody, and nothing is kept of it.
+        looks.withhold(taskId, TOOK_OVER_AT_LOOK);
+        if (first && taskId !== '') deps.onWorking?.(taskId);
+        return failure(ctx, `${TOOK_OVER_AT_LOOK} Look at the screen again.`);
+      }
       looks.remember(taskId, {
         view,
         hash: hashOf(view.png),
@@ -1553,6 +1586,9 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
       const planned = slots as ActSlots;
       const { taskId, action, window, done, mark } = planned;
       const before = looks.of(taskId);
+      // The step was planned for the screen as the task saw it: after a takeover the controls may have been moved, and it
+      // is not done, whatever the screen shows now.
+      const tookOver = (): boolean => looks.takeoverCount() !== planned.takeovers;
       let marked = false;
       // The step reached the engine: what comes after it, a picture that cannot be taken, does not undo that.
       let happened = false;
@@ -1561,6 +1597,7 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
       // Read-only mode was switched on while it was.
       let switchedOn = false;
       try {
+        if (tookOver()) return failure(ctx, TOOK_OVER_AFTER_PLAN);
         // The user was asked about the window that was in front when the screen was looked at. Right before the step
         // that is looked at once more with the smallest picture that the engine can make, so that a step that is going
         // to be refused shows nothing.
@@ -1629,6 +1666,12 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
           await clearMarks(marked, ctx.signal);
           marked = false;
           return failure(ctx, NOT_NOW);
+        }
+        // And the user's: they may have taken over while the step was being checked.
+        if (tookOver()) {
+          await clearMarks(marked, ctx.signal);
+          marked = false;
+          return failure(ctx, TOOK_OVER_AFTER_PLAN);
         }
         acting = true;
         // The engine does the step in another program, and takes its time: it is given a signal that read-only mode also

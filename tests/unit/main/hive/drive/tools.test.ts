@@ -3091,6 +3091,137 @@ describe('telling the rest of the app about the screen', () => {
   });
 });
 
+describe('a takeover between the plan of a step and the step, or while a look is taken', () => {
+  const open = { x: 0.5, y: 0.5, what: 'Open' };
+
+  /** Only the question about a click is held back until the test answers it; the looks are allowed at once. */
+  async function holding() {
+    const world = setup();
+    const task = world.begin('task-1');
+    await world.run(task, 'look_at_screen');
+    const questions: AskedPrompt[] = [];
+    world.approvals.onAsk = (asked) => {
+      if (asked.prompt.title.startsWith('Click')) questions.push(asked);
+      else asked.answer('approved');
+    };
+    return { ...world, task, questions };
+  }
+
+  it('does not do a step that was planned before the user took over, though the answer comes after they went on again', async () => {
+    const { run, task, desktop, interrupted, questions } = await holding();
+    const clicking = run(task, 'click', open);
+    await afterTheStop();
+    expect(questions).toHaveLength(1);
+    interrupted('task-1');
+    const observed = desktop.observed.length;
+    questions[0]?.answer('approved');
+
+    const outcome = await clicking;
+
+    expect(outcome.status).toBe('failed');
+    expect(outcome.observation).toContain('took over the mouse or keyboard');
+    expect(outcome.mayHaveActed).toBeUndefined();
+    expect(desktop.acts).toEqual([]);
+    // Nothing was shown, looked at or brought to the front for it: a step that is not done is not announced either.
+    expect(desktop.log).toEqual([]);
+    expect(desktop.observed).toHaveLength(observed);
+    expect((await run(task, 'click', open)).status).toBe('refused');
+  });
+
+  it('does not do it either when the task has looked again since: the step was planned for the screen as it was', async () => {
+    const { run, task, desktop, interrupted, questions } = await holding();
+    const clicking = run(task, 'click', open);
+    await afterTheStop();
+    interrupted('task-1');
+    expect((await run(task, 'look_at_screen')).status).toBe('done');
+    questions[0]?.answer('approved');
+
+    expect((await clicking).status).toBe('failed');
+    expect(desktop.acts).toEqual([]);
+
+    // The look that was taken after the takeover is good: what is planned on it is done.
+    const next = run(task, 'click', open);
+    await afterTheStop();
+    questions[1]?.answer('approved');
+    expect((await next).status).toBe('done');
+    expect(desktop.acts).toHaveLength(1);
+  });
+
+  it('does not do a step when the user took over while the step was being checked, after the first look at it', async () => {
+    const { run, begin, desktop, interrupted } = setup();
+    const task = begin('task-1');
+    await run(task, 'look_at_screen');
+    desktop.whileShowing = () => {
+      desktop.whileShowing = null;
+      interrupted('task-1');
+    };
+
+    const outcome = await run(task, 'click', open);
+
+    expect(outcome.status).toBe('failed');
+    expect(outcome.observation).toContain('took over the mouse or keyboard');
+    expect(desktop.acts).toEqual([]);
+    expect(desktop.log).toEqual(['show:2', 'show:0']);
+    expect((await run(task, 'click', open)).status).toBe('refused');
+  });
+
+  it('takes the marks away of a step that is not done because of it', async () => {
+    const { run, begin, desktop, interrupted } = setup();
+    const task = begin('task-1');
+    await run(task, 'look_at_screen');
+    // A scroll reads nothing through its mark: the mark stays up until the step is done, or is given up.
+    desktop.whileShowing = () => {
+      desktop.whileShowing = null;
+      interrupted('task-1');
+    };
+
+    const outcome = await run(task, 'scroll', { x: 0.5, y: 0.5, amount: 3, what: 'the list' });
+
+    expect(outcome.status).toBe('failed');
+    expect(desktop.acts).toEqual([]);
+    expect(desktop.log).toEqual(['show:2', 'show:0']);
+  });
+
+  it.each([false, true])(
+    'drops a look that the user took over while it was taken, and keeps nothing of it (the task looked before: %s)',
+    async (hadLooked) => {
+      const { run, begin, desktop, interrupted, onWorking } = setup();
+      const task = begin('task-1');
+      if (hadLooked) await run(task, 'look_at_screen');
+      desktop.whileObserving = () => {
+        desktop.whileObserving = null;
+        interrupted('task-1');
+      };
+
+      const looking = await run(task, 'look_at_screen');
+
+      expect(looking.status).toBe('failed');
+      expect(looking.observation).toContain('took over the mouse or keyboard');
+      expect(pixels(looking)).toEqual([]);
+      const blind = await run(task, 'click', open);
+      expect(blind.status).toBe('refused');
+      expect(blind.observation).toContain('took over the mouse or keyboard');
+      expect(desktop.acts).toEqual([]);
+
+      // A look that nobody interrupts makes it right again.
+      expect((await run(task, 'look_at_screen')).status).toBe('done');
+      expect((await run(task, 'click', open)).status).toBe('done');
+      expect(onWorking).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it('does not drop a look because another task was taken over while it was taken', async () => {
+    const { run, begin, desktop, interrupted } = setup();
+    const task = begin('task-1');
+    desktop.whileObserving = () => {
+      desktop.whileObserving = null;
+      interrupted('another-task');
+    };
+    expect((await run(task, 'look_at_screen')).status).toBe('done');
+    expect((await run(task, 'click', open)).status).toBe('done');
+  });
+});
+
 describe('each way of working the screen', () => {
   async function looked(options: Parameters<typeof setup>[0] = {}) {
     const harness = setup(options);
