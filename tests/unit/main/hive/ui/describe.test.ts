@@ -1615,7 +1615,52 @@ describe('what changed between two reads of a window', () => {
       });
     });
 
-    it('still takes controls that are in the state that they were in for each other before it pairs the others by where they lie: switches that changed places are controls that moved', () => {
+    it('pairs identical controls that were scrolled by where they lie, and not by where they come in the list: the focus stays with its control', () => {
+      const field = (y: number, focused = false): UiControl =>
+        control('', 'edit box', { x: 10, y }, { focused });
+      expect(
+        changesBetween(
+          windowOf([field(20, true), field(120)]),
+          windowOf([field(150), field(50, true)]),
+        ),
+      ).toMatchObject({
+        strong: [],
+        weak: ['2 controls moved: the window was scrolled or changed shape.'],
+      });
+    });
+
+    it('pairs controls that were scrolled and switched by where they lie, and not by where they come in the list: the focus stays with its control', () => {
+      const item = (state: 'on' | 'off', y: number, focused = false): UiControl =>
+        control('Item', 'check box', { x: 10, y }, { state, focused });
+      expect(
+        changesBetween(
+          windowOf([item('on', 20, true), item('on', 120)]),
+          windowOf([item('off', 150), item('off', 50, true)]),
+        ),
+      ).toMatchObject({
+        strong: ['check box "Item" is now off.', 'check box "Item" is now off.'],
+        weak: ['2 controls moved: the window was scrolled or changed shape.'],
+      });
+    });
+
+    it('takes where a control is in its window for where it lies, when the window was taken somewhere else, its controls were scrolled and they are listed in another order', () => {
+      const field = (x: number, focused = false): UiControl =>
+        control('', 'edit box', { x, y: 20 }, { focused });
+      const earlier = windowOf([field(10, true), field(400)]);
+      const later = {
+        ...windowOf([field(730), field(340, true)]),
+        rect: { ...earlier.rect, x: earlier.rect.x + 300 },
+      };
+      expect(changesBetween(earlier, later)).toMatchObject({
+        strong: [],
+        weak: [
+          'The window was moved.',
+          '2 controls moved: the window was scrolled or changed shape.',
+        ],
+      });
+    });
+
+    it('tells two controls that are called the same, have no id and stayed where they were, as two switches when each was switched the other way: their states are not what takes one of them for the other', () => {
       const item = (state: 'on' | 'off', x: number): UiControl =>
         control('Item', 'check box', { x, y: 20 }, { state });
       expect(
@@ -1624,8 +1669,153 @@ describe('what changed between two reads of a window', () => {
           windowOf([item('off', 10), item('on', 400)]),
         ),
       ).toMatchObject({
+        strong: ['check box "Item" is now off.', 'check box "Item" is now on.'],
+        weak: [],
+      });
+    });
+
+    it('tells the same of two that stayed in their rows, one under the other', () => {
+      const row = (state: 'on' | 'off', y: number): UiControl =>
+        control('Item', 'check box', { y }, { state });
+      expect(
+        changesBetween(
+          windowOf([row('on', 10), row('off', 50)]),
+          windowOf([row('off', 10), row('on', 50)]),
+        ),
+      ).toMatchObject({
+        strong: ['check box "Item" is now off.', 'check box "Item" is now on.'],
+        weak: [],
+      });
+    });
+
+    it('tells the same of two that stayed in their window when the window was taken somewhere else with them: where a control is in its window is what it stays by', () => {
+      const item = (state: 'on' | 'off', x: number): UiControl =>
+        control('Item', 'check box', { x, y: 20 }, { state });
+      const earlier = windowOf([item('on', 10), item('off', 400)]);
+      const later = {
+        ...windowOf([item('off', 310), item('on', 700)]),
+        rect: { ...earlier.rect, x: earlier.rect.x + 300 },
+      };
+      expect(changesBetween(earlier, later)).toMatchObject({
+        strong: ['check box "Item" is now off.', 'check box "Item" is now on.'],
+        weak: ['The window was moved.'],
+      });
+    });
+
+    it('tells the same of two that stayed where they were and swapped whether they are enabled', () => {
+      const item = (enabled: boolean, x: number): UiControl =>
+        control('Item', 'check box', { x, y: 20 }, { state: 'on', enabled });
+      expect(
+        changesBetween(
+          windowOf([item(true, 10), item(false, 400)]),
+          windowOf([item(false, 10), item(true, 400)]),
+        ),
+      ).toMatchObject({
+        strong: ['check box "Item" is disabled now.', 'check box "Item" is enabled now.'],
+        weak: [],
+      });
+    });
+
+    it('does not take controls that lie one over the other for the ones that they lie over: nothing tells them apart by where they are, and their states do', () => {
+      const stacked = (state: 'on' | 'off'): UiControl =>
+        control('Item', 'check box', { x: 10, y: 20 }, { state });
+      expect(
+        changesBetween(
+          windowOf([stacked('on'), stacked('off')]),
+          windowOf([stacked('off'), stacked('on')]),
+        ),
+      ).toMatchObject(NOTHING);
+    });
+
+    it('does not take controls that all moved by more than a few pixels for ones that stayed: those that are in the state that they were in are the ones that moved', () => {
+      const item = (state: 'on' | 'off', x: number): UiControl =>
+        control('Item', 'check box', { x, y: 20 }, { state });
+      expect(
+        changesBetween(
+          windowOf([item('on', 10), item('off', 400)]),
+          windowOf([item('off', 40), item('on', 430)]),
+        ),
+      ).toMatchObject({
         strong: [],
         weak: ['2 controls moved: the window was scrolled or changed shape.'],
+      });
+    });
+
+    describe('and the list was scrolled by as much as the controls are apart, so that each lies where another lay', () => {
+      const row = (state: 'on' | 'off', y: number): UiControl =>
+        control('Item', 'check box', { y }, { state });
+
+      it('tells controls that are in the state that they were in, each as far from where its like lay as the others, as controls that moved, and no switch', () => {
+        expect(
+          changesBetween(
+            windowOf([row('on', 50), row('off', 90), row('on', 130)]),
+            windowOf([row('on', 90), row('off', 130), row('on', 170)]),
+          ),
+        ).toMatchObject({
+          strong: [],
+          weak: ['3 controls moved: the window was scrolled or changed shape.'],
+        });
+      });
+
+      it('tells the same of two, and of a list that was scrolled up as it is of one that was scrolled down', () => {
+        const expected = {
+          strong: [],
+          weak: ['2 controls moved: the window was scrolled or changed shape.'],
+        };
+        expect(
+          changesBetween(
+            windowOf([row('on', 10), row('off', 50)]),
+            windowOf([row('on', 50), row('off', 90)]),
+          ),
+        ).toMatchObject(expected);
+        expect(
+          changesBetween(
+            windowOf([row('on', 50), row('off', 90)]),
+            windowOf([row('on', 10), row('off', 50)]),
+          ),
+        ).toMatchObject(expected);
+      });
+
+      it('does not take one control that lies where another lay for a list that was scrolled: it takes two or more that are in the state that they were in', () => {
+        expect(
+          changesBetween(
+            windowOf([row('on', 10), row('off', 50)]),
+            windowOf([row('off', 10), row('on', 50)]),
+          ).strong,
+        ).toEqual(['check box "Item" is now off.', 'check box "Item" is now on.']);
+      });
+
+      it('still tells the switches of controls that stayed where they were when as many others that stayed are in the state that they were in as are explained by a scroll', () => {
+        const changes = changesBetween(
+          windowOf([row('on', 10), row('off', 50), row('on', 90), row('off', 130)]),
+          windowOf([row('off', 10), row('on', 50), row('on', 90), row('off', 130)]),
+        );
+        expect(changes.strong).toEqual([
+          'check box "Item" is now off.',
+          'check box "Item" is now on.',
+        ]);
+        expect(changes.weak).toEqual([]);
+      });
+
+      it('does not tell the controls that follow one that was taken out of the list, or put into it, as switched: they move up, or down, and each lies where another lay', () => {
+        expect(
+          changesBetween(
+            windowOf([row('on', 10), row('off', 50), row('on', 90)]),
+            windowOf([row('on', 10), row('on', 50)]),
+          ),
+        ).toMatchObject({
+          strong: ['Gone: check box "Item".'],
+          weak: ['1 control moved: the window was scrolled or changed shape.'],
+        });
+        expect(
+          changesBetween(
+            windowOf([row('on', 10), row('on', 50)]),
+            windowOf([row('on', 10), row('off', 50), row('on', 90)]),
+          ),
+        ).toMatchObject({
+          strong: ['New: check box "Item".'],
+          weak: ['1 control moved: the window was scrolled or changed shape.'],
+        });
       });
     });
   });
@@ -1676,16 +1866,11 @@ describe('what changed between two reads of a window', () => {
     ]);
   });
 
-  it('does not take controls that swapped places for a change, when they are called the same', () => {
+  it('tells which of two controls that are called the same changed, and which went, by where they lie', () => {
     const twins = windowOf([
       control('Item', 'check box', { y: 10 }, { state: 'on' }),
       control('Item', 'check box', { y: 50 }, { state: 'off' }),
     ]);
-    const swapped = windowOf([
-      control('Item', 'check box', { y: 10 }, { state: 'off' }),
-      control('Item', 'check box', { y: 50 }, { state: 'on' }),
-    ]);
-    expect(changesBetween(twins, swapped).strong).toEqual([]);
     const flipped = windowOf([
       control('Item', 'check box', { y: 10 }, { state: 'on' }),
       control('Item', 'check box', { y: 50 }, { state: 'on' }),

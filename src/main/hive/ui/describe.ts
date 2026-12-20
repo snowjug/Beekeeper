@@ -382,6 +382,16 @@ const gap = (earlier: UiRect, later: UiRect): number =>
   Math.abs(earlier.width - later.width) +
   Math.abs(earlier.height - later.height);
 
+const moved = (earlier: UiRect, later: UiRect): boolean =>
+  Math.abs(earlier.x - later.x) > MOVED_PIXELS ||
+  Math.abs(earlier.y - later.y) > MOVED_PIXELS ||
+  Math.abs(earlier.width - later.width) > MOVED_PIXELS ||
+  Math.abs(earlier.height - later.height) > MOVED_PIXELS;
+
+const sameSize = (left: UiRect, right: UiRect): boolean =>
+  Math.abs(left.width - right.width) <= MOVED_PIXELS &&
+  Math.abs(left.height - right.height) <= MOVED_PIXELS;
+
 /**
  * Pairs what two reads of a window hold of one sort when nothing else tells them apart: the pairs that are the least apart first,
  * and the one that comes first in its read where two are as far apart. `apart` says how far apart two are, or null when they may
@@ -418,8 +428,46 @@ function pairNear(
 }
 
 /**
+ * Whether a group of controls that are called the same and have no id looks scrolled: more of the controls lie at the place of
+ * another one, all as far from it as each other, than lie at their own place, each in the state that it was in. What lies where
+ * another lay is then no more than a control that came to the place of another, and of the two ways to explain the two reads the
+ * one that needs no control to have changed is the one that holds.
+ */
+function scrolled(
+  wasAll: readonly number[],
+  nowAll: readonly number[],
+  before: readonly UiControl[],
+  after: readonly UiControl[],
+  frames: { before: UiRect; after: UiRect },
+): boolean {
+  const stayed = new Set<number>();
+  const shifts = new Map<string, Set<number>>();
+  for (const was of wasAll) {
+    for (const now of nowAll) {
+      const earlier = before[was] as UiControl;
+      const later = after[now] as UiControl;
+      if (signature(earlier) !== signature(later) || !sameSize(earlier.rect, later.rect)) continue;
+      const from = inside(earlier.rect, frames.before);
+      const to = inside(later.rect, frames.after);
+      const across = to.x - from.x;
+      const down = to.y - from.y;
+      if (Math.abs(across) <= MOVED_PIXELS && Math.abs(down) <= MOVED_PIXELS) {
+        stayed.add(was);
+        continue;
+      }
+      const key = `${String(Math.round(across / MOVED_PIXELS))},${String(Math.round(down / MOVED_PIXELS))}`;
+      shifts.set(key, (shifts.get(key) ?? new Set<number>()).add(was));
+    }
+  }
+  const most = Math.max(0, ...[...shifts.values()].map((explained) => explained.size));
+  return most >= 2 && most > stayed.size;
+}
+
+/**
  * Which control of the later read is the one of the earlier read, by its id when it has one, else by what it is called, and, of
- * those that are called the same, by what they are and where they lie.
+ * those that are called the same, by where they lie (the ones that lie where they lay first, as long as every state was read, the
+ * list was not scrolled and no control was put into it or taken out of it), then by what they are (the ones that are just as they
+ * were), then by how near they lie.
  */
 function pairUp(
   before: readonly UiControl[],
@@ -489,14 +537,51 @@ function pairUp(
     const alike = unread
       ? (control: UiControl): string => (control.enabled ? '' : 'disabled')
       : signature;
+    // Controls that lie where they lay, and are the only ones there, are the same control, whatever they say of themselves now:
+    // two that are called the same and have no id have nothing in common but the place, and a switch that was turned the other
+    // way in its place is a change, and not a control that moved, however a state of another that is like it would pair them.
+    // Not when a state of the group could not be read (which control is which is not known then), not when the list was
+    // scrolled (the controls that are in the state that they were in are then the ones that moved, each as far as the others),
+    // and not when a control was put into the list or taken out of it (the ones that follow it move by as much as the controls
+    // are apart, and each of them lies where another lay).
+    let stationary: ReturnType<typeof pairNear> = {
+      pairs: [],
+      earlierLeft: wasAll,
+      laterLeft: nowAll,
+    };
+    if (
+      !unread &&
+      wasAll.length === nowAll.length &&
+      !scrolled(wasAll, nowAll, before, after, frames)
+    ) {
+      const stayed = (was: number, now: number): boolean =>
+        !moved(
+          inside((before[was] as UiControl).rect, frames.before),
+          inside((after[now] as UiControl).rect, frames.after),
+        );
+      const lyingWhereWas = new Map<number, number>();
+      const lyingWhereNow = new Map<number, number>();
+      for (const was of wasAll) {
+        for (const now of nowAll) {
+          if (!stayed(was, now)) continue;
+          lyingWhereWas.set(was, (lyingWhereWas.get(was) ?? 0) + 1);
+          lyingWhereNow.set(now, (lyingWhereNow.get(now) ?? 0) + 1);
+        }
+      }
+      stationary = pairNear(wasAll, nowAll, (was, now) =>
+        stayed(was, now) && lyingWhereWas.get(was) === 1 && lyingWhereNow.get(now) === 1
+          ? apart(was, now)
+          : null,
+      );
+    }
     // Controls that are just as they were cancel each other, so that the ones that differ are paired with each other. Those that
     // lie nearest to each other are paired first: a program lists controls that are called the same in another order without
     // any of them having moved, and where they come in the list says nothing of which is which.
-    const cancelled = pairNear(wasAll, nowAll, (was, now) =>
+    const cancelled = pairNear(stationary.earlierLeft, stationary.laterLeft, (was, now) =>
       alike(after[now] as UiControl) === alike(before[was] as UiControl) ? apart(was, now) : null,
     );
     const remaining = pairNear(cancelled.earlierLeft, cancelled.laterLeft, apart);
-    for (const [was, now] of [...cancelled.pairs, ...remaining.pairs]) {
+    for (const [was, now] of [...stationary.pairs, ...cancelled.pairs, ...remaining.pairs]) {
       pairs.push([was, now]);
       if (unread) undecided.add(was);
     }
@@ -508,16 +593,6 @@ function pairUp(
   added.sort((a, b) => a - b);
   return { pairs, gone, added, undecided };
 }
-
-const moved = (earlier: UiRect, later: UiRect): boolean =>
-  Math.abs(earlier.x - later.x) > MOVED_PIXELS ||
-  Math.abs(earlier.y - later.y) > MOVED_PIXELS ||
-  Math.abs(earlier.width - later.width) > MOVED_PIXELS ||
-  Math.abs(earlier.height - later.height) > MOVED_PIXELS;
-
-const sameSize = (left: UiRect, right: UiRect): boolean =>
-  Math.abs(left.width - right.width) <= MOVED_PIXELS &&
-  Math.abs(left.height - right.height) <= MOVED_PIXELS;
 
 /**
  * Which block of words of the later read is the one of the earlier read, for blocks of one control name. A program lists boxes that
