@@ -207,8 +207,9 @@ export class EngineManager {
   }
 
   /**
-   * A file that was found changed, or gone, keeps the engine from starting, and is looked at again whenever the engine is
-   * asked about: put back as it was pinned (renamed and named again, or restored), it is the program again, and the engine
+   * A file that was found changed, or gone, keeps the engine from starting, and is looked at again whenever the state of the
+   * engine, its path to start, or an install is asked for (not its path for telling its windows by: see `imagePath`): put back
+   * as it was pinned (renamed and named again, or restored), it is the program again, and the engine
    * is ready without anyone having to press anything. What decides is the file and its sum, as at every start. The sum is
    * read only for a file that is not the one that was read and found not to be the program: one that is still as it was
    * seen, in its size and in the time of its last change, is not read again. A file that could not be read, or whose size
@@ -260,13 +261,14 @@ export class EngineManager {
   }
 
   /**
-   * Where the program is, for telling its windows from other windows, and for nothing else: the file is not read. It is
-   * asked about for every window on the screen, and the file is megabytes that `binaryPath` reads and sums each time.
-   * Whether it is the program that was pinned is checked where it is started. (A file that was found not to be the
-   * program is read again only when it has changed: see `recover`.)
+   * Where the program is, for telling its windows from other windows, and for nothing else: the file is not read, and not looked
+   * at. It is asked about by every survey of the windows, which is made on the thread that also runs the emergency stop, and the
+   * file is megabytes that `binaryPath` reads and sums each time; a disk that is slow (a file that a scanner holds, one that was
+   * just replaced) would keep the survey waiting. Whether it is the program that was pinned is checked where it is started, and
+   * a file that was found not to be the program is looked at again by `status`, `binaryPath` and `install` (see `recover`), and
+   * not from here: until one of them has found it back, there is no path to tell.
    */
   imagePath(): string | null {
-    this.recover();
     const spec = this.spec;
     if (spec === null || this.state !== 'ready' || this.removing) return null;
     return join(this.dir(), spec.artifact.file);

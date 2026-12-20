@@ -585,10 +585,12 @@ describe('an engine whose file was found changed, or gone, and is put back', () 
     expect(engines.status().state).toBe('ready');
   });
 
-  it('says where its program is again to tell its windows by, once the file is back', async () => {
+  it('says where its program is again to tell its windows by once something that looks at the file has found it back, and not before: asking for that path reads and looks at nothing', async () => {
     const engines = await renamed();
     expect(engines.imagePath()).toBeNull();
     await rename(`${place()}.off`, place());
+    expect(engines.imagePath()).toBeNull();
+    expect(engines.status().state).toBe('ready');
     expect(engines.imagePath()).toBe(place());
   });
 
@@ -700,12 +702,12 @@ describe('an engine whose file is not the program, asked about by every window o
     ],
   ])('reads the file again when %s is not what it was, and not before', async (_what, change) => {
     const { engines, reads } = await swapped();
-    for (let asked = 0; asked < 50; asked += 1) engines.imagePath();
+    for (let asked = 0; asked < 50; asked += 1) engines.status();
     expect(reads).toHaveLength(1);
     await change();
-    expect(engines.imagePath()).toBeNull();
+    expect(engines.status().state).toBe('error');
     expect(reads).toHaveLength(2);
-    for (let asked = 0; asked < 50; asked += 1) engines.imagePath();
+    for (let asked = 0; asked < 50; asked += 1) engines.status();
     expect(reads).toHaveLength(2);
     // The program put in its place is a file that is not as it was either: the engine is ready again.
     await writeFile(place(), PROGRAM);
@@ -724,11 +726,30 @@ describe('an engine whose file is not the program, asked about by every window o
     });
     expect(reads).toHaveLength(1);
     told = false;
-    for (let asked = 0; asked < 3; asked += 1) expect(engines.imagePath()).toBeNull();
+    for (let asked = 0; asked < 3; asked += 1) expect(engines.status().state).toBe('error');
     expect(reads).toHaveLength(4);
     // And it is the engine again when it is the program, though nothing of it can be told.
     await writeFile(place(), PROGRAM);
     expect(engines.status().state).toBe('ready');
+  });
+
+  it('is not kept waiting by a survey: the path to tell its windows by is given with no read of the file and no look at it, whatever has become of the file', async () => {
+    let told = true;
+    let looks = 0;
+    const { engines, reads } = await swapped({
+      statFile: (path) => {
+        if (!told) {
+          looks += 1;
+          throw new Error('EPERM');
+        }
+        return statSync(path);
+      },
+    });
+    told = false;
+    const read = reads.length;
+    for (let asked = 0; asked < 50; asked += 1) expect(engines.imagePath()).toBeNull();
+    expect(reads).toHaveLength(read);
+    expect(looks).toBe(0);
   });
 
   it('looks again at a file that could not be read, though it is as it was: it may only have been held for a moment', async () => {
