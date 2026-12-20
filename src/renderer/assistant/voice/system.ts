@@ -1,4 +1,5 @@
 import type { MutableRefObject } from 'react';
+import { isStopRequest } from '@shared/assistant/stopWords';
 import type { Card } from '@shared/cards';
 import { MAX_ANSWER_CHARS } from '@shared/hive/task';
 import type { Bridge } from '@shared/ipc/bridge';
@@ -677,14 +678,14 @@ export function createVoiceSystem({ bridge, submit, answer, barge }: VoiceSystem
         abandon();
         return;
       case 'submit': {
-        // The capture that was asked for as the answer to a question is heard once: its words are that answer, whatever they say.
+        // The capture that was asked for as the answer to a question is heard once: its words are that answer, whatever they say, but a
+        // complete request to stop (isStopRequest). That is no answer: it is the stop of the user, and goes where every spoken stop goes,
+        // as a request, so that the stop command runs and cancels what is running. The question stays open in its card.
         // A route is only ever for the capture that is current (`dispatch` drops it when the epoch moves), as these words are.
         const to = route;
-        if (to === null) void send(effect.epoch, effect.text);
-        else {
-          setRoute(null);
-          void reply(effect.epoch, effect.text, to);
-        }
+        if (to !== null) setRoute(null);
+        if (to === null || isStopRequest(effect.text)) void send(effect.epoch, effect.text);
+        else void reply(effect.epoch, effect.text, to);
         return;
       }
       case 'stopSpeaking':

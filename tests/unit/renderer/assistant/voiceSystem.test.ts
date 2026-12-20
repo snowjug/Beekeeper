@@ -4298,6 +4298,83 @@ describe('the voice system: the answer to the question of a task', () => {
     expect(bed.submit).not.toHaveBeenCalled();
   });
 
+  // c-docs 163326 F1 [P0]: a stop that is said as the answer to a question is the stop of the user, and not an answer. As an answer it
+  // told the task that the user said "stop" and stopped nothing; as a request it goes where every spoken stop goes (the stop command,
+  // which cancels what is running).
+  it.each(['stop', 'Stop.', 'never mind', 'Cancel!', "that's all", 'Hey Beekeeper, stop please'])(
+    'sends %j as a request and does not answer the question with it: it is the stop of the user',
+    async (words) => {
+      const bed = await boot();
+      const mic = await answerByVoice(bed);
+      expect(store().answering).toEqual({ taskId: 't1', questionId: 3 });
+
+      await say(bed, mic, 0, words);
+
+      expect(bed.submit).toHaveBeenCalledTimes(1);
+      expect(bed.submit).toHaveBeenCalledWith(words, expect.any(Function));
+      expect(bed.answer).not.toHaveBeenCalled();
+      // The capture for the question is over; the question itself is on its card as it was.
+      expect(store().answering).toBeNull();
+      expect(store().cards.some((card) => card.kind === 'task' && card.task.questionId === 3)).toBe(
+        true,
+      );
+    },
+  );
+
+  it('listens for the next request as a request after a stop that was said as the answer', async () => {
+    const bed = await boot();
+    const first = await answerByVoice(bed);
+    await say(bed, first, 0, 'stop');
+
+    const second = await bed.listen();
+    await say(bed, second, 1, 'open notepad');
+
+    expect(bed.submit.mock.calls.map(([text]) => text)).toEqual(['stop', 'open notepad']);
+    expect(bed.answer).not.toHaveBeenCalled();
+    expect(store().answering).toBeNull();
+  });
+
+  it('ends the capture for the question at once, while the stop is still on its way: the card reads "Answer by voice" again', async () => {
+    const stopping = deferred<VoiceReply>();
+    const bed = await boot();
+    bed.submit.mockImplementationOnce(() => stopping.promise);
+    const mic = await answerByVoice(bed);
+
+    await say(bed, mic, 0, 'stop');
+
+    expect(bed.submit).toHaveBeenCalledTimes(1);
+    expect(store().answering).toBeNull();
+
+    stopping.resolve({ speech: null });
+    await settle();
+    expect(bed.answer).not.toHaveBeenCalled();
+  });
+
+  it.each(['stop at the second one', 'close the window', 'cancel the booking', 'Chrome', 'yes'])(
+    'still takes %j for the answer to the question: it says more than a stop, or something else',
+    async (words) => {
+      const bed = await boot();
+      const mic = await answerByVoice(bed);
+
+      await say(bed, mic, 0, words);
+
+      expect(bed.answer).toHaveBeenCalledTimes(1);
+      expect(bed.answer).toHaveBeenCalledWith('t1', 3, words);
+      expect(bed.submit).not.toHaveBeenCalled();
+    },
+  );
+
+  it('sends a stop word as a request, as it always did, when no question is open', async () => {
+    const bed = await boot();
+    const mic = await bed.listen();
+
+    await say(bed, mic, 0, 'stop');
+
+    expect(bed.submit).toHaveBeenCalledTimes(1);
+    expect(bed.submit).toHaveBeenCalledWith('stop', expect.any(Function));
+    expect(bed.answer).not.toHaveBeenCalled();
+  });
+
   it('is for one capture: the next request by voice is a request again', async () => {
     const bed = await boot();
     const first = await answerByVoice(bed);
