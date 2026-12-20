@@ -805,6 +805,121 @@ describe('the voice system: the download of the speech model', () => {
   );
 });
 
+// p4-security-review #4: the switch of Azure Speech was read once, before the waits of a start, and a capture that Azure hears was not
+// looked at again when the switch was turned off: what the microphone gave went on to the service.
+describe('the voice system: Azure Speech that is switched off while it hears, or is to hear', () => {
+  const ON = settingsWith((view) => {
+    view.voice.sttEngine = 'azure';
+    view.ai.useAzureSpeech = true;
+  });
+  const OFF = settingsWith((view) => {
+    view.voice.sttEngine = 'azure';
+    view.ai.useAzureSpeech = false;
+  });
+  const azureBed = (handlers: Record<string, Handler> = {}) =>
+    boot({ settings: ON, handlers: { 'ai:speechToken': () => TOKEN, ...handlers } });
+  const azure = (index = 0) => hoisted.FakeAzureRecognition.made[index];
+
+  it('ends the capture that Azure hears at once: the microphone is let go of, its session is closed, and nothing is sent', async () => {
+    const bed = await azureBed();
+    const mic = await bed.listen();
+    mic.hear();
+    mic.level = 0.1;
+    bed.frames.run(3);
+    expect(azure()).toBeDefined();
+
+    store().setSettings(OFF);
+    await settle();
+
+    expect(mic.stop).toHaveBeenCalledTimes(1);
+    expect(azure()?.close).toHaveBeenCalled();
+    expect(ui()).toMatchObject({ listening: false });
+    expect(bed.submit).not.toHaveBeenCalled();
+  });
+
+  it('gives up the words that Azure is still reading, when the microphone is let go of already: nothing is sent', async () => {
+    const bed = await azureBed();
+    const mic = await bed.listen();
+    bed.utter(mic);
+
+    store().setSettings(OFF);
+    azure()?.decoded('open notepad');
+    await settle();
+
+    expect(azure()?.close).toHaveBeenCalled();
+    expect(bed.submit).not.toHaveBeenCalled();
+  });
+
+  it('uses the recognition of this PC when the switch is turned off while the token is fetched, and says nothing of Azure not being reached', async () => {
+    const token = deferred<SpeechTokenResult | null>();
+    const bed = await azureBed({ 'ai:speechToken': () => token.promise });
+    const started = bed.hooks.startListening('hotkey');
+    await settle();
+
+    store().setSettings(OFF);
+    token.resolve(TOKEN);
+    await settle();
+    bed.open();
+    await started;
+
+    expect(hoisted.FakeAzureRecognition.made).toHaveLength(0);
+    expect(hoisted.FakeRecognition.made).toHaveLength(1);
+    expect(store().notice).toBeNull();
+  });
+
+  it('does not give the microphone to Azure when the switch is turned off while the microphone is being opened: the capture is over', async () => {
+    const bed = await azureBed();
+    const started = bed.hooks.startListening('hotkey');
+    await settle();
+
+    store().setSettings(OFF);
+    const mic = bed.open();
+    await started;
+    await settle();
+
+    expect(hoisted.FakeAzureRecognition.made).toHaveLength(0);
+    expect(mic.stop).toHaveBeenCalledTimes(1);
+    expect(ui()).toMatchObject({ listening: false });
+    expect(store().conversation).toBe(false);
+  });
+
+  it('goes on hearing when something else of the settings changes', async () => {
+    const bed = await azureBed();
+    const mic = await bed.listen();
+
+    store().setSettings(
+      settingsWith((view) => {
+        view.voice.sttEngine = 'azure';
+        view.ai.useAzureSpeech = true;
+        view.voice.earcons = false;
+      }),
+    );
+    await settle();
+
+    expect(mic.stop).not.toHaveBeenCalled();
+    expect(ui()).toMatchObject({ listening: true });
+  });
+
+  it('does not end a capture that Azure does not hear when the switch is turned off', async () => {
+    const bed = await boot({
+      settings: settingsWith((view) => {
+        view.ai.useAzureSpeech = true;
+      }),
+    });
+    const mic = await bed.listen();
+
+    store().setSettings(
+      settingsWith((view) => {
+        view.ai.useAzureSpeech = false;
+      }),
+    );
+    await settle();
+
+    expect(mic.stop).not.toHaveBeenCalled();
+    expect(ui()).toMatchObject({ listening: true });
+  });
+});
+
 describe('the voice system: a stop while the utterance is being decoded', () => {
   it('shows what the recognizer says while the utterance is decoded, and a problem that it reports', async () => {
     const bed = await boot();

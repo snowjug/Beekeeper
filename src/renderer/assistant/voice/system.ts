@@ -25,7 +25,7 @@ import {
 import { WhisperRecognitionSession } from '@renderer/lib/voice/whisperSession';
 import { smoothTowards } from '@renderer/motion/math';
 import type { EarconKind, VoiceHooks, VoiceReply } from '../controller';
-import { useAssistantStore } from '../store';
+import { useAssistantStore, type AssistantSettings } from '../store';
 import {
   AzureRecognitionSession,
   AzureSpeaker,
@@ -98,6 +98,11 @@ interface AnswerRoute extends Question {
 interface Restart {
   mode: 'one-shot' | 'conversation';
   question: Question | null;
+}
+
+/** Whether Azure Speech may hear the user: it is the engine that was chosen, and the switch that lets what is heard go to it is on. */
+function azureWanted(settings: AssistantSettings | null): boolean {
+  return settings?.voice.sttEngine === 'azure' && settings.ai.useAzureSpeech;
 }
 
 /** Whether the bar still shows this question, which is what its button is on. */
@@ -696,13 +701,8 @@ export function createVoiceSystem({ bridge, submit, answer, barge }: VoiceSystem
    * to have failed. At every wait a stop may have moved the epoch.
    */
   const chooseEngine = async (epoch: number): Promise<Chosen | null> => {
-    const settings = store.getState().settings;
-    const wantsAzure = settings?.voice.sttEngine === 'azure' && settings.ai.useAzureSpeech;
-    const azure = wantsAzure ? await prepareAzure() : null;
-    let fallbackNotice: string | null = null;
-    if (wantsAzure && !azure) {
-      fallbackNotice = 'Azure Speech is not reachable, so I used on-device recognition.';
-    }
+    const wantsAzure = azureWanted(store.getState().settings);
+    const prepared = wantsAzure ? await prepareAzure() : null;
 
     await speechStateReady;
     // A stop that came while the start waited (Esc, the bar closing, dictation taking the
@@ -710,6 +710,14 @@ export function createVoiceSystem({ bridge, submit, answer, barge }: VoiceSystem
     if (loop.epoch !== epoch) return null;
     const status = await bridge.invoke('voice:modelStatus');
     if (loop.epoch !== epoch) return null;
+    // The switch of Azure Speech can be turned off while the token and the state of the models are asked for: what the settings say
+    // now is what counts, and nothing that is heard goes to a service that the user has just turned off.
+    const settings = store.getState().settings;
+    const azure = prepared !== null && azureWanted(settings) ? prepared : null;
+    const fallbackNotice =
+      wantsAzure && azure === null && azureWanted(settings)
+        ? 'Azure Speech is not reachable, so I used on-device recognition.'
+        : null;
     const engines = settings
       ? resolveEngines(settings.voice, availability(status.state === 'ready', azure !== null))
       : null;
@@ -786,6 +794,13 @@ export function createVoiceSystem({ bridge, submit, answer, barge }: VoiceSystem
     heard: readonly Float32Array[] | null,
   ): void => {
     const { engine, azure, status, fallbackNotice } = chosen;
+    // The switch of Azure Speech can be turned off while the microphone is being opened: nothing that it hears goes to the service then,
+    // and the capture is over.
+    if (engine === 'azure' && !azureWanted(store.getState().settings)) {
+      mic.stop();
+      dispatch({ type: 'stop' });
+      return;
+    }
     const pushToTalk = store.getState().settings?.voice.pushToTalk ?? false;
     const detector = new EndpointDetector(endpointOptionsFor(pushToTalk));
     // What a recognizer says is for the session that made it, while that session is the one that listens or decodes: after a
@@ -1001,6 +1016,15 @@ export function createVoiceSystem({ bridge, submit, answer, barge }: VoiceSystem
   // Turned off, or the voice changed to one that cannot be listened over, while the microphone listens over an answer: nothing
   // that was asked for by the user stays open. The machine ignores the word when no microphone listens over an answer.
   const unwatchSettings = store.subscribe((state, before) => {
+    // Azure Speech switched off while it hears a capture, or reads the words of one: nothing more of the microphone goes to it, and
+    // what it holds is given up, as in any stop.
+    if (
+      state.settings !== before.settings &&
+      active?.engine === 'azure' &&
+      !state.settings?.ai.useAzureSpeech
+    ) {
+      dispatch({ type: 'stop' });
+    }
     if (state.settings?.voice === before.settings?.voice || loop.barge === 'off') return;
     if (!bargeWanted()) dispatch({ type: 'monitorLost', epoch: loop.epoch });
   });
