@@ -53,7 +53,8 @@ export type AuditProblem =
   | 'sequence-gap'
   | 'truncated'
   | 'head-missing'
-  | 'extra-entries';
+  | 'extra-entries'
+  | 'failed-before';
 
 export type AuditVerification =
   | { ok: true; entries: number; files: number; firstSeq: number | null; lastSeq: number | null }
@@ -66,7 +67,7 @@ export interface AuditStatus {
   lastSeq: number;
   /** ISO time of the newest entry, or null for an empty log. */
   lastAt: string | null;
-  /** The chain checked out when Beekeeper started. */
+  /** The chain checked out when Beekeeper started, and no check has found it failing since: a log that failed stays failed until it is cleared. */
   healthy: boolean;
   problem: string | null;
 }
@@ -81,4 +82,5 @@ export const AUDIT_PROBLEM_MESSAGES: Readonly<Record<AuditProblem, string>> = {
   'head-missing':
     'The log does not begin where it did: its oldest entries were removed or replaced.',
   'extra-entries': 'Entries were added to the end of the log that it did not write.',
+  'failed-before': 'The log failed a check before, and has not been cleared since.',
 };

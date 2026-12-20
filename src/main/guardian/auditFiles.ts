@@ -13,8 +13,9 @@ import {
 import { join } from 'node:path';
 import { isAuditFileName, type AuditStorage } from './audit';
 
-/** What the log remembers of its ends: a file of its own in the folder, which is not one of the files that it checks. */
+/** What the log remembers of its ends, and of a check that it failed: files of their own in the folder, which are not among the files that it checks. */
 const ANCHOR = 'audit-anchor.json';
+const FAILURE = 'audit-failed.json';
 
 const isMissing = (error: unknown): boolean =>
   error instanceof Error && (error as NodeJS.ErrnoException).code === 'ENOENT';
@@ -24,6 +25,30 @@ export function createFolderAuditStorage(dir: string): AuditStorage {
   const pathOf = (name: string): string => {
     if (!isAuditFileName(name)) throw new Error('Not an audit file name');
     return join(dir, name);
+  };
+  const readRecord = (name: string): string | null => {
+    try {
+      return readFileSync(join(dir, name), 'utf8');
+    } catch (error) {
+      if (isMissing(error)) return null;
+      throw error;
+    }
+  };
+  const writeRecord = (name: string, text: string): void => {
+    mkdirSync(dir, { recursive: true });
+    // Written beside it and put in its place, so that what is read afterwards is the old record or the new, whole.
+    const beside = join(dir, `${name}.tmp`);
+    try {
+      writeFileSync(beside, text, 'utf8');
+      renameSync(beside, join(dir, name));
+    } catch (error) {
+      rmSync(beside, { force: true });
+      throw error;
+    }
+  };
+  const removeRecord = (name: string): void => {
+    rmSync(join(dir, name), { force: true });
+    rmSync(join(dir, `${name}.tmp`), { force: true });
   };
   return {
     list: () => (existsSync(dir) ? readdirSync(dir).filter(isAuditFileName).sort() : []),
@@ -53,29 +78,11 @@ export function createFolderAuditStorage(dir: string): AuditStorage {
       }
     },
     remove: (name) => rmSync(pathOf(name), { force: true }),
-    readAnchor: () => {
-      try {
-        return readFileSync(join(dir, ANCHOR), 'utf8');
-      } catch (error) {
-        if (isMissing(error)) return null;
-        throw error;
-      }
-    },
-    writeAnchor: (text) => {
-      mkdirSync(dir, { recursive: true });
-      // Written beside it and put in its place, so that what is read afterwards is the old record or the new, whole.
-      const beside = join(dir, `${ANCHOR}.tmp`);
-      try {
-        writeFileSync(beside, text, 'utf8');
-        renameSync(beside, join(dir, ANCHOR));
-      } catch (error) {
-        rmSync(beside, { force: true });
-        throw error;
-      }
-    },
-    removeAnchor: () => {
-      rmSync(join(dir, ANCHOR), { force: true });
-      rmSync(join(dir, `${ANCHOR}.tmp`), { force: true });
-    },
+    readAnchor: () => readRecord(ANCHOR),
+    writeAnchor: (text) => writeRecord(ANCHOR, text),
+    removeAnchor: () => removeRecord(ANCHOR),
+    readFailure: () => readRecord(FAILURE),
+    writeFailure: (text) => writeRecord(FAILURE, text),
+    removeFailure: () => removeRecord(FAILURE),
   };
 }

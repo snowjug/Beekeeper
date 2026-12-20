@@ -1,0 +1,276 @@
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { AuditLog, AuditWriteError, entryHash } from '@main/guardian/audit';
+import { createFolderAuditStorage } from '@main/guardian/auditFiles';
+import type { AuditEntry } from '@shared/guardian/audit';
+import { MemoryAuditStorage } from './support';
+
+const FILE = 'audit-000001.jsonl';
+const HALF = '{"v":1,"seq":9,"ts":"2026-12-18T09:3';
+const loggerOf = () => ({ debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() });
+
+function setup() {
+  const storage = new MemoryAuditStorage();
+  const logger = loggerOf();
+  const open = () => new AuditLog({ storage, now: () => 1000, logger });
+  const log = open();
+  for (const note of ['one', 'two', 'three']) log.append({ type: 'system', note });
+  return { storage, logger, open, log };
+}
+
+/** The second entry is changed and the log is checked: it has failed, and what was changed is what the file held before. */
+function failed() {
+  const made = setup();
+  const original = made.storage.read(FILE);
+  made.storage.files.set(FILE, original.replace('"two"', '"changed"'));
+  expect(made.log.verify()).toMatchObject({ ok: false, problem: 'hash-mismatch', line: 2 });
+  return { ...made, original };
+}
+
+describe('a log that a check has found failing', () => {
+  it('stays failed when the changed bytes are put back and the log is opened again', () => {
+    const { storage, open, original } = failed();
+    storage.files.set(FILE, original);
+    const reopened = open();
+    expect(reopened.status().healthy).toBe(false);
+    expect(reopened.status().problem).toContain('changed after it was written');
+  });
+
+  it('is told so by the check when the bytes are put back while it runs', () => {
+    const { storage, log, original } = failed();
+    storage.files.set(FILE, original);
+    expect(log.verify()).toMatchObject({
+      ok: false,
+      problem: 'hash-mismatch',
+      file: FILE,
+      line: 2,
+    });
+    expect(log.status().healthy).toBe(false);
+  });
+
+  it('and by the check after it is opened again, with what was found and where', () => {
+    const { storage, open, original } = failed();
+    storage.files.set(FILE, original);
+    expect(open().verify()).toMatchObject({
+      ok: false,
+      problem: 'hash-mismatch',
+      file: FILE,
+      line: 2,
+      message: 'An entry was changed after it was written.',
+    });
+  });
+
+  it('is written down when it is found, as what was found first', () => {
+    const { storage, log } = failed();
+    const kept = storage.failure;
+    expect(JSON.parse(kept ?? 'null')).toEqual({
+      v: 1,
+      problem: 'hash-mismatch',
+      file: FILE,
+      line: 2,
+    });
+    storage.setLines(FILE, storage.lines(FILE).slice(0, 1));
+    expect(log.verify()).toMatchObject({ ok: false, problem: 'truncated' });
+    expect(storage.failure).toBe(kept);
+  });
+
+  it('is written down when it is found as the log is opened, and stays when the bytes are put back after that', () => {
+    const { storage, open } = setup();
+    const original = storage.read(FILE);
+    storage.files.set(FILE, original.replace('"two"', '"changed"'));
+    expect(open().status().healthy).toBe(false);
+    expect(storage.failure).not.toBeNull();
+    storage.files.set(FILE, original);
+    expect(open().status().healthy).toBe(false);
+  });
+
+  it('is taken up from what was written down when the log is opened', () => {
+    const { storage, open } = setup();
+    storage.failure = JSON.stringify({ v: 1, problem: 'sequence-gap', file: FILE, line: 3 });
+    const reopened = open();
+    expect(reopened.status()).toMatchObject({ healthy: false });
+    expect(reopened.status().problem).toContain('numbering jumps');
+    expect(reopened.status().problem).toContain(`${FILE}, line 3`);
+  });
+
+  it.each([
+    ['is not a record', 'this is not json'],
+    [
+      'is of another shape',
+      JSON.stringify({ v: 1, problem: 'nothing-like-it', file: FILE, line: 1 }),
+    ],
+    [
+      'has a file that is none of the log',
+      JSON.stringify({ v: 1, problem: 'bad-line', file: '..\\x', line: 1 }),
+    ],
+  ])('is taken for a failure too when what was written down %s', (_what, text) => {
+    const { storage, open } = setup();
+    storage.failure = text;
+    const reopened = open();
+    expect(reopened.status().healthy).toBe(false);
+    expect(reopened.status().problem).toContain('failed a check before');
+    expect(reopened.verify()).toMatchObject({ ok: false, problem: 'failed-before' });
+  });
+
+  it('is not taken up when it cannot be read, and the log says so: a log is not failed for what could not be looked at', () => {
+    const { storage, logger, open } = setup();
+    storage.failure = JSON.stringify({ v: 1, problem: 'sequence-gap', file: FILE, line: 3 });
+    storage.failFailureReads = true;
+    const reopened = open();
+    expect(reopened.status().healthy).toBe(true);
+    expect(logger.warn).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not make the record of the ends again, when it is missing, for a log that has failed', () => {
+    const { storage, open, original } = failed();
+    storage.files.set(FILE, original);
+    storage.anchor = null;
+    open();
+    expect(storage.anchor).toBeNull();
+  });
+
+  it('writes no note about a record that it did not make', () => {
+    const { storage, open, original } = failed();
+    storage.files.set(FILE, original);
+    storage.anchor = null;
+    expect(open().recent(10)).toHaveLength(3);
+  });
+
+  it('does not move the record of the ends for the entry that a stop left behind', () => {
+    const { storage, open, original } = failed();
+    const last = JSON.parse(original.trim().split('\n').at(-1) ?? '') as AuditEntry;
+    const { hash: _hash, ...body } = { ...last, seq: 4, prev: last.hash, note: 'four' };
+    storage.files.set(FILE, `${original}${JSON.stringify({ ...body, hash: entryHash(body) })}\n`);
+    const before = storage.anchor;
+    expect(open().status().healthy).toBe(false);
+    expect(storage.anchor).toBe(before);
+  });
+
+  it('is written down again by the next check when the first write failed', () => {
+    const { storage, log } = setup();
+    storage.failFailureWrites = true;
+    storage.files.set(FILE, storage.read(FILE).replace('"two"', '"changed"'));
+    expect(log.verify().ok).toBe(false);
+    expect(storage.failure).toBeNull();
+
+    storage.failFailureWrites = false;
+    expect(log.verify().ok).toBe(false);
+    expect(JSON.parse(storage.failure ?? 'null')).toMatchObject({ problem: 'hash-mismatch' });
+  });
+
+  it('says so when it could not be written down, and is held while Beekeeper runs', () => {
+    const { storage, logger, log } = setup();
+    storage.failFailureWrites = true;
+    storage.files.set(FILE, storage.read(FILE).replace('"two"', '"changed"'));
+    expect(log.verify().ok).toBe(false);
+    expect(logger.warn).toHaveBeenCalledTimes(2);
+    expect(log.status().healthy).toBe(false);
+  });
+
+  it('is not written down for a half of an entry that could not be taken off yet: that is no finding, and the next start can put it right', () => {
+    const { storage, open } = setup();
+    storage.files.set(FILE, `${storage.read(FILE)}${HALF}`);
+    storage.truncateFails = true;
+    expect(open().status().healthy).toBe(false);
+    expect(storage.failure).toBeNull();
+
+    storage.truncateFails = false;
+    expect(open().status().healthy).toBe(true);
+  });
+
+  it('is written down when more was found than a half of an entry that could not be taken off yet', () => {
+    const { storage, open } = setup();
+    storage.files.set(FILE, `${storage.read(FILE).replace('"two"', '"changed"')}${HALF}`);
+    storage.truncateFails = true;
+    expect(open().status().healthy).toBe(false);
+    expect(JSON.parse(storage.failure ?? 'null')).toMatchObject({ problem: 'hash-mismatch' });
+  });
+
+  it('is not let go by a half of an entry that is taken off while the log runs, when what was written down says that it failed', () => {
+    const { storage, open } = setup();
+    storage.failure = JSON.stringify({ v: 1, problem: 'hash-mismatch', file: FILE, line: 2 });
+    storage.files.set(FILE, `${storage.read(FILE)}${HALF}`);
+    storage.truncateFails = true;
+    const held = open();
+    storage.truncateFails = false;
+    held.append({ type: 'system', note: 'four' });
+    expect(held.status().healthy).toBe(false);
+    expect(open().status().healthy).toBe(false);
+  });
+
+  it('is forgotten when the log is cleared, and only then', () => {
+    const { storage, open, log, original } = failed();
+    storage.files.set(FILE, original);
+    expect(open().status().healthy).toBe(false);
+    log.clear();
+    expect(storage.failure).toBeNull();
+    expect(log.status().healthy).toBe(true);
+    const reopened = open();
+    expect(reopened.status().healthy).toBe(true);
+    expect(reopened.verify()).toMatchObject({ ok: true, entries: 1 });
+  });
+
+  it('is not cleared when it cannot be forgotten: nothing of the log is taken away then', () => {
+    const { storage, log } = failed();
+    storage.failFailureRemoval = true;
+    expect(() => log.clear()).toThrow(AuditWriteError);
+    expect(storage.list()).toEqual([FILE]);
+    expect(storage.lines(FILE)).toHaveLength(3);
+    expect(storage.failure).not.toBeNull();
+    expect(log.status().healthy).toBe(false);
+
+    storage.failFailureRemoval = false;
+    expect(log.clear()).toBe(1);
+    expect(log.status().healthy).toBe(true);
+  });
+});
+
+describe('a log that a check has found failing, in the folder on disk', () => {
+  const folders: string[] = [];
+  afterEach(() => {
+    for (const folder of folders.splice(0)) rmSync(folder, { recursive: true, force: true });
+  });
+  const folder = (): string => {
+    const dir = mkdtempSync(join(tmpdir(), 'beekeeper-audit-latch-'));
+    folders.push(dir);
+    return join(dir, 'audit');
+  };
+
+  it('keeps what was found in a file beside the record of the ends, and forgets it only when the log is cleared', () => {
+    const dir = folder();
+    const storage = createFolderAuditStorage(dir);
+    expect(storage.readFailure()).toBeNull();
+    const log = new AuditLog({ storage, now: () => 1000 });
+    for (const note of ['one', 'two', 'three']) log.append({ type: 'system', note });
+    const file = join(dir, FILE);
+    const original = readFileSync(file, 'utf8');
+    writeFileSync(file, original.replace('"two"', '"changed"'));
+    expect(log.verify().ok).toBe(false);
+    expect(readdirSync(dir).sort()).toEqual([FILE, 'audit-anchor.json', 'audit-failed.json']);
+    // It is not one of the files that the log is checked in.
+    expect(storage.list()).toEqual([FILE]);
+
+    writeFileSync(file, original);
+    const reopened = new AuditLog({ storage, now: () => 1001 });
+    expect(reopened.status().healthy).toBe(false);
+
+    reopened.clear();
+    expect(readdirSync(dir).sort()).toEqual([FILE, 'audit-anchor.json']);
+    expect(new AuditLog({ storage, now: () => 1002 }).status().healthy).toBe(true);
+  });
+
+  it('puts the record in its place whole and leaves no other file, and takes it away without a trace', () => {
+    const dir = folder();
+    const storage = createFolderAuditStorage(dir);
+    storage.writeFailure('one');
+    storage.writeFailure('two');
+    expect(storage.readFailure()).toBe('two');
+    expect(readdirSync(dir)).toEqual(['audit-failed.json']);
+    storage.removeFailure();
+    expect(readdirSync(dir)).toEqual([]);
+    expect(storage.readFailure()).toBeNull();
+    expect(() => storage.removeFailure()).not.toThrow();
+  });
+});

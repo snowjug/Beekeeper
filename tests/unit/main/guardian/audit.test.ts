@@ -801,8 +801,10 @@ describe('the record of where the log begins and ends', () => {
       const before = storage.anchor;
 
       const reopened = open();
-      // What a stop leaves is one entry: more than that was not written by this log.
-      expect(reopened.verify()).toMatchObject({ ok: false, problem: 'extra-entries', line: 5 });
+      // While it runs no entry may follow the newest one that the log wrote, so the check names the first of them, and
+      // when it was opened the one that a stop can leave was let by, so that what it said was the entry after it.
+      expect(reopened.verify()).toMatchObject({ ok: false, problem: 'extra-entries', line: 4 });
+      expect(reopened.status().problem).toContain('line 5');
       expect(storage.anchor).toBe(before);
       expect(open().status().healthy).toBe(false);
     });
@@ -1111,7 +1113,7 @@ describe('the record of where the log begins and ends', () => {
     expect(written(storage)).toMatchObject({ head: mark(first), tail: mark(first) });
   });
 
-  it('leaves a log that failed its check alone when there is no record of it: nothing is written for it', () => {
+  it('leaves a log that failed its check alone when there is no record of the ends: none is made for it', () => {
     const { log, storage, open, clock } = setup();
     fill(log, clock, 3);
     storage.anchor = null;

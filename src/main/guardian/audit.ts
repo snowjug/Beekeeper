@@ -43,6 +43,14 @@ export interface AuditStorage {
    */
   writeAnchor(text: string): void;
   removeAnchor(): void;
+  /**
+   * What the log remembers of a check that it failed, kept apart from the files and from the record of the ends: what was
+   * found stays found when the files are put back as they were, and when Beekeeper is started again. Null when there is none.
+   */
+  readFailure(): string | null;
+  /** Replaces it as a whole, as the record of the ends is replaced. */
+  writeFailure(text: string): void;
+  removeFailure(): void;
 }
 
 export interface AuditLogOptions {
@@ -171,6 +179,38 @@ function parseAnchor(text: string): Anchor | null {
 const sameMark = (one: Mark, other: Mark): boolean =>
   one.seq === other.seq && one.hash === other.hash;
 
+/** What a check found failing: the result of `verify()` that said so. */
+type Failed = Extract<AuditVerification, { ok: false }>;
+
+const PROBLEMS: ReadonlySet<string> = new Set(Object.keys(AUDIT_PROBLEM_MESSAGES));
+
+/** What a record of a failure that cannot be read stands for: that the log failed a check, and nothing more is known. */
+const UNREADABLE_FAILURE: Failed = {
+  ok: false,
+  problem: 'failed-before',
+  file: '',
+  line: 0,
+  message: AUDIT_PROBLEM_MESSAGES['failed-before'],
+};
+
+/** The failure as it was written; null when it is not one (a file that was changed by hand, or is of something else). */
+function parseFailure(text: string): Failed | null {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  if (typeof raw !== 'object' || raw === null) return null;
+  const found = raw as Record<string, unknown>;
+  const { problem, file, line } = found;
+  if (found['v'] !== 1 || typeof problem !== 'string' || !PROBLEMS.has(problem)) return null;
+  if (typeof file !== 'string' || (file !== '' && !FILE_NAME.test(file))) return null;
+  if (typeof line !== 'number' || !Number.isInteger(line) || line < 0) return null;
+  const known = problem as AuditProblem;
+  return { ok: false, problem: known, file, line, message: AUDIT_PROBLEM_MESSAGES[known] };
+}
+
 /** The hash that chains an entry: SHA-256 of its fields in a fixed order, `prev` included. */
 export function entryHash(entry: Omit<AuditEntry, 'hash'>): string {
   const ordered: Record<string, unknown> = {};
@@ -269,6 +309,13 @@ export class AuditLog implements AuditSink {
    * nobody changed: it is looked at again, and let go, as soon as that has been done.
    */
   private held = false;
+  /**
+   * What the log found failing first, which is written down and read again when the log is opened, so that it is failed
+   * until it is cleared and not until the files look right again: null while it has found nothing.
+   */
+  private failure: Failed | null = null;
+  /** Whether `failure` is written down. */
+  private failureWritten = true;
   /**
    * What puts the end of the newest file right, when the last write to it did not end: a write that failed halfway
    * leaves the half of an entry behind, and the next entry would run on after it, as one line that nothing can read. Until
@@ -397,21 +444,71 @@ export class AuditLog implements AuditSink {
   /**
    * Re-reads every file and checks each hash, link and sequence number. A log that fails is failed from then on, until it
    * is cleared: the record of its ends is not moved any more, so that the files that rotation takes away do not take what
-   * was found with them.
+   * was found with them, and what was found is written down, so that it is not forgotten when the files are put back as
+   * they were, nor when Beekeeper is started again. A log that has failed says so, with what it found first, even when its
+   * files check out again.
    */
   verify(): AuditVerification {
+    // What could not be written down when it was found is tried again now.
+    this.writeFailure();
     const result = this.check();
     // A last line that is waiting to be put right was not changed by anybody: it is not held against the log.
     if (!result.ok && this.mend === null) this.fail(result);
+    if (result.ok && this.failure !== null) return { ...this.failure };
     return result;
   }
 
-  /** The log failed its check: it says so once, and what was found first is what stays found. */
-  private fail(result: Extract<AuditVerification, { ok: false }>): void {
+  /**
+   * The log failed its check: it says so once, and what was found first is what stays found. Unless it is held for no more
+   * than a last line that waits to be put right (`lasting` is false), that is written down too.
+   */
+  private fail(result: Failed, lasting = true): void {
     if (!this.healthy) return;
     this.healthy = false;
     this.problem = `${result.message} (${result.file}, line ${result.line})`;
     this.logger.warn('The Guardian audit log failed its check', result.problem, result.file);
+    if (!lasting) return;
+    this.failure = result;
+    this.failureWritten = false;
+    this.writeFailure();
+  }
+
+  /** Writes down what the log found failing, if that is not done: when it cannot be, it is held while Beekeeper runs. */
+  private writeFailure(): void {
+    if (this.failure === null || this.failureWritten) return;
+    const { problem, file, line } = this.failure;
+    try {
+      this.storage.writeFailure(JSON.stringify({ v: 1, problem, file, line }));
+      this.failureWritten = true;
+    } catch (error) {
+      this.logger.warn(
+        'What the Guardian audit log found failing could not be written down, so it is only held until Beekeeper stops',
+        error,
+      );
+    }
+  }
+
+  /** A log that was found failing before is failed from the start: until it is cleared, whatever its files look like now. */
+  private loadFailure(): void {
+    let text: string | null;
+    try {
+      text = this.storage.readFailure();
+    } catch (error) {
+      this.logger.warn('What the Guardian audit log found failing could not be read', error);
+      return;
+    }
+    if (text === null) return;
+    const failure = parseFailure(text) ?? UNREADABLE_FAILURE;
+    this.healthy = false;
+    this.failure = failure;
+    this.problem =
+      failure === UNREADABLE_FAILURE
+        ? failure.message
+        : `${failure.message} (${failure.file}, line ${failure.line})`;
+    this.logger.warn(
+      'The Guardian audit log failed a check before, and has not been cleared since',
+      failure.problem,
+    );
   }
 
   /**
@@ -506,14 +603,24 @@ export class AuditLog implements AuditSink {
     };
   }
 
-  /** Deletes every file and starts a new chain. The first entry of the new log says so. */
+  /**
+   * Deletes every file and starts a new chain. The first entry of the new log says so. What the log found failing is
+   * forgotten here and nowhere else, and first: when that cannot be done nothing is taken away, so that the log is not
+   * failed again by the next start for something that was cleared.
+   */
   clear(): number {
+    try {
+      this.storage.removeFailure();
+    } catch (error) {
+      throw new AuditWriteError(error);
+    }
     const names = this.storage.list();
     for (const name of names) this.storage.remove(name);
     this.seq = 0;
     this.lastHash = GENESIS_HASH;
     // The files that a half-written end was waiting to be put right in are gone.
     this.mend = null;
+    this.held = false;
     this.starts.clear();
     // A new chain begins: its first entry is where it begins and where it ends, and the record of the old one goes.
     this.anchor = null;
@@ -527,6 +634,8 @@ export class AuditLog implements AuditSink {
     }
     this.healthy = true;
     this.problem = null;
+    this.failure = null;
+    this.failureWritten = true;
     this.append({
       type: 'system',
       actor: 'user',
@@ -539,23 +648,25 @@ export class AuditLog implements AuditSink {
     const tornOff = this.repairTheEnd();
     const stored = this.loadAnchor();
     this.anchor = stored;
+    this.loadFailure();
     const result = this.check(1);
-    if (!result.ok) this.fail(result);
     // A last line that was waiting to be put right was not changed by anybody: the log is held for it, and no more.
-    this.held = !result.ok && this.mend !== null;
+    const waiting = !result.ok && this.mend !== null && result.problem === 'bad-line';
+    if (!result.ok) this.fail(result, !waiting);
+    this.held = waiting && this.failure === null;
     const last = this.lastGoodEntry();
     if (last !== null) {
       this.seq = last.seq;
       this.lastHash = last.hash;
     }
     const first = this.firstEntry();
-    if (result.ok) this.settle(stored, first, last);
+    if (result.ok && this.healthy) this.settle(stored, first, last);
     if (tornOff) {
       this.note(
         'The last entry of the audit log was only half written when Beekeeper stopped, and was taken off.',
       );
     }
-    if (result.ok && stored === null && last !== null) this.note(NO_RECORD_NOTE);
+    if (result.ok && this.healthy && stored === null && last !== null) this.note(NO_RECORD_NOTE);
   }
 
   /**

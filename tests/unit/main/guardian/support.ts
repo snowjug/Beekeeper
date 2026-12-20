@@ -82,6 +82,30 @@ export class MemoryAuditStorage implements AuditStorage {
     this.anchor = null;
   }
 
+  /** What the log keeps of a check that it failed, apart from the files and from the record of the ends, as the text that it wrote. */
+  failure: string | null = null;
+  /** Every read of that record fails. */
+  failFailureReads = false;
+  /** Every write of that record fails, for as long as this is on. */
+  failFailureWrites = false;
+  /** Taking that record away fails. */
+  failFailureRemoval = false;
+
+  readFailure(): string | null {
+    if (this.failFailureReads) throw new Error('EACCES: permission denied');
+    return this.failure;
+  }
+
+  writeFailure(text: string): void {
+    if (this.failFailureWrites) throw new Error('ENOSPC: no space left on device');
+    this.failure = text;
+  }
+
+  removeFailure(): void {
+    if (this.failFailureRemoval) throw new Error('EPERM: operation not permitted, unlink');
+    this.failure = null;
+  }
+
   /** The lines of one file, for tests that tamper with them. */
   lines(name: string): string[] {
     return this.read(name)
