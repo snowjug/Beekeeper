@@ -6,6 +6,7 @@ import {
   MAX_CHUNK_MS,
   MAX_INPUT_AGE_MS,
   MAX_QUEUED_OUTPUT_MS,
+  MAX_REMEMBERED_ANSWERS,
   MAX_SESSION_MS,
   MAX_TRANSCRIPT_CHARS,
   RealtimeFailure,
@@ -22,6 +23,8 @@ import {
   setup,
   started,
   words,
+  type FakeConnection,
+  type World,
 } from './support';
 
 describe('opening a session', () => {
@@ -895,6 +898,141 @@ describe('interrupting an answer', () => {
     expect(world.trace).toEqual([]);
     expect(connection.writes).toEqual([]);
     expect(world.session.stats().outputQueuedMs).toBe(3_000);
+  });
+});
+
+describe('the answers that a session remembers', () => {
+  /** An answer of 100 ms, whole: it was started, said and ended. */
+  function say(connection: FakeConnection, id: string, ms = 100): void {
+    connection.emit(started(id));
+    connection.emit(audio(id, 0, ms));
+    connection.emit(ended(id));
+  }
+
+  /** Answers that the player has played out, one after the other, as soon as each came. */
+  function playOut(world: World, connection: FakeConnection, ids: readonly string[]): void {
+    for (const id of ids) {
+      say(connection, id);
+      world.session.takeAudio();
+      world.session.ackPlayed(id, 100);
+    }
+  }
+
+  const later = Array.from(
+    { length: MAX_REMEMBERED_ANSWERS },
+    (_unused, index) => `later-${index + 1}`,
+  );
+
+  it('keeps an answer that is being played when more answers than it remembers have come after it', async () => {
+    const world = setup();
+    const connection = await openLive(world);
+    // The player has been handed the first answer, and has played 40 ms of its 100.
+    say(connection, 'first');
+    world.session.takeAudio();
+    world.session.ackPlayed('first', 40);
+    playOut(world, connection, later);
+    expect(eventsOf(world, 'error')).toEqual([]);
+    world.session.interrupt();
+    expect(world.trace).toEqual(['mute:first', 'cancel:first', 'truncate:first:40']);
+  });
+
+  it('keeps an answer whose audio waits to be played when more answers than it remembers have come after it', async () => {
+    const world = setup();
+    const connection = await openLive(world);
+    say(connection, 'first', 500);
+    // The ones after it have nothing to play: they are played out as soon as they are ended.
+    for (const id of later) {
+      connection.emit(started(id));
+      connection.emit(ended(id));
+    }
+    expect(eventsOf(world, 'error')).toEqual([]);
+    expect(world.session.stats().outputQueuedMs).toBe(500);
+    world.session.interrupt();
+    expect(world.trace).toEqual(['mute:first', 'cancel:first', 'truncate:first:0']);
+    expect(world.session.takeAudio()).toBeNull();
+  });
+
+  it('forgets the oldest answer that was played out, and not an older one that was not', async () => {
+    const world = setup();
+    const connection = await openLive(world);
+    say(connection, 'first');
+    world.session.takeAudio();
+    playOut(world, connection, later.slice(0, MAX_REMEMBERED_ANSWERS - 1));
+    expect(world.session.stats().answers).toBe(MAX_REMEMBERED_ANSWERS);
+    // One more: the record of the first later answer, which was played out, makes room, and the first one stays.
+    playOut(world, connection, ['one-more']);
+    expect(world.session.stats().answers).toBe(MAX_REMEMBERED_ANSWERS);
+    world.session.interrupt();
+    expect(world.trace).toEqual(['mute:first', 'cancel:first', 'truncate:first:0']);
+    // The one that was forgotten is not one of this session's any more.
+    connection.emit(audio('later-1', 1));
+    expect(eventsOf(world, 'error')).toEqual([{ type: 'error', kind: 'protocol' }]);
+  });
+
+  it.each([
+    [
+      'audio that waits to be played',
+      (connection: FakeConnection, _world: World): void => {
+        for (const id of later) say(connection, id);
+      },
+    ],
+    [
+      'audio that was handed over and never acknowledged',
+      (connection: FakeConnection, world: World): void => {
+        for (const id of later) {
+          say(connection, id);
+          world.session.takeAudio();
+        }
+      },
+    ],
+    [
+      'audio that was acknowledged only in part',
+      (connection: FakeConnection, world: World): void => {
+        for (const id of later) {
+          say(connection, id);
+          world.session.takeAudio();
+          world.session.ackPlayed(id, 99);
+        }
+      },
+    ],
+  ])('ends the session when every answer it remembers has %s', async (_what, fill) => {
+    const world = setup();
+    const connection = await openLive(world);
+    fill(connection, world);
+    expect(world.session.stats()).toMatchObject({ state: 'live', answers: MAX_REMEMBERED_ANSWERS });
+    expect(eventsOf(world, 'error')).toEqual([]);
+    connection.emit(started('one-too-many'));
+    expect(eventsOf(world, 'error')).toEqual([{ type: 'error', kind: 'overflow' }]);
+    expect(eventsOf(world, 'closed')).toEqual([{ type: 'closed', reason: 'error' }]);
+    expect(eventsOf(world, 'turn').map((event) => event.responseId)).not.toContain('one-too-many');
+    expect(connection.closes).toEqual(['error']);
+    expect(world.session.takeAudio()).toBeNull();
+    expect(world.session.stats()).toMatchObject({ state: 'closed', outputQueuedMs: 0, answers: 0 });
+  });
+
+  it('goes on for as many answers as there are when each is played out', async () => {
+    const world = setup();
+    const connection = await openLive(world);
+    playOut(
+      world,
+      connection,
+      Array.from({ length: 4 * MAX_REMEMBERED_ANSWERS }, (_unused, index) => `answer-${index}`),
+    );
+    expect(eventsOf(world, 'error')).toEqual([]);
+    expect(world.session.stats()).toMatchObject({ state: 'live', answers: MAX_REMEMBERED_ANSWERS });
+  });
+
+  it('goes on for as many answers as there are when each is cut, since a cut answer needs no record to be muted', async () => {
+    const world = setup();
+    const connection = await openLive(world);
+    for (let count = 1; count <= 3 * MAX_REMEMBERED_ANSWERS; count += 1) {
+      connection.emit(started(`cut-${count}`));
+      connection.emit(audio(`cut-${count}`, 0, 100));
+      world.session.interrupt();
+    }
+    expect(eventsOf(world, 'error')).toEqual([]);
+    expect(world.session.stats()).toMatchObject({ state: 'live', answers: MAX_REMEMBERED_ANSWERS });
+    expect(eventsOf(world, 'interrupted')).toHaveLength(3 * MAX_REMEMBERED_ANSWERS);
   });
 });
 

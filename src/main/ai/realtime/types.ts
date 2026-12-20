@@ -35,7 +35,11 @@ export const MAX_TRANSCRIPT_CHARS = 4_000;
 export const MAX_SESSION_MS = 10 * 60_000;
 /** A session ends this long after the last thing the user did on purpose: audio and what a provider says do not count. */
 export const IDLE_TIMEOUT_MS = 60_000;
-/** How many answers a session remembers; an event about an older one is not one of this session's. */
+/**
+ * How many answers a session remembers at once. One that is still queued or being played is never forgotten, so that it
+ * can always be cut: a provider that begins more answers than this while none of them is played out ends the session
+ * (an `overflow`). An event about an answer that was forgotten is not one of this session's.
+ */
 export const MAX_REMEMBERED_ANSWERS = 32;
 
 /** How a provider failed. Never a word of what it said: that may be what the user said. */

@@ -121,7 +121,11 @@ export interface RealtimeSession {
   sendAudio(samples: Int16Array): void;
   /** The next piece of audio to play, or null. */
   takeAudio(): OutputChunk | null;
-  /** The player says how much of an answer it has played so far (a total, in milliseconds of that answer). */
+  /**
+   * The player says how much of an answer it has played so far (a total, in milliseconds of that answer). Its last word on
+   * an answer is the total that it was handed: an answer that was not played out to the end is still one to cut, and is
+   * remembered, as far as the session can remember it (see `MAX_REMEMBERED_ANSWERS`).
+   */
   ackPlayed(responseId: string, playedMs: number): void;
   /** Cuts the answers that are still heard or made, and nothing else. */
   interrupt(): void;
@@ -174,6 +178,15 @@ const msOf = (samples: number, rate: number): number => (samples * 1000) / rate;
 const samplesIn = (ms: number, rate: number): number => Math.floor((ms * rate) / 1000);
 const validId = (id: unknown): id is string =>
   typeof id === 'string' && id.length > 0 && id.length <= 128;
+
+/**
+ * Whether an answer may still be heard, or has audio that waits to be played: what an interruption has to cut. A record
+ * of any other answer (one that was played out as far as it was handed over, or that was cut already) is not needed to
+ * mute or to truncate anything, and is the only kind that may be forgotten.
+ */
+const unfinished = (answer: Answer): boolean =>
+  answer.state !== 'cancelled' &&
+  (answer.state === 'active' || answer.queuedSamples > 0 || answer.playedMs < answer.handedMs);
 
 class Session implements RealtimeSession {
   private state: State = 'idle';
@@ -430,6 +443,17 @@ class Session implements RealtimeSession {
         this.fail('protocol');
         return;
       }
+      // A record is forgotten only when nothing of its answer is left to cut: the audio of one that is queued or being
+      // played could then no longer be muted, truncated or counted. When every record is of such an answer, the provider
+      // has begun more answers than a player can have in hand, and it is not one to go on with.
+      if (this.answers.length >= MAX_REMEMBERED_ANSWERS) {
+        const forgotten = this.answers.findIndex((known) => !unfinished(known));
+        if (forgotten < 0) {
+          this.fail('overflow');
+          return;
+        }
+        this.answers.splice(forgotten, 1);
+      }
       this.answers.push({
         id: event.responseId,
         state: 'active',
@@ -438,7 +462,6 @@ class Session implements RealtimeSession {
         handedMs: 0,
         playedMs: 0,
       });
-      while (this.answers.length > MAX_REMEMBERED_ANSWERS) this.answers.shift();
       this.emit({ type: 'turn', phase: 'started', responseId: event.responseId });
       return;
     }
@@ -559,13 +582,7 @@ class Session implements RealtimeSession {
    * stays as it is: the microphone, the clocks and the connection are not touched.
    */
   private cut(cancelRemote: boolean): void {
-    const targets = this.answers.filter(
-      (answer) =>
-        answer.state !== 'cancelled' &&
-        (answer.state === 'active' ||
-          answer.queuedSamples > 0 ||
-          answer.playedMs < answer.handedMs),
-    );
+    const targets = this.answers.filter(unfinished);
     if (targets.length === 0) return;
     for (const answer of targets) this.mute(answer.id);
     this.output = [];

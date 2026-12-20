@@ -54,6 +54,30 @@ propertyAsync(
     });
     const live = (): FakeConnection | null => world.provider.live.at(-1) ?? null;
 
+    // What the player has been handed of each answer of this connection, and what it is believed to have played out.
+    const held = new Map<string, { handed: number; played: number }>();
+
+    const take = (afterInterruption: boolean): void => {
+      const taken = world.session.takeAudio();
+      must(!afterInterruption || taken === null, 'audio was handed over after an interruption');
+      if (taken === null) return;
+      const entry = known.get(taken.responseId);
+      must(entry !== undefined, `audio of an answer that nobody started: ${taken.responseId}`);
+      if (entry !== undefined) entry.handedMs += taken.durationMs;
+      const playing = held.get(taken.responseId) ?? { handed: 0, played: 0 };
+      playing.handed += taken.durationMs;
+      held.set(taken.responseId, playing);
+    };
+
+    const acknowledge = (id: string, ms: number): void => {
+      world.session.ackPlayed(id, ms);
+      // Never more than it was handed, and never less than it said already; an answer that was cut is not counted.
+      const playing = held.get(id);
+      if (playing !== undefined && !cancelled.includes(id)) {
+        playing.played = Math.max(playing.played, Math.min(ms, playing.handed));
+      }
+    };
+
     const operations: Array<[number, () => Promise<void> | void]> = [
       [
         8,
@@ -125,28 +149,66 @@ propertyAsync(
             words(`noise ${LEAK}`, random.chance(0.5), random.pick(['user', 'model'] as const)),
           ),
       ],
-      [
-        18,
-        () => {
-          const taken = world.session.takeAudio();
-          must(!muted || taken === null, 'audio was handed over after an interruption');
-          if (taken === null) return;
-          const entry = known.get(taken.responseId);
-          must(entry !== undefined, `audio of an answer that nobody started: ${taken.responseId}`);
-          if (entry !== undefined) entry.handedMs += taken.durationMs;
-        },
-      ],
+      [18, () => take(muted)],
       [
         10,
-        () => {
-          const ids = [...known.keys(), 'nobody'];
-          world.session.ackPlayed(
-            random.pick(ids),
+        () =>
+          acknowledge(
+            random.pick([...known.keys(), 'nobody']),
             random.pick([0, 50, 300, 1_000, 5_000, 100_000]),
+          ),
+      ],
+      [
+        8,
+        () => {
+          // Whatever was handed to the player and not played out is still playing: an interruption has to mute it.
+          const expected =
+            world.session.stats().state === 'live'
+              ? [...held]
+                  .filter(
+                    ([id, playing]) => !cancelled.includes(id) && playing.played < playing.handed,
+                  )
+                  .map(([id]) => id)
+              : [];
+          const traced = world.trace.length;
+          const eventsBefore = world.events.length;
+          world.session.interrupt();
+          const expired = world.events
+            .slice(eventsBefore)
+            .some(
+              (event) => event.type === 'closed' && ['deadline', 'idle'].includes(event.reason),
+            );
+          if (expired) return;
+          const mutedIds = new Set(
+            world.trace
+              .slice(traced)
+              .filter((line) => line.startsWith('mute:'))
+              .map((line) => line.slice('mute:'.length)),
           );
+          for (const id of expected)
+            must(mutedIds.has(id), `${id} is being played and was not muted`);
         },
       ],
-      [8, () => world.session.interrupt()],
+      [
+        3,
+        () => {
+          // Answers that come one after the other, short: some are played out as they come, the others are not.
+          for (let count = random.int(5, 40); count > 0; count -= 1) {
+            const connection = live();
+            if (connection === null || active !== null) return;
+            counter += 1;
+            const id = `a${counter}`;
+            known.set(id, { next: 1, acceptedMs: 20, handedMs: 0 });
+            connection.emit(started(id));
+            connection.emit(audio(id, 0, 20));
+            connection.emit(ended(id));
+            if (random.chance(0.5)) {
+              take(false);
+              for (const [handedId, playing] of [...held]) acknowledge(handedId, playing.handed);
+            }
+          }
+        },
+      ],
       [
         3,
         () => {
@@ -196,6 +258,7 @@ propertyAsync(
           // What belonged to that connection is gone with it: a late chunk of it is for nobody.
           active = null;
           cancelled.length = 0;
+          held.clear();
         }
       }
     };
