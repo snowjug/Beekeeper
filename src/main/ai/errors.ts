@@ -14,7 +14,8 @@ export type AiErrorKind =
   | 'budget'
   | 'unpriced'
   | 'no-provider'
-  | 'local-only';
+  | 'local-only'
+  | 'memory';
 
 export class AiError extends Error {
   /**
@@ -40,9 +41,9 @@ export class AiError extends Error {
 /**
  * Kinds where another provider may well succeed, because the trouble is with the provider and not with
  * the request. A request that was refused for its content or its shape (`content-filter`, `bad-request`),
- * a spending limit (also for a model that has no price to count it by), a setting that keeps questions on this PC
- * and a cancellation are final: asking someone else would dodge a refusal the user should hear about, or go against
- * what they asked for.
+ * a spending limit (also for a model that has no price to count it by), a setting that keeps questions on this PC,
+ * the rule of the memories (what a task read of them may not go to a model in the cloud) and a cancellation are final:
+ * asking someone else would dodge a refusal the user should hear about, or go against what they asked for.
  */
 const FAIL_OVER: ReadonlySet<AiErrorKind> = new Set<AiErrorKind>([
   'unconfigured',
@@ -96,6 +97,8 @@ export function failureMessage(kind: AiErrorKind, label: string, local = false):
       return 'No language model is set up. Add one in Settings > AI.';
     case 'local-only':
       return 'Questions have to stay on this PC, so no cloud model is used. Turn that off in Settings > AI, or use a model on this PC.';
+    case 'memory':
+      return 'This task has used your memories, and they may not go to a model in the cloud (Settings > Memory), so no cloud model is used. Use a model on this PC, or allow it there.';
   }
 }
 

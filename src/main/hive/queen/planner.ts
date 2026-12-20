@@ -122,6 +122,8 @@ interface Turn {
   calls: ToolCall[];
   /** Why the model stopped, when it said. */
   finish: FinishReason | null;
+  /** The provider that answered was given the memories: what it said may carry them. */
+  fromMemories: boolean;
 }
 
 async function collectTurn(
@@ -132,7 +134,7 @@ async function collectTurn(
   emit: (event: PlanEvent) => void,
   memoriesGiven: (info: ProviderInfo) => void,
 ): Promise<Turn> {
-  const turn: Turn = { text: '', calls: [], finish: null };
+  const turn: Turn = { text: '', calls: [], finish: null, fromMemories: false };
   for await (const event of deps.model.run(request, signal, options)) {
     switch (event.type) {
       case 'text':
@@ -142,11 +144,16 @@ async function collectTurn(
         turn.calls.push(event.call);
         break;
       case 'provider':
+        // A provider that is asked after another one failed answers alone: nothing that the one before it was given is in its answer.
+        turn.fromMemories = false;
         emit({ type: 'model', model: event.info.model });
         break;
       case 'memory':
         // At once, and not when the turn is over: a turn that fails after the provider was given them was still given them.
-        if (event.included) memoriesGiven(event.info);
+        if (event.included) {
+          turn.fromMemories = true;
+          memoriesGiven(event.info);
+        }
         break;
       case 'fallback':
         emit({ type: 'notice', text: describeFallback(event) });
@@ -354,6 +361,9 @@ export async function runPlan(
   // with a note that says so (and never what they say). A model in the cloud that is given them after one on this PC is told too, for the
   // card says where they went: it is the one place that the user is not at, and the one that they allowed in Settings.
   const wentTo = new Set<'this PC' | 'the cloud'>();
+  // What a model that was given the memories said or asked is in the conversation from the turn that it answered, whether or not the next turn
+  // is given them: the runner keeps such a conversation from a model that the memories may not go to (`ChatRequest.memoryDerived`).
+  let derived = false;
   const memoriesGiven = (info: ProviderInfo): void => {
     const where = info.local === true ? 'this PC' : 'the cloud';
     if (wentTo.has(where)) return;
@@ -388,6 +398,7 @@ export async function runPlan(
           tools: deps.toolbox.definitions({ taskId: task.taskId }),
           toolChoice: 'auto',
           ...(memories === undefined ? {} : { memory: memories }),
+          ...(derived ? { memoryDerived: true } : {}),
         },
         task.signal,
         options,
@@ -412,6 +423,9 @@ export async function runPlan(
       }
       return finish('failed', describeFailure(error));
     }
+    // What the model said, if it was given the memories, is in the conversation from the next request on: even a turn that is not taken as
+    // an answer (it was cut off, or the user changed the request meanwhile) may have asked something that carries them.
+    if (turn.fromMemories) derived = true;
     // A model that went on to the end though the user cancelled (a stream that is cleaned up on its own time does not
     // stop at the signal) did not finish anything: what it brought is not an answer to take as done.
     if (task.signal.aborted) return stopped();

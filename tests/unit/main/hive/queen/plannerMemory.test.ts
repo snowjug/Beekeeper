@@ -315,3 +315,101 @@ describe('a task whose model was given the memories', () => {
     expect(task.taints).toHaveLength(1);
   });
 });
+
+// p5-code-review P0 #1 and p5-security-review #1: what a model that was given the memories said or asked is in the conversation, and the
+// conversation goes on to the next turn, which may be answered by a model in the cloud that was not allowed them. The request says so.
+describe('a conversation that holds what a model that was given the memories said', () => {
+  const FALLBACK: RunEvent = { type: 'fallback', from: LOCAL, to: CLOUD, reason: 'server' };
+
+  it('is marked from the turn after the one that such a model answered, and not before: the first request holds nothing that it said', async () => {
+    const world = setup(
+      [
+        [provider(LOCAL), memory(true, LOCAL), call('calculate', {}), done],
+        [provider(LOCAL), memory(true, LOCAL), call('calculate', {}, 'call-2'), done],
+        [text('Done.'), done],
+      ],
+      { memory: () => BLOCK },
+    );
+    await world.start();
+    expect(world.requests.map((request) => request.memoryDerived)).toEqual([undefined, true, true]);
+    expect('memoryDerived' in (world.requests[0] ?? {})).toBe(false);
+  });
+
+  it('stays marked for a turn that has no block of its own: the memory was switched off, or holds nothing that matches now, but what the model said is still in the conversation', async () => {
+    const blocks = [BLOCK, undefined];
+    const world = setup(
+      [
+        [provider(LOCAL), memory(true, LOCAL), call('calculate', {}), done],
+        [text('Done.'), done],
+      ],
+      { memory: () => blocks.shift() },
+    );
+    await world.start();
+    expect('memory' in (world.requests[1] ?? {})).toBe(false);
+    expect(world.requests[1]?.memoryDerived).toBe(true);
+  });
+
+  it('is not marked when the model that answered was not given them: the runner left them out for a model in the cloud, and nothing of them is in what it said', async () => {
+    const world = setup(
+      [
+        [provider(CLOUD), memory(false, CLOUD), call('calculate', {}), done],
+        [text('Done.'), done],
+      ],
+      { memory: () => BLOCK },
+    );
+    await world.start();
+    expect(world.requests.map((request) => 'memoryDerived' in request)).toEqual([false, false]);
+  });
+
+  it('is not marked when the model that was given them failed before it said anything and another one answered: nothing that it said is in the conversation', async () => {
+    const world = setup(
+      [
+        [
+          provider(LOCAL),
+          memory(true, LOCAL),
+          FALLBACK,
+          provider(CLOUD),
+          memory(false, CLOUD),
+          call('calculate', {}),
+          done,
+        ],
+        [text('Done.'), done],
+      ],
+      { memory: () => BLOCK },
+    );
+    await world.start();
+    expect('memoryDerived' in (world.requests[1] ?? {})).toBe(false);
+  });
+
+  it('is marked when the model that answered is the one that was given them, though another one failed first', async () => {
+    const world = setup(
+      [
+        [
+          provider(CLOUD),
+          memory(false, CLOUD),
+          { type: 'fallback', from: CLOUD, to: LOCAL, reason: 'server' },
+          provider(LOCAL),
+          memory(true, LOCAL),
+          call('calculate', {}),
+          done,
+        ],
+        [text('Done.'), done],
+      ],
+      { memory: () => BLOCK },
+    );
+    await world.start();
+    expect(world.requests[1]?.memoryDerived).toBe(true);
+  });
+
+  it('is never marked for a task that asks for no memories', async () => {
+    const world = setup(
+      [
+        [provider(LOCAL), call('calculate', {}), done],
+        [text('Done.'), done],
+      ],
+      {},
+    );
+    await world.start();
+    expect(world.requests.map((request) => 'memoryDerived' in request)).toEqual([false, false]);
+  });
+});

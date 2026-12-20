@@ -403,6 +403,39 @@ describe('the memories of a request', () => {
     expect(sentTo(harness, 'local').messages).toContainEqual(blockMessage);
   });
 
+  describe('a conversation that holds what the memories said', () => {
+    const said: ChatRequest = { ...REQUEST, memoryDerived: true };
+
+    it('is not sent to a model in the cloud when nothing says otherwise, though the model on this PC failed: as if that model were not set up', async () => {
+      const harness = setup([QUICK, LOCAL], { local: [down], quick: say('From the cloud') });
+      const { error } = await askRemembering(harness, said);
+      expect(harness.asked).toEqual(['local']);
+      expect(error?.kind).toBe('server');
+    });
+
+    it('ends with the error of the memories when only a model in the cloud is set up', async () => {
+      const harness = setup([QUICK], { quick: say('From the cloud') });
+      const { error } = await askRemembering(harness, said);
+      expect(harness.asked).toEqual([]);
+      expect(error?.kind).toBe('memory');
+    });
+
+    it('goes where the filter that it is given says that it may go, and to no other: a model in the cloud is let have it, one on this PC may be kept from it', async () => {
+      const allowed = vi.fn((candidate: ProviderInfo): boolean => candidate.id === 'quick');
+      const harness = setup(
+        [QUICK, LOCAL],
+        { local: say('From this PC'), quick: say('From the cloud') },
+        {},
+        {},
+        { memoryAllowed: allowed },
+      );
+      const { error } = await askRemembering(harness, said);
+      expect(error).toBeNull();
+      expect(harness.asked).toEqual(['quick']);
+      expect(sentTo(harness, 'quick')).toStrictEqual(REQUEST);
+    });
+  });
+
   it('sends the request as it is, and says nothing of memories, when the request carries none', async () => {
     const allowed = vi.fn((_candidate: ProviderInfo): boolean => true);
     const harness = setup(

@@ -50,6 +50,13 @@ export interface ChatRequest {
    * then it goes as a system message of its own: providers never see this field.
    */
   memory?: string;
+  /**
+   * The conversation holds what was made from the memories: a model that was given them has said or asked something that may
+   * carry them, and that is in `messages` now. Such a conversation goes only where the memories may go, whether a block goes
+   * with it or not: the filter is asked about every provider with no block, and a provider that it says no to is kept out of
+   * the run, as one that a spending limit keeps out is. Providers never see this field.
+   */
+  memoryDerived?: boolean;
 }
 
 export type FinishReason = 'stop' | 'tool-calls' | 'length' | 'filtered';

@@ -50,6 +50,7 @@ const SWITCH_REASONS: Readonly<Record<AiErrorKind, string>> = {
   aborted: 'it was cancelled',
   'no-provider': 'it is not available',
   'local-only': 'questions have to stay on this PC',
+  memory: 'the memories that this task used may not go to a model in the cloud',
 };
 
 /** One sentence for the user about a switch: which provider was left, which was taken, and why. */
@@ -67,12 +68,15 @@ export interface FallbackOptions {
    */
   allow?: (info: ProviderInfo) => void;
   /**
-   * Whether the memories of the request may be given to this provider: a model on this PC, or one in the cloud when the user
-   * lets it. Asked once for every attempt, when the provider has been opened and before its request is sent, and only when the
-   * request carries memories. Anything but `true` is no: an answer that is not a boolean, or a filter that throws, keeps the
-   * memories out and never stops the run. Not given: the memories go to no provider.
+   * Whether the memories may be given to this provider: a model on this PC, or one in the cloud when the user lets it. It is asked in
+   * two ways. With the block (`block` is its text), when the request carries one: may this block go to this provider now, for every
+   * attempt, when the provider has been opened and before its request is sent. With no block, when the request holds what was made
+   * from the memories (`memoryDerived`): may that conversation go to this provider, for every provider before it is let in and once
+   * more when its request is made; a provider that may not have it is kept out of the run (kind `memory`), and when the answer has
+   * changed by the second time the run ends. Anything but `true` is no: an answer that is not a boolean, or a filter that throws, keeps
+   * the memories out and never stops the run. Not given: the memories go to no provider.
    */
-  memory?: (info: ProviderInfo) => boolean;
+  memory?: (info: ProviderInfo, block?: string) => boolean;
   /** Most providers to try for one request. Default 3. */
   maxAttempts?: number;
   logger?: Logger;
@@ -92,14 +96,15 @@ function carriesMemory(request: ChatRequest): boolean {
 
 /**
  * The request that one provider is sent, made from the request that was given and leaving that one as it is. It never has the
- * field `memory`. When the provider may have the memories, the block goes in as one more system message, right after the first
- * system message (first of all when there is none), exactly as it was given. A request that has no `memory` field at all is
- * sent as it is.
+ * fields `memory` and `memoryDerived`. When the provider may have the memories, the block goes in as one more system message, right
+ * after the first system message (first of all when there is none), exactly as it was given. A request that has neither field at all
+ * is sent as it is.
  */
 export function requestForProvider(request: ChatRequest, withMemory: boolean): ChatRequest {
-  if (!('memory' in request)) return request;
+  if (!('memory' in request) && !('memoryDerived' in request)) return request;
   const made: ChatRequest = { ...request };
   delete made.memory;
+  delete made.memoryDerived;
   const block = memoryOf(request);
   if (!withMemory || block === undefined) return made;
   const after = request.messages.findIndex((message) => message.role === 'system') + 1;
@@ -114,10 +119,15 @@ export function requestForProvider(request: ChatRequest, withMemory: boolean): C
 }
 
 /** Whether the filter lets the memories go to this provider: only a `true`, so that a filter that fails keeps them out. */
-function mayGive(ask: FallbackOptions['memory'], info: ProviderInfo, logger: Logger): boolean {
+function mayGive(
+  ask: FallbackOptions['memory'],
+  info: ProviderInfo,
+  block: string | undefined,
+  logger: Logger,
+): boolean {
   if (ask === undefined) return false;
   try {
-    const answer: unknown = ask(info);
+    const answer: unknown = ask(info, block);
     if (answer === true) return true;
     if (answer !== false) {
       logger.warn(
@@ -151,6 +161,7 @@ const KEPT_OUT: ReadonlySet<AiErrorKind> = new Set<AiErrorKind>([
   'budget',
   'unpriced',
   'local-only',
+  'memory',
 ]);
 
 /** The error the user should hear when every provider failed: an actionable one before a limit. */
@@ -192,10 +203,21 @@ export async function* streamWithFallback(
   const maxAttempts = options.maxAttempts ?? DEFAULT_MAX_ATTEMPTS;
   const failures: Failure[] = [];
   let attempts = 0;
+  // A conversation that holds what the memories said goes only where they may go, block or no block. Any other is let go as it is.
+  const conversationMayGoTo = (info: ProviderInfo): boolean =>
+    request.memoryDerived !== true || mayGive(options.memory, info, undefined, logger);
+  const keptOutOfMemories = (info: ProviderInfo): AiError =>
+    new AiError('memory', failureMessage('memory', info.label));
 
   for (const info of candidates) {
     if (signal.aborted) throw new AiError('aborted', failureMessage('aborted', info.label));
     if (attempts >= maxAttempts) break;
+
+    // A provider that the conversation may not go to is kept out as one that a limit keeps out: not let in, not asked, not counted.
+    if (!conversationMayGoTo(info)) {
+      failures.push({ info, error: keptOutOfMemories(info) });
+      continue;
+    }
 
     // A provider the spending limit or the privacy setting keeps out is skipped, and does not count as an attempt.
     try {
@@ -223,9 +245,11 @@ export async function* streamWithFallback(
         yield { type: 'fallback', from: previous.info, to: info, reason: previous.error.kind };
       }
       // What this provider is sent is made now, from the request as it was given and for this attempt alone: whether the
-      // memories may go to it is asked of the filter once, for this provider, and what another provider was sent says nothing.
+      // memories may go to it is asked of the filter, for this provider, and what another provider was sent says nothing. The
+      // conversation is asked about once more, for the answer may have changed since the provider was let in: then the run ends.
+      if (!conversationMayGoTo(info)) throw keptOutOfMemories(info);
       const carries = carriesMemory(request);
-      const included = carries && mayGive(options.memory, info, logger);
+      const included = carries && mayGive(options.memory, info, memoryOf(request), logger);
       const sent = requestForProvider(request, included);
       announced = true;
       yield { type: 'provider', info };

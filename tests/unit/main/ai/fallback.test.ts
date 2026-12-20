@@ -631,6 +631,10 @@ describe('the sentence about a switch', () => {
       'Switched from OpenAI to Ollama llama3.2: it has no price, so it cannot be counted against the spending limit.',
     ],
     ['local-only', 'Switched from OpenAI to Ollama llama3.2: questions have to stay on this PC.'],
+    [
+      'memory',
+      'Switched from OpenAI to Ollama llama3.2: the memories that this task used may not go to a model in the cloud.',
+    ],
   ] as const)('says why for %s', (reason, expected) => {
     expect(sentence(reason)).toBe(expected);
   });
@@ -651,6 +655,7 @@ describe('the sentence about a switch', () => {
       'unpriced',
       'no-provider',
       'local-only',
+      'memory',
     ] as const) {
       expect(sentence(kind), kind).not.toContain('undefined');
       expect(sentence(kind), kind).toMatch(/^Switched from OpenAI to Ollama llama3\.2: .+\.$/);
@@ -1086,4 +1091,179 @@ describe('the memories of a request', () => {
       );
     },
   );
+});
+
+// p5-code-review P0 #1 and p5-security-review #1: a model on this PC that has read the memories may quote them in what it says or asks, and that
+// stays in the conversation. The filter keeps the block from a model in the cloud, but the conversation holds what the block said.
+describe('a conversation that holds what the memories said', () => {
+  const MARK = 'zq7-remember-blue-heron';
+  const BLOCK = `<memory-7f3a>\n1. likes ${MARK}\n</memory-7f3a>`;
+  const LOCAL = info('local', { local: true, price: null });
+  const CLOUD = info('cloud');
+  const onThisPc = (candidate: ProviderInfo): boolean => candidate.local;
+
+  /** What a model on this PC said, having read the memories, and what the user answered. */
+  const said = (overrides: Partial<ChatRequest> = {}): ChatRequest => ({
+    messages: [
+      { role: 'system', content: 'You are Beekeeper.' },
+      { role: 'user', content: 'text my sister' },
+      { role: 'assistant', content: `Is it the one who ${MARK}?` },
+      { role: 'user', content: 'yes' },
+    ],
+    memoryDerived: true,
+    ...overrides,
+  });
+  const plain = (request: ChatRequest): ChatRequest => {
+    const copy = { ...request };
+    delete copy.memoryDerived;
+    delete copy.memory;
+    return copy;
+  };
+  const runSaid = (
+    candidates: readonly ProviderInfo[],
+    request: ChatRequest,
+    options: FallbackOptions,
+  ) => drain(streamWithFallback(candidates, request, new AbortController().signal, options));
+
+  it('is not sent to a provider that the filter says no to, though no block goes with it: the next provider that may have it takes it', async () => {
+    const cloud = scripted(CLOUD, [text('From the cloud'), done]);
+    const local = scripted(LOCAL, [text('From this PC'), done]);
+    const { options } = setup({ cloud, local }, { memory: onThisPc });
+    const { events, error } = await runSaid([CLOUD, LOCAL], said(), options);
+    expect(error).toBeNull();
+    expect(cloud.calls.count).toBe(0);
+    expect(local.calls.count).toBe(1);
+    expect(kinds(events)).toEqual(['fallback', 'provider', 'text', 'done']);
+    expect(events[0]).toEqual({ type: 'fallback', from: CLOUD, to: LOCAL, reason: 'memory' });
+    expect(describeFallback(events[0] as Extract<RunEvent, { type: 'fallback' }>)).toMatch(
+      /^Switched from CLOUD to LOCAL: .*memories/,
+    );
+  });
+
+  it('is not sent to a cloud model that takes over from a model on this PC that failed, whatever the block does', async () => {
+    const local = scripted(LOCAL, [failure('server')]);
+    const cloud = scripted(CLOUD, [text('From the cloud'), done]);
+    const { options } = setup({ local, cloud }, { memory: onThisPc });
+    const { events, error } = await runSaid([LOCAL, CLOUD], said({ memory: BLOCK }), options);
+    expect(cloud.calls.count).toBe(0);
+    expect(error?.kind).toBe('server');
+    expect(kinds(events)).toEqual(['provider', 'memory', 'attempt-failed']);
+  });
+
+  it('does not count a provider that it kept out as an attempt', async () => {
+    const cloud = scripted(CLOUD, [text('From the cloud'), done]);
+    const local = scripted(LOCAL, [text('From this PC'), done]);
+    const { options } = setup({ cloud, local }, { memory: onThisPc, maxAttempts: 1 });
+    const { error } = await runSaid([CLOUD, LOCAL], said(), options);
+    expect(error).toBeNull();
+    expect(local.calls.count).toBe(1);
+  });
+
+  it('ends with an error that says the memories are why, when no provider may have it', async () => {
+    const cloud = scripted(CLOUD, [text('From the cloud'), done]);
+    const { options } = setup({ cloud }, { memory: onThisPc });
+    const { events, error } = await runSaid([CLOUD], said(), options);
+    expect(cloud.calls.count).toBe(0);
+    expect(events).toEqual([]);
+    expect(error?.kind).toBe('memory');
+    expect(error?.message).toMatch(/memories/);
+    expect(error?.message).toMatch(/Settings > Memory/);
+    expect(error?.message).not.toMatch(/stay on this PC/);
+  });
+
+  it('is sent to a provider that the filter says yes to, as it is but for the two fields, which no provider sees', async () => {
+    const cloud = scripted(CLOUD, [text('From the cloud'), done]);
+    const { options } = setup({ cloud }, { memory: () => true });
+    const request = said();
+    const { error } = await runSaid([CLOUD], request, options);
+    expect(error).toBeNull();
+    expect(cloud.calls.requests[0]).toStrictEqual(plain(request));
+    expect(cloud.calls.requests[0]).not.toHaveProperty('memoryDerived');
+  });
+
+  it('is asked of the filter with no block, and the block of the same request with the block', async () => {
+    const asked: Array<[string, string | undefined]> = [];
+    const local = scripted(LOCAL, [text('From this PC'), done]);
+    const { options } = setup(
+      { local },
+      {
+        memory: (candidate, block) => {
+          asked.push([candidate.id, block]);
+          return true;
+        },
+      },
+    );
+    await runSaid([LOCAL], said({ memory: BLOCK }), options);
+    expect(asked).toContainEqual(['local', undefined]);
+    expect(asked).toContainEqual(['local', BLOCK]);
+  });
+
+  it('is kept out of a provider when the filter fails, or does not say yes: the memories stay where they are on a doubt, and the failure is logged without a word of them', async () => {
+    const cloud = scripted(CLOUD, [text('From the cloud'), done]);
+    const local = scripted(LOCAL, [text('From this PC'), done]);
+    const answers: Array<unknown> = [
+      () => {
+        throw new Error(`Failed on ${MARK}`);
+      },
+      () => undefined,
+      () => 'yes',
+    ];
+    for (const answer of answers) {
+      const { options, logger } = setup(
+        { cloud, local },
+        {
+          memory: ((candidate: ProviderInfo) =>
+            candidate.local ? true : (answer as () => unknown)()) as FallbackOptions['memory'],
+        },
+      );
+      const { error } = await runSaid([CLOUD, LOCAL], said(), options);
+      expect(error).toBeNull();
+      expect(logger.warn).toHaveBeenCalledTimes(1);
+      expect(JSON.stringify(logger.warn.mock.calls)).not.toContain(MARK);
+    }
+    expect(cloud.calls.count).toBe(0);
+    expect(local.calls.count).toBe(answers.length);
+  });
+
+  it('is kept out of every provider when there is no filter at all: nothing is let go that nobody said may go', async () => {
+    const cloud = scripted(CLOUD, [text('From the cloud'), done]);
+    const { options } = setup({ cloud });
+    const { error } = await runSaid([CLOUD], said(), options);
+    expect(cloud.calls.count).toBe(0);
+    expect(error?.kind).toBe('memory');
+  });
+
+  it('stops the run, and asks nobody, when the answer changed between the moment that the provider was let in and the moment that the request was made for it', async () => {
+    const cloud = scripted(CLOUD, [text('From the cloud'), done]);
+    let asked = 0;
+    const { options } = setup({ cloud }, { memory: () => (asked += 1) === 1 });
+    const { events, error } = await runSaid([CLOUD], said(), options);
+    expect(cloud.calls.count).toBe(0);
+    expect(error?.kind).toBe('memory');
+    expect(events).toEqual([]);
+  });
+
+  it('is not held against a request that does not hold it: a cloud model is asked as before, and the filter is not asked', async () => {
+    const filter = vi.fn(() => false);
+    const cloud = scripted(CLOUD, [text('From the cloud'), done]);
+    const { options } = setup({ cloud }, { memory: filter });
+    const request = plain(said());
+    const { error } = await runSaid([CLOUD], request, options);
+    expect(error).toBeNull();
+    expect(cloud.calls.requests[0]).toBe(request);
+    expect(filter).not.toHaveBeenCalled();
+  });
+
+  it('never changes the request it was given', async () => {
+    const original = said({ memory: BLOCK });
+    Object.freeze(original.messages);
+    Object.freeze(original);
+    const before = structuredClone(original);
+    const cloud = scripted(CLOUD, [text('From the cloud'), done]);
+    const local = scripted(LOCAL, [text('From this PC'), done]);
+    const { options } = setup({ cloud, local }, { memory: onThisPc });
+    const { error } = await runSaid([CLOUD, LOCAL], original, options);
+    expect(error).toBeNull();
+    expect(original).toStrictEqual(before);
+  });
 });

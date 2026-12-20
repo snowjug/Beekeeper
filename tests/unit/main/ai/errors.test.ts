@@ -23,6 +23,7 @@ const ALL_KINDS: readonly AiErrorKind[] = [
   'unpriced',
   'no-provider',
   'local-only',
+  'memory',
 ];
 
 describe('what happens next after a failure', () => {
@@ -49,6 +50,7 @@ describe('what happens next after a failure', () => {
       'unpriced',
       'no-provider',
       'local-only',
+      'memory',
     ] as const) {
       expect(shouldFailOver(kind), kind).toBe(false);
     }
@@ -65,7 +67,7 @@ describe('what the user is told', () => {
     for (const kind of ALL_KINDS) {
       const message = failureMessage(kind, 'Ollama llama3.2');
       expect(message, kind).not.toBe('');
-      if (!['aborted', 'budget', 'no-provider', 'local-only'].includes(kind)) {
+      if (!['aborted', 'budget', 'no-provider', 'local-only', 'memory'].includes(kind)) {
         expect(message, kind).toContain('Ollama llama3.2');
       }
     }
@@ -85,6 +87,9 @@ describe('what the user is told', () => {
     );
     expect(failureMessage('no-provider', 'X')).toBe(
       'No language model is set up. Add one in Settings > AI.',
+    );
+    expect(failureMessage('memory', 'X')).toBe(
+      'This task has used your memories, and they may not go to a model in the cloud (Settings > Memory), so no cloud model is used. Use a model on this PC, or allow it there.',
     );
   });
 
@@ -136,6 +141,7 @@ describe('the error type shared with the Azure client', () => {
       /^Azure OpenAI has no price in Settings > AI/,
     );
     expect(describeAiError(new AiError('local-only', 'x'))).toMatch(/stay on this PC/);
+    expect(describeAiError(new AiError('memory', 'x'))).toMatch(/Settings > Memory/);
     expect(describeAiError(new AiError('no-provider', 'x'))).toMatch(/No language model/);
     expect(describeAiError(new AiError('auth', 'x'))).toBe(
       'Azure rejected the API key. Check the key in Settings > AI.',
