@@ -40,7 +40,7 @@ const ENV_ALLOW: readonly string[] = [
   'XDG_SESSION_TYPE',
 ];
 
-/** How long a program that was asked to end gets before it is made to. */
+/** How long a program that was asked to end by a signal (where there is no taskkill) gets before it is made to. */
 const KILL_AFTER_MS = 2000;
 /** The longest that taskkill is waited for. */
 const END_TREE_TIMEOUT_MS = 10_000;
@@ -53,7 +53,10 @@ export type ExecFileLike = (
   done: (error: Error | null) => void,
 ) => unknown;
 
-/** taskkill ends with 128 when the process is not there (any more): it ended by itself first, and there is nothing left to end. */
+/**
+ * taskkill ends with 128 when the process is not there (any more): it ended by itself first, and there is nothing left to
+ * end. Beekeeper does not end the program alone while taskkill is at work (see `kill`), so it is never what made it so.
+ */
 const TASKKILL_NO_SUCH_PROCESS = 128;
 
 function nothingLeftToEnd(error: Error): boolean {
@@ -183,8 +186,11 @@ export function createSpawnLauncher(options: SpawnLauncherOptions = {}): Sidecar
           running.stdin?.destroy();
           const { pid } = running;
           if (endTree !== undefined && pid !== undefined) {
-            // The signal ends this process alone on Windows: what it started would stay, and keep its files held. A tree that
-            // could not be ended is ended as the process alone is, at once; and the end of it fails, for whoever waits for it.
+            // The signal ends this process alone on Windows: what it started would stay, and keep its files held. Taskkill ends
+            // the process and what it started, and nothing else ends the process while it is at work: a process that was ended
+            // alone before taskkill had been to what it started leaves taskkill no process to begin with (it ends with 128), and
+            // what it started would be told to be gone though it is not. Taskkill has its own time (END_TREE_TIMEOUT_MS). A tree
+            // that could not be ended is ended as the process alone is, at once; and the end of it fails, for whoever waits.
             teardown = new Promise<void>((resolve) => resolve(endTree(pid))).catch(
               (error: unknown) => {
                 if (exited === null) running.kill('SIGKILL');
@@ -195,14 +201,13 @@ export function createSpawnLauncher(options: SpawnLauncherOptions = {}): Sidecar
             // On Windows this is an unconditional end, not a signal that the program can catch: nothing of it runs after it.
             running.kill('SIGTERM');
             teardown = Promise.resolve();
+            // A program that can catch it is made to end when it has not, in the time that it is given.
+            setTimeout(() => {
+              if (exited === null) running.kill('SIGKILL');
+            }, KILL_AFTER_MS).unref();
           }
           // Whoever does not wait for it is not troubled by a failure of it.
           teardown.catch(() => undefined);
-          // The program alone is ended in the end, whatever taskkill is still doing: its own end is told as soon as it comes,
-          // and the end of what it started is what `kill` settles with.
-          setTimeout(() => {
-            if (exited === null) running.kill('SIGKILL');
-          }, KILL_AFTER_MS).unref();
           return teardown;
         },
       };

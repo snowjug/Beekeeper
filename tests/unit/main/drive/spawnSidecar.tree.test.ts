@@ -1,7 +1,7 @@
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createSpawnLauncher } from '@main/drive/spawnSidecar';
+import { createSpawnLauncher, taskkillTree, type ExecFileLike } from '@main/drive/spawnSidecar';
 import { DeskDiveEngine } from '@main/hive/drive/engine';
 import { createFakeLogger, loggedText } from '../commands/helpers';
 import { FakeDeskDive } from '../hive/drive/fakeDeskDive';
@@ -70,6 +70,20 @@ function endOfTree() {
   return { endTree: vi.fn(() => tree), finish, fail };
 }
 
+/** The real way of ending a tree, over a taskkill that says what it did when the test says so. */
+function taskkillThatWaits() {
+  let answer: (error: Error | null) => void = () => undefined;
+  const run: ExecFileLike = (_file, _args, _options, done) => {
+    answer = done;
+  };
+  return {
+    endTree: (pid: number) => taskkillTree(pid, run, { SystemRoot: 'C:\\Windows' }),
+    ended: () => answer(null),
+    notThere: () =>
+      answer(Object.assign(new Error('The process "1234" not found.'), { code: 128 })),
+  };
+}
+
 describe('a program that is ended with what it started', () => {
   it('is told to be gone as soon as it is, and is ended for good only when taskkill is done with what it started', async () => {
     vi.useFakeTimers();
@@ -91,9 +105,9 @@ describe('a program that is ended with what it started', () => {
     expect(proc.kill()).toBe(ending);
     expect(endTree).toHaveBeenCalledTimes(1);
 
-    await vi.advanceTimersByTimeAsync(2000);
-    // Taskkill is slow: the program alone is ended in the end, and says so, and the end of what it started is not over.
-    expect(child.kill).toHaveBeenCalledWith('SIGKILL');
+    // Taskkill is slow, and ends the program when it comes to it: what the program started is told to be gone only when
+    // taskkill says so.
+    await vi.advanceTimersByTimeAsync(2400);
     child.emit('exit', null, 'SIGKILL');
     expect(exits).toEqual(['ended by SIGKILL']);
     await vi.advanceTimersByTimeAsync(0);
@@ -102,6 +116,49 @@ describe('a program that is ended with what it started', () => {
     finish();
     await ending;
     expect(ended).toBe(true);
+    // Nothing but taskkill ended it.
+    expect(child.kill).not.toHaveBeenCalled();
+  });
+
+  it('is not ended alone while taskkill is at work, however slow it is: it is taskkill that ends it, and what it started', async () => {
+    vi.useFakeTimers();
+    const child = fakeChild();
+    native.spawn.mockReturnValue(child);
+    const taskkill = taskkillThatWaits();
+    const proc = createSpawnLauncher({ endTree: taskkill.endTree }).start('deskdive', []);
+    let settled = false;
+    const ending = Promise.resolve(proc.kill()).then(() => {
+      settled = true;
+    });
+
+    // Twice the time that a program that is asked to end is given, and taskkill is still at it: the program alone would
+    // leave what it started to a taskkill that finds no program to begin with, and says that there is nothing to end.
+    await vi.advanceTimersByTimeAsync(4000);
+    expect(child.kill).not.toHaveBeenCalled();
+    expect(settled).toBe(false);
+
+    taskkill.ended();
+    await ending;
+    expect(settled).toBe(true);
+    expect(child.kill).not.toHaveBeenCalled();
+  });
+
+  it('takes "not there" from a taskkill that was slow for what it says when Beekeeper did not end the program: it ended by itself', async () => {
+    vi.useFakeTimers();
+    const child = fakeChild();
+    native.spawn.mockReturnValue(child);
+    const taskkill = taskkillThatWaits();
+    const proc = createSpawnLauncher({ endTree: taskkill.endTree }).start('deskdive', []);
+    const ending = Promise.resolve(proc.kill());
+
+    // Its input was closed, and it ended itself as a program does, after the time that it is given has passed.
+    await vi.advanceTimersByTimeAsync(2200);
+    child.emit('exit', 0, null);
+    await vi.advanceTimersByTimeAsync(300);
+    taskkill.notThere();
+
+    await expect(ending).resolves.toBeUndefined();
+    expect(child.kill).not.toHaveBeenCalled();
   });
 
   it('is ended alone at once when taskkill cannot end what it started, and the end fails: what is left is not told to be gone', async () => {
@@ -113,6 +170,38 @@ describe('a program that is ended with what it started', () => {
 
     await expect(Promise.resolve(proc.kill())).rejects.toThrow('Access denied');
     expect(child.kill).toHaveBeenCalledWith('SIGKILL');
+  });
+});
+
+// Where there is no taskkill a program is asked to end by a signal, and is made to when it does not in the time that it is given.
+describe.skipIf(process.platform === 'win32')('a program that is ended by a signal alone', () => {
+  it('is asked to end, and made to when it has not ended by the time that it is given', async () => {
+    vi.useFakeTimers();
+    const child = fakeChild();
+    native.spawn.mockReturnValue(child);
+    const proc = createSpawnLauncher().start('deskdive', []);
+
+    await Promise.resolve(proc.kill());
+    expect(child.kill).toHaveBeenCalledTimes(1);
+    expect(child.kill).toHaveBeenCalledWith('SIGTERM');
+    await vi.advanceTimersByTimeAsync(1999);
+    expect(child.kill).toHaveBeenCalledTimes(1);
+
+    await vi.advanceTimersByTimeAsync(1);
+    expect(child.kill).toHaveBeenCalledTimes(2);
+    expect(child.kill).toHaveBeenLastCalledWith('SIGKILL');
+  });
+
+  it('is not made to when it has ended by itself in the time that it is given', async () => {
+    vi.useFakeTimers();
+    const child = fakeChild();
+    native.spawn.mockReturnValue(child);
+    const proc = createSpawnLauncher().start('deskdive', []);
+
+    await Promise.resolve(proc.kill());
+    child.emit('exit', null, 'SIGTERM');
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(child.kill).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -138,8 +227,10 @@ describe('the screen engine, ended while taskkill still has what its program sta
     });
     await vi.advanceTimersByTimeAsync(0);
     expect(endTree).toHaveBeenCalledTimes(1);
-    await vi.advanceTimersByTimeAsync(2000);
-    expect(child.kill).toHaveBeenCalledWith('SIGKILL');
+    // Taskkill takes longer than the time that a program that is asked to end is given, and is still within the time that
+    // terminate has: it is taskkill that ends the program, and nothing else does while it is at work.
+    await vi.advanceTimersByTimeAsync(2500);
+    expect(child.kill).not.toHaveBeenCalled();
     child.emit('exit', null, 'SIGKILL');
     await vi.advanceTimersByTimeAsync(0);
     expect(terminated).toBe(false);
@@ -149,6 +240,7 @@ describe('the screen engine, ended while taskkill still has what its program sta
     await terminating;
     expect(terminated).toBe(true);
     expect(engine.ending).toBe(false);
+    expect(child.kill).not.toHaveBeenCalled();
   });
 
   it('fails to be over when taskkill could not end what the program started, once the program is gone, and the log says so', async () => {
