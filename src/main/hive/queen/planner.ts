@@ -14,7 +14,13 @@ import type { RunOptions } from '../../ai/chatRunner';
 import type { GuardTask } from '../../guardian/gate';
 import type { StepOutcome, ToolRunner } from '../tools/executor';
 import type { Toolbox } from '../tools/toolbox';
-import { CHECK_REQUEST, CONTINUE_REQUEST, MAX_CHECKS, readVerdict } from './check';
+import {
+  CHECK_REQUEST,
+  CHECK_REQUEST_AFTER_UNSEEN_STEP,
+  CONTINUE_REQUEST,
+  MAX_CHECKS,
+  readVerdict,
+} from './check';
 
 export interface PlannerModel {
   run(request: ChatRequest, signal: AbortSignal, options?: RunOptions): AsyncGenerator<RunEvent>;
@@ -225,6 +231,11 @@ export async function runPlan(
   let cutOff = false;
   // A step that changes the screen has been done since the task was last checked.
   let acted = false;
+  // The model has been shown a picture of the screen, and a step that may have changed the screen ran after the last one it
+  // was shown and brought none of its own: what the model last saw is older than the step.
+  let shownAPicture = false;
+  let outdated = false;
+  const checkRequest = (): string => (outdated ? CHECK_REQUEST_AFTER_UNSEEN_STEP : CHECK_REQUEST);
   let checks = 0;
   // While the task is being checked: the answer that is checked, and the line of the timeline that shows it.
   let check: { draft: string; id: string } | null = null;
@@ -421,9 +432,15 @@ export async function runPlan(
             emit({ type: 'step-started', id: check.id, tool: 'check' });
             messages.push(
               { role: 'assistant', content: said },
-              { role: 'user', content: CHECK_REQUEST },
+              { role: 'user', content: checkRequest() },
             );
             continue;
+          }
+          // What the checker looked at is older than the last step that may have changed the screen, and it did not look
+          // again: what it says of the screen is about the screen as it was, so it is not believed.
+          if (outdated) {
+            endCheck('unchecked');
+            return finish('succeeded', `${draft}\n\n(I could not check the result.)`);
           }
           endCheck('done');
           return finish('succeeded', `${draft}\n\nChecked: ${verdict.detail}`);
@@ -449,7 +466,7 @@ export async function runPlan(
         emit({ type: 'step-started', id: check.id, tool: 'check' });
         messages.push(
           { role: 'assistant', content: draft },
-          { role: 'user', content: CHECK_REQUEST },
+          { role: 'user', content: checkRequest() },
         );
         continue;
       }
@@ -548,9 +565,15 @@ export async function runPlan(
       emit({ type: 'step-finished', id: stepId, tool: call.name, outcome });
       messages.push({ role: 'tool', toolCallId: call.id, content: outcome.observation });
       shown.push(...(outcome.pictures ?? []));
+      // A picture of the screen that a step brings is of the screen as it is after the step.
+      const brought = (outcome.pictures?.length ?? 0) > 0;
+      if (brought) {
+        shownAPicture = true;
+        outdated = false;
+      }
       // A step that was refused, declined or denied did nothing to the screen; one that ran may have.
       if (
-        (outcome.pictures?.length ?? 0) > 0 ||
+        brought ||
         (deps.checked?.has(call.name) === true &&
           (outcome.status === 'done' || outcome.status === 'failed'))
       ) {
@@ -565,6 +588,7 @@ export async function runPlan(
         outcome.mayHaveActed === true
       ) {
         acted = true;
+        if (shownAPicture && !brought) outdated = true;
       }
 
       if (outcome.status === 'stopped' || task.signal.aborted) return stopped();

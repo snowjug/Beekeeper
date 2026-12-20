@@ -1803,6 +1803,144 @@ describe('a task that worked the screen is checked before it ends', () => {
     expect(result.state).toBe('cancelled');
     expect(result.answer).toBe('Stopped. Nothing more was done.');
   });
+
+  describe('when what came of the last step was not seen', () => {
+    const pic = (data: string): Picture => ({ mimeType: 'image/png', data });
+    // "calculate" stands for a look, which brings a picture, and "open_app" for a step on the screen: it brings the picture
+    // of what came of it, unless it ended in doubt (the engine did not say whether it was done, and nothing was seen after).
+    const steps =
+      (doubtful: readonly string[] = []) =>
+      (called: ToolCall): Promise<StepOutcome> =>
+        Promise.resolve(
+          doubtful.includes(called.id)
+            ? outcome({ status: 'failed', mayHaveActed: true })
+            : outcome({ pictures: [pic(`picture-of-${called.id}`)] }),
+        );
+
+    it('asks the model to look again before it checks, and takes its verdict for the end once it did', async () => {
+      const { start, requests } = setup(
+        [
+          [call('calculate', {}, 'look'), done],
+          [call('open_app', {}, 'click'), done],
+          [text('I clicked it.'), done],
+          // Asked to look again first, it does.
+          [call('calculate', {}, 'again'), done],
+          [text('CHECKED: the new picture shows it open.'), done],
+        ],
+        steps(['click']),
+        undefined,
+        checked,
+      );
+      const result = await start();
+      expect(asksAgain(requests, 3)).toContain('no picture was taken after it');
+      expect(asksAgain(requests, 3)).toContain('CHECKED:');
+      expect(result).toMatchObject({
+        state: 'succeeded',
+        answer: 'I clicked it.\n\nChecked: the new picture shows it open.',
+      });
+    });
+
+    it('does not take what the model says for the end when it did not look after the last step: the result is told as not checked', async () => {
+      const { start, requests, events } = setup(
+        [
+          [call('calculate', {}, 'look'), done],
+          [call('open_app', {}, 'click'), done],
+          [text('I clicked it.'), done],
+          // It answers on the picture from before the step.
+          [text('CHECKED: the picture shows it open.'), done],
+        ],
+        steps(['click']),
+        undefined,
+        checked,
+      );
+      const result = await start();
+      expect(requests).toHaveLength(4);
+      expect(result.state).toBe('succeeded');
+      expect(result.answer).toContain('I clicked it.');
+      expect(result.answer).toContain('could not check the result');
+      expect(result.answer).not.toContain('the picture shows it open');
+      expect(checkSteps(events)).toEqual([
+        expect.objectContaining({ status: 'failed', summary: 'Could not check the result' }),
+      ]);
+    });
+
+    it('still believes a verdict that says that it is not done, whatever it looked at', async () => {
+      const { start } = setup(
+        [
+          [call('calculate', {}, 'look'), done],
+          [call('open_app', {}, 'click'), done],
+          [text('I clicked it.'), done],
+          [text('NOT DONE: the window is not open.'), done],
+          [text('I could not open it.'), done],
+        ],
+        steps(['click']),
+        undefined,
+        checked,
+      );
+      const result = await start();
+      expect(result.state).toBe('failed');
+    });
+
+    it('asks for no fresh look when the step brought the picture of what came of it', async () => {
+      const { start, requests } = setup(
+        [
+          [call('calculate', {}, 'look'), done],
+          [call('open_app', {}, 'click'), done],
+          [text('I clicked it.'), done],
+          [text('CHECKED: the picture of the result shows it open.'), done],
+        ],
+        steps(),
+        undefined,
+        checked,
+      );
+      const result = await start();
+      expect(asksAgain(requests, 3)).not.toContain('no picture was taken after it');
+      expect(asksAgain(requests, 3)).toContain('CHECKED:');
+      expect(result.answer).toBe(
+        'I clicked it.\n\nChecked: the picture of the result shows it open.',
+      );
+    });
+
+    it('asks for no fresh look in a task that was never shown a picture: there is none to be older than the step', async () => {
+      const { start, requests } = setup(
+        [
+          [call('open_app', {}, 'click'), done],
+          [text('I opened it.'), done],
+          [text('CHECKED: the app is open.'), done],
+        ],
+        () => Promise.resolve(outcome({ status: 'failed', mayHaveActed: true })),
+        undefined,
+        checked,
+      );
+      const result = await start();
+      expect(asksAgain(requests, 2)).not.toContain('no picture was taken after it');
+      expect(result.answer).toBe('I opened it.\n\nChecked: the app is open.');
+    });
+
+    it('asks again for a fresh look when the checker took a step that ended in doubt, and the picture it checked is older than that step', async () => {
+      const { start, requests } = setup(
+        [
+          [call('calculate', {}, 'look'), done],
+          [call('open_app', {}, 'click'), done],
+          [text('I clicked it.'), done],
+          // The checker works the screen, the engine does not say whether it did it, and the checker says that all is well.
+          [call('open_app', {}, 'extra'), done],
+          [text('CHECKED: it shows it open.'), done],
+          [call('calculate', {}, 'again'), done],
+          [text('CHECKED: the new picture shows it open.'), done],
+        ],
+        steps(['extra']),
+        undefined,
+        checked,
+      );
+      const result = await start();
+      expect(asksAgain(requests, 5)).toContain('no picture was taken after it');
+      expect(result).toMatchObject({
+        state: 'succeeded',
+        answer: 'I clicked it.\n\nChecked: the new picture shows it open.',
+      });
+    });
+  });
 });
 
 describe('the words that tell a model what it is', () => {

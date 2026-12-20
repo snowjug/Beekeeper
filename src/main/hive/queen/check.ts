@@ -17,6 +17,15 @@ export const CHECK_REQUEST =
 /** What the model is told after it said that something is missing. */
 export const CONTINUE_REQUEST = 'Then do what is missing. When it is done, say so.';
 
+/**
+ * What the model is told when the last step that may have changed the screen left it no picture of what came of it
+ * (it ended in doubt, or the picture could not be taken): the last picture that it has is older than the step, and a
+ * check on it would check the screen as it was.
+ */
+export const CHECK_REQUEST_AFTER_UNSEEN_STEP =
+  'Before you tell the user that it is done, look at the screen again: your last step may have changed it, and no picture was taken after it, so the last picture you have is older than the step. ' +
+  'Then compare what it shows with what was asked. Answer in one line: "CHECKED: " and what you can see that shows the request is done, or "NOT DONE: " and what is still missing.';
+
 export interface Verdict {
   kind: 'done' | 'not-done';
   /** What the model said it saw, or what it said is missing. May be empty. */
