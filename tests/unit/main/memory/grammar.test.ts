@@ -1,0 +1,327 @@
+import { describe, expect, it } from 'vitest';
+import { namesSecret } from '@shared/hive/ui';
+import { isMemoryText } from '@shared/memory/types';
+import { redactString } from '@shared/redact';
+import { parseMemoryRequest } from '../../../../src/main/memory/grammar';
+
+describe('parseMemoryRequest: remembering', () => {
+  it.each([
+    ['remember that I prefer Edge', 'I prefer Edge'],
+    ['Remember that my sister is called Maya.', 'my sister is called Maya'],
+    ['remember: the printer is on the second floor', 'the printer is on the second floor'],
+    ['Please remember that I like tea and coffee!', 'I like tea and coffee'],
+    ['kindly remember that I wake up at six', 'I wake up at six'],
+    ['can you please remember that my cat is Mo?', 'my cat is Mo'],
+    ['could you remember that the code of the gate changed', 'the code of the gate changed'],
+    ['remember, that my cat is Mo', 'my cat is Mo'],
+    ['Remember that,   I   like    tea', 'I like tea'],
+    ['remember that I like tea, please', 'I like tea'],
+    ['remember that I like tea. Please', 'I like tea'],
+    ['remember that the meeting is at 5.30', 'the meeting is at 5.30'],
+    ['REMEMBER THAT I live in Pune', 'I live in Pune'],
+  ])('takes %j as one thing to remember: %j', (said, text) => {
+    expect(parseMemoryRequest(said)).toEqual({ type: 'remember', text });
+  });
+
+  it('reads what is said as it is read: look-alike letters and what is not seen do not hide the request', () => {
+    expect(
+      parseMemoryRequest('\uff52\uff45\uff4d\uff45\uff4d\uff42\uff45\uff52 that I like tea'),
+    ).toEqual({
+      type: 'remember',
+      text: 'I like tea',
+    });
+    expect(parseMemoryRequest('remem\u200bber that my cat is M\u200bo')).toEqual({
+      type: 'remember',
+      text: 'my cat is Mo',
+    });
+  });
+
+  it('keeps the words of the user as they are: the case, the punctuation inside, the quotes', () => {
+    expect(
+      parseMemoryRequest('remember that "Maya\'s" number is (555) 0142 - call after 6pm'),
+    ).toEqual({
+      type: 'remember',
+      text: '"Maya\'s" number is (555) 0142 - call after 6pm',
+    });
+  });
+
+  it.each([
+    'remember that',
+    'remember that.',
+    'Please remember that   ',
+    'remember:',
+    'remember: .',
+  ])('does not take %j: there is nothing to remember in it', (said) => {
+    expect(parseMemoryRequest(said)).toEqual({ type: 'not-understood', why: 'empty' });
+  });
+
+  it.each([
+    'remember I prefer Edge',
+    'remember to buy milk',
+    'Remember the milk',
+    'remember',
+    'remember my browser and summarize this page',
+    'please remember me',
+    'remember thatcher was a prime minister',
+  ])(
+    'is told that %j is not said in the words that are understood, and it is not passed on',
+    (said) => {
+      expect(parseMemoryRequest(said)).toEqual({ type: 'not-understood', why: 'unsupported' });
+    },
+  );
+
+  it.each([
+    'remember that I like tea. Then open notepad',
+    'remember that I like tea; open notepad',
+    'remember that I like tea\nopen notepad',
+    'remember that I like tea and then summarize this page',
+    'remember that my browser is Edge and open it',
+    'remember that my browser is Edge, then open the page',
+    'remember that I like tea. My cat is Mo.',
+    'remember that what is my name?',
+    'remember that I like tea! Also search for coffee',
+    'remember that my browser is Edge and summarize this page',
+    'remember that I like tea, search the web for coffee',
+  ])('is told to say one thing at a time, for %j', (said) => {
+    expect(parseMemoryRequest(said)).toEqual({ type: 'not-understood', why: 'compound' });
+  });
+
+  it('does not take two things for one because a word that joins is in it: tea and coffee is one thing', () => {
+    for (const said of [
+      'remember that I like tea and coffee',
+      'remember that my cat and my dog are called Mo and Bo',
+      'remember that I open the shop at nine',
+    ]) {
+      expect(parseMemoryRequest(said)?.type).toBe('remember');
+    }
+  });
+
+  // What names a secret is never kept, and the refusal holds none of the words, so that it cannot be shown or logged by whoever reads it.
+  describe('a thing that holds a secret', () => {
+    const token = ['sk', 'abcdefghijklmnopqrstuvwxyz123456'].join('-');
+    it.each([
+      'remember that my password is hunter2',
+      'remember that the PIN of my card is 4821',
+      'remember that my api key is 12345',
+      'remember: the wifi passcode is open sesame',
+      'remember that my one time code is 99',
+      'remember that the secret of the house is the cellar',
+      `remember that ${token} is my thing`,
+      'remember that the recovery phrase is in the drawer',
+      'remember that my p\u00e1ssword is hunter2',
+    ])('is not kept: %j', (said) => {
+      const parsed = parseMemoryRequest(said);
+      expect(parsed).toEqual({ type: 'not-understood', why: 'secret' });
+      expect(JSON.stringify(parsed)).not.toMatch(/hunter2|4821|sesame|12345|abcdefghij/);
+    });
+
+    it('is told for the secret and not for how it was said, when both are wrong', () => {
+      expect(parseMemoryRequest('remember that my password is hunter2. Then open notepad')).toEqual(
+        {
+          type: 'not-understood',
+          why: 'secret',
+        },
+      );
+    });
+
+    it('does not take a word that has a name of a secret inside it for one', () => {
+      expect(parseMemoryRequest('remember that I go to the spinning class on Friday')?.type).toBe(
+        'remember',
+      );
+      expect(parseMemoryRequest('remember that Pinterest is blocked at work')?.type).toBe(
+        'remember',
+      );
+    });
+  });
+
+  it.each([
+    'open notepad',
+    'what is the weather',
+    'I remember that day',
+    'remind me to remember the milk',
+    'remembering the good times',
+    'please do not forget to call mom',
+    'what do you remember about the French revolution',
+    'tell me to remember that',
+    '',
+    '   ',
+  ])('is not a request to the memory: %j', (said) => {
+    expect(parseMemoryRequest(said)).toBeNull();
+  });
+});
+
+describe('parseMemoryRequest: forgetting', () => {
+  it.each([
+    'forget that',
+    'Forget that.',
+    'please forget that!',
+    'forget this',
+    'forget that one',
+    'forget that item',
+    'forget that memory',
+    'FORGET THAT',
+  ])('takes %j as a request to forget what was shown last', (said) => {
+    expect(parseMemoryRequest(said)).toEqual({ type: 'forget-that' });
+  });
+
+  it.each([
+    ['forget number 2', 2],
+    ['forget item 3', 3],
+    ['Forget memory #4.', 4],
+    ['forget the second one', 2],
+    ['please forget the first', 1],
+    ['forget the tenth item', 10],
+    ['forget 7', 7],
+    ['forget number 0', 0],
+    ['forget entry 12', 12],
+  ])('takes %j as a request to forget the one of the list that is numbered %j', (said, number) => {
+    expect(parseMemoryRequest(said)).toEqual({ type: 'forget-number', number });
+  });
+
+  it.each([
+    'forget everything',
+    'forget all',
+    'Please forget everything you know about me',
+    'forget everything you remember',
+    'forget all of it',
+  ])('takes %j as a request to forget it all, which the bar does not do', (said) => {
+    expect(parseMemoryRequest(said)).toEqual({ type: 'forget-all' });
+  });
+
+  // `forget that` and `forget it` are also what the user says to dismiss the bar, and they stay that where they are not about memory.
+  it.each([
+    'forget it',
+    'forget about it',
+    'forget that, open notepad',
+    'forget that I like tea',
+    'forget the weather, what time is it',
+    'forget number',
+    'forget number 1000',
+  ])('leaves %j alone: it is no request to the memory', (said) => {
+    expect(parseMemoryRequest(said)).toBeNull();
+  });
+});
+
+describe('parseMemoryRequest: asking what is remembered', () => {
+  it.each([
+    'what do you remember',
+    'What do you remember about me?',
+    'what do you know about me',
+    'show me what you remember',
+    'show what you remember',
+    'please show my memories',
+    'list my memories',
+    'tell me what you remember.',
+    'show the memory',
+  ])('takes %j as a request to show the memory', (said) => {
+    expect(parseMemoryRequest(said)).toEqual({ type: 'show' });
+  });
+
+  it.each([
+    'what do you remember about the war of 1812',
+    'what do you know about Python',
+    'show me the weather',
+    'list my files',
+  ])('leaves %j to the rest of the assistant', (said) => {
+    expect(parseMemoryRequest(said)).toBeNull();
+  });
+});
+
+/** A generator of numbers from a seed, so that a failure can be run again. */
+function seeded(seed: number): () => number {
+  let state = seed >>> 0;
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let mixed = Math.imul(state ^ (state >>> 15), 1 | state);
+    mixed = (mixed + Math.imul(mixed ^ (mixed >>> 7), 61 | mixed)) ^ mixed;
+    return ((mixed ^ (mixed >>> 14)) >>> 0) / 4_294_967_296;
+  };
+}
+
+describe('parseMemoryRequest: whatever is said', () => {
+  const PIECES = [
+    'remember',
+    'that',
+    'please',
+    'can you',
+    'forget',
+    'number',
+    '3',
+    'what do you remember',
+    'and',
+    'then',
+    'open',
+    'it',
+    'the',
+    'my',
+    'tea',
+    'Edge',
+    'password',
+    'pin',
+    'token=abc12345',
+    'api key',
+    ':',
+    ',',
+    '.',
+    '!',
+    '?',
+    ';',
+    '\n',
+    '\r\n',
+    '\t',
+    '\u200b',
+    '\u0007',
+    '\u2028',
+    '\uff52\uff45\uff4d',
+    'caf\u00e9',
+    '\u{1f600}',
+    '\u0915\u093e',
+    ['sk', 'abcdefghijklmnopqrstuvwxyz123456'].join('-'),
+  ];
+  const HEADS = [
+    'remember that ',
+    'remember: ',
+    'please remember that ',
+    'can you remember that ',
+    'forget ',
+    '',
+  ];
+
+  // Whatever is said, what comes out is one of a few shapes, and what is to be remembered is something that the memory will keep:
+  // one line of text, with nothing at its ends and no control character, no secret in it and no sign of another request.
+  it.each([1, 2, 3, 4, 5, 6, 7, 8])(
+    'keeps to what the memory accepts, for words made at random: seed %i',
+    (seed) => {
+      const random = seeded(seed);
+      const pick = <Item>(items: readonly Item[]): Item =>
+        items[Math.floor(random() * items.length)] as Item;
+      for (let round = 0; round < 1_500; round += 1) {
+        const pieces = Array.from({ length: 1 + Math.floor(random() * 14) }, () => pick(PIECES));
+        const said = pick(HEADS) + pieces.join(random() < 0.8 ? ' ' : '');
+        try {
+          const parsed = parseMemoryRequest(said);
+          if (parsed === null) continue;
+          if (parsed.type === 'remember') {
+            expect(isMemoryText(parsed.text, 10_000)).toBe(true);
+            expect(namesSecret(parsed.text)).toBe(false);
+            expect(redactString(parsed.text)).toBe(parsed.text);
+            expect(parsed.text).not.toMatch(/[;?]/);
+          } else if (parsed.type === 'not-understood') {
+            // A refusal holds no part of what was said.
+            expect(Object.keys(parsed).sort()).toEqual(['type', 'why']);
+          } else if (parsed.type === 'forget-number') {
+            expect(Number.isInteger(parsed.number)).toBe(true);
+            expect(parsed.number).toBeGreaterThanOrEqual(0);
+            expect(parsed.number).toBeLessThan(1_000);
+          } else {
+            expect(Object.keys(parsed)).toEqual(['type']);
+          }
+        } catch (error) {
+          throw new Error(`seed ${seed}, round ${round}, said ${JSON.stringify(said)}`, {
+            cause: error,
+          });
+        }
+      }
+    },
+  );
+});

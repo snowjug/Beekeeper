@@ -1,0 +1,134 @@
+/**
+ * What the user says to the memory, in the few words that it understands. It is read before anything else of a request: before the commands, the
+ * history, the audit and the model, so that what is to be remembered, or forgotten, is the user's own words and goes nowhere but the memory.
+ * Pure, so that it is tested on its own; `MemoryAssistant` answers what it makes of the words.
+ *
+ * Only these forms are taken, and the rest of what begins with "remember" is told to be said in these words, so that it never goes on to the
+ * history or to a model (or to a search of the web): "remember that <one thing>", "remember: <one thing>" (with "please", "can you ..."),
+ * "forget that", "forget number 2", "what do you remember". A request to forget is only taken in these exact words, since "forget it" and
+ * "forget that" are also what the user says to dismiss the bar: the rest of them are left to the rest of the assistant.
+ */
+import { asRead } from '@shared/guardian/text';
+import { namesSecret } from '@shared/hive/ui';
+import { redactString } from '@shared/redact';
+
+/** Why words that begin like a request to remember are not kept. */
+export type NotUnderstood =
+  /** "remember that" and nothing after it. */
+  | 'empty'
+  /** More than one thing in it: a second sentence, a "then", a request to do something besides. */
+  | 'compound'
+  /** What is to be remembered names a credential (a password, a PIN, a key, a token). It is never kept, and the refusal holds none of it. */
+  | 'secret'
+  /** About remembering, but not in the words that are understood. */
+  | 'unsupported';
+
+export type MemoryRequest =
+  | { type: 'remember'; text: string }
+  /** "forget that": what was shown last, when that is one thing. */
+  | { type: 'forget-that' }
+  /** "forget number 2": the one that is numbered so in the list that was shown last. */
+  | { type: 'forget-number'; number: number }
+  /** "forget everything": which the bar does not do, and says where it is done. */
+  | { type: 'forget-all' }
+  | { type: 'show' }
+  | { type: 'not-understood'; why: NotUnderstood };
+
+const refused = (why: NotUnderstood): MemoryRequest => ({ type: 'not-understood', why });
+
+/** "please", "kindly", "can you (please)": how a request to the memory may begin. */
+const POLITE = String.raw`(?:(?:please|kindly)[\s,]+)?`;
+const REMEMBER = new RegExp(
+  String.raw`^${POLITE}((?:can|could|would|will)\s+you(?:\s+please)?[\s,]+)?remember(?![\w'’])([\s\S]*)$`,
+  'i',
+);
+/** What follows "remember" in the forms that are understood: "that" (the comma before it is a pause), or a colon. */
+const REMEMBER_TAIL = /^(?:\s*,?\s*that(?![\w'’])|\s*:)[\s,:]*([\s\S]*)$/i;
+
+/** A second sentence: a full stop, a bang or a question mark, a space and more. */
+const SECOND_SENTENCE = /[.!?]\s+\S/;
+/**
+ * What says that another request follows: a line, a semicolon, a "then" or a question, and a request to do something after "and" (or
+ * after a comma): "and open it", "and summarize this page". Two things that are named are not two requests ("tea and coffee").
+ */
+const ANOTHER_REQUEST = new RegExp(
+  [
+    String.raw`[\r\n;?]`,
+    String.raw`\bthen\b`,
+    String.raw`(?:\band\b|,)\s+(?:please\s+)?(?:open|launch|search|google|find|play|send|email|write|type|click|close|delete|run|create|summari[sz]e|tell|call|save|download|install|remind|schedule|book|buy|order|read|show)\s+(?:it|this|that|these|those|them|the|my|a|an|me)\b`,
+  ].join('|'),
+  'i',
+);
+
+function parseRemember(question: boolean, rest: string): MemoryRequest {
+  const tail = REMEMBER_TAIL.exec(rest);
+  if (tail === null) return refused('unsupported');
+  // A question mark at the end is the question that "can you" asked; anywhere else it is another request.
+  const ends = question ? /[\s.!?…]+$/u : /[\s.!…]+$/u;
+  const said = (tail[1] ?? '')
+    .replace(ends, '')
+    .replace(/[\s,]*\bplease$/i, '')
+    .replace(ends, '');
+  if (said === '') return refused('empty');
+  // A secret is told first: it is what must not be kept, and whatever else is wrong with the words comes second.
+  if (namesSecret(said) || redactString(said) !== said) return refused('secret');
+  if (SECOND_SENTENCE.test(said) || ANOTHER_REQUEST.test(said)) return refused('compound');
+  return { type: 'remember', text: said };
+}
+
+const FORGET_THAT = new RegExp(
+  String.raw`^${POLITE}forget\s+(?:that|this)(?:\s+(?:one|item|memory|thing))?[\s.!]*$`,
+  'i',
+);
+const FORGET_NUMBER = new RegExp(
+  String.raw`^${POLITE}forget\s+(?:(?:the\s+)?(?:number|item|memory|entry)\s*)?#?\s*(\d{1,3})(?:\s+(?:one|item|memory))?[\s.!]*$`,
+  'i',
+);
+const ORDINALS = [
+  'first',
+  'second',
+  'third',
+  'fourth',
+  'fifth',
+  'sixth',
+  'seventh',
+  'eighth',
+  'ninth',
+  'tenth',
+];
+const FORGET_ORDINAL = new RegExp(
+  String.raw`^${POLITE}forget\s+the\s+(${ORDINALS.join('|')})(?:\s+(?:one|item|memory|entry))?[\s.!]*$`,
+  'i',
+);
+const FORGET_ALL = new RegExp(
+  String.raw`^${POLITE}forget\s+(?:everything|all)(?:\s+of\s+it|\s+(?:that\s+)?you\s+(?:know|remember))?(?:\s+about\s+me)?[\s.!]*$`,
+  'i',
+);
+
+function parseForget(read: string): MemoryRequest | null {
+  if (FORGET_THAT.test(read)) return { type: 'forget-that' };
+  const digits = FORGET_NUMBER.exec(read)?.[1];
+  if (digits !== undefined) return { type: 'forget-number', number: Number(digits) };
+  const ordinal = FORGET_ORDINAL.exec(read)?.[1];
+  if (ordinal !== undefined)
+    return { type: 'forget-number', number: ORDINALS.indexOf(ordinal.toLowerCase()) + 1 };
+  if (FORGET_ALL.test(read)) return { type: 'forget-all' };
+  return null;
+}
+
+const SHOW = new RegExp(
+  String.raw`^${POLITE}(?:what\s+do\s+you\s+(?:remember|know)\s+about\s+me|what\s+do\s+you\s+remember|(?:show|list|tell)\s+(?:me\s+)?(?:what\s+you\s+remember|(?:my|the)\s+memor(?:y|ies)|everything\s+you\s+remember))[\s.!?]*$`,
+  'i',
+);
+
+/** What the memory is asked to do by these words, or null when they are no request to it (and the rest of the assistant answers them). */
+export function parseMemoryRequest(text: string): MemoryRequest | null {
+  // Read as a person reads it: a letter that looks like another, or one that is not seen, does not make the request another.
+  const read = asRead(text)
+    .replace(/[^\S\r\n]+/g, ' ')
+    .trim();
+  if (read === '') return null;
+  const remember = REMEMBER.exec(read);
+  if (remember !== null) return parseRemember(remember[1] !== undefined, remember[2] ?? '');
+  return parseForget(read) ?? (SHOW.test(read) ? { type: 'show' } : null);
+}
