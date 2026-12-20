@@ -47,16 +47,18 @@ const HELD_CODES: ReadonlySet<string> = new Set(['EBUSY', 'EPERM', 'ENOTEMPTY'])
 const isHeld = (error: unknown): boolean =>
   error instanceof Error && HELD_CODES.has((error as { code?: unknown }).code as string);
 
-/** Whether the file at `path` is the program that is pinned: its sum is read now. A file that cannot be read is not. */
-function isThePinnedFile(path: string, spec: EngineSpec): boolean {
-  try {
-    return (
-      createHash('sha256').update(readFileSync(path)).digest('hex') === spec.artifact.fileSha256
-    );
-  } catch {
-    return false;
-  }
+/** What was seen of a file: its size and the time of its last change, which a file that is written again does not keep. */
+interface FileSeen {
+  readonly size: number;
+  readonly mtimeMs: number;
 }
+
+/** What a look at the program's file found: the program that is pinned, another file, or a file that could not be read. */
+type Verdict = 'pinned' | 'other' | 'unreadable';
+
+/** Whether a file is still as it was seen: both its size and the time of its last change are, and both could be told. */
+const isAsSeen = (now: FileSeen | null, before: FileSeen | null): boolean =>
+  now !== null && before !== null && now.size === before.size && now.mtimeMs === before.mtimeMs;
 
 /** Unpacks a .zip with the bsdtar that ships with Windows 10 and later (System32\tar.exe). */
 export const extractZipWithWindowsTar: ArchiveExtractor = (archivePath, destination, signal) =>
@@ -110,6 +112,10 @@ export interface EngineManagerOptions {
   removeFolder?: (path: string) => Promise<void>;
   /** Waits. Default: a timer. */
   wait?: (ms: number) => Promise<void>;
+  /** Reads the program's file whole, to check its sum. Default: `readFileSync`. */
+  readFile?: (path: string) => Buffer;
+  /** The size and the time of the last change of the program's file; throws when they cannot be told. Default: `statSync`. */
+  statFile?: (path: string) => { size: number; mtimeMs: number };
 }
 
 export class EngineManager {
@@ -127,9 +133,18 @@ export class EngineManager {
   private removal: Promise<void> | null = null;
   private readonly listeners = new Set<() => void>();
   private readonly now: () => number;
+  private readonly readFile: (path: string) => Buffer;
+  private readonly statFile: (path: string) => FileSeen;
+  /**
+   * What was seen of the program's file when it was read and was not the program. A look at the file as it still is finds
+   * the same, and is not made again: the engine is asked about for every window of a survey, and the file is megabytes.
+   */
+  private notTheProgram: FileSeen | null = null;
 
   constructor(private readonly options: EngineManagerOptions) {
     this.now = options.now ?? Date.now;
+    this.readFile = options.readFile ?? ((path) => readFileSync(path));
+    this.statFile = options.statFile ?? ((path) => statSync(path));
     this.state = this.verifiedOnDisk() ? 'ready' : 'missing';
   }
 
@@ -177,9 +192,13 @@ export class EngineManager {
     const spec = this.spec;
     if (spec === null || this.state !== 'ready' || this.removing) return null;
     const path = join(this.dir(), spec.artifact.file);
-    if (!isThePinnedFile(path, spec)) {
+    // What is seen of the file comes before it is read: a file that is changed after that is not taken for the one read.
+    const seen = this.seenOf(path);
+    const verdict = this.verdictOn(path, spec);
+    if (verdict !== 'pinned') {
       this.state = 'error';
       this.message = CHANGED;
+      this.remember(verdict, seen);
       this.options.logger.warn('The screen engine file does not match its pinned checksum');
       this.emit(true);
       return null;
@@ -190,24 +209,61 @@ export class EngineManager {
   /**
    * A file that was found changed, or gone, keeps the engine from starting, and is looked at again whenever the engine is
    * asked about: put back as it was pinned (renamed and named again, or restored), it is the program again, and the engine
-   * is ready without anyone having to press anything. What decides is the file and its sum, as at every start.
+   * is ready without anyone having to press anything. What decides is the file and its sum, as at every start. The sum is
+   * read only for a file that is not the one that was read and found not to be the program: one that is still as it was
+   * seen, in its size and in the time of its last change, is not read again. A file that could not be read, or whose size
+   * and time cannot be told, is looked at each time.
    */
   private recover(): void {
     const spec = this.spec;
     if (spec === null || this.removing || this.state !== 'error' || this.message !== CHANGED) {
       return;
     }
-    if (!isThePinnedFile(join(this.dir(), spec.artifact.file), spec)) return;
+    const path = join(this.dir(), spec.artifact.file);
+    const seen = this.seenOf(path);
+    if (isAsSeen(seen, this.notTheProgram)) return;
+    const verdict = this.verdictOn(path, spec);
+    if (verdict !== 'pinned') {
+      this.remember(verdict, seen);
+      return;
+    }
+    this.notTheProgram = null;
     this.state = 'ready';
     this.message = undefined;
     this.options.logger.info('The screen engine file is the pinned program again');
     this.emit(true);
   }
 
+  /** The size and the time of the last change of the program's file, or null when they cannot be told. */
+  private seenOf(path: string): FileSeen | null {
+    try {
+      const { size, mtimeMs } = this.statFile(path);
+      return { size, mtimeMs };
+    } catch {
+      return null;
+    }
+  }
+
+  /** Whether the file at `path` is the program that is pinned: its sum is read now. A file that cannot be read is told from another file. */
+  private verdictOn(path: string, spec: EngineSpec): Verdict {
+    try {
+      const sum = createHash('sha256').update(this.readFile(path)).digest('hex');
+      return sum === spec.artifact.fileSha256 ? 'pinned' : 'other';
+    } catch {
+      return 'unreadable';
+    }
+  }
+
+  /** What is kept of a look that found the file not to be the program: what was seen of it if it was read, and nothing if it could not be read, so that it is looked at again. */
+  private remember(verdict: Verdict, seen: FileSeen | null): void {
+    this.notTheProgram = verdict === 'other' ? seen : null;
+  }
+
   /**
    * Where the program is, for telling its windows from other windows, and for nothing else: the file is not read. It is
    * asked about for every window on the screen, and the file is megabytes that `binaryPath` reads and sums each time.
-   * Whether it is the program that was pinned is checked where it is started.
+   * Whether it is the program that was pinned is checked where it is started. (A file that was found not to be the
+   * program is read again only when it has changed: see `recover`.)
    */
   imagePath(): string | null {
     this.recover();

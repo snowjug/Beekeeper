@@ -1,5 +1,16 @@
 import { createHash } from 'node:crypto';
-import { mkdir, mkdtemp, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { readFileSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import {
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rename,
+  rm,
+  stat,
+  utimes,
+  writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -536,6 +547,11 @@ describe('a removal that cannot delete a file that something still holds', () =>
   });
 });
 
+/** Times to give a file, so that two files that a test writes in the same moment do not look alike. */
+const LONG_AGO = new Date('2024-01-01T00:00:00Z');
+const LATER = new Date('2025-01-01T00:00:00Z');
+const LATEST = new Date('2026-01-01T00:00:00Z');
+
 describe('an engine whose file was found changed, or gone, and is put back', () => {
   const place = (): string => join(root, '0.3.0', 'deskdive.exe');
 
@@ -585,13 +601,16 @@ describe('an engine whose file was found changed, or gone, and is put back', () 
     expect(engines.status().state).toBe('ready');
   });
 
+  /** A file that is another file, as written some time ago: one written a moment ago by the test would share its time. */
+  const putOther = async (content: Buffer | string): Promise<void> => {
+    await writeFile(place(), content);
+    await utimes(place(), LONG_AGO, LONG_AGO);
+  };
+
   it.each([
     ['is not there', () => Promise.resolve()],
-    [
-      'is another file of the same size',
-      () => writeFile(place(), Buffer.from('E'.repeat(PROGRAM.length))),
-    ],
-    ['is another file of another size', () => writeFile(place(), 'short')],
+    ['is another file of the same size', () => putOther(Buffer.from('E'.repeat(PROGRAM.length)))],
+    ['is another file of another size', () => putOther('short')],
   ])('stays an error while the file %s, and says that it was changed', async (_what, put) => {
     const engines = await renamed();
     await put();
@@ -600,6 +619,7 @@ describe('an engine whose file was found changed, or gone, and is put back', () 
     expect(engines.binaryPath()).toBeNull();
     // And is the engine again as soon as the file is the program again.
     await writeFile(place(), PROGRAM);
+    await utimes(place(), LATER, LATER);
     expect(engines.status().state).toBe('ready');
   });
 
@@ -622,5 +642,130 @@ describe('an engine whose file was found changed, or gone, and is put back', () 
     expect(engines.binaryPath()).toBeNull();
     await removing;
     expect(engines.status().state).toBe('missing');
+  });
+});
+
+describe('an engine whose file is not the program, asked about by every window of a survey', () => {
+  const place = (): string => join(root, '0.3.0', 'deskdive.exe');
+  const OTHER = Buffer.from('E'.repeat(PROGRAM.length));
+
+  /** A manager that counts each time it reads the program's file. */
+  function counting(extra: Partial<ConstructorParameters<typeof EngineManager>[0]> = {}) {
+    const reads: string[] = [];
+    const engines = manager({
+      readFile: (path) => {
+        reads.push(path);
+        return readFileSync(path);
+      },
+      ...extra,
+    });
+    return { engines, reads };
+  }
+
+  /** An installed engine whose file was swapped for another file, and found to be so when something asked to start it. */
+  async function swapped(extra: Partial<ConstructorParameters<typeof EngineManager>[0]> = {}) {
+    const { engines, reads } = counting(extra);
+    await engines.install();
+    await writeFile(place(), OTHER);
+    await utimes(place(), LONG_AGO, LONG_AGO);
+    expect(engines.binaryPath()).toBeNull();
+    return { engines, reads };
+  }
+
+  it('reads the file once, however often it is asked about: a survey of thirty windows is not thirty sums of the whole program', async () => {
+    const { engines, reads } = await swapped();
+    expect(reads).toHaveLength(1);
+    for (let asked = 0; asked < 50; asked += 1) {
+      expect(engines.imagePath()).toBeNull();
+      expect(engines.status().state).toBe('error');
+      expect(engines.binaryPath()).toBeNull();
+    }
+    expect(reads).toHaveLength(1);
+  });
+
+  it.each([
+    [
+      'its size',
+      async () => {
+        await writeFile(place(), 'another, and shorter');
+        await utimes(place(), LONG_AGO, LONG_AGO);
+      },
+    ],
+    [
+      'the time of its last change',
+      async () => {
+        await writeFile(place(), Buffer.from('F'.repeat(PROGRAM.length)));
+        await utimes(place(), LATER, LATER);
+      },
+    ],
+  ])('reads the file again when %s is not what it was, and not before', async (_what, change) => {
+    const { engines, reads } = await swapped();
+    for (let asked = 0; asked < 50; asked += 1) engines.imagePath();
+    expect(reads).toHaveLength(1);
+    await change();
+    expect(engines.imagePath()).toBeNull();
+    expect(reads).toHaveLength(2);
+    for (let asked = 0; asked < 50; asked += 1) engines.imagePath();
+    expect(reads).toHaveLength(2);
+    // The program put in its place is a file that is not as it was either: the engine is ready again.
+    await writeFile(place(), PROGRAM);
+    await utimes(place(), LATEST, LATEST);
+    expect(engines.status().state).toBe('ready');
+    expect(reads).toHaveLength(3);
+  });
+
+  it('reads the file each time its size and its time cannot be told: nothing is known of it then', async () => {
+    let told = true;
+    const { engines, reads } = await swapped({
+      statFile: (path) => {
+        if (!told) throw new Error('EPERM');
+        return statSync(path);
+      },
+    });
+    expect(reads).toHaveLength(1);
+    told = false;
+    for (let asked = 0; asked < 3; asked += 1) expect(engines.imagePath()).toBeNull();
+    expect(reads).toHaveLength(4);
+    // And it is the engine again when it is the program, though nothing of it can be told.
+    await writeFile(place(), PROGRAM);
+    expect(engines.status().state).toBe('ready');
+  });
+
+  it('looks again at a file that could not be read, though it is as it was: it may only have been held for a moment', async () => {
+    let held = true;
+    const engines = manager({
+      readFile: (path) => {
+        if (held) throw Object.assign(new Error('busy'), { code: 'EBUSY' });
+        return readFileSync(path);
+      },
+    });
+    await engines.install();
+    expect(engines.binaryPath()).toBeNull();
+    expect(engines.status().state).toBe('error');
+    held = false;
+    expect(engines.status().state).toBe('ready');
+    expect(engines.binaryPath()).toBe(place());
+  });
+
+  it('looks again at a file that was changed while it was read: what was seen of it came before the read', async () => {
+    let swap = false;
+    const engines = manager({
+      readFile: (path) => {
+        const bytes = readFileSync(path);
+        if (swap) {
+          swap = false;
+          writeFileSync(path, PROGRAM);
+          utimesSync(path, LATER, LATER);
+        }
+        return bytes;
+      },
+    });
+    await engines.install();
+    await writeFile(place(), OTHER);
+    await utimes(place(), LONG_AGO, LONG_AGO);
+    swap = true;
+    // The other file is what was read, and the program is what is there by the time that it is looked at again.
+    expect(engines.binaryPath()).toBeNull();
+    expect(engines.status().state).toBe('ready');
   });
 });
