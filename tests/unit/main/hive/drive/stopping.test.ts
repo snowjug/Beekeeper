@@ -2,11 +2,13 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { DesktopAction } from '@shared/hive/drive';
 import { createGuardianCore } from '@main/guardian';
 import { EmergencyStop } from '@main/guardian/stop';
 import { DeskDiveEngine } from '@main/hive/drive/engine';
 import { holdQuitForEngine, screenEngineStop } from '@main/hive/drive/stopping';
 import { createInputRelease } from '@main/system/inputRelease';
+import type { KoffiLike, KoffiLoader } from '@main/system/win32';
 import { DOWN, fakeKoffi } from '../../../support/fakeKoffi';
 import { createFakeLogger, loggedText } from '../../commands/helpers';
 import { FakeDeskDive, FakeLauncher } from './fakeDeskDive';
@@ -234,6 +236,33 @@ describe('the quit of the app, for the screen engine', () => {
     expect(engine.running).toBe(false);
     expect(engine.ending).toBe(false);
   });
+
+  it('is held while the stop is not answered, and again while the program that was ended is slow to go: it does not go on before the program is gone', async () => {
+    vi.useFakeTimers();
+    try {
+      const { engine, deskdive, launcher, signal } = realEngine();
+      launcher.slowToGo = true;
+      await engine.state(signal);
+      deskdive.silent.add('session_stop');
+      const quit = vi.fn();
+
+      expect(holdQuitForEngine(engine, quit, createFakeLogger())).toBe(true);
+      // The stop is asked and not answered: the program is ended when the time for a stop is over, and not before.
+      await vi.advanceTimersByTimeAsync(499);
+      expect(launcher.last.killed).toBe(false);
+      await vi.advanceTimersByTimeAsync(2);
+      expect(launcher.last.killed).toBe(true);
+      // It is ended and is not gone: the app waits for it, for as long as it may.
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(quit).not.toHaveBeenCalled();
+
+      launcher.last.exit('gone');
+      await vi.advanceTimersByTimeAsync(0);
+      expect(quit).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe('the engine as the application makes it: with the release of what a step left pressed', () => {
@@ -271,6 +300,107 @@ describe('the engine as the application makes it: with the release of what a ste
       expect(libraries).toEqual(['user32.dll']);
       expect(sent).toHaveLength(1);
       expect(sent[0]?.count).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe('the quit of the app, and the keys that the program of the screen left pressed', () => {
+  const VK_LSHIFT = 0xa0;
+  const CLICK: DesktopAction = { type: 'click', at: { x: 0.25, y: 0.5 }, button: 'left', count: 1 };
+
+  /** A native module that is loaded after `ms`, and one that never is. */
+  const loadedAfter =
+    (koffi: KoffiLike, ms: number): KoffiLoader =>
+    () =>
+      new Promise<KoffiLike>((resolve) => setTimeout(() => resolve(koffi), ms));
+  const neverLoaded: KoffiLoader = () => new Promise<KoffiLike>(() => undefined);
+
+  /** The engine as the application makes it, with a program that was given a step and never answers a stop. */
+  async function engineWithAStepGiven(load: KoffiLoader) {
+    const deskdive = new FakeDeskDive();
+    const launcher = new FakeLauncher(deskdive);
+    launcher.slowToGo = true;
+    const logger = createFakeLogger();
+    const engine = new DeskDiveEngine({
+      launcher,
+      binary: () => '/opt/deskdive/deskdive',
+      logger,
+      version: '0.3.0',
+      appVersion: '1.2.3',
+      timeouts: { handshakeMs: 1000, observeMs: 2000, actMs: 3000, stopMs: 500 },
+      releaseInput: createInputRelease({ platform: 'win32', load }),
+    });
+    await engine.act(CLICK, new AbortController().signal);
+    deskdive.silent.add('session_stop');
+    return { engine, launcher, logger };
+  }
+
+  it('is held until the key is let go of, which takes a later tick than the end of the program: the key goes first', async () => {
+    vi.useFakeTimers();
+    try {
+      const { koffi, sent } = fakeKoffi({ [VK_LSHIFT]: DOWN });
+      const { engine, launcher, logger } = await engineWithAStepGiven(loadedAfter(koffi, 50));
+      const sentWhenQuit: number[] = [];
+      const quit = vi.fn(() => sentWhenQuit.push(sent.length));
+
+      expect(holdQuitForEngine(engine, quit, logger)).toBe(true);
+      await vi.advanceTimersByTimeAsync(501);
+      launcher.last.exit('gone');
+      await vi.advanceTimersByTimeAsync(0);
+      // The program is gone, and its native module is still being loaded: nothing was let go of, and the app does not quit.
+      expect(sent).toHaveLength(0);
+      expect(quit).not.toHaveBeenCalled();
+
+      await vi.advanceTimersByTimeAsync(50);
+      expect(quit).toHaveBeenCalledTimes(1);
+      expect(sentWhenQuit).toEqual([1]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('is held when the program is gone already and only its key is being let go of', async () => {
+    vi.useFakeTimers();
+    try {
+      const { koffi, sent } = fakeKoffi({ [VK_LSHIFT]: DOWN });
+      const { engine, launcher, logger } = await engineWithAStepGiven(loadedAfter(koffi, 50));
+      engine.release();
+      await vi.advanceTimersByTimeAsync(501);
+      launcher.last.exit('gone');
+      await vi.advanceTimersByTimeAsync(0);
+      expect(engine.running).toBe(false);
+      const sentWhenQuit: number[] = [];
+      const quit = vi.fn(() => sentWhenQuit.push(sent.length));
+
+      expect(holdQuitForEngine(engine, quit, logger)).toBe(true);
+      await vi.advanceTimersByTimeAsync(49);
+      expect(quit).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+
+      expect(quit).toHaveBeenCalledTimes(1);
+      expect(sentWhenQuit).toEqual([1]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('does not wait for longer than it may when letting go never finishes: the app quits at the end of the time, and the log says so', async () => {
+    vi.useFakeTimers();
+    try {
+      const { engine, launcher, logger } = await engineWithAStepGiven(neverLoaded);
+      const quit = vi.fn();
+
+      expect(holdQuitForEngine(engine, quit, logger, 1000)).toBe(true);
+      await vi.advanceTimersByTimeAsync(501);
+      launcher.last.exit('gone');
+      await vi.advanceTimersByTimeAsync(498);
+      expect(quit).not.toHaveBeenCalled();
+
+      await vi.advanceTimersByTimeAsync(2);
+      expect(quit).toHaveBeenCalledTimes(1);
+      expect(loggedText(logger)).toContain('The screen engine was still running when the app quit');
     } finally {
       vi.useRealTimers();
     }

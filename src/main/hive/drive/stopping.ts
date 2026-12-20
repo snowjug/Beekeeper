@@ -37,19 +37,20 @@ export function screenEngineStop(engine: StoppableEngine, logger: Logger): Stopp
 export interface QuittingEngine {
   /** A program that runs, or is starting. */
   readonly running: boolean;
-  /** A program that was ended a moment ago and has not gone yet. */
+  /** A program that was ended a moment ago and is not over yet: not gone, or what it held down not let go of. */
   readonly ending: boolean;
   /** Ends the program, asking it to stop first, and nothing starts it again. */
   shutdown(): void;
-  /** Resolves when what was ended is gone, and fails when it is not after `timeoutMs`. */
+  /** Resolves when what was ended is over (gone, and what it held down let go of), and fails when it is not after `timeoutMs`. */
   terminate(timeoutMs: number): Promise<void>;
 }
 
 /**
- * Ends the program of the screen for the quit of the app, and holds the quit until it is gone. Once the app is gone nothing can
+ * Ends the program of the screen for the quit of the app, and holds the quit until it is over. Once the app is gone nothing can
  * ask the program to let go of a key or a button that it holds, and Windows ends it at once, so that it cannot: the program is
- * asked to stop first, and the quit waits for that, for `waitMs` at the most, and goes on in the end whatever came of it. Says
- * whether the quit is held (and `quit` is what runs it again): when there is nothing to wait for it is not.
+ * asked to stop first, and when it did not say that it stopped, Beekeeper lets go of what it left pressed once it is gone. The
+ * quit waits for all of that, for `waitMs` at the most, and goes on in the end whatever came of it. Says whether the quit is held
+ * (and `quit` is what runs it again): when there is nothing to wait for it is not.
  */
 export function holdQuitForEngine(
   engine: QuittingEngine,

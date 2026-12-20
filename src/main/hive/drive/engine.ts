@@ -68,7 +68,8 @@ export interface DeskDiveDeps {
    * pressed by an injected event stays pressed until an event lets go of it, and is not tied to the program that pressed it.
    * Called, once the program has gone, only when it was given a step and was ended without having said that it stopped,
    * which is what lets go of them (it did not answer a stop in time, it crashed, it ended in the middle of a step): then
-   * nothing else can. May be asynchronous. A failure of it is only logged.
+   * nothing else can. May be asynchronous: `terminate()` and the quit of the app wait for it, within the time they have. A
+   * failure of it is only logged.
    */
   releaseInput?: () => void | Promise<void>;
 }
@@ -146,8 +147,11 @@ export class DeskDiveEngine implements DesktopPort {
   private readonly counted = new WeakSet<RpcClient>();
   /** The programs that were ended on purpose: what was waiting for them is not told they failed, and is not retried. */
   private readonly letGo = new WeakSet<RpcClient>();
-  /** Programs that were told to end and have not said that they are gone: removing the file waits for these too. */
-  private readonly retiring = new Set<RpcClient>();
+  /**
+   * Programs that were told to end, each with what finishes it: the program gone and, when it was given a step and did not
+   * say that it stopped, what it held let go of. Removing the file waits for these too, and so does the quit.
+   */
+  private readonly retiring = new Map<RpcClient, Promise<void>>();
   /**
    * The programs that were given a step and have not said since that they stopped: a step may have pressed a key or a button,
    * which only a stop lets go of. One of these that is ended without having said so has them let go of by Beekeeper.
@@ -189,7 +193,10 @@ export class DeskDiveEngine implements DesktopPort {
     return this.beginning !== null || this.client?.closed === false;
   }
 
-  /** Whether a program that was ended is not gone yet: it is asked to stop on its own time, and until it has gone its file is held. */
+  /**
+   * Whether a program that was ended is not over yet: it is asked to stop on its own time, and until it has gone its file is
+   * held, and until what it held down is let go of the quit may not end.
+   */
   get ending(): boolean {
     return this.retiring.size > 0;
   }
@@ -618,14 +625,15 @@ export class DeskDiveEngine implements DesktopPort {
   }
 
   /**
-   * Ends the program and waits until it is gone, for what needs its file free (removing it): a program that was
-   * asked to end is not gone yet. It does not wait for ever: one that stays is a failure, because the file of a
-   * program that runs cannot be deleted, and whoever asked must not go on as if it were gone.
+   * Ends the program and waits until it is over, for what needs its file free (removing it) and for the quit of the app: a
+   * program that was asked to end is not gone yet, and the keys and buttons that it left pressed are let go of once it is. It
+   * does not wait for ever: one that stays is a failure, because the file of a program that runs cannot be deleted, and
+   * whoever asked must not go on as if it were gone.
    */
   async terminate(timeoutMs: number = TERMINATE_MS): Promise<void> {
     this.letGoOfAll();
-    // Also what was ended a moment ago and has not gone yet: its file is just as held.
-    const waiting = [...this.retiring];
+    // Also what was ended a moment ago and is not over yet: its file is just as held.
+    const waiting = [...this.retiring.values()];
     if (waiting.length === 0) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const patience = new Promise<'late'>((resolve) => {
@@ -633,7 +641,7 @@ export class DeskDiveEngine implements DesktopPort {
     });
     try {
       const outcome = await Promise.race([
-        Promise.all(waiting.map((client) => client.gone)).then(() => 'gone' as const),
+        Promise.all(waiting).then(() => 'gone' as const),
         patience,
       ]);
       if (outcome === 'late') throw new Error('The screen engine did not end in time.');
@@ -666,23 +674,31 @@ export class DeskDiveEngine implements DesktopPort {
   }
 
   /**
-   * Ends a program, and remembers it until it has really gone: until then its file cannot be deleted. Windows ends a
-   * program at once, and nothing of it can run after that: a key or a button that it holds down stays down. So one that
-   * shook hands is asked to stop first, which lets go of every one, and is ended when it has said that it did, or when
-   * the time for a stop is over. Not one that is gone, one that is known to be stopped already, and not one that is
-   * ended because it failed (`drop`): that one did not confirm a stop, or cannot. One that was given a step and did not
-   * say that it stopped, whichever way it ended, has what it held let go of by Beekeeper once it is gone.
+   * Ends a program, and remembers it until it is over: until it has really gone its file cannot be deleted, and until what it
+   * held down is let go of the app may not quit. Windows ends a program at once, and nothing of it can run after that: a key
+   * or a button that it holds down stays down. So one that shook hands is asked to stop first, which lets go of every one, and
+   * is ended when it has said that it did, or when the time for a stop is over. Not one that is gone, one that is known to be
+   * stopped already, and not one that is ended because it failed (`drop`): that one did not confirm a stop, or cannot. One
+   * that was given a step and did not say that it stopped, whichever way it ended, has what it held let go of by Beekeeper
+   * once it is gone.
    */
   private retire(client: RpcClient, stopFirst = false): void {
-    this.retiring.add(client);
     // A program that said that it is stopped let go of every key and button, whatever it was given before.
     if (this.knownStopped(client)) this.holding.delete(client);
-    void client.gone.then(() => {
-      this.retiring.delete(client);
-      this.letGoOfInput(client);
-    });
+    // A program that fails is retired more than once: what finishes it is one thing, and is begun once.
+    if (!this.retiring.has(client)) {
+      const over = this.untilOver(client);
+      this.retiring.set(client, over);
+      void over.then(() => this.retiring.delete(client));
+    }
     if (stopFirst && !client.closed && !this.knownStopped(client)) void this.stopThenClose(client);
     else client.close();
+  }
+
+  /** Settles when the program is gone and what it held down is let go of. It never fails. */
+  private async untilOver(client: RpcClient): Promise<void> {
+    await client.gone;
+    await this.letGoOfInput(client);
   }
 
   private knownStopped(client: RpcClient): boolean {
@@ -705,9 +721,10 @@ export class DeskDiveEngine implements DesktopPort {
 
   /**
    * A program that is gone, was given a step and did not say since that it stopped may have left a key or a button
-   * pressed: Beekeeper lets go of them, once, as the program cannot.
+   * pressed: Beekeeper lets go of them, once, as the program cannot. Settles when that is done, or has failed (which is told
+   * to the log and is not a failure of this).
    */
-  private letGoOfInput(client: RpcClient): void {
+  private async letGoOfInput(client: RpcClient): Promise<void> {
     if (!this.holding.delete(client)) return;
     const release = this.deps.releaseInput;
     if (release === undefined) return;
@@ -715,9 +732,7 @@ export class DeskDiveEngine implements DesktopPort {
       'DeskDive ended without having let go of the keys and buttons of its steps, so they are let go of',
     );
     try {
-      Promise.resolve(release()).catch((error: unknown) => {
-        this.deps.logger.warn('The keys and buttons could not be let go of', failureForLog(error));
-      });
+      await release();
     } catch (error) {
       this.deps.logger.warn('The keys and buttons could not be let go of', failureForLog(error));
     }

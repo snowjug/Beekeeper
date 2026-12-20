@@ -2406,6 +2406,86 @@ describe('a program that was given a step and is ended without having said that 
     expect(loggedText(logger)).toContain('so they are let go of');
   });
 
+  it('is waited for by terminate until what it held is let go of, which takes a later tick than its end', async () => {
+    vi.useFakeTimers();
+    let letGoOf = false;
+    const letGo = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          setTimeout(() => {
+            letGoOf = true;
+            resolve();
+          }, 50);
+        }),
+    );
+    const { engine, deskdive, launcher, signal } = setup({ releaseInput: letGo });
+    launcher.slowToGo = true;
+    await engine.act(CLICK, signal);
+    deskdive.silent.add('session_stop');
+    let finished = false;
+    const done = engine.terminate().then(() => {
+      finished = true;
+    });
+    await vi.advanceTimersByTimeAsync(501);
+    launcher.last.exit('gone');
+    await vi.advanceTimersByTimeAsync(0);
+
+    // Gone, and what it held is being let go of: neither the removal of its file nor the quit of the app goes on yet.
+    expect(letGo).toHaveBeenCalledTimes(1);
+    expect(finished).toBe(false);
+    expect(engine.ending).toBe(true);
+    await vi.advanceTimersByTimeAsync(50);
+    await done;
+    expect(letGoOf).toBe(true);
+    expect(engine.ending).toBe(false);
+  });
+
+  it('is not over for the second of two calls that find it gone either, while what it held is being let go of', async () => {
+    vi.useFakeTimers();
+    const letGo = vi.fn(() => new Promise<void>((resolve) => setTimeout(resolve, 50)));
+    const { engine, deskdive, launcher, signal } = setup({ releaseInput: letGo });
+    await engine.act(CLICK, signal);
+    deskdive.silent.add('desktop_observe');
+    deskdive.silent.add('desktop_act');
+    const looking = codeOf(engine.observe(signal));
+    const acting = codeOf(engine.act(CLICK, signal));
+    await vi.advanceTimersByTimeAsync(0);
+    launcher.last.exit('crashed');
+    await vi.advanceTimersByTimeAsync(0);
+    expect([await looking, await acting]).toEqual(['crashed', 'crashed']);
+
+    // Each of the two ended it, and what it held is let go of once: it is not over until that is done.
+    expect(letGo).toHaveBeenCalledTimes(1);
+    expect(engine.ending).toBe(true);
+    await vi.advanceTimersByTimeAsync(50);
+    expect(engine.ending).toBe(false);
+  });
+
+  it('does not make terminate wait longer than it may when what it held is never let go of: that is a failure, as a program that stays is', async () => {
+    vi.useFakeTimers();
+    const letGo = vi.fn(() => new Promise<void>(() => undefined));
+    const { engine, deskdive, launcher, signal } = setup({ releaseInput: letGo });
+    launcher.slowToGo = true;
+    await engine.act(CLICK, signal);
+    deskdive.silent.add('session_stop');
+    let late = false;
+    const done = engine.terminate(1000).catch((error: unknown) => {
+      late = true;
+      return error;
+    });
+    await vi.advanceTimersByTimeAsync(501);
+    launcher.last.exit('gone');
+    await vi.advanceTimersByTimeAsync(498);
+    expect(letGo).toHaveBeenCalledTimes(1);
+    expect(late).toBe(false);
+
+    await vi.advanceTimersByTimeAsync(2);
+    expect(late).toBe(true);
+    await expect(done).resolves.toMatchObject({
+      message: 'The screen engine did not end in time.',
+    });
+  });
+
   it('has them let go of too when the stop of the user is not confirmed in time and the program is ended instead', async () => {
     vi.useFakeTimers();
     const letGo = vi.fn();
