@@ -7,6 +7,7 @@ import type { WeatherErrorCode, WeatherService } from '@main/commands/types';
 import {
   createFakeLogger,
   createFakeServices,
+  loggedText,
   matchOf,
   parseContext,
   runContext,
@@ -409,6 +410,24 @@ describe('weather: answers', () => {
       expect(card).toMatchObject({ kind: 'status', tone: 'error', icon: 'wifi' });
       expect(result.speech).toBe("I couldn't reach the weather service. Check your connection.");
       expect(logger.warn).toHaveBeenCalled();
+    });
+
+    it('writes the kind and the code of the failure, and not its message, which can name the place that was asked for', async () => {
+      const services = createFakeServices();
+      services.weather = {
+        forecast: () =>
+          Promise.reject(new WeatherError('not-found', 'No place found for "Priya Divorce Court"')),
+      };
+      const logger = createFakeLogger();
+      await weatherCommand.run(
+        general({ place: 'priya divorce court' }),
+        runContext({ services, logger }),
+      );
+      expect(logger.warn).toHaveBeenCalledWith(
+        'Weather lookup failed:',
+        expect.stringMatching(/^WeatherError \(not-found\)(?: \||$)/),
+      );
+      expect(loggedText(logger)).not.toMatch(/Priya|divorce/i);
     });
 
     it('names the place it could not find', async () => {

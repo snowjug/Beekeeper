@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { StatusCard } from '@shared/cards';
 import { copyThatCommand } from '@main/commands/productivity/copyThat';
+import { createFakeLogger, loggedText } from '../helpers';
 import { createHarness, execute } from './fakes';
 
 function statusOf(card: unknown): StatusCard {
@@ -66,5 +67,19 @@ describe('copy that', () => {
       title: "I couldn't copy that",
     });
     expect(result.speech).toBe("I couldn't copy that.");
+  });
+
+  it('writes that the clipboard failed and what kind of failure it was, but not what the failure said', async () => {
+    const h = createHarness();
+    h.ui.lastAnswer = 'text';
+    h.ui.copyError = new RangeError('Priya quietly tango');
+    const logger = createFakeLogger();
+    await copyThatCommand.run({}, { ...h.runContext(), logger });
+
+    expect(logger.warn).toHaveBeenCalledWith(
+      'Copy to clipboard failed',
+      expect.stringMatching(/^RangeError(?: \||$)/),
+    );
+    expect(loggedText(logger)).not.toMatch(/Priya|quietly|tango/);
   });
 });

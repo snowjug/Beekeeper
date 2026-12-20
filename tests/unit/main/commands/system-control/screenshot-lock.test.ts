@@ -5,6 +5,7 @@ import { createScreenshotApi } from '@main/system/screenshots';
 import type { SystemFs } from '@main/system/systemFs';
 import { ScreenshotLeftBehind, SystemError } from '@main/system/types';
 import { createHarness, match, runCommand, scoreOf } from '../apps-web/support';
+import { createFakeLogger, loggedText } from '../helpers';
 
 describe('screenshot matching', () => {
   it.each(screenshotCommand.examples)('matches its own example "%s"', (example) => {
@@ -130,6 +131,26 @@ describe('screenshot run', () => {
     expect(result.failed).toBeUndefined();
     expect(result.cards).toMatchObject([{ kind: 'screenshot', path, copyText: path }]);
     expect(result.speech).toBe('Screenshot saved.');
+  });
+
+  it('writes that the preview could not be opened and what kind of failure it was, but not what the failure said', async () => {
+    const harness = createHarness({
+      system: {
+        takeScreenshot: () =>
+          Promise.resolve({ path: 'C:\\Users\\me\\Pictures\\s.png', width: 1920, height: 1080 }),
+      },
+    });
+    harness.ui.openCaptureStudio.mockImplementation(() => {
+      throw new RangeError('Priya quietly tango');
+    });
+    const logger = createFakeLogger();
+    await screenshotCommand.run({}, { ...harness.ctx, logger });
+
+    expect(logger.warn).toHaveBeenCalledWith(
+      'The preview of a screenshot could not be opened',
+      expect.stringMatching(/^RangeError(?: \||$)/),
+    );
+    expect(loggedText(logger)).not.toMatch(/Priya|quietly|tango/);
   });
 
   it('explains a failed capture', async () => {

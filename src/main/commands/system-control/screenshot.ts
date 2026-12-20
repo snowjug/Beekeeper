@@ -1,4 +1,5 @@
 import type { CommandResult, ScreenshotCard } from '@shared/cards';
+import { failureForLog } from '@shared/failure';
 import { ScreenshotLeftBehind } from '../../system/types';
 import { failureResult, statusCard } from '../apps-web/cards';
 import { matchPhrase } from '../text';
@@ -102,7 +103,7 @@ export const screenshotCommand = defineCommand<NoSlots>({
         height: shot.height,
       });
     } catch (error) {
-      ctx.logger.warn('The preview of a screenshot could not be opened', error);
+      ctx.logger.warn('The preview of a screenshot could not be opened', failureForLog(error));
     }
     return { cards: [card], speech: 'Screenshot saved.' };
   },

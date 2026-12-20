@@ -1,4 +1,5 @@
 import type { BatteryCard, CommandResult } from '@shared/cards';
+import { failureForLog } from '@shared/failure';
 import type { BatteryInfo } from '../../system/types';
 import { describeDuration } from '../lib/durations';
 import { correctTokens } from '../lib/fuzzy';
@@ -108,7 +109,7 @@ export const batteryCommand = defineCommand<BatterySlots>({
     try {
       battery = await ctx.services.system.getBattery();
     } catch (error) {
-      ctx.logger.warn('Could not read the battery status:', error);
+      ctx.logger.warn('Could not read the battery status:', failureForLog(error));
       return failure(ctx);
     }
 

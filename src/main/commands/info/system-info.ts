@@ -1,4 +1,5 @@
 import type { CommandResult, SystemInfoCard } from '@shared/cards';
+import { failureForLog } from '@shared/failure';
 import type { SystemInfoData } from '../../system/types';
 import { describeDuration } from '../lib/durations';
 import { correctTokens } from '../lib/fuzzy';
@@ -178,7 +179,7 @@ export const systemInfoCommand = defineCommand<SystemInfoSlots>({
     try {
       data = await ctx.services.system.getSystemInfo();
     } catch (error) {
-      ctx.logger.warn('Could not read the system information:', error);
+      ctx.logger.warn('Could not read the system information:', failureForLog(error));
       return failure(ctx);
     }
 

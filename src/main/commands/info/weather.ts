@@ -1,4 +1,5 @@
 import type { CommandResult, StatusCard, WeatherCard, WeatherDay } from '@shared/cards';
+import { failureForLog } from '@shared/failure';
 import { weekdayName } from '../lib/days';
 import { titleCase } from '../lib/fuzzy';
 import { statusCard } from '../lib/status';
@@ -132,8 +133,8 @@ function copyTextFor(card: Pick<WeatherCard, 'place' | 'units' | 'current' | 'da
 }
 
 function errorResult(error: WeatherError, slots: WeatherSlots, ctx: RunContext): CommandResult {
-  // Only the code: the message of the failure may say which place was asked for.
-  ctx.logger.warn('Weather lookup failed:', error.code);
+  // The kind and the code of the failure: its message may say which place was asked for.
+  ctx.logger.warn('Weather lookup failed:', failureForLog(error));
   let title: string;
   let detail: string | undefined;
   let speech: string;
