@@ -22,9 +22,10 @@ const LOOKED_AT = [
 ];
 
 /** What names a failure, or its words: handed to a logger as it is, any of them is written to the disk. */
-const FAILURE_WORDS = /\b(?:error|err|e|reason|cause|message|stack)\b/;
-const SAFE_CALLS = ['failureForLog', 'describeFailure'];
-const LOGGER_CALL = /\b(?:logger|log)\.(?:debug|info|warn|error)\(/g;
+const FAILURE_WORDS = /\b(?:error|err|e|reason|cause|message|stack|detail|details)\b/;
+const SAFE_CALLS = ['failureForLog', 'describeFailure', 'listed'];
+const LOGGER_CALL =
+  /\b(?:logger|log|scoped|console)(?:\??\.(?:debug|info|warn|error|log)|\[\w+\])\(/g;
 
 /** The index after the bracket that ends what begins at `open`, or the end of the text. */
 function closing(text: string, open: number): number {
@@ -158,6 +159,12 @@ describe('the checker of the calls of a logger', () => {
     ["logger.warn('x )', error);"],
     ['logger.warn("x )", error);'],
     ['logger.warn(`x ) ${error.name}`);'],
+    ["logger?.warn('x', error);"],
+    ["this.options.logger?.warn('x', failure.message);"],
+    ['scoped[level](message, stack);'],
+    ["console.warn('log rotation failed', error);"],
+    ['logger.info(`The pill gave up (${reason})${detail ? `: ${detail}` : ""}`);'],
+    ["logger.warn('x', details);"],
   ])('finds the words of a failure in %s', (code) => {
     expect(leaks(code)).toHaveLength(1);
   });
@@ -170,6 +177,9 @@ describe('the checker of the calls of a logger', () => {
     ['logger.error(`Tool "${name}" has no gate step`);'],
     ["logger.warn('A failure (not shown, the reason is not told)', failureForLog(e));"],
     ["logger.warn('x ' + 'an error', failureForLog(new Error('x (')));"],
+    ["logger?.warn('x', failureForLog(error));"],
+    ['logger.error(`Renderer for ${role} gone (${listed(details.reason, GONE)})`);'],
+    ["console.warn('log rotation failed', failureForLog(error));"],
   ])('lets through %s', (code) => {
     expect(leaks(code)).toEqual([]);
   });
