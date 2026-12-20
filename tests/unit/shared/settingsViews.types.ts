@@ -72,3 +72,20 @@ export async function theSettingsWindowIsGivenAllOfIt(settings: Bridge<'settings
     void view.secrets.openAiKey;
   });
 }
+
+export async function theOnboardingWindowSendsOnlyTheFieldsThatItsPageChanges(
+  onboarding: Bridge<'onboarding'>,
+  settings: Bridge<'settings'>,
+): Promise<void> {
+  await onboarding.invoke('settings:update', { voice: { wakeWord: true, language: 'hi' } });
+  // @ts-expect-error the page does not change the microphone
+  await onboarding.invoke('settings:update', { voice: { micDeviceId: 'a-microphone' } });
+  // @ts-expect-error nor the standing instructions
+  await onboarding.invoke('settings:update', { ai: { instructions: 'be brief' } });
+  // @ts-expect-error nor the policy of Guardian
+  await onboarding.invoke('settings:update', { guardian: { appRules: [] } });
+  await settings.invoke('settings:update', {
+    ai: { instructions: 'be brief' },
+    guardian: { appRules: [] },
+  });
+}

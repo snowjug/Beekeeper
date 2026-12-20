@@ -1,4 +1,9 @@
-import { SettingsSchema, type SettingsView } from '@shared/settings';
+import {
+  DEFAULT_SETTINGS,
+  SETTINGS_SECTIONS,
+  SettingsSchema,
+  type SettingsView,
+} from '@shared/settings';
 
 /**
  * The settings of somebody who has set everything up: every field that a window other than the settings window does not
@@ -46,3 +51,20 @@ export const NEVER_GIVEN: readonly string[] = [
   'appRules',
   'guardian',
 ];
+
+const DEFAULTS: Readonly<Record<string, Readonly<Record<string, unknown>>>> = DEFAULT_SETTINGS;
+
+/** Every field that a change of the settings can carry, as `section.field`: the hotkeys have a channel of their own. */
+export const CHANGEABLE_FIELDS: readonly string[] = SETTINGS_SECTIONS.filter(
+  (section) => section !== 'hotkeys',
+).flatMap((section) => Object.keys(DEFAULTS[section] ?? {}).map((field) => `${section}.${field}`));
+
+/** A change that holds each of the fields, with the value that it has by default: one that the schema of a change takes. */
+export function changeOf(paths: readonly string[]): Record<string, Record<string, unknown>> {
+  const change: Record<string, Record<string, unknown>> = {};
+  for (const path of paths) {
+    const [section = '', field = ''] = path.split('.');
+    change[section] = { ...change[section], [field]: DEFAULTS[section]?.[field] };
+  }
+  return change;
+}

@@ -4,8 +4,9 @@ import { canInvoke } from '@shared/ipc/channels';
 import type { SettingsView } from '@shared/settings';
 import { viewFor } from '@shared/settingsViews';
 import { WINDOW_ROLES, type WindowRole } from '@shared/windows';
+import { refusedChange } from '@main/ipc/settingsChange';
 import { createFakeLogger, loggedText } from '../commands/helpers';
-import { loadedView, NEVER_GIVEN } from '../../support/loadedSettings';
+import { CHANGEABLE_FIELDS, changeOf, loadedView, NEVER_GIVEN } from '../../support/loadedSettings';
 
 const electron = vi.hoisted(() => {
   type Call = (event: unknown, raw: unknown) => Promise<unknown>;
@@ -176,5 +177,89 @@ describe('what the router answers a window on the channels of the settings', () 
     const { ask } = setup(() => whole);
     await ask('assistant', 'settings:get');
     expect(whole).toEqual(loadedView());
+  });
+});
+
+describe('what the router lets a window change of the settings', () => {
+  /** What the page of the onboarding window changes (useSettings.ts). */
+  const OF_ONBOARDING = [
+    'voice.wakeWord',
+    'voice.pushToTalk',
+    'voice.ttsEnabled',
+    'voice.language',
+    'voice.sttEngine',
+    'voice.ttsEngine',
+    'voice.whisperModel',
+  ];
+
+  function withHandler() {
+    const handler = vi.fn(() => view);
+    return { handler, ...setup(handler) };
+  }
+
+  it('lets the settings window change every field that a change can carry, in one change', async () => {
+    const { ask, handler } = withHandler();
+    await expect(
+      ask('settings', 'settings:update', changeOf(CHANGEABLE_FIELDS)),
+    ).resolves.toBeDefined();
+    expect(handler).toHaveBeenCalledTimes(1);
+  });
+
+  it('lets the onboarding window change the fields of its page', async () => {
+    const { ask, handler } = withHandler();
+    await ask('onboarding', 'settings:update', changeOf(OF_ONBOARDING));
+    expect(handler).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses the onboarding window every other field, each on its own: nothing is changed and the log names the field', async () => {
+    const others = CHANGEABLE_FIELDS.filter((path) => !OF_ONBOARDING.includes(path));
+    expect(others.length).toBeGreaterThan(OF_ONBOARDING.length);
+    for (const path of others) {
+      const { ask, handler, logger } = withHandler();
+      await expect(ask('onboarding', 'settings:update', changeOf([path])), path).rejects.toThrow(
+        'Forbidden',
+      );
+      expect(handler, path).not.toHaveBeenCalled();
+      expect(loggedText(logger), path).toContain(
+        `Refused to let onboarding change ${path} with settings:update`,
+      );
+    }
+  });
+
+  it('refuses the whole change when one field of it is not of the page, and changes none of the fields that were', async () => {
+    const { ask, handler, logger } = withHandler();
+    await expect(
+      ask('onboarding', 'settings:update', {
+        voice: { wakeWord: true },
+        ai: { instructions: 'be brief, sentinel' },
+      }),
+    ).rejects.toThrow('Forbidden');
+    expect(handler).not.toHaveBeenCalled();
+    expect(loggedText(logger)).toContain('change ai.instructions with');
+    expect(loggedText(logger)).not.toContain('voice.wakeWord');
+    expect(loggedText(logger)).not.toContain('sentinel');
+  });
+
+  it('refuses a field that is named with no value, which would put it back to its default', async () => {
+    const { ask, handler } = withHandler();
+    await expect(
+      ask('onboarding', 'settings:update', { guardian: { appRules: undefined } }),
+    ).rejects.toThrow('Forbidden');
+    expect(handler).not.toHaveBeenCalled();
+  });
+
+  it('does not look at what is sent on a channel that changes no setting', async () => {
+    const { ask, handler } = withHandler();
+    await expect(ask('onboarding', 'app:info')).resolves.toBeDefined();
+    expect(handler).toHaveBeenCalledTimes(1);
+    expect(refusedChange('app:log', 'worker', 'not a change')).toEqual([]);
+  });
+
+  it('refuses what is not a change on the channel of a change, whoever sends it: nothing is let through unchecked', () => {
+    for (const role of WINDOW_ROLES) {
+      for (const input of ['text', null, undefined, 5, ['voice']]) {
+        expect(refusedChange('settings:update', role, input), role).toEqual(['settings']);
+      }
+    }
   });
 });

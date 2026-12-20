@@ -1,8 +1,13 @@
 import { act, renderHook } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import type { SpeechState, VoiceModelState } from '@shared/ipc/types';
+import { refusedFields, SETTINGS_WRITES } from '@shared/settingsWrites';
 import { useAppearance } from '@renderer/onboarding/hooks/useAppearance';
-import { useSettings, DEFAULT_VOICE_PREFS } from '@renderer/onboarding/hooks/useSettings';
+import {
+  useSettings,
+  DEFAULT_VOICE_PREFS,
+  type VoicePrefsPatch,
+} from '@renderer/onboarding/hooks/useSettings';
 import { useSpeechPacks } from '@renderer/onboarding/hooks/useSpeechPacks';
 import { useVoiceModel } from '@renderer/onboarding/hooks/useVoiceModel';
 import { BEST_PACKS } from '@renderer/onboarding/packFormat';
@@ -438,6 +443,27 @@ describe('useSettings', () => {
     await flush();
     expect(result.current.voice).toMatchObject({ wakeWord: true, pushToTalk: true });
     expect(result.current.error).toBeNull();
+  });
+
+  it('sends only what main lets the onboarding window change, and what main lets it change is the preferences of this page', async () => {
+    const fake = createFakeBridge();
+    const { result } = renderHook(() => useSettings(fake.bridge));
+    await flush();
+    const choices: VoicePrefsPatch[] = [
+      { wakeWord: true },
+      { pushToTalk: true },
+      { ttsEnabled: false },
+      { language: 'hi' },
+      { sttEngine: 'offline', ttsEngine: 'system', whisperModel: 'base' },
+    ];
+    for (const choice of choices) act(() => result.current.setVoicePref(choice));
+    const sent = fake.inputsOf('settings:update');
+    expect(sent).toHaveLength(choices.length);
+    for (const change of sent) {
+      expect(refusedFields('onboarding', change as Record<string, unknown>)).toEqual([]);
+    }
+    const preferences = Object.keys(DEFAULT_VOICE_PREFS).filter((key) => key !== 'micDeviceId');
+    expect([...SETTINGS_WRITES.onboarding.voice].sort()).toEqual(preferences.sort());
   });
 });
 

@@ -4,6 +4,7 @@ import type { Logger } from '@shared/logger';
 import { canInvoke, INVOKE_CHANNELS, type InvokeChannel } from '@shared/ipc/channels';
 import type { InvokeOutput, InvokeParsed } from '@shared/ipc/schemas';
 import type { WindowRole } from '@shared/windows';
+import { refusedChange } from './settingsChange';
 import { answerFor } from './settingsViewFor';
 import { validateInvoke } from './validate';
 
@@ -52,6 +53,15 @@ export class IpcRouter {
       if (!validation.ok) {
         this.deps.logger.warn(`Invalid request for ${channel}`, `from ${role}`);
         throw new Error(validation.message);
+      }
+
+      // A window changes only the settings that its page changes, whatever it sent.
+      const refused = refusedChange(channel, role, validation.data);
+      if (refused.length > 0) {
+        this.deps.logger.warn(
+          `Refused to let ${role} change ${refused.join(', ')} with ${channel}`,
+        );
+        throw new Error('Forbidden');
       }
 
       try {

@@ -1,4 +1,5 @@
 import type { SettingsViewFor } from '../settingsViews';
+import type { SettingsPatchFor } from '../settingsWrites';
 import type { WindowRole } from '../windows';
 import type { EventChannelFor, InvokeChannel, InvokeChannelFor } from './channels';
 import type {
@@ -10,9 +11,14 @@ import type {
 } from './schemas';
 import type { AppInfoFor } from './types';
 
-type InvokeArgs<C extends InvokeChannel> = [InvokeInput<C>] extends [void]
+/** What a window may send: a change of the settings is the fields that its page changes (see settingsWrites.ts), any other input as the channel takes it. */
+type InputFor<R extends WindowRole, C extends InvokeChannel> = C extends 'settings:update'
+  ? SettingsPatchFor<R>
+  : InvokeInput<C>;
+
+type InvokeArgs<R extends WindowRole, C extends InvokeChannel> = [InputFor<R, C>] extends [void]
   ? []
-  : [input: InvokeInput<C>];
+  : [input: InputFor<R, C>];
 
 /** What a window is answered: the settings view comes as the part of it that the page of the window reads, and the app info without what only the settings window is told. */
 type AnswerFor<R extends WindowRole, C extends InvokeChannel> = C extends SettingsViewInvoke
@@ -35,7 +41,7 @@ export interface Bridge<R extends WindowRole> {
   readonly role: R;
   invoke<C extends InvokeChannelFor<R>>(
     channel: C,
-    ...args: InvokeArgs<C>
+    ...args: InvokeArgs<R, C>
   ): Promise<AnswerFor<R, C>>;
   on<C extends EventChannelFor<R>>(
     channel: C,
