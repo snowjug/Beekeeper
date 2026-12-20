@@ -645,8 +645,8 @@ All notable changes to Beekeeper are documented here. The format follows
 - **Ending the screen engine no longer ends its program alone while taskkill is at work on what it started.** On a PC under load
   taskkill answered "not there" for a program that Beekeeper itself had ended after two seconds, and the quit went on while
   what the program started could still run. taskkill (which ends itself after ten seconds) is now the only thing that ends the
-  program while it is at work. A program that ended by itself (a crash, a closed input) before taskkill walked what it started
-  can still leave it running: that is in the notes of the project, and it needs a job object to be closed.
+  program while it is at work. A program that ended by itself (a crash) before taskkill walked what it started can still leave
+  it running: that is in the notes of the project, and it needs a job object to be closed.
 - **A screen-engine program that was let go of while a Resume was on its way no longer stops the program that took its place when
   it answers late**; that Resume fails as "not available" (and not as a stop by you, which a task is told differently).
 - **Reading a window, fifth pass.** A read is held to your rules with the title that it came back with, after every wait and
@@ -875,6 +875,8 @@ All notable changes to Beekeeper are documented here. The format follows
   counts down or an action runs, a request that is no more than a stop (`stop`, `cancel`, `never mind`, `forget that`) is the stop, typed or
   spoken, and the memory is not asked; forget a memory then with `forget number 2` or the button of its card. What you say to the question
   of a task and that is a stop is sent as `stop`, and not as the words that were said.
+- **Ending the screen engine leaves its input open while taskkill works.** The input was closed first; a program that ends with its
+  input could be gone before taskkill looked, taskkill answered "not there", and what the program had started was not ended.
 
 ## [1.1.1] - 2026-11-11
 
