@@ -94,6 +94,8 @@ class FakeDesktop implements DesktopPort {
   showError: DesktopError | null = null;
   /** The marks are drawn, and the engine fails when it is told to take them away. */
   clearError: DesktopError | null = null;
+  /** Drawing marks fails, taking them away does not: what an engine does whose answer to a draw is lost on the way. */
+  drawError: DesktopError | null = null;
   /** Whether doing something moves on to the next screen. */
   advances = true;
   /** The engine keeps the next step for the user to confirm on the screen. */
@@ -171,6 +173,7 @@ class FakeDesktop implements DesktopPort {
   show(shapes: readonly Shape[]): Promise<void> {
     this.whileShowing?.();
     if (shapes.length === 0 && this.clearError !== null) return Promise.reject(this.clearError);
+    if (shapes.length > 0 && this.drawError !== null) return Promise.reject(this.drawError);
     if (this.showError !== null) return Promise.reject(this.showError);
     this.log.push(`show:${shapes.length}`);
     this.shown.push([...shapes]);
@@ -2965,6 +2968,60 @@ describe('showing where the next step lands', () => {
     });
     expect(outcome.status).toBe('failed');
     expect(desktop.acts).toEqual([]);
+  });
+
+  describe('a mark whose drawing ended in doubt (the answer was lost: it may be on the screen)', () => {
+    const doubts = ['timeout', 'crashed'] as const;
+
+    it.each(doubts)(
+      'is taken away before the place of a click is read, and the click is done once that worked (%s)',
+      async (code) => {
+        const { run, task, desktop } = await ready();
+        desktop.drawError = new DesktopError(code, 'raw');
+        const outcome = await run(task, 'click', { x: 0.5, y: 0.5, what: 'Open' });
+        expect(outcome.status).toBe('done');
+        expect(desktop.log.slice(0, 2)).toEqual(['show:0', 'act:click']);
+        expect(desktop.acts).toHaveLength(1);
+      },
+    );
+
+    it.each(doubts)(
+      'is not read through when it cannot be taken away, and nothing is done (%s)',
+      async (code) => {
+        const { run, task, desktop } = await ready();
+        desktop.drawError = new DesktopError(code, 'raw');
+        desktop.clearError = new DesktopError('rejected', 'raw');
+        const outcome = await run(task, 'click', { x: 0.5, y: 0.5, what: 'Open' });
+        expect(outcome.status).toBe('failed');
+        expect(desktop.acts).toEqual([]);
+        // Only the small look that came before the mark: the picture that the words are read from was not taken.
+        expect(desktop.observed.filter((options) => options?.small !== true)).toHaveLength(1);
+      },
+    );
+
+    it('is not read through at the ends of a drag either', async () => {
+      const { run, task, desktop } = await ready();
+      desktop.drawError = new DesktopError('timeout', 'raw');
+      desktop.clearError = new DesktopError('rejected', 'raw');
+      const outcome = await run(task, 'drag', {
+        fromX: 0.1,
+        fromY: 0.2,
+        toX: 0.6,
+        toY: 0.5,
+        what: 'the slider',
+      });
+      expect(outcome.status).toBe('failed');
+      expect(desktop.acts).toEqual([]);
+    });
+
+    it('is no reason to hold back a step that reads nothing through it', async () => {
+      const { run, task, desktop } = await ready();
+      desktop.drawError = new DesktopError('timeout', 'raw');
+      desktop.clearError = new DesktopError('rejected', 'raw');
+      const outcome = await run(task, 'scroll', { x: 0.5, y: 0.5, amount: 3, what: 'the list' });
+      expect(outcome.status).toBe('done');
+      expect(desktop.acts).toHaveLength(1);
+    });
   });
 
   it('says at once that the user took over when it is the taking away of the mark that finds out', async () => {

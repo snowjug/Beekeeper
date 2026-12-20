@@ -954,8 +954,9 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
 
   /**
    * Shows where a step will land, for a moment, before it does. A mark is a courtesy and never stops a step, except
-   * when it is the user who took over meanwhile: then the step does not happen. Says whether the mark was drawn, which
-   * is what a press must know before it reads what is at its place: a mark that is still there is read with it.
+   * when it is the user who took over meanwhile: then the step does not happen. Says whether a mark may be on the screen
+   * (it was drawn, or the draw ended in doubt: the answer may have been lost), which is what a press must know before it
+   * reads what is at its place: a mark that is still there is read with it. Only a refusal tells that nothing was drawn.
    */
   async function preview(
     action: DesktopAction,
@@ -974,6 +975,7 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
       if (error instanceof DesktopError && (error.code === 'paused' || error.code === 'stopped')) {
         throw error;
       }
+      if (!refusedByEngine(error)) drawn = true;
     }
     return drawn ? 'drawn' : 'failed';
   }
@@ -1628,8 +1630,9 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
           marked = shown !== 'none';
           // The mark was on the screen for a moment: the user may have taken the screen back in that time.
           if (deps.mayCapture?.() === false) throw new ScreenOff();
-          // A mark that is drawn and cannot be taken away stays in the picture that the words are read from: the step
-          // is not done on what is read through it. One that was never drawn leaves nothing to take away.
+          // A mark that may be on the screen (it was drawn, or the draw ended in doubt) and cannot be taken away stays in
+          // the picture that the words are read from: the step is not done on what is read through it. One that the
+          // engine refused to draw leaves nothing to take away.
           await clearMarks(marked, ctx.signal, shown === 'drawn');
           marked = false;
           const windowsBefore = (await survey(ctx.signal)).windows;
