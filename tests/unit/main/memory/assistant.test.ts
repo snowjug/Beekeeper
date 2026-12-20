@@ -21,6 +21,8 @@ class FakeStore implements MemoryStorePort {
   private = false;
   generation = 0;
   refuse: MemoryRefusal | null = null;
+  /** When it is set, it runs as a request to keep something is made: another request that is made at the same time gets in before the turn of this one. */
+  onRemember: (() => void) | null = null;
   /** When it is set, a change waits for it before it is made, as one that is queued behind another does in the real store. */
   hold: Promise<void> | null = null;
   /** How often what the memory holds was asked for: what does not need it (the switch, a private session) is asked with `mode`. */
@@ -72,6 +74,7 @@ class FakeStore implements MemoryStorePort {
   ): Promise<MemoryResult<{ item: MemoryItem }>> {
     this.calls.push(`remember ${text} ${kind}`);
     this.typedCalls.push({ text, kind, typed });
+    this.onRemember?.();
     if (this.hold !== null) await this.hold;
     // As the real store does, at the turn of the change: the guard is asked first of all.
     const stopped = guard?.() ?? null;
@@ -79,6 +82,10 @@ class FakeStore implements MemoryStorePort {
     if (this.refuse !== null) return { ok: false, reason: this.refuse };
     if (!this.enabled) return { ok: false, reason: 'off' };
     if (this.private) return { ok: false, reason: 'private' };
+    // A key has one value, and it is looked at again here, at the turn of the change.
+    if (typed !== undefined && this.items.some((item) => item.key === typed.key)) {
+      return { ok: false, reason: 'held' };
+    }
     return { ok: true, item: this.add(text, 1, typed) };
   }
 
@@ -1166,6 +1173,45 @@ describe('MemoryAssistant: the browser of the user', () => {
     store.add('my browser is Edge', 1, EDGE);
     const answer = await say('remember that my browser is Edge');
     expect(statusOf(answer?.cards ?? []).title).toBe('I already remember that');
+  });
+
+  // p5-code-review P1: the assistant looks at what is kept before it asks the store, and two requests that are made together both look before either
+  // is kept. The store looks again at the turn of the change, and says that the key is held: the assistant then says what is kept, as it would have.
+  describe('a browser that is taught while another request is made for the same key', () => {
+    it('says that a different browser is kept, and offers to forget it, and keeps nothing, when the other request got in first', async () => {
+      const { store, say } = setup();
+      store.onRemember = () => {
+        store.onRemember = null;
+        store.add('my browser is Edge', 1, EDGE);
+      };
+      const answer = await say('remember that my browser is Chrome');
+      const card = statusOf(answer?.cards ?? []);
+      expect(card.title).toBe('I remember a different browser');
+      expect(card.actions).toEqual([
+        { type: 'command', label: 'Forget it', text: 'forget memory memory-0001 version 1' },
+      ]);
+      expect(store.items.map((item) => item.text)).toEqual(['my browser is Edge']);
+    });
+
+    it('says that it knows the browser, and keeps nothing more, when the other request got in first with the same one', async () => {
+      const { store, say } = setup();
+      store.onRemember = () => {
+        store.onRemember = null;
+        store.add('I prefer Edge', 1, EDGE);
+      };
+      const answer = await say('remember that my browser is Edge');
+      expect(statusOf(answer?.cards ?? []).title).toBe('I already remember that');
+      expect(store.items.map((item) => item.text)).toEqual(['I prefer Edge']);
+    });
+
+    it('says in plain words that it could not keep it, when the key is held and what holds it is gone again by the time that it looks', async () => {
+      const { store, say } = setup();
+      store.refuse = 'held';
+      const card = statusOf((await say('remember that my browser is Chrome'))?.cards ?? []);
+      expect(card.title).toBe('I already have one like that');
+      expect(card.tone).toBe('warning');
+      expect(store.items).toEqual([]);
+    });
   });
 
   it('is not troubled by what is kept as words about a browser', async () => {

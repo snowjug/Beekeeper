@@ -747,6 +747,23 @@ describe('the memory as the application puts it together: what is asked to be fo
 });
 
 describe('the memory as the application puts it together: the browser of the user, from what is said to the app that opens', () => {
+  // p5-code-review P1: two teachings that are made together both look at what is kept before either is kept: the store looks again at the turn of
+  // the change, and the one that comes second is told that a different browser is kept.
+  it('keeps one browser when two are taught together: the first is remembered, and the second is told that another is kept', async () => {
+    const { say, state, memory } = world();
+    state.enabled = true;
+    const [first, second] = await Promise.all([
+      say('remember that my browser is Edge'),
+      say('remember that my browser is Chrome'),
+    ]);
+    expect([titleOf(first), titleOf(second)]).toEqual([
+      'Remembered',
+      'I remember a different browser',
+    ]);
+    expect(memory.store.view().items).toHaveLength(1);
+    expect(memory.commands.browser()).toEqual({ state: 'known', browser: 'Edge' });
+  });
+
   it('opens the browser that was taught, and asks first when none was', async () => {
     const { say, state, launchApp, services } = world({ findApps: [EDGE] });
     state.enabled = true;

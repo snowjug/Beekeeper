@@ -128,6 +128,11 @@ export class MemoryStore implements MemoryStorePort {
       if (!isMemoryText(text, MEMORY_LIMITS.textChars)) return refused('invalid');
       const items = this.itemsToChange();
       if ('reason' in items) return items;
+      // A key has one value, and this is the turn of the change: a request that was made together with this one may have taken it since the one who asked
+      // looked, and a memory that holds two values of the key is a memory that the browser cannot be read from.
+      if (typed !== undefined && items.some((item) => item.key === typed.key)) {
+        return refused('held');
+      }
       if (items.length >= MEMORY_LIMITS.items) return refused('full');
       let id = this.deps.newId();
       for (let attempt = 1; items.some((item) => item.id === id); attempt += 1) {

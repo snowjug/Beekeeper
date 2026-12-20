@@ -89,7 +89,8 @@ export type MemoryState = (typeof MEMORY_STATES)[number];
 /**
  * Why a request to the memory was not done. `unknown-outcome` is a write that may or may not have been made: look again. `read-only` is a change that
  * the assistant asked for and that read-only mode of Guardian stopped by the time its turn came: the page, which is the user, is never refused so. `cancelled`
- * is a change that the assistant asked for and that the user stopped (Esc, "stop") while it waited for its turn: nothing was changed.
+ * is a change that the assistant asked for and that the user stopped (Esc, "stop") while it waited for its turn: nothing was changed. `held` is a typed
+ * memory (the browser) whose key a memory has already, with the value that was told or another: nothing was kept, and the assistant says which.
  */
 export const MEMORY_REFUSALS = [
   'off',
@@ -103,6 +104,7 @@ export const MEMORY_REFUSALS = [
   'invalid',
   'not-found',
   'stale',
+  'held',
   'write-failed',
   'unknown-outcome',
 ] as const;

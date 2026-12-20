@@ -228,6 +228,62 @@ describe('MemoryStore: remembering', () => {
     ]);
   });
 
+  // p5-code-review P1: the assistant looks at what is kept before it asks the store, and two requests that are made together both look before
+  // either is kept. A key has one value: it is looked at again here, when the turn of the change comes.
+  describe('a typed memory holds its key', () => {
+    const EDGE = { key: 'default_browser', value: 'Edge' };
+    const CHROME = { key: 'default_browser', value: 'Chrome' };
+
+    it('keeps a typed memory when no memory has its key, and a memory in words and one of another key beside it', async () => {
+      const { store } = setup();
+      expect((await store.remember('my browser is Edge', 'preference', EDGE)).ok).toBe(true);
+      expect((await store.remember('my cat is Mo')).ok).toBe(true);
+      expect(
+        (await store.remember('my editor is Vim', 'preference', { key: 'editor', value: 'Vim' }))
+          .ok,
+      ).toBe(true);
+      expect(store.view().items.map((item) => item.text)).toEqual([
+        'my browser is Edge',
+        'my cat is Mo',
+        'my editor is Vim',
+      ]);
+    });
+
+    it.each([
+      ['the same value', EDGE],
+      ['another value', CHROME],
+    ])(
+      'keeps nothing, and says that the key is held, when a memory has it with %s',
+      async (_what, typed) => {
+        const { store, file } = setup();
+        await store.remember('my browser is Edge', 'preference', EDGE);
+        file.commits = [];
+        expect(await store.remember(`my browser is ${typed.value}`, 'preference', typed)).toEqual({
+          ok: false,
+          reason: 'held',
+        });
+        expect(file.commits).toEqual([]);
+        expect(store.view().items).toHaveLength(1);
+      },
+    );
+
+    it('keeps it again once what held the key is forgotten', async () => {
+      const { store } = setup();
+      const first = await store.remember('my browser is Edge', 'preference', EDGE);
+      await store.forget(first.ok ? first.item.id : '', 1);
+      expect((await store.remember('my browser is Chrome', 'preference', CHROME)).ok).toBe(true);
+    });
+
+    it('looks when its turn comes, and not when it was asked for: of two that are asked for together the first is kept and the second is held', async () => {
+      const { store } = setup();
+      const edge = store.remember('my browser is Edge', 'preference', EDGE);
+      const chrome = store.remember('my browser is Chrome', 'preference', CHROME);
+      expect((await edge).ok).toBe(true);
+      expect(await chrome).toEqual({ ok: false, reason: 'held' });
+      expect(store.view().items.map((item) => item.text)).toEqual(['my browser is Edge']);
+    });
+  });
+
   it.each([
     ['a key with a capital', { key: 'Default_browser', value: 'Edge' }],
     ['an empty key', { key: '', value: 'Edge' }],

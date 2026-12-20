@@ -138,6 +138,13 @@ const REFUSED: Record<MemoryRefusal, Words> = {
     detail: 'It was edited after I showed it. Ask me what I remember to see it again.',
     speech: 'That has changed since I showed it.',
   },
+  held: {
+    title: 'I already have one like that',
+    detail:
+      'Something was kept for it at the same time. Ask me what I remember, and tell me again if you still want it.',
+    speech: 'I already have one like that.',
+    tone: 'warning',
+  },
   'write-failed': {
     title: 'I could not save that',
     detail: 'Nothing was changed.',
@@ -285,6 +292,12 @@ export class MemoryAssistant {
       typed === null
         ? await this.deps.store.remember(text, 'fact', undefined, guard)
         : await this.deps.store.remember(text, 'preference', typed, guard);
+    // The store looks again at the turn of the change: another request for the same key may have been kept between what was looked at and now.
+    if (!result.ok && result.reason === 'held' && typed !== null) {
+      const taken = this.heldOfBrowser(typed.value);
+      if (taken?.kind === 'same') return this.say(now, ALREADY);
+      if (taken?.kind === 'other') return this.differentBrowser(now, taken.item);
+    }
     if (!result.ok) return this.say(now, REFUSED[result.reason]);
     this.touched = this.shownNow([{ id: result.item.id, version: result.item.version }], now);
     return {
