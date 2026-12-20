@@ -15,6 +15,7 @@ import type {
   WeatherCard,
 } from '@shared/cards';
 import type { TaskStatus } from '@shared/hive/task';
+import type { BrowserPreference } from '../memory/typed';
 import type { SystemApi } from '../system/types';
 
 export type { Logger } from '@shared/logger';
@@ -281,6 +282,16 @@ export interface CommandServices {
   confirm: ConfirmationService;
   ui: UiBridge;
   tasks: TasksService;
+  /**
+   * What a command may know of the memory: the browser of the user, as the memory says it, and nothing else (no text of it, no way to
+   * write to it). Absent where there is no memory: a command then knows nothing of the browser of the user.
+   */
+  memory?: MemoryService;
   /** Registered commands, used by the gallery ("what can you do"). */
   listCommands(): readonly AnyCommandModule[];
+}
+
+/** What a command may ask of the memory. A read: it writes nothing and counts no use, and what it answers is a name from a fixed list. */
+export interface MemoryService {
+  browser(): BrowserPreference;
 }

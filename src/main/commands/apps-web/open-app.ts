@@ -1,4 +1,5 @@
 import { matchAliases, queryVariants } from '../../system/appAliases';
+import { isBrowserRequest } from '../../memory/typed';
 import type { AppMatch } from '../../system/types';
 import type { CommandResult } from '@shared/cards';
 import { failureForLog } from '@shared/failure';
@@ -124,55 +125,156 @@ export const openAppCommand = defineCommand<OpenAppSlots>({
     if (looksLikeAddress(query)) return null;
 
     const known = matchAliases(queryVariants(query)).length > 0 || findKnownSite(query) !== null;
-    if (!verb.exact) return known ? { slots: { query }, score: 0.85 } : null;
-    if (known) return { slots: { query }, score: 0.93 };
+    // "my browser" names no app: it is the browser that the user told about, which is looked up when the command runs.
+    const certain = known || isBrowserRequest(query);
+    if (!verb.exact) return certain ? { slots: { query }, score: 0.85 } : null;
+    if (certain) return { slots: { query }, score: 0.93 };
     if (!AMBIGUOUS_VERBS.has(verb.verb)) return { slots: { query }, score: 0.62 };
     return query.split(' ').length > MAX_AMBIGUOUS_WORDS ? null : { slots: { query }, score: 0.52 };
   },
 
-  async run({ query, expect, expectProgram, expectOpaque, expectTarget }, ctx) {
-    const { system } = ctx.services;
-    let matches: AppMatch[] = [];
-    let lookupError: unknown;
-    try {
-      matches = await system.findApps(query, APP_LOOKUP_LIMIT);
-    } catch (error) {
-      lookupError = error;
-    }
-    // The apps were looked for while the request could have been replaced or stopped (a cold start takes seconds):
-    // nothing is opened after that.
-    if (ctx.signal.aborted) return { cards: [] };
-
-    const decision = decideLaunch(query, matches);
-    switch (decision.kind) {
-      case 'launch':
-        // An app that was checked before it was opened is the only one that is: another one has come to the top since,
-        // or the shortcut that was checked leads to another program now.
-        if (expect !== undefined && expect !== decision.match.app.key) return notTheOneChecked(ctx);
-        if (expectTarget !== undefined && expectTarget !== decision.match.app.target) {
-          return notTheOneChecked(ctx);
-        }
-        if (expectProgram !== undefined && expectProgram !== (decision.match.app.program ?? null)) {
-          return notTheOneChecked(ctx);
-        }
-        if (expectOpaque !== undefined && expectOpaque !== (decision.match.app.opaque === true)) {
-          return notTheOneChecked(ctx);
-        }
-        return launch(ctx, decision.match);
-      case 'site':
-        // An app that was checked is no web page: the page of the same name is for the browser, which was not asked about.
-        if (typeof expect === 'string') return notTheOneChecked(ctx);
-        return openSite(ctx, decision.site);
-      case 'choose':
-        return askWhich(ctx, query, decision.choices);
-      case 'none':
-        if (lookupError !== undefined) {
-          return failureResult(ctx, 'look through your apps', lookupError);
-        }
-        return notFound(ctx, query);
-    }
+  async run(slots, ctx) {
+    return isBrowserRequest(slots.query) ? openBrowser(slots, ctx) : openNamed(slots, ctx);
   },
 });
+
+/** Where the Windows default browser is taken when the user's own is not known: a page that every browser opens, the search engine. */
+const WINDOWS_DEFAULT_PAGE = 'https://www.bing.com/';
+
+/** A request for "my browser": the one that the memory says, by its name; or, when it says none, what is true, and the Windows default. */
+async function openBrowser(slots: OpenAppSlots, ctx: RunContext): Promise<CommandResult> {
+  // A step that was checked first was checked for the name that it was given, and "my browser" is no app that could be: the step is not
+  // run for another name than the one that was checked.
+  if (slots.expect !== undefined) return browserNotChecked(ctx);
+  const preference = ctx.services.memory?.browser() ?? { state: 'unknown' as const };
+  switch (preference.state) {
+    case 'known':
+      return openNamed({ query: preference.browser }, ctx, { remembered: true });
+    case 'conflict':
+      return whichBrowser(ctx, preference.browsers);
+    case 'off':
+      return openWindowsDefault(
+        ctx,
+        'Memory is off, so I do not know your browser. Turn it on in Settings > Memory and say "remember that my browser is Edge".',
+      );
+    case 'unavailable':
+      return openWindowsDefault(
+        ctx,
+        'I cannot read my memory right now, so I do not know your browser.',
+      );
+    case 'unknown':
+      return openWindowsDefault(
+        ctx,
+        'I do not know your browser yet. Say "remember that my browser is Edge", and I will open it next time.',
+      );
+  }
+}
+
+async function openWindowsDefault(ctx: RunContext, detail: string): Promise<CommandResult> {
+  let opened = false;
+  try {
+    opened = await ctx.services.ui.openExternal(WINDOWS_DEFAULT_PAGE);
+  } catch (error) {
+    ctx.logger.warn('Could not open the default browser:', failureForLog(error));
+  }
+  if (!opened) return browserFailure(ctx);
+  return {
+    cards: [
+      statusCard(ctx, {
+        tone: 'neutral',
+        icon: 'web',
+        title: 'Opening the Windows default browser',
+        detail,
+      }),
+    ],
+    speech: 'I do not know your browser yet: opening the Windows default.',
+  };
+}
+
+/** Two or more browsers are remembered: which is wanted is the user's to say, and each is offered. */
+function whichBrowser(ctx: RunContext, browsers: readonly string[]): CommandResult {
+  const names = listOf(browsers);
+  const card = statusCard(ctx, {
+    tone: 'warning',
+    icon: 'app',
+    title: 'Which browser?',
+    detail: `I remember ${names} as your browser. Say "what do you remember" and forget the one that is wrong.`,
+    actions: browsers.map((name) => ({
+      type: 'command',
+      label: `Open ${name}`,
+      text: `open ${name.toLowerCase()}`,
+    })),
+  });
+  return { cards: [card], speech: `Which browser? I remember ${names}.`, pin: true, failed: true };
+}
+
+/** "Chrome", "Chrome and Edge", "Brave, Chrome and Edge". */
+function listOf(names: readonly string[]): string {
+  const last = names.at(-1);
+  if (last === undefined || names.length === 1) return last ?? '';
+  return `${names.slice(0, -1).join(', ')} and ${last}`;
+}
+
+function browserNotChecked(ctx: RunContext): CommandResult {
+  return {
+    cards: [
+      statusCard(ctx, {
+        tone: 'warning',
+        icon: 'app',
+        title: 'I do not know which browser to open',
+        detail: 'Nothing was opened. Say the name of the browser that you want opened.',
+      }),
+    ],
+    failed: true,
+  };
+}
+
+async function openNamed(
+  { query, expect, expectProgram, expectOpaque, expectTarget }: OpenAppSlots,
+  ctx: RunContext,
+  { remembered = false }: { remembered?: boolean } = {},
+): Promise<CommandResult> {
+  const { system } = ctx.services;
+  let matches: AppMatch[] = [];
+  let lookupError: unknown;
+  try {
+    matches = await system.findApps(query, APP_LOOKUP_LIMIT);
+  } catch (error) {
+    lookupError = error;
+  }
+  // The apps were looked for while the request could have been replaced or stopped (a cold start takes seconds):
+  // nothing is opened after that.
+  if (ctx.signal.aborted) return { cards: [] };
+
+  const decision = decideLaunch(query, matches);
+  switch (decision.kind) {
+    case 'launch':
+      // An app that was checked before it was opened is the only one that is: another one has come to the top since,
+      // or the shortcut that was checked leads to another program now.
+      if (expect !== undefined && expect !== decision.match.app.key) return notTheOneChecked(ctx);
+      if (expectTarget !== undefined && expectTarget !== decision.match.app.target) {
+        return notTheOneChecked(ctx);
+      }
+      if (expectProgram !== undefined && expectProgram !== (decision.match.app.program ?? null)) {
+        return notTheOneChecked(ctx);
+      }
+      if (expectOpaque !== undefined && expectOpaque !== (decision.match.app.opaque === true)) {
+        return notTheOneChecked(ctx);
+      }
+      return launch(ctx, decision.match);
+    case 'site':
+      // An app that was checked is no web page: the page of the same name is for the browser, which was not asked about.
+      if (typeof expect === 'string') return notTheOneChecked(ctx);
+      return openSite(ctx, decision.site);
+    case 'choose':
+      return askWhich(ctx, query, decision.choices);
+    case 'none':
+      if (lookupError !== undefined) {
+        return failureResult(ctx, 'look through your apps', lookupError);
+      }
+      return remembered ? browserNotInstalled(ctx, query) : notFound(ctx, query);
+  }
+}
 
 /** How many apps are looked for: what decides is the best and the runner-up, and a few more are offered. */
 export const APP_LOOKUP_LIMIT = MAX_CHOICES + 2;
@@ -287,4 +389,16 @@ function notFound(ctx: RunContext, query: string): CommandResult {
     actions: [{ type: 'command', label: 'Search the web', text: `search for ${query}` }],
   });
   return { cards: [card], speech: `I couldn't find ${query}.`, failed: true };
+}
+
+/** The browser that the memory says is not on this PC: what the user told is not wrong, and is not used either. */
+function browserNotInstalled(ctx: RunContext, browser: string): CommandResult {
+  const card = statusCard(ctx, {
+    tone: 'warning',
+    icon: 'app',
+    title: `I couldn't find ${browser}`,
+    detail:
+      'You told me that it is your browser, and it does not look installed on this PC. Tell me another one: "remember that my browser is Edge".',
+  });
+  return { cards: [card], speech: `I couldn't find ${browser}, your browser.`, failed: true };
 }

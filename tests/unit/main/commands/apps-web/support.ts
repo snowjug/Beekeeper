@@ -7,6 +7,7 @@ import type {
   CommandModule,
   CommandServices,
   ConfirmRequest,
+  MemoryService,
   RunContext,
   UiBridge,
 } from '@main/commands/types';
@@ -79,6 +80,8 @@ export interface HarnessOptions {
   system?: Partial<SystemApi>;
   /** Result of ui.openExternal. Default true. */
   openExternal?: boolean | (() => Promise<boolean>);
+  /** What the commands may know of the memory: the browser of the user. Absent: the commands have no memory, as in a build without it. */
+  memory?: MemoryService;
 }
 
 export function createHarness(options: HarnessOptions = {}): Harness {
@@ -127,6 +130,7 @@ export function createHarness(options: HarnessOptions = {}): Harness {
     history: unusedService('history'),
     tasks: unusedService('tasks'),
     listCommands: () => [],
+    ...(options.memory === undefined ? {} : { memory: options.memory }),
   };
 
   let counter = 0;
