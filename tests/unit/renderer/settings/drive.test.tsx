@@ -238,6 +238,29 @@ describe('Let tasks use the screen', () => {
     everything.h.stop();
   });
 
+  it('tells a user whose model can use tools but cannot see pictures what tasks can still do, and does not say that they cannot use the screen (c-docs 100304 F3)', async () => {
+    const { h } = await mount(
+      withAi({ llmProviders: [{ ...SEEING, vision: false }], driveEnabled: true }),
+    );
+    const notice = within(card()).getByText(/No model that can use tools and see pictures/);
+    expect(notice).toHaveTextContent(/read what a window says and wait for it to change/);
+    expect(notice).toHaveTextContent(/cannot look at the screen, or click, type and scroll/);
+    expect(notice).toHaveTextContent(/Turn on “Can see pictures” for a model that can use tools/);
+    expect(notice).not.toHaveTextContent(/cannot use the screen/);
+    h.stop();
+  });
+
+  it('says that tasks cannot use the screen when no model can use tools at all, as nothing of it can be done without one', async () => {
+    const { h } = await mount(
+      withAi({ llmProviders: [{ ...SEEING, tools: false }], driveEnabled: true }),
+    );
+    const notice = within(card()).getByText(/No model that can use tools and see pictures/);
+    expect(notice).toHaveTextContent(/so tasks cannot use the screen/);
+    expect(notice).toHaveTextContent(/Turn on “Can use tools” and “Can see pictures”/);
+    expect(notice).not.toHaveTextContent(/read what a window says/);
+    h.stop();
+  });
+
   it('says nothing is missing when the engine is there, tasks are on and a model can see', async () => {
     const { h } = await mount(
       withAi({ llmProviders: [SEEING], driveEnabled: true, agentEnabled: true }),

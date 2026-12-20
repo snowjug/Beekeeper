@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import { isGuideOnly } from '@shared/guardian/policy';
 import { ToggleRow, SettingsGroup } from '@renderer/components/forms';
 import { useController, useSettingsStore, useSetter, useView } from '../../context';
-import { hasSeeingToolModel } from '../../lib/agent';
+import { hasSeeingToolModel, hasToolModel } from '../../lib/agent';
 import { describeEngine } from '../../lib/describe';
 import { DownloadRow } from '../../ui/DownloadRow';
 import { InlineNotice } from '../../ui/InlineNotice';
@@ -44,9 +44,9 @@ export function DriveCard() {
             ) : null}
             {ai.driveEnabled && !hasSeeingToolModel(ai) ? (
               <InlineNotice tone="warning">
-                No model that can use tools and see pictures is switched on, so tasks cannot use the
-                screen. Turn on “Can use tools” and “Can see pictures” for a model under Language
-                models.
+                {hasToolModel(ai)
+                  ? 'No model that can use tools and see pictures is switched on. Tasks can still read what a window says and wait for it to change, but they cannot look at the screen, or click, type and scroll in it. Turn on “Can see pictures” for a model that can use tools under Language models to let them.'
+                  : 'No model that can use tools and see pictures is switched on, so tasks cannot use the screen. Turn on “Can use tools” and “Can see pictures” for a model under Language models.'}
               </InlineNotice>
             ) : null}
             {ai.driveEnabled && leftToYou ? (

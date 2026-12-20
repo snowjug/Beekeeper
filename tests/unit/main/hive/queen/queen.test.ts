@@ -1988,6 +1988,29 @@ describe('the Queen and the screen', () => {
       expect(names(sighted.requests[1])).toContain('highlight_control');
     });
 
+    it('read a window for a task whose model cannot be shown a picture: use_screen, then read_window, and the model is given the controls, with no look at the screen (c-docs 100304 F3)', async () => {
+      const blind = withScreen({
+        windowReader: reader,
+        available: (asked) => !(asked?.needs ?? []).includes('vision'),
+        turns: [
+          [call('use_screen', WHY, 'u'), done],
+          [call('read_window', {}, 'r'), done],
+          [text('The window has a Save button.'), done],
+        ],
+      });
+      blind.queen.port.start(REQUEST);
+      await blind.queen.manager.idle();
+
+      // The model was told that it cannot be shown a picture, and that what reads a window is what it has.
+      expect(JSON.stringify(blind.requests[1]?.messages)).toContain('cannot be shown a picture');
+      // What the reading gave is in front of it for its next turn, and no look at the screen was taken for it.
+      const told = JSON.stringify(blind.requests[2]?.messages);
+      expect(told).toContain('Save');
+      expect(told).not.toContain('Begin with look_at_screen');
+      expect(blind.observed).toEqual([]);
+      expect(blind.queen.manager.list()[0]).toMatchObject({ state: 'succeeded' });
+    });
+
     it('are not there when the Queen was not given a reader, or the screen is not allowed', async () => {
       const without = withScreen({ turns: OPENS });
       without.queen.port.start(REQUEST);
