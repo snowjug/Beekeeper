@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { DefinitionCard } from '@shared/cards';
+import { failureForLog } from '@shared/failure';
 import type { Logger } from '@shared/logger';
 import { parseSafeExternalUrl } from '@shared/url';
 import { getJson, HttpFailure } from '../commands/lib/http';
@@ -112,7 +113,7 @@ export function createDictionaryService(options: DictionaryServiceOptions): Dict
         if (error instanceof HttpFailure && error.reason === 'status' && error.status === 404) {
           return null;
         }
-        options.logger.warn('Dictionary lookup failed:', error);
+        options.logger.warn('Dictionary lookup failed:', failureForLog(error));
         throw new Error("Couldn't reach the dictionary service", { cause: error });
       }
 

@@ -1,3 +1,4 @@
+import { failureForLog } from '@shared/failure';
 import { maskSecret } from '@shared/redact';
 import { silentLogger, type Logger } from '@shared/logger';
 import { LLM_KEY_PATTERN } from '@shared/ai/settings';
@@ -124,10 +125,7 @@ export class SecureKeys {
     try {
       return this.cipher.decryptString(Buffer.from(stored, 'base64'));
     } catch (error) {
-      this.logger.warn(
-        `Could not decrypt the stored ${name} key`,
-        error instanceof Error ? error.message : error,
-      );
+      this.logger.warn(`Could not decrypt the stored ${name} key`, failureForLog(error));
       return null;
     }
   }

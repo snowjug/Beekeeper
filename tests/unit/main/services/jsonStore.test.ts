@@ -1,8 +1,9 @@
-import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { JsonStore } from '@main/services/jsonStore';
+import { createFakeLogger, loggedText } from '../commands/helpers';
 
 let dir: string;
 
@@ -81,5 +82,48 @@ describe('JsonStore', () => {
     store.flushSync();
     expect(JSON.parse(readFileSync(filePath, 'utf8'))).toEqual(['bye']);
     store.flushSync();
+  });
+});
+
+describe('what the store writes to the log', () => {
+  // The words of a failure may be a path with the name of the person, or a piece of what the file held (a note that was
+  // typed): the log stays on the disk, so only which file (Beekeeper's own, by its name) and what kind of failure it was.
+  const KIND = /\((?:ENOTDIR|EEXIST|ENOENT|EPERM|EACCES)\)/;
+  const said = (written: string): void => {
+    expect(written).not.toContain('Priya');
+    expect(written).not.toContain('divorce');
+    expect(written).not.toContain('quietly');
+  };
+
+  it('writes the name of a file that could not be read and that it started again, but no piece of what it held', () => {
+    const logger = createFakeLogger();
+    const filePath = join(dir, 'Priya-divorce', 'notes.json');
+    mkdirSync(join(dir, 'Priya-divorce'));
+    writeFileSync(filePath, 'quietly-private-tango is not json', 'utf8');
+    const store = new JsonStore({ filePath, defaults: () => ({ ok: true }), logger });
+    expect(store.get()).toEqual({ ok: true });
+    const written = loggedText(logger);
+    expect(written).toContain('JsonStore: unreadable file, starting fresh');
+    expect(written).toContain('notes.json');
+    expect(written).toContain('SyntaxError');
+    said(written);
+  });
+
+  it('writes the name of a file that could not be written and what kind of failure it was, but not the folder or the words of the failure', async () => {
+    const logger = createFakeLogger();
+    // A file stands where the folder of the store should be.
+    writeFileSync(join(dir, 'Priya-divorce'), 'x', 'utf8');
+    const filePath = join(dir, 'Priya-divorce', 'history.json');
+    const store = new JsonStore<string[]>({ filePath, defaults: () => [], logger });
+    store.set(['one']);
+    await store.flush();
+    store.set(['two']);
+    store.flushSync();
+    const written = loggedText(logger);
+    expect(written).toContain('JsonStore write failed');
+    expect(written).toContain('JsonStore sync write failed');
+    expect(written).toContain('history.json');
+    expect(written).toMatch(KIND);
+    said(written);
   });
 });

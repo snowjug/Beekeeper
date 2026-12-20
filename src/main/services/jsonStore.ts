@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { rename, writeFile } from 'node:fs/promises';
-import { dirname } from 'node:path';
+import { basename, dirname } from 'node:path';
+import { failureForLog } from '@shared/failure';
 import { silentLogger, type Logger } from '@shared/logger';
 
 export interface JsonStoreOptions<T> {
@@ -65,7 +66,11 @@ export class JsonStore<T> {
     this.writing = this.writing
       .then(() => this.write())
       .catch((error: unknown) => {
-        this.logger.error('JsonStore write failed', this.options.filePath, error);
+        this.logger.error(
+          'JsonStore write failed',
+          basename(this.options.filePath),
+          failureForLog(error),
+        );
       });
     await this.writing;
   }
@@ -82,7 +87,11 @@ export class JsonStore<T> {
       writeFileSync(this.options.filePath, this.serialize(), 'utf8');
       this.dirty = false;
     } catch (error) {
-      this.logger.error('JsonStore sync write failed', this.options.filePath, error);
+      this.logger.error(
+        'JsonStore sync write failed',
+        basename(this.options.filePath),
+        failureForLog(error),
+      );
     }
   }
 
@@ -107,7 +116,11 @@ export class JsonStore<T> {
       const raw: unknown = JSON.parse(readFileSync(filePath, 'utf8'));
       return parse ? parse(raw) : (raw as T);
     } catch (error) {
-      this.logger.warn('JsonStore: unreadable file, starting fresh', filePath, error);
+      this.logger.warn(
+        'JsonStore: unreadable file, starting fresh',
+        basename(filePath),
+        failureForLog(error),
+      );
       try {
         renameSync(filePath, `${filePath}.corrupt-${Date.now()}`);
       } catch {

@@ -1,3 +1,4 @@
+import { failureForLog } from '@shared/failure';
 import type { Logger } from '@shared/logger';
 import { getJson } from '../commands/lib/http';
 import { WeatherError } from '../commands/types';
@@ -126,7 +127,7 @@ export function createGeolocationService(options: GeolocationOptions): Geolocati
         if (location) return location;
         logger.warn(`Geolocation: ${provider.name} returned no usable location`);
       } catch (error) {
-        logger.warn(`Geolocation: ${provider.name} failed`, error);
+        logger.warn(`Geolocation: ${provider.name} failed`, failureForLog(error));
       }
     }
     throw new WeatherError('no-location', 'Could not determine the current location');

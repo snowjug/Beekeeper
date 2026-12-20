@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { failureForLog } from '@shared/failure';
 import { silentLogger, type Logger } from '@shared/logger';
 import type { TimerRecord, TimersService } from '../commands/types';
 import { JsonStore } from './jsonStore';
@@ -321,7 +322,7 @@ export class TimersServiceImpl implements TimersService {
       try {
         listener(snapshot(record), { missed });
       } catch (error) {
-        this.logger.error('Timer listener failed', error);
+        this.logger.error('Timer listener failed', failureForLog(error));
       }
     }
     this.emitChange();
@@ -343,7 +344,7 @@ export class TimersServiceImpl implements TimersService {
       try {
         listener();
       } catch (error) {
-        this.logger.error('Timer change listener failed', error);
+        this.logger.error('Timer change listener failed', failureForLog(error));
       }
     }
   }

@@ -13,6 +13,7 @@ import {
   type TimersFile,
 } from '@main/services/timers';
 import { FakeClock, memoryStore } from '../commands/productivity/fakes';
+import { loggedText } from '../commands/helpers';
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -309,6 +310,30 @@ describe('listeners', () => {
     clock.advance(2 * MINUTE);
     expect(after).toHaveBeenCalledTimes(2);
     expect(logger.error).toHaveBeenCalledTimes(2);
+  });
+
+  it('writes which listener failed and what kind of failure it was, but not what the failure said', () => {
+    const { timers, clock, logger } = setup();
+    timers.onFire(() => {
+      throw new RangeError('Call Priya about the divorce');
+    });
+    timers.onChange(() => {
+      throw new TypeError('Priya is quietly leaving');
+    });
+
+    timers.startTimer({ durationMs: MINUTE });
+    clock.advance(MINUTE);
+
+    expect(logger.error).toHaveBeenCalledWith(
+      'Timer listener failed',
+      expect.stringMatching(/^RangeError(?: \||$)/),
+    );
+    expect(logger.error).toHaveBeenCalledWith(
+      'Timer change listener failed',
+      expect.stringMatching(/^TypeError(?: \||$)/),
+    );
+    const written = loggedText(logger);
+    for (const word of ['Priya', 'divorce', 'quietly']) expect(written).not.toContain(word);
   });
 
   it('notifies change listeners about every change', () => {

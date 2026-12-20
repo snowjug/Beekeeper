@@ -18,12 +18,13 @@ const LOOKED_AT = [
   'src/main/hive',
   'src/main/guardian',
   'src/main/assistant',
-  'src/main/services/confirmation.ts',
+  'src/main/services',
   'src/main/ipc/router.ts',
 ];
 
 /** What names a failure, or its words: handed to a logger as it is, any of them is written to the disk. */
-const FAILURE_WORDS = /\b(?:error|err|e|reason|cause|message|stack|detail|details)\b/;
+const FAILURE_WORDS =
+  /\b(?:error|err|e|reason|cause|message|stack|detail|details|failure|caught|exception)\b/;
 const SAFE_CALLS = ['failureForLog', 'describeFailure', 'listed'];
 const LOGGER_CALL =
   /\b(?:logger|log|scoped|console)(?:\??\.(?:debug|info|warn|error|log)|\[\w+\])\(/g;
@@ -166,6 +167,9 @@ describe('the checker of the calls of a logger', () => {
     ["console.warn('log rotation failed', error);"],
     ['logger.info(`The pill gave up (${reason})${detail ? `: ${detail}` : ""}`);'],
     ["logger.warn('x', details);"],
+    ["logger.error('Speech model download failed', failure);"],
+    ["logger.warn('x', caught);"],
+    ["logger.warn('x', exception.name);"],
   ])('finds the words of a failure in %s', (code) => {
     expect(leaks(code)).toHaveLength(1);
   });
@@ -179,6 +183,7 @@ describe('the checker of the calls of a logger', () => {
     ["logger.warn('A failure (not shown, the reason is not told)', failureForLog(e));"],
     ["logger.warn('x ' + 'an error', failureForLog(new Error('x (')));"],
     ["logger?.warn('x', failureForLog(error));"],
+    ["logger.warn('x', failureForLog(failure));"],
     ['logger.error(`Renderer for ${role} gone (${listed(details.reason, GONE)})`);'],
     ["console.warn('log rotation failed', failureForLog(error));"],
   ])('lets through %s', (code) => {
@@ -213,6 +218,10 @@ describe('the log of the agent layer, the guardian, the confirmations and the as
       'src/main/guardian/stop.ts',
       'src/main/assistant/assistantService.ts',
       'src/main/services/confirmation.ts',
+      'src/main/services/jsonStore.ts',
+      'src/main/services/modelManager.ts',
+      'src/main/services/secureKeys.ts',
+      'src/main/services/weather.ts',
       'src/main/ipc/router.ts',
     ]) {
       expect(files).toContain(named);

@@ -511,6 +511,7 @@ export class AuditLog implements AuditSink {
     }
     if (text === null) return;
     const failure = parseFailure(text) ?? UNREADABLE_FAILURE;
+    const { problem } = failure;
     this.healthy = false;
     this.failure = failure;
     this.problem =
@@ -519,7 +520,7 @@ export class AuditLog implements AuditSink {
         : `${failure.message} (${failure.file}, line ${failure.line})`;
     this.logger.warn(
       'The Guardian audit log failed a check before, and has not been cleared since',
-      failure.problem,
+      problem,
     );
   }
 

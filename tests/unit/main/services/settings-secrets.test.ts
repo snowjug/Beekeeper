@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { isSecretName, SecureKeys, type SecretCipher } from '@main/services/secureKeys';
 import { SettingsStore } from '@main/services/settingsStore';
 import { DEFAULT_SETTINGS, type Settings } from '@shared/settings';
+import { createFakeLogger, loggedText } from '../commands/helpers';
 
 let dir: string;
 beforeEach(() => {
@@ -132,6 +133,30 @@ describe('SecureKeys', () => {
     });
     expect(keys.get('speech')).toBeNull();
     expect(warn).toHaveBeenCalled();
+  });
+
+  it('writes that a key could not be decrypted and what kind of failure it was, but not what the failure said', () => {
+    const filePath = join(dir, 'worded.json');
+    writeFileSync(
+      filePath,
+      JSON.stringify({ version: 1, entries: { 'llm:my-ollama': 'AAAA' } }),
+      'utf8',
+    );
+    const cipher: SecretCipher = {
+      ...fakeCipher(),
+      decryptString: () => {
+        throw new TypeError('Cannot decrypt for Priya: quietly private tango');
+      },
+    };
+    const logger = createFakeLogger();
+    const keys = new SecureKeys({ filePath, cipher, logger });
+    expect(keys.get('llm:my-ollama')).toBeNull();
+    expect(logger.warn).toHaveBeenCalledWith(
+      'Could not decrypt the stored llm:my-ollama key',
+      expect.stringMatching(/^TypeError(?: \||$)/),
+    );
+    const written = loggedText(logger);
+    for (const word of ['Priya', 'quietly', 'tango']) expect(written).not.toContain(word);
   });
 
   it('keeps a key for each language-model provider apart from the others and from the fixed ones', async () => {

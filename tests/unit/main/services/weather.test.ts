@@ -4,7 +4,7 @@ import { WeatherError } from '@main/commands/types';
 import type { CommandSettings, WeatherErrorCode } from '@main/commands/types';
 import type { GeolocationService } from '@main/services/geolocation';
 import { createWeatherService } from '@main/services/weather';
-import { createFakeLogger } from '../commands/helpers';
+import { createFakeLogger, loggedText } from '../commands/helpers';
 
 const GEOCODING = 'https://geocoding-api.open-meteo.com/v1/search';
 const FORECAST = 'https://api.open-meteo.com/v1/forecast';
@@ -426,6 +426,30 @@ describe('weather service: failures', () => {
     expect(await codeOf(forecastDown.weather.forecast({ place: 'Paris', units: 'metric' }))).toBe(
       'no-network',
     );
+  });
+
+  it('writes what kind of failure a request was, and its status, but not the place that was asked for', async () => {
+    const offline = setup({
+      geocode: (name) => Promise.reject(new TypeError(`offline: ${name}`)),
+    });
+    expect(
+      await codeOf(offline.weather.forecast({ place: 'Divorce Court', units: 'metric' })),
+    ).toBe('no-network');
+    expect(offline.logger.warn).toHaveBeenCalledWith(
+      'Weather request failed:',
+      expect.stringMatching(/^HttpFailure \(reason network\)(?: \||$)/),
+    );
+    expect(loggedText(offline.logger)).not.toContain('Divorce');
+
+    const refused = setup({ geocode: () => Promise.resolve(json({}, 503)) });
+    expect(
+      await codeOf(refused.weather.forecast({ place: 'Divorce Court', units: 'metric' })),
+    ).toBe('bad-response');
+    expect(refused.logger.warn).toHaveBeenCalledWith(
+      'Weather request failed:',
+      expect.stringMatching(/^HttpFailure \(status 503, reason status\)(?: \||$)/),
+    );
+    expect(loggedText(refused.logger)).not.toContain('Divorce');
   });
 
   it('gives up after eight seconds', async () => {
