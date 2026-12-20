@@ -170,6 +170,8 @@ export const OnboardingSchema = z.object({
 /** The memory of Beekeeper (what you asked it to remember), which is off until you turn it on. */
 export const MemorySchema = z.object({
   enabled: z.boolean().default(false),
+  /** Whether the memories that fit a request may go to a cloud model with it. Off: they stay on this PC (a model on this PC still gets them). */
+  useWithCloud: z.boolean().default(false),
 });
 
 export const SettingsSchema = z.object({

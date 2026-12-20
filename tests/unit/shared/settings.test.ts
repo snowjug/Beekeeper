@@ -23,8 +23,8 @@ describe('defaults', () => {
     expect(DEFAULT_SETTINGS.onboarding.completed).toBe(false);
     expect(DEFAULT_SETTINGS.ai.useAzureOpenAi).toBe(false);
     expect(DEFAULT_SETTINGS.ai.useAzureSpeech).toBe(false);
-    // What Beekeeper keeps of what you tell it to remember is opt-in.
-    expect(DEFAULT_SETTINGS.memory).toEqual({ enabled: false });
+    // What Beekeeper keeps of what you tell it to remember is opt-in, and so is its use by a cloud model.
+    expect(DEFAULT_SETTINGS.memory).toEqual({ enabled: false, useWithCloud: false });
   });
 
   it('are a complete, valid settings object', () => {
@@ -34,7 +34,10 @@ describe('defaults', () => {
 
 describe('the switch of the memory', () => {
   it('is off in a settings file that was written before there was one', () => {
-    expect(parseStoredSettings({ general: { theme: 'dark' } }).memory).toEqual({ enabled: false });
+    expect(parseStoredSettings({ general: { theme: 'dark' } }).memory).toEqual({
+      enabled: false,
+      useWithCloud: false,
+    });
   });
 
   it('is kept as it was written, and is off when what was written is not a switch', () => {
@@ -46,6 +49,60 @@ describe('the switch of the memory', () => {
     const patch = SettingsPatchSchema.parse({ memory: { enabled: true } });
     expect(applySettingsPatch(DEFAULT_SETTINGS, patch).memory.enabled).toBe(true);
     expect(SettingsPatchSchema.safeParse({ memory: { enabled: 1 } }).success).toBe(false);
+  });
+});
+
+describe('the switch that lets a cloud model use the memories', () => {
+  const allowed = { ...DEFAULT_SETTINGS, memory: { enabled: false, useWithCloud: true } };
+
+  it('is off in a settings file that has the memory switch but not this one, and off when what was written is not a switch', () => {
+    expect(parseStoredSettings({ memory: { enabled: true } }).memory).toEqual({
+      enabled: true,
+      useWithCloud: false,
+    });
+    expect(parseStoredSettings({ memory: { useWithCloud: 'yes' } }).memory.useWithCloud).toBe(
+      false,
+    );
+  });
+
+  it('is kept as it was written, whatever the memory switch says', () => {
+    expect(parseStoredSettings({ memory: { enabled: false, useWithCloud: true } }).memory).toEqual({
+      enabled: false,
+      useWithCloud: true,
+    });
+    expect(parseStoredSettings({ memory: { enabled: true, useWithCloud: false } }).memory).toEqual({
+      enabled: true,
+      useWithCloud: false,
+    });
+  });
+
+  it('is set by a patch that names it, which leaves the memory switch as it is, and is refused when its value is no switch', () => {
+    const patch = SettingsPatchSchema.parse({ memory: { useWithCloud: true } });
+    expect(patch).toEqual({ memory: { useWithCloud: true } });
+    expect(applySettingsPatch(DEFAULT_SETTINGS, patch).memory).toEqual({
+      enabled: false,
+      useWithCloud: true,
+    });
+    expect(SettingsPatchSchema.safeParse({ memory: { useWithCloud: 1 } }).success).toBe(false);
+    expect(SettingsPatchSchema.safeParse({ memory: { useWithCloud: 'yes' } }).success).toBe(false);
+  });
+
+  it('is turned off by a patch that says false', () => {
+    const patch = SettingsPatchSchema.parse({ memory: { useWithCloud: false } });
+    expect(applySettingsPatch(allowed, patch).memory.useWithCloud).toBe(false);
+  });
+
+  it('is left as it is by a patch that does not name it: one of the memory switch, and one of another section', () => {
+    const memory = SettingsPatchSchema.parse({ memory: { enabled: true } });
+    expect(applySettingsPatch(allowed, memory).memory).toEqual({
+      enabled: true,
+      useWithCloud: true,
+    });
+    const other = SettingsPatchSchema.parse({ general: { theme: 'dark' } });
+    expect(applySettingsPatch(allowed, other).memory).toEqual({
+      enabled: false,
+      useWithCloud: true,
+    });
   });
 });
 
