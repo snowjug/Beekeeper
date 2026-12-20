@@ -640,6 +640,8 @@ All notable changes to Beekeeper are documented here. The format follows
   what the program started could still run. taskkill (which ends itself after ten seconds) is now the only thing that ends the
   program while it is at work. A program that ended by itself (a crash, a closed input) before taskkill walked what it started
   can still leave it running: that is in the notes of the project, and it needs a job object to be closed.
+- **A screen-engine program that was let go of while a Resume was on its way no longer stops the program that took its place when
+  it answers late**; that Resume fails as "not available" (and not as a stop by you, which a task is told differently).
 - **Reading a window, fifth pass.** A read is held to your rules with the title that it came back with, after every wait and
   again before anything is drawn or handed on; titles are compared whole and not as they are shortened; a state that could not
   be read is "not read" and never "none", and two reads are compared by the state of a control only when both gave one; a wait
@@ -657,7 +659,10 @@ All notable changes to Beekeeper are documented here. The format follows
   collapsed sheet of results scrolls only the part that is in sight, so that a control that takes the focus by Tab is seen.
 - **Microphone.** When the microphone is opened and the step after it fails (an audio context that cannot be resumed, a capture
   node that cannot be made), it is let go of at once and the error that failed is reported; before, it stayed on behind an error
-  with nothing that could stop it. Stopping a session lets the microphone go also when a step of the stop fails. A request that a
+  with nothing that could stop it. Stopping a session lets the microphone go also when a step of the stop fails. Opening the
+  assistant, which pauses the wake word, while the wake word is still starting no longer leaves two listeners at the microphone:
+  the pause, turning the wake word off or changing its phrase, model or microphone stops what is starting as it arrives, and a
+  microphone that opens for a start that is no longer wanted is let go of at once. A request that a
   button sends (a command of a card, a suggestion, an entry of the history, an example) ends what the voice loop was doing, as a
   typed request does: while a spoken answer was being listened over, such a request cut the answer and left the microphone open
   and the conversation going, to its limit of ten minutes. The button of the microphone, and the hotkey when it is let go, end a

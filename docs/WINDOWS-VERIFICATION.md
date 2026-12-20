@@ -849,8 +849,12 @@ Turn the wake word on (it needs the small offline model) and leave the assistant
    it on.
 6. If the status of the wake word ever turns to an error while it was listening (the recognizer stops, or its model cannot be
    loaded: this is hard to bring about on purpose, so write down when it happens), the microphone is let go of with it: the
-   microphone icon that Windows shows in the tray is gone and the tray icon of Beekeeper is the idle one. Turning the wake
-   word off and on again listens again.
+   microphone icon that Windows shows in the tray is gone and the tray icon of Beekeeper is the idle one. Turning the wake word
+   off and on again listens again.
+7. Turn the wake word on and open the assistant at once (the hotkey), before the tray reads armed: the Windows microphone
+   indicator shows one listener, and the tray never reads armed while the assistant is open. Do it again with the wake word
+   turned off, and with another phrase chosen, while it is still starting: the microphone that was being opened is let go of
+   as it opens, and nothing arms for a start that is no longer wanted.
 
 ### LV-02: Talk over an answer (Interrupt by talking)
 
