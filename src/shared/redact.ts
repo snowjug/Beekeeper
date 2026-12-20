@@ -29,6 +29,22 @@ const KEY_VALUE = new RegExp(
   'gi',
 );
 const OPENAI_STYLE = /\bsk-[A-Za-z0-9_-]{16,}\b/g;
+/**
+ * The tokens that services give have a shape of their own and are as secret with no name beside them: GitHub, AWS, Slack and Google
+ * keys, a JSON Web Token, and the body of a private key in PEM form (it goes whether or not the end of the block is there).
+ */
+const KNOWN_TOKEN = new RegExp(
+  [
+    '\\bgh[pousr]_[A-Za-z0-9]{30,}(?![A-Za-z0-9])',
+    '\\bgithub_pat_[A-Za-z0-9_]{20,}(?![A-Za-z0-9_])',
+    '\\b(?:AKIA|ASIA)[0-9A-Z]{16}(?![0-9A-Z])',
+    '\\bxox[abprs]-[A-Za-z0-9-]{10,}(?![A-Za-z0-9-])',
+    '\\bAIza[0-9A-Za-z_-]{35}(?![0-9A-Za-z_-])',
+    '\\beyJ[A-Za-z0-9_-]{8,}\\.eyJ[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]*',
+    '-{5}BEGIN [A-Z ]{0,30}PRIVATE KEY-{5}[A-Za-z0-9+/=\\s]{0,8000}',
+  ].join('|'),
+  'g',
+);
 const ACCOUNT_KEY = /AccountKey=[A-Za-z0-9+/=]{20,}/g;
 // Azure Cognitive Services keys are 32 hex characters.
 const HEX_KEY = /\b[a-f0-9]{32}\b/gi;
@@ -38,6 +54,7 @@ function redactPlain(input: string): string {
     .replace(BEARER, (_match, scheme: string) => `${scheme} ${REDACTED}`)
     .replace(KEY_VALUE, (_match, name: string) => `${name}=${REDACTED}`)
     .replace(OPENAI_STYLE, REDACTED)
+    .replace(KNOWN_TOKEN, REDACTED)
     .replace(ACCOUNT_KEY, `AccountKey=${REDACTED}`)
     .replace(HEX_KEY, REDACTED);
 }

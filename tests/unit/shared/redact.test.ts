@@ -282,6 +282,66 @@ describe('redactString, against a credential whose name is quoted or has more in
   });
 });
 
+describe('redactString, against the tokens that services give, which are no less secret for having no name beside them', () => {
+  // Built here, so that no token-shaped text is committed.
+  const run = (length: number, alphabet: string): string =>
+    alphabet.repeat(Math.ceil(length / alphabet.length)).slice(0, length);
+  const TOKENS = [
+    ['a GitHub token', ['ghp', run(36, 'AbCd1234')].join('_')],
+    ['a GitHub token of another kind', ['gho', run(36, 'XyZ9876')].join('_')],
+    ['a fine-grained GitHub token', ['github', 'pat', run(22, 'Ab1'), run(59, 'Cd2')].join('_')],
+    ['an AWS access key id', ['AKIA', run(16, 'ABCDEF0123456789')].join('')],
+    ['an AWS temporary key id', ['ASIA', run(16, 'QRSTUV0123456789')].join('')],
+    ['a Slack token', ['xoxb', '123456789012', run(13, '1234567890'), run(24, 'AbCd')].join('-')],
+    ['a Google API key', ['AIza', run(35, 'Ab_-1x')].join('')],
+    [
+      'a JSON Web Token',
+      [
+        `eyJ${run(20, 'hbGciOiJIUzI1')}`,
+        `eyJ${run(30, 'zdWIiOiIxMjM0')}`,
+        run(43, 'SflKxwRJSMeKKF2QT4'),
+      ].join('.'),
+    ],
+  ] as const;
+
+  it.each(TOKENS)('redacts %s wherever it stands in a text', (_what, token) => {
+    for (const text of [
+      token,
+      `paste ${token} into the box`,
+      `{"value": "${token}"}`,
+      `${token}, then press Enter`,
+      `line one\n${token}\nline three`,
+    ]) {
+      const shown = redactString(text);
+      expect(shown, JSON.stringify(text)).not.toContain(token);
+      expect(shown, JSON.stringify(text)).toContain('[redacted]');
+    }
+  });
+
+  it('redacts a private key in PEM form, the body of it also when the end of it was cut off', () => {
+    const body = run(200, 'MIIEowIBAAKCAQEA0123+/');
+    const block = ['-----BEGIN RSA', 'PRIVATE KEY-----'].join(' ');
+    const end = ['-----END RSA', 'PRIVATE KEY-----'].join(' ');
+    for (const text of [`${block}\n${body}\n${end}`, `${block}\n${body}`]) {
+      const shown = redactString(`before ${text}`);
+      expect(shown).not.toContain(body.slice(0, 40));
+      expect(shown).toContain('[redacted]');
+      expect(shown.startsWith('before ')).toBe(true);
+    }
+  });
+
+  it.each([
+    'ghp is the prefix that GitHub gives to a token',
+    'the key AKIAIOSF is too short to be one',
+    'eyJhbGci.short.parts are not a token',
+    'xoxb-short',
+    'github_pat_ is not a token either',
+    'Slack said xox in the middle of a word: boxoxb-1',
+  ])('leaves text that only looks a little like one alone: %j', (text) => {
+    expect(redactString(text)).toBe(text);
+  });
+});
+
 describe('redactValue', () => {
   it('redacts values under sensitive keys at any depth without mutating the input', () => {
     const input = {
