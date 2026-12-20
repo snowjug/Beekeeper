@@ -1388,6 +1388,47 @@ describe('which stop or takeover the session is in', () => {
     expect(engine.interruptions()).toBeNull();
   });
 
+  describe('when a program that was let go of answers late', () => {
+    /** A program that is let go of is asked to stop, and answers nothing yet: it is still there when its successor begins. */
+    async function letGoWithAnAnswerOnItsWay(
+      ask: (engine: DeskDiveEngine, signal: AbortSignal) => Promise<unknown>,
+    ) {
+      const made = setup();
+      await made.engine.observe(made.signal);
+      made.deskdive.stopAnswer = 'nothing';
+      made.deskdive.hold.add('session_status');
+      made.deskdive.hold.add('session_stop');
+      const asking = ask(made.engine, made.signal);
+      await settle();
+      made.engine.release();
+      await settle();
+      await made.engine.observe(made.signal);
+      const successor = made.engine.interruptions();
+      if (successor === null) throw new Error('the program that took its place was not heard');
+      return { ...made, asking, successor };
+    }
+
+    it('is not heard for the session of the program that took its place: a probe that was on its way', async () => {
+      const { engine, deskdive, asking, successor } = await letGoWithAnAnswerOnItsWay(
+        (made, signal) => made.peek(signal),
+      );
+      deskdive.releaseHeld();
+      // That answer is news of a program that is gone, and of nothing else.
+      await expect(asking).resolves.toBeNull();
+      expect(engine.interruptions()).toBe(successor);
+    });
+
+    it('is not heard for the session of the program that took its place: a look at the state that was on its way', async () => {
+      const { engine, deskdive, asking, successor } = await letGoWithAnAnswerOnItsWay(
+        (made, signal) => made.state(signal),
+      );
+      deskdive.releaseHeld();
+      // Whoever asked is answered by the program that was asked; the session of the next one is not touched by it.
+      await expect(asking).resolves.toBe('ready');
+      expect(engine.interruptions()).toBe(successor);
+    });
+  });
+
   describe('going on again only from the stop that was asked about', () => {
     /** The user stops the session, and the engine hears of it: the stop that a task that begins now meets. */
     async function stoppedByTheUser() {

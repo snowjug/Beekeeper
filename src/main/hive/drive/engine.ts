@@ -314,6 +314,9 @@ export class DeskDiveEngine implements DesktopPort {
         { signal, timeoutMs: this.timeouts.observeMs },
       );
       const status = parseSessionStatus(parseToolResult(raw));
+      // The program that answered is not the one in use any more (it was let go of while the probe was on its way): that
+      // is news of nothing, and the session that is in use now is not the one that it talks about.
+      if (this.client !== client) return null;
       if (this.ownStopping !== null) return this.whileStopping(status);
       this.hear(client, status.state, status.generation);
       return status.state;
@@ -338,8 +341,13 @@ export class DeskDiveEngine implements DesktopPort {
       : null;
   }
 
-  /** Takes note of what the program said of its session. What it said without a generation cannot be counted against. */
+  /**
+   * Takes note of what the program said of its session. What it said without a generation cannot be counted against. A
+   * program that is not the one in use any more (let go of, or replaced) says nothing of the session that is in use: its
+   * successor has a session of its own, and a late answer of the one before must not replace what the successor said.
+   */
   private hear(client: RpcClient, state: EngineState, generation: number | null): void {
+    if (this.client !== client) return;
     this.heard = generation === null ? null : { client, state, generation };
   }
 
