@@ -74,7 +74,8 @@ function setup(
     ai?: Partial<Settings['ai']>;
     guardian?: Partial<Settings['guardian']>;
     turns?: readonly (readonly RunEvent[])[];
-    available?: boolean;
+    /** Whether a model could answer, as a whole or by what the task needs of it (a model that cannot be shown a picture). */
+    available?: boolean | ((runOptions?: RunOptions) => boolean);
     earlier?: readonly string[];
     isPrivate?: boolean;
     drive?: QueenDeps['drive'];
@@ -103,7 +104,11 @@ function setup(
 
   const requests: ChatRequest[] = [];
   const optionsSeen: Array<RunOptions | undefined> = [];
-  const isAvailable = vi.fn((_options?: RunOptions) => options.available ?? true);
+  const isAvailable = vi.fn((asked?: RunOptions) =>
+    typeof options.available === 'function'
+      ? options.available(asked)
+      : (options.available ?? true),
+  );
   const chat = {
     isAvailable,
     // eslint-disable-next-line @typescript-eslint/require-await
@@ -249,6 +254,8 @@ describe('the Queen and the screen', () => {
       onStop?: () => void;
       stopAll?: () => void;
       pollMs?: number;
+      /** Whether a model could answer, as `setup` takes it. */
+      available?: boolean | ((runOptions?: RunOptions) => boolean);
     } = {},
   ) {
     const acts: DesktopAction[] = [];
@@ -308,6 +315,7 @@ describe('the Queen and the screen', () => {
     const built = setup({
       ...(options.turns === undefined ? {} : { turns: options.turns }),
       ...(options.guardian === undefined ? {} : { guardian: options.guardian }),
+      ...(options.available === undefined ? {} : { available: options.available }),
       drive: {
         desktop,
         windows: options.windows ?? windowsOf(() => latest),
@@ -396,6 +404,41 @@ describe('the Queen and the screen', () => {
     await queen.manager.idle();
     expect(names(requests[2])).not.toContain('click');
     expect(names(requests[2])).toContain('use_screen');
+  });
+
+  it('does not offer the tools that bring or need a picture to a task whose model cannot be shown one, and tells it so (p3-code-review 3)', async () => {
+    const seen = [
+      'look_at_screen',
+      'click',
+      'type_text',
+      'press_keys',
+      'scroll',
+      'drag',
+      'point_at',
+    ];
+    const turns = [
+      [call('use_screen', WHY, 'u'), done],
+      [text('I could not do it.'), done],
+    ];
+
+    const blind = withScreen({
+      available: (asked) => !(asked?.needs ?? []).includes('vision'),
+      turns,
+    });
+    blind.queen.port.start(REQUEST);
+    await blind.queen.manager.idle();
+    for (const tool of seen) expect(names(blind.requests[1])).not.toContain(tool);
+    expect(names(blind.requests[1])).toContain('wait');
+    const told = JSON.stringify(blind.requests[1]?.messages);
+    expect(told).toContain('cannot be shown a picture');
+    expect(told).not.toContain('Begin with look_at_screen');
+
+    // A model that can be shown one has them, and is told to begin with a look.
+    const sighted = withScreen({ turns });
+    sighted.queen.port.start(REQUEST);
+    await sighted.queen.manager.idle();
+    for (const tool of seen) expect(names(sighted.requests[1])).toContain(tool);
+    expect(JSON.stringify(sighted.requests[1]?.messages)).toContain('Begin with look_at_screen');
   });
 
   it('asks about a click that the model calls "Continue" when the screen says Send there, though the program in front is allowed and the level is the highest', async () => {

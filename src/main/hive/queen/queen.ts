@@ -169,6 +169,10 @@ export function createQueen(deps: QueenDeps): Queen {
   const stateAtStart = new Map<string, Promise<EngineStart | null>>();
   const screenAllowed = (): boolean =>
     deps.drive?.enabled() === true && deps.settings().guardian.screenAccess !== 'deny';
+  // Whether some model could run the task once a picture is in it: the planner asks for one that is shown pictures as soon as
+  // a picture comes, and a task whose only model for tools cannot be shown one would fail after the screen was used.
+  const canSee = (): boolean =>
+    deps.chat.isAvailable({ ...PLAN_OPTIONS, needs: [...(PLAN_OPTIONS.needs ?? []), 'vision'] });
   const screen =
     deps.drive === undefined
       ? null
@@ -190,6 +194,7 @@ export function createQueen(deps: QueenDeps): Queen {
           // The screen may be taken only while the user allows it: Settings' switch and "Your screen" in Guardian. It
           // is asked again inside every step, because a task that was allowed once goes on after the user took it back.
           mayCapture: screenAllowed,
+          canSee,
           engineAtStart: (taskId) => stateAtStart.get(taskId) ?? Promise.resolve(null),
           // The task owns the engine from its first ask on, whatever that comes to: it is watched for a takeover and
           // kept from the idle release, so a first look that fails does not leave the program running for good.
@@ -226,6 +231,8 @@ export function createQueen(deps: QueenDeps): Queen {
         // The way in is shown until it has been taken, and the tools it opens only after that.
         const open = screen.unlocked(scope.taskId);
         if (tool.name === screen.gateway) return !open;
+        // A model that cannot be shown a picture has no tool that brings or needs one: only what reads a window and waits.
+        if (screen.seeing.includes(tool.name) && !canSee()) return false;
         return open && !(handTools.has(tool.name) && guided());
       },
     },
