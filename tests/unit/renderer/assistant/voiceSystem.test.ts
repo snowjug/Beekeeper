@@ -1207,6 +1207,27 @@ describe('the voice system: a conversation', () => {
     expect(store().conversation).toBe(true);
   });
 
+  it('does not open the microphone for the next request when the natural voice could not make its first sentence, until the voice of Windows that took over has said the answer (c-cor 062026 F2)', async () => {
+    // The natural voice is chosen and its engine is not there: every first sentence is refused.
+    const bed = await boot();
+    bed.submit.mockResolvedValueOnce({ speech: 'It is ten o clock.' });
+    const first = await converse(bed);
+
+    await say(bed, first, 0, 'what time is it');
+
+    expect(bed.fake.inputsOf('speech:synthesize')).toHaveLength(1);
+    expect(bed.synth.speak).toHaveBeenCalledTimes(1);
+    const utterance = bed.synth.speak.mock.calls[0]?.[0];
+    utterance?.onstart?.();
+    // The voice of Windows is saying it: nothing is open to hear it.
+    expect(hoisted.openMic).toHaveBeenCalledTimes(1);
+    expect(ui()).toMatchObject({ listening: false, speaking: true });
+
+    utterance?.onend?.();
+    await settle();
+    expect(hoisted.openMic).toHaveBeenCalledTimes(2);
+  });
+
   it('goes on to the next request at once when the answer has nothing to say', async () => {
     const bed = await boot({ settings: SYSTEM_VOICE });
     const first = await converse(bed);

@@ -115,7 +115,7 @@ describe('NaturalSpeaker', () => {
     expect(bridge.requests.map((request) => request.input.lang)).toEqual(['hi', 'en']);
   });
 
-  it('rejects when the first sentence cannot be synthesised, so the caller can fall back', async () => {
+  it('rejects when the first sentence cannot be synthesised, so the caller can fall back, and does not tell that the speech is over: the voice that takes over tells it', async () => {
     const bridge = controlledBridge();
     const speaker = new NaturalSpeaker(bridge as never);
     const cb = callbacks();
@@ -123,9 +123,13 @@ describe('NaturalSpeaker', () => {
     await flush();
     bridge.requests[0]?.reject(new Error('The natural voice is not installed.'));
     await expect(done).rejects.toThrow('not installed');
-    expect(cb.onEnd).toHaveBeenCalledTimes(1);
+    expect(cb.onEnd).not.toHaveBeenCalled();
     expect(cb.onStart).not.toHaveBeenCalled();
     expect(hoisted.enqueue).not.toHaveBeenCalled();
+    // What was handed to the voice that took over is not told by this one, whatever comes after.
+    speaker.cancel();
+    expect(speaker.speaking).toBe(false);
+    expect(cb.onEnd).not.toHaveBeenCalled();
   });
 
   it('finishes what already plays when a later sentence fails', async () => {

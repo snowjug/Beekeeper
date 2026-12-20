@@ -39,7 +39,8 @@ export class NaturalSpeaker {
 
   /**
    * Resolves when the whole reply has been spoken (or was cancelled). Rejects only when the very
-   * first sentence could not be synthesised, so the caller can fall back to another voice.
+   * first sentence could not be synthesised, so the caller can fall back to another voice; that voice
+   * then owns the callbacks, and the end of the speech is not reported by this one.
    */
   async speak(text: string, options: NaturalSpeakOptions): Promise<void> {
     this.cancel();
@@ -79,7 +80,9 @@ export class NaturalSpeaker {
     } catch (error) {
       if (generation !== this.generation) return;
       if (playing.length === 0) {
-        this.finishIfCurrent(generation);
+        // Nothing was played, and the caller falls back to another voice, which owns the callbacks from here on: the end is told
+        // by that voice when it has said the words, and not now, or whoever waits for the end starts listening over it.
+        this.onEnd = null;
         throw error;
       }
       // A later sentence failed: finish what already plays, skip the rest.
