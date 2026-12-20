@@ -177,6 +177,8 @@ const SECRET_IN_PIECES =
 const TOO_MUCH_TYPED = `Beekeeper does not type more than ${MAX_FIELD_CHARS} characters in one task by itself. Say that the user has to type the rest.`;
 /** What a task is told when the screen is not looked at: only the code of the failure matters, not this text. */
 const WORDS_OF_TAKEOVER = 'The user took over the screen engine during the task.';
+/** Why a task may not act on what it saw when the look that was to replace it failed. */
+const LOOK_FAILED = 'The last look failed, so what you saw may be out of date.';
 /** What a task is told when the window in front is one that is not looked at. It never says which window it is. */
 const OFF_LIMITS = 'The window in front is one Beekeeper never looks at.';
 /** What a task is told when a window that is never looked at is on the screen beside the one in front. */
@@ -1522,6 +1524,8 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
         seen = await seeWindows(taskId, ctx.signal, undefined, monitor);
       } catch (error) {
         met(taskId, error);
+        // The look was to replace what the task saw: that may be out of date now, and is not acted on without a new one.
+        if (looks.of(taskId) !== null) looks.lose(taskId, LOOK_FAILED);
         const words = describeDesktopError(error);
         // A monitor that was asked for may be gone: the way to find out what is there is a look at the whole screen.
         const gone = error instanceof DesktopError && error.code === 'rejected' && monitor !== null;

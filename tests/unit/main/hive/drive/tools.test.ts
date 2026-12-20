@@ -1409,6 +1409,42 @@ describe('acting on the screen', () => {
     expect(other.status).toBe('refused');
   });
 
+  it.each(['timeout', 'crashed', 'rejected', 'unavailable'] as const)(
+    'is refused after a look that failed (%s): what was seen before it may be out of date, and it is not acted on again before a new look',
+    async (code) => {
+      const { run, begin, desktop, approvals } = setup();
+      const task = begin('task-1');
+      await run(task, 'look_at_screen');
+      desktop.observeError = new DesktopError(code, 'raw');
+      expect((await run(task, 'look_at_screen')).status).toBe('failed');
+      // The engine works again, and the task has not looked since.
+      desktop.observeError = null;
+      approvals.asked.length = 0;
+
+      const blind = await run(task, 'click', { x: 0.5, y: 0.5, what: 'Open' });
+
+      expect(blind.status).toBe('refused');
+      expect(blind.observation).toContain('The last look failed');
+      expect(blind.observation).toContain('look_at_screen');
+      expect(approvals.asked).toHaveLength(0);
+      expect(desktop.acts).toEqual([]);
+      expect((await run(task, 'look_at_screen')).status).toBe('done');
+      expect((await run(task, 'click', { x: 0.5, y: 0.5, what: 'Open' })).status).toBe('done');
+    },
+  );
+
+  it('is told to look first, and not that a look failed, when it is the first look that failed: nothing was seen before it', async () => {
+    const { run, begin, desktop } = setup();
+    const task = begin('task-1');
+    desktop.observeError = new DesktopError('unavailable', 'raw');
+    expect((await run(task, 'look_at_screen')).status).toBe('failed');
+    desktop.observeError = null;
+    const blind = await run(task, 'click', { x: 0.5, y: 0.5, what: 'Open' });
+    expect(blind.status).toBe('refused');
+    expect(blind.observation).toContain('Look at the screen first');
+    expect(blind.observation).not.toContain('The last look failed');
+  });
+
   it('asks about the window the user was shown, with where and what, then clicks and shows the result', async () => {
     const { run, begin, approvals, desktop, sleep } = setup();
     const task = begin();
