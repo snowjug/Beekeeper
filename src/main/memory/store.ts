@@ -1,0 +1,218 @@
+/**
+ * The memory as the bar and the page of the settings use it: one list of things that the user said, kept in a sealed file (`MemoryFile`). Every
+ * change is made whole, under one lock, from the reading of the list to the putting of the new file in place, so that a thing that was forgotten is
+ * never brought back by a change that was made from the list as it was, and it is answered only after the file was replaced: "forgotten" is never
+ * said of a thing that is still in the file. A read writes nothing and counts no use.
+ *
+ * Off (the switch of the settings) the assistant neither reads nor writes, which is the assistant's to see (`view().enabled`); here it is only that
+ * nothing is kept. A private session writes nothing and forgets nothing either. The page of the settings may list and forget what the assistant
+ * no longer uses, so a forget is not refused when the switch is off.
+ */
+import {
+  MEMORY_FILE_VERSION,
+  MEMORY_LIMITS,
+  isMemoryText,
+  type MemoryItem,
+  type MemoryKind,
+  type MemoryRefusal,
+  type MemoryResult,
+  type MemoryView,
+} from '@shared/memory/types';
+import {
+  MemoryWriteError,
+  type MemoryFileApi,
+  type MemoryLoad,
+  type MemoryStorePort,
+} from './ports';
+
+export interface MemoryStoreDeps {
+  file: MemoryFileApi;
+  /** A new id for a memory: random, of letters, digits, `-` and `_`, 8 to 64 of them. */
+  newId: () => string;
+  now: () => number;
+  /** The switch of the settings. */
+  enabled: () => boolean;
+  /** A private session is on. */
+  isPrivate: () => boolean;
+  /**
+   * Called when the memory changed: a thing was kept or forgotten, a memory was started again, or a change may or may not have been made. The page of the
+   * settings is told with it. What it does, or throws, is of no concern to the change, which is made and answered all the same.
+   */
+  changed?: () => void;
+}
+
+const encoder = new TextEncoder();
+
+/** How many times a new id is asked for when it is one that a memory has: an id that is random is never that, so this is for a fault. */
+const ID_ATTEMPTS = 3;
+
+const refused = (reason: MemoryRefusal): { ok: false; reason: MemoryRefusal } => ({
+  ok: false,
+  reason,
+});
+
+export class MemoryStore implements MemoryStorePort {
+  /** What the file held when it was read, or what was put in it: null before it is read, and when a write left it in doubt. */
+  private current: MemoryLoad | null = null;
+  /** The end of the operations that are queued: the next one begins when it is over, whatever came of it. */
+  private queue: Promise<unknown> = Promise.resolve();
+  private changes = 0;
+  private seen: { enabled: boolean; isPrivate: boolean } | null = null;
+
+  constructor(private readonly deps: MemoryStoreDeps) {}
+
+  get generation(): number {
+    this.noteMode();
+    return this.changes;
+  }
+
+  view(): MemoryView {
+    this.noteMode();
+    const load = this.known();
+    return {
+      state: load.state,
+      enabled: this.deps.enabled(),
+      private: this.deps.isPrivate(),
+      items: load.state === 'ready' ? [...load.items] : [],
+    };
+  }
+
+  remember(text: string, kind: MemoryKind = 'fact'): Promise<MemoryResult<{ item: MemoryItem }>> {
+    return this.locked(async (): Promise<MemoryResult<{ item: MemoryItem }>> => {
+      if (!this.deps.enabled()) return refused('off');
+      if (this.deps.isPrivate()) return refused('private');
+      if (!isMemoryText(text, MEMORY_LIMITS.textChars)) return refused('invalid');
+      const items = this.itemsToChange();
+      if ('reason' in items) return items;
+      if (items.length >= MEMORY_LIMITS.items) return refused('full');
+      let id = this.deps.newId();
+      for (let attempt = 1; items.some((item) => item.id === id); attempt += 1) {
+        if (attempt >= ID_ATTEMPTS) return refused('write-failed');
+        id = this.deps.newId();
+      }
+      const at = this.deps.now();
+      const item: MemoryItem = { id, version: 1, kind, text, createdAt: at, updatedAt: at };
+      const next = [...items, item];
+      if (sizeOf(next) > MEMORY_LIMITS.fileBytes) return refused('full');
+      return this.put(next, { ok: true, item });
+    });
+  }
+
+  forget(id: string, version: number): Promise<MemoryResult> {
+    return this.locked(async (): Promise<MemoryResult> => {
+      if (this.deps.isPrivate()) return refused('private');
+      const items = this.itemsToChange();
+      if ('reason' in items) return items;
+      const found = items.find((item) => item.id === id);
+      if (found === undefined) return refused('not-found');
+      if (found.version !== version) return refused('stale');
+      // Whatever was made from this memory and is still under way is no longer good, so that is said before the file is changed.
+      this.changes += 1;
+      return this.put(
+        items.filter((item) => item.id !== id),
+        { ok: true },
+      );
+    });
+  }
+
+  forgetAll(): Promise<MemoryResult> {
+    return this.locked(async (): Promise<MemoryResult> => {
+      if (this.deps.isPrivate()) return refused('private');
+      const items = this.itemsToChange();
+      if ('reason' in items) return items;
+      this.changes += 1;
+      // A memory with nothing in it has nothing to forget, and no file is made for that.
+      return items.length === 0 ? { ok: true } : this.put([], { ok: true });
+    });
+  }
+
+  startFresh(): Promise<MemoryResult> {
+    return this.locked((): MemoryResult => {
+      if (this.deps.isPrivate()) return refused('private');
+      const load = this.known();
+      // The files of a memory that is ready, or that is not there, are not put aside: only one that cannot be had.
+      if (load.state !== 'locked' && load.state !== 'damaged') return refused('invalid');
+      try {
+        this.deps.file.startFresh();
+      } catch {
+        return refused('write-failed');
+      }
+      this.changes += 1;
+      this.current = { state: 'absent' };
+      this.notice();
+      return { ok: true };
+    });
+  }
+
+  /** Runs `operation` when the ones before it are over: one at a time, each from the memory as the one before it left it. */
+  private locked<Result>(operation: () => Result | Promise<Result>): Promise<Result> {
+    const run = this.queue.then(() => {
+      this.noteMode();
+      return operation();
+    });
+    this.queue = run.catch(() => undefined);
+    return run;
+  }
+
+  /** What the file holds. It is read the first time, and again when it could not be read. */
+  private known(): MemoryLoad {
+    if (this.current === null || this.current.state === 'unavailable') {
+      this.current = this.deps.file.load();
+    }
+    return this.current;
+  }
+
+  /** The memories to make a change from, or why none can be made. */
+  private itemsToChange(): readonly MemoryItem[] | { ok: false; reason: MemoryRefusal } {
+    const load = this.known();
+    if (load.state === 'ready') return load.items;
+    if (load.state === 'absent') return [];
+    return refused(load.state);
+  }
+
+  /** Puts the memories in the file, and says `done` when that is over, or why it is not. */
+  private async put<Done extends object>(
+    items: readonly MemoryItem[],
+    done: { ok: true } & Done,
+  ): Promise<MemoryResult<Done>> {
+    try {
+      await this.deps.file.commit(items);
+    } catch (error) {
+      if (error instanceof MemoryWriteError && error.kind === 'unknown-outcome') {
+        // The file may or may not have been replaced: it is read again the next time, and what it holds is what is.
+        this.current = null;
+        this.notice();
+        return refused('unknown-outcome');
+      }
+      return refused('write-failed');
+    }
+    this.current = { state: 'ready', items: [...items] };
+    this.notice();
+    return done;
+  }
+
+  /** Says that the memory changed. What the one who is told does with it is its own concern. */
+  private notice(): void {
+    try {
+      this.deps.changed?.();
+    } catch {
+      // A page that cannot be told is not a reason for a change that was made not to be answered.
+    }
+  }
+
+  /** What the memory was last used under is noted, and a change of it (the switch, a private session) makes what was begun before it stale. */
+  private noteMode(): void {
+    const enabled = this.deps.enabled();
+    const isPrivate = this.deps.isPrivate();
+    const before = this.seen;
+    this.seen = { enabled, isPrivate };
+    if (before !== null && (before.enabled !== enabled || before.isPrivate !== isPrivate)) {
+      this.changes += 1;
+    }
+  }
+}
+
+/** The bytes of the file as they will be once it is opened: what the limit of its size is of. */
+function sizeOf(items: readonly MemoryItem[]): number {
+  return encoder.encode(JSON.stringify({ version: MEMORY_FILE_VERSION, items })).length;
+}

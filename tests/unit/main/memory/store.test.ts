@@ -1,0 +1,710 @@
+import { describe, expect, it } from 'vitest';
+import { MEMORY_LIMITS, MemoryFileSchema, type MemoryItem } from '@shared/memory/types';
+import {
+  MemoryWriteError,
+  type MemoryFileApi,
+  type MemoryLoad,
+} from '../../../../src/main/memory/ports';
+import { MemoryStore } from '../../../../src/main/memory/store';
+
+/** A sealed file that is a list in memory, which a test can make fail, make slow, or leave in doubt. */
+class FakeFile implements MemoryFileApi {
+  /** What the file holds on disk. */
+  stored: MemoryItem[] | null = null;
+  /** What `load` says when it is not what the file holds. */
+  load_: MemoryLoad | null = null;
+  loads = 0;
+  commits: MemoryItem[][] = [];
+  freshened = 0;
+  /** How a commit goes: after how long, and whether it fails (before the file is replaced), or fails with the file replaced. */
+  delay = 0;
+  fail: 'none' | 'io' | 'sealing' | 'unknown-outcome' = 'none';
+  /** The fate of the next commits, one for each, before `fail` is looked at: a request that is queued is made after the test went on. */
+  script: Array<'none' | 'io' | 'sealing' | 'unknown-outcome'> = [];
+  failStartFresh = false;
+  /** What the commit in flight saw of the world when it began: how many were in flight at once, at most. */
+  active = 0;
+  mostActive = 0;
+  /** A hook that runs as a commit begins. */
+  onCommit: (() => void) | null = null;
+
+  load(): MemoryLoad {
+    this.loads += 1;
+    if (this.load_ !== null) return this.load_;
+    return this.stored === null ? { state: 'absent' } : { state: 'ready', items: [...this.stored] };
+  }
+
+  async commit(items: readonly MemoryItem[]): Promise<void> {
+    this.active += 1;
+    this.mostActive = Math.max(this.mostActive, this.active);
+    try {
+      this.onCommit?.();
+      this.commits.push([...items]);
+      const fate = this.script.shift() ?? this.fail;
+      if (this.delay > 0) await new Promise((resolve) => setTimeout(resolve, this.delay));
+      if (fate === 'io') throw new MemoryWriteError('io', 'disk full');
+      if (fate === 'sealing') throw new MemoryWriteError('sealing', 'no sealing');
+      this.stored = [...items];
+      this.load_ = null;
+      if (fate === 'unknown-outcome') throw new MemoryWriteError('unknown-outcome', 'maybe');
+    } finally {
+      this.active -= 1;
+    }
+  }
+
+  startFresh(): void {
+    if (this.failStartFresh) throw new MemoryWriteError('io', 'cannot move');
+    this.freshened += 1;
+    this.stored = null;
+    this.load_ = null;
+  }
+}
+
+interface World {
+  file: FakeFile;
+  store: MemoryStore;
+  mode: { enabled: boolean; isPrivate: boolean };
+  clock: { at: number };
+  /** How many times the store said that the memory changed, and what the memory held when it said so. */
+  changes: string[][];
+}
+
+function setup(options: { changed?: () => void } = {}): World {
+  const file = new FakeFile();
+  const mode = { enabled: true, isPrivate: false };
+  const clock = { at: 1_000 };
+  const changes: string[][] = [];
+  let ids = 0;
+  const store: MemoryStore = new MemoryStore({
+    file,
+    newId: () => `memory-${String((ids += 1)).padStart(6, '0')}`,
+    now: () => clock.at,
+    enabled: () => mode.enabled,
+    isPrivate: () => mode.isPrivate,
+    changed: () => {
+      changes.push(store.view().items.map((item) => item.text));
+      options.changed?.();
+    },
+  });
+  return { file, store, mode, clock, changes };
+}
+
+const REFUSALS = ['locked', 'damaged', 'unavailable'] as const;
+
+describe('MemoryStore: what it holds', () => {
+  it('has nothing, and has not been written, until something is remembered', () => {
+    const { store, file } = setup();
+    expect(store.view()).toEqual({ state: 'absent', enabled: true, private: false, items: [] });
+    expect(file.commits).toEqual([]);
+  });
+
+  it('reads the file once, and not at every look', () => {
+    const { store, file } = setup();
+    store.view();
+    store.view();
+    expect(file.loads).toBe(1);
+  });
+
+  it('shows what the file holds, in the order that it was kept, and a copy of it', () => {
+    const { store, file } = setup();
+    file.stored = [
+      { id: 'memory-aaaa', version: 1, kind: 'fact', text: 'one', createdAt: 1, updatedAt: 1 },
+      { id: 'memory-bbbb', version: 2, kind: 'note', text: 'two', createdAt: 2, updatedAt: 3 },
+    ];
+    const view = store.view();
+    expect(view.state).toBe('ready');
+    expect(view.items.map((item) => item.text)).toEqual(['one', 'two']);
+    view.items.pop();
+    expect(store.view().items).toHaveLength(2);
+  });
+
+  it.each(['locked', 'damaged', 'unavailable'] as const)(
+    'shows no memories at all when the file is %s',
+    (state) => {
+      const { store, file } = setup();
+      file.load_ = state === 'damaged' ? { state, reason: 'tag' } : { state };
+      expect(store.view()).toMatchObject({ state, items: [] });
+    },
+  );
+
+  it('reads a file that could not be read again the next time: it may be free by then', () => {
+    const { store, file } = setup();
+    file.load_ = { state: 'unavailable' };
+    expect(store.view().state).toBe('unavailable');
+    file.load_ = null;
+    expect(store.view().state).toBe('absent');
+    expect(file.loads).toBe(2);
+  });
+
+  it('says what the switch and the private session are, and lists the memory whichever they are', async () => {
+    const { store, mode } = setup();
+    await store.remember('I prefer Edge');
+    mode.enabled = false;
+    mode.isPrivate = true;
+    expect(store.view()).toMatchObject({ enabled: false, private: true });
+    expect(store.view().items).toHaveLength(1);
+  });
+});
+
+describe('MemoryStore: remembering', () => {
+  it('keeps a thing as a fact of version 1, made at the time of the request, and answers after the file holds it', async () => {
+    const { store, file, clock } = setup();
+    clock.at = 123_456;
+    const result = await store.remember('my cat is Mo');
+    expect(result).toEqual({
+      ok: true,
+      item: {
+        id: 'memory-000001',
+        version: 1,
+        kind: 'fact',
+        text: 'my cat is Mo',
+        createdAt: 123_456,
+        updatedAt: 123_456,
+      },
+    });
+    expect(file.stored).toEqual([(result as { item: MemoryItem }).item]);
+    expect(store.view().items).toEqual(file.stored);
+  });
+
+  it('keeps the kind that it is told, and each one after the others', async () => {
+    const { store } = setup();
+    await store.remember('one', 'preference');
+    await store.remember('two', 'note');
+    expect(store.view().items.map((item) => [item.text, item.kind])).toEqual([
+      ['one', 'preference'],
+      ['two', 'note'],
+    ]);
+  });
+
+  it('writes a file that the schema of the file accepts', async () => {
+    const { store, file } = setup();
+    await store.remember('one');
+    await store.remember('two');
+    expect(MemoryFileSchema.safeParse({ version: 1, items: file.stored }).success).toBe(true);
+  });
+
+  it.each([
+    ['nothing', ''],
+    ['a blank', ' '],
+    ['a space at the start', ' a'],
+    ['a space at the end', 'a '],
+    ['two lines', 'a\nb'],
+    ['a tab', 'a\tb'],
+    ['a line separator', 'a\u2028b'],
+    ['more than 300 characters', 'a'.repeat(MEMORY_LIMITS.textChars + 1)],
+  ])('does not keep %s: it is not one line of text', async (_what, text) => {
+    const { store, file } = setup();
+    expect(await store.remember(text)).toEqual({ ok: false, reason: 'invalid' });
+    expect(file.commits).toEqual([]);
+  });
+
+  it('keeps a text of exactly 300 characters', async () => {
+    const { store } = setup();
+    expect(await store.remember('a'.repeat(MEMORY_LIMITS.textChars))).toMatchObject({ ok: true });
+  });
+
+  it('keeps nothing when the switch is off, whatever else is true, and does not touch the file', async () => {
+    const { store, file, mode } = setup();
+    mode.enabled = false;
+    expect(await store.remember('one')).toEqual({ ok: false, reason: 'off' });
+    expect(file.commits).toEqual([]);
+    expect(file.loads).toBe(0);
+  });
+
+  it('keeps nothing in a private session', async () => {
+    const { store, file, mode } = setup();
+    mode.isPrivate = true;
+    expect(await store.remember('one')).toEqual({ ok: false, reason: 'private' });
+    expect(file.commits).toEqual([]);
+  });
+
+  it.each(REFUSALS)(
+    'keeps nothing when the file is %s, and writes nothing over it',
+    async (state) => {
+      const { store, file } = setup();
+      file.load_ = state === 'damaged' ? { state, reason: 'tag' } : { state };
+      expect(await store.remember('one')).toEqual({ ok: false, reason: state });
+      expect(file.commits).toEqual([]);
+    },
+  );
+
+  it('keeps the 500th thing and no more than 500, and says that it is full', async () => {
+    const { store, file } = setup();
+    file.stored = Array.from({ length: MEMORY_LIMITS.items - 1 }, (_, at) => ({
+      id: `memory-${String(at).padStart(6, '0')}x`,
+      version: 1,
+      kind: 'fact' as const,
+      text: `thing ${at}`,
+      createdAt: at,
+      updatedAt: at,
+    }));
+    expect(await store.remember('the last that fits')).toMatchObject({ ok: true });
+    expect(store.view().items).toHaveLength(MEMORY_LIMITS.items);
+    file.commits = [];
+    expect(await store.remember('one more')).toEqual({ ok: false, reason: 'full' });
+    expect(file.commits).toEqual([]);
+  });
+
+  it('says that it is full when the file would be larger than it may be, though there are fewer than 500', async () => {
+    const { store, file } = setup();
+    // Each takes three bytes a character in the file: 300 of them, about 900 bytes, so some 280 fill 256 KB.
+    const long = '\u0915'.repeat(MEMORY_LIMITS.textChars);
+    let kept = 0;
+    for (; kept < MEMORY_LIMITS.items; kept += 1) {
+      const result = await store.remember(long);
+      if (!result.ok) {
+        expect(result.reason).toBe('full');
+        break;
+      }
+    }
+    expect(kept).toBeGreaterThan(200);
+    expect(kept).toBeLessThan(MEMORY_LIMITS.items);
+    expect(
+      new TextEncoder().encode(JSON.stringify({ version: 1, items: file.stored })).length,
+    ).toBeLessThanOrEqual(MEMORY_LIMITS.fileBytes);
+  });
+
+  it('gives each thing an id of its own', async () => {
+    const { store } = setup();
+    await store.remember('one');
+    await store.remember('two');
+    const ids = store.view().items.map((item) => item.id);
+    expect(new Set(ids).size).toBe(2);
+  });
+
+  it('does not keep a thing under an id that another has, and says that it could not', async () => {
+    const file = new FakeFile();
+    const store = new MemoryStore({
+      file,
+      newId: () => 'memory-same-id',
+      now: () => 1,
+      enabled: () => true,
+      isPrivate: () => false,
+    });
+    expect(await store.remember('one')).toMatchObject({ ok: true });
+    expect(await store.remember('two')).toEqual({ ok: false, reason: 'write-failed' });
+    expect(store.view().items).toHaveLength(1);
+  });
+
+  it('asks for another id when the one that it was given is taken, and keeps the thing under that', async () => {
+    const file = new FakeFile();
+    const ids = ['memory-same-id', 'memory-same-id', 'memory-other-id'];
+    const store = new MemoryStore({
+      file,
+      newId: () => ids.shift() ?? 'memory-spare-id',
+      now: () => 1,
+      enabled: () => true,
+      isPrivate: () => false,
+    });
+    await store.remember('one');
+    expect(await store.remember('two')).toMatchObject({
+      ok: true,
+      item: { id: 'memory-other-id' },
+    });
+    expect(store.view().items.map((item) => item.id)).toEqual([
+      'memory-same-id',
+      'memory-other-id',
+    ]);
+  });
+
+  it.each(['io', 'sealing'] as const)(
+    'says that it could not save, and shows the memory as it was, when the file fails: %s',
+    async (fail) => {
+      const { store, file } = setup();
+      await store.remember('one');
+      file.fail = fail;
+      expect(await store.remember('two')).toEqual({ ok: false, reason: 'write-failed' });
+      expect(store.view().items.map((item) => item.text)).toEqual(['one']);
+      file.fail = 'none';
+      expect(await store.remember('three')).toMatchObject({ ok: true });
+      expect(store.view().items.map((item) => item.text)).toEqual(['one', 'three']);
+    },
+  );
+
+  it('does not say that it saved, or that it did not, when the file may have been replaced: it reads the file again', async () => {
+    const { store, file } = setup();
+    await store.remember('one');
+    file.fail = 'unknown-outcome';
+    expect(await store.remember('two')).toEqual({ ok: false, reason: 'unknown-outcome' });
+    file.fail = 'none';
+    // The file was replaced: what it holds is what the memory is.
+    expect(store.view().items.map((item) => item.text)).toEqual(['one', 'two']);
+  });
+});
+
+describe('MemoryStore: forgetting', () => {
+  async function withThree() {
+    const world = setup();
+    const kept: MemoryItem[] = [];
+    for (const text of ['one', 'two', 'three']) {
+      const result = await world.store.remember(text);
+      if (result.ok) kept.push(result.item);
+    }
+    world.file.commits = [];
+    return { ...world, kept };
+  }
+
+  it('forgets the one that is named by its id and the version that was seen, and answers after the file holds the rest', async () => {
+    const { store, file, kept } = await withThree();
+    const [, second] = kept;
+    expect(await store.forget(second?.id ?? '', 1)).toEqual({ ok: true });
+    expect(file.stored?.map((item) => item.text)).toEqual(['one', 'three']);
+    expect(store.view().items.map((item) => item.text)).toEqual(['one', 'three']);
+  });
+
+  it('says that a memory that is gone is not found, and does not write', async () => {
+    const { store, file } = await withThree();
+    expect(await store.forget('memory-nothing', 1)).toEqual({ ok: false, reason: 'not-found' });
+    expect(file.commits).toEqual([]);
+  });
+
+  it('does not forget a memory whose version is not the one that was seen', async () => {
+    const { store, file, kept } = await withThree();
+    const [first] = kept;
+    expect(await store.forget(first?.id ?? '', 2)).toEqual({ ok: false, reason: 'stale' });
+    expect(file.commits).toEqual([]);
+    expect(store.view().items).toHaveLength(3);
+  });
+
+  it('forgets nothing in a private session', async () => {
+    const { store, file, mode, kept } = await withThree();
+    mode.isPrivate = true;
+    expect(await store.forget(kept[0]?.id ?? '', 1)).toEqual({ ok: false, reason: 'private' });
+    expect(await store.forgetAll()).toEqual({ ok: false, reason: 'private' });
+    expect(file.commits).toEqual([]);
+  });
+
+  it('forgets when the switch is off: the page may delete what the assistant no longer uses', async () => {
+    const { store, mode, kept } = await withThree();
+    mode.enabled = false;
+    expect(await store.forget(kept[0]?.id ?? '', 1)).toEqual({ ok: true });
+    expect(await store.forgetAll()).toEqual({ ok: true });
+    expect(store.view().items).toEqual([]);
+  });
+
+  it.each(REFUSALS)('forgets nothing when the file is %s', async (state) => {
+    const { store, file } = setup();
+    file.load_ = state === 'damaged' ? { state, reason: 'tag' } : { state };
+    expect(await store.forget('memory-aaaa', 1)).toEqual({ ok: false, reason: state });
+    expect(await store.forgetAll()).toEqual({ ok: false, reason: state });
+    expect(file.commits).toEqual([]);
+  });
+
+  it('keeps what it was told to forget when the file cannot be written, and says so', async () => {
+    const { store, file, kept } = await withThree();
+    file.fail = 'io';
+    expect(await store.forget(kept[0]?.id ?? '', 1)).toEqual({ ok: false, reason: 'write-failed' });
+    expect(store.view().items).toHaveLength(3);
+    expect(file.stored).toHaveLength(3);
+  });
+
+  it('says that it is not sure when the file may have been replaced, and then shows what the file holds', async () => {
+    const { store, file, kept } = await withThree();
+    file.fail = 'unknown-outcome';
+    expect(await store.forget(kept[0]?.id ?? '', 1)).toEqual({
+      ok: false,
+      reason: 'unknown-outcome',
+    });
+    file.fail = 'none';
+    expect(store.view().items.map((item) => item.text)).toEqual(['two', 'three']);
+  });
+
+  it('forgets all of them in one write', async () => {
+    const { store, file } = await withThree();
+    expect(await store.forgetAll()).toEqual({ ok: true });
+    expect(file.commits).toEqual([[]]);
+    expect(store.view().items).toEqual([]);
+  });
+
+  it('has nothing to forget when it is empty, and makes no file for that', async () => {
+    const { store, file } = setup();
+    expect(await store.forgetAll()).toEqual({ ok: true });
+    expect(file.commits).toEqual([]);
+  });
+
+  it('says the number of the generation before the file is changed, so that what was made from the memory is stale by then', async () => {
+    const { store, file, kept } = await withThree();
+    const before = store.generation;
+    let seen = -1;
+    file.onCommit = () => {
+      seen = store.generation;
+    };
+    await store.forget(kept[0]?.id ?? '', 1);
+    expect(seen).toBe(before + 1);
+  });
+});
+
+describe('MemoryStore: starting fresh', () => {
+  it.each([
+    ['locked', { state: 'locked' }],
+    ['damaged', { state: 'damaged', reason: 'tag' }],
+  ] as const)(
+    'puts the files of a memory that is %s aside, and begins again',
+    async (_state, load) => {
+      const { store, file } = setup();
+      file.load_ = load;
+      store.view();
+      expect(await store.startFresh()).toEqual({ ok: true });
+      expect(file.freshened).toBe(1);
+      expect(store.view()).toMatchObject({ state: 'absent', items: [] });
+      expect(await store.remember('one')).toMatchObject({ ok: true });
+    },
+  );
+
+  it.each<[string, MemoryLoad]>([
+    ['a memory that is ready', { state: 'ready', items: [] }],
+    ['a memory that is not there', { state: 'absent' }],
+    ['a memory that cannot be reached for now', { state: 'unavailable' }],
+  ])('does not put the files aside of %s', async (_what, load) => {
+    const { store, file } = setup();
+    file.load_ = load;
+    expect(await store.startFresh()).toEqual({ ok: false, reason: 'invalid' });
+    expect(file.freshened).toBe(0);
+  });
+
+  it('does not start fresh in a private session', async () => {
+    const { store, file, mode } = setup();
+    file.load_ = { state: 'locked' };
+    mode.isPrivate = true;
+    expect(await store.startFresh()).toEqual({ ok: false, reason: 'private' });
+    expect(file.freshened).toBe(0);
+  });
+
+  it('says that it could not, and leaves the memory as it was, when the files cannot be put aside', async () => {
+    const { store, file } = setup();
+    file.load_ = { state: 'locked' };
+    file.failStartFresh = true;
+    expect(await store.startFresh()).toEqual({ ok: false, reason: 'write-failed' });
+    expect(store.view().state).toBe('locked');
+  });
+
+  it('makes what was begun before it stale', async () => {
+    const { store, file } = setup();
+    file.load_ = { state: 'locked' };
+    const before = store.generation;
+    await store.startFresh();
+    expect(store.generation).toBe(before + 1);
+  });
+});
+
+describe('MemoryStore: one change at a time', () => {
+  it('makes the changes of the requests one after the other, each from the memory as the one before it left it', async () => {
+    const { store, file } = setup();
+    file.delay = 5;
+    const results = await Promise.all([
+      store.remember('one'),
+      store.remember('two'),
+      store.remember('three'),
+    ]);
+    expect(results.every((result) => result.ok)).toBe(true);
+    expect(file.mostActive).toBe(1);
+    expect(store.view().items.map((item) => item.text)).toEqual(['one', 'two', 'three']);
+    expect(file.stored?.map((item) => item.text)).toEqual(['one', 'two', 'three']);
+  });
+
+  it('does not bring back what was forgotten by a change that was made from the memory as it was: nothing is lost or revived', async () => {
+    const { store, file } = setup();
+    const first = await store.remember('one');
+    file.delay = 5;
+    const id = first.ok ? first.item.id : '';
+    const [forgot, kept] = await Promise.all([store.forget(id, 1), store.remember('two')]);
+    expect(forgot).toEqual({ ok: true });
+    expect(kept).toMatchObject({ ok: true });
+    expect(store.view().items.map((item) => item.text)).toEqual(['two']);
+    expect(file.stored?.map((item) => item.text)).toEqual(['two']);
+  });
+
+  it('does not let a change that fails keep the ones after it from being made', async () => {
+    const { store, file } = setup();
+    file.script = ['io'];
+    const failing = store.remember('one');
+    const next = store.remember('two');
+    expect(await failing).toEqual({ ok: false, reason: 'write-failed' });
+    expect(await next).toMatchObject({ ok: true });
+    expect(store.view().items.map((item) => item.text)).toEqual(['two']);
+  });
+
+  it('does not let a change that throws keep the ones after it from being made either', async () => {
+    const file = new FakeFile();
+    let asked = 0;
+    const store = new MemoryStore({
+      file,
+      newId: () => {
+        asked += 1;
+        if (asked === 1) throw new Error('no random numbers');
+        return `memory-${asked}-id`;
+      },
+      now: () => 1,
+      enabled: () => true,
+      isPrivate: () => false,
+    });
+    const throwing = store.remember('one');
+    const next = store.remember('two');
+    await expect(throwing).rejects.toThrow('no random numbers');
+    expect(await next).toMatchObject({ ok: true });
+    expect(store.view().items.map((item) => item.text)).toEqual(['two']);
+  });
+
+  it('looks at the switch and at the private session when a change is made, and not when it was asked for', async () => {
+    const { store, file, mode } = setup();
+    file.delay = 5;
+    const slow = store.remember('one');
+    const waiting = store.remember('two');
+    // The first is in its commit by now, and the second waits for it.
+    await new Promise((resolve) => setTimeout(resolve, 1));
+    mode.enabled = false;
+    expect(await slow).toMatchObject({ ok: true });
+    expect(await waiting).toEqual({ ok: false, reason: 'off' });
+    expect(file.stored?.map((item) => item.text)).toEqual(['one']);
+  });
+});
+
+describe('MemoryStore: saying that the memory changed', () => {
+  it('says so once for each thing that was kept or forgotten, when the file already holds it', async () => {
+    const { store, changes } = setup();
+    const first = await store.remember('one');
+    await store.remember('two');
+    expect(changes).toEqual([['one'], ['one', 'two']]);
+    await store.forget(first.ok ? first.item.id : '', 1);
+    expect(changes.at(-1)).toEqual(['two']);
+    await store.forgetAll();
+    expect(changes.at(-1)).toEqual([]);
+    expect(changes).toHaveLength(4);
+  });
+
+  it('says nothing for a request that was refused or that failed, since nothing changed', async () => {
+    const { store, file, mode, changes } = setup();
+    await store.remember('one');
+    changes.length = 0;
+    expect(await store.forget('memory-nothing', 1)).toMatchObject({ ok: false });
+    expect(await store.remember('a\nb')).toMatchObject({ ok: false });
+    file.script = ['io'];
+    expect(await store.remember('two')).toMatchObject({ ok: false });
+    mode.isPrivate = true;
+    expect(await store.remember('three')).toMatchObject({ ok: false });
+    expect(await store.forgetAll()).toMatchObject({ ok: false });
+    expect(changes).toEqual([]);
+  });
+
+  it('says nothing for a forget of all of it when there was nothing to forget', async () => {
+    const { store, changes } = setup();
+    await store.forgetAll();
+    expect(changes).toEqual([]);
+  });
+
+  it('says so when the file may or may not have been replaced, with what the file holds', async () => {
+    const { store, file, changes } = setup();
+    file.script = ['unknown-outcome'];
+    expect(await store.remember('one')).toEqual({ ok: false, reason: 'unknown-outcome' });
+    expect(changes).toEqual([['one']]);
+  });
+
+  it('says so when a memory that could not be opened is started again', async () => {
+    const { store, file, changes } = setup();
+    file.load_ = { state: 'locked' };
+    store.view();
+    expect(await store.startFresh()).toEqual({ ok: true });
+    expect(changes).toEqual([[]]);
+  });
+
+  it('does not let a notice that throws take the answer with it, or keep the changes after it from being made', async () => {
+    const { store } = setup({
+      changed: () => {
+        throw new Error('the window is gone');
+      },
+    });
+    expect(await store.remember('one')).toMatchObject({ ok: true });
+    expect(await store.remember('two')).toMatchObject({ ok: true });
+    expect(store.view().items).toHaveLength(2);
+  });
+});
+
+describe('MemoryStore: the generation', () => {
+  it('goes up at every forget, forget all and start fresh, and at no remember or look', async () => {
+    const { store } = setup();
+    const start = store.generation;
+    const first = await store.remember('one');
+    await store.remember('two');
+    store.view();
+    expect(store.generation).toBe(start);
+    await store.forget(first.ok ? first.item.id : '', 1);
+    expect(store.generation).toBe(start + 1);
+    await store.forgetAll();
+    expect(store.generation).toBe(start + 2);
+  });
+
+  it('goes up when the switch is turned, and when a private session begins or ends', () => {
+    const { store, mode } = setup();
+    const start = store.generation;
+    mode.enabled = false;
+    expect(store.generation).toBe(start + 1);
+    mode.isPrivate = true;
+    expect(store.generation).toBe(start + 2);
+    mode.isPrivate = false;
+    mode.enabled = true;
+    expect(store.generation).toBe(start + 3);
+    expect(store.generation).toBe(start + 3);
+  });
+
+  it('does not go up for a forget that was refused', async () => {
+    const { store } = setup();
+    const start = store.generation;
+    await store.forget('memory-nothing', 1);
+    expect(store.generation).toBe(start);
+  });
+});
+
+/** A generator of numbers from a seed, so that a failure can be run again. */
+function seeded(seed: number): () => number {
+  let state = seed >>> 0;
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let mixed = Math.imul(state ^ (state >>> 15), 1 | state);
+    mixed = (mixed + Math.imul(mixed ^ (mixed >>> 7), 61 | mixed)) ^ mixed;
+    return ((mixed ^ (mixed >>> 14)) >>> 0) / 4_294_967_296;
+  };
+}
+
+describe('MemoryStore: a run of changes that go wrong now and then, against a list kept by hand', () => {
+  it.each([1, 2, 3, 4, 5, 6])(
+    'keeps the file and the memory the list that was kept by hand: seed %i',
+    async (seed) => {
+      const random = seeded(seed);
+      const { store, file } = setup();
+      let model: string[] = [];
+      const steps: string[] = [];
+      try {
+        for (let step = 0; step < 120; step += 1) {
+          const roll = random();
+          file.fail = random() < 0.15 ? (random() < 0.5 ? 'io' : 'unknown-outcome') : 'none';
+          const ids = store.view().items;
+          if (roll < 0.55) {
+            const text = `thing ${step}`;
+            steps.push(`remember ${text} fail=${file.fail}`);
+            const result = await store.remember(text);
+            if (result.ok) model = [...model, text];
+            else if (result.reason === 'unknown-outcome') model = [...model, text];
+          } else if (roll < 0.9 && ids.length > 0) {
+            const target = ids[Math.floor(random() * ids.length)];
+            steps.push(`forget ${target?.text ?? ''} fail=${file.fail}`);
+            const result = await store.forget(target?.id ?? '', target?.version ?? 0);
+            if (result.ok || (!result.ok && result.reason === 'unknown-outcome')) {
+              model = model.filter((text) => text !== target?.text);
+            }
+          } else {
+            steps.push(`forgetAll fail=${file.fail}`);
+            const result = await store.forgetAll();
+            if (result.ok || (!result.ok && result.reason === 'unknown-outcome')) model = [];
+          }
+          file.fail = 'none';
+          expect(store.view().items.map((item) => item.text)).toEqual(model);
+          expect((file.stored ?? []).map((item) => item.text)).toEqual(model);
+          const ours = store.view().items.map((item) => item.id);
+          expect(new Set(ours).size).toBe(ours.length);
+        }
+      } catch (error) {
+        throw new Error(`seed ${seed}, after: ${steps.slice(-6).join(' | ')}`, { cause: error });
+      }
+    },
+  );
+});
