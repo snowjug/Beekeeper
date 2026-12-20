@@ -1,17 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { INPUT_SIZE, type Win32Input } from '@main/system/inputInjector';
 import { createInputRelease, letGoOfHeldInput } from '@main/system/inputRelease';
-import type { KoffiLike } from '@main/system/win32';
+import { DOWN, fakeKoffi, UP } from '../../support/fakeKoffi';
 
 const VK_LBUTTON = 0x01;
 const VK_RBUTTON = 0x02;
 const VK_LSHIFT = 0xa0;
 const VK_RCONTROL = 0xa3;
 const VK_LWIN = 0x5b;
-
-/** What GetAsyncKeyState says for a key that is down (the high bit of a 16-bit value, so a negative number) and for one that is up. */
-const DOWN = -32768;
-const UP = 0;
 
 function fakeWin32(states: Readonly<Record<number, number>>) {
   const sent: { count: number; inputs: Buffer; size: number }[] = [];
@@ -81,27 +77,6 @@ describe('letting go of what a program that was killed left pressed', () => {
     expect(inputAt(buffer, 1)).toMatchObject({ type: 1, vk: VK_LSHIFT, keyFlags: 0x0002 });
   });
 });
-
-/** koffi as the two functions of user32 are bound through it: `SendInput` is the one that records what is sent. */
-function fakeKoffi(states: Readonly<Record<number, number>>) {
-  const sent: { count: number; inputs: Buffer; size: number }[] = [];
-  const libraries: string[] = [];
-  const koffi: KoffiLike = {
-    load: (library) => {
-      libraries.push(library);
-      return {
-        func: (definition) =>
-          definition.includes('SendInput')
-            ? (count: number, inputs: Buffer, size: number) => {
-                sent.push({ count, inputs, size });
-                return count;
-              }
-            : (vk: number) => states[vk] ?? UP,
-      };
-    },
-  };
-  return { koffi, sent, libraries };
-}
 
 describe('the release that the screen engine is given', () => {
   it('loads the native module at the first call and lets go of what Windows says is down, through user32', async () => {

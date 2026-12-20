@@ -6,6 +6,8 @@ import { createGuardianCore } from '@main/guardian';
 import { EmergencyStop } from '@main/guardian/stop';
 import { DeskDiveEngine } from '@main/hive/drive/engine';
 import { holdQuitForEngine, screenEngineStop } from '@main/hive/drive/stopping';
+import { createInputRelease } from '@main/system/inputRelease';
+import { DOWN, fakeKoffi } from '../../../support/fakeKoffi';
 import { createFakeLogger, loggedText } from '../../commands/helpers';
 import { FakeDeskDive, FakeLauncher } from './fakeDeskDive';
 
@@ -231,5 +233,46 @@ describe('the quit of the app, for the screen engine', () => {
     await vi.waitFor(() => expect(quit).toHaveBeenCalledTimes(1));
     expect(engine.running).toBe(false);
     expect(engine.ending).toBe(false);
+  });
+});
+
+describe('the engine as the application makes it: with the release of what a step left pressed', () => {
+  const VK_LSHIFT = 0xa0;
+
+  it('lets go of the key that a step held, through user32, when its program is ended without having said that it stopped', async () => {
+    vi.useFakeTimers();
+    try {
+      const { koffi, sent, libraries } = fakeKoffi({ [VK_LSHIFT]: DOWN });
+      const deskdive = new FakeDeskDive();
+      const launcher = new FakeLauncher(deskdive);
+      launcher.slowToGo = true;
+      const engine = new DeskDiveEngine({
+        launcher,
+        binary: () => '/opt/deskdive/deskdive',
+        logger: createFakeLogger(),
+        version: '0.3.0',
+        appVersion: '1.2.3',
+        timeouts: { handshakeMs: 1000, observeMs: 2000, actMs: 3000, stopMs: 500 },
+        releaseInput: createInputRelease({ platform: 'win32', load: () => Promise.resolve(koffi) }),
+      });
+      await engine.act(
+        { type: 'click', at: { x: 0.25, y: 0.5 }, button: 'left', count: 1 },
+        new AbortController().signal,
+      );
+      deskdive.silent.add('session_stop');
+
+      engine.release();
+      await vi.advanceTimersByTimeAsync(501);
+      // Not before the program is gone: one that still runs could press it again.
+      expect(sent).toHaveLength(0);
+      launcher.last.exit('gone');
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(libraries).toEqual(['user32.dll']);
+      expect(sent).toHaveLength(1);
+      expect(sent[0]?.count).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
