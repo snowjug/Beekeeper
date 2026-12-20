@@ -5,6 +5,8 @@ const hoisted = vi.hoisted(() => ({
   enqueue: vi.fn(),
   stop: vi.fn(),
   dispose: vi.fn(),
+  /** What each player that was made was given. */
+  made: [] as unknown[],
 }));
 
 vi.mock('@renderer/lib/voice/player', () => ({
@@ -12,6 +14,9 @@ vi.mock('@renderer/lib/voice/player', () => ({
     enqueue = hoisted.enqueue;
     stop = hoisted.stop;
     dispose = hoisted.dispose;
+    constructor(options?: unknown) {
+      hoisted.made.push(options);
+    }
   },
 }));
 
@@ -53,12 +58,20 @@ function callbacks() {
 const flush = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
 beforeEach(() => {
+  hoisted.made.length = 0;
   hoisted.enqueue.mockReset().mockImplementation(() => Promise.resolve());
   hoisted.stop.mockReset();
   hoisted.dispose.mockReset().mockResolvedValue(undefined);
 });
 
 describe('NaturalSpeaker', () => {
+  it('gives its player the tap that tells what is played, and none when it was given none', () => {
+    const tap = vi.fn();
+    new NaturalSpeaker(controlledBridge() as never, { onPlayed: tap });
+    new NaturalSpeaker(controlledBridge() as never);
+    expect(hoisted.made).toEqual([{ onPlayed: tap }, {}]);
+  });
+
   it('plays a reply sentence by sentence and reports start, boundaries and end', async () => {
     const bridge = controlledBridge();
     const speaker = new NaturalSpeaker(bridge as never);

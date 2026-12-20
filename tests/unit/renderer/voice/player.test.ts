@@ -204,3 +204,120 @@ describe('SpeechPlayer', () => {
     expect(contexts[0]?.close).toHaveBeenCalled();
   });
 });
+
+describe('SpeechPlayer: what it plays, told to a tap', () => {
+  type Played = { samples: Float32Array; rate: number; startMs: number; level: number };
+
+  it('tells the samples of each clip, their rate and the time in the clock of the page at which the clip is scheduled to start, with the volume', async () => {
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(5_000);
+    const played: Played[] = [];
+    const player = new SpeechPlayer({
+      onPlayed: (samples, rate, startMs, level) => played.push({ samples, rate, startMs, level }),
+    });
+    void player.enqueue(pcm(1, 22_050), 0.8);
+    void player.enqueue(pcm(0.5, 22_050));
+    await vi.waitFor(() => expect(played).toHaveLength(2));
+
+    expect(played[0]?.rate).toBe(22_050);
+    expect(played[0]?.samples).toHaveLength(22_050);
+    expect(played[0]?.level).toBe(0.8);
+    // The context is at 10 s and a clip begins 20 ms after that: 5,020 ms in the clock of the page.
+    expect(played[0]?.startMs).toBeCloseTo(5_020, 0);
+    // The second follows the first, which is a second long.
+    expect(played[1]?.startMs).toBeCloseTo(6_020, 0);
+    expect(played[1]?.samples).toHaveLength(11_025);
+    expect(played[1]?.level).toBe(1);
+    clock.mockRestore();
+  });
+
+  it('tells nothing of a clip that never plays: one that was stopped while it was decoded', async () => {
+    let decoded: (buffer: { duration: number }) => void = () => undefined;
+    vi.stubGlobal(
+      'AudioContext',
+      class extends FakeContext {
+        constructor() {
+          super();
+          this.decode.mockImplementation(
+            () =>
+              new Promise<{ duration: number }>((resolve) => {
+                decoded = resolve;
+              }),
+          );
+        }
+      },
+    );
+    const played: number[] = [];
+    const player = new SpeechPlayer({ onPlayed: () => played.push(1) });
+    const clip = player.enqueue({
+      ...pcm(1),
+      format: 'mp3',
+      data: new Uint8Array([1, 2, 3]).buffer,
+      engine: 'elevenlabs',
+    });
+    await vi.waitFor(() => expect(contexts[0]?.decode).toHaveBeenCalledTimes(1));
+    player.stop();
+    decoded({
+      duration: 2,
+      getChannelData: () => new Float32Array(10),
+      sampleRate: 22_050,
+    } as never);
+    await clip;
+    expect(played).toEqual([]);
+  });
+
+  it('tells the decoded samples of a clip that came as mp3, at the rate of the decoded buffer', async () => {
+    vi.stubGlobal(
+      'AudioContext',
+      class extends FakeContext {
+        constructor() {
+          super();
+          this.decode.mockImplementation(() =>
+            Promise.resolve({
+              duration: 1,
+              sampleRate: 24_000,
+              getChannelData: () => new Float32Array([0.1, 0.2, 0.3]),
+            } as never),
+          );
+        }
+      },
+    );
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(5_000);
+    const played: Played[] = [];
+    const player = new SpeechPlayer({
+      onPlayed: (samples, rate, startMs, level) => played.push({ samples, rate, startMs, level }),
+    });
+    void player.enqueue({
+      ...pcm(1),
+      format: 'mp3',
+      data: new Uint8Array([1, 2, 3]).buffer,
+      engine: 'elevenlabs',
+    });
+    await vi.waitFor(() => expect(played).toHaveLength(1));
+    // The same place on the clock of the page as for a clip of samples: the clip begins 20 ms after now.
+    expect(played[0]?.startMs).toBeCloseTo(5_020, 0);
+    clock.mockRestore();
+    expect(Array.from(played[0]?.samples ?? [])).toEqual([
+      expect.closeTo(0.1, 5),
+      expect.closeTo(0.2, 5),
+      expect.closeTo(0.3, 5),
+    ]);
+    expect(played[0]?.rate).toBe(24_000);
+  });
+
+  it('plays all the same when the tap fails, and when it is not given', async () => {
+    const player = new SpeechPlayer({
+      onPlayed: () => {
+        throw new Error('the tap is broken');
+      },
+    });
+    const clip = player.enqueue(pcm(1));
+    await vi.waitFor(() => expect(contexts[0]?.sources).toHaveLength(1));
+    expect(contexts[0]?.sources[0]?.starts).toHaveLength(1);
+    contexts[0]?.sources[0]?.onended?.();
+    await clip;
+
+    const plain = new SpeechPlayer();
+    void plain.enqueue(pcm(1));
+    await vi.waitFor(() => expect(contexts[1]?.sources).toHaveLength(1));
+  });
+});

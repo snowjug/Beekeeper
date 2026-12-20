@@ -1,7 +1,7 @@
 import type { InvokeInput } from '@shared/ipc/schemas';
 import type { SynthesizeResult } from '@shared/ipc/types';
 import { speechChunks, type LangRun } from '@shared/speech/text';
-import { SpeechPlayer } from '@renderer/lib/voice/player';
+import { SpeechPlayer, type PlayedTap } from '@renderer/lib/voice/player';
 
 export interface NaturalSpeakOptions {
   onStart: () => void;
@@ -27,7 +27,7 @@ export interface SynthesisBridge {
  * the delay before the first word short even for long answers.
  */
 export class NaturalSpeaker {
-  private readonly player = new SpeechPlayer();
+  private readonly player: SpeechPlayer;
   private generation = 0;
   private onEnd: (() => void) | null = null;
 
@@ -35,7 +35,15 @@ export class NaturalSpeaker {
     return this.onEnd !== null;
   }
 
-  constructor(private readonly bridge: SynthesisBridge) {}
+  /** `onPlayed` is told what is played, as it is scheduled (see `PlayedTap`). */
+  constructor(
+    private readonly bridge: SynthesisBridge,
+    options: { onPlayed?: PlayedTap } = {},
+  ) {
+    this.player = new SpeechPlayer(
+      options.onPlayed === undefined ? {} : { onPlayed: options.onPlayed },
+    );
+  }
 
   /**
    * Resolves when the whole reply has been spoken (or was cancelled). Rejects only when the very

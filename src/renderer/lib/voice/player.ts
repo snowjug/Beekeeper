@@ -10,6 +10,24 @@ interface ScheduledClip {
 }
 
 /**
+ * What is played, told as it is scheduled: the samples of the clip (as the decoder gave them: before the volume, the fades and
+ * what the speakers do), their rate, the time in the clock of the page (`performance.now()`) at which the clip is scheduled to
+ * begin, and the volume that it is played at. Whoever listens for a voice over the answer needs it to tell the answer, as the
+ * microphone hears it back, from a voice. It is for one thing only: nothing is kept past what it needs, and a tap that fails
+ * changes nothing of what is played.
+ */
+export type PlayedTap = (
+  samples: Float32Array,
+  sampleRate: number,
+  startMs: number,
+  level: number,
+) => void;
+
+export interface SpeechPlayerOptions {
+  onPlayed?: PlayedTap;
+}
+
+/**
  * Plays synthesised speech (float PCM from the on-device voice, mp3 from ElevenLabs) through one
  * AudioContext. Clips are scheduled back to back, so a reply that is rendered sentence by sentence
  * sounds continuous while the next sentence is still being synthesised.
@@ -20,6 +38,8 @@ export class SpeechPlayer {
   private nextStart = 0;
   /** Counts the stops: a clip that was still being prepared when one came does not play. */
   private generation = 0;
+
+  constructor(private readonly options: SpeechPlayerOptions = {}) {}
 
   /** True while anything is playing or scheduled. */
   get speaking(): boolean {
@@ -46,6 +66,7 @@ export class SpeechPlayer {
     const endAt = startAt + buffer.duration;
     this.nextStart = endAt;
     const level = Math.min(Math.max(volume, 0), 1.5);
+    this.tell(result, buffer, (startAt - context.currentTime) * 1000, level);
     gain.gain.setValueAtTime(0, startAt);
     gain.gain.linearRampToValueAtTime(level, startAt + FADE_SECONDS);
     gain.gain.setValueAtTime(level, Math.max(startAt + FADE_SECONDS, endAt - FADE_SECONDS));
@@ -107,6 +128,33 @@ export class SpeechPlayer {
     this.context ??= new AudioContext({ latencyHint: 'interactive' });
     if (this.context.state === 'suspended') await this.context.resume();
     return this.context;
+  }
+
+  /** Tells the tap what is about to be played; a tap that fails, or a buffer that cannot be read, changes nothing of the sound. */
+  private tell(
+    result: SynthesizeResult,
+    buffer: AudioBuffer,
+    startsInMs: number,
+    level: number,
+  ): void {
+    const tap = this.options.onPlayed;
+    if (tap === undefined) return;
+    try {
+      if (result.format === 'mp3') {
+        // What was decoded is what is played, at the rate of the decoded buffer.
+        if (typeof buffer.getChannelData !== 'function') return;
+        tap(buffer.getChannelData(0), buffer.sampleRate, performance.now() + startsInMs, level);
+      } else {
+        tap(
+          new Float32Array(result.data),
+          result.sampleRate,
+          performance.now() + startsInMs,
+          level,
+        );
+      }
+    } catch {
+      // What the sound is told to is none of its business.
+    }
   }
 
   private async decode(context: AudioContext, result: SynthesizeResult): Promise<AudioBuffer> {
