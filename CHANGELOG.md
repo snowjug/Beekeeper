@@ -881,6 +881,14 @@ All notable changes to Beekeeper are documented here. The format follows
 - **The offline speech model of the bar is given back after three idle minutes, as README.md and PRIVACY.md say.** It was kept ten
   minutes (about 150 MB). The wake word, which listens in the background, keeps its own model while it listens and for fifteen
   minutes after you turn it off or pause it; the documents say so now.
+- **A setting that could not be written to the disk is not reported as saved, and the write is tried again.** The mark that says
+  "changed" was cleared before the file was written, so a write that failed (a full disk, a file that an antivirus held) left a
+  change that was never tried again and was gone at the next start. Every file of settings and of stored keys now counts what is on
+  the disk, tries the write again after five seconds (and after ten, twenty, up to a minute, while it fails), and says whether
+  everything changed before is on the disk. Changing a setting that restricts (Guardian, privacy, the memory, **local models only**)
+  that could not be saved now says so: "Beekeeper could not save that setting to your disk. It is changed for now, and it may go back
+  when Beekeeper is started again." The setting stays as changed meanwhile, which is the safe side. Saving or deleting an API key
+  that was not written fails with a message and is not shown as done.
 - **Ending the screen engine leaves its input open while taskkill works.** The input was closed first; a program that ends with its
   input could be gone before taskkill looked, taskkill answered "not there", and what the program had started was not ended.
 
