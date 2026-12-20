@@ -307,11 +307,18 @@ export interface WalkNode {
   expand?: string;
   idThrows?: boolean;
   /**
-   * Reading what the node is (its `Current`, as the real thing does with the properties of what it gives) fails. PowerShell does
-   * not pass on the failure of a property: the script is given nothing, as if the node had nothing to say. What the script does
-   * with such a node is what a case of this kind holds it to.
+   * Reading what the node is (its `Current`) fails. PowerShell does not pass on the failure of a property: the script is given
+   * nothing (`$null`), and has to tell that for itself.
    */
   currentThrows?: boolean;
+  /**
+   * Properties of what the node gives that fail one by one, as the properties of a real node do when it is gone or does not
+   * answer: `Name`, `IsOffscreen`, `BoundingRectangle`, `ControlType`, `ProgrammaticName` (of the type), `IsEnabled`,
+   * `HasKeyboardFocus`, `IsPassword`. The script is given `$null` for each, as for `Current`.
+   */
+  fails?: readonly string[];
+  /** The label that the box is bound to cannot be read (its `Current` fails). */
+  labelFails?: boolean;
   firstChildThrows?: boolean;
   nextSiblingThrows?: boolean;
   /** Asking for the next sibling gives this node again, for ever. */
@@ -328,14 +335,23 @@ export interface WalkSetup {
   maxVisits?: number;
   /** The time that is left to read, from the start of the walk; negative: it is over already. A long one when left out. */
   deadlineMs?: number;
-  /** Windows would not say what the window is: it is not walked. */
-  unreadable?: boolean;
+  /** What the window is called when the walk starts (the script asks for it once, before the walk). */
   title?: string;
-  /** What the window is called once the walk is over: the title when left out. */
+  /** What the window is called once the walk is over (the script asks again): the title when left out. */
   rootName?: string;
   rootFirstChildThrows?: boolean;
-  /** The window cannot be asked what it is once the walk is over (PowerShell gives nothing for it, see `currentThrows`). */
+  /** The window cannot be asked what it is: PowerShell gives nothing, from the first time on (see `currentThrows`). */
   rootCurrentThrows?: boolean;
+  /** The window can be asked what it is when the walk starts, and cannot be once the walk is over. */
+  rootCurrentThrowsAtEnd?: boolean;
+  /** Properties of what the window gives that fail when the walk starts: `Name`, `BoundingRectangle`, `ProcessId`. */
+  rootFails?: readonly string[];
+  /** The same, when the walk is over. */
+  rootEndFails?: readonly string[];
+  /** The process that Windows says the window belongs to; the one that the script was asked about when left out. */
+  windowProcess?: number;
+  /** A node of the process that the script was asked about is a child of the window (a program of the store in its frame). */
+  inside?: boolean;
 }
 
 export interface WalkControl {
@@ -371,6 +387,8 @@ export interface WalkFacts {
   unreadable?: boolean;
   title?: string;
   titleEnd?: string;
+  /** The script gave up with this code, and made no reply that counts. */
+  exit?: string;
 }
 
 export interface WalkCase {
@@ -410,6 +428,26 @@ const HOSTILE_NAME = 'a "quoted" \\ name",\n"enabled":false,"x":"\tand \u0007 be
 
 /** What a control says of itself when it has nothing to say of its state, its id or its place. */
 const plain = { enabled: true, focused: false, state: '' } as const;
+
+/** A node that fails at one of its properties, among nodes that do not: only it is left out, with what is under it. */
+const failingProperty = (property: string): WalkCase => ({
+  key: `a node whose ${property} cannot be read is a step that failed: it is left out with what is under it, the read is not whole, and its next sibling is read`,
+  nodes: [
+    { id: 'A', parent: 'root', fails: [property] },
+    { id: 'B', parent: 'root' },
+    { id: 'A1', parent: 'A' },
+    { id: 'B1', parent: 'B' },
+  ],
+  facts: { listed: ['B', 'B1'], truncated: true },
+});
+
+/** A window that cannot be read at what the script first asks of it: the walk is not made, and the title is not asked for again. */
+const unreadableWindow = (what: string, setup: WalkSetup): WalkCase => ({
+  key: `a window whose ${what} cannot be read is one that cannot be read: it is not walked, and its title is not asked for again`,
+  nodes: [{ id: 'A', parent: 'root' }],
+  setup,
+  facts: { listed: [], unreadable: true, title: '', titleEnd: '' },
+});
 
 export const WALK_CASES: readonly WalkCase[] = [
   {
@@ -544,16 +582,58 @@ export const WALK_CASES: readonly WalkCase[] = [
     facts: { listed: ['B', 'B1'], truncated: true },
   },
   {
-    // PowerShell hides the failure of a property of a .NET object: `$child.Current` is then nothing, and the catch of the walk
-    // is not reached. The node is passed over, what is under it is walked, and nothing says that it was not read.
-    key: 'a node whose description cannot be asked for gives nothing: it is not listed, what is under it is walked, and the read is not said to be partial',
+    // PowerShell hides the failure of a property of a .NET object and gives $null: the script has to tell that for itself, and
+    // takes a node that gave nothing for a step that failed, like one that throws.
+    key: 'a node whose description cannot be asked for is a step that failed: it is left out with what is under it, the read is not whole, and its next sibling is read',
     nodes: [
       { id: 'A', parent: 'root', currentThrows: true },
       { id: 'B', parent: 'root' },
       { id: 'A1', parent: 'A' },
       { id: 'B1', parent: 'B' },
     ],
-    facts: { listed: ['B', 'A1', 'B1'] },
+    facts: { listed: ['B', 'B1'], truncated: true },
+  },
+  ...[
+    'Name',
+    'IsOffscreen',
+    'BoundingRectangle',
+    'ControlType',
+    'ProgrammaticName',
+    'IsEnabled',
+    'HasKeyboardFocus',
+  ].map(failingProperty),
+  {
+    key: 'what is not read of a control that is off screen is not a failed read, whatever it would have said',
+    nodes: [
+      {
+        id: 'A',
+        parent: 'root',
+        offscreen: true,
+        fails: [
+          'Name',
+          'BoundingRectangle',
+          'ControlType',
+          'ProgrammaticName',
+          'IsEnabled',
+          'HasKeyboardFocus',
+        ],
+      },
+      { id: 'A1', parent: 'A' },
+    ],
+    facts: { listed: ['A1'] },
+  },
+  {
+    key: 'what is not read of a control that has no place is not a failed read, whatever it would have said',
+    nodes: [
+      {
+        id: 'A',
+        parent: 'root',
+        rect: place(0, 0, 0, 20),
+        fails: ['Name', 'IsEnabled', 'HasKeyboardFocus'],
+      },
+      { id: 'A1', parent: 'A' },
+    ],
+    facts: { listed: ['A1'] },
   },
   {
     key: 'an off-screen container with controls in view: the controls are listed and the container is not',
@@ -659,6 +739,14 @@ export const WALK_CASES: readonly WalkCase[] = [
     facts: { listed: [], truncated: true, unreadable: true },
   },
   {
+    key: 'a window of which every node gave nothing is one that cannot be read, and not an empty one',
+    nodes: [
+      { id: 'A', parent: 'root', currentThrows: true },
+      { id: 'B', parent: 'root', fails: ['IsOffscreen'] },
+    ],
+    facts: { listed: [], truncated: true, unreadable: true },
+  },
+  {
     key: 'a window whose only node cannot be asked for its first child is one that cannot be read',
     nodes: [
       { id: 'A', parent: 'root', offscreen: true, firstChildThrows: true },
@@ -675,11 +763,21 @@ export const WALK_CASES: readonly WalkCase[] = [
     ],
     facts: { listed: [] },
   },
+  unreadableWindow('description', { rootCurrentThrows: true }),
+  unreadableWindow('name', { rootFails: ['Name'] }),
+  unreadableWindow('place', { rootFails: ['BoundingRectangle'] }),
+  unreadableWindow('process', { rootFails: ['ProcessId'] }),
   {
-    key: 'a window that Windows would not describe is not walked, and its title is not asked for again',
+    key: 'a window that belongs to another program now is not read',
     nodes: [{ id: 'A', parent: 'root' }],
-    setup: { unreadable: true, title: 'Quiet', rootName: 'Changed' },
-    facts: { listed: [], unreadable: true, title: 'Quiet', titleEnd: 'Quiet' },
+    setup: { windowProcess: 4242 },
+    facts: { exit: 'not-found' },
+  },
+  {
+    key: 'a program of the store, shown in a frame that belongs to Windows, is read when the window inside it is its own',
+    nodes: [{ id: 'A', parent: 'root' }],
+    setup: { windowProcess: 4242, inside: true },
+    facts: { listed: ['A'] },
   },
   {
     key: 'a control that has no place on the screen is not listed, and what is under it is walked',
@@ -747,6 +845,27 @@ export const WALK_CASES: readonly WalkCase[] = [
       texts: [{ control: 'Field', named: ['Field'], text: 'typed\n' }],
       asked: { Label: [], Field: ['text'] },
     },
+  },
+  {
+    key: 'a box that cannot be asked whether it holds a password is left alone: it is listed and not read',
+    nodes: [
+      { id: 'Pass', parent: 'root', kind: 'Edit', fails: ['IsPassword'], ranges: ['hunter2'] },
+    ],
+    facts: { listed: ['Pass'], asked: { Pass: [] } },
+  },
+  {
+    key: 'a box whose label cannot be read is left alone: it is listed and not read',
+    nodes: [
+      {
+        id: 'Card',
+        parent: 'root',
+        kind: 'Edit',
+        labeledBy: 'Shown',
+        labelFails: true,
+        ranges: ['4111'],
+      },
+    ],
+    facts: { listed: ['Card'], asked: { Card: [] } },
   },
   {
     key: 'words that fill more than the limit of characters are cut, and the read says that words were left out',
@@ -866,10 +985,16 @@ export const WALK_CASES: readonly WalkCase[] = [
     facts: { listed: ['A'], title: 'Before', titleEnd: 'After' },
   },
   {
-    key: 'a window whose title cannot be asked for again has an empty title at the end, and is not said to be gone',
+    key: 'a window that cannot be asked for its description again when the walk is over is gone',
     nodes: [{ id: 'A', parent: 'root' }],
-    setup: { title: 'Before', rootCurrentThrows: true },
-    facts: { listed: ['A'], title: 'Before', titleEnd: '' },
+    setup: { title: 'Before', rootCurrentThrowsAtEnd: true },
+    facts: { exit: 'not-found' },
+  },
+  {
+    key: 'a window that cannot be asked for its name again when the walk is over is gone',
+    nodes: [{ id: 'A', parent: 'root' }],
+    setup: { title: 'Before', rootEndFails: ['Name'] },
+    facts: { exit: 'not-found' },
   },
   {
     key: 'a provider that gives the same sibling again and again is stopped by the limit of controls',
@@ -929,6 +1054,7 @@ function walkSpecOf(one: WalkCase): object {
 
 /** What a walk has to come to, as far as its case says: what the case leaves out is nothing. */
 export function walkExpected(facts: WalkFacts): Record<string, unknown> {
+  if (facts.exit !== undefined) return { exit: facts.exit };
   return {
     listed: facts.listed ?? [],
     ...(facts.controls === undefined ? {} : { controls: facts.controls }),
@@ -954,6 +1080,7 @@ export function walkObserved(
 ): Record<string, unknown> {
   if (walk === undefined) throw new Error('The program said nothing of this case.');
   if (walk.failure !== null) throw new Error(`The program failed on this case: ${walk.failure}`);
+  if (facts.exit !== undefined) return { exit: walk.exit };
   if (walk.exit !== null) throw new Error(`The script gave up with ${walk.exit}.`);
   if (walk.reply === null) throw new Error('The script made no reply.');
   const reply = JSON.parse(walk.reply) as WalkReply;
@@ -986,6 +1113,15 @@ namespace System.Windows.Automation
     public static class TogglePattern { public static readonly AutomationPattern Pattern = new AutomationPattern(); }
     public static class SelectionItemPattern { public static readonly AutomationPattern Pattern = new AutomationPattern(); }
     public static class ExpandCollapsePattern { public static readonly AutomationPattern Pattern = new AutomationPattern(); }
+    public class AutomationProperty { }
+    public static class AutomationElement { public static readonly AutomationProperty ProcessIdProperty = new AutomationProperty(); }
+    public enum TreeScope { Children }
+    public class PropertyCondition
+    {
+        public AutomationProperty Property;
+        public object Value;
+        public PropertyCondition(AutomationProperty property, object value) { Property = property; Value = value; }
+    }
 }
 namespace Fixture
 {
@@ -1033,9 +1169,25 @@ namespace Fixture
         public double Y;
         public double Width;
         public double Height;
+        public Rect() { }
+        public Rect(double x, double y, double width, double height) { X = x; Y = y; Width = width; Height = height; }
         public bool IsEmpty { get { return Width < 0; } }
     }
-    public class ControlTypeInfo { public string ProgrammaticName; }
+
+    // A property that fails is read as nothing by PowerShell, whatever it throws: the stand-ins throw where a case says so.
+    public class ControlTypeInfo
+    {
+        public string Name;
+        public bool Fails;
+        public string ProgrammaticName
+        {
+            get
+            {
+                if (Fails) { throw new System.InvalidOperationException("the name of the type cannot be read"); }
+                return Name;
+            }
+        }
+    }
     public class Node : Element
     {
         public Info Data;
@@ -1051,13 +1203,22 @@ namespace Fixture
         public ToggleProvider Toggle;
         public SelectionItemProvider Selection;
         public ExpandCollapseProvider Expand;
+        public Info Later;
+        public int CurrentFailsFrom;
+        public Node Inside;
+        private int reads;
         public Info Current
         {
             get
             {
-                if (CurrentThrows) { throw new System.InvalidOperationException("the node cannot be read"); }
-                return Data;
+                reads++;
+                if (CurrentThrows || (CurrentFailsFrom > 0 && reads >= CurrentFailsFrom)) { throw new System.InvalidOperationException("the node cannot be read"); }
+                return (reads > 1 && Later != null) ? Later : Data;
             }
+        }
+        public Node FindFirst(System.Windows.Automation.TreeScope scope, System.Windows.Automation.PropertyCondition condition)
+        {
+            return Inside;
         }
         public int[] GetRuntimeId()
         {
@@ -1074,16 +1235,30 @@ namespace Fixture
     }
     public class Info
     {
-        public string Name;
+        public string NameText;
         public string AutomationId;
         public string HelpText;
-        public bool IsOffscreen;
-        public bool IsEnabled;
-        public bool HasKeyboardFocus;
-        public bool IsPassword;
-        public Rect BoundingRectangle;
-        public ControlTypeInfo ControlType;
+        public bool Offscreen;
+        public bool Enabled;
+        public bool Focused;
+        public bool Password;
+        public int Process;
+        public Rect Place;
+        public ControlTypeInfo Kind;
         public Node LabeledBy;
+        public string Fails = ",";
+        private void Check(string property)
+        {
+            if (Fails.IndexOf("," + property + ",") >= 0) { throw new System.InvalidOperationException("the property " + property + " cannot be read"); }
+        }
+        public string Name { get { Check("Name"); return NameText; } }
+        public bool IsOffscreen { get { Check("IsOffscreen"); return Offscreen; } }
+        public bool IsEnabled { get { Check("IsEnabled"); return Enabled; } }
+        public bool HasKeyboardFocus { get { Check("HasKeyboardFocus"); return Focused; } }
+        public bool IsPassword { get { Check("IsPassword"); return Password; } }
+        public int ProcessId { get { Check("ProcessId"); return Process; } }
+        public Rect BoundingRectangle { get { Check("BoundingRectangle"); return Place; } }
+        public ControlTypeInfo ControlType { get { Check("ControlType"); return Kind; } }
     }
     public class Walker
     {
@@ -1117,8 +1292,12 @@ function Write-Result {
   $script:walkReply = $DataJson
 }
 
+# The script ends where it calls this, and nothing catches that end. A throw stands in for it, and the script's own catch (the
+# head of the script has a call inside a try) may take it for an error and go on: the first code is the one that is kept, and
+# what the script makes after it is not looked at.
 function Exit-Failure {
   param([string]$Code, [string]$Message)
+  if ($null -eq $script:walkExit) { $script:walkExit = $Code }
   throw ('exit-failure:' + $Code)
 }
 
@@ -1155,32 +1334,56 @@ function New-StandInNode {
   param([string]$Name)
   $node = New-Object Fixture.Node
   $node.Data = New-Object Fixture.Info
-  $node.Data.Name = $Name
-  $node.Data.IsEnabled = $true
+  $node.Data.NameText = $Name
+  $node.Data.Enabled = $true
   return $node
 }
 
-# The window is the root; every node of the case is the child of the one it names, in the order of the case.
+# The names of the properties that fail, in the form that the stand-in reads them.
+function Get-FailList {
+  param($Names)
+  return ',' + (@($Names) -join ',') + ','
+}
+
+# The window is the root; every node of the case is the child of the one it names, in the order of the case. The window is read
+# twice by the script, before the walk and after it: the second time it is called what the case says, and fails where it says.
 function New-StandInTree {
-  param($Spec)
-  $root = New-StandInNode ([string]$Spec.rootName)
+  param($Spec, [int]$Process)
+  $root = New-StandInNode ([string]$Spec.title)
+  $rootInfo = $root.Data
+  $rootInfo.Place = [Fixture.Rect]::new(0, 0, 800, 600)
+  $rootInfo.Process = $Process
+  if ($null -ne $Spec.windowProcess) { $rootInfo.Process = [int]$Spec.windowProcess }
+  $rootInfo.Fails = Get-FailList $Spec.rootFails
+  $later = New-StandInNode ([string]$Spec.rootName)
+  $root.Later = $later.Data
+  $root.Later.Place = $rootInfo.Place
+  $root.Later.Process = $rootInfo.Process
+  $root.Later.Fails = Get-FailList $Spec.rootEndFails
   $root.CurrentThrows = [bool]$Spec.rootCurrentThrows
+  if ([bool]$Spec.rootCurrentThrowsAtEnd) { $root.CurrentFailsFrom = 2 }
   $root.FirstChildThrows = [bool]$Spec.rootFirstChildThrows
+  if ([bool]$Spec.inside) { $root.Inside = New-StandInNode 'inside' }
   $byId = [ordered]@{}
   foreach ($one in @($Spec.nodes)) {
     if ($null -eq $one) { continue }
     $node = New-StandInNode ([string]$one.name)
     $info = $node.Data
-    $info.ControlType = New-Object Fixture.ControlTypeInfo
-    $info.ControlType.ProgrammaticName = 'ControlType.' + [string]$one.kind
-    $info.IsOffscreen = [bool]$one.offscreen
-    if ($null -ne $one.enabled) { $info.IsEnabled = [bool]$one.enabled }
-    $info.HasKeyboardFocus = [bool]$one.focused
-    $info.IsPassword = [bool]$one.password
+    $info.Kind = New-Object Fixture.ControlTypeInfo
+    $info.Kind.Name = 'ControlType.' + [string]$one.kind
+    $info.Kind.Fails = (@($one.fails) -contains 'ProgrammaticName')
+    $info.Offscreen = [bool]$one.offscreen
+    if ($null -ne $one.enabled) { $info.Enabled = [bool]$one.enabled }
+    $info.Focused = [bool]$one.focused
+    $info.Password = [bool]$one.password
     $info.AutomationId = $one.automationId
     $info.HelpText = $one.help
-    $info.BoundingRectangle = New-StandInRect $one.rect
-    if ($null -ne $one.labeledBy) { $info.LabeledBy = New-StandInNode ([string]$one.labeledBy) }
+    $info.Place = New-StandInRect $one.rect
+    $info.Fails = Get-FailList $one.fails
+    if ($null -ne $one.labeledBy) {
+      $info.LabeledBy = New-StandInNode ([string]$one.labeledBy)
+      $info.LabeledBy.CurrentThrows = [bool]$one.labelFails
+    }
     if ($null -ne $one.runtimeId) { $node.RuntimeId = [int[]]@($one.runtimeId) }
     $node.RuntimeIdThrows = [bool]$one.idThrows
     $node.CurrentThrows = [bool]$one.currentThrows
@@ -1271,16 +1474,17 @@ export function buildDriver(script: string, common: string): string {
     cutOut(/^\$maxNameChars = .*$/m),
     cutOut(/^\$stateKinds = @\([\s\S]*?\)$/m),
     '  $walker = New-Object Fixture.Walker',
-    '  $window = New-StandInTree $Spec',
-    '  $title = [string]$Spec.title',
-    "  $app = 'stand-in'",
-    '  $windowRect = New-Object Fixture.Rect',
     '  $WindowHandle = 1234',
     '  $ProcessId = 5678',
-    '  $unreadable = [bool]$Spec.unreadable',
+    '  $window = New-StandInTree $Spec $ProcessId',
     '  $deadline = [DateTime]::UtcNow.AddMinutes(10)',
     '  if ($null -ne $Spec.deadlineMs) { $deadline = [DateTime]::UtcNow.AddMilliseconds([double]$Spec.deadlineMs) }',
-    cutOut(/^\$controls = New-Object [\s\S]*$/m),
+    // From what the script first asks of the window (the head) to the reply. The place of the window is a System.Windows.Rect there,
+    // which is not here: the stand-in of the same four numbers is used in its stead.
+    cutOut(/^\$unreadable = \$false\n[\s\S]*$/m).replaceAll(
+      '[System.Windows.Rect]::new(',
+      '[Fixture.Rect]::new(',
+    ),
     '}',
   ].join('\n');
   return [
@@ -1330,18 +1534,18 @@ export function buildDriver(script: string, common: string): string {
     // A case that goes wrong in the program itself is told of, and does not end the others that share this PowerShell.
     'foreach ($case in $cases.walk) {',
     '  $script:walkReply = $null',
+    '  $script:walkExit = $null',
     '  $script:walkNodes = [ordered]@{}',
-    '  $exitCode = $null',
     '  $failure = $null',
     '  try {',
     '    $null = Invoke-StandInWalk $case',
     '  } catch {',
     '    $text = [string]$_.Exception.Message',
-    "    if ($text.StartsWith('exit-failure:')) { $exitCode = $text.Substring(13) } else { $failure = $text }",
+    "    if (-not $text.StartsWith('exit-failure:')) { $failure = $text }",
     '  }',
     '  $asked = [ordered]@{}',
     '  foreach ($key in $script:walkNodes.Keys) { $asked[$key] = @($script:walkNodes[$key].Asked) }',
-    '  $result.walk[$case.key] = [ordered]@{ reply = $script:walkReply; exit = $exitCode; asked = $asked; failure = $failure }',
+    '  $result.walk[$case.key] = [ordered]@{ reply = $script:walkReply; exit = $script:walkExit; asked = $asked; failure = $failure }',
     '}',
     "[System.Threading.Thread]::CurrentThread.CurrentCulture = [System.Globalization.CultureInfo]::GetCultureInfo('tr-TR')",
     secretName,

@@ -60,7 +60,7 @@ describe('the walk of ui-tree.ps1', () => {
   });
 
   it('goes into the children of a control that is off screen: a container can be, and what it holds be in view', () => {
-    const walked = blockAt(CODE, 'if (-not $info.IsOffscreen) {');
+    const walked = blockAt(CODE, 'if (-not $offscreen) {');
     expect(walked).not.toBe('');
     // The control itself is listed only when it is on screen, and its children are asked for whether it is or not.
     expect(walked).toContain('$controls.Add(');
@@ -73,12 +73,31 @@ describe('the walk of ui-tree.ps1', () => {
   });
 
   it('says that the read is not whole when the depth that it goes to is reached on a control that is in view, and not for one that is off screen', () => {
-    expect(CODE).toContain('} elseif (-not $info.IsOffscreen) { $truncated = $true }');
+    expect(CODE).toContain('} elseif (-not $offscreen) { $truncated = $true }');
   });
 
   it('does not take a window that gives no control at all for one that is empty: it is one that cannot be read', () => {
     expect(CODE).toContain(
       'if ($controls.Count -eq 0 -and ($failedReads -gt 0 -or $visits -eq 0)) { $unreadable = $true }',
     );
+  });
+
+  // PowerShell gives $null, and no error, for a property that cannot be read, so that no catch is reached: every property that
+  // the walk, the head and the end of the script read is checked for $null before it is used.
+  it.each([
+    "if ($null -eq $offscreen) { throw 'A node cannot be read.' }",
+    "if ($null -eq $rect) { throw 'A node cannot be read.' }",
+    "if ($null -eq $kind) { throw 'A node cannot be read.' }",
+    "if ($null -eq $name) { throw 'A node cannot be read.' }",
+    "if ($null -eq $enabled) { throw 'A node cannot be read.' }",
+    "if ($null -eq $focused) { throw 'A node cannot be read.' }",
+    "if ($null -eq $windowName) { throw 'The window cannot be read.' }",
+    "if ($null -eq $windowPlace) { throw 'The window cannot be read.' }",
+    "if ($null -eq $windowProcess) { throw 'The window cannot be read.' }",
+    "if ($null -eq $nameNow) { throw 'The window cannot be read.' }",
+    'if ($null -eq $password -or $password) { return $true }',
+    "if ($null -eq $labelInfo.Name) { throw 'A label cannot be read.' }",
+  ])('checks for $null what a read gives: %s', (line) => {
+    expect(CODE).toContain(line);
   });
 });

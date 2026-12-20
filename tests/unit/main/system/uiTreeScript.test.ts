@@ -46,7 +46,7 @@ describe('ui-tree.ps1', () => {
     expect(CODE).toContain(
       '[System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]$WindowHandle)',
     );
-    const asked = CODE.indexOf('$windowInfo.ProcessId -ne $ProcessId');
+    const asked = CODE.indexOf('$windowProcess -ne $ProcessId');
     const walked = CODE.indexOf('$queue.Enqueue(@($window, 0))');
     expect(asked).toBeGreaterThan(0);
     expect(walked).toBeGreaterThan(asked);
@@ -74,7 +74,7 @@ describe('ui-tree.ps1', () => {
 
   it('never reads the words of a password box, or of a box whose name says that it holds a secret', () => {
     expect(CODE).toMatch(/if \(\$holdsWords -and -not \(Test-Secret \$info\)\)/);
-    expect(CODE).toContain('if ($Info.IsPassword) { return $true }');
+    expect(CODE).toContain('if ($null -eq $password -or $password) { return $true }');
     for (const word of [
       'pass[\\s_.-]*(word|code|phrase)',
       'secret',
@@ -216,11 +216,11 @@ describe('ui-tree.ps1', () => {
 
   it('says what the title of the window was when it was done, and a window that is gone by then is not read', () => {
     const walked = CODE.indexOf('while ($queue.Count -gt 0');
-    const asked = CODE.indexOf('$titleEnd = [string]$window.Current.Name');
+    const asked = CODE.indexOf('$nameNow = $window.Current.Name');
     expect(walked).toBeGreaterThan(0);
     expect(asked).toBeGreaterThan(walked);
     expect(CODE).toMatch(
-      /\$titleEnd = \[string\]\$window\.Current\.Name \} catch \{ Exit-Failure 'not-found' 'That window is gone\.' \}/,
+      /\$titleEnd = \[string\]\$nameNow\s*\} catch \{ Exit-Failure 'not-found' 'That window is gone\.' \}/,
     );
   });
 

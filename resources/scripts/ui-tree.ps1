@@ -16,8 +16,10 @@ param(
 # documents and edit boxes SHOW (only what is visible: the text that was scrolled out of sight is not read). A password
 # box, and a box whose name says it holds a secret, is listed but its words are never read. The numbers bound what comes
 # back: `truncated` says that the window held more controls than were read (or more than were visited, or that the time
-# ran out) and `textCut` says that words were left out. `unreadable` says that Windows did not let this program read the
-# window at all (a program that runs with more rights is not read by one that does not). Every word is something an app or a
+# ran out, or that a node could not be read) and `textCut` says that words were left out. `unreadable` says that Windows did
+# not let this program read the window at all (a program that runs with more rights is not read by one that does not). A
+# property that cannot be read is told by PowerShell as $null and not as an error (a catch is never reached for it): every
+# property that is read is checked for that, and what gave nothing is a read that failed. Every word is something an app or a
 # page chose: the caller treats it all as data.
 #
 #   data: {"window":{"handle","pid","title","app","x","y","width","height"},
@@ -202,7 +204,12 @@ function Get-Names {
   param($Info)
   $names = @($Info.Name, $Info.AutomationId, $Info.HelpText)
   $label = $Info.LabeledBy
-  if ($null -ne $label) { $names += $label.Current.Name }
+  if ($null -ne $label) {
+    # PowerShell gives $null, and no error, for a property that cannot be read: a label that gave nothing is told by that.
+    $labelInfo = $label.Current
+    if ($null -eq $labelInfo.Name) { throw 'A label cannot be read.' }
+    $names += $labelInfo.Name
+  }
   return $names
 }
 
@@ -211,7 +218,8 @@ function Get-Names {
 function Test-Secret {
   param($Info)
   try {
-    if ($Info.IsPassword) { return $true }
+    $password = $Info.IsPassword
+    if ($null -eq $password -or $password) { return $true }
     foreach ($text in (Get-Names $Info)) {
       if ([string]::IsNullOrEmpty($text)) { continue }
       $plain = Get-Plain ([string]$text)
@@ -230,11 +238,20 @@ $unreadable = $false
 $title = ''
 $windowRect = [System.Windows.Rect]::new(0, 0, 0, 0)
 try {
+  # PowerShell gives $null, and no error, for a property that cannot be read: a window that gave nothing is told by that, and is
+  # one that cannot be read, as if it had thrown. A window whose Current is $null gives $null for every property, which the first
+  # of them tells.
   $windowInfo = $window.Current
-  $title = $windowInfo.Name
-  $windowRect = $windowInfo.BoundingRectangle
+  $windowName = $windowInfo.Name
+  if ($null -eq $windowName) { throw 'The window cannot be read.' }
+  $windowPlace = $windowInfo.BoundingRectangle
+  if ($null -eq $windowPlace) { throw 'The window cannot be read.' }
+  $windowProcess = $windowInfo.ProcessId
+  if ($null -eq $windowProcess) { throw 'The window cannot be read.' }
+  $title = $windowName
+  $windowRect = $windowPlace
   if (-not (Test-UsableRect $windowRect)) { $windowRect = [System.Windows.Rect]::new(0, 0, 0, 0) }
-  if ($windowInfo.ProcessId -ne $ProcessId) {
+  if ($windowProcess -ne $ProcessId) {
     # A program of the store is shown in a frame that belongs to Windows: its own process is the one of the window inside.
     $inside = $null
     try {
@@ -276,17 +293,31 @@ while ($queue.Count -gt 0 -and -not $truncated) {
     }
     $visits++
     try {
+      # PowerShell gives $null, and no error, for a property that cannot be read: a node that gave nothing is told by that, and is
+      # a step that failed, as if it had thrown (it is not listed, what is under it is not walked, the read is not whole). What a
+      # node whose Current is $null gives is $null for every property, which the first of them tells.
       $info = $child.Current
-      if (-not $info.IsOffscreen) {
+      $offscreen = $info.IsOffscreen
+      if ($null -eq $offscreen) { throw 'A node cannot be read.' }
+      if (-not $offscreen) {
         $rect = $info.BoundingRectangle
+        if ($null -eq $rect) { throw 'A node cannot be read.' }
+        # A type that gave nothing gives no name either.
         $kind = $info.ControlType.ProgrammaticName
+        if ($null -eq $kind) { throw 'A node cannot be read.' }
         if (Test-UsableRect $rect) {
-          $name = Cut-Text $info.Name $maxNameChars
+          $name = $info.Name
+          if ($null -eq $name) { throw 'A node cannot be read.' }
+          $enabled = $info.IsEnabled
+          if ($null -eq $enabled) { throw 'A node cannot be read.' }
+          $focused = $info.HasKeyboardFocus
+          if ($null -eq $focused) { throw 'A node cannot be read.' }
+          $name = Cut-Text $name $maxNameChars
           $state = ''
           if ($stateKinds -contains $kind) { $state = Get-State $child }
           $controls.Add('{"id":' + (ConvertTo-JsonString (Get-RuntimeId $child)) + ',"name":' + (ConvertTo-JsonString $name) +
             ',"kind":' + (ConvertTo-JsonString $kind) + ',' + (Get-RectJson $rect) +
-            ',"enabled":' + (ConvertTo-JsonBool $info.IsEnabled) + ',"focused":' + (ConvertTo-JsonBool $info.HasKeyboardFocus) +
+            ',"enabled":' + (ConvertTo-JsonBool $enabled) + ',"focused":' + (ConvertTo-JsonBool $focused) +
             ',"state":' + (ConvertTo-JsonString $state) + '}')
           $holdsWords = ($kind -eq 'ControlType.Edit') -or ($kind -eq 'ControlType.Document')
           if ($holdsWords -and -not (Test-Secret $info)) {
@@ -311,7 +342,7 @@ while ($queue.Count -gt 0 -and -not $truncated) {
       # A container that is off screen may hold controls that are on screen (scrolled-in items, the pane of a store app): its
       # children are asked for as well, and only the container itself is left out of the list. Where the depth that is gone to
       # is reached, only what is in view makes the read not whole.
-      if ($depth -lt $maxDepth) { $queue.Enqueue(@($child, ($depth + 1))) } elseif (-not $info.IsOffscreen) { $truncated = $true }
+      if ($depth -lt $maxDepth) { $queue.Enqueue(@($child, ($depth + 1))) } elseif (-not $offscreen) { $truncated = $true }
     } catch { $failedReads++; $partial = $true }
     try { $child = $walker.GetNextSibling($child) } catch { $child = $null; $partial = $true }
   }
@@ -325,7 +356,11 @@ if ($null -eq $title) { $title = '' }
 # The title once the reading is over: a window that was another by then was read as two, and the caller does not use it.
 $titleEnd = $title
 if (-not $unreadable) {
-  try { $titleEnd = [string]$window.Current.Name } catch { Exit-Failure 'not-found' 'That window is gone.' }
+  try {
+    $nameNow = $window.Current.Name
+    if ($null -eq $nameNow) { throw 'The window cannot be read.' }
+    $titleEnd = [string]$nameNow
+  } catch { Exit-Failure 'not-found' 'That window is gone.' }
 }
 $appJson = 'null'
 if ($null -ne $app) { $appJson = ConvertTo-JsonString $app }
