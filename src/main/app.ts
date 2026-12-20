@@ -445,6 +445,7 @@ export function bootstrap(mainDir: string): AppContext {
           reason: 'busy',
           message: 'Beekeeper is still starting. Try again in a moment.',
         },
+      active: () => queen?.port.active() ?? false,
     },
     emitStream: (event) => windows.send('assistant', 'assistant:stream', event),
     isPrivate: () => privateSession.isOn(),

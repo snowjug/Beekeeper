@@ -95,6 +95,8 @@ export interface Queen {
   port: {
     takes(text: string): boolean;
     start(text: string): StartResult;
+    /** A task runs, is paused, or waits for the user: what a request to stop is meant for, before anything else that its words could mean. */
+    active(): boolean;
   };
 }
 
@@ -412,6 +414,7 @@ export function createQueen(deps: QueenDeps): Queen {
         if (result.ok) rememberEngineState(result.view.id);
         return result;
       },
+      active: () => manager.current() !== null,
     },
   };
 }

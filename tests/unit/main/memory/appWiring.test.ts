@@ -79,6 +79,11 @@ describe('app.ts puts the memory in', () => {
     expect(services[0]).toMatchObject({ memory: 'memory.assistant' });
   });
 
+  it('tells the assistant whether a task of the Queen is under way, so that a stop is not given to the memory while one is (c-sec 181040 F1)', () => {
+    const [service] = givenTo('AssistantService');
+    expect(service?.queen).toContain('active: () => queen?.port.active() ?? false');
+  });
+
   it('gives the commands what they may know of it: the browser of the user, and nothing else', () => {
     expect(declaredAs('services')).toMatchObject({ memory: 'memory.commands' });
   });

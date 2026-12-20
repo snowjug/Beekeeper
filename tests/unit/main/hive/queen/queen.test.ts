@@ -204,6 +204,43 @@ describe('when the Queen takes a request', () => {
   });
 });
 
+describe('whether a task is under way', () => {
+  it('is said from the moment that a task starts, while it waits for the user, and not once it is over', async () => {
+    const { queen, approvals } = setup({
+      turns: [
+        [call('open_website', { address: 'github.com' }, 'a'), done],
+        [text('Done.'), done],
+      ],
+    });
+    // The question about opening the page is left open: the task waits for the user, and it is under way.
+    approvals.autoAnswer = null;
+    expect(queen.port.active()).toBe(false);
+
+    const started = queen.port.start('open github');
+    if (!started.ok) throw new Error('the task did not start');
+    expect(queen.port.active()).toBe(true);
+    await vi.waitFor(() => expect(approvals.asked).toHaveLength(1));
+    expect(queen.port.active()).toBe(true);
+
+    // A task that the user paused is under way too: it goes on when they let it.
+    expect(queen.manager.control(started.view.id, 'pause')).toBe(true);
+    expect(queen.manager.current()?.state).toBe('paused');
+    expect(queen.port.active()).toBe(true);
+
+    queen.manager.control(started.view.id, 'cancel');
+    await queen.manager.idle();
+    expect(queen.port.active()).toBe(false);
+  });
+
+  it('is not said of a task that has ended well', async () => {
+    const { queen } = setup({ turns: [[text('Nothing to do.'), done]] });
+    queen.port.start('open github');
+    await queen.manager.idle();
+    expect(queen.manager.list()[0]).toMatchObject({ state: 'succeeded' });
+    expect(queen.port.active()).toBe(false);
+  });
+});
+
 describe('the Queen and the screen', () => {
   const REQUEST = 'click Save in the open Notepad window';
   const PICTURES = ['one', 'two'].map((png): ScreenView => ({

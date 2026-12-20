@@ -1,5 +1,6 @@
 import type { AnswerCard, Card, CommandResult, ConversationTurn } from '@shared/cards';
 import { failureForLog } from '@shared/failure';
+import { isStopRequest } from '@shared/assistant/stopWords';
 import { ACTION_CATALOG } from '@shared/guardian/actions';
 import { inSeveralSteps } from '@shared/hive/intent';
 import { isTaskStatusActive, taskCardOf } from '@shared/hive/task';
@@ -35,6 +36,11 @@ export interface QueenPort {
   takes: (text: string) => boolean;
   /** Starts the task, or says why not (one at a time). */
   start: (text: string) => StartResult;
+  /**
+   * A task runs, is paused, or waits for the user (an answer, an approval, the end of a takeover). While one is, a request to stop that
+   * the memory could also take ("forget that") is the stop. Without it nothing is known of tasks, and the memory is asked first as before.
+   */
+  active?: () => boolean;
 }
 
 /**
@@ -316,10 +322,15 @@ export class AssistantService {
    * The answer of the memory to words that are said to it, or null when they are not for it (they are no request to the memory, or it says that
    * they are not its to answer) and the request goes on. What it answers is not a turn: it is kept in no history and in no "copy that", and
    * the words are in no log, so a thing that was to be remembered, or forgotten, is on the card of the bar and in the memory, and nowhere else.
+   *
+   * A complete request to stop is not its to answer while a task is under way, though its words are a request of the memory as well ("forget
+   * that", when a list was shown): it would forget a memory, or ask which one, or say that read-only mode is on, and the stop would never run.
+   * The stop of the user wins over whatever else the words could mean; the memory is asked again by number or by the button of its card.
    */
   private async answerFromMemory(text: string, at: Date): Promise<SubmitResult | null> {
     const memory = this.deps.memory;
     if (memory === undefined || memory === null) return null;
+    if (isStopRequest(text) && this.taskIsUnderWay()) return null;
     const request = parseMemoryRequest(text);
     if (request === null) return null;
     const answered = await memory.answer(request, at);
@@ -330,6 +341,15 @@ export class AssistantService {
       speech: answered.speech,
       locale: 'en',
     };
+  }
+
+  /** Whether a task of the Queen is under way. What cannot be told is taken as a task that is: a stop is never given to the memory on a guess. */
+  private taskIsUnderWay(): boolean {
+    try {
+      return this.deps.queen?.active?.() ?? false;
+    } catch {
+      return true;
+    }
   }
 
   /**

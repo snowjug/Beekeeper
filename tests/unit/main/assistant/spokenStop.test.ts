@@ -2,9 +2,12 @@ import { describe, expect, it, vi } from 'vitest';
 import { SettingsSchema } from '@shared/settings';
 import { allCommands, createCommandEngine } from '@main/commands';
 import type { CommandServices } from '@main/commands/types';
-import { AssistantService } from '@main/assistant/assistantService';
+import { AssistantService, type QueenPort } from '@main/assistant/assistantService';
 import { createUiBridge, type UiBridgeDeps } from '@main/assistant/uiBridge';
 import { EmergencyStop, StopError, type StopResult } from '@main/guardian/stop';
+import { createMemory } from '@main/memory/compose';
+import type { MemoryFileName, MemoryFiles } from '@main/memory/ports';
+import type { SecretCipher } from '@main/services/secureKeys';
 import { createFakeLogger, createFakeServices, NOW } from '../commands/helpers';
 
 // The only things of Electron that the bridge of the commands to the application uses.
@@ -13,12 +16,52 @@ vi.mock('electron', () => ({
   shell: { openExternal: () => Promise.resolve() },
 }));
 
+/** The files of the memory, kept in a list: the folder of the user data of a PC that is not there. */
+class FakeFiles implements MemoryFiles {
+  readonly bytes = new Map<string, Uint8Array>();
+
+  read(name: MemoryFileName): Uint8Array | null {
+    return this.bytes.get(name) ?? null;
+  }
+
+  write(name: MemoryFileName, data: Uint8Array): Promise<void> {
+    this.bytes.set(name, new Uint8Array(data));
+    return Promise.resolve();
+  }
+
+  moveAside(): void {
+    this.bytes.clear();
+  }
+
+  removeStale(): void {
+    // No temporary file is ever made here.
+  }
+}
+
+/** The cipher of the machine: it seals by reversing. */
+const CIPHER: SecretCipher = {
+  isEncryptionAvailable: () => true,
+  encryptString: (text) => Buffer.from([...text].reverse().join(''), 'utf8'),
+  decryptString: (sealed) => [...sealed.toString('utf8')].reverse().join(''),
+};
+
+interface WorldOptions {
+  /** The memory as the application puts it together, switched on. */
+  memory?: boolean;
+  /**
+   * What the Queen says of whether a task is under way. By default she says that one is when the test began one; `null` is a Queen
+   * who does not say (the port has no such function).
+   */
+  active?: (() => boolean) | null;
+}
+
 /**
  * The assistant as the application builds it, with no fake of what a spoken stop goes through: the real engine and the real stop
  * command, the real bridge of the commands to the application, and the real registry of the emergency stop. Only the windows are
- * a list of what was sent to them.
+ * a list of what was sent to them. With `memory` the real memory is there too (the store, the sealed file over a fake folder, the
+ * words that it understands), and the Queen says whether a task is under way, as the application does.
  */
-function world() {
+function world(options: WorldOptions = {}) {
   const stop = new EmergencyStop();
   const stopped: StopResult[] = [];
   stop.onStop((result) => stopped.push(result));
@@ -45,6 +88,30 @@ function world() {
   });
   const services: CommandServices = { ...createFakeServices(), ui };
   let counter = 0;
+  const newId = (): string => `id-${String((counter += 1)).padStart(5, '0')}`;
+  const state = { readOnly: false, running: false };
+  const memory =
+    options.memory === true
+      ? createMemory({
+          dir: 'memory',
+          secret: CIPHER,
+          enabled: () => true,
+          readOnly: () => state.readOnly,
+          isPrivate: () => false,
+          changed: () => undefined,
+          newId,
+          now: () => NOW.getTime(),
+          files: new FakeFiles(),
+        })
+      : null;
+  const queen: QueenPort | null =
+    options.memory === true
+      ? {
+          takes: () => false,
+          start: () => ({ ok: false, reason: 'busy', message: 'No task here.' }),
+          ...(options.active === null ? {} : { active: options.active ?? (() => state.running) }),
+        }
+      : null;
   const service = new AssistantService({
     engine: createCommandEngine({ modules: allCommands, logger }),
     getServices: () => services,
@@ -52,11 +119,18 @@ function world() {
     logger,
     streamer: null,
     emitStream: vi.fn(),
+    ...(memory === null ? {} : { memory: memory.assistant }),
+    ...(queen === null ? {} : { queen }),
     now: () => NOW,
-    newId: () => `id-${(counter += 1)}`,
+    newId,
   });
   late.service = service;
-  return { service, stop, stopped, sent };
+  /** A task of the Queen begins: the emergency stop can end it, and she says that one is under way. */
+  const begin = (id: string) => {
+    state.running = true;
+    return stop.begin(id);
+  };
+  return { service, stop, stopped, sent, memory, state, begin };
 }
 
 // c-docs 163326 F1 [P0]: the bar sends the words of a stop that was said as the answer to a question as a request, so that this is what
@@ -105,4 +179,124 @@ describe('a spoken stop, through everything that the bar relies on', () => {
     expect(stopped).toEqual([]);
     expect(task.signal.aborted).toBe(false);
   });
+});
+
+// c-sec 181040 F1 [P0]: "forget that" is a request of the memory when a list was shown, and it is a stop in the same words. The memory is
+// asked first, so it took the words: it forgot a memory, or asked which one, or said that read-only mode is on, and the stop command never
+// ran: a task that the user told to stop went on. While a task is under way a complete stop is the stop, whoever else could take the words.
+describe('a stop that is also a request of the memory, while a task is under way', () => {
+  type World = ReturnType<typeof world>;
+
+  /** The memory holds these, and the last thing that was shown to the user is the list of them. */
+  const showMemories = async (w: World, facts: readonly string[]): Promise<void> => {
+    for (const fact of facts) await w.service.submit(`remember that ${fact}`, 'text');
+    await w.service.submit('what do you remember', 'text');
+  };
+  const kept = (w: World): string[] =>
+    (w.memory?.store.view().items ?? []).map((item) => item.text).sort();
+
+  it.each(['forget that', 'Forget that.', 'please forget that'])(
+    'is the stop for %j: the task is cancelled, the emergency stop is triggered with the voice as its source, and the memory is as it was',
+    async (words) => {
+      const w = world({ memory: true });
+      await showMemories(w, ['my cat is Mo']);
+      const task = w.begin('t1');
+
+      const result = await w.service.submit(words, 'voice');
+
+      expect(result).toMatchObject({ cards: [], closeNow: true });
+      expect(w.stopped.map((one) => one.source)).toEqual(['voice']);
+      expect(w.stopped[0]?.cancelled).toEqual({ 'task:t1': 1 });
+      expect(task.signal.aborted).toBe(true);
+      expect(kept(w)).toEqual(['my cat is Mo']);
+    },
+  );
+
+  it('is the stop when several memories were shown, and does not ask which one is meant', async () => {
+    const w = world({ memory: true });
+    await showMemories(w, ['my cat is Mo', 'my dog is Rex']);
+    const task = w.begin('t1');
+
+    const result = await w.service.submit('forget that', 'voice');
+
+    expect(result).toMatchObject({ cards: [], closeNow: true });
+    expect(w.stopped.map((one) => one.source)).toEqual(['voice']);
+    expect(task.signal.aborted).toBe(true);
+    expect(kept(w)).toEqual(['my cat is Mo', 'my dog is Rex']);
+  });
+
+  it('is the stop when read-only mode is on: the memory does not take the words to say that it is', async () => {
+    const w = world({ memory: true });
+    await showMemories(w, ['my cat is Mo']);
+    w.state.readOnly = true;
+    const task = w.begin('t1');
+
+    const result = await w.service.submit('forget that', 'voice');
+
+    expect(result).toMatchObject({ cards: [], closeNow: true });
+    expect(w.stopped.map((one) => one.source)).toEqual(['voice']);
+    expect(task.signal.aborted).toBe(true);
+  });
+
+  it('is the stop when the Queen cannot say whether a task is under way: a stop is never given to the memory on a guess', async () => {
+    const w = world({
+      memory: true,
+      active: () => {
+        throw new Error('The tasks cannot be read.');
+      },
+    });
+    await showMemories(w, ['my cat is Mo']);
+    const task = w.begin('t1');
+
+    const result = await w.service.submit('forget that', 'voice');
+
+    expect(result).toMatchObject({ cards: [], closeNow: true });
+    expect(task.signal.aborted).toBe(true);
+    expect(kept(w)).toEqual(['my cat is Mo']);
+  });
+
+  it('is the request of the memory when no task is under way: what was shown is forgotten and nothing is stopped', async () => {
+    const w = world({ memory: true });
+    await showMemories(w, ['my cat is Mo']);
+
+    const result = await w.service.submit('forget that', 'voice');
+
+    expect(result.cards[0]).toMatchObject({ kind: 'status', title: 'Forgotten' });
+    expect(result.closeNow).toBeUndefined();
+    expect(w.stopped).toEqual([]);
+    expect(kept(w)).toEqual([]);
+  });
+
+  it('asks the memory first, as before, when the Queen is one who does not say whether a task is under way', async () => {
+    const w = world({ memory: true, active: null });
+    await showMemories(w, ['my cat is Mo']);
+    const task = w.begin('t1');
+
+    const result = await w.service.submit('forget that', 'voice');
+
+    expect(result.cards[0]).toMatchObject({ kind: 'status', title: 'Forgotten' });
+    expect(w.stopped).toEqual([]);
+    expect(task.signal.aborted).toBe(false);
+    expect(kept(w)).toEqual([]);
+  });
+
+  it.each([
+    ['forget number 1', []],
+    ['what do you remember', ['my cat is Mo']],
+    ['remember that my dog is Rex', ['my cat is Mo', 'my dog is Rex']],
+  ])(
+    'leaves every other request of the memory to the memory while a task is under way: %j',
+    async (words, expected) => {
+      const w = world({ memory: true });
+      await showMemories(w, ['my cat is Mo']);
+      const task = w.begin('t1');
+
+      const result = await w.service.submit(words, 'voice');
+
+      expect(result.closeNow).toBeUndefined();
+      expect(w.stopped).toEqual([]);
+      expect(task.signal.aborted).toBe(false);
+      expect(kept(w)).toEqual(expected);
+    },
+  );
 });
