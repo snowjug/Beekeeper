@@ -25,6 +25,9 @@ interface Sender {
 }
 
 const view = loadedView();
+/** The windows whose page reads the settings, and the others, whose page reads none of them. */
+const READERS: readonly WindowRole[] = ['assistant', 'circle', 'onboarding', 'settings', 'studio'];
+const NON_READERS = WINDOW_ROLES.filter((role) => !READERS.includes(role));
 
 /** A router with what a window may ask for answered by handlers that all return the same thing, whoever asks. */
 function setup(answer: () => unknown = () => view) {
@@ -49,7 +52,7 @@ function setup(answer: () => unknown = () => view) {
 }
 
 describe('what the router answers a window on the channels of the settings', () => {
-  it.each(WINDOW_ROLES)(
+  it.each(READERS)(
     'gives the %s window, on settings:get, the part of the settings that it is given',
     async (role) => {
       const { ask } = setup();
@@ -60,6 +63,17 @@ describe('what the router answers a window on the channels of the settings', () 
         const text = JSON.stringify(answer).toLowerCase();
         for (const word of NEVER_GIVEN) expect(text, word).not.toContain(word.toLowerCase());
       }
+    },
+  );
+
+  it.each(NON_READERS)(
+    'does not answer the %s window on settings:get: its page reads none of the settings',
+    async (role) => {
+      const handler = vi.fn(() => view);
+      const { ask, logger } = setup(handler);
+      await expect(ask(role, 'settings:get')).rejects.toThrow('Forbidden');
+      expect(handler).not.toHaveBeenCalled();
+      expect(loggedText(logger)).toContain(`Rejected IPC call settings:get from ${role}`);
     },
   );
 

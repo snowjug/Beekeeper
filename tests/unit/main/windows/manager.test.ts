@@ -41,6 +41,8 @@ vi.mock('electron', () => electron.module);
 const { WindowManager } = await import('@main/windows/manager');
 
 const view = loadedView();
+/** The windows whose page reads the settings: the others are told nothing of them. */
+const READERS: readonly WindowRole[] = ['assistant', 'circle', 'onboarding', 'settings', 'studio'];
 
 function setup() {
   const logger = createFakeLogger();
@@ -56,7 +58,7 @@ function setup() {
 }
 
 describe('what the windows are sent when the settings change', () => {
-  it('is, for each window, the part of the settings that it is given, and for none but the settings window the whole', () => {
+  it('is, for each window that reads the settings, the part of them that it is given, and for none but the settings window the whole; the other windows are sent nothing', () => {
     const { manager, windowOf } = setup();
     for (const role of WINDOW_ROLES) {
       manager.ensure(role);
@@ -64,6 +66,10 @@ describe('what the windows are sent when the settings change', () => {
     }
     manager.broadcast('settings:changed', view);
     for (const role of WINDOW_ROLES) {
+      if (!READERS.includes(role)) {
+        expect(windowOf(role).sent, role).toEqual([]);
+        continue;
+      }
       expect(windowOf(role).sent, role).toEqual([
         { channel: 'settings:changed', payload: viewFor(role, view) },
       ]);

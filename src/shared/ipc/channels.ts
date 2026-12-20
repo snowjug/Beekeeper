@@ -26,6 +26,8 @@ const ALL = [
 ] as const;
 const UI = ['assistant', 'circle', 'settings', 'onboarding'] as const;
 const SETTINGS_UI = ['settings', 'onboarding'] as const;
+/** The windows whose page reads the settings (see settingsViews.ts): no other is given them, nor told that they changed. */
+const SETTINGS_READERS = ['assistant', 'circle', 'studio', 'onboarding', 'settings'] as const;
 
 /** renderer -> main (ipcRenderer.invoke / ipcMain.handle) */
 export const INVOKE_CHANNELS = {
@@ -44,7 +46,7 @@ export const INVOKE_CHANNELS = {
   'os:openMicSettings': ['assistant', 'settings', 'onboarding'],
 
   // settings & hotkeys
-  'settings:get': ALL,
+  'settings:get': SETTINGS_READERS,
   'settings:update': SETTINGS_UI,
   'hotkeys:status': ['assistant', 'settings', 'onboarding'],
   'hotkeys:set': SETTINGS_UI,
@@ -124,7 +126,7 @@ export const EVENT_CHANNELS = {
   ...DRIVE_EVENTS,
 
   'theme:changed': ALL,
-  'settings:changed': ALL,
+  'settings:changed': SETTINGS_READERS,
   'settings:navigate': ['settings'],
   'assistant:show': ['assistant'],
   'assistant:hide': ['assistant'],

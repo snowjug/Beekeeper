@@ -39,12 +39,13 @@ export async function theOnboardingWindowIsGivenItsVoiceAndItsHotkeys(
   void saved.ai;
 }
 
-export async function aWindowThatReadsNoSettingIsGivenNone(
+export function aWindowThatReadsNoSettingCannotAskForThemNorBeToldOfThem(
   worker: Bridge<'worker'>,
-): Promise<void> {
-  const nothing = await worker.invoke('settings:get');
-  // @ts-expect-error not even a section
-  void nothing.voice;
+): void {
+  // @ts-expect-error settings:get is a channel of the windows that read the settings, and the worker is not one
+  void worker.invoke('settings:get');
+  // @ts-expect-error nor is the news that they changed
+  worker.on('settings:changed', () => undefined);
 }
 
 export async function theSettingsWindowIsGivenAllOfIt(settings: Bridge<'settings'>): Promise<void> {

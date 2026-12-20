@@ -8,6 +8,7 @@ import {
   isInvokeChannel,
 } from '@shared/ipc/channels';
 import { contractIsConsistent, invokeSchemas } from '@shared/ipc/schemas';
+import { KEYS_SAVED, SETTINGS_FIELDS } from '@shared/settingsViews';
 import { isWindowRole, ROLE_PAGE, WINDOW_ROLES } from '@shared/windows';
 import { validateInvoke } from '@main/ipc/validate';
 
@@ -34,10 +35,25 @@ describe('IPC contract', () => {
     expect(canInvoke('assistant', 'settings:update')).toBe(false);
     expect(canInvoke('settings', 'settings:update')).toBe(true);
     expect(canInvoke('circle', 'circle:ocr')).toBe(true);
-    expect(canInvoke('edgeGlow', 'settings:get')).toBe(true);
+    expect(canInvoke('edgeGlow', 'app:info')).toBe(true);
+    expect(canInvoke('edgeGlow', 'settings:get')).toBe(false);
     expect(canInvoke('edgeGlow', 'app:openExternal')).toBe(false);
     expect(canReceive('edgeGlow', 'glow:state')).toBe(true);
     expect(canReceive('assistant', 'glow:state')).toBe(false);
+  });
+
+  it('gives the settings, and the news that they changed, to the windows whose page reads some of them and to no other', () => {
+    const readers = ['assistant', 'circle', 'onboarding', 'settings', 'studio'];
+    expect(WINDOW_ROLES.filter((role) => canInvoke(role, 'settings:get')).sort()).toEqual(readers);
+    expect(WINDOW_ROLES.filter((role) => canReceive(role, 'settings:changed')).sort()).toEqual(
+      readers,
+    );
+    for (const role of WINDOW_ROLES) {
+      const reads =
+        role === 'settings' || Object.keys(SETTINGS_FIELDS[role]).length > 0 || role in KEYS_SAVED;
+      expect(canInvoke(role, 'settings:get'), `${role} may ask`).toBe(reads);
+      expect(canReceive(role, 'settings:changed'), `${role} is told`).toBe(reads);
+    }
   });
 
   it('rejects unknown channels', () => {
