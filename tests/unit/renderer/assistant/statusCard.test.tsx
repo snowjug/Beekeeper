@@ -10,6 +10,9 @@ import type { CardAction, StatusCard } from '@shared/cards';
 import { StatusCardView } from '@renderer/assistant/cards/simple';
 import { ControllerContext } from '@renderer/assistant/context';
 import type { AssistantController } from '@renderer/assistant/controller';
+import { screenshotCommand } from '@main/commands/system-control/screenshot';
+import { ScreenshotLeftBehind } from '@main/system/types';
+import { createFakeServices, createFakeSystem, runContext } from '../../main/commands/helpers';
 
 const CHOICES: CardAction[] = [
   { type: 'command', label: 'Open Visual Studio Community 2022', text: 'open vs-community' },
@@ -89,5 +92,29 @@ describe('the card of a result with choices', () => {
     const cardElement = screen.getByText('Which one did you mean?').closest('[data-card-kind]');
     // The icon and the words, and no empty group of choices behind them.
     expect(cardElement?.children).toHaveLength(2);
+  });
+
+  it('keeps the long path in the warning about a screenshot that was left behind clear of the button that shows it: that is the card that the command makes', async () => {
+    const path = `C:\\Users\\a-person-with-a-long-name\\AppData\\Local\\Temp\\beekeeper-screenshots\\screenshot-2026-12-20-04-14-33-${'1234567890'.repeat(6)}.png`;
+    const system = createFakeSystem({
+      takeScreenshot: vi.fn(() =>
+        Promise.reject(new ScreenshotLeftBehind(path, new Error('EBUSY'))),
+      ),
+    });
+    const ctx = runContext({ services: createFakeServices([], { system }) });
+    const result = await screenshotCommand.run({}, ctx);
+    const [made] = result.cards;
+    if (made?.kind !== 'status') throw new Error('the command did not make a card of a status');
+    show(made);
+
+    const detail = screen.getByText((text) => text.includes(path));
+    // The words, and the path in them, are in the column that breaks a word that has no space in it.
+    expect(detail.parentElement).toHaveClass('[overflow-wrap:anywhere]');
+    expect(detail.parentElement).toHaveClass('min-w-0');
+    // The button is in a group of its own beside the column, which is let go under the words when they do not fit.
+    const group = screen.getByRole('button', { name: 'Show in folder' }).parentElement;
+    expect(group).toHaveClass('flex-wrap');
+    expect(group?.parentElement).toHaveClass('flex-wrap');
+    expect(group?.parentElement).toBe(detail.parentElement?.parentElement);
   });
 });
