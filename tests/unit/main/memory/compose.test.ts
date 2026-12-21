@@ -1217,6 +1217,35 @@ describe('the memory as the application puts it together: editing from the page 
     expect(JSON.stringify(opened)).not.toContain('my cat is Mo');
   });
 
+  // c-cor 014445 F3, the code review and the security review of the phase 5 delta: the key of a network, a licence or a machine is a credential for the page of the settings as it is for
+  // what is said to remember, and a key of a house is no credential for either.
+  it.each([
+    'my office Wi-Fi key is DummyAccessWord987',
+    'my licence key is DummyAccessWord987',
+    'my SSH key is DummyAccessWord987',
+  ])('does not keep a credential that the page of the settings writes: %j', async (text) => {
+    const { ask, item, files } = await withCat();
+    const before = files.everything();
+    expect(await ask('settings', 'memory:edit', { id: item.id, version: 1, text })).toEqual({
+      ok: false,
+      reason: 'secret',
+    });
+    expect(files.everything()).toBe(before);
+    const view = (await ask('settings', 'memory:view')) as MemoryView;
+    expect(view.items.map((one) => one.text)).toEqual(['my cat is Mo']);
+  });
+
+  it('keeps the words of an edit that name a key that is no credential: the key of a house', async () => {
+    const { ask, item } = await withCat();
+    expect(
+      await ask('settings', 'memory:edit', {
+        id: item.id,
+        version: 1,
+        text: 'my house key is under the mat',
+      }),
+    ).toMatchObject({ ok: true, item: { text: 'my house key is under the mat' } });
+  });
+
   it('stops reading what was taught as the browser when its words are edited into something else, and reads the new browser when they say one', async () => {
     const made = world();
     made.state.enabled = true;

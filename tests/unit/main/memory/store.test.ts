@@ -1044,12 +1044,27 @@ describe('MemoryStore: editing, the words of it', () => {
     'my P\u0130N is 4821',
     'my key is AK\u0130AIOSFODNN7EXAMPLE',
     'api_key=0123456789abcdef',
+    // c-cor 014445 F3, the code review and the security review of the phase 5 delta: the key of a network, a licence or a machine is a credential for an edit as it is for
+    // what is said to remember (`CREDENTIAL_KEY`).
+    'my office Wi-Fi key is DummyAccessWord987',
+    'the wifi network key is 12345',
+    'my license key is ABCD-1234',
+    'my licence key is ABCD-1234',
+    'my product key is on the box',
+    'my SSH key is in the vault',
+    'my encryption key is in the safe',
+    'my w\u00ef-f\u00ef k\u00e9y is on the router',
   ];
   const PLAIN_WORDS = [
     'I go to the spinning class on Friday',
     'Pinterest is blocked at work',
     'my cat is Maya',
     'I prefer Edge',
+    'my house key is under the mat',
+    'I lost my car key',
+    'the piano keys are sticky',
+    'key lime pie is my favourite',
+    'the security keypad is broken',
   ];
 
   it.each(SECRET_WORDS)(

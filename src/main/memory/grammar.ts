@@ -8,9 +8,8 @@
  * "forget that", "forget number 2", "what do you remember". A request to forget is only taken in these exact words, since "forget it" and
  * "forget that" are also what the user says to dismiss the bar: the rest of them are left to the rest of the assistant.
  */
-import { asMatched, asShown } from '@shared/guardian/text';
-import { namesSecret } from '@shared/hive/ui';
-import { redactString } from '@shared/redact';
+import { asShown } from '@shared/guardian/text';
+import { holdsSecret } from './secret';
 
 /** Why words that begin like a request to remember are not kept. */
 export type NotUnderstood =
@@ -76,13 +75,6 @@ const ANOTHER_REQUEST = new RegExp(
 const ASKS_SOMETHING =
   /^(?:who|what|when|where|why|how|which|whose|whom)\s+(?:is|are|was|were|am|do|does|did|can|could|will|would|shall|should|may|might|must|has|have|had)\b/i;
 
-/**
- * The key of a network, a licence or a machine is a credential, though its name is not one of the few that the reader of a screen holds
- * (`namesSecret`: an "api key", a "private key", a "recovery key"): "my Wi-Fi key", "my product key". A key of a house or a car is not.
- */
-const CREDENTIAL_KEY =
-  /(?:wi[^a-z0-9]*fi|wlan|network|security|encryption|licen[cs]e|product|activation|serial|registration|access|secret|ssh|gpg|pgp|master|session|bitlocker|vpn)[^a-z0-9]*keys?(?![a-z])/i;
-
 function parseRemember(question: boolean, rest: string, restShown: string): MemoryRequest {
   const tail = REMEMBER_TAIL.exec(rest);
   if (tail === null) return refused('unsupported');
@@ -95,9 +87,7 @@ function parseRemember(question: boolean, rest: string, restShown: string): Memo
     .replace(ends, '');
   if (said === '') return refused('empty');
   // A secret is told first: it is what must not be kept, and whatever else is wrong with the words comes second.
-  if (namesSecret(said) || CREDENTIAL_KEY.test(asMatched(said)) || redactString(said) !== said) {
-    return refused('secret');
-  }
+  if (holdsSecret(said)) return refused('secret');
   if (SECOND_SENTENCE.test(said) || ANOTHER_REQUEST.test(said) || ASKS_SOMETHING.test(said)) {
     return refused('compound');
   }

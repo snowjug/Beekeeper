@@ -9,7 +9,6 @@
  * the assistant no longer uses, so neither an edit nor a forget is refused when the switch is off: the page is the user.
  */
 import { asShown } from '@shared/guardian/text';
-import { namesSecret } from '@shared/hive/ui';
 import {
   MEMORY_FILE_VERSION,
   MEMORY_LIMITS,
@@ -22,7 +21,6 @@ import {
   type MemoryResult,
   type MemoryView,
 } from '@shared/memory/types';
-import { redactString } from '@shared/redact';
 import {
   MemoryWriteError,
   type MemoryFileApi,
@@ -30,6 +28,7 @@ import {
   type MemoryLoad,
   type MemoryStorePort,
 } from './ports';
+import { holdsSecret } from './secret';
 import { snapshotOf } from './snapshot';
 import { typedMemoryOf } from './typed';
 
@@ -241,8 +240,8 @@ export class MemoryStore implements MemoryStorePort {
     if (found === undefined) return refused('not-found');
     if (found.version !== version) return refused('stale');
     const shown = cleaned(text);
-    // A secret is told first, as it is for what is said to remember: it is what must not be kept, and whatever else is wrong with the words comes second.
-    if (namesSecret(shown) || redactString(shown) !== shown) return refused('secret');
+    // A secret is told first, as it is for what is said to remember (the same test: `holdsSecret`): it is what must not be kept, and whatever else is wrong with the words comes second.
+    if (holdsSecret(shown)) return refused('secret');
     // The words that it has already: nothing to change, nothing to write, no version to move, nobody to tell.
     if (shown === found.text) return { ok: true, item: found };
     // A typed memory is only as good as its words: what its new words still state is read again, and what they do not state is not kept.
