@@ -18,6 +18,8 @@ export interface EditMessage {
 export interface MemoryEditFormProps {
   /** The words that the row showed when the form was opened: what the field holds at first, and what it is compared with. */
   original: string;
+  /** What the memory sets, when it is kept under a key: said under the field, since the words that are typed there decide whether it still does. */
+  sets: string | null;
   busy: boolean;
   message: EditMessage | null;
   /** Save was pressed with words that can be kept: they are cut at both ends. */
@@ -35,6 +37,7 @@ export interface MemoryEditFormProps {
  */
 export function MemoryEditForm({
   original,
+  sets,
   busy,
   message,
   onSave,
@@ -44,6 +47,7 @@ export function MemoryEditForm({
   const [draft, setDraft] = useState(original);
   const field = useRef<HTMLTextAreaElement>(null);
   const countId = useId();
+  const setsId = useId();
   const messageId = useId();
   const words = draft.trim();
   const count = countCharacters(words);
@@ -93,6 +97,9 @@ export function MemoryEditForm({
     : message === null
       ? null
       : { key: String(message.n), note: message.kind === 'note', text: message.text };
+  const described = [countId, sets === null ? null : setsId, said === null ? null : messageId]
+    .filter((id): id is string => id !== null)
+    .join(' ');
 
   return (
     <form
@@ -106,7 +113,7 @@ export function MemoryEditForm({
       <textarea
         ref={field}
         aria-label="Edit what Beekeeper remembers"
-        aria-describedby={said === null ? countId : `${countId} ${messageId}`}
+        aria-describedby={described}
         aria-invalid={tooLong || message?.kind === 'words' ? true : undefined}
         value={draft}
         readOnly={busy}
@@ -117,6 +124,11 @@ export function MemoryEditForm({
         onKeyDown={fieldKey}
         className="field-sizing-content w-full resize-y rounded-control border border-line bg-sunken px-3 py-2 text-[14px] leading-5 text-fg [overflow-wrap:anywhere] read-only:opacity-70"
       />
+      {sets === null ? null : (
+        <p id={setsId} className="text-[12px] leading-[18px] text-fg-muted">
+          {sets}
+        </p>
+      )}
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
         <p
           id={countId}

@@ -8,10 +8,12 @@ import {
   forgetRefusal,
   howLongAgo,
   isoOf,
+  keyLostNote,
   leftoverWarning,
   newestFirst,
   oneLine,
   startFreshRefusal,
+  typedNote,
 } from '@renderer/settings/lib/memory';
 
 const NOW = Date.UTC(2026, 11, 20, 12, 0, 0);
@@ -242,5 +244,31 @@ describe('oneLine', () => {
     ['\nmy cat\n', ' my cat '],
   ])('writes %j as %j', (text, line) => {
     expect(oneLine(text)).toBe(line);
+  });
+});
+
+describe('the words about a memory that is kept under a key', () => {
+  it('tells what the memory of the browser is used for, and nothing of a memory that has no key or a key that the page does not know', () => {
+    expect(typedNote('default_browser')).toBe(
+      'Sets the browser that Beekeeper opens for “my browser”',
+    );
+    expect(typedNote(undefined)).toBeNull();
+    expect(typedNote('a_key_of_a_later_version')).toBeNull();
+    expect(typedNote('')).toBeNull();
+  });
+
+  it('says that words which no longer state the browser are no longer used for it', () => {
+    expect(keyLostNote('default_browser')).toBe(
+      'These words no longer say your browser, so Beekeeper no longer uses this memory for it.',
+    );
+  });
+
+  it('says it of a key that the page does not know too, without the name of the key, and not as the words about the browser', () => {
+    const words = keyLostNote('a_key_of_a_later_version');
+    expect(words).toBe(
+      'These words no longer say what this memory was used for, so Beekeeper no longer uses it for that.',
+    );
+    expect(words).not.toContain('a_key_of_a_later_version');
+    expect(words).not.toBe(keyLostNote('default_browser'));
   });
 });

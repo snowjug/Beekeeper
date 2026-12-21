@@ -10,9 +10,11 @@ import {
   FORGET_ALL_WITHDRAWN,
   forgetAllRefusal,
   forgetRefusal,
+  keyLostNote,
   leftoverWarning,
   newestFirst,
   startFreshRefusal,
+  typedNote,
 } from '../../lib/memory';
 import { InlineNotice } from '../../ui/InlineNotice';
 import { InlineConfirm } from './InlineConfirm';
@@ -41,6 +43,8 @@ interface Edit {
   version: number;
   /** The words that the row showed then. */
   original: string;
+  /** The key that the memory was kept under then, if it was kept under one: an edit whose words no longer state it ends it. */
+  key: string | undefined;
   /** The words in the field are other than `original`. */
   dirty: boolean;
   /** The words are being saved. */
@@ -80,6 +84,8 @@ export function MemoryBody({ off, focusOnMount }: { off: boolean; focusOnMount: 
   const [problem, setProblem] = useState<string | null>(null);
   const [announcement, setAnnouncement] = useState<{ n: number; text: string } | null>(null);
   const [edit, setEdit] = useState<Edit | null>(null);
+  // What an edit said of the memory that it left without its key, for each such memory: until it is edited again, or the page is left.
+  const [lost, setLost] = useState<ReadonlyMap<string, string>>(() => new Map());
   const saving = useRef(false);
   const afterEdit = useRef<string | null>(null);
   const editButtons = useRef(new Map<string, HTMLButtonElement>());
@@ -153,10 +159,17 @@ export function MemoryBody({ off, focusOnMount }: { off: boolean; focusOnMount: 
       return;
     }
     setProblem(null);
+    setLost((current) => {
+      if (!current.has(item.id)) return current;
+      const next = new Map(current);
+      next.delete(item.id);
+      return next;
+    });
     setEdit({
       id: item.id,
       version: item.version,
       original: item.text,
+      key: item.key,
       dirty: false,
       busy: false,
       message: null,
@@ -200,7 +213,12 @@ export function MemoryBody({ off, focusOnMount }: { off: boolean; focusOnMount: 
       if (result.ok) {
         // The list as the memory has it now, so that the row shows the new words when the form is gone.
         await refresh();
-        announce('Saved.');
+        // New words that no longer state what a typed memory was kept for end it: the memory holds the words only. The user is told once, in words that are said
+        // and under the row.
+        const gone =
+          form.key !== undefined && result.item.key === undefined ? keyLostNote(form.key) : null;
+        if (gone !== null) setLost((current) => new Map(current).set(form.id, gone));
+        announce(gone === null ? 'Saved.' : `Saved. ${gone}`);
         closeEdit(form.id);
       } else if (result.reason === 'stale') {
         setProblem(editRefusal('stale'));
@@ -325,6 +343,7 @@ export function MemoryBody({ off, focusOnMount }: { off: boolean; focusOnMount: 
                 item={item}
                 now={now}
                 disabled={inPrivateSession}
+                lost={lost.get(item.id) ?? null}
                 onForget={(one) => void forget(one)}
                 onEdit={openEdit}
                 editRef={(node) => {
@@ -335,6 +354,7 @@ export function MemoryBody({ off, focusOnMount }: { off: boolean; focusOnMount: 
                   edit !== null && edit.id === item.id ? (
                     <MemoryEditForm
                       original={edit.original}
+                      sets={typedNote(edit.key)}
                       busy={edit.busy}
                       message={edit.message}
                       onSave={(words) => void saveEdit(words)}

@@ -59,6 +59,21 @@ const view = (overrides: Partial<MemoryView> = {}): MemoryView => {
 const CAT = item('mem-cat-0001', 'my cat is Mo', { version: 7, updatedAt: ago(2 * HOUR) });
 const TEA = item('mem-tea-0002', 'I take tea without sugar', { updatedAt: ago(5 * MINUTE) });
 const BUS = item('mem-bus-0003', 'my bus is the 42', { updatedAt: ago(26 * HOUR) });
+/** A memory that is kept under a key that the code reads: it sets the browser that Beekeeper opens for "my browser". */
+const BROWSER = item('mem-web-0004', 'my browser is Edge', {
+  version: 2,
+  kind: 'preference',
+  key: 'default_browser',
+  value: 'Edge',
+  updatedAt: ago(10 * MINUTE),
+});
+/** A memory of a later version of Beekeeper, under a key that this page has no words for. */
+const COLOUR = item('mem-hue-0005', 'blue is my colour', {
+  kind: 'preference',
+  key: 'a_key_of_a_later_version',
+  value: 'blue',
+  updatedAt: ago(30 * MINUTE),
+});
 
 const SWITCH = 'Remember what I ask Beekeeper to remember';
 const CLOUD = 'Use my memories when a task is planned in the cloud';
@@ -68,8 +83,15 @@ const NOT_SAVED =
 const OLDER_COPY =
   'an older copy is still on this PC. Another program has an older version of the memory file open, so Beekeeper could not remove it yet. It is encrypted, and Beekeeper tries again at every change and when it starts.';
 
-/** A main process that holds the memory and forgets on request, so that the page and the main process agree as they do for real. */
-function holding(items: MemoryItem[], overrides: Partial<MemoryView> = {}) {
+/**
+ * A main process that holds the memory and forgets on request, so that the page and the main process agree as they do for real. A memory that has a key keeps
+ * it through an edit while `keeps` says that its new words still state it, which the memory reads for itself, and loses it when they do not.
+ */
+function holding(
+  items: MemoryItem[],
+  overrides: Partial<MemoryView> = {},
+  keeps: (text: string) => boolean = () => true,
+) {
   const main = { view: view({ items, ...overrides }), leftover: false };
   // What a request that took something out of the memory answers: that an older copy of the file could not be removed yet, when a test says so.
   const done = (): { ok: true; leftover?: true } =>
@@ -86,7 +108,14 @@ function holding(items: MemoryItem[], overrides: Partial<MemoryView> = {}) {
       const found = main.view.items.find((one) => one.id === id);
       if (found === undefined) return { ok: false, reason: 'not-found' };
       if (found.version !== version) return { ok: false, reason: 'stale' };
-      const edited: MemoryItem = { ...found, version: version + 1, text, updatedAt: Date.now() };
+      const { key, value, ...plain } = found;
+      const edited: MemoryItem = {
+        ...plain,
+        version: version + 1,
+        text,
+        updatedAt: Date.now(),
+        ...(key !== undefined && value !== undefined && keeps(text) ? { key, value } : {}),
+      };
       main.view = {
         ...main.view,
         items: main.view.items.map((one) => (one.id === id ? edited : one)),
@@ -2309,6 +2338,204 @@ describe('Memory page: when editing is not possible, and when it is', () => {
     expect(h.inputsOf('memory:edit')).toHaveLength(1);
     expect(h.inputsOf('settings:update')).toEqual([]);
     expect(switchNamed(SWITCH)).toHaveAttribute('aria-checked', 'false');
+    h.stop();
+  });
+});
+
+const BROWSER_NOTE = 'Sets the browser that Beekeeper opens for “my browser”';
+const BROWSER_LOST =
+  'These words no longer say your browser, so Beekeeper no longer uses this memory for it.';
+const OTHER_LOST =
+  'These words no longer say what this memory was used for, so Beekeeper no longer uses it for that.';
+
+/** The page over `items`, with the form of the memory of `text` open: a memory that is kept under a key keeps it through an edit only for the words that `keeps` accepts. */
+async function editingKept(items: MemoryItem[], text: string, keeps: (words: string) => boolean) {
+  const user = userEvent.setup();
+  const held = holding(items, {}, keeps);
+  const h = await mount({ handlers: held.handlers });
+  await screen.findByText(text);
+  await user.click(editButton(text));
+  return { user, held, h };
+}
+
+/**
+ * The words of a row, in the order of the row: what the memory says, how long ago, and what is said of it. How long ago is whatever the clock says by the time that
+ * the test runs ("10 minutes ago" holds for 55 seconds after the fixtures are made, and a test of this file may run later than that), so it is written "(age)".
+ */
+const paragraphsOf = (text: string): Array<string | null> =>
+  Array.from(rowOf(text).querySelectorAll('p')).map((paragraph) =>
+    /^(just now|\d+ (minute|hour|day)s? ago|yesterday)$/.test(paragraph.textContent ?? '')
+      ? '(age)'
+      : paragraph.textContent,
+  );
+
+/** Types `words` in place of what the field holds and saves them with Enter. */
+async function replaceWith(user: ReturnType<typeof userEvent.setup>, words: string) {
+  await user.clear(field());
+  await user.type(field(), words);
+  await user.keyboard('{Enter}');
+}
+
+describe('Memory page: a memory that sets something', () => {
+  it('says under the words of a memory that has a key what it sets, and nothing under a memory that has none or a key that the page has no words for', async () => {
+    const h = await mount({ handlers: holding([TEA, BROWSER, COLOUR]).handlers });
+    await screen.findByText('my browser is Edge');
+
+    expect(paragraphsOf('my browser is Edge')).toEqual([
+      'my browser is Edge',
+      '(age)',
+      BROWSER_NOTE,
+    ]);
+    expect(paragraphsOf('blue is my colour')).toEqual(['blue is my colour', '(age)']);
+    expect(paragraphsOf('I take tea without sugar')).toEqual(['I take tea without sugar', '(age)']);
+    expect(screen.getAllByText(BROWSER_NOTE)).toHaveLength(1);
+    expect(screen.getByText(BROWSER_NOTE).closest('[role="status"], [role="alert"]')).toBeNull();
+    // The buttons are still named by the words of the memory alone.
+    expect(editButton('my browser is Edge')).toBeEnabled();
+    expect(forgetButton('my browser is Edge')).toBeEnabled();
+    h.stop();
+  });
+
+  it('keeps the note in the form while the words are edited, and the field is described by it; a memory with none has no note there', async () => {
+    const { user, h } = await editingKept([BROWSER, CAT], 'my browser is Edge', () => true);
+
+    const row = field().closest('li') as HTMLElement;
+    expect(within(row).getByText(BROWSER_NOTE)).toBeInTheDocument();
+    expect(field()).toHaveAccessibleDescription(/Sets the browser that Beekeeper opens/);
+    await user.click(cancelButton());
+
+    await user.click(editButton('my cat is Mo'));
+    // The memory with a key is in the list again, with its note under it: the form of this one, which has no key, has none.
+    expect(within(field().closest('li') as HTMLElement).queryByText(BROWSER_NOTE)).toBeNull();
+    expect(field()).not.toHaveAccessibleDescription(/Sets the browser/);
+    h.stop();
+  });
+
+  it('says it once, in words and under the row, when the new words no longer state what the memory sets: "Saved." with it, no note any more, and the focus on the Edit button', async () => {
+    const { user, held, h } = await editingKept(
+      [TEA, BROWSER, CAT],
+      'my browser is Edge',
+      () => false,
+    );
+
+    await replaceWith(user, 'I like browsers');
+
+    const said = await screen.findByText(`Saved. ${BROWSER_LOST}`);
+    expect(said.closest('[role="status"]')).not.toBeNull();
+    expect(said).not.toHaveTextContent('I like browsers');
+    const row = (await rowSaying('I like browsers')).closest('li') as HTMLElement;
+    const under = screen.getByText(BROWSER_LOST);
+    expect(row).toContainElement(under);
+    expect(under.closest('[role="status"], [role="alert"]')).toBeNull();
+    expect(within(row).queryByText(BROWSER_NOTE)).toBeNull();
+    await waitFor(() => expect(editButton('I like browsers')).toHaveFocus());
+    // The words are in one live region, once: a change of the list that follows does not say them again.
+    h.emit('memory:changed', held.main.view);
+    const live = screen
+      .getAllByRole('status')
+      .filter((region) => region.textContent?.includes(BROWSER_LOST));
+    expect(live).toHaveLength(1);
+    h.stop();
+  });
+
+  it('says only "Saved." when the new words still state it, and the row keeps its note', async () => {
+    const { user, h } = await editingKept([TEA, BROWSER, CAT], 'my browser is Edge', () => true);
+
+    await replaceWith(user, 'my browser is Chrome');
+
+    const said = await screen.findByText('Saved.');
+    expect(said.closest('[role="status"]')).not.toBeNull();
+    const row = (await rowSaying('my browser is Chrome')).closest('li') as HTMLElement;
+    expect(within(row).getByText(BROWSER_NOTE)).toBeInTheDocument();
+    expect(screen.queryByText(/no longer/)).toBeNull();
+    h.stop();
+  });
+
+  it('says nothing of it for a memory that had no key, whatever its new words say', async () => {
+    const { user, h } = await editingKept([TEA, BROWSER, CAT], 'my cat is Mo', () => false);
+
+    await replaceWith(user, 'my browser is Edge too');
+
+    expect(await screen.findByText('Saved.')).toBeInTheDocument();
+    await rowSaying('my browser is Edge too');
+    expect(screen.queryByText(/no longer/)).toBeNull();
+    expect(screen.queryByText(BROWSER_LOST)).toBeNull();
+    h.stop();
+  });
+
+  it('says it of a key that the page has no words for in words that name no key, and not as it says it of the browser', async () => {
+    const { user, h } = await editingKept([COLOUR, CAT], 'blue is my colour', () => false);
+
+    await replaceWith(user, 'blue is nice');
+
+    expect(await screen.findByText(`Saved. ${OTHER_LOST}`)).toBeInTheDocument();
+    await rowSaying('blue is nice');
+    expect(screen.getByText(OTHER_LOST)).toBeInTheDocument();
+    expect(screen.queryByText(BROWSER_LOST)).toBeNull();
+    expect(document.body).not.toHaveTextContent('a_key_of_a_later_version');
+    h.stop();
+  });
+
+  it('takes the words under the row away when the memory is edited again, and does not bring them back by giving the edit up', async () => {
+    const { user, h } = await editingKept([TEA, BROWSER, CAT], 'my browser is Edge', () => false);
+    await replaceWith(user, 'I like browsers');
+    await screen.findByText(BROWSER_LOST);
+
+    await user.click(editButton('I like browsers'));
+    expect(screen.queryByText(BROWSER_LOST)).toBeNull();
+    await user.click(cancelButton());
+
+    expect(await screen.findByText('I like browsers')).toBeInTheDocument();
+    expect(screen.queryByText(BROWSER_LOST)).toBeNull();
+    h.stop();
+  });
+
+  it('keeps the words under each memory that lost its key, not only under the last one', async () => {
+    const { user, h } = await editingKept(
+      [BROWSER, COLOUR, CAT],
+      'my browser is Edge',
+      () => false,
+    );
+    await replaceWith(user, 'I like browsers');
+    await screen.findByText(BROWSER_LOST);
+
+    await user.click(editButton('blue is my colour'));
+    await replaceWith(user, 'blue is nice');
+
+    await rowSaying('blue is nice');
+    expect(rowOf('blue is nice')).toContainElement(screen.getByText(OTHER_LOST));
+    expect(rowOf('I like browsers')).toContainElement(screen.getByText(BROWSER_LOST));
+    h.stop();
+  });
+
+  it('says nothing of the key when the edit was refused: the form stays with its note, and no row has the words', async () => {
+    const held = holding([BROWSER, CAT], {}, () => false);
+    const user = userEvent.setup();
+    const h = await mount({
+      handlers: { ...held.handlers, 'memory:edit': () => ({ ok: false, reason: 'secret' }) },
+    });
+    await screen.findByText('my browser is Edge');
+    await user.click(editButton('my browser is Edge'));
+
+    await replaceWith(user, 'my pin is 4921');
+
+    await screen.findByText(/That looks like a password/);
+    expect(screen.queryByText(/no longer/)).toBeNull();
+    expect(
+      within(field().closest('li') as HTMLElement).getByText(BROWSER_NOTE),
+    ).toBeInTheDocument();
+    h.stop();
+  });
+
+  it('says nothing of the key when the same words are saved again: nothing is asked of the memory', async () => {
+    const { user, h } = await editingKept([BROWSER, CAT], 'my browser is Edge', () => false);
+
+    await user.keyboard('{Enter}');
+
+    await waitFor(() => expect(screen.queryByRole('textbox')).toBeNull());
+    expect(h.inputsOf('memory:edit')).toEqual([]);
+    expect(screen.queryByText(/no longer/)).toBeNull();
+    expect(screen.getByText(BROWSER_NOTE)).toBeInTheDocument();
     h.stop();
   });
 });

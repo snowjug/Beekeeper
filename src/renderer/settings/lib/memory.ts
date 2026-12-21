@@ -141,6 +141,27 @@ export function editRefusal(reason: MemoryRefusal): string {
   }
 }
 
+/** The key of the memory that says which browser the user opens for "my browser": the one memory that code reads, and the only key that this page has words for. */
+const BROWSER_KEY = 'default_browser';
+
+/**
+ * What a memory that is kept under a key is used for, in words, to be said under its text: nothing for a memory that has none, and nothing for a key that this
+ * page has no words for, which it does not guess at.
+ */
+export function typedNote(key: string | undefined): string | null {
+  return key === BROWSER_KEY ? 'Sets the browser that Beekeeper opens for “my browser”' : null;
+}
+
+/**
+ * What the page says when an edit left a memory without the key that it was kept under: the memory never keeps a key that its words do not state, so it holds
+ * the words only, and nothing uses it for what it was kept for. The sentence for a key that this page has no words for names no key and no use.
+ */
+export function keyLostNote(key: string): string {
+  return key === BROWSER_KEY
+    ? 'These words no longer say your browser, so Beekeeper no longer uses this memory for it.'
+    : 'These words no longer say what this memory was used for, so Beekeeper no longer uses it for that.';
+}
+
 /**
  * What the page tells the user when a request to start with a new, empty memory was not done. The reasons that it is never refused
  * with, and any that is added to the memory later, have one sentence, which says only that it was not done.
