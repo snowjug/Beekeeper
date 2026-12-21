@@ -5,6 +5,7 @@
  */
 const CLOSED_AREAS: ReadonlyArray<{ readonly prefix: string; readonly message: string }> = [
   { prefix: 'workflows:', message: 'The workflows could not do that.' },
+  { prefix: 'learned:', message: 'What Beekeeper learned could not do that.' },
 ];
 
 /** The sentence that a window is told of a failure on this channel, or null for a channel that tells what went wrong as it always did. */

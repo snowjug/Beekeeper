@@ -432,6 +432,56 @@ describe('SealedStore: the epoch, which says that what was begun is not recorded
   });
 });
 
+describe('SealedStore: forgetting a part, which voids what was begun before it as forgetting all does', () => {
+  const forgetNames: Change<Counts, string> = (current) => ({
+    kind: 'write',
+    next: { ...current, names: [] },
+    result: 'forgotten',
+  });
+
+  it('moves the epoch when it is asked for, and an ordinary edit of the user does not', async () => {
+    const { store } = setup();
+    const ticket = store.epoch;
+    await store.edit(bump);
+    expect(store.epoch).toBe(ticket);
+    const forgetting = store.forgetSome(forgetNames);
+    expect(store.epoch).toBeGreaterThan(ticket);
+    await forgetting;
+  });
+
+  it('refuses as stale a record that was asked for before it, though it has not had its turn, and then does what it was asked', async () => {
+    const { store, file } = setup();
+    await store.record((current) => ({
+      kind: 'write',
+      next: { n: current.n + 1, names: ['kept'] },
+      result: 1,
+    }));
+    const hold = gate();
+    file.held = hold.promise;
+    const ticket = store.epoch;
+    const blocker = store.record(bump);
+    await flush();
+    const waiting = store.record(bump, ticket);
+    const forgetting = store.forgetSome(forgetNames);
+    hold.open();
+    await blocker;
+    expect(await waiting).toEqual({ ok: false, reason: 'stale' });
+    expect(await forgetting).toEqual({ ok: true, result: 'forgotten' });
+    expect(file.stored).toEqual({ n: 2, names: [] });
+  });
+
+  it('is refused in a private session as an edit is, and is made while the switch is off', async () => {
+    const { store, file, mode } = setup();
+    await store.record(bump);
+    mode.isPrivate = true;
+    expect(await store.forgetSome(forgetNames)).toEqual({ ok: false, reason: 'private' });
+    mode.isPrivate = false;
+    mode.enabled = false;
+    expect(await store.forgetSome(forgetNames)).toEqual({ ok: true, result: 'forgotten' });
+    expect(file.stored).toEqual({ n: 1, names: [] });
+  });
+});
+
 describe('SealedStore: purging, which a private session does not keep from happening', () => {
   it('takes what is kept out in a private session and while the switch is off, as the program asks', async () => {
     const { store, file, mode } = setup();

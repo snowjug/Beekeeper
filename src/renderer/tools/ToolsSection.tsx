@@ -1,12 +1,15 @@
 import { SettingsGroup, ToggleRow } from '@renderer/components/forms';
-import { useSetter, useView } from '@renderer/settings/context';
+import { useView } from '@renderer/settings/context';
 import { SectionPage } from '@renderer/settings/ui/SectionPage';
+import { ClipboardGroup } from './ClipboardGroup';
 import { DownloadRulesGroup } from './DownloadRulesGroup';
+import { useToolsSwitch } from './useToolsSwitch';
 
 /** Settings > Tools: what the everyday tools of this PC may do. Every switch is off until it is turned on. */
 export function ToolsSection() {
   const { tools } = useView();
-  const setTools = useSetter('tools');
+  const files = useToolsSwitch('files');
+  const fileChanges = useToolsSwitch('fileChanges');
 
   return (
     <SectionPage section="tools">
@@ -22,7 +25,8 @@ export function ToolsSection() {
             'Nothing leaves this PC.'
           }
           checked={tools.files}
-          onChange={(on) => setTools('files', on)}
+          onChange={files.change}
+          below={files.notice}
         />
         <ToggleRow
           label="Organize files and folders"
@@ -31,10 +35,12 @@ export function ToolsSection() {
             'It always shows what it would do and waits for your yes. It only moves files inside that folder, one by one, and never replaces, copies or deletes one.'
           }
           checked={tools.fileChanges}
-          onChange={(on) => setTools('fileChanges', on)}
+          onChange={fileChanges.change}
+          below={fileChanges.notice}
         />
       </SettingsGroup>
       <DownloadRulesGroup />
+      <ClipboardGroup />
     </SectionPage>
   );
 }

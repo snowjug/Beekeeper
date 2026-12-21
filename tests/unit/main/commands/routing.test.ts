@@ -230,6 +230,16 @@ const PHRASES: Record<string, readonly string[]> = {
   ],
   repeat: ['repeat that', 'say that again', 'what did you say'],
   'task-status': ['what are you doing', "how's it going", 'status', 'are you done'],
+  // The history of the clipboard. Its numbers only mean something right after its list: that is tried in tests/unit/main/commands/tools/clipboardHistory.test.ts.
+  'clipboard-history': [
+    'show my clipboard history',
+    'clipboard history',
+    'what did i copy earlier',
+    'find invoice in my clipboard history',
+    'copy clipboard item 2',
+    'pin clipboard item 3',
+    'clear my clipboard history',
+  ],
 };
 
 const TYPOS: Array<[string, string]> = [

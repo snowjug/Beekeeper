@@ -1,0 +1,108 @@
+/**
+ * The items of the smart clipboard history (TO-04) and what is done to them: a copy is added, an item is pinned, removed or searched for, and what is too old is dropped. Every
+ * function gives a new list and changes none that it was given. The list is kept newest first, in the order in which the copies were seen, and `orderedItems` is the order in which
+ * it is shown (pinned items first).
+ */
+import { asMatched } from '../../../guardian/text';
+import { CLIPBOARD_LIMITS, detectKind, type ClipboardItem } from './item';
+
+type Limits = typeof CLIPBOARD_LIMITS;
+
+export interface NewCopy {
+  /** The id that a new item is given; a text that is kept already keeps the id that it has. */
+  id: string;
+  text: string;
+  at: number;
+  app: string | null;
+}
+
+/**
+ * Puts a copy first. A text that is kept already is not kept twice: that item comes to the front again, with the new time and place and with its id and its pin. When more are kept than
+ * the limit allows, the oldest that is not pinned goes: a pinned item is never dropped to make room.
+ */
+export function addItem(
+  items: readonly ClipboardItem[],
+  copy: NewCopy,
+  limits: Limits = CLIPBOARD_LIMITS,
+): { items: ClipboardItem[]; item: ClipboardItem } {
+  const existing = items.find((entry) => entry.text === copy.text);
+  const item: ClipboardItem =
+    existing === undefined
+      ? {
+          id: copy.id,
+          text: copy.text,
+          at: copy.at,
+          app: copy.app,
+          pinned: false,
+          kind: detectKind(copy.text),
+        }
+      : { ...existing, at: copy.at, app: copy.app };
+  const kept = [item, ...items.filter((entry) => entry !== existing)];
+  while (kept.length > limits.items) {
+    const oldest = kept.findLastIndex((entry) => !entry.pinned);
+    if (oldest < 0) break;
+    kept.splice(oldest, 1);
+  }
+  return { items: kept, item };
+}
+
+/** What was copied more than a day ago is dropped, and a pinned item after a week. The very same list when nothing is. */
+export function expireItems(
+  items: readonly ClipboardItem[],
+  now: number,
+  limits: Limits = CLIPBOARD_LIMITS,
+): readonly ClipboardItem[] {
+  const alive = items.filter(
+    (entry) => now - entry.at <= (entry.pinned ? limits.pinnedTtlMs : limits.ttlMs),
+  );
+  return alive.length === items.length ? items : alive;
+}
+
+/** The order in which items are shown: the pinned first, and each group with the newest first. */
+export function orderedItems(items: readonly ClipboardItem[]): ClipboardItem[] {
+  const byTime = (a: ClipboardItem, b: ClipboardItem): number => b.at - a.at;
+  return [
+    ...items.filter((entry) => entry.pinned).sort(byTime),
+    ...items.filter((entry) => !entry.pinned).sort(byTime),
+  ];
+}
+
+export type PinOutcome =
+  { ok: true; items: ClipboardItem[] } | { ok: false; reason: 'not-found' | 'too-many-pinned' };
+
+export function pinItem(
+  items: readonly ClipboardItem[],
+  id: string,
+  pinned: boolean,
+  limits: Limits = CLIPBOARD_LIMITS,
+): PinOutcome {
+  const target = items.find((entry) => entry.id === id);
+  if (target === undefined) return { ok: false, reason: 'not-found' };
+  if (pinned && !target.pinned && items.filter((entry) => entry.pinned).length >= limits.pinned) {
+    return { ok: false, reason: 'too-many-pinned' };
+  }
+  return {
+    ok: true,
+    items: items.map((entry) => (entry === target ? { ...entry, pinned } : entry)),
+  };
+}
+
+/** Without one item. The very same list when it is not there. */
+export function removeItem(items: readonly ClipboardItem[], id: string): readonly ClipboardItem[] {
+  return items.some((entry) => entry.id === id) ? items.filter((entry) => entry.id !== id) : items;
+}
+
+export function clearItems(_items: readonly ClipboardItem[]): ClipboardItem[] {
+  return [];
+}
+
+/** The items that hold every word, in the order in which items are shown; no words is every item. Case and accents do not count. */
+export function searchItems(items: readonly ClipboardItem[], query: string): ClipboardItem[] {
+  const words = asMatched(query).toLowerCase().split(/\s+/).filter(Boolean);
+  const shown = orderedItems(items);
+  if (words.length === 0) return shown;
+  return shown.filter((entry) => {
+    const text = asMatched(entry.text).toLowerCase();
+    return words.every((word) => text.includes(word));
+  });
+}

@@ -8,6 +8,15 @@ All notable changes to Beekeeper are documented here. The format follows
 
 ### Added
 
+- **Learn from how I use Beekeeper (ME-04, off by default).** A new switch in Settings > Memory makes Beekeeper keep how each of its tasks ended: when, whether it worked,
+  did not work or was stopped, the kinds of work its steps were of, the tools that were done, how many steps and how many did not work, whether it asked you or used the
+  screen, how many bees and how long it took. Never what you asked, what an answer said, a model's name or a name that a model wrote. It is sealed like the memory (AES-256-GCM,
+  the key sealed by Windows) in `%APPDATA%\Beekeeper\learned`, 300 at most, kept in no private session (nor for a task that one overlapped), sent nowhere, given to no model,
+  and listed in Settings > Memory, where it is forgotten at any time, also while the switch is off. Unit-tested end to end with the real Queen and the real router, never run on Windows.
+- **Beekeeper counts the apps and the folders that you use (ME-05, with the same switch).** With "Learn from how I use Beekeeper" on, it counts the apps that you ask the bar to open, the words that you said
+  when it asked which one you meant with the app that you pressed, and the folders of your Documents, Desktop, Downloads and Pictures that hold the files that it opened or showed (by their names below the place,
+  never a path). The next time it asks which app you meant, the app that you open most is first; nothing else is chosen or opened for you, and a task of the Queen neither counts an app nor gets its choices in another
+  order. Settings > Memory lists the counts, and each app, each folder or all of them can be forgotten. They are in the same sealed file, never kept in a private session and sent nowhere. Unit-tested, never run on Windows.
 - **One emergency stop (Guardian).** Everything that runs on your behalf now registers with a single stop: a
   pending confirmation, a streamed answer and speech today, and the agent tasks the next versions add. Esc in the
   assistant bar and the `stop` command both trigger it, it never asks a model and never waits for anything to
@@ -366,6 +375,18 @@ internet`, `is my internet working`), a task can check how the PC is connected, 
   "the Guardian Bee could not be asked" on the card). A step that it said no to is refused before you are asked, written to the audit log with its reason (`vetoed-injected`,
   `vetoed-not-asked`, `vetoed-unsafe`) and shown on the card as "the Guardian Bee said no": no word of its model reaches the card, the log or the planner. It is not asked about the
   steps of a workflow, which you approved as a whole. Unit-tested with a scripted model, never run on Windows (see AG-08 in `docs/WINDOWS-VERIFICATION.md`).
+- **A history of what you copy (Settings > Tools > Remember what I copy, off until you turn it on).** Say or type "show my clipboard history", "clipboard history search for invoice",
+  "copy number 2 again", "pin number 1" or "delete number 3", and "clear my clipboard history" (which asks first). It keeps the text that you copied lately (up to 50 items for a
+  day, a pinned one for a week), in memory: it is gone when you turn the switch off, when Beekeeper closes, and when you press **Clear now** on the page, unless you also turn on **Keep it when
+  Beekeeper closes**: then it is written to a file of Beekeeper's data folder, sealed (AES-256-GCM, with a key that Windows seals for your account, which no other user of the PC can open) so that it is
+  still there at the next start, and the file is removed when you turn either switch off or press **Clear now**. It keeps no copy that looks
+  like a password, a key or a card number, none that a password manager or another program marks as not to be recorded (the formats that Windows' own history looks at), none from a
+  program of Guardian's never-touch list or one that your rules for apps say never or ask about, none from a program that cannot be told, and none that Beekeeper made itself. What
+  was on the clipboard when the history was switched on, or when a private session ended, is not in it, and a private session records and shows nothing. The page and the bar say how
+  many items are kept and never what they are: the words of a copy are shown only in the list that you asked for, as plain code, are never said aloud, are not what "copy that" or "repeat that" take, and are in no history, log or audit entry. Windows is asked
+  about the clipboard without opening it (it is looked at every three-quarters of a second, so a copy that is replaced within that time is missed), and nothing leaves this PC. Not
+  built: pictures and files, and a tool for the Queen (what you copy is not given to a model). Built and tested with a simulated clipboard and disk; the calls
+  to Windows and the files have checks in `tests/windows/tools2/clipboardHistory.windows.test.ts` and `clipboardFiles.windows.test.ts`, never run on Windows: see TO-04 in `docs/WINDOWS-VERIFICATION.md`.
 - **Bees hand their answers to each other (AG-10, AG-12).** The Queen can pass the answer of an earlier bee to the next one by its name: every reply of a bee now says what its answer is
   called ("Its answer is called scout-1."), and `delegate` takes up to three of those names as `inputs`. The next bee is given exactly what the first one said, as data in a block of
   its own and scanned again as any text that a bee reads is, instead of what the Queen made of it (the Worker Bee that sets a reminder about the weather is given the Scout Bee's
@@ -380,6 +401,14 @@ internet`, `is my internet working`), a task can check how the PC is connected, 
   that are left are shared between the bees, so that together they never take more than the Queen has; each bee is a task of its own for Guardian under the limits of its role,
   they ask you one at a time, and a stop stops them all. The task's time stops counting only while every bee that works waits for you. The card shows the bees at work together,
   each step tagged with its bee. Unit-tested with a scripted model, never run on Windows.
+- **A way of thinking for each task (AI-05).** Settings > AI > Tasks with several steps has a new choice, **Thinking** (Careful): which language models plan a task first. **Careful**
+  is what the Queen always did and stays the default. **Quick** asks the quick models for the whole task and for every bee. **Automatic** begins a short request with one thing to
+  do (one line, one sentence, no "then", at most 160 characters) with the quick models and turns to the careful ones, for the rest of the task, as soon as it goes badly: a step
+  that failed, was refused or was declined, the same step asked for again, a result that does not check out, or a picture of the screen to look at. A request with several steps
+  begins with the careful ones. A bee thinks as its role says (quickly) unless the Queen asks for careful thinking for its part (`delegate` takes an optional `mode`); on Quick every
+  bee is quick, whatever she asks, and on Automatic a bee that began quick turns careful when its own part goes badly, without the Queen's task doing so. It only chooses among the
+  models that you switched on, under the same settings as every answer ("Keep questions on this PC", the spending limit), and Guardian looks at every step in the same way in every
+  mode. The choice is read when a task begins. Unit-tested with a scripted model, never run on Windows (see AI-05 in `docs/WINDOWS-VERIFICATION.md`).
 
 ### Changed
 

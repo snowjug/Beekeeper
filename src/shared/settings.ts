@@ -174,6 +174,11 @@ export const MemorySchema = z.object({
   enabled: z.boolean().default(false),
   /** Whether the memories that fit a request may go to a cloud model with it. Off: they stay on this PC (a model on this PC still gets them). */
   useWithCloud: z.boolean().default(false),
+  /**
+   * Whether Beekeeper learns from how it is used: how each task ended (the kinds of work, how many steps, whether it worked and how long it took, never what it was about). Off until you
+   * turn it on; what was learned is listed in Settings > Memory, where it can be forgotten also while this is off.
+   */
+  learn: z.boolean().default(false),
 });
 
 /**

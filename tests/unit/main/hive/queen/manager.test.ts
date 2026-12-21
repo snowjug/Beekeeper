@@ -6,6 +6,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import type { ProviderInfo } from '@shared/ai/providers';
+import type { AgentMode } from '@shared/hive/settings';
 import {
   isTaskFinished,
   MAX_AMENDMENT_CHARS,
@@ -18,12 +19,13 @@ import type { Card } from '@shared/cards';
 import { GuardianSchema } from '@shared/guardian/policy';
 import { AiError } from '@main/ai/errors';
 import type { ChatRequest, ToolCall } from '@main/ai/chat';
+import type { RunOptions } from '@main/ai/chatRunner';
 import type { RunEvent } from '@main/ai/fallback';
 import { AuditLog } from '@main/guardian/audit';
 import { Guardian, type GuardTask } from '@main/guardian/gate';
 import { EmergencyStop } from '@main/guardian/stop';
 import { TaskManager } from '@main/hive/queen/manager';
-import { DEFAULT_BUDGET, type PlanBudget } from '@main/hive/queen/planner';
+import { DEFAULT_BUDGET, PLAN_OPTIONS, type PlanBudget } from '@main/hive/queen/planner';
 import { askUserTool } from '@main/hive/tools/askUser';
 import type { StepOutcome, ToolRunner } from '@main/hive/tools/executor';
 import { Toolbox } from '@main/hive/tools/toolbox';
@@ -98,6 +100,8 @@ function setup(
     capture?: boolean | 'unwired';
     keep?: number;
     memory?: (instruction: string) => string | undefined | Promise<string | undefined>;
+    /** How the user chose that tasks think; the manager is not told at all when a test does not say. */
+    thinking?: AgentMode;
   } = {},
 ) {
   const resumeScreen = vi.fn((_taskId: string, _signal: AbortSignal): Promise<void> =>
@@ -123,10 +127,16 @@ function setup(
   });
 
   const requests: ChatRequest[] = [];
+  const optionsSeen: Array<RunOptions | undefined> = [];
   const turns = options.turns ?? [];
   const model = {
-    async *run(request: ChatRequest, signal: AbortSignal): AsyncGenerator<RunEvent> {
+    async *run(
+      request: ChatRequest,
+      signal: AbortSignal,
+      runOptions?: RunOptions,
+    ): AsyncGenerator<RunEvent> {
       requests.push({ ...request, messages: [...request.messages] });
+      optionsSeen.push(runOptions);
       const turn = turns[requests.length - 1];
       if (turn === undefined)
         throw new Error('the model was asked more often than the script allows');
@@ -167,6 +177,7 @@ function setup(
     resumeScreen,
     ...(options.keep === undefined ? {} : { keep: options.keep }),
     ...(options.memory === undefined ? {} : { memory: options.memory }),
+    ...(options.thinking === undefined ? {} : { thinking: () => options.thinking ?? 'deliberate' }),
   });
   const views: TaskView[] = [];
   manager.onChange((view) => views.push(view));
@@ -191,6 +202,7 @@ function setup(
     manager,
     views,
     requests,
+    optionsSeen,
     runTool,
     held,
     heldAt,
@@ -2636,5 +2648,27 @@ describe('what a task that succeeded did, kept for the draft of a workflow', () 
         { tool: 'open_app', arguments: '{"value":"word"}', status: 'done' },
       ]);
     });
+  });
+});
+
+describe('the models that a task asks first (AI-05)', () => {
+  const finishes = [[text('Done.'), done]];
+
+  it('are the careful ones, as they always were, when the manager is not told what the user chose', async () => {
+    const { manager, begin, optionsSeen } = setup({ turns: finishes });
+
+    begin('open word');
+    await manager.idle();
+
+    expect(optionsSeen).toEqual([PLAN_OPTIONS]);
+  });
+
+  it('are the quick ones, asked for a model that can use tools all the same, when the user chose them', async () => {
+    const { manager, begin, optionsSeen } = setup({ turns: finishes, thinking: 'fast' });
+
+    begin('first open word, then open excel');
+    await manager.idle();
+
+    expect(optionsSeen).toEqual([{ needs: ['tools'], mode: 'fast' }]);
   });
 });

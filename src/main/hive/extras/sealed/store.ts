@@ -80,6 +80,8 @@ export class SealedStore<T> {
   /** The end of the operations that are queued: the next one begins when it is over, whatever came of it. */
   private queue: Promise<unknown> = Promise.resolve();
   private invalidations = 0;
+  /** How many changes were asked for and are not over. */
+  private pending = 0;
   private seen: { enabled: boolean; isPrivate: boolean } | null = null;
 
   constructor(private readonly deps: SealedStoreDeps<T>) {}
@@ -91,6 +93,11 @@ export class SealedStore<T> {
   get epoch(): number {
     this.noteMode();
     return this.invalidations;
+  }
+
+  /** Whether a change that was asked for is not over yet. */
+  get busy(): boolean {
+    return this.pending > 0;
   }
 
   /** Resolves when every change that was asked for before this call is over, whatever came of each: for the end of the program, which waits for it for a moment. */
@@ -153,6 +160,15 @@ export class SealedStore<T> {
     });
   }
 
+  /**
+   * The user's own change that takes something out of the document (a forget of a part of it, or of one thing in it): made as `edit` is and, as forgetting all is, from the moment that it is
+   * asked for and not from its turn. What was begun before it (a task that has not ended, an app that is being started) is not recorded after it, and so cannot bring back what was forgotten.
+   */
+  forgetSome<R>(change: Change<T, R>): Promise<SealedResult<R>> {
+    this.invalidations += 1;
+    return this.edit(change);
+  }
+
   /** Forgets all of it in one write: the document with nothing in it takes the place of the file. A document that was never written has nothing to forget, and no file is made for it. */
   forgetAll(): Promise<SealedResult<void>> {
     // From now on, and not from the turn of the change: what was begun before is not recorded after it.
@@ -201,11 +217,19 @@ export class SealedStore<T> {
 
   /** Runs `operation` when the ones before it are over: one at a time, each from the document as the one before it left it. */
   private locked<R>(operation: () => R | Promise<R>): Promise<R> {
+    this.pending += 1;
     const run = this.queue.then(() => {
       this.noteMode();
       return operation();
     });
-    this.queue = run.catch(() => undefined);
+    this.queue = run.then(
+      () => {
+        this.pending -= 1;
+      },
+      () => {
+        this.pending -= 1;
+      },
+    );
     return run;
   }
 

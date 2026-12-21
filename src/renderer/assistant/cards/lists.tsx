@@ -101,9 +101,11 @@ export function ConfirmCardView({ card, index }: { card: ConfirmCard; index: num
             ? 'close'
             : card.action === 'file-changes'
               ? 'folder'
-              : card.action === 'agent-action'
-                ? 'sparkle'
-                : 'power';
+              : card.action === 'clipboard-history'
+                ? 'copy'
+                : card.action === 'agent-action'
+                  ? 'sparkle'
+                  : 'power';
 
   return (
     <CardShell

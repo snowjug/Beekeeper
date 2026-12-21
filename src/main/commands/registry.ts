@@ -1,5 +1,6 @@
 import { appsWebCommands } from './groups/apps-web';
 import { assistantCommands } from './groups/assistant';
+import { deskCommands } from './groups/desk';
 import { infoCommands } from './groups/info';
 import { productivityCommands } from './groups/productivity';
 import { toolsCommands } from './groups/tools';
@@ -37,4 +38,5 @@ export const allCommands = buildRegistry([
   toolsCommands,
   systemCommands,
   assistantCommands,
+  deskCommands,
 ]);

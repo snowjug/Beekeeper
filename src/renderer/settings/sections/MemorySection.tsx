@@ -4,6 +4,7 @@ import { useController, useSettingsStore, useView } from '../context';
 import { patchOf } from '../lib/patch';
 import { InlineNotice } from '../ui/InlineNotice';
 import { SectionPage } from '../ui/SectionPage';
+import { LearnedSection } from '@renderer/extras/learned/LearnedSection';
 import { MemoryBody } from './memory/MemoryBody';
 import { MemoryOff } from './memory/MemoryOff';
 
@@ -73,6 +74,8 @@ export function MemorySection() {
       ) : null}
 
       <MemoryList key={memory.enabled ? 'on' : 'off'} />
+
+      <LearnedSection />
     </SectionPage>
   );
 }
