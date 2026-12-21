@@ -58,7 +58,7 @@ export interface FakeChangesOptions {
   plan?: PlanOutcome;
   apply?: ApplyOutcome;
   undo?: UndoOutcome;
-  last?: LastChange | null;
+  last?: LastChange | null | (() => LastChange | null);
 }
 
 /** The service that the commands of the bar use for changing files, with spies and the answers that a test sets. */
@@ -80,7 +80,7 @@ export function fakeChanges(options: FakeChangesOptions = {}) {
       },
     ),
   );
-  const undo = vi.fn((_signal: AbortSignal) =>
+  const undo = vi.fn((_batchId: string, _signal: AbortSignal) =>
     Promise.resolve<UndoOutcome>(
       options.undo ?? { ok: true, restored: 7, left: 0, stoppedBy: null },
     ),
@@ -93,8 +93,11 @@ export function fakeChanges(options: FakeChangesOptions = {}) {
     apply,
     undo,
     peek: () => null,
-    lastChange: () =>
-      options.last === undefined ? { at: NOW, root: DOWNLOADS, files: 7 } : options.last,
+    lastChange: () => {
+      const last = options.last;
+      if (typeof last === 'function') return last();
+      return last === undefined ? { id: 'batch-7', at: NOW, root: DOWNLOADS, files: 7 } : last;
+    },
   };
   return { service, plan, apply, undo };
 }

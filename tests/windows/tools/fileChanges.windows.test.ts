@@ -126,6 +126,11 @@ describe.skipIf(!enabled)(
       return outcome.plan;
     }
 
+    /** Takes back the last change, the one that a question would be asked about. */
+    function undoLast(changes: FileChanges) {
+      return changes.undo(changes.lastChange()?.id ?? 'no change', signal);
+    }
+
     /** A second program that has the file open and lets nothing else touch it (no sharing at all) until it is let go, which a check does as soon as it has what it needs and the end of every check does for it. */
     interface Program {
       release(): Promise<void>;
@@ -211,7 +216,7 @@ describe.skipIf(!enabled)(
       expect(readFileSync(join(root, 'Documents', 'Report 2026.pdf'), 'utf8')).toBe('pdf bytes');
       expect(changes.lastChange()).toMatchObject({ files: 4 });
 
-      const undone = await changes.undo(signal);
+      const undone = await undoLast(changes);
       expect(undone).toMatchObject({ ok: true, restored: 4, left: 0, stoppedBy: null });
       expect(
         tree(root),
@@ -261,7 +266,7 @@ describe.skipIf(!enabled)(
         'the one that was there',
       );
 
-      expect(await changes.undo(signal)).toMatchObject({ ok: true, restored: 1, left: 0 });
+      expect(await undoLast(changes)).toMatchObject({ ok: true, restored: 1, left: 0 });
       expect(tree(root)).toEqual(
         [
           'Documents\\',

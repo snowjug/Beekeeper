@@ -313,6 +313,7 @@ describe('what is said of a change that was taken back', () => {
 
   it.each([
     ['nothing', 'neutral', 'info', 'There is nothing to undo'],
+    ['not-the-last', 'warning', 'info', 'That is not the last change any more'],
     ['stopped', 'neutral', 'stop', 'Stopped'],
     ['no-record', 'error', 'error', 'I changed nothing'],
     ['failed', 'error', 'error', 'Something went wrong'],

@@ -209,6 +209,8 @@ export const undoFileChangesCommand = defineCommand<Record<string, never>>({
     const folder = last.root.split(/[\\/]/).at(-1) ?? last.root;
     let result: UndoOutcome | undefined;
     const title = `Put back ${String(last.files)} ${last.files === 1 ? 'file' : 'files'} in ${folder}?`;
+    // The question is about this change, and the yes is for it: when another is the last by then, nothing is put back.
+    const asked = last.id;
     const question = ctx.services.confirm.request({
       action: 'file-changes',
       title,
@@ -217,7 +219,7 @@ export const undoFileChangesCommand = defineCommand<Record<string, never>>({
       confirmLabel: 'Put them back',
       danger: false,
       run: async (signal) => {
-        result = await changes.undo(signal);
+        result = await changes.undo(asked, signal);
       },
       outcome: () => (result === undefined ? undefined : undoneCard(ctx, result)),
     });

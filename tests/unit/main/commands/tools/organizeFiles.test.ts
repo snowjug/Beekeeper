@@ -3,7 +3,8 @@ import type { Card, ConversationTurn, StatusCard, TextCard } from '@shared/cards
 import { allCommands, createCommandEngine } from '@main/commands';
 import { organizeFilesCommand, undoFileChangesCommand } from '@main/commands/tools/organizeFiles';
 import type { ConfirmRequest } from '@main/commands/types';
-import { DOWNLOADS } from '../../hive/tools/support/changesHarness';
+import type { LastChange } from '@main/hive/tools/files/changes/engine';
+import { DOCUMENTS, DOWNLOADS } from '../../hive/tools/support/changesHarness';
 import {
   fakeChanges,
   SAMPLE_PLAN,
@@ -32,11 +33,11 @@ function world(options: FakeChangesOptions = {}) {
   return { ...fake, services, ctx: runContext({ services }) };
 }
 
-/** The question that a command asked, as the fake confirmation service kept it. */
-function asked(services: ReturnType<typeof world>['services']): ConfirmRequest {
+/** The question that a command asked, as the fake confirmation service kept it: the last one, or the one that was asked at `index`. */
+function asked(services: ReturnType<typeof world>['services'], index = -1): ConfirmRequest {
   const calls = (services.confirm.request as unknown as { mock: { calls: ConfirmRequest[][] } })
     .mock.calls;
-  const [request] = calls.at(-1) ?? [];
+  const [request] = calls.at(index) ?? [];
   if (request === undefined) throw new Error('nothing was asked');
   return request;
 }
@@ -445,6 +446,34 @@ describe('taking the last sorting back', () => {
     );
   });
 
+  it('asks the engine to put back the change that the question was about, and no other one, whichever is the last when it is answered', async () => {
+    let current: LastChange = { id: 'batch-a', at: NOW.getTime(), root: DOWNLOADS, files: 3 };
+    const { ctx, undo, services } = world({ last: () => current });
+    await undoFileChangesCommand.run({}, ctx);
+    // Another change was made, and a second question was asked about that one.
+    current = { id: 'batch-b', at: NOW.getTime() + 1, root: DOCUMENTS, files: 5 };
+    await undoFileChangesCommand.run({}, ctx);
+    expect(asked(services, 0).title).toBe('Put back 3 files in Downloads?');
+    expect(asked(services, 1).title).toBe('Put back 5 files in Documents?');
+
+    const signal = new AbortController().signal;
+    // Answered in the other order, and after the change had moved on: each says what it was about.
+    await asked(services, 1).run(signal);
+    await asked(services, 0).run(signal);
+    expect(undo.mock.calls.map((call) => call[0])).toEqual(['batch-b', 'batch-a']);
+  });
+
+  it('says that it is not the last change any more, when the engine says so', async () => {
+    const { ctx, services } = world({ undo: { ok: false, reason: 'not-the-last' } });
+    await undoFileChangesCommand.run({}, ctx);
+    const request = asked(services);
+    await request.run(new AbortController().signal);
+    expect(status(request.outcome?.())).toMatchObject({
+      tone: 'warning',
+      title: 'That is not the last change any more',
+    });
+  });
+
   it('says so when a stop came in the middle, and that saying it again goes on', async () => {
     const { ctx, services } = world({
       undo: { ok: true, restored: 3, left: 0, stoppedBy: 'stop' },
@@ -494,7 +523,9 @@ describe('taking the last sorting back', () => {
   });
 
   it('says "1 file" for one, and what folder', async () => {
-    const { ctx, services } = world({ last: { at: NOW.getTime(), root: DOWNLOADS, files: 1 } });
+    const { ctx, services } = world({
+      last: { id: 'batch-1', at: NOW.getTime(), root: DOWNLOADS, files: 1 },
+    });
     await undoFileChangesCommand.run({}, ctx);
     expect(asked(services).title).toBe('Put back 1 file in Downloads?');
   });

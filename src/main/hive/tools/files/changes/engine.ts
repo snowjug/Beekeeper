@@ -91,6 +91,7 @@ export type ApplyOutcome = ({ ok: true } & Applied) | Refused<ApplyRefusal>;
 
 export type UndoRefusal =
   | 'nothing'
+  | 'not-the-last'
   | 'held'
   | 'not-a-folder'
   | 'protected'
@@ -103,6 +104,8 @@ export type UndoOutcome = ({ ok: true } & Undone) | Refused<UndoRefusal>;
 
 /** What the last change did, for the words that ask whether to take it back. */
 export interface LastChange {
+  /** The change itself: what a question about putting it back is for, and nothing else. */
+  id: string;
   at: number;
   root: string;
   /** The files that it moved and that have not been put back. */
@@ -118,8 +121,11 @@ export interface FileChanges {
   ): Promise<PlanOutcome>;
   /** Does what the plan says, once, if its owner claims it. */
   apply(planId: string, owner: string, signal: AbortSignal): Promise<ApplyOutcome>;
-  /** Puts back what the last change moved. */
-  undo(signal: AbortSignal): Promise<UndoOutcome>;
+  /**
+   * Puts back what the change `batchId` moved, and only while it is still the last one: a yes is for the change that the user was asked about, and when another change was made
+   * since (or this one was put back by another question) it is for no other, whatever it would have put back.
+   */
+  undo(batchId: string, signal: AbortSignal): Promise<UndoOutcome>;
   /** The plan, to show it again. */
   peek(planId: string, owner: string): FilePlan | null;
   /** What `undo` would put back, or null when there is nothing. */
@@ -166,7 +172,9 @@ export function createFileChanges(deps: FileChangesDeps): FileChanges {
 
     lastChange() {
       const batch = deps.journal.latest();
-      return batch === null ? null : { at: batch.at, root: batch.root, files: countMoved(batch) };
+      return batch === null
+        ? null
+        : { id: batch.id, at: batch.at, root: batch.root, files: countMoved(batch) };
     },
 
     async plan(request, owner, signal) {
@@ -259,12 +267,15 @@ export function createFileChanges(deps: FileChangesDeps): FileChanges {
       });
     },
 
-    undo(signal) {
+    undo(batchId, signal) {
       return alone(async (): Promise<UndoOutcome> => {
         const held = deps.hold();
         if (held !== null) return { ok: false, reason: 'held', held };
         const batch = deps.journal.latest();
         if (batch === null) return { ok: false, reason: 'nothing' };
+        // A yes is for the change that was asked about, which is looked at here, inside the one change at a time, and not when the question was asked: another change (or another
+        // question about this one) may have come between, and what would be put back then is a change that nobody was asked about.
+        if (batch.id !== batchId) return { ok: false, reason: 'not-the-last' };
         if (signal.aborted) return { ok: false, reason: 'stopped' };
         try {
           if (!deps.roots().some((root) => samePath(root, batch.root))) {

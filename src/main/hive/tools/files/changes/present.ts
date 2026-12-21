@@ -285,6 +285,14 @@ export function undoneCard(ctx: RunContext, outcome: UndoOutcome): Card {
           icon: 'info',
           title: 'There is nothing to undo',
         });
+      case 'not-the-last':
+        return statusCard(ctx, {
+          tone: 'warning',
+          icon: 'info',
+          title: 'That is not the last change any more',
+          detail:
+            'Another change was made, or this one was put back, since you were asked. Nothing was put back: say "undo" to see the last change.',
+        });
       case 'held':
         return heldCard(ctx, outcome.held ?? 'off');
       case 'stopped':
