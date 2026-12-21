@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { describe, expect, it } from 'vitest';
-import { parseWorkflow } from '@shared/hive/workflow';
-import { reviewWorkflow, type DescribeStep } from '@shared/hive/workflowReview';
+import { parseWorkflow, type Workflow } from '@shared/hive/workflow';
+import { reviewWorkflow } from '@shared/hive/workflowReview';
 import { commandToolbox } from '@main/hive/tools/toolbox';
 import { toolboxDescriber } from '@main/hive/workflows/describe';
 import {
@@ -53,15 +53,32 @@ describe('whether a literal is the user’s own', () => {
   it.each([
     ['a word of the request', 'notepad', ['open notepad'], true],
     ['the same in other letters is not the same word', 'NotePad', ['open notepad'], false],
-    ['a phrase of the request, with other blanks', 'buy  milk', ['take a note: buy\n milk'], true],
+    [
+      'a phrase of the request with other blanks is another text: a note and a search keep their blanks',
+      'buy  milk',
+      ['take a note: buy\n milk'],
+      false,
+    ],
     ['the words of an answer', 'Maya', ['open notepad', 'Maya'], true],
     ['a word that is only a part of a word of the request', 'note', ['open notepad'], false],
     ['a word that is not there', 'calculator', ['open notepad'], false],
     [
-      'a word that a letter of Turkish writes with a dot, read as the letter that it is',
+      'a word that a letter of Turkish writes with a dot, which is not the letter without it: the tool keeps the two apart',
       'Istanbul',
       ['go to İstanbul'],
+      false,
+    ],
+    [
+      'the same word, as the user wrote it, with the dotted letter',
+      'İstanbul',
+      ['go to İstanbul'],
       true,
+    ],
+    [
+      'a word that has the letter without its dot for the one of Turkish that has none',
+      'iris',
+      ['open ırıs'],
+      false,
     ],
     [
       'a word in capitals for one that the user wrote in small letters',
@@ -69,7 +86,18 @@ describe('whether a literal is the user’s own', () => {
       ['go to istanbul'],
       false,
     ],
-    ['a full-width form of a word of the request', 'notepad', ['open ｎｏｔｅｐａｄ'], true],
+    [
+      'a full-width form of a word of the request is another text: the tool keeps the two apart',
+      'notepad',
+      ['open ｎｏｔｅｐａｄ'],
+      false,
+    ],
+    [
+      'the same full-width word, as the user wrote it',
+      'ｎｏｔｅｐａｄ',
+      ['open ｎｏｔｅｐａｄ'],
+      true,
+    ],
     ['nothing at all', '', ['open notepad'], false],
     ['a word and no words of the user', 'notepad', [], false],
     [
@@ -131,6 +159,8 @@ describe('whether a literal is the user’s own', () => {
     ['a number in brackets', 30, ['the volume (30) please'], true],
     ['a number after a currency sign', 30, ['it costs $30'], true],
     ['a number with a percent sign', 30, ['set it to 30%'], true],
+    ['a number that an underscore follows', 100, ['open 100_x'], false],
+    ['a number that a comma of a decimal comes before', 5, ['it is 1,5 cm'], false],
   ])('is decided for %s', (_what, literal, words, expected) => {
     expect(isUsersOwn(literal, words)).toBe(expected);
   });
@@ -423,12 +453,13 @@ describe('what a model copied', () => {
   });
 
   it('lists every place of a step that has more than one, in order', () => {
-    const toolbox2 = {
+    const toolbox2: CollectDeps = {
       schemaOf: () =>
         z
           .object({ a: z.string(), b: z.array(z.string()), c: z.object({ d: z.string() }) })
           .strict(),
-      describe: (() => ({ said: 'x', detail: null, risk: 'low' })) as DescribeStep,
+      describe: () => ({ said: 'x', detail: null, risk: 'low' }),
+      kindOf: () => 'text',
     };
     const calls = [
       call('open_app', { a: 'user', b: ['user', 'model1', 'model2'], c: { d: 'model3' } }),
@@ -526,6 +557,354 @@ describe('what a model copied', () => {
     );
     expect(workflow.steps.map((step) => step.derived)).toEqual([['/query'], ['/text']]);
   });
+});
+
+// c-cor 131846 F1: a literal is the user's own only if it is what the tool would receive from the user's words. A fold of the compatibility forms (full-width letters, ligatures, circled digits, the dotless i, a combining
+// sequence for its precomposed letter) joined values that the tool keeps apart, so that a literal that a model chose was taken for what the user said, was not listed, was not left out of a task that had the memories in,
+// and made the workflow schedulable.
+describe('what a model copied, when the words of the user are the same in another form', () => {
+  const FORMS: ReadonlyArray<readonly [string, string, string]> = [
+    ['a full-width letter', 'A', 'Ａ'],
+    ['a ligature', 'file', 'ﬁle'],
+    ['a circled digit', '1', '①'],
+    ['the dotless i', 'i', 'ı'],
+    ['the dotted capital I', 'I', 'İ'],
+    ['a combining sequence for a precomposed letter', 'é', 'e\u0301'],
+    ['a precomposed letter for a combining sequence', 'e\u0301', 'é'],
+  ];
+  const schedulable = (workflow: Workflow): boolean =>
+    reviewWorkflow(workflow, {}, real.describe).schedulable;
+
+  it.each(FORMS)(
+    'flags a text that the user wrote with %s, with the memories given and not given, and has it as theirs when it is as they wrote it',
+    (_form, plain, written) => {
+      for (const [tool, place, said] of [
+        ['add_note', 'text', `take a note ${written}`],
+        ['search_web', 'query', `search ${written}`],
+      ] as const) {
+        const call1 = call(tool, { [place]: plain });
+        const kept = collected(recordOf([call1], said));
+        expect(kept.workflow.steps[0]?.derived, tool).toEqual([`/${place}`]);
+        expect(schedulable(kept.workflow), tool).toBe(false);
+        expect(collectWorkflow(recordOf([call1], said, [], true), real), tool).toEqual({
+          ok: false,
+          reason: 'nothing',
+          skipped: [{ position: 1, tool, reason: 'memory' }],
+        });
+        for (const memoriesGiven of [false, true]) {
+          const own = collected(
+            recordOf([call(tool, { [place]: written })], said, [], memoriesGiven),
+          );
+          expect(own.workflow.steps[0]?.derived, tool).toEqual([]);
+          expect(schedulable(own.workflow), tool).toBe(true);
+        }
+      }
+    },
+  );
+
+  it.each([
+    ['the path', 'https://example.test/A', 'https://example.test/Ａ'],
+    ['the query', 'https://example.test/?q=A', 'https://example.test/?q=Ａ'],
+    ['the fragment', 'https://example.test/#A', 'https://example.test/#Ａ'],
+    ['a ligature in the path', 'https://example.test/file', 'https://example.test/ﬁle'],
+    ['a circled digit in the query', 'https://example.test/?n=1', 'https://example.test/?n=①'],
+    ['a dotless i in the fragment', 'https://example.test/#i', 'https://example.test/#ı'],
+    ['a combining sequence in the path', 'https://example.test/é', 'https://example.test/e\u0301'],
+    ['a precomposed letter in the path', 'https://example.test/e\u0301', 'https://example.test/é'],
+  ])(
+    'flags an address of which %s is written in another form than the user wrote it, with the memories given and not given: the tool opens another page',
+    (_where, model, written) => {
+      const said = `Open ${written}`;
+      const sent = call('open_website', { address: model });
+      const kept = collected(recordOf([sent], said));
+      expect(kept.workflow.steps[0]?.derived).toEqual(['/address']);
+      expect(schedulable(kept.workflow)).toBe(false);
+      expect(collectWorkflow(recordOf([sent], said, [], true), real)).toEqual({
+        ok: false,
+        reason: 'nothing',
+        skipped: [{ position: 1, tool: 'open_website', reason: 'memory' }],
+      });
+      for (const memoriesGiven of [false, true]) {
+        const own = collected(
+          recordOf([call('open_website', { address: written })], said, [], memoriesGiven),
+        );
+        expect(own.workflow.steps[0]?.derived).toEqual([]);
+      }
+    },
+  );
+
+  it('has an address as the user’s own when the tool opens the very same page: the host and the scheme are read by the URL parser, whatever form they are written in', () => {
+    for (const [model, written] of [
+      ['https://example.test/', 'Open https://ｅｘａｍｐｌｅ.test/'],
+      ['HTTPS://EXAMPLE.TEST/a', 'Open https://example.test/a'],
+      ['example.test/a', 'Open https://example.test/a'],
+      ['https://example.test/a', 'Open "https://example.test/a".'],
+    ] as const) {
+      for (const memoriesGiven of [false, true]) {
+        const own = collected(
+          recordOf([call('open_website', { address: model })], written, [], memoriesGiven),
+        );
+        expect(own.workflow.steps[0]?.derived, model).toEqual([]);
+        expect(schedulable(own.workflow), model).toBe(true);
+      }
+    }
+  });
+
+  it.each([
+    ['full-width digits', '３０'],
+    ['circled digits', '③⓪'],
+    ['a hidden character between the digits', '3\u200b0'],
+    ['a hidden character after the digits', '30\u200b5'],
+  ])(
+    'flags a number that the user wrote with %s: it is not the number that the tool is given',
+    (_how, written) => {
+      const sent = call('set_volume', { action: 'set', percent: 30 });
+      const said = `set the volume to ${written}`;
+      const kept = collected(recordOf([sent], said));
+      expect(kept.workflow.steps[0]?.derived).toEqual(['/percent']);
+      expect(schedulable(kept.workflow)).toBe(false);
+      expect(collectWorkflow(recordOf([sent], said, [], true), real)).toMatchObject({
+        ok: false,
+        skipped: [{ reason: 'memory' }],
+      });
+      expect(
+        collected(recordOf([sent], 'set the volume to 30')).workflow.steps[0]?.derived,
+      ).toEqual([]);
+    },
+  );
+
+  it('reads the name of an app as the tool reads it, which lower-cases it and runs its blanks together, and in nothing else', () => {
+    const derived = (name: string, said: string): readonly string[] | undefined =>
+      collected(recordOf([call('open_app', { name })], said)).workflow.steps[0]?.derived;
+    expect(derived('notepad', 'Open Notepad')).toEqual([]);
+    expect(derived('Notepad', 'open notepad')).toEqual([]);
+    expect(derived('VS  Code', 'open vs code')).toEqual([]);
+    expect(derived('notepad', 'open ｎｏｔｅｐａｄ')).toEqual(['/name']);
+    expect(derived('file manager', 'open ﬁle manager')).toEqual(['/name']);
+    expect(derived('iris', 'open ırıs')).toEqual(['/name']);
+    expect(derived('pad', 'open notepad')).toEqual(['/name']);
+  });
+
+  it('reads the label of a timer as the tool reads it, which writes the first letter as a capital, and in nothing else', () => {
+    const derived = (label: string, said: string): readonly string[] | undefined =>
+      collected(recordOf([call('start_timer', { seconds: 60, label })], said)).workflow.steps[0]
+        ?.derived;
+    expect(derived('tea', 'a 60 second timer for tea')).toEqual([]);
+    expect(derived('Tea', 'a 60 second timer for tea')).toEqual([]);
+    expect(derived('tea', 'a 60 second timer for Tea')).toEqual([]);
+    expect(derived('TEA', 'a 60 second timer for tea')).toEqual(['/label']);
+    expect(derived('tea', 'a 60 second timer for tEa')).toEqual(['/label']);
+  });
+
+  it('does not take a literal for the user’s own at a place that no kind is known for, though it stands in their words: what cannot be decided is listed', () => {
+    const unknown: CollectDeps = { ...real, kindOf: () => undefined };
+    const sent = [call('open_app', { name: 'notepad' })];
+    expect(collected(recordOf(sent, 'open notepad'), unknown).workflow.steps[0]?.derived).toEqual([
+      '/name',
+    ]);
+    expect(collected(recordOf(sent, 'open notepad')).workflow.steps[0]?.derived).toEqual([]);
+    const forgotten: CollectDeps = {
+      schemaOf: () => z.object({ other: z.string() }).strict(),
+      describe: () => ({ said: 'x', detail: null, risk: 'low' }),
+    };
+    expect(
+      collected(recordOf([call('open_app', { other: 'notepad' })], 'open notepad'), forgotten)
+        .workflow.steps[0]?.derived,
+    ).toEqual(['/other']);
+    const memories = collectWorkflow(
+      recordOf([call('open_app', { other: 'notepad' })], 'open notepad', [], true),
+      forgotten,
+    );
+    expect(memories).toMatchObject({ ok: false, skipped: [{ reason: 'memory' }] });
+  });
+
+  it('does not take a literal for the user’s own at a place whose kind is for another type: a number where a text is wanted, and a text where a number is', () => {
+    const mismatched: CollectDeps = {
+      schemaOf: () => z.object({ n: z.number(), s: z.string() }).strict(),
+      describe: () => ({ said: 'x', detail: null, risk: 'low' }),
+      kindOf: (_tool, place) => (place === '/n' ? 'text' : 'number'),
+    };
+    const { workflow } = collected(
+      recordOf([call('open_app', { n: 5, s: '5' })], 'the 5'),
+      mismatched,
+    );
+    expect(workflow.steps[0]?.derived).toEqual(['/n', '/s']);
+  });
+});
+
+describe('what a model copied, over any words of the user and any literal of the model', () => {
+  const PIECES = [
+    ...'aAeiIfx10.-/:?#% ',
+    'é',
+    'e\u0301',
+    'ａ',
+    'Ａ',
+    'ﬁ',
+    'ı',
+    'İ',
+    '①',
+    '１',
+    ' ',
+    '\u00a0',
+  ];
+  const FOLDS: ReadonlyArray<(text: string) => string> = [
+    (text) => text,
+    (text) => text.normalize('NFKC'),
+    (text) => text.normalize('NFC'),
+    (text) => text.normalize('NFD'),
+    (text) => text.toLowerCase(),
+    (text) => text.toUpperCase(),
+    (text) => text.replace(/\s+/g, ' '),
+    (text) => text.replace(/ı/g, 'i').replace(/İ/g, 'I'),
+  ];
+
+  /** What the tool is given of arguments: the slots of its plan as text, or nothing when it does not take them or refuses the plan. */
+  function received(tool: string, args: unknown): string | null {
+    const found = toolbox.get(tool);
+    const parsed = found?.args.safeParse(args);
+    if (found === undefined || parsed === undefined || !parsed.success) return null;
+    const planned = found.plan(parsed.data, { now: NOW });
+    return planned.ok ? JSON.stringify(planned.slots) : null;
+  }
+
+  function substrings(text: string): string[] {
+    const parts: string[] = [];
+    for (let from = 0; from < text.length; from += 1) {
+      for (let to = from + 1; to <= text.length; to += 1) parts.push(text.slice(from, to));
+    }
+    return parts;
+  }
+
+  const TEXTS: ReadonlyArray<{
+    tool: string;
+    place: string;
+    args: (value: string) => Record<string, unknown>;
+    also?: readonly string[];
+  }> = [
+    { tool: 'search_web', place: '/query', args: (query) => ({ query }) },
+    { tool: 'play_youtube', place: '/query', args: (query) => ({ query }) },
+    { tool: 'add_note', place: '/text', args: (text) => ({ text }) },
+    { tool: 'open_app', place: '/name', args: (name) => ({ name }) },
+    { tool: 'get_time', place: '/place', args: (place) => ({ place }) },
+    { tool: 'calculate', place: '/expression', args: (expression) => ({ expression }) },
+    {
+      tool: 'start_timer',
+      place: '/label',
+      args: (label) => ({ seconds: 60, label }),
+      also: ['60'],
+    },
+  ];
+
+  property(
+    'a text that the tool would not receive from the user’s words is always flagged or left out, for any words, any literal and any tool, with the memories given or not',
+    (random) => {
+      const one = random.pick(TEXTS);
+      const said = [...random.list(1, 2, () => random.text(0, 14, PIECES)), ...(one.also ?? [])];
+      const pool = said.flatMap(substrings);
+      const picked =
+        pool.length > 0 && random.chance(0.8) ? random.pick(pool) : random.text(1, 8, PIECES);
+      const literal = random.pick(FOLDS)(picked);
+      const args = one.args(literal);
+      const result = collectWorkflow(
+        recordOf([call(one.tool, args)], said[0] ?? '', said.slice(1), random.chance(0.5)),
+        real,
+      );
+      if (!result.ok) return;
+      const step = result.workflow.steps[0];
+      if (step === undefined || step.derived.includes(one.place)) return;
+      const wanted = received(one.tool, args);
+      expect(wanted, `${one.tool} ${JSON.stringify(literal)}`).not.toBeNull();
+      const fromTheirWords = said.some((word) =>
+        substrings(word).some((part) => received(one.tool, one.args(part)) === wanted),
+      );
+      expect(
+        fromTheirWords,
+        `${one.tool}: ${JSON.stringify(literal)} was taken for what was said, ${JSON.stringify(said)}`,
+      ).toBe(true);
+    },
+    { runs: 300 },
+  );
+
+  const SCHEMES = ['https://', 'http://', '', 'HTTPS://'];
+  const HOSTS = [
+    'example.test',
+    'Example.Test',
+    'ｅｘａｍｐｌｅ.test',
+    'example.test:443',
+    'bücher.test',
+  ];
+  const PATHS = [
+    '',
+    '/',
+    '/a',
+    '/A',
+    '/Ａ',
+    '/file',
+    '/ﬁle',
+    '/1',
+    '/①',
+    '/é',
+    '/e\u0301',
+    '/i',
+    '/ı',
+    '/a/../b',
+    '/b',
+    '/%41',
+  ];
+  const QUERIES = ['', '?q=1', '?q=①', '?q=a', '?q=A', '?q=Ａ'];
+  const FRAGMENTS = ['', '#top', '#Top', '#Ｔop'];
+  interface Parts {
+    scheme: string;
+    host: string;
+    path: string;
+    query: string;
+    fragment: string;
+  }
+  const addressOf = (parts: Parts): string =>
+    `${parts.scheme}${parts.host}${parts.path}${parts.query}${parts.fragment}`;
+
+  property(
+    'an address that the tool would not open from the user’s words is always flagged or left out',
+    (random) => {
+      const fresh = (): Parts => ({
+        scheme: random.pick(SCHEMES),
+        host: random.pick(HOSTS),
+        path: random.pick(PATHS),
+        query: random.pick(QUERIES),
+        fragment: random.pick(FRAGMENTS),
+      });
+      const theirs = random.list(1, 2, fresh);
+      const said = theirs.map(
+        (parts) =>
+          `${random.pick(['open ', '', 'go to ', '"'])}${addressOf(parts)}${random.pick(['', '.', ')', ' please'])}`,
+      );
+      const changed = { ...random.pick(theirs) };
+      const kind = random.int(0, 4);
+      if (kind === 0) changed.host = random.pick(HOSTS);
+      else if (kind === 1) changed.path = random.pick(PATHS);
+      else if (kind === 2) changed.query = random.pick(QUERIES);
+      else if (kind === 3) changed.fragment = random.pick(FRAGMENTS);
+      const literal = addressOf(random.chance(0.8) ? changed : fresh());
+      const args = { address: literal };
+      const result = collectWorkflow(
+        recordOf([call('open_website', args)], said[0] ?? '', said.slice(1), random.chance(0.5)),
+        real,
+      );
+      if (!result.ok) return;
+      const step = result.workflow.steps[0];
+      if (step === undefined || step.derived.includes('/address')) return;
+      const wanted = received('open_website', args);
+      expect(wanted, literal).not.toBeNull();
+      const fromTheirWords = said.some((word) =>
+        substrings(word).some((part) => received('open_website', { address: part }) === wanted),
+      );
+      expect(
+        fromTheirWords,
+        `${literal} was taken for an address that was said, ${JSON.stringify(said)}`,
+      ).toBe(true);
+    },
+    { runs: 60 },
+  );
 });
 
 describe('the collector, over any task', () => {
