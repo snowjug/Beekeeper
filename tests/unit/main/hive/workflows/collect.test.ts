@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { describe, expect, it } from 'vitest';
-import { parseWorkflow } from '@shared/hive/workflow';
-import { reviewWorkflow, type DescribeStep } from '@shared/hive/workflowReview';
+import { parseWorkflow, type Workflow } from '@shared/hive/workflow';
+import { reviewWorkflow } from '@shared/hive/workflowReview';
 import { commandToolbox } from '@main/hive/tools/toolbox';
 import { toolboxDescriber } from '@main/hive/workflows/describe';
 import {
@@ -53,15 +53,32 @@ describe('whether a literal is the user’s own', () => {
   it.each([
     ['a word of the request', 'notepad', ['open notepad'], true],
     ['the same in other letters is not the same word', 'NotePad', ['open notepad'], false],
-    ['a phrase of the request, with other blanks', 'buy  milk', ['take a note: buy\n milk'], true],
+    [
+      'a phrase of the request with other blanks is another text: a note and a search keep their blanks',
+      'buy  milk',
+      ['take a note: buy\n milk'],
+      false,
+    ],
     ['the words of an answer', 'Maya', ['open notepad', 'Maya'], true],
     ['a word that is only a part of a word of the request', 'note', ['open notepad'], false],
     ['a word that is not there', 'calculator', ['open notepad'], false],
     [
-      'a word that a letter of Turkish writes with a dot, read as the letter that it is',
+      'a word that a letter of Turkish writes with a dot, which is not the letter without it: the tool keeps the two apart',
       'Istanbul',
       ['go to İstanbul'],
+      false,
+    ],
+    [
+      'the same word, as the user wrote it, with the dotted letter',
+      'İstanbul',
+      ['go to İstanbul'],
       true,
+    ],
+    [
+      'a word that has the letter without its dot for the one of Turkish that has none',
+      'iris',
+      ['open ırıs'],
+      false,
     ],
     [
       'a word in capitals for one that the user wrote in small letters',
@@ -69,7 +86,18 @@ describe('whether a literal is the user’s own', () => {
       ['go to istanbul'],
       false,
     ],
-    ['a full-width form of a word of the request', 'notepad', ['open ｎｏｔｅｐａｄ'], true],
+    [
+      'a full-width form of a word of the request is another text: the tool keeps the two apart',
+      'notepad',
+      ['open ｎｏｔｅｐａｄ'],
+      false,
+    ],
+    [
+      'the same full-width word, as the user wrote it',
+      'ｎｏｔｅｐａｄ',
+      ['open ｎｏｔｅｐａｄ'],
+      true,
+    ],
     ['nothing at all', '', ['open notepad'], false],
     ['a word and no words of the user', 'notepad', [], false],
     [
@@ -96,6 +124,260 @@ describe('whether a literal is the user’s own', () => {
     ['a negative number written with its sign', -5, ['set it to -5 degrees'], true],
     ['a positive number that the user wrote with a minus', 5, ['set it to -5 degrees'], false],
     ['a number in a range of numbers', 5, ['pages 2-5'], false],
+    ['the first end of a range of numbers', 2, ['pages 2-5'], false],
+    ['the first end of a range, with a hyphen', 20, ['set the volume within 20-30'], false],
+    ['the second end of a range, with a hyphen', 30, ['set the volume within 20-30'], false],
+    ['the first end of a range, with an en dash', 20, ['set the volume within 20–30'], false],
+    ['the second end of a range, with an en dash', 30, ['set the volume within 20–30'], false],
+    ['the first end of a range, with an em dash', 20, ['set the volume within 20—30'], false],
+    ['the second end of a range, with an em dash', 30, ['set the volume within 20—30'], false],
+    ['the first end of a range, with a minus sign', 20, ['set the volume within 20−30'], false],
+    ['the second end of a range, with a minus sign', 30, ['set the volume within 20−30'], false],
+    ['the first end of a range, with a wave dash', 20, ['set the volume within 20〜30'], false],
+    ['the second end of a range, with a wave dash', 30, ['set the volume within 20〜30'], false],
+    ['the first end of a range, with a tilde', 20, ['set the volume to 20~30'], false],
+    ['the second end of a range, with a tilde', 30, ['set the volume to 20~30'], false],
+    ['the first end of a range, with to', 20, ['set the volume from 20 to 30'], false],
+    ['the second end of a range, with to', 30, ['set the volume from 20 to 30'], false],
+    ['the first end of a range, with TO in capitals', 20, ['volume from 20 TO 30'], false],
+    ['the second end of a range, with TO in capitals', 30, ['volume from 20 TO 30'], false],
+    ['the first end of a range, with through', 20, ['volume from 20 through 30'], false],
+    ['the second end of a range, with through', 30, ['volume from 20 through 30'], false],
+    ['the first end of a range, with thru', 20, ['volume from 20 thru 30'], false],
+    ['the second end of a range, with thru', 30, ['volume from 20 thru 30'], false],
+    ['the first end of a range, with to and no blank after it', 20, ['from 20 to30'], false],
+    ['the first end of a range, with blanks round a hyphen', 20, ['within 20 - 30'], false],
+    ['the second end of a range, with blanks round a hyphen', 30, ['within 20 - 30'], false],
+    ['the first end of a range of percentages', 20, ['volume 20% - 30%'], false],
+    ['the second end of a range of percentages', 30, ['volume 20% - 30%'], false],
+    ['the first end of a range of degrees', 20, ['it is 20° - 30° today'], false],
+    ['the second end of a range of degrees', 30, ['it is 20° - 30° today'], false],
+    ['the first end of a range with a unit', 20, ['in 20 minutes - 30 minutes'], false],
+    ['the second end of a range with a unit', 30, ['in 20 minutes - 30 minutes'], false],
+    ['the first end of a range with a unit and to', 20, ['in 20 minutes to 30 minutes'], false],
+    ['the second end of a range with a unit and to', 30, ['in 20 minutes to 30 minutes'], false],
+    ['the first end of a range of sums', 20, ['it costs $20-$30'], false],
+    ['the second end of a range of sums', 30, ['it costs $20-$30'], false],
+    ['the first end of a range of negative numbers', -10, ['from -10 to -5'], false],
+    ['the second end of a range of negative numbers', -5, ['from -10 to -5'], false],
+    ['the first end of a range of decimals', 2.5, ['it is 2.5-3 cm'], false],
+    ['the year of a date', 2026, ['on 2026-12-21'], false],
+    ['the month of a date', 12, ['on 2026-12-21'], false],
+    ['the day of a date', 21, ['on 2026-12-21'], false],
+    [
+      'the second end of a range that is far from the start of the words',
+      30,
+      ['20 to 30 and then a long text that goes on and on and on'],
+      false,
+    ],
+    ['a number that a minus sign comes before', 5, ['it is −5 degrees'], false],
+    ['a number that an en dash comes before', 5, ['it is –5 degrees'], false],
+    [
+      'the first end of a range, with a plus sign on the second',
+      10,
+      ['volume from 10 to +20'],
+      false,
+    ],
+    [
+      'the first end of a range, with a minus sign on the second',
+      10,
+      ['volume from 10 to −20'],
+      false,
+    ],
+    [
+      'the first end of a range, with a hyphen and then a minus on the second',
+      20,
+      ['volume 20 - -30'],
+      false,
+    ],
+    [
+      'the first end of a range, with a hyphen and then a minus sign of Unicode on the second',
+      20,
+      ['volume 20 - −30'],
+      false,
+    ],
+    ['the first end of a range, with two hyphens', 20, ['volume 20--30'], false],
+    ['the first end of a range, with two hyphens and blanks', 20, ['volume 20 -- 30'], false],
+    ['the second end of a range, with two hyphens and blanks', 30, ['volume 20 -- 30'], false],
+    ['the first end of a range, with two dots', 20, ['volume 20..30'], false],
+    ['the first end of a range, with three dots', 20, ['volume 20...30'], false],
+    ['the first end of a range, with an ellipsis', 20, ['volume 20…30'], false],
+    ['the second end of a range, with an ellipsis', 30, ['volume 20…30'], false],
+    ['the first end of a range, with between', 20, ['set the volume between 20 and 30'], false],
+    ['the second end of a range, with between', 30, ['set the volume between 20 and 30'], false],
+    ['the first end of a range, with Between in capitals', 20, ['Between 20 AND 30'], false],
+    ['the second end of a range, with Between in capitals', 30, ['Between 20 AND 30'], false],
+    ['the first end of a range, with between and percentages', 20, ['between 20% and 30%'], false],
+    ['the second end of a range, with between and percentages', 30, ['between 20% and 30%'], false],
+    ['the first end of a range, with between and units', 20, ['between 20 min and 30 min'], false],
+    ['the second end of a range, with between and units', 30, ['between 20 min and 30 min'], false],
+    ['the first end of a range, with between and a plus sign', 20, ['between +20 and 30'], false],
+    [
+      'the first end of a range, with between and a currency sign',
+      20,
+      ['between $20 and $30'],
+      false,
+    ],
+    [
+      'the second end of a range, with between and a currency sign',
+      30,
+      ['between $20 and $30'],
+      false,
+    ],
+    ['the second end of a range, with between and a plus sign', 30, ['between 20 and +30'], false],
+    [
+      'the first end of a range, with between and a minus on the second',
+      20,
+      ['between 20 and -30'],
+      false,
+    ],
+    [
+      'the second end of a range, with between, when the first end is negative',
+      30,
+      ['between -20 and 30'],
+      false,
+    ],
+    [
+      'the second end of a range, with between, when the first end has a minus sign',
+      30,
+      ['between −20 and 30'],
+      false,
+    ],
+    [
+      'the second end of a range, with between, when the first end is a decimal',
+      20,
+      ['between 2.5 and 20'],
+      false,
+    ],
+    [
+      'the second end of a range, with between, when the first end has a group',
+      20,
+      ['between 1,000 and 20'],
+      false,
+    ],
+    [
+      'a number that and joins to another, with no between',
+      20,
+      ['set the volume to 20 and 30'],
+      true,
+    ],
+    ['a number that and follows, with no number after it', 20, ['between 20 and me'], true],
+    [
+      'a number that a between far before it does not reach',
+      20,
+      ['between jobs, set it to 20 and 30'],
+      true,
+    ],
+    ['a number after a range that is said with between', 5, ['between 2 and 3 and 5'], true],
+    [
+      'a number that stands alone after a range with between',
+      30,
+      ['between 20 and 30 or just 30'],
+      true,
+    ],
+    ['the first end of a range that inbetween does not say', 20, ['inbetween 20 and 30'], true],
+    ['the second end of a range that inbetween does not say', 30, ['inbetween 20 and 30'], true],
+    [
+      'a number that until follows, with no number after it',
+      20,
+      ['set it to 20 until I say stop'],
+      true,
+    ],
+    ['a number that until and a time follow', 30, ['set the volume to 30 until 5 pm'], true],
+    ['a number that till and a time follow', 40, ['dim the screen to 40% till 6'], true],
+    [
+      'a number that two dots follow, with no number after them',
+      20,
+      ['set it to 20.. please'],
+      true,
+    ],
+    ['a number that three dots follow', 20, ['set it to 20...'], true],
+    [
+      'the second end of a range, with between, when the first end has a plus sign',
+      30,
+      ['between +20 and 30'],
+      false,
+    ],
+    [
+      'the first end of a range that has other words between it and the and',
+      20,
+      ['between 20 minutes. I want 5 and 30'],
+      true,
+    ],
+    ['a number that between comes before and or follows', 20, ['between 20 or 30'], true],
+    [
+      'the first end of a range that a word ending in and does not say',
+      20,
+      ['between 20 sand 30'],
+      true,
+    ],
+    [
+      'the second end of a range that a word ending in and does not say',
+      30,
+      ['between 20 sand 30'],
+      true,
+    ],
+    [
+      'the first end of a range, with between and no blank after and',
+      20,
+      ['between 20 and30'],
+      false,
+    ],
+    [
+      'the second end of a range, with between and a plus sign right after and',
+      30,
+      ['between 20 and+30'],
+      false,
+    ],
+    [
+      'the first end of a range, with a currency sign right after between',
+      20,
+      ['between$20 and $30'],
+      false,
+    ],
+    [
+      'the second end of a range, with a plus sign right after between',
+      30,
+      ['between+20 and 30'],
+      false,
+    ],
+    ['the second end of a range, when it is a negative number', -30, ['volume 20 - -30'], false],
+    [
+      'the first end of a range, with a long word for its unit',
+      20,
+      ['in 20 kilometres - 30'],
+      false,
+    ],
+    [
+      'a number that a range later in the words does not reach',
+      20,
+      ['volume 20 and pages 3-4'],
+      true,
+    ],
+    [
+      'a number that a range earlier in the words does not reach',
+      20,
+      ['pages 3-4 and volume 20'],
+      true,
+    ],
+    [
+      'the first end of a range, when the same number stands alone after it',
+      20,
+      ['set the volume within 20-30, or to 20'],
+      true,
+    ],
+    [
+      'the second end of a range, when the same number stands alone after it',
+      30,
+      ['within 20-30 or just 30.'],
+      true,
+    ],
+    ['a number that a mark that no number follows comes after', 20, ['volume 20 - please'], true],
+    ['a number before to and no number', 20, ['set it to 20 to be safe'], true],
+    ['a number before a hyphen and a word', 20, ['the 20-year plan'], true],
+    ['a number after a mark that no number comes before', 30, ['volume - 30'], true],
+    ['the first of two numbers that or joins', 20, ['set the volume to 20 or 30'], true],
+    ['the second of two numbers that or joins', 30, ['set the volume to 20 or 30'], true],
     ['a number that ends a sentence', 5, ['I want 5.'], true],
     ['a number that is not there', 30, ['open notepad'], false],
     [
@@ -131,6 +413,8 @@ describe('whether a literal is the user’s own', () => {
     ['a number in brackets', 30, ['the volume (30) please'], true],
     ['a number after a currency sign', 30, ['it costs $30'], true],
     ['a number with a percent sign', 30, ['set it to 30%'], true],
+    ['a number that an underscore follows', 100, ['open 100_x'], false],
+    ['a number that a comma of a decimal comes before', 5, ['it is 1,5 cm'], false],
   ])('is decided for %s', (_what, literal, words, expected) => {
     expect(isUsersOwn(literal, words)).toBe(expected);
   });
@@ -423,12 +707,13 @@ describe('what a model copied', () => {
   });
 
   it('lists every place of a step that has more than one, in order', () => {
-    const toolbox2 = {
+    const toolbox2: CollectDeps = {
       schemaOf: () =>
         z
           .object({ a: z.string(), b: z.array(z.string()), c: z.object({ d: z.string() }) })
           .strict(),
-      describe: (() => ({ said: 'x', detail: null, risk: 'low' })) as DescribeStep,
+      describe: () => ({ said: 'x', detail: null, risk: 'low' }),
+      kindOf: () => 'text',
     };
     const calls = [
       call('open_app', { a: 'user', b: ['user', 'model1', 'model2'], c: { d: 'model3' } }),
@@ -526,6 +811,354 @@ describe('what a model copied', () => {
     );
     expect(workflow.steps.map((step) => step.derived)).toEqual([['/query'], ['/text']]);
   });
+});
+
+// c-cor 131846 F1: a literal is the user's own only if it is what the tool would receive from the user's words. A fold of the compatibility forms (full-width letters, ligatures, circled digits, the dotless i, a combining
+// sequence for its precomposed letter) joined values that the tool keeps apart, so that a literal that a model chose was taken for what the user said, was not listed, was not left out of a task that had the memories in,
+// and made the workflow schedulable.
+describe('what a model copied, when the words of the user are the same in another form', () => {
+  const FORMS: ReadonlyArray<readonly [string, string, string]> = [
+    ['a full-width letter', 'A', 'Ａ'],
+    ['a ligature', 'file', 'ﬁle'],
+    ['a circled digit', '1', '①'],
+    ['the dotless i', 'i', 'ı'],
+    ['the dotted capital I', 'I', 'İ'],
+    ['a combining sequence for a precomposed letter', 'é', 'e\u0301'],
+    ['a precomposed letter for a combining sequence', 'e\u0301', 'é'],
+  ];
+  const schedulable = (workflow: Workflow): boolean =>
+    reviewWorkflow(workflow, {}, real.describe).schedulable;
+
+  it.each(FORMS)(
+    'flags a text that the user wrote with %s, with the memories given and not given, and has it as theirs when it is as they wrote it',
+    (_form, plain, written) => {
+      for (const [tool, place, said] of [
+        ['add_note', 'text', `take a note ${written}`],
+        ['search_web', 'query', `search ${written}`],
+      ] as const) {
+        const call1 = call(tool, { [place]: plain });
+        const kept = collected(recordOf([call1], said));
+        expect(kept.workflow.steps[0]?.derived, tool).toEqual([`/${place}`]);
+        expect(schedulable(kept.workflow), tool).toBe(false);
+        expect(collectWorkflow(recordOf([call1], said, [], true), real), tool).toEqual({
+          ok: false,
+          reason: 'nothing',
+          skipped: [{ position: 1, tool, reason: 'memory' }],
+        });
+        for (const memoriesGiven of [false, true]) {
+          const own = collected(
+            recordOf([call(tool, { [place]: written })], said, [], memoriesGiven),
+          );
+          expect(own.workflow.steps[0]?.derived, tool).toEqual([]);
+          expect(schedulable(own.workflow), tool).toBe(true);
+        }
+      }
+    },
+  );
+
+  it.each([
+    ['the path', 'https://example.test/A', 'https://example.test/Ａ'],
+    ['the query', 'https://example.test/?q=A', 'https://example.test/?q=Ａ'],
+    ['the fragment', 'https://example.test/#A', 'https://example.test/#Ａ'],
+    ['a ligature in the path', 'https://example.test/file', 'https://example.test/ﬁle'],
+    ['a circled digit in the query', 'https://example.test/?n=1', 'https://example.test/?n=①'],
+    ['a dotless i in the fragment', 'https://example.test/#i', 'https://example.test/#ı'],
+    ['a combining sequence in the path', 'https://example.test/é', 'https://example.test/e\u0301'],
+    ['a precomposed letter in the path', 'https://example.test/e\u0301', 'https://example.test/é'],
+  ])(
+    'flags an address of which %s is written in another form than the user wrote it, with the memories given and not given: the tool opens another page',
+    (_where, model, written) => {
+      const said = `Open ${written}`;
+      const sent = call('open_website', { address: model });
+      const kept = collected(recordOf([sent], said));
+      expect(kept.workflow.steps[0]?.derived).toEqual(['/address']);
+      expect(schedulable(kept.workflow)).toBe(false);
+      expect(collectWorkflow(recordOf([sent], said, [], true), real)).toEqual({
+        ok: false,
+        reason: 'nothing',
+        skipped: [{ position: 1, tool: 'open_website', reason: 'memory' }],
+      });
+      for (const memoriesGiven of [false, true]) {
+        const own = collected(
+          recordOf([call('open_website', { address: written })], said, [], memoriesGiven),
+        );
+        expect(own.workflow.steps[0]?.derived).toEqual([]);
+      }
+    },
+  );
+
+  it('has an address as the user’s own when the tool opens the very same page: the host and the scheme are read by the URL parser, whatever form they are written in', () => {
+    for (const [model, written] of [
+      ['https://example.test/', 'Open https://ｅｘａｍｐｌｅ.test/'],
+      ['HTTPS://EXAMPLE.TEST/a', 'Open https://example.test/a'],
+      ['example.test/a', 'Open https://example.test/a'],
+      ['https://example.test/a', 'Open "https://example.test/a".'],
+    ] as const) {
+      for (const memoriesGiven of [false, true]) {
+        const own = collected(
+          recordOf([call('open_website', { address: model })], written, [], memoriesGiven),
+        );
+        expect(own.workflow.steps[0]?.derived, model).toEqual([]);
+        expect(schedulable(own.workflow), model).toBe(true);
+      }
+    }
+  });
+
+  it.each([
+    ['full-width digits', '３０'],
+    ['circled digits', '③⓪'],
+    ['a hidden character between the digits', '3\u200b0'],
+    ['a hidden character after the digits', '30\u200b5'],
+  ])(
+    'flags a number that the user wrote with %s: it is not the number that the tool is given',
+    (_how, written) => {
+      const sent = call('set_volume', { action: 'set', percent: 30 });
+      const said = `set the volume to ${written}`;
+      const kept = collected(recordOf([sent], said));
+      expect(kept.workflow.steps[0]?.derived).toEqual(['/percent']);
+      expect(schedulable(kept.workflow)).toBe(false);
+      expect(collectWorkflow(recordOf([sent], said, [], true), real)).toMatchObject({
+        ok: false,
+        skipped: [{ reason: 'memory' }],
+      });
+      expect(
+        collected(recordOf([sent], 'set the volume to 30')).workflow.steps[0]?.derived,
+      ).toEqual([]);
+    },
+  );
+
+  it('reads the name of an app as the tool reads it, which lower-cases it and runs its blanks together, and in nothing else', () => {
+    const derived = (name: string, said: string): readonly string[] | undefined =>
+      collected(recordOf([call('open_app', { name })], said)).workflow.steps[0]?.derived;
+    expect(derived('notepad', 'Open Notepad')).toEqual([]);
+    expect(derived('Notepad', 'open notepad')).toEqual([]);
+    expect(derived('VS  Code', 'open vs code')).toEqual([]);
+    expect(derived('notepad', 'open ｎｏｔｅｐａｄ')).toEqual(['/name']);
+    expect(derived('file manager', 'open ﬁle manager')).toEqual(['/name']);
+    expect(derived('iris', 'open ırıs')).toEqual(['/name']);
+    expect(derived('pad', 'open notepad')).toEqual(['/name']);
+  });
+
+  it('reads the label of a timer as the tool reads it, which writes the first letter as a capital, and in nothing else', () => {
+    const derived = (label: string, said: string): readonly string[] | undefined =>
+      collected(recordOf([call('start_timer', { seconds: 60, label })], said)).workflow.steps[0]
+        ?.derived;
+    expect(derived('tea', 'a 60 second timer for tea')).toEqual([]);
+    expect(derived('Tea', 'a 60 second timer for tea')).toEqual([]);
+    expect(derived('tea', 'a 60 second timer for Tea')).toEqual([]);
+    expect(derived('TEA', 'a 60 second timer for tea')).toEqual(['/label']);
+    expect(derived('tea', 'a 60 second timer for tEa')).toEqual(['/label']);
+  });
+
+  it('does not take a literal for the user’s own at a place that no kind is known for, though it stands in their words: what cannot be decided is listed', () => {
+    const unknown: CollectDeps = { ...real, kindOf: () => undefined };
+    const sent = [call('open_app', { name: 'notepad' })];
+    expect(collected(recordOf(sent, 'open notepad'), unknown).workflow.steps[0]?.derived).toEqual([
+      '/name',
+    ]);
+    expect(collected(recordOf(sent, 'open notepad')).workflow.steps[0]?.derived).toEqual([]);
+    const forgotten: CollectDeps = {
+      schemaOf: () => z.object({ other: z.string() }).strict(),
+      describe: () => ({ said: 'x', detail: null, risk: 'low' }),
+    };
+    expect(
+      collected(recordOf([call('open_app', { other: 'notepad' })], 'open notepad'), forgotten)
+        .workflow.steps[0]?.derived,
+    ).toEqual(['/other']);
+    const memories = collectWorkflow(
+      recordOf([call('open_app', { other: 'notepad' })], 'open notepad', [], true),
+      forgotten,
+    );
+    expect(memories).toMatchObject({ ok: false, skipped: [{ reason: 'memory' }] });
+  });
+
+  it('does not take a literal for the user’s own at a place whose kind is for another type: a number where a text is wanted, and a text where a number is', () => {
+    const mismatched: CollectDeps = {
+      schemaOf: () => z.object({ n: z.number(), s: z.string() }).strict(),
+      describe: () => ({ said: 'x', detail: null, risk: 'low' }),
+      kindOf: (_tool, place) => (place === '/n' ? 'text' : 'number'),
+    };
+    const { workflow } = collected(
+      recordOf([call('open_app', { n: 5, s: '5' })], 'the 5'),
+      mismatched,
+    );
+    expect(workflow.steps[0]?.derived).toEqual(['/n', '/s']);
+  });
+});
+
+describe('what a model copied, over any words of the user and any literal of the model', () => {
+  const PIECES = [
+    ...'aAeiIfx10.-/:?#% ',
+    'é',
+    'e\u0301',
+    'ａ',
+    'Ａ',
+    'ﬁ',
+    'ı',
+    'İ',
+    '①',
+    '１',
+    ' ',
+    '\u00a0',
+  ];
+  const FOLDS: ReadonlyArray<(text: string) => string> = [
+    (text) => text,
+    (text) => text.normalize('NFKC'),
+    (text) => text.normalize('NFC'),
+    (text) => text.normalize('NFD'),
+    (text) => text.toLowerCase(),
+    (text) => text.toUpperCase(),
+    (text) => text.replace(/\s+/g, ' '),
+    (text) => text.replace(/ı/g, 'i').replace(/İ/g, 'I'),
+  ];
+
+  /** What the tool is given of arguments: the slots of its plan as text, or nothing when it does not take them or refuses the plan. */
+  function received(tool: string, args: unknown): string | null {
+    const found = toolbox.get(tool);
+    const parsed = found?.args.safeParse(args);
+    if (found === undefined || parsed === undefined || !parsed.success) return null;
+    const planned = found.plan(parsed.data, { now: NOW });
+    return planned.ok ? JSON.stringify(planned.slots) : null;
+  }
+
+  function substrings(text: string): string[] {
+    const parts: string[] = [];
+    for (let from = 0; from < text.length; from += 1) {
+      for (let to = from + 1; to <= text.length; to += 1) parts.push(text.slice(from, to));
+    }
+    return parts;
+  }
+
+  const TEXTS: ReadonlyArray<{
+    tool: string;
+    place: string;
+    args: (value: string) => Record<string, unknown>;
+    also?: readonly string[];
+  }> = [
+    { tool: 'search_web', place: '/query', args: (query) => ({ query }) },
+    { tool: 'play_youtube', place: '/query', args: (query) => ({ query }) },
+    { tool: 'add_note', place: '/text', args: (text) => ({ text }) },
+    { tool: 'open_app', place: '/name', args: (name) => ({ name }) },
+    { tool: 'get_time', place: '/place', args: (place) => ({ place }) },
+    { tool: 'calculate', place: '/expression', args: (expression) => ({ expression }) },
+    {
+      tool: 'start_timer',
+      place: '/label',
+      args: (label) => ({ seconds: 60, label }),
+      also: ['60'],
+    },
+  ];
+
+  property(
+    'a text that the tool would not receive from the user’s words is always flagged or left out, for any words, any literal and any tool, with the memories given or not',
+    (random) => {
+      const one = random.pick(TEXTS);
+      const said = [...random.list(1, 2, () => random.text(0, 14, PIECES)), ...(one.also ?? [])];
+      const pool = said.flatMap(substrings);
+      const picked =
+        pool.length > 0 && random.chance(0.8) ? random.pick(pool) : random.text(1, 8, PIECES);
+      const literal = random.pick(FOLDS)(picked);
+      const args = one.args(literal);
+      const result = collectWorkflow(
+        recordOf([call(one.tool, args)], said[0] ?? '', said.slice(1), random.chance(0.5)),
+        real,
+      );
+      if (!result.ok) return;
+      const step = result.workflow.steps[0];
+      if (step === undefined || step.derived.includes(one.place)) return;
+      const wanted = received(one.tool, args);
+      expect(wanted, `${one.tool} ${JSON.stringify(literal)}`).not.toBeNull();
+      const fromTheirWords = said.some((word) =>
+        substrings(word).some((part) => received(one.tool, one.args(part)) === wanted),
+      );
+      expect(
+        fromTheirWords,
+        `${one.tool}: ${JSON.stringify(literal)} was taken for what was said, ${JSON.stringify(said)}`,
+      ).toBe(true);
+    },
+    { runs: 300 },
+  );
+
+  const SCHEMES = ['https://', 'http://', '', 'HTTPS://'];
+  const HOSTS = [
+    'example.test',
+    'Example.Test',
+    'ｅｘａｍｐｌｅ.test',
+    'example.test:443',
+    'bücher.test',
+  ];
+  const PATHS = [
+    '',
+    '/',
+    '/a',
+    '/A',
+    '/Ａ',
+    '/file',
+    '/ﬁle',
+    '/1',
+    '/①',
+    '/é',
+    '/e\u0301',
+    '/i',
+    '/ı',
+    '/a/../b',
+    '/b',
+    '/%41',
+  ];
+  const QUERIES = ['', '?q=1', '?q=①', '?q=a', '?q=A', '?q=Ａ'];
+  const FRAGMENTS = ['', '#top', '#Top', '#Ｔop'];
+  interface Parts {
+    scheme: string;
+    host: string;
+    path: string;
+    query: string;
+    fragment: string;
+  }
+  const addressOf = (parts: Parts): string =>
+    `${parts.scheme}${parts.host}${parts.path}${parts.query}${parts.fragment}`;
+
+  property(
+    'an address that the tool would not open from the user’s words is always flagged or left out',
+    (random) => {
+      const fresh = (): Parts => ({
+        scheme: random.pick(SCHEMES),
+        host: random.pick(HOSTS),
+        path: random.pick(PATHS),
+        query: random.pick(QUERIES),
+        fragment: random.pick(FRAGMENTS),
+      });
+      const theirs = random.list(1, 2, fresh);
+      const said = theirs.map(
+        (parts) =>
+          `${random.pick(['open ', '', 'go to ', '"'])}${addressOf(parts)}${random.pick(['', '.', ')', ' please'])}`,
+      );
+      const changed = { ...random.pick(theirs) };
+      const kind = random.int(0, 4);
+      if (kind === 0) changed.host = random.pick(HOSTS);
+      else if (kind === 1) changed.path = random.pick(PATHS);
+      else if (kind === 2) changed.query = random.pick(QUERIES);
+      else if (kind === 3) changed.fragment = random.pick(FRAGMENTS);
+      const literal = addressOf(random.chance(0.8) ? changed : fresh());
+      const args = { address: literal };
+      const result = collectWorkflow(
+        recordOf([call('open_website', args)], said[0] ?? '', said.slice(1), random.chance(0.5)),
+        real,
+      );
+      if (!result.ok) return;
+      const step = result.workflow.steps[0];
+      if (step === undefined || step.derived.includes('/address')) return;
+      const wanted = received('open_website', args);
+      expect(wanted, literal).not.toBeNull();
+      const fromTheirWords = said.some((word) =>
+        substrings(word).some((part) => received('open_website', { address: part }) === wanted),
+      );
+      expect(
+        fromTheirWords,
+        `${literal} was taken for an address that was said, ${JSON.stringify(said)}`,
+      ).toBe(true);
+    },
+    { runs: 60 },
+  );
 });
 
 describe('the collector, over any task', () => {

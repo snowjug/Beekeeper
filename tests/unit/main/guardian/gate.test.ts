@@ -9,6 +9,7 @@ import { MemoryAuditStorage } from './support';
 
 const START = Date.UTC(2026, 11, 18, 10, 0, 0);
 const PROTECTED = ['C:\\Users\\me\\AppData\\Roaming\\Beekeeper'];
+const FAMILY = '\u{1F468}\u200d\u{1F469}\u200d\u{1F467}';
 /** What the audit log keeps of the words of an instruction that are not plain: a label that says that there was a text and how long, and nothing of it (see `forTheRecord`). */
 const WITHHELD = /^\[[^\]]+, \d+ characters?, not shown, [0-9a-f]{8}\]$/;
 /** What the audit log keeps of a kind that Guardian does not know, whatever it says: the label of a kind, and its length and digest. */
@@ -1009,6 +1010,14 @@ describe('a step that needs the human', () => {
       // c-sec 070956 F4 (P1): both neighbours are seen, and the question leaves the joiner out.
       ['a joiner between two letters of Latin', 'SECRETWORD pay\u200dload'],
       ['a non-joiner between two letters of Latin', 'SECRETWORD pay\u200cload'],
+      // c-sec 112841 F2 and c-cor 121453 F1 (both P1): the check let these through, and the question left the joiner out.
+      ['a joiner between two hearts', 'SECRETWORD \u2764\u200d\u2764'],
+      ['a joiner between two people that no emoji joins', 'SECRETWORD \u{1F469}\u200d\u{1F468}'],
+      ['a mark between a person and its joiner', 'SECRETWORD \u{1F469}\u0301\u200d\u{1F468}'],
+      ['a mark between a virama and its joiner', 'SECRETWORD \u0915\u094d\u0301\u200d\u0937'],
+      ['a joiner at the end of a family of emoji', `SECRETWORD ${FAMILY}\u200d`],
+      ['a vertical tab between blanks', 'SECRETWORD a \u000b b'],
+      ['a byte order mark between blanks', 'SECRETWORD a \ufeff b'],
     ])(
       'is not asked about, and is not done, when the text has %s: the question would leave it out',
       async (_name, text) => {
@@ -1053,6 +1062,60 @@ describe('a step that needs the human', () => {
         '\u{1F468}\u200d\u{1F469}\u200d\u{1F467} \u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645 \u0915\u094d\u200d\u0937';
       await task.authorize(note(text));
       expect(approvals.asked).toHaveLength(1);
+    });
+
+    // c-sec 112841 F2 (P1): the question showed the text without the joiners that the check let through, and the note that was kept had them in it. The question that is asked is the text itself.
+    it.each([
+      ['a family of emoji', `buy a gift for the ${FAMILY} family`],
+      ['the heart on fire', '\u2764\ufe0f\u200d\u{1F525} is on'],
+      ['a pirate flag and a keycap', '\u{1F3F4}\u200d\u2620\ufe0f 1\ufe0f\u20e3 \u2600\ufe0e'],
+      ['a Persian word with a half-space', '\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645'],
+      ['a vowel sign before the half-space', '\u0645\u064e\u200c\u0645'],
+      ['a conjunct of Hindi and of Sinhala', '\u0915\u094d\u200d\u0937 \u0dc1\u0dca\u200d\u0dbb'],
+    ])(
+      'shows the text with the joiners that it keeps, %s: what is asked is what is kept',
+      async (_name, text) => {
+        const joinersIn = (words: string): number =>
+          Array.from(words).filter((character) => character === '\u200d' || character === '\u200c')
+            .length;
+        const { guardian, approvals } = setup();
+        approvals.autoAnswer = 'declined';
+        const task = guardian.beginTask({ taskId: 't', actor: 'queen' });
+        await task.authorize(note(text));
+        expect(approvals.asked).toHaveLength(1);
+        const detail = approvals.asked[0]?.prompt.detail ?? '';
+        expect(detail.endsWith(` ${text}`)).toBe(true);
+        expect(joinersIn(detail)).toBe(joinersIn(text));
+      },
+    );
+
+    it('shows a text with line breaks, tabs and blanks of other kinds on one line, as it always did, and does not refuse it for that', async () => {
+      const { guardian, approvals } = setup();
+      approvals.autoAnswer = 'declined';
+      const task = guardian.beginTask({ taskId: 't', actor: 'queen' });
+      await task.authorize(note('line one\n\nline two\t(\u00a0\u3000)'));
+      expect(approvals.asked).toHaveLength(1);
+      const detail = approvals.asked[0]?.prompt.detail ?? '';
+      expect(detail.endsWith(' line one line two ( )')).toBe(true);
+    });
+
+    it('says that it cannot be shown when the text has a joiner that no drawing needs and more than the room: the first is the reason', async () => {
+      const room = await roomOf();
+      const { guardian, approvals } = setup();
+      approvals.autoAnswer = 'declined';
+      const task = guardian.beginTask({ taskId: 't', actor: 'queen' });
+      const result = await task.authorize(note(`\u2764\u200d\u2764${'a'.repeat(room + 1)}`));
+      expect(result).toMatchObject({ status: 'denied', decision: { code: 'unseen-text' } });
+    });
+
+    it('puts the title of a step and the question about a permission as it puts the text of a note: what a reader sees by its effect stays', async () => {
+      const { guardian, approvals } = setup();
+      approvals.autoAnswer = 'declined';
+      const task = guardian.beginTask({ taskId: 't', actor: 'queen' });
+      await task.authorize({ kind: 'note.write', summary: `Save ${FAMILY}\u200b a note` });
+      await task.authorize({ kind: 'screen.capture', summary: `Look at the ${FAMILY} window` });
+      expect(approvals.asked[0]?.prompt.title).toBe(`Save ${FAMILY} a note`);
+      expect(approvals.asked[1]?.prompt.detail).toContain(`Look at the ${FAMILY} window`);
     });
 
     it('is a step like any other when it does not say so: a long detail is cut in the middle, as it was, and the question is asked', async () => {

@@ -1,5 +1,5 @@
 import { basename, dirname, join, resolve } from 'node:path';
-import type { DiskFs, DiskHandle } from '@main/workflows/diskFiles';
+import type { DiskFs, DiskHandle, DiskHandleSync } from '@main/workflows/diskFiles';
 import type { WorkflowFileName } from '@main/workflows/ports';
 import { asText, errno, gate, raise, utf8 } from './support';
 
@@ -10,6 +10,11 @@ export type Op =
   | 'readdirSync'
   | 'renameSync'
   | 'unlinkSync'
+  | 'openSync'
+  | 'writeSync'
+  | 'fsyncSync'
+  | 'closeSync'
+  | 'syncFolderSync'
   | 'mkdir'
   | 'open'
   | 'writeFile'
@@ -35,18 +40,45 @@ interface Hold {
   used: boolean;
 }
 
+/** Something that happens to the file system just before a call does its work: a file that someone else makes, a file that someone else changes. */
+interface Before {
+  op: Op;
+  on: string;
+  run: () => void;
+  /** How many calls of `op` on a path that holds `on` are let go by before it runs. */
+  skip: number;
+  used: boolean;
+}
+
 /** A file system in memory that records what it is asked, that fails where it is told to, and that makes a call wait where it is told to. */
 export class FakeFs implements DiskFs {
   readonly files = new Map<string, Uint8Array>();
   readonly folders = new Set<string>();
   readonly log: string[] = [];
   readonly made: Array<{ path: string; recursive: boolean; mode: number }> = [];
+  /** The names of the files that a rename or a move put another file over, in the order that it happened: a file that was there is gone. */
+  readonly replaced: string[] = [];
   private readonly failures: Array<{ op: Op; error: unknown; on: string | null; left: number }> =
     [];
   private readonly holds: Hold[] = [];
+  private readonly befores: Before[] = [];
 
   fail(op: Op, error: unknown, options: { on?: string; times?: number } = {}): void {
     this.failures.push({ op, error, on: options.on ?? null, left: options.times ?? Infinity });
+  }
+
+  /**
+   * Runs `run` once, at the moment that a call of `op` on a path that holds `on` is about to do its work, and before it looks at what is there: a file that someone else makes at that moment is
+   * what the call finds. `skip` calls of that kind are let go by first.
+   */
+  before(op: Op, on: string, run: () => void, skip = 0): void {
+    this.befores.push({ op, on, run, skip, used: false });
+  }
+
+  /** Forgets the failures and the things that were to happen before a call, and were not used: what is left of a try that did not come to the call. A call that waits is not let go. */
+  forgive(): void {
+    this.failures.length = 0;
+    this.befores.length = 0;
   }
 
   /**
@@ -73,9 +105,14 @@ export class FakeFs implements DiskFs {
     this.act('moveThrough', from, `moveThrough ${short(from)} -> ${short(to)}`);
     const bytes = this.files.get(from);
     if (bytes === undefined) throw errno('ENOENT');
-    this.files.set(to, bytes);
+    this.place(to, bytes);
     this.files.delete(from);
   };
+
+  /** The files that a rename or a move wrote over and that are a copy or a file that was put aside: there must be none, ever. */
+  replacedBackups(): string[] {
+    return this.replaced.filter((name) => /\.(?:bak|old)$/i.test(name));
+  }
 
   names(): string[] {
     return [...this.files.keys()]
@@ -88,14 +125,34 @@ export class FakeFs implements DiskFs {
     return asText(this.files.get(join(DIR, name)) ?? null);
   }
 
+  /** Puts the bytes at the path, as a rename does: what was there is gone, and that is counted. */
+  private place(path: string, bytes: Uint8Array): void {
+    if (this.files.has(path)) this.replaced.push(short(path));
+    this.files.set(path, bytes);
+  }
+
   private act(op: Op, path: string, line: string): void {
     this.log.push(line);
+    const before = this.befores.find(
+      (one) => !one.used && one.op === op && path.includes(one.on) && this.skipped(one),
+    );
+    if (before !== undefined) {
+      before.used = true;
+      before.run();
+    }
     const hit = this.failures.find(
       (one) => one.op === op && one.left > 0 && (one.on === null || path.includes(one.on)),
     );
     if (hit === undefined) return;
     hit.left -= 1;
     raise(hit.error);
+  }
+
+  /** Whether the calls that `before` lets go by are over: each call that comes is counted, and the one that comes after them is the one. */
+  private skipped(before: Before): boolean {
+    if (before.skip === 0) return true;
+    before.skip -= 1;
+    return false;
   }
 
   readFileSync(path: string): Uint8Array {
@@ -118,12 +175,31 @@ export class FakeFs implements DiskFs {
     const bytes = this.files.get(from);
     if (bytes === undefined) throw errno('ENOENT');
     this.files.delete(from);
-    this.files.set(to, bytes);
+    this.place(to, bytes);
   }
 
   unlinkSync(path: string): void {
     this.act('unlinkSync', path, `unlinkSync ${short(path)}`);
     if (!this.files.delete(path)) throw errno('ENOENT');
+  }
+
+  openSync(path: string, flags: 'wx', mode: number): DiskHandleSync {
+    this.act('openSync', path, `openSync ${short(path)} ${flags} ${mode.toString(8)}`);
+    if (!this.folders.has(dirname(path))) throw errno('ENOENT');
+    if (this.files.has(path)) throw errno('EEXIST');
+    this.files.set(path, new Uint8Array());
+    return {
+      writeFile: (data: Uint8Array) => {
+        this.act('writeSync', path, `writeSync ${short(path)} ${data.length}`);
+        this.files.set(path, new Uint8Array(data));
+      },
+      sync: () => this.act('fsyncSync', path, `fsyncSync ${short(path)}`),
+      close: () => this.act('closeSync', path, `closeSync ${short(path)}`),
+    };
+  }
+
+  syncFolderSync(path: string): void {
+    this.act('syncFolderSync', path, `syncFolderSync ${short(path)}`);
   }
 
   mkdir(path: string, options: { recursive: true; mode: number }): Promise<unknown> {
@@ -159,7 +235,7 @@ export class FakeFs implements DiskFs {
       this.act('rename', from, `rename ${short(from)} -> ${short(to)}`);
       const bytes = this.files.get(from);
       if (bytes === undefined) throw errno('ENOENT');
-      this.files.set(to, bytes);
+      this.place(to, bytes);
       this.files.delete(from);
     });
   }

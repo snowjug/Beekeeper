@@ -589,8 +589,12 @@ internet`, `is my internet working`), a task can check how the PC is connected, 
   or never try the task again. It now says that it "did not finish", and counts the steps that a workflow cannot hold (a step that looks at the screen, or can be done once only) apart.
 - **A task that can no longer be kept does not offer the button.** After a private session, or after the workflows were turned off and on, the card of a task that had gone well kept its **Keep as a workflow**
   button, and pressing it answered "This task can no longer be kept as a workflow". The card is told when what was kept for it is let go, and the button goes.
-- **A full list of workflows says how to make room.** With as many workflows as Beekeeper keeps, the card said "Delete one in Settings > Workflows first", and the page has no control that deletes yet. It now
-  says so, and how: quit Beekeeper and delete the folder `%APPDATA%\Beekeeper\workflows` (all of them go with it).
+- **Settings > Workflows can delete a workflow, delete them all, repair the list and start it again.** Each row has **Delete**, under the list is **Delete all…**, and a file that has records that could not
+  be read says so with **Repair…**, while a damaged file says so with **Start again…**. Each of them opens a window of Windows (Cancel is the lit button, and the page cannot press it), made by Beekeeper from what
+  it holds: the name of the workflow on a line of data, how many workflows, how many records. The page asks with the revision of the list that it shows, and nothing is changed if the list is another by the time that
+  the user says yes (a workflow kept, one deleted, a stop, a private session, the switch). A repair keeps a copy of the file as it is first (`workflows.json.<time>-<n>.bak`), a damaged file is put aside as
+  `.old` and never deleted, and while records could not be read no workflow can be kept or deleted (the card says so). Every control is off while a window is open or in a private session, so that a press is
+  never dropped without a word, and what came of a press is told under the workflow that was pressed. This replaces the advice that a full list gave, to quit Beekeeper and delete the folder.
 - **A window can no longer put a PIN, an account number or a passphrase into the log as the text of a failure.** `app:log` takes any text from every window, and a line that had the shape
   of what the program writes for a failure (a name that ends in `Error` or `Exception`, then a code, a status, a kind or a reason in brackets) was written to the log as it came: `Pin4937Exception`,
   `Error (1234567890)`, `Error (kind pin4937)`, `Error (HUNTER22HUNTER22)` and `Error (correct-horse-battery-staple)` all had that shape, and no rule of shape can tell them from a name, a code and a kind.
