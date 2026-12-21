@@ -28,6 +28,10 @@ const QUOTES = `"'${ESCAPED_DOUBLE}${ESCAPED_SINGLE}`;
  */
 const MARK_CHAR = '\ufdd2';
 const OWN_CHARACTERS = new RegExp(`[${ESCAPED_DOUBLE}${ESCAPED_SINGLE}${MARK_CHAR}]`, 'g');
+/** The code units of `OWN_CHARACTERS`, for the escapes that would write one. */
+const OWN_CHARACTER_CODES: ReadonlySet<number> = new Set(
+  [ESCAPED_DOUBLE, ESCAPED_SINGLE, MARK_CHAR].map((own) => own.charCodeAt(0)),
+);
 const MARKED = `${REDACTED}${MARK_CHAR}`;
 
 const BEARER = /\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{12,}/gi;
@@ -325,7 +329,10 @@ const MAX_ESCAPE_LEVELS = 3;
  * string that they are in. A quote is one of its own kind (`ESCAPED_DOUBLE`). A line break stays as it was written: it is a character of the
  * string and not the end of a line, and read as one it would end a value in quotes that goes on (a value has only so many lines), and what came
  * after it would be left in the text. A backslash is an escaped backslash (`\\`), since one by itself would escape the character after it and
- * the string does not; it is one by itself only where it goes on to write another escape (`\u005cu0070`: a string in a string).
+ * the string does not; it is one by itself only where it goes on to write another escape (`\u005cu0070`: a string in a string). The characters
+ * that the readings keep for themselves (`OWN_CHARACTERS`) are not made by an escape either: a text holds none, they are taken out of it before
+ * it is read, and one that an escape made would be a mark or a quote that the text wrote and the readings trusted (`\u0070assword=[redacted]\ufdd2&...`
+ * is a password that begins with the word `[redacted]`, and not a value that a reading hid before). The escape of one stays as it was written.
  */
 function unescapedCharacter(
   escape: string,
@@ -336,6 +343,7 @@ function unescapedCharacter(
   if (code === 0x22) return ESCAPED_DOUBLE;
   if (code === 0x27) return ESCAPED_SINGLE;
   if (code === 0x5c) return writesAnother === undefined ? '\\\\' : '\\';
+  if (OWN_CHARACTER_CODES.has(code)) return escape;
   return code === 0x0a || code === 0x0d ? escape : String.fromCharCode(code);
 }
 

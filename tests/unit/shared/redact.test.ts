@@ -1416,6 +1416,42 @@ describe('redactString, against a password that is only punctuation, and one tha
     expect(redactString('a\ufdd2b')).toBe('ab');
   });
 
+  // c-sec 233454 F1 (P0): the characters of the readings (the mark, the two quotes of escapes) were taken out of the text as it was written, and then
+  // the reading that takes the escapes out made them again from `\ufdd2`, `\ufdd0` and `\ufdd1` of the text: with the name written as an escape too
+  // (`\u0070assword`), which the first reading does not match, the mark that was made from the text was trusted, the field after it was shown, and the
+  // text came back as it was written. A character that no text holds is not made by an escape: the escape stays as it was written.
+  it.each([
+    ['the mark', `\\u0070assword=[redacted]\\ufdd2&${SUFFIX}`],
+    ['the mark, with capital letters', `\\u0070assword=[redacted]\\uFDD2&${SUFFIX}`],
+    ['the mark, in a string in a string', `\\u0070assword=[redacted]\\u005cufdd2&${SUFFIX}`],
+    ['the mark, before the word', `\\u0070assword=\\ufdd2[redacted]&${SUFFIX}`],
+    ['the quote of a value that an escape opens', `\\u0070assword=\\ufdd0ab\\ufdd0&${SUFFIX}`],
+    ['the other quote', `\\u0070assword=\\ufdd1ab\\ufdd1&${SUFFIX}`],
+    ['the mark, with the name in a JSON text', `{"\\u0070assword":"[redacted]\\ufdd2&${SUFFIX}"}`],
+  ])(
+    'hides all of a password that is written with %s as an escape, and not as far as that escape: the escape makes no character of the readings',
+    (_what, text) => {
+      expect(redactString(text)).not.toContain(SUFFIX);
+      expect(redactString(`${text} next`)).not.toContain(SUFFIX);
+      expect(redactString(`run --${text} --verbose`)).not.toContain(SUFFIX);
+    },
+  );
+
+  it('ends the value of any other name that is written with an escape at the field that follows, as it does for the name that is not', () => {
+    expect(redactString(`\\u0074oken=[redacted]\\ufdd2&${SUFFIX}`)).toBe(
+      redactString(`token=[redacted]\\ufdd2&${SUFFIX}`),
+    );
+    expect(redactString(`\\u0074oken=[redacted]\\ufdd2&${SUFFIX}`)).not.toBe(
+      `\\u0074oken=[redacted]\\ufdd2&${SUFFIX}`,
+    );
+  });
+
+  it('shows a text that has such an escape in it and no secret as it was written', () => {
+    for (const text of ['it is \\ufdd2 fine', 'a \\ufdd0 and \\ufdd1 and \\uFDD2 here']) {
+      expect(redactString(text)).toBe(text);
+    }
+  });
+
   // The marks that the first reading leaves are read by the second as values that were taken, whatever stands after them: the fields of a
   // JSON text that has a password in quotes and a letter beyond ASCII in it keep their place.
   it('keeps the fields that follow a password in quotes, in a text that has a letter beyond ASCII in it', () => {

@@ -43,6 +43,17 @@ describe('a secret that is typed in pieces', () => {
     expect(run(new TypedField(), [type('sk-')])).toEqual({ stoppedAt: null });
   });
 
+  // c-sec 233454 F1 (P0): a password whose name and mark were written as escapes (`\u0070assword=[redacted]\ufdd2&...`) was seen by the redaction as a mark that the text wrote
+  // and left as it was written, so the field that stood after it was typed into a field and the text went whole into the audit log.
+  it('refuses a password whose name and whose mark are written as escapes, as it refuses one that is written out', () => {
+    for (const text of [
+      '\\u0070assword=[redacted]\\ufdd2&PrivateSuffix987654',
+      '\\u0070assword=\\ufdd0ab\\ufdd0&PrivateSuffix987654',
+    ]) {
+      expect(run(new TypedField(), [type(text)]), text).toEqual({ stoppedAt: 0, why: 'secret' });
+    }
+  });
+
   it('refuses a credential whose name is written with the dotless i or the dotted capital I of Turkish, as it refuses one that is written with an i', () => {
     expect(
       run(new TypedField(), [type('ap\u0131_key='), type('NotARealCredential123456')]),

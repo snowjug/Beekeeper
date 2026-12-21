@@ -243,6 +243,21 @@ describe('a step the policy allows', () => {
     },
   );
 
+  // c-sec 233454 F1 (P0): the name of the credential written as an escape (`\u0070assword`) and the mark of the readings written as one too (`\ufdd2`) made a mark that the
+  // text wrote, which the redaction trusted: the whole of the text, with what stood after the mark, went into the audit log with the instruction of the task.
+  it.each([
+    '\\u0070assword=[redacted]\\ufdd2&PrivateSuffix987654',
+    '\\u0070assword=\\ufdd0ab\\ufdd0&PrivateSuffix987654',
+  ])(
+    'does not write a password that is written with escapes of the characters of the readings into the audit log from the instruction of a task: %j',
+    (instruction) => {
+      const { guardian, entries } = setup(allowNotepad);
+      guardian.beginTask({ taskId: 't1', actor: 'queen', instruction });
+      expect(entries()[0]?.summary).toMatch(/^password=\[redacted\]/i);
+      expect(JSON.stringify(entries())).not.toContain('PrivateSuffix987654');
+    },
+  );
+
   // c-adv 191843 F3 and F4 (P0): a private key longer than 12,000 characters, and a value in quotes longer than 100,000, were each hidden as far as
   // what was read and no further, and what came after that point (which the cut of the audit to 200 characters could then bring into view) went
   // into the log. F3 (the armour of a PGP key, whose header has a version in it with dots, and whose end is cut off) was not reproduced on the
