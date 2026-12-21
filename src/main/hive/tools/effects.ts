@@ -96,6 +96,8 @@ const KINDS: Readonly<Record<string, (slots: Slots) => CommandKind>> = {
   'undo-file-changes': fixed('file.move'),
 
   'copy-that': fixed('clipboard.write'),
+  // Moving, sizing and minimizing windows, and putting them back: every one changes what is on the screen, so read-only mode refuses them before they begin.
+  'arrange-windows': fixed('window.arrange'),
   // An action that is not one of the known ways is treated as the worst of them.
   'clipboard-history': (slots) =>
     CLIPBOARD_HISTORY_KINDS[String(slots['action'])] ?? 'clipboard.write',

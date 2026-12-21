@@ -2054,6 +2054,51 @@ below that need no person (they leave a line of the check on the clipboard).
     `clipboardFiles.windows.test.ts` makes one) and press **Clear now**: the page says "Beekeeper could not remove everything that it kept. Press "Clear now" to try again." and, when the program lets go, **Clear now**
     removes the files. A copy that is made while the program holds the file is written about a second later or, when it holds it for longer, not at all (the notice of step 14 says so), and nothing hangs.
 
+### TO-10: Window management and arrangement
+
+Set-up: the packaged app on a Windows 11 PC, **Arrange my windows** switched on in Settings > Tools (it is off at a fresh install). Notepad, File Explorer and a browser open; for steps 8 and 16 a second monitor
+(better still one at another scaling than the first: 100% and 150%). Nothing of this was run on Windows when it was written. `npm run verify:windows` makes five checks that need no person: that every function of Windows that the
+placer needs binds (and that a window is found by the class of its name, as the window inside the frame of a program of the Store is), and, on a throw-away window of its own, that it is put on the left half of its
+monitor and its visible frame lands there (to two pixels), that it is maximized, minimized and restored, that it is put back by the token of its old place, and that one that was maximized and then minimized is put in a place;
+and it lists the two manual checks of TO-10 that are about a program that runs as administrator and a monitor with another scaling.
+
+1. Off means off. In a fresh install type `tile my windows`: the bar says "Arranging windows is off" and where to turn it on, and no window moved.
+2. This window. Click Notepad, open the bar with its hotkey, type `snap this window left`: Notepad is on the left half of its monitor, with the visible edge of its frame on the edge of the screen and on the middle
+   line (no gap of a few pixels, which is what a window that is only put by its outer rectangle shows), above the taskbar; the card says "Snapped notepad to the left half" and has **Put them back**. Write down the gap, if any.
+3. The other places. Say `snap this window right`, `to the top`, `to the bottom`, `to the top left corner`, `bottom right`, `to the left third`, `middle third`, `right third`, `left two thirds`, `right two thirds` and
+   `center this window`: each lands where the words say on the monitor that the window is on, the halves and the thirds fill the screen without a gap between them, and none goes under the taskbar.
+4. State. `maximize this window` (the window is maximized: its title bar shows the button that restores it), `minimize this window` (it goes to the taskbar), and then `restore this window`: the bar says that the window is
+   not on the screen any more, since a window that is minimized is not in the list of what can be seen. Bring Notepad back by hand, open the bar and say `minimize everything`: every window of the programs goes to the
+   taskbar (the taskbar, the desktop and Beekeeper's own windows do not), and `put my windows back` brings them back as they were.
+5. Which window is "this". Click the empty desktop and open the bar: `snap this window left` moves nothing and says that it cannot arrange that window (or that the window is not on the screen). With Beekeeper's Settings window in
+   front, open the bar and say the same: it moves nothing and says that it does not know which window you mean. Open Notepad, click it, open the bar, then click on the bar itself and say it again: the bar does not take itself for "this window".
+6. Tiles. With Notepad, File Explorer and the browser open: `tile my windows` puts them in a grid (two on the top row and one under them across the whole width), `put notepad and file explorer side by side` gives each
+   half of the screen, `stack my windows` puts them one above the other, `cascade my windows` offsets each window by the same amount down and right (about a third of an inch at any scaling), and no window is under the taskbar or
+   off the screen. A window that is minimized is not tiled. With ten windows open `tile my windows` says that it is more windows than fit one layout.
+7. Programs by name. `maximize notepad`, `put chrome and notepad side by side` (use the program names that you have), and `put notepad and excel side by side` with no Excel open: the card says that it found no window of excel to
+   arrange, and the others are arranged. Two windows of the same program: the one on top moves and the other does not.
+8. Monitors (two monitors). `move this window to my other monitor`: the window lands on the other monitor at the same relative place and size (a window that is half of one monitor is half of the other), at both scalings; again: it
+   goes back. A window that is maximized comes to fill the work area of the other monitor. With one monitor the bar says that there is no other one.
+9. Putting back. After any arrangement press **Put them back** (or say `put my windows back`): every window is back where it was and as it was (a maximized window maximized again). Do it again: "There is no arrangement to put back". Arrange
+   two windows, move one of them by hand, and put back: the one that was not moved goes back, the other stays, and the card says so. A bare `undo` right after an arrangement does the same; after a question about something else it does not.
+10. A program that runs as administrator. Start Notepad as administrator and `snap this window left`: the card says that Windows refused (a program that runs as administrator cannot be moved), and the window has not moved. The other
+    windows of a `tile my windows` are arranged all the same.
+11. A window that keeps its own size. Open Calculator (a program of the Store, which Windows shows in a frame of its own: it is told by the window inside the frame, as the screen tools tell it) and `snap this window to the left third`: write down whether it stayed where it was put; if it did not the card says that it did not stay where it was put, and `put my windows back` puts it
+    where it was. The Settings app, which has a minimum size and is a program of the Store too, is the other window to try.
+12. A window that cannot be sized. In the Calculator (it has no frame to drag), `snap this window right`: it moves to the right and keeps its size, inside the screen.
+13. A window that hangs. Suspend a program (Process Explorer > Suspend, or a program that is busy), open the bar and `snap this window left`: the bar goes on answering, the card says that the window did not end up where it was put (or
+    that Windows refused), and the emergency stop (Escape twice) still stops everything at once. Resume the program: it may move now (it was asked to). Do it again for putting back: arrange a window, suspend its program,
+    say `put my windows back`: the bar goes on answering at once (within two seconds the card says that the window could not be put back), and the stop works. Do it with four hung windows one after the other: the fourth
+    is refused at once, and Beekeeper (the file picker, the updates, the speech) goes on working.
+14. What it keeps and what it shows. Open a text file called `passwords-2026.txt` in Notepad and `snap this window left`: the card says "notepad" and never the name of the file; History (the clock button of the bar) lists what
+    you typed and "Snapped notepad to the left half", and no name of a file. Beekeeper's log and the audit log hold no title of a window (look for the name of the file).
+15. Read-only mode (GU-10) on: `snap this window left` and `put my windows back` say that Read-only mode is on and nothing moves. A private session (GU-14): arrange, end the session, `put my windows back` says that there is nothing to put back.
+    Switch **Arrange my windows** off after an arrangement and on again: the same.
+16. Scaling. On a monitor at 150%, `snap this window to the left half` and measure (a screenshot, or Snipping Tool's ruler) where the visible frame ends: on the middle line of the monitor to the pixel, and on the left edge. Move a window by
+    hand from a monitor at 100% to one at 150% and `snap this window left`: it lands in the left half of the monitor that it is on now.
+17. A window on its own desktop or full screen. Put a video full screen (F11) and `snap this window left`: it is not arranged (a window that fills the screen with no title is not one that can be told) or it is arranged and
+    comes back; write down what the bar said, and whether the video went on playing.
+
 ## HiveGuardian: action previews and rollback
 
 ### GU-18: Action previews and supported rollback mechanisms

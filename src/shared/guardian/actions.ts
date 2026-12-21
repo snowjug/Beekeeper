@@ -85,6 +85,8 @@ export const ACTION_CATALOG = {
 
   'app.open': { risk: 'low', label: 'Open an app' },
   'app.focus': { risk: 'low', label: 'Switch to a window' },
+  // Where windows are and how big: undone by the user at once from the bar. It carries no permission of its own: a task that arranges windows is asked about each step like any other that changes something.
+  'window.arrange': { risk: 'low', label: 'Move, resize or minimize windows' },
   'input.move': { risk: 'low', label: 'Move the pointer' },
   'input.scroll': { risk: 'low', label: 'Scroll' },
   'system.volume': { risk: 'low', label: 'Change the volume', scope: 'system' },

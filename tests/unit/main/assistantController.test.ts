@@ -49,9 +49,10 @@ class FakeWindow {
   }
 }
 
-const logger: Logger = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() };
+const warn = vi.fn();
+const logger: Logger = { debug: vi.fn(), info: vi.fn(), warn, error: vi.fn() };
 
-function setup(options: { hideOnBlur?: boolean } = {}) {
+function setup(options: { hideOnBlur?: boolean; beforeShow?: () => void } = {}) {
   const win = new FakeWindow();
   const send = vi.fn();
   const windows = { ensure: () => win, get: () => win, send };
@@ -205,6 +206,40 @@ describe('AssistantController', () => {
       win.show.mockClear();
       controller.resume();
       expect(win.show).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('what is asked before the bar is shown', () => {
+    it('is asked before the bar takes its place, once for each time that the bar comes up', () => {
+      const order: string[] = [];
+      const { controller, win } = setup({ beforeShow: () => order.push('asked') });
+      win.show.mockImplementation(() => {
+        order.push('shown');
+        win.visible = true;
+      });
+      controller.show({ listen: true, source: 'hotkey' });
+      // Shown again while it is up: the window in front is the bar itself, and nothing is asked.
+      controller.show({ listen: true, source: 'wake' });
+      controller.hide('api');
+      vi.advanceTimersByTime(1000);
+      controller.hideImmediately();
+      controller.show({ listen: true, source: 'hotkey' });
+      expect(order).toEqual(['asked', 'shown', 'shown', 'asked', 'shown']);
+    });
+
+    it('shows the bar all the same, and says so, when what is asked fails', () => {
+      const { controller, win } = setup({
+        beforeShow: () => {
+          throw new Error('The window in front could not be told.');
+        },
+      });
+      controller.show({ listen: false, source: 'api' });
+      expect(win.show).toHaveBeenCalledTimes(1);
+      expect(controller.isVisible()).toBe(true);
+      expect(warn).toHaveBeenCalledWith(
+        'Something that is asked before the bar is shown failed',
+        expect.anything(),
+      );
     });
   });
 });

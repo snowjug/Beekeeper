@@ -373,6 +373,15 @@ internet`, `is my internet working`), a task can check how the PC is connected, 
   about the clipboard without opening it (it is looked at every three-quarters of a second, so a copy that is replaced within that time is missed), and nothing leaves this PC. Not
   built: pictures and files, and a tool for the Queen (what you copy is not given to a model). Built and tested with a simulated clipboard and disk; the calls
   to Windows and the files have checks in `tests/windows/tools2/clipboardHistory.windows.test.ts` and `clipboardFiles.windows.test.ts`, never run on Windows: see TO-04 in `docs/WINDOWS-VERIFICATION.md`.
+- **Arrange your windows in plain words (Settings > Tools > Arrange my windows, off until you turn it on).** Say or type "snap this window left" (or right, top, bottom, a corner, a third, two thirds,
+  the center), "maximize this window", "minimize this window", "minimize everything", "move this window to my other monitor", "tile my windows" (or "side by side", "stacked", "in a grid", "in a cascade") or
+  "put chrome and notepad side by side". "This window" is the window that was in front when you opened the bar: while the switch is on, Beekeeper notes which that was each time the bar comes up, in memory,
+  for ten minutes, and when it cannot tell, or the window is one of Beekeeper's own, the desktop, the taskbar, too small, always on top, letting clicks through or of a program that cannot be told, it
+  says so and moves nothing in its place. Windows land where you asked by their visible frame, on the monitor that they are on (a window to another monitor keeps its place and size relative to it); a
+  window that Windows will not move (a program that runs as administrator) or that does not stay where it was put is named in the answer. Every answer names the programs that moved, never the title of a
+  window, and has a button, or the words "put my windows back", that put them back as they were (the last 10 arrangements, for half an hour, in memory only, and a window that was moved by somebody else since
+  is left alone). It does not close windows, type, click or change the focus. Read-only mode refuses it. Not built: a tool for the Queen, workspaces. Built and tested with simulated windows and monitors; the
+  calls to Windows have checks in `tests/windows/tools2/windowPlacer.windows.test.ts`, never run on Windows: see TO-10 in `docs/WINDOWS-VERIFICATION.md`.
 - **Bees hand their answers to each other (AG-10, AG-12).** The Queen can pass the answer of an earlier bee to the next one by its name: every reply of a bee now says what its answer is
   called ("Its answer is called scout-1."), and `delegate` takes up to three of those names as `inputs`. The next bee is given exactly what the first one said, as data in a block of
   its own and scanned again as any text that a bee reads is, instead of what the Queen made of it (the Worker Bee that sets a reminder about the weather is given the Scout Bee's

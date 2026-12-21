@@ -240,6 +240,17 @@ const PHRASES: Record<string, readonly string[]> = {
     'pin clipboard item 3',
     'clear my clipboard history',
   ],
+  // Arranging windows: "this window" is the one that was in front when the bar was opened (tried in tests/unit/main/commands/tools/arrangeWindows.test.ts).
+  'arrange-windows': [
+    'snap this window left',
+    'snap this window to the right half',
+    'maximize this window',
+    'minimize everything',
+    'move this window to my other monitor',
+    'tile my windows',
+    'put chrome and notepad side by side',
+    'put my windows back',
+  ],
 };
 
 const TYPOS: Array<[string, string]> = [

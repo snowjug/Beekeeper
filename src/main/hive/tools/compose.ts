@@ -5,6 +5,7 @@
  */
 import { win32 } from 'node:path';
 import type { Settings } from '@shared/settings';
+import type { Logger } from '@shared/logger';
 import type { ToolsSwitch } from '@shared/hive/tools/settings';
 import type { IpcRouter } from '../../ipc/router';
 import { createFileChanges, type AuditNote, type HoldReason } from './files/changes/engine';
@@ -18,6 +19,8 @@ import { createClipboard, type ClipboardDeps } from './clipboard/compose';
 import { registerClipboardHandlers } from './clipboard/handlers';
 import type { FileSearchPort } from './ports';
 import type { FileChangesService, ToolsServices } from './services';
+import type { MonitorsPort, WindowPlacerPort } from './windows/ports';
+import { createWindowArranger, type WindowArrangerDeps } from './windows/service';
 
 /** What the engine that changes files needs from the PC: the disk, the places that are protected, where its record is kept, and whether a private session is on. */
 export interface ChangesDeps {
@@ -41,6 +44,18 @@ export interface HiveToolsDeps {
   changes?: ChangesDeps;
   /** What the smart clipboard history needs from the PC (TO-04). Without it nothing is recorded, and the commands that would say that the history is off. */
   clipboard?: ClipboardDeps;
+  /** What arranging windows needs from the PC (TO-10). Without it no window is moved, and the commands that would say that arranging windows is off. */
+  windows?: WindowsDeps;
+}
+
+/** What arranging windows needs of the PC: the windows that can be seen, where they are put, the monitors, and Beekeeper's own process. */
+export interface WindowsDeps {
+  probe: WindowArrangerDeps['probe'];
+  placer: WindowPlacerPort;
+  monitors: MonitorsPort;
+  selfPid: number;
+  now?: () => number;
+  logger?: Logger;
 }
 
 export interface HiveTools {
@@ -48,8 +63,10 @@ export interface HiveTools {
   services: ToolsServices;
   /** What the Queen is given: `QueenDeps.families`. */
   family: ToolFamily;
-  /** A private session ended: what it kept in memory (the record of what it moved, the plans that waited) is gone with it. */
+  /** A private session ended: what it kept in memory (the record of what it moved, the plans that waited, the windows that were arranged) is gone with it. */
   endPrivateSession(): void;
+  /** The window in front is noted: asked right before the bar is shown, so that "this window" means the window that the user was in. */
+  noteForeground(): void;
   /** The settings or the private session changed: what runs by itself (the clipboard history) starts, stops or deletes what it has to. */
   refresh(): void;
   /** The channels of the settings window that belong to these tools (the clipboard history's status and "Clear now"). */
@@ -112,6 +129,21 @@ export function createHiveTools(deps: HiveToolsDeps): HiveTools {
   const changes = deps.changes === undefined ? undefined : createChanges(deps, deps.changes);
   const clipboard =
     deps.clipboard === undefined ? undefined : createClipboard(deps.settings, deps.clipboard);
+  const windows =
+    deps.windows === undefined
+      ? undefined
+      : createWindowArranger({
+          probe: deps.windows.probe,
+          placer: deps.windows.placer,
+          monitors: deps.windows.monitors,
+          policy: () => {
+            const settings = deps.settings();
+            return { enabled: settings.tools.windows, readOnly: settings.guardian.readOnly };
+          },
+          selfPid: deps.windows.selfPid,
+          now: deps.windows.now ?? Date.now,
+          ...(deps.windows.logger === undefined ? {} : { logger: deps.windows.logger }),
+        });
 
   // The switch that decides whether a tool is offered: a tool that is on no list is never offered.
   const switchOf = new Map<string, ToolsSwitch>(
@@ -123,6 +155,7 @@ export function createHiveTools(deps: HiveToolsDeps): HiveTools {
       files,
       ...(changes === undefined ? {} : { changes: changes.service }),
       ...(clipboard === undefined ? {} : { clipboard }),
+      ...(windows === undefined ? {} : { windows }),
     },
     family: {
       id: 'tools',
@@ -135,9 +168,14 @@ export function createHiveTools(deps: HiveToolsDeps): HiveTools {
     },
     endPrivateSession() {
       changes?.endPrivateSession();
+      windows?.endPrivateSession();
+    },
+    noteForeground() {
+      windows?.noteForeground();
     },
     refresh() {
       clipboard?.refresh();
+      windows?.refresh();
     },
     handle(router) {
       if (clipboard !== undefined) registerClipboardHandlers({ router, history: clipboard });

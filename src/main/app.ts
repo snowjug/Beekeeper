@@ -115,8 +115,10 @@ import { createLazyDrivePort } from './system/drives';
 import { createLazyFileFlagsPort } from './system/fileFlags';
 import { createLazyHandlerPort } from './system/handlers';
 import { createInputRelease } from './system/inputRelease';
+import { createElectronMonitors } from './system/monitors.electron';
 import { createLazyNoReplaceMove } from './system/noReplaceMove';
 import { flushWhenTheSessionEnds } from './system/sessionEnd';
+import { createLazyWindowPlacer } from './system/windowPlacer';
 import { createLazyWindowProbe } from './system/windowProbe';
 import { readTaskbarTheme, TrayController } from './tray';
 import { TrayStateMachine } from './trayState';
@@ -252,7 +254,14 @@ export function bootstrap(mainDir: string): AppContext {
   const openers = new WindowOpeners(windows, (role) => {
     windows.send(role, 'voice:wakeStatus', wake.status);
   });
-  const assistant = new AssistantController({ windows, logger, hideOnBlur: !e2e });
+  // The window in front is noted right before the bar is shown, for "this window" (the everyday tools set this once they are made, below).
+  let noteForeground: () => void = () => undefined;
+  const assistant = new AssistantController({
+    windows,
+    logger,
+    hideOnBlur: !e2e,
+    beforeShow: () => noteForeground(),
+  });
   const edgeGlow = new EdgeGlowController(windows);
 
   // ---- services ---------------------------------------------------------------------------------
@@ -795,6 +804,14 @@ export function bootstrap(mainDir: string): AppContext {
     parse: parseJournalFile,
     logger,
   });
+  // The windows that can be seen, and where windows are put, for the everyday tools: the window in front when a copy is made, and the windows that are arranged. Loaded when asked, except the one
+  // that is asked about the window in front right before the bar is shown, which is loaded at the start (the answer cannot wait for it).
+  const toolsWindowProbe = createLazyWindowProbe({
+    selfPid: process.pid,
+    ownImages: () => [process.execPath, engines.imagePath()],
+  });
+  const windowPlacer = createLazyWindowPlacer();
+  void windowPlacer.warm();
   const hiveTools = createHiveTools({
     files: filePort,
     settings: () => settings.get(),
@@ -821,12 +838,7 @@ export function bootstrap(mainDir: string): AppContext {
     clipboard: {
       probe: createLazyClipboardProbe(),
       text: createElectronClipboardText(),
-      foreground: createClipboardForeground(
-        createLazyWindowProbe({
-          selfPid: process.pid,
-          ownImages: () => [process.execPath, engines.imagePath()],
-        }),
-      ),
+      foreground: createClipboardForeground(toolsWindowProbe),
       selfPid: process.pid,
       isPrivate: () => privateSession.isOn(),
       // What the history keeps over a restart, when the user asks for that: sealed, in a folder of the user data, with a key that Windows seals for this user.
@@ -844,7 +856,17 @@ export function bootstrap(mainDir: string): AppContext {
       newId: randomUUID,
       logger,
     },
+    // Arranging windows (Settings > Tools, off until the user turns it on): the windows that can be seen are the probe's, where they are put is user32's (through koffi), the monitors are Electron's.
+    windows: {
+      probe: toolsWindowProbe,
+      placer: windowPlacer,
+      monitors: createElectronMonitors(),
+      selfPid: process.pid,
+      logger,
+    },
   });
+  // "This window" is the window that was in front when the bar was opened.
+  noteForeground = () => hiveTools.noteForeground();
   privateSession.onChange((on) => {
     if (!on) hiveTools.endPrivateSession();
   });
