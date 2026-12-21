@@ -75,6 +75,12 @@ export class FakeFs implements DiskFs {
     this.befores.push({ op, on, run, skip, used: false });
   }
 
+  /** Forgets the failures and the things that were to happen before a call, and were not used: what is left of a try that did not come to the call. A call that waits is not let go. */
+  forgive(): void {
+    this.failures.length = 0;
+    this.befores.length = 0;
+  }
+
   /**
    * Makes the next call of `op` (on a path that holds `on`) wait, at the moment that it is about to do its work, until `release` is called. `reached` is settled when a call is
    * waiting there: what runs meanwhile sees the file system as the call left it before its work.
