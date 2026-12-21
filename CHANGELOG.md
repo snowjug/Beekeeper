@@ -353,6 +353,10 @@ All notable changes to Beekeeper are documented here. The format follows
   that cannot be saved says "That note was not saved" and no longer "Note saved". The file is read
   again whenever the document is asked for, at most four times a second: when it can be read the document is the file's, the settings are applied again (and the windows told), and the
   timers that it holds are armed. The choice "Start with Windows" in the menu of the tray, when the settings cannot be written, is written down and the box goes back to what is kept.
+- **The text that is written with the gradient of the brand can be read on the light theme.** The result of the calculator (`= 360`), the title in Settings > About and the headings of the first-run tour
+  are painted with the gradient of the brand (honey, coral, violet, cyan), which was the same in both themes, and its bright stops hold 1.8:1 (honey) and 2.3:1 (cyan) on a light surface: the result was
+  2.16:1 at its worst, below the 3:1 of large text. The text of the brand is painted with tokens of its own now: the brand colours on the dark theme, and on the light theme the same hues darkened until the whole run
+  of the gradient holds 4.5:1 on the solid surface (3:1 on the dark one, which is all that large text asks). A test holds both, along the whole run of the gradient, and that the class is painted with the tokens.
 - **"Copy that" and "say that again" use the answer that a model wrote, and not the one before it.** The last answer was taken from the card that the request was answered with, which is empty for an
   answer that is streamed: after `calculate 15% of 2400` (360) and a question that a model answered, "copy that" copied `360` and said that it had copied what was on the bar. The text is kept as it is
   written, so that it is what is copied while the answer is still being written and when it ended short (a stop, a failure), and it is not kept for an answer of a conversation that was forgotten (a private

@@ -143,10 +143,10 @@
   .bk-brand-text {
     background: linear-gradient(
       100deg,
-      var(--bk-honey) 0%,
-      var(--bk-coral) 40%,
-      var(--bk-violet) 75%,
-      var(--bk-cyan) 100%
+      var(--bk-brand-text-1) 0%,
+      var(--bk-brand-text-2) 40%,
+      var(--bk-brand-text-3) 75%,
+      var(--bk-brand-text-4) 100%
     );
     -webkit-background-clip: text;
     background-clip: text;
