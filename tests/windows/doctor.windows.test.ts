@@ -200,6 +200,31 @@ describe.skipIf(!enabled)('the doctor, reading and closing on the real PC', () =
     );
   }, 180_000);
 
+  it('[DO-08] reads what starts with Windows under Windows PowerShell 5.1: the Run keys and the Startup folders of this PC, each entry by its name with the program that it starts and whether it is on, and not a command, a path or an argument', async () => {
+    const reading = await collectors.startup(signal);
+    if (reading.status !== 'ok') throw new Error(`no reading: ${reading.gap.code}`);
+    const { items, unread, cut, gaps } = reading.data;
+    expect(gaps, 'a place could not be read').toEqual([]);
+    expect(unread, 'a place could not be read').toEqual([]);
+    expect(cut, 'a place has more entries than the doctor reads').toEqual([]);
+    for (const item of items) {
+      // The entry of a Startup folder is a file: nothing is made of what a shortcut points at. (A state that is not known is the doctor's safe answer for an approval that it does not understand, and is for a person to compare with Task Manager.)
+      if (item.source.startsWith('folder-')) expect(item.program, item.source).toBeNull();
+    }
+    // The raw reply: the fields of an entry and no more, and a program that is a file name and never a path.
+    const raw = (await runner.run(
+      'doctor-startup',
+      { MaxPerSource: 40 },
+      { signal, timeoutMs: 90_000 },
+    )) as { items: Array<Record<string, string | null>> } & Record<string, unknown>;
+    expect(Object.keys(raw).sort()).toEqual(['cut', 'gaps', 'items', 'takenAt', 'unread']);
+    for (const item of raw.items) {
+      expect(Object.keys(item).sort()).toEqual(['name', 'program', 'source', 'state']);
+      expect(item['program'] ?? '').not.toMatch(/[\\/]/);
+      expect((item['name'] ?? '').length).toBeLessThanOrEqual(64);
+    }
+  }, 180_000);
+
   it('[WIN-HELPERS] says the same of the helpers that the scripts share under Windows PowerShell 5.1 as under PowerShell 7: numbers with a point, one word for why, a name as hexadecimal', () => {
     const out = runHelperCases({
       executable: WINDOWS_POWERSHELL,

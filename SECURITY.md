@@ -692,6 +692,23 @@ architecture is built around "renderers cannot do anything the main process has 
   whoever may write to the System log, so what it says is evidence of what Windows recorded and never proof of what is wrong now, and the words say so. It takes only the days and the number
   of records (two numbers, in a range), cannot be pointed at another log, and is the same step kind (`system.inspect`) and permission as the other looks of the doctor, the Queen's alone
   (`check_events` is in `QUEEN_ONLY_TOOLS`), with nothing sent and nothing changed.
+- **The check of what starts with Windows reads five fixed places, tells no command, and is advice only.** `resources/scripts/doctor-startup.ps1` reads the Run keys of the registry (of the
+  account, of all accounts, and of all accounts for 32-bit programs: the 64-bit view of the machine's keys is asked for by name) and lists the names of the files of the two Startup folders,
+  and the key of approvals (`Explorer\StartupApproved\...`) that Task Manager keeps for each, to tell whether an entry is on (the first byte of its value: 2 and 6 on, 3 and 7 off, anything
+  else not known, never taken for on or off). The places are a table in `_doctor.ps1`, held to the closed list of the doctor (`STARTUP_SOURCES`) and to the exact keys by tests; the script
+  takes one number (how many entries of a source to tell, 1 to 40) and nothing that names a key, a folder or a program, and it opens each key for reading only (a test holds the code
+  free of every call that writes, deletes or starts something). It never prints a command, a path or an argument, and no text of an error: of an entry it prints its name (when it is
+  at most 64 characters, and the doctor tells it only when it is a plain name of at most 60), the program that its command starts, only when that is certain (a path in quotes, or with no blank, that ends in
+  `.exe`: the file name, with no `%variable%` expanded; a command with blanks and no quotes, a script, a launcher such as `cmd`, `rundll32` or `Update.exe`, a browser, a command of more than 1024
+  characters or one with a quote that is never closed gives no program), and whether it is on. The schema that holds the reply has no field that could carry a command, and a reply that no
+  script that is right could write (a program for the file of a folder, a name twice in a source, more entries than a source is read for, a source unread or cut that no gap says so) is no
+  reading. A source that could not be read is named and never taken for one that is empty, and one with more entries than are read is named as cut (and told "only part of it could be
+  read"). The doctor suggests turning off only a program of a small table of consumer programs that the user opens by hand (`src/shared/hive/doctor/startup.ts`: Spotify, Steam, Epic Games
+  Launcher, Skype, Zoom, uTorrent, Telegram, Viber), by the program that the entry starts and never by what the entry is called, so a name that an entry gives itself decides nothing; a program
+  that is not in the table is counted and never suggested. The check offers no fix and changes nothing (no write to the registry, none to a folder): the user is told where the switch is (Task Manager,
+  Settings > Apps > Startup). It does not read the scheduled tasks, the services, the apps of the Microsoft Store, the entries that a policy sets or the entries of other accounts, and says so at
+  the end of what it tells. It is the same step kind (`system.inspect`) and permission as the other looks of the doctor, takes no argument from a model, and is the Queen's alone
+  (`check_startup` is in `QUEEN_ONLY_TOOLS`), with nothing sent.
 - **The screen engine is a program from outside, so it is pinned, checked and kept on a short leash.** Working the
   screen is done by DeskDive (open source, MIT or Apache-2.0), which you download once from its own GitHub release. The
   version and two SHA-256 sums (of the archive and of the program inside it) are part of Beekeeper: a download that

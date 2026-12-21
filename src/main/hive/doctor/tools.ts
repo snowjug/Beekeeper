@@ -5,7 +5,8 @@
  * it out and tells what the measurement says. A model names an offer by its id and nothing else: which program, which processes, how, and what is expected were
  * decided by code when the offer was made, and the question that the user answers is made from that offer and not from anything that a model said. `check_network`
  * reads what Windows knows of the connection and sends nothing; `test_internet` asks a Microsoft address and is there only while the user has the internet checks on;
- * `check_events` reads the counts and times of a fixed list of events of the System log of Windows, and nothing that a record says.
+ * `check_events` reads the counts and times of a fixed list of events of the System log of Windows, and nothing that a record says; `check_startup` reads which programs start when the user signs
+ * in (the names, never a command) and whether Windows has them on, and advises only.
  */
 import { z } from 'zod';
 import type { CommandResult, TextCard } from '@shared/cards';
@@ -14,6 +15,7 @@ import {
   describeDiagnosis,
   describeNoCheck,
   describeNotRead,
+  describeNotReadStartup,
   describeNotTested,
   describeRefusal,
 } from '@shared/hive/doctor/describe';
@@ -33,6 +35,7 @@ export const APPLY_TOOL = 'apply_fix';
 export const NETWORK_TOOL = 'check_network';
 export const INTERNET_TOOL = 'test_internet';
 export const EVENTS_TOOL = 'check_events';
+export const STARTUP_TOOL = 'check_startup';
 
 /** The ids that an offer is given: "f" and a number. What a model may send is no more than that. */
 const FIX_ID = /^f\d{1,4}$/;
@@ -47,9 +50,10 @@ export interface DoctorToolsDeps {
 
 /** What `plan` leaves for the module: which task's offers, and, for a fix, the offer that was put to the user. */
 const CheckSlots = z.object({ scope: z.string().min(1) }).strict();
-/** The check of the network is given nothing to look at: it looks at this PC's own connection and at nothing else. The check of the system log is given nothing either: the log, the days and what is read are fixed. */
+/** The check of the network is given nothing to look at: it looks at this PC's own connection and at nothing else. The checks of the system log and of the startup entries are given nothing either: the places, the days and what is read are fixed. */
 const NetworkSlots = z.object({}).strict();
 const EventsSlots = z.object({}).strict();
+const StartupSlots = z.object({}).strict();
 const ApplySlots = z
   .object({
     scope: z.string().min(1),
@@ -175,6 +179,26 @@ export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
     },
   });
 
+  const checkStartup = defineTool({
+    name: STARTUP_TOOL,
+    description:
+      'Look at which programs start when the user signs in to Windows, and say which of them the user may turn off if they do not need them. It reads the startup lists of this account and of all accounts and the two Startup folders: only the name of each entry, which program it starts when that is certain, and whether Windows has it turned on, never the command that it runs. Use it when the user says that the PC takes long to start or to boot, asks what starts with Windows, or asks about the startup programs or apps. It reads nothing else that starts with Windows (not scheduled tasks, services or Store apps). It sends nothing over the network and changes nothing, and it cannot turn an entry off: tell the user what it says, including that Task Manager (the Startup apps tab) and Settings > Apps > Startup have the switch. The user is asked before it looks.',
+    args: z.object({}).strict(),
+    plan: (_args, ctx) => {
+      if (ctx.taskId === undefined) {
+        return { ok: false, message: 'The PC doctor can only be used inside a task.' };
+      }
+      if (!enabled()) return { ok: false, message: describeNoCheck('off') };
+      return {
+        ok: true,
+        command: 'doctor-startup',
+        slots: {},
+        gate: { kind: 'system.inspect', summary: 'Check what starts with Windows on this PC' },
+        observationChars: 3500,
+      };
+    },
+  });
+
   const applyFix = defineTool({
     name: APPLY_TOOL,
     description:
@@ -277,6 +301,20 @@ export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
         return { cards: [words(ctx, text)], speech: said.speech, stepNote: said.note };
       },
     ),
+    hidden(
+      'doctor-startup',
+      706,
+      'Check what starts with Windows',
+      async (slots, ctx): Promise<CommandResult> => {
+        StartupSlots.parse(slots);
+        const result = await service.diagnoseStartup(ctx.signal);
+        if (!result.ok) return notDone(ctx, describeNoCheck(result.reason));
+        const said = describeDiagnosis(result.diagnosis, 'startup');
+        // What it did not read is said at its end, so that nobody tells the user that nothing else starts with Windows on a part of the places that Windows has.
+        const text = `${said.text}\n\n${describeNotReadStartup()}`;
+        return { cards: [words(ctx, text)], speech: said.speech, stepNote: said.note };
+      },
+    ),
     hidden('doctor-apply', 702, 'Apply a fix', async (slots, ctx): Promise<CommandResult> => {
       const asked = ApplySlots.parse(slots);
       // What was put to the user is the offer that is carried out: the same kind, done to the same program.
@@ -311,7 +349,7 @@ export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
 
   return {
     id: 'doctor',
-    tools: [checkPc, applyFix, checkNetwork, testInternet, checkEvents] as HiveTool[],
+    tools: [checkPc, applyFix, checkNetwork, testInternet, checkEvents, checkStartup] as HiveTool[],
     modules,
     // A complaint about the PC is no order, and the router of the Queen would not take it as one: with the doctor on, it is a request for these tools.
     takes: (text) => enabled() && wantsDoctor(text),
