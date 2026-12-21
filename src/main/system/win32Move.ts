@@ -33,9 +33,20 @@ export class MovedButNotFlushed extends Error {
   }
 }
 
-/** The raw calls: `MoveFileExW` answers 0 when the move was not made, and `GetLastError` then says why; `CreateFileW` answers -1 when it could not open, and `FlushFileBuffers` and `CloseHandle` answer 0 when they could not. */
+/**
+ * The raw calls of the move: `MoveFileExW` answers 0 when the move was not made, and `GetLastError` then says why. What only moves (and replaces nothing, as the engine that sorts the files of the user does) is
+ * given this and no more.
+ */
 export interface Win32Move {
   moveFileExW: (from: string, to: string, flags: number) => number;
+  getLastError: () => number;
+}
+
+/**
+ * The raw calls that flush a folder: `CreateFileW` answers -1 (INVALID_HANDLE_VALUE) when it could not open, and `FlushFileBuffers` and `CloseHandle` answer 0 when they could not; `GetLastError` of the
+ * `Win32Move` that they come with then says why.
+ */
+export interface Win32Folder {
   createFileW: (
     path: string,
     access: number,
@@ -47,25 +58,45 @@ export interface Win32Move {
   ) => number;
   flushFileBuffers: (handle: number) => number;
   closeHandle: (handle: number) => number;
-  getLastError: () => number;
 }
 
-/** Binds the functions through koffi. `str16` is the type of a string that koffi makes UTF-16 and ends with a zero; a handle is `intptr_t`, which is -1 for the one that is not (INVALID_HANDLE_VALUE). */
-export function bindWin32Move(koffi: KoffiLike): Win32Move {
-  const kernel32 = koffi.load('kernel32.dll');
+/** What the move that is on the disk when it returns is made of: the move, and the flush of the folder that holds the new name. */
+export type Win32Durable = Win32Move & Win32Folder;
+
+type Kernel32 = ReturnType<KoffiLike['load']>;
+
+/** `str16` is the type of a string that koffi makes UTF-16 and ends with a zero. */
+function bindMove(kernel32: Kernel32): Win32Move {
   return {
     moveFileExW: kernel32.func(
       'int MoveFileExW(str16 lpExistingFileName, str16 lpNewFileName, uint32 dwFlags)',
     ) as Win32Move['moveFileExW'],
     getLastError: kernel32.func('uint32 GetLastError()') as Win32Move['getLastError'],
+  };
+}
+
+/** A handle is `intptr_t`, which is -1 for the one that is not (INVALID_HANDLE_VALUE). */
+function bindFolder(kernel32: Kernel32): Win32Folder {
+  return {
     createFileW: kernel32.func(
       'intptr_t CreateFileW(str16 lpFileName, uint32 dwDesiredAccess, uint32 dwShareMode, void *lpSecurityAttributes, uint32 dwCreationDisposition, uint32 dwFlagsAndAttributes, intptr_t hTemplateFile)',
-    ) as Win32Move['createFileW'],
+    ) as Win32Folder['createFileW'],
     flushFileBuffers: kernel32.func(
       'int FlushFileBuffers(intptr_t hFile)',
-    ) as Win32Move['flushFileBuffers'],
-    closeHandle: kernel32.func('int CloseHandle(intptr_t hObject)') as Win32Move['closeHandle'],
+    ) as Win32Folder['flushFileBuffers'],
+    closeHandle: kernel32.func('int CloseHandle(intptr_t hObject)') as Win32Folder['closeHandle'],
   };
+}
+
+/** Binds the move and the last error through koffi, and nothing more: what only moves is not given the calls that flush. */
+export function bindWin32Move(koffi: KoffiLike): Win32Move {
+  return bindMove(koffi.load('kernel32.dll'));
+}
+
+/** Binds the move, the last error and the calls that flush a folder, in one load of kernel32. */
+export function bindWin32Durable(koffi: KoffiLike): Win32Durable {
+  const kernel32 = koffi.load('kernel32.dll');
+  return { ...bindMove(kernel32), ...bindFolder(kernel32) };
 }
 
 const MOVEFILE_REPLACE_EXISTING = 0x1;
@@ -123,7 +154,7 @@ function unflushed(error: number, what: string): MovedButNotFlushed {
  * Opens the folder, flushes it and closes it, so that the entry that the move changed is on the disk. Whatever goes wrong (the folder cannot be opened, or flushed, or a call is not there) is one thing: the move was
  * made, and it is not known to be on the disk. The error of Windows is read right after the call that failed and before the handle is closed, which would leave its own.
  */
-function flushFolder(native: Win32Move, folder: string): void {
+function flushFolder(native: Win32Durable, folder: string): void {
   try {
     const handle = native.createFileW(
       win32.toNamespacedPath(folder),
@@ -158,7 +189,7 @@ function flushFolder(native: Win32Move, folder: string): void {
  * The move over the raw calls. The paths go in their long form (`\\?\`), as Node's own calls send them, so that a path of more than 260 characters is no path that cannot be named. The error carries the
  * code and the number of Windows and no path. Once the move is made the folder that holds the new name is flushed, and what goes wrong then is a `MovedButNotFlushed`.
  */
-export function durableMoveOver(native: Win32Move): DurableMove {
+export function durableMoveOver(native: Win32Durable): DurableMove {
   return (from, to) => {
     if (from.includes('\0') || to.includes('\0')) {
       throw failure('EINVAL', 'a path with a zero in it is no path that can be moved');
@@ -200,7 +231,7 @@ export function createDurableMove(options: DurableMoveOptions = {}): DurableMove
   if ((options.platform ?? process.platform) !== 'win32') return undefined;
   const bind = async (): Promise<DurableMove | undefined> => {
     try {
-      return durableMoveOver(bindWin32Move(await (options.load ?? loadKoffi)()));
+      return durableMoveOver(bindWin32Durable(await (options.load ?? loadKoffi)()));
     } catch {
       return undefined;
     }

@@ -13,12 +13,13 @@ import { createDiskMemoryFiles } from '@main/memory/diskFiles';
 import { MemoryWriteError } from '@main/memory/ports';
 import type { KoffiLike, KoffiLoader } from '@main/system/win32';
 import {
+  bindWin32Durable,
   bindWin32Move,
   codeOfWin32Error,
   createDurableMove,
   durableMoveOver,
   MovedButNotFlushed,
-  type Win32Move,
+  type Win32Durable,
 } from '@main/system/win32Move';
 
 const utf8 = (value: string): Uint8Array => new TextEncoder().encode(value);
@@ -88,7 +89,7 @@ function windows(refusals: readonly number[] = [], faults: FolderFaults = {}) {
   const closed: number[] = [];
   let last = 0;
   const HANDLE = 7;
-  const native: Win32Move = {
+  const native: Win32Durable = {
     moveFileExW: (from, to, flags) => {
       calls.push({ from, to, flags });
       order.push('move');
@@ -137,7 +138,7 @@ function windows(refusals: readonly number[] = [], faults: FolderFaults = {}) {
 }
 
 /** koffi as the functions are bound through it: the libraries and the definitions that it was asked for, and the functions that it gives for them. */
-function koffiWith(native: Win32Move) {
+function koffiWith(native: Win32Durable) {
   const libraries: string[] = [];
   const definitions: string[] = [];
   const koffi: KoffiLike = {
@@ -179,9 +180,28 @@ describe('the codes that Node gives for the error numbers of Windows', () => {
 });
 
 describe('bindWin32Move', () => {
-  it('binds the five functions of kernel32, once each, with a string of two-byte characters for each path, a 32-bit number for the flags and a pointer-sized number for a handle', () => {
+  // The move that replaces nothing (the engine that sorts the files of the user) is given these two and no more: it is not given what flushes a folder.
+  it('binds MoveFileExW and GetLastError of kernel32, once each, and nothing else, with a string of two-byte characters for each path and a 32-bit number for the flags', () => {
     const { koffi, libraries, definitions } = koffiWith(windows().native);
-    bindWin32Move(koffi);
+    const bound = bindWin32Move(koffi);
+    expect(libraries).toEqual(['kernel32.dll']);
+    expect(definitions).toEqual([MOVE_DEFINITION, ERROR_DEFINITION]);
+    expect(Object.keys(bound).sort()).toEqual(['getLastError', 'moveFileExW']);
+  });
+
+  it('gives the function that koffi made for each of the two, and calls them as they were made', () => {
+    const { native, calls } = windows([5]);
+    const bound = bindWin32Move(koffiWith(native).koffi);
+    expect(bound.moveFileExW('a', 'b', 9)).toBe(0);
+    expect(calls).toEqual([{ from: 'a', to: 'b', flags: 9 }]);
+    expect(bound.getLastError()).toBe(5);
+  });
+});
+
+describe('bindWin32Durable', () => {
+  it('binds the five functions of kernel32 in one load, with a string of two-byte characters for each path, a 32-bit number for the flags and a pointer-sized number for a handle', () => {
+    const { koffi, libraries, definitions } = koffiWith(windows().native);
+    bindWin32Durable(koffi);
     expect(libraries).toEqual(['kernel32.dll']);
     expect(definitions).toEqual([
       MOVE_DEFINITION,
@@ -194,7 +214,7 @@ describe('bindWin32Move', () => {
 
   it('gives the function that koffi made for each of them, and calls them as they were made', () => {
     const { native, calls, opened, flushed, closed } = windows([5]);
-    const bound = bindWin32Move(koffiWith(native).koffi);
+    const bound = bindWin32Durable(koffiWith(native).koffi);
     expect(bound.moveFileExW('a', 'b', 9)).toBe(0);
     expect(calls).toEqual([{ from: 'a', to: 'b', flags: 9 }]);
     expect(bound.getLastError()).toBe(5);
