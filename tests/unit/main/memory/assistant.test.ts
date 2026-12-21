@@ -13,8 +13,11 @@ import { MemoryAssistant } from '../../../../src/main/memory/assistant';
 import type { MemoryGuard, MemoryStorePort } from '../../../../src/main/memory/ports';
 import { parseMemoryRequest, type MemoryRequest } from '../../../../src/main/memory/grammar';
 
-/** A store that keeps its memories in a list, and that any call may be made to refuse. */
-class FakeStore implements MemoryStorePort {
+/**
+ * A store that keeps its memories in a list, and that any call may be made to refuse. It has no `edit`: the assistant is given a store
+ * without one (see `MemoryAssistantDeps`), which is the page's alone.
+ */
+class FakeStore implements Omit<MemoryStorePort, 'edit'> {
   items: MemoryItem[] = [];
   state: MemoryState = 'ready';
   enabled = true;
@@ -186,6 +189,7 @@ describe('MemoryAssistant: remembering', () => {
     ['unavailable', 'I cannot reach my memory right now', /try again/i],
     ['full', 'My memory is full', /forget/i],
     ['invalid', 'That is too long to remember', /300/],
+    ['secret', 'I do not keep secrets like that', /passwords, PINs, keys/],
     ['write-failed', 'I could not save that', /nothing was changed/i],
     ['unknown-outcome', 'I am not sure that was saved', /Settings > Memory/],
   ] as const)(

@@ -5,12 +5,14 @@ import {
   type MemoryItem,
   type MemoryRefusal,
 } from '@shared/memory/types';
+import { parseMemoryRequest } from '../../../../src/main/memory/grammar';
 import {
   MemoryWriteError,
   type MemoryFileApi,
   type MemoryLoad,
 } from '../../../../src/main/memory/ports';
 import { MemoryStore } from '../../../../src/main/memory/store';
+import { BROWSER_KEY, preferredBrowser, typedMemoryOf } from '../../../../src/main/memory/typed';
 
 /** A sealed file that is a list in memory, which a test can make fail, make slow, or leave in doubt. */
 class FakeFile implements MemoryFileApi {
@@ -638,6 +640,11 @@ describe('MemoryStore: forgetting', () => {
         (store: MemoryStore, kept: MemoryItem[]) =>
           store.forget(kept[0]?.id ?? '', 1).then(() => undefined),
       ],
+      [
+        'the words of a thing were edited',
+        (store: MemoryStore, kept: MemoryItem[]) =>
+          store.edit(kept[0]?.id ?? '', 1, 'another thing').then(() => undefined),
+      ],
     ])(
       'forgets nothing, and says that it changed, when %s after the snapshot was taken',
       async (_what, change) => {
@@ -651,6 +658,32 @@ describe('MemoryStore: forgetting', () => {
         expect(store.view().items.map((item) => item.text)).toEqual(before);
       },
     );
+
+    it('is the same list after an edit that changed nothing, as no version moved: what the user confirmed can still be forgotten', async () => {
+      const { store, file, kept } = await withThree();
+      const shown = store.view().snapshot;
+      expect(await store.edit(kept[0]?.id ?? '', 1, 'one')).toMatchObject({ ok: true });
+      expect(store.view().snapshot).toBe(shown);
+      expect(await store.forgetAll(shown)).toEqual({ ok: true });
+      expect(file.commits.at(-1)).toEqual([]);
+    });
+
+    it('looks at the snapshot when the edit that came behind it is over: an edit that waits for its turn is not forgotten unseen', async () => {
+      const { store, file, hold, release, kept } = await waitingForThree();
+      const shown = store.view().snapshot;
+      hold();
+      const editing = store.edit(kept[0]?.id ?? '', 1, 'another thing');
+      const forgetting = store.forgetAll(shown);
+      release();
+      expect((await editing).ok).toBe(true);
+      expect(await forgetting).toEqual({ ok: false, reason: 'stale' });
+      expect(store.view().items.map((item) => item.text)).toEqual([
+        'another thing',
+        'two',
+        'three',
+      ]);
+      expect(file.commits.at(-1)).toHaveLength(3);
+    });
 
     it('looks at the snapshot when the turn of the change comes, and not when it was asked for: what is kept behind a change that waits is not forgotten unseen', async () => {
       const { store, file, hold, release } = await waitingForThree();
@@ -693,6 +726,840 @@ describe('MemoryStore: forgetting', () => {
     await store.forget(kept[0]?.id ?? '', 1);
     expect(seen).toBe(before + 1);
   });
+});
+
+/** Keeps these things, one after the other, and leaves the file and the notices as they were before any of it was asked. */
+async function keep(world: World, ...texts: string[]): Promise<MemoryItem[]> {
+  const kept: MemoryItem[] = [];
+  for (const text of texts) {
+    const result = await world.store.remember(text);
+    if (!result.ok) throw new Error(`not kept: ${text}`);
+    kept.push(result.item);
+  }
+  world.file.commits = [];
+  world.changes.length = 0;
+  return kept;
+}
+
+const idOf = (item: MemoryItem | undefined): string => item?.id ?? '';
+const textsOf = (store: MemoryStore): string[] => store.view().items.map((item) => item.text);
+
+describe('MemoryStore: editing', () => {
+  async function withThree() {
+    const world = setup();
+    const kept = await keep(world, 'one', 'two', 'three');
+    return { ...world, kept };
+  }
+
+  it('puts new words in place of the words of the one that is named by its id and the version that was seen, and answers after the file holds them', async () => {
+    const { store, file, clock, kept } = await withThree();
+    clock.at = 5_000;
+    const second = kept[1];
+    expect(await store.edit(idOf(second), 1, 'two, edited')).toEqual({
+      ok: true,
+      item: {
+        id: idOf(second),
+        version: 2,
+        kind: 'fact',
+        text: 'two, edited',
+        createdAt: 1_000,
+        updatedAt: 5_000,
+      },
+    });
+    // The place of the memory in the list is its own, and the file holds what the memory shows.
+    expect(file.stored?.map((item) => item.text)).toEqual(['one', 'two, edited', 'three']);
+    expect(store.view().items).toEqual(file.stored);
+    expect(file.commits).toHaveLength(1);
+    expect(MemoryFileSchema.safeParse({ version: 1, items: file.stored }).success).toBe(true);
+  });
+
+  it.each(['preference', 'fact', 'note'] as const)(
+    'keeps the kind that the memory has: %s',
+    async (kind) => {
+      const world = setup();
+      const result = await world.store.remember('one', kind);
+      if (!result.ok) throw new Error('not kept');
+      expect(await world.store.edit(result.item.id, 1, 'edited')).toMatchObject({
+        ok: true,
+        item: { kind, text: 'edited' },
+      });
+    },
+  );
+
+  it('goes up one version at every edit, so that the version that was seen is the one that is asked for', async () => {
+    const { store, kept } = await withThree();
+    const id = idOf(kept[0]);
+    expect(await store.edit(id, 1, 'first edit')).toMatchObject({ ok: true, item: { version: 2 } });
+    expect(await store.edit(id, 2, 'second edit')).toMatchObject({
+      ok: true,
+      item: { version: 3 },
+    });
+    expect(await store.edit(id, 2, 'late edit')).toEqual({ ok: false, reason: 'stale' });
+    expect(store.view().items[0]).toMatchObject({ text: 'second edit', version: 3 });
+  });
+
+  it('does not change a memory whose version is not the one that was seen', async () => {
+    const { store, file, kept } = await withThree();
+    const id = idOf(kept[0]);
+    for (const version of [0, 2, 99]) {
+      expect(await store.edit(id, version, 'edited')).toEqual({ ok: false, reason: 'stale' });
+    }
+    expect(file.commits).toEqual([]);
+    expect(textsOf(store)).toEqual(['one', 'two', 'three']);
+  });
+
+  it('says that a memory that is gone is not found, and writes nothing', async () => {
+    const { store, file, kept } = await withThree();
+    expect(await store.edit('memory-nothing', 1, 'edited')).toEqual({
+      ok: false,
+      reason: 'not-found',
+    });
+    expect(await store.forget(idOf(kept[0]), 1)).toEqual({ ok: true });
+    file.commits = [];
+    expect(await store.edit(idOf(kept[0]), 1, 'edited')).toEqual({
+      ok: false,
+      reason: 'not-found',
+    });
+    expect(file.commits).toEqual([]);
+  });
+
+  it('has nothing to edit when the memory is not there at all, and makes no file for that', async () => {
+    const { store, file } = setup();
+    expect(await store.edit('memory-aaaa', 1, 'edited')).toEqual({
+      ok: false,
+      reason: 'not-found',
+    });
+    expect(file.commits).toEqual([]);
+  });
+
+  it('edits when the switch is off: the page may change what the assistant no longer uses, as it may forget it', async () => {
+    const { store, mode, file, kept } = await withThree();
+    mode.enabled = false;
+    expect(await store.edit(idOf(kept[0]), 1, 'edited')).toMatchObject({
+      ok: true,
+      item: { text: 'edited' },
+    });
+    expect(file.stored?.[0]?.text).toBe('edited');
+  });
+
+  it('edits nothing in a private session, which changes nothing at all', async () => {
+    const { store, mode, file, kept, changes } = await withThree();
+    mode.isPrivate = true;
+    const before = store.generation;
+    expect(await store.edit(idOf(kept[0]), 1, 'edited')).toEqual({ ok: false, reason: 'private' });
+    expect(file.commits).toEqual([]);
+    expect(changes).toEqual([]);
+    expect(store.generation).toBe(before);
+  });
+
+  it('tells a private session before it looks at the file, as a forget does', async () => {
+    const { store, file, mode } = setup();
+    mode.isPrivate = true;
+    file.load_ = { state: 'locked' };
+    expect(await store.edit('memory-aaaa', 1, 'edited')).toEqual({ ok: false, reason: 'private' });
+    expect(file.loads).toBe(0);
+  });
+
+  it.each(REFUSALS)(
+    'edits nothing when the file is %s, and writes nothing over it',
+    async (state) => {
+      const { store, file } = setup();
+      file.load_ = state === 'damaged' ? { state, reason: 'tag' } : { state };
+      expect(await store.edit('memory-aaaa', 1, 'edited')).toEqual({ ok: false, reason: state });
+      expect(file.commits).toEqual([]);
+    },
+  );
+});
+
+describe('MemoryStore: editing, the words of it', () => {
+  async function withOne() {
+    const world = setup();
+    const kept = await keep(world, 'my cat is Mo');
+    return { ...world, id: idOf(kept[0]) };
+  }
+
+  // What is said to remember is cleaned before it gets to the memory (what is not seen, the forms of letters, the blanks); the words of an
+  // edit have no grammar in front of them, so the memory cleans them the same way, and what it keeps is what it shows.
+  it.each([
+    ['spaces at the ends', '  my cat is Maya  ', 'my cat is Maya'],
+    ['a run of blanks inside', 'my   cat is    Maya', 'my cat is Maya'],
+    ['a tab', 'my cat\tis Maya', 'my cat is Maya'],
+    ['what is not seen', 'my\u200b cat is Ma\u202eya', 'my cat is Maya'],
+    ['a control character that is no line break', 'my cat is\u0007 Maya', 'my cat is Maya'],
+    ['letters that are forms of others', '\uff2d\uff59 cat is Maya', 'My cat is Maya'],
+    ['the letters of Turkish', 'Kap\u0131 \u0130stanbul', 'Kap\u0131 \u0130stanbul'],
+    ['exactly 300 characters', 'a'.repeat(MEMORY_LIMITS.textChars), 'a'.repeat(300)],
+    [
+      'exactly 300 emoji, which the user counts as 300 characters (an emoji takes two units of a string)',
+      '\u{1F41D}'.repeat(MEMORY_LIMITS.textChars),
+      '\u{1F41D}'.repeat(300),
+    ],
+    [
+      'a word that has the name of a secret inside it',
+      'Pinterest is blocked at work',
+      'Pinterest is blocked at work',
+    ],
+  ])('keeps the words that it is given with %s, as they are shown', async (_what, said, kept) => {
+    const { store, id, file } = await withOne();
+    expect(await store.edit(id, 1, said)).toMatchObject({ ok: true, item: { text: kept } });
+    expect(file.stored?.[0]?.text).toBe(kept);
+  });
+
+  it.each([
+    ['nothing', ''],
+    ['only blanks', ' \t  '],
+    ['only what is not seen', '\u200b\u200d\u202e'],
+    ['two lines', 'one\ntwo'],
+    ['two lines that a carriage return and a line feed end', 'one\r\ntwo'],
+    ['a carriage return', 'one\rtwo'],
+    ['a line separator', 'one\u2028two'],
+    ['a paragraph separator', 'one\u2029two'],
+    ['more than 300 characters', 'a'.repeat(MEMORY_LIMITS.textChars + 1)],
+    ['more than 300 emoji', '\u{1F41D}'.repeat(MEMORY_LIMITS.textChars + 1)],
+    ['more than 300 characters once the letters are written plainly', '\ufdfa'.repeat(20)],
+  ])('does not keep %s: it is not one line of 300 characters at most', async (_what, said) => {
+    const { store, id, file, changes } = await withOne();
+    const before = store.generation;
+    expect(await store.edit(id, 1, said)).toEqual({ ok: false, reason: 'invalid' });
+    expect(file.commits).toEqual([]);
+    expect(changes).toEqual([]);
+    expect(store.generation).toBe(before);
+    expect(store.view().items[0]).toMatchObject({ text: 'my cat is Mo', version: 1 });
+  });
+
+  const TOKEN = ['sk', 'abcdefghijklmnopqrstuvwxyz123456'].join('-');
+  const SECRET_WORDS = [
+    'my password is hunter2',
+    'the PIN of my card is 4821',
+    'my api key is 12345',
+    'the wifi passcode is open sesame',
+    'my one time code is 99',
+    'the secret of the house is the cellar',
+    `${TOKEN} is my thing`,
+    'the recovery phrase is in the drawer',
+    'my p\u00e1ssword is hunter2',
+    'my p\u0131n is 4821',
+    'my P\u0130N is 4821',
+    'my key is AK\u0130AIOSFODNN7EXAMPLE',
+    'api_key=0123456789abcdef',
+  ];
+  const PLAIN_WORDS = [
+    'I go to the spinning class on Friday',
+    'Pinterest is blocked at work',
+    'my cat is Maya',
+    'I prefer Edge',
+  ];
+
+  it.each(SECRET_WORDS)(
+    'does not keep words that name a secret or look like one, says so in a refusal of its own, and does not repeat them: %j',
+    async (said) => {
+      const { store, id, file, changes } = await withOne();
+      const before = store.generation;
+      const result = await store.edit(id, 1, said);
+      expect(result).toEqual({ ok: false, reason: 'secret' });
+      expect(JSON.stringify(result)).not.toMatch(/hunter|4821|12345|sesame|abcdefghij|0123456789/);
+      expect(file.commits).toEqual([]);
+      expect(changes).toEqual([]);
+      expect(store.generation).toBe(before);
+      expect(store.view().items[0]?.text).toBe('my cat is Mo');
+    },
+  );
+
+  it('tells a secret as what is said to remember tells it: the same words, the same answer', async () => {
+    for (const words of [...SECRET_WORDS, ...PLAIN_WORDS]) {
+      const said = parseMemoryRequest(`remember that ${words}`);
+      const grammarSaysSecret = said?.type === 'not-understood' && said.why === 'secret';
+      const { store, id } = await withOne();
+      const result = await store.edit(id, 1, words);
+      expect(!result.ok && result.reason === 'secret', words).toBe(grammarSaysSecret);
+    }
+  });
+
+  it('tells it for the secret and not for how it was written, when both are wrong', async () => {
+    const { store, id } = await withOne();
+    expect(await store.edit(id, 1, 'my password is hunter2\nthen open notepad')).toEqual({
+      ok: false,
+      reason: 'secret',
+    });
+    expect(await store.edit(id, 1, `${'a'.repeat(300)} password`)).toEqual({
+      ok: false,
+      reason: 'secret',
+    });
+  });
+
+  it('keeps words that only have the name of a secret inside a word', async () => {
+    const { store, id } = await withOne();
+    expect(await store.edit(id, 1, 'I go to the spinning class on Friday')).toMatchObject({
+      ok: true,
+    });
+  });
+
+  it('changes nothing when the words are the words that the memory has: it answers with the memory as it is, writes nothing and moves no version', async () => {
+    const { store, file, changes, kept } = await twoAndOne();
+    const before = store.generation;
+    const second = kept[1];
+    expect(await store.edit(idOf(second), 1, 'two')).toEqual({ ok: true, item: second });
+    expect(file.commits).toEqual([]);
+    expect(changes).toEqual([]);
+    expect(store.generation).toBe(before);
+    expect(store.view().items[1]).toMatchObject({ text: 'two', version: 1 });
+    // The page that saves twice is answered twice, and the version that it saw is still the version.
+    expect(await store.edit(idOf(second), 1, 'two')).toEqual({ ok: true, item: second });
+  });
+
+  it('sees the words as the same when they differ only in what is cleaned off', async () => {
+    const { store, file, kept } = await twoAndOne();
+    expect(await store.edit(idOf(kept[1]), 1, '  two \u200b ')).toEqual({
+      ok: true,
+      item: kept[1],
+    });
+    expect(file.commits).toEqual([]);
+  });
+
+  it('tells a memory that is gone, or edited since, before it looks at the words', async () => {
+    const { store, kept } = await twoAndOne();
+    expect(await store.edit('memory-nothing', 1, 'my password is hunter2')).toEqual({
+      ok: false,
+      reason: 'not-found',
+    });
+    expect(await store.edit(idOf(kept[0]), 9, 'a\nb')).toEqual({ ok: false, reason: 'stale' });
+  });
+
+  async function twoAndOne() {
+    const world = setup();
+    const kept = await keep(world, 'one', 'two', 'three');
+    return { ...world, kept };
+  }
+});
+
+describe('MemoryStore: editing a typed memory', () => {
+  async function withBrowser(words = 'I prefer Edge', value = 'Edge') {
+    const world = setup();
+    const result = await world.store.remember(words, 'preference', { key: BROWSER_KEY, value });
+    if (!result.ok) throw new Error('not kept');
+    world.file.commits = [];
+    world.changes.length = 0;
+    return { ...world, id: result.item.id };
+  }
+  const keys = (item: MemoryItem | undefined): string[] => Object.keys(item ?? {}).sort();
+  const UNTYPED = ['createdAt', 'id', 'kind', 'text', 'updatedAt', 'version'];
+
+  it('recomputes the value of a typed memory when its new words still state it: what is read is what the words say', async () => {
+    const { store, id, file } = await withBrowser();
+    expect(preferredBrowser(store.view())).toEqual({ state: 'known', browser: 'Edge' });
+    expect(await store.edit(id, 1, 'my browser is Chrome')).toMatchObject({
+      ok: true,
+      item: { kind: 'preference', key: BROWSER_KEY, value: 'Chrome', text: 'my browser is Chrome' },
+    });
+    expect(preferredBrowser(store.view())).toEqual({ state: 'known', browser: 'Chrome' });
+    expect(file.stored?.[0]).toMatchObject({ key: BROWSER_KEY, value: 'Chrome' });
+    expect(file.commits).toHaveLength(1);
+  });
+
+  it('keeps the pair when the new words state the same thing in other words', async () => {
+    const { store, id } = await withBrowser();
+    expect(await store.edit(id, 1, 'use Edge as my browser')).toMatchObject({
+      ok: true,
+      item: { key: BROWSER_KEY, value: 'Edge', text: 'use Edge as my browser' },
+    });
+    expect(preferredBrowser(store.view())).toEqual({ state: 'known', browser: 'Edge' });
+  });
+
+  it.each([
+    ['words that say something else', 'my cat is Mo'],
+    ['a negation', 'I do not prefer Edge'],
+    ['two browsers', 'I prefer Edge or Chrome'],
+    ['a condition', 'on Mondays I prefer Edge'],
+    ['a browser that is not known', 'I prefer Netscape'],
+    ['a statement that is not one of the plain forms', 'Edge, mostly'],
+  ])(
+    'clears the key and the value of a typed memory in the same commit when its new words are %s: it is not read as the browser any more',
+    async (_what, said) => {
+      const { store, id, file } = await withBrowser();
+      const result = await store.edit(id, 1, said);
+      expect(result).toMatchObject({ ok: true, item: { text: said, version: 2 } });
+      expect(result.ok && keys(result.item)).toEqual(UNTYPED);
+      expect(keys(file.stored?.[0])).toEqual(UNTYPED);
+      // One commit, and the key is not in another: what the file holds is what the words say.
+      expect(file.commits).toHaveLength(1);
+      expect(keys(file.commits[0]?.[0])).toEqual(UNTYPED);
+      expect(preferredBrowser(store.view())).toEqual({ state: 'unknown' });
+    },
+  );
+
+  it('clears a key that the code does not know, whatever the new words say', async () => {
+    const { store, file } = setup();
+    file.stored = [
+      {
+        id: 'memory-aaaa',
+        version: 1,
+        kind: 'preference',
+        text: 'I prefer Edge',
+        key: 'some_other_key',
+        value: 'Edge',
+        createdAt: 1,
+        updatedAt: 1,
+      },
+    ];
+    const result = await store.edit('memory-aaaa', 1, 'I prefer Chrome');
+    expect(result.ok && keys(result.item)).toEqual(UNTYPED);
+    expect(keys(file.stored?.[0])).toEqual(UNTYPED);
+  });
+
+  it('does not make a memory that was not typed a typed one, whatever its new words say: it is typed only by what the user said to remember', async () => {
+    const world = setup();
+    const kept = await keep(world, 'my cat is Mo');
+    const result = await world.store.edit(idOf(kept[0]), 1, 'I prefer Edge');
+    expect(result.ok && keys(result.item)).toEqual(UNTYPED);
+    expect(preferredBrowser(world.store.view())).toEqual({ state: 'unknown' });
+  });
+
+  it('says what a typed memory is as the code reads its words, for every pair that it keeps', async () => {
+    const { store, id } = await withBrowser();
+    for (const said of ['my browser is Firefox', 'Brave is my browser', 'i prefer opera']) {
+      const result = await store.edit(id, store.view().items[0]?.version ?? 0, said);
+      const item = result.ok ? result.item : undefined;
+      const typed = typedMemoryOf(said);
+      expect(item?.key, said).toBe(typed?.key);
+      expect(item?.value, said).toBe(typed?.value);
+    }
+  });
+});
+
+describe('MemoryStore: editing, when it goes wrong', () => {
+  async function withThree() {
+    const world = setup();
+    const kept = await keep(world, 'one', 'two', 'three');
+    return { ...world, kept };
+  }
+
+  it.each(['io', 'sealing'] as const)(
+    'says that it could not save, and shows the old words, when the file fails: %s',
+    async (fail) => {
+      const { store, file, kept, changes } = await withThree();
+      const id = idOf(kept[0]);
+      file.fail = fail;
+      expect(await store.edit(id, 1, 'edited')).toEqual({ ok: false, reason: 'write-failed' });
+      expect(store.view().items.map((item) => item.text)).toEqual(['one', 'two', 'three']);
+      expect(file.stored?.map((item) => item.text)).toEqual(['one', 'two', 'three']);
+      expect(store.view().items[0]?.version).toBe(1);
+      expect(changes).toEqual([]);
+      file.fail = 'none';
+      // The attempt that failed took no version: the one that was seen is still the one.
+      expect(await store.edit(id, 1, 'edited')).toMatchObject({ ok: true, item: { version: 2 } });
+    },
+  );
+
+  it('does not say that it saved, or that it did not, when the file may have been replaced: it reads the file again, and tells the page once', async () => {
+    const { store, file, kept, changes } = await withThree();
+    const id = idOf(kept[0]);
+    file.fail = 'unknown-outcome';
+    expect(await store.edit(id, 1, 'edited')).toEqual({ ok: false, reason: 'unknown-outcome' });
+    file.fail = 'none';
+    // The file was replaced: what it holds is what the memory is.
+    expect(store.view().items.map((item) => item.text)).toEqual(['edited', 'two', 'three']);
+    expect(store.view().items[0]?.version).toBe(2);
+    expect(changes).toEqual([['edited', 'two', 'three']]);
+    expect(await store.edit(id, 1, 'again')).toEqual({ ok: false, reason: 'stale' });
+    expect(await store.edit(id, 2, 'again')).toMatchObject({ ok: true, item: { version: 3 } });
+  });
+
+  it('says the number of the generation before the file is changed, so that what was made from the old words is stale by then, and tells the page only after', async () => {
+    const { store, file, kept, changes } = await withThree();
+    const before = store.generation;
+    let seen = -1;
+    let told = -1;
+    file.onCommit = () => {
+      seen = store.generation;
+      told = changes.length;
+    };
+    await store.edit(idOf(kept[0]), 1, 'edited');
+    expect(seen).toBe(before + 1);
+    expect(told).toBe(0);
+    expect(changes).toHaveLength(1);
+    expect(store.generation).toBe(before + 1);
+  });
+
+  // The file is as large as it may be: long letters (three bytes each) and four short things that make it exact.
+  const jsonBytes = (items: readonly MemoryItem[]): number =>
+    new TextEncoder().encode(JSON.stringify({ version: 1, items })).length;
+  const itemOf = (at: number, text: string): MemoryItem => ({
+    id: `memory-${String(at).padStart(6, '0')}`,
+    version: 1,
+    kind: 'fact',
+    text,
+    createdAt: 1_000,
+    updatedAt: 1_000,
+  });
+  function atTheBrim(): { items: MemoryItem[]; shorts: MemoryItem[] } {
+    const long = '\u0915'.repeat(MEMORY_LIMITS.textChars);
+    const items: MemoryItem[] = [];
+    while (jsonBytes([...items, itemOf(items.length, long)]) <= MEMORY_LIMITS.fileBytes - 1_500) {
+      items.push(itemOf(items.length, long));
+    }
+    // What one short thing takes besides its words, and how many of them make up what is left.
+    const fixed = jsonBytes([itemOf(0, 'x'), itemOf(1, 'x')]) - jsonBytes([itemOf(0, 'x')]) - 1;
+    const left = MEMORY_LIMITS.fileBytes - jsonBytes(items);
+    const count = Math.ceil(left / (fixed + 299));
+    const total = left - count * fixed;
+    const shorts = Array.from({ length: count }, (_, at) =>
+      itemOf(
+        items.length + at,
+        'y'.repeat(Math.floor(total / count) + (at < total % count ? 1 : 0)),
+      ),
+    );
+    items.push(...shorts);
+    if (jsonBytes(items) !== MEMORY_LIMITS.fileBytes) throw new Error('the file is not exact');
+    return { items, shorts };
+  }
+
+  it('edits to words of the same size when the file is as large as it may be: it is not larger, so it is not full', async () => {
+    const { store, file } = setup();
+    const { items, shorts } = atTheBrim();
+    file.stored = items;
+    const target = shorts[0];
+    const same = 'z'.repeat(target?.text.length ?? 1);
+    expect(await store.edit(idOf(target), 1, same)).toMatchObject({ ok: true });
+    expect(jsonBytes(file.stored ?? [])).toBe(MEMORY_LIMITS.fileBytes);
+  });
+
+  it('edits to shorter words when the file is as large as it may be', async () => {
+    const { store, file } = setup();
+    const { items, shorts } = atTheBrim();
+    file.stored = items;
+    expect(await store.edit(idOf(shorts[0]), 1, 'z')).toMatchObject({ ok: true });
+  });
+
+  it('says that it is full when the edit would make the file larger than it may be, by one byte, and writes nothing', async () => {
+    const { store, file, changes } = setup();
+    const { items, shorts } = atTheBrim();
+    file.stored = items;
+    const target = shorts[0];
+    const before = store.generation;
+    expect(await store.edit(idOf(target), 1, 'z'.repeat((target?.text.length ?? 0) + 1))).toEqual({
+      ok: false,
+      reason: 'full',
+    });
+    expect(file.commits).toEqual([]);
+    expect(changes).toEqual([]);
+    expect(store.generation).toBe(before);
+  });
+
+  it('counts the bytes of the file and not the letters of the words: as many letters of three bytes each are more than the file may hold', async () => {
+    const { store, file } = setup();
+    const { items, shorts } = atTheBrim();
+    file.stored = items;
+    const target = shorts[0];
+    expect(await store.edit(idOf(target), 1, '\u0915'.repeat(target?.text.length ?? 1))).toEqual({
+      ok: false,
+      reason: 'full',
+    });
+  });
+
+  it('says that it cannot go on when the version of the memory is the largest that the file takes, and writes nothing', async () => {
+    const { store, file } = setup();
+    file.stored = [{ ...itemOf(1, 'one'), version: 1_000_000 }];
+    expect(await store.edit('memory-000001', 1_000_000, 'edited')).toEqual({
+      ok: false,
+      reason: 'invalid',
+    });
+    expect(file.commits).toEqual([]);
+  });
+});
+
+describe('MemoryStore: editing, one change at a time', () => {
+  async function withThree() {
+    const world = setup();
+    const kept = await keep(world, 'one', 'two', 'three');
+    return { ...world, kept };
+  }
+  /** Every commit that begins is held in the file until the test lets it go. */
+  function holdCommits(file: FakeFile): () => void {
+    let release: () => void = () => undefined;
+    file.held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    return release;
+  }
+  const flush = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
+
+  it('makes two edits of the same memory one after the other, each from the memory as the one before it left it: the second is stale', async () => {
+    const { store, file, kept } = await withThree();
+    file.delay = 5;
+    const id = idOf(kept[0]);
+    const [first, second] = await Promise.all([
+      store.edit(id, 1, 'first'),
+      store.edit(id, 1, 'second'),
+    ]);
+    expect(first).toMatchObject({ ok: true, item: { version: 2, text: 'first' } });
+    expect(second).toEqual({ ok: false, reason: 'stale' });
+    expect(file.mostActive).toBe(1);
+    expect(file.stored?.[0]?.text).toBe('first');
+  });
+
+  it('holds a write with two edits queued behind it, and makes them in order, telling the page after each file', async () => {
+    const { store, file, kept, changes } = await withThree();
+    const release = holdCommits(file);
+    const first = store.edit(idOf(kept[0]), 1, 'A');
+    const second = store.edit(idOf(kept[1]), 1, 'B');
+    const third = store.edit(idOf(kept[0]), 1, 'late');
+    await flush();
+    // Only the first is in the file, which holds it; nothing of the others, and nobody was told.
+    expect(file.commits).toHaveLength(1);
+    expect(changes).toEqual([]);
+    release();
+    expect(await first).toMatchObject({ ok: true, item: { text: 'A', version: 2 } });
+    expect(await second).toMatchObject({ ok: true, item: { text: 'B', version: 2 } });
+    expect(await third).toEqual({ ok: false, reason: 'stale' });
+    expect(file.stored?.map((item) => item.text)).toEqual(['A', 'B', 'three']);
+    expect(changes).toEqual([
+      ['A', 'two', 'three'],
+      ['A', 'B', 'three'],
+    ]);
+    expect(file.mostActive).toBe(1);
+  });
+
+  it('does not bring back what was forgotten by an edit that was queued behind its forget', async () => {
+    const { store, file, kept } = await withThree();
+    file.delay = 5;
+    const id = idOf(kept[0]);
+    const [forgot, edited] = await Promise.all([store.forget(id, 1), store.edit(id, 1, 'edited')]);
+    expect(forgot).toEqual({ ok: true });
+    expect(edited).toEqual({ ok: false, reason: 'not-found' });
+    expect(file.stored?.map((item) => item.text)).toEqual(['two', 'three']);
+  });
+
+  it('does not forget what was edited before it from the version that was seen: that forget is stale, and the edited memory stays', async () => {
+    const { store, file, kept } = await withThree();
+    file.delay = 5;
+    const id = idOf(kept[0]);
+    const [edited, forgot] = await Promise.all([store.edit(id, 1, 'edited'), store.forget(id, 1)]);
+    expect(edited).toMatchObject({ ok: true });
+    expect(forgot).toEqual({ ok: false, reason: 'stale' });
+    expect(file.stored?.map((item) => item.text)).toEqual(['edited', 'two', 'three']);
+  });
+
+  it('does not let an edit that fails keep the ones after it from being made', async () => {
+    const { store, file, kept } = await withThree();
+    file.script = ['io'];
+    const failing = store.edit(idOf(kept[0]), 1, 'first');
+    const next = store.edit(idOf(kept[1]), 1, 'second');
+    expect(await failing).toEqual({ ok: false, reason: 'write-failed' });
+    expect(await next).toMatchObject({ ok: true });
+    expect(file.stored?.map((item) => item.text)).toEqual(['one', 'second', 'three']);
+  });
+
+  it('looks at the private session when its turn comes, and not when it was asked for', async () => {
+    const { store, file, mode, kept } = await withThree();
+    const release = holdCommits(file);
+    const slow = store.remember('four');
+    const waiting = store.edit(idOf(kept[0]), 1, 'edited');
+    await flush();
+    mode.isPrivate = true;
+    release();
+    expect(await slow).toMatchObject({ ok: true });
+    expect(await waiting).toEqual({ ok: false, reason: 'private' });
+    expect(file.stored?.map((item) => item.text)).toEqual(['one', 'two', 'three', 'four']);
+  });
+});
+
+describe('MemoryStore: saying that the memory changed, for an edit', () => {
+  it('says so once for an edit, when the file already holds it, with the memory as it is', async () => {
+    const world = setup();
+    const kept = await keep(world, 'one', 'two');
+    await world.store.edit(idOf(kept[1]), 1, 'two, edited');
+    expect(world.changes).toEqual([['one', 'two, edited']]);
+  });
+
+  it('says nothing for an edit that was refused, that failed before the file was replaced, or that changed nothing', async () => {
+    const world = setup();
+    const { store, file, mode, changes } = world;
+    const kept = await keep(world, 'one');
+    const id = idOf(kept[0]);
+    expect(await store.edit(id, 9, 'x')).toMatchObject({ ok: false });
+    expect(await store.edit('memory-nothing', 1, 'x')).toMatchObject({ ok: false });
+    expect(await store.edit(id, 1, 'a\nb')).toMatchObject({ ok: false });
+    expect(await store.edit(id, 1, 'my password is x')).toMatchObject({ ok: false });
+    expect(await store.edit(id, 1, 'one')).toMatchObject({ ok: true });
+    file.script = ['io'];
+    expect(await store.edit(id, 1, 'two')).toMatchObject({ ok: false });
+    mode.isPrivate = true;
+    expect(await store.edit(id, 1, 'two')).toMatchObject({ ok: false });
+    expect(changes).toEqual([]);
+  });
+
+  it('does not let a notice that throws take the answer with it, or keep the changes after it from being made', async () => {
+    const { store } = setup({
+      changed: () => {
+        throw new Error('the window is gone');
+      },
+    });
+    const first = await store.remember('one');
+    if (!first.ok) throw new Error('not kept');
+    expect(await store.edit(first.item.id, 1, 'two')).toMatchObject({ ok: true });
+    expect(await store.edit(first.item.id, 2, 'three')).toMatchObject({ ok: true });
+    expect(store.view().items[0]?.text).toBe('three');
+  });
+});
+
+describe('MemoryStore: the generation, for an edit', () => {
+  it('goes up once at an edit, and not at a look', async () => {
+    const world = setup();
+    const kept = await keep(world, 'one', 'two');
+    const start = world.store.generation;
+    await world.store.edit(idOf(kept[0]), 1, 'edited');
+    world.store.view();
+    expect(world.store.generation).toBe(start + 1);
+  });
+
+  it('does not go up for an edit that was refused, or that changed nothing', async () => {
+    const world = setup();
+    const kept = await keep(world, 'one');
+    const id = idOf(kept[0]);
+    const start = world.store.generation;
+    await world.store.edit(id, 2, 'x');
+    await world.store.edit('memory-nothing', 1, 'x');
+    await world.store.edit(id, 1, '');
+    await world.store.edit(id, 1, 'my password is x');
+    await world.store.edit(id, 1, 'one');
+    expect(world.store.generation).toBe(start);
+  });
+});
+
+describe('MemoryStore: a run of changes with edits, against a list kept by hand', () => {
+  it.each([1, 2, 3, 4, 5, 6])(
+    'keeps the file and the memory the list that was kept by hand, and the pairs that code reads true to their words: seed %i',
+    async (seed) => {
+      const random = seeded(seed);
+      const pick = <Item>(items: readonly Item[]): Item =>
+        items[Math.floor(random() * items.length)] as Item;
+      const { store, file, changes } = setup();
+      let model: Array<{ text: string; version: number }> = [];
+      const typedIds = new Set<string>();
+      const highest = new Map<string, number>();
+      const steps: string[] = [];
+      let notices = 0;
+      let expectedGeneration = store.generation;
+      try {
+        for (let step = 0; step < 150; step += 1) {
+          const roll = random();
+          file.fail = random() < 0.15 ? (random() < 0.5 ? 'io' : 'unknown-outcome') : 'none';
+          const listed = store.view().items;
+          const wrote = (reason: string | undefined): boolean =>
+            reason === undefined || reason === 'unknown-outcome';
+          if (roll < 0.3) {
+            const typed = random() < 0.3;
+            const said = typed ? pick(['I prefer Edge', 'my browser is Chrome']) : `thing ${step}`;
+            steps.push(`remember ${said} fail=${file.fail}`);
+            const pair = typed ? typedMemoryOf(said) : null;
+            const result = await store.remember(
+              said,
+              typed ? 'preference' : 'fact',
+              pair === null ? undefined : { key: pair.key, value: pair.value },
+            );
+            if (wrote(result.ok ? undefined : result.reason)) {
+              model = [...model, { text: said, version: 1 }];
+              notices += 1;
+            }
+          } else if (roll < 0.7 && listed.length > 0) {
+            const at = Math.floor(random() * listed.length);
+            const target = listed[at];
+            if (target === undefined) continue;
+            const current = model[at]?.text ?? '';
+            const stale = random() < 0.15;
+            const unknown = random() < 0.05;
+            const attempt = pick([
+              { said: `edited ${step}`, becomes: `edited ${step}` },
+              { said: `  padded ${step}  `, becomes: `padded ${step}` },
+              { said: `many    blanks ${step}`, becomes: `many blanks ${step}` },
+              { said: `\uff2e\uff45\uff57 ${step}`, becomes: `New ${step}` },
+              { said: 'I prefer Edge', becomes: 'I prefer Edge' },
+              { said: 'my browser is Chrome', becomes: 'my browser is Chrome' },
+              { said: 'my cat is Mo', becomes: 'my cat is Mo' },
+              { said: current, becomes: current },
+              { said: `bad\nlines ${step}`, becomes: 'invalid' },
+              { said: '', becomes: 'invalid' },
+              { said: 'x'.repeat(301), becomes: 'invalid' },
+              { said: `my password is hunter${step}`, becomes: 'secret' },
+            ]);
+            const version = stale ? target.version + 1 : target.version;
+            const id = unknown ? 'memory-nothing' : target.id;
+            steps.push(`edit ${JSON.stringify(attempt.said)} fail=${file.fail} stale=${stale}`);
+            const result = await store.edit(id, version, attempt.said);
+            const reason = result.ok ? undefined : result.reason;
+            if (unknown) {
+              expect(reason).toBe('not-found');
+            } else if (stale) {
+              expect(reason).toBe('stale');
+            } else if (attempt.becomes === 'invalid' || attempt.becomes === 'secret') {
+              expect(reason).toBe(attempt.becomes);
+            } else if (attempt.becomes === current) {
+              expect(result.ok).toBe(true);
+            } else {
+              expectedGeneration += 1;
+              if (file.fail === 'none') expect(result.ok).toBe(true);
+              if (file.fail === 'io') expect(reason).toBe('write-failed');
+              if (file.fail === 'unknown-outcome') expect(reason).toBe('unknown-outcome');
+              if (wrote(reason)) {
+                model = model.map((row, index) =>
+                  index === at ? { text: attempt.becomes, version: row.version + 1 } : row,
+                );
+                notices += 1;
+              }
+            }
+          } else if (roll < 0.9 && listed.length > 0) {
+            const at = Math.floor(random() * listed.length);
+            const target = listed[at];
+            if (target === undefined) continue;
+            steps.push(`forget ${target.text} fail=${file.fail}`);
+            const result = await store.forget(target.id, target.version);
+            expectedGeneration += 1;
+            if (wrote(result.ok ? undefined : result.reason)) {
+              model = model.filter((_row, index) => index !== at);
+              notices += 1;
+            }
+          } else {
+            steps.push(`forgetAll fail=${file.fail}`);
+            const had = model.length > 0;
+            const result = await store.forgetAll();
+            expectedGeneration += 1;
+            if (had && wrote(result.ok ? undefined : result.reason)) {
+              model = [];
+              notices += 1;
+            }
+          }
+          file.fail = 'none';
+          const now = store.view().items;
+          expect(now.map((item) => [item.text, item.version])).toEqual(
+            model.map((row) => [row.text, row.version]),
+          );
+          expect((file.stored ?? []).map((item) => [item.text, item.version])).toEqual(
+            model.map((row) => [row.text, row.version]),
+          );
+          expect(MemoryFileSchema.safeParse({ version: 1, items: file.stored ?? [] }).success).toBe(
+            true,
+          );
+          expect(new Set(now.map((item) => item.id)).size).toBe(now.length);
+          for (const item of now) {
+            // A thing that is new was kept in this step, and is typed only if it was kept so: no other thing is ever typed, and a
+            // version only goes up.
+            if (!highest.has(item.id) && item.key !== undefined) typedIds.add(item.id);
+            expect(item.version).toBeGreaterThanOrEqual(highest.get(item.id) ?? 1);
+            highest.set(item.id, item.version);
+            if (item.key !== undefined) {
+              expect(typedIds.has(item.id)).toBe(true);
+              const said = typedMemoryOf(item.text);
+              expect(said).toEqual({ key: item.key, value: item.value });
+            }
+          }
+          expect(store.generation).toBe(expectedGeneration);
+          expect(changes).toHaveLength(notices);
+        }
+      } catch (error) {
+        throw new Error(`seed ${seed}, after: ${steps.slice(-6).join(' | ')}`, { cause: error });
+      }
+    },
+  );
 });
 
 describe('MemoryStore: starting fresh', () => {

@@ -115,6 +115,9 @@ export const MEMORY_REFUSALS = [
   'unavailable',
   'full',
   'invalid',
+  // Words that name a credential or look like one (a password, a PIN, a key, a token): said in words of their own, and never repeated. Only an edit
+  // from the page gets it from the memory; what is said to the assistant to remember is read for it before it gets there.
+  'secret',
   'not-found',
   'stale',
   'held',

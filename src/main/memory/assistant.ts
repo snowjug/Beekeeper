@@ -17,7 +17,13 @@ export interface MemoryAnswer {
 }
 
 export interface MemoryAssistantDeps {
-  store: MemoryStorePort;
+  /**
+   * The store without its `edit`: the assistant has none. An edit by words ("change that to ...") has no stable target (what "that" is changes
+   * with what was shown last, and a card that was shown before may be about another memory) and is the way in that no model-callable write was
+   * left to be: what the assistant writes is a thing that the user said to remember, from their own words, and what it forgets is named by its id
+   * and its version. Editing is the page's, which is the user, through `memory:edit`.
+   */
+  store: Omit<MemoryStorePort, 'edit'>;
   /** Read-only mode of Guardian is on: what changes the memory is not done, as what changes anything else on this PC is not. */
   readOnly: () => boolean;
   newId: () => string;
@@ -90,6 +96,12 @@ const STOPPED: Words = {
 /** What is said when the user tells again what is remembered already. */
 const ALREADY: Words = { title: 'I already remember that', speech: 'I already know that.' };
 
+/** What is said when the words to be kept name a credential, or look like one: nothing of them is said back. */
+const SECRET: Words = {
+  title: 'I do not keep secrets like that',
+  detail: 'I do not remember passwords, PINs, keys or anything that looks like one.',
+};
+
 /** Why a memory was not kept, forgotten or read, in words. */
 const REFUSED: Record<MemoryRefusal, Words> = {
   off: OFF,
@@ -132,6 +144,7 @@ const REFUSED: Record<MemoryRefusal, Words> = {
     speech: 'That is too long for me to remember.',
     tone: 'warning',
   },
+  secret: SECRET,
   'not-found': { title: 'Already forgotten', speech: 'That is already forgotten.' },
   stale: {
     title: 'That has changed',
@@ -184,10 +197,7 @@ const NOT_UNDERSTOOD: Record<NotUnderstood, Words> = {
     title: 'One thing at a time',
     detail: 'Say "remember that" and one sentence, on its own, and ask me the rest separately.',
   },
-  secret: {
-    title: 'I do not keep secrets like that',
-    detail: 'I do not remember passwords, PINs, keys or anything that looks like one.',
-  },
+  secret: SECRET,
   unsupported: {
     title: 'Say it like this',
     detail: 'To teach me something, say "remember that" and then what to remember.',

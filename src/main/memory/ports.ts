@@ -111,6 +111,25 @@ export interface MemoryStorePort {
    */
   forget(id: string, version: number, guard?: MemoryGuard): Promise<MemoryResult>;
   /**
+   * Puts new words in place of the words of one memory, named by its id and the version that was seen: the version goes up by one and the time of
+   * the edit is put on it, and its id, its kind and the time that it was made stay. The words are taken as what is said to remember is (what is not
+   * seen is taken out, a letter that is a form of another is written plainly, runs of blanks are one), and are then one line of 300 characters at
+   * most: `invalid` when they are not, or are nothing; `secret` when they name a credential or look like one (said in words of its own, and never
+   * repeated); `full` when the file would be larger than it may be. Words that are the words that the memory has change nothing: it answers with the
+   * memory as it is, writes nothing, moves no version and tells nobody, so that the page may save twice. A typed memory (a key that code reads, and
+   * its value) keeps its key and gets the value of its new words when they still state it, and has neither when they do not, in the same write: it is
+   * never read as what its words no longer say. A memory that was not typed is not made one by its new words: that is for what the user says to
+   * remember. Also refused with `private` (a private session changes nothing), `locked`, `damaged`, `unavailable`, `not-found` (it is gone), `stale`
+   * (it was edited since it was seen), `write-failed`, and `unknown-outcome` when the file may or may not have been replaced. It is not refused when
+   * the switch is off, as a forget is not: the page is the user, and may correct what the assistant no longer uses. It goes up in `generation` before
+   * the file is changed, and the page is told once, after.
+   *
+   * It has no guard and is no stop operation: the assistant has no edit (an edit by words has no stable target, and is the way in that no
+   * model-callable write was left to be), so nothing that stops what the assistant changes (read-only mode of Guardian, the stop of what it is
+   * doing) is asked of it, and none of them cancels an edit that the page asked for.
+   */
+  edit(id: string, version: number, text: string): Promise<MemoryResult<{ item: MemoryItem }>>;
+  /**
    * Forgets all of them in one write, which is the only way that is not done one by one. Same refusals as `forget`. Given the snapshot of the list
    * that the user confirmed (`MemoryView.snapshot`), it forgets them only while the memory is that list, and is refused as `stale` when something
    * was kept, forgotten or edited since: it is asked when the turn of the change comes. Without one it forgets whatever is there, for the code that
@@ -120,8 +139,8 @@ export interface MemoryStorePort {
   /** For a memory that is locked or damaged: its files are put aside (never deleted) and it begins again. Refused in a private session. */
   startFresh(): Promise<MemoryResult>;
   /**
-   * Goes up at every forget, forget-all, start-fresh, and at every change of the switch or of the private session: what was begun under
-   * an older number (a recall that was being made, a write that was waiting) is dropped.
+   * Goes up at every edit that changes words, forget, forget-all, start-fresh, and at every change of the switch or of the private session: what
+   * was begun under an older number (a recall that was being made, a write that was waiting) is dropped.
    */
   readonly generation: number;
 }

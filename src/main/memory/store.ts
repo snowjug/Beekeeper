@@ -5,9 +5,11 @@
  * said of a thing that is still in the file. A read writes nothing and counts no use.
  *
  * Off (the switch of the settings) the assistant neither reads nor writes, which is the assistant's to see (`view().enabled`); here it is only that
- * nothing is kept. A private session writes nothing and forgets nothing either. The page of the settings may list and forget what the assistant
- * no longer uses, so a forget is not refused when the switch is off.
+ * nothing is kept. A private session writes nothing, edits nothing and forgets nothing either. The page of the settings may list, edit and forget what
+ * the assistant no longer uses, so neither an edit nor a forget is refused when the switch is off: the page is the user.
  */
+import { asShown } from '@shared/guardian/text';
+import { namesSecret } from '@shared/hive/ui';
 import {
   MEMORY_FILE_VERSION,
   MEMORY_LIMITS,
@@ -19,6 +21,7 @@ import {
   type MemoryResult,
   type MemoryView,
 } from '@shared/memory/types';
+import { redactString } from '@shared/redact';
 import {
   MemoryWriteError,
   type MemoryFileApi,
@@ -27,6 +30,7 @@ import {
   type MemoryStorePort,
 } from './ports';
 import { snapshotOf } from './snapshot';
+import { typedMemoryOf } from './typed';
 
 export interface MemoryStoreDeps {
   file: MemoryFileApi;
@@ -45,6 +49,19 @@ export interface MemoryStoreDeps {
 }
 
 const encoder = new TextEncoder();
+
+/** A run of blanks that is no line break: the separators of lines and paragraphs are line breaks, as the file counts them, and are not made blanks. */
+const BLANKS = /[^\S\r\n\u2028\u2029]+/g;
+
+/**
+ * The words of an edit as the memory keeps them. What is said to remember is cleaned before it gets to the memory (see `parseMemoryRequest`), and
+ * the words of an edit have no grammar in front of them, so they are cleaned the same way here: what is not seen is taken out, the forms of
+ * letters are written plainly, the blanks inside are one space and there is none at either end. The words are the user's: the letters of Turkish
+ * stay as they are written, and the checks for a secret read them as a person does (a dotted capital I is an I), each by itself.
+ */
+function cleaned(text: string): string {
+  return asShown(text).replace(BLANKS, ' ').trim();
+}
 
 /** How many times a new id is asked for when it is one that a memory has: an id that is random is never that, so this is for a fault. */
 const ID_ATTEMPTS = 3;
@@ -183,6 +200,44 @@ export class MemoryStore implements MemoryStorePort {
       if (waiting > 0) this.forgetting.set(id, waiting);
       else this.forgetting.delete(id);
     }
+  }
+
+  edit(id: string, version: number, text: string): Promise<MemoryResult<{ item: MemoryItem }>> {
+    return this.locked(async (): Promise<MemoryResult<{ item: MemoryItem }>> => {
+      // No guard, and not refused when the switch is off: see `MemoryStorePort.edit`.
+      if (this.deps.isPrivate()) return refused('private');
+      const items = this.itemsToChange();
+      if ('reason' in items) return items;
+      const found = items.find((item) => item.id === id);
+      if (found === undefined) return refused('not-found');
+      if (found.version !== version) return refused('stale');
+      const shown = cleaned(text);
+      // A secret is told first, as it is for what is said to remember: it is what must not be kept, and whatever else is wrong with the words comes second.
+      if (namesSecret(shown) || redactString(shown) !== shown) return refused('secret');
+      // The words that it has already: nothing to change, nothing to write, no version to move, nobody to tell.
+      if (shown === found.text) return { ok: true, item: found };
+      // A typed memory is only as good as its words: what its new words still state is read again, and what they do not state is not kept.
+      // A memory that was not typed stays as it is, whatever its new words say.
+      const typed = found.key === undefined ? null : typedMemoryOf(shown);
+      const { key: _key, value: _value, ...plain } = found;
+      const item: MemoryItem = {
+        ...plain,
+        version: found.version + 1,
+        text: shown,
+        updatedAt: this.deps.now(),
+        ...(typed !== null && typed.key === found.key
+          ? { key: typed.key, value: typed.value }
+          : {}),
+      };
+      // What the file will hold is what the file accepts: the words are one line of 300 characters at most, as the words of a new memory are, and
+      // the version is one that it takes (that of a memory that has been edited a million times is not).
+      if (!MemoryItemSchema.safeParse(item).success) return refused('invalid');
+      const next = items.map((one) => (one === found ? item : one));
+      if (sizeOf(next) > MEMORY_LIMITS.fileBytes) return refused('full');
+      // Whatever was made from the old words and is still under way is no longer good, so that is said before the file is changed.
+      this.changes += 1;
+      return this.put(next, { ok: true, item });
+    });
   }
 
   async forgetAll(snapshot?: string): Promise<MemoryResult> {
