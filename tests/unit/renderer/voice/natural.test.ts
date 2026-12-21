@@ -38,16 +38,26 @@ interface Deferred {
   resolve: (value: SynthesizeResult) => void;
   reject: (error: Error) => void;
   input: { text: string; lang: string };
+  /** Whether the speaker did anything with the promise that it was given: a rejection that nothing handles is an error of the page. */
+  handled: () => boolean;
 }
 
 /** A bridge whose synthesis results are resolved by the test, in any order. */
 function controlledBridge() {
   const requests: Deferred[] = [];
-  const invoke = vi.fn((_channel: string, input: { text: string; lang: string }) => {
-    return new Promise<SynthesizeResult>((resolve, reject) => {
-      requests.push({ resolve, reject, input });
+  // Not a mock: a mock attaches handlers of its own to the promise that it returns, which would hide a rejection that nobody handles.
+  const invoke = (_channel: string, input: { text: string; lang: string }) => {
+    let resolve: Deferred['resolve'] = () => undefined;
+    let reject: Deferred['reject'] = () => undefined;
+    const promise = new Promise<SynthesizeResult>((resolvePromise, rejectPromise) => {
+      resolve = resolvePromise;
+      reject = rejectPromise;
     });
-  });
+    // Whatever is done with a promise (a catch, a race, an await) goes through its `then`.
+    const then = vi.spyOn(promise, 'then');
+    requests.push({ resolve, reject, input, handled: () => then.mock.calls.length > 0 });
+    return promise;
+  };
   return { invoke, requests };
 }
 
@@ -228,6 +238,178 @@ describe('NaturalSpeaker', () => {
       expect(cb.onEnd).not.toHaveBeenCalled();
     });
 
+    it('rejects at once when the first sentence cannot be played, and does not wait for the sentence after it to be made: the other voice has to start', async () => {
+      const bridge = controlledBridge();
+      const speaker = new NaturalSpeaker(bridge as never);
+      const cb = callbacks();
+      let failFirst: (error: Error) => void = () => undefined;
+      hoisted.enqueue.mockImplementationOnce(
+        () =>
+          new Promise<void>((_resolve, reject) => {
+            failFirst = reject;
+          }),
+      );
+      let outcome: unknown = 'pending';
+      const done = speaker
+        .speak('The first sentence is long enough. The second sentence is long enough.', cb)
+        .then(
+          () => {
+            outcome = 'resolved';
+          },
+          (error: unknown) => {
+            outcome = error;
+          },
+        );
+      await flush();
+      bridge.requests[0]?.resolve(audio('1'));
+      await flush();
+      expect(hoisted.enqueue).toHaveBeenCalledTimes(1);
+      hoisted.stop.mockClear();
+
+      const error = new Error('The first audio cannot be decoded.');
+      failFirst(error);
+      await flush();
+      // The second sentence is still being made, and that is not waited for.
+      expect(outcome).toBe(error);
+      expect(hoisted.stop).toHaveBeenCalledTimes(1);
+      expect(cb.onEnd).not.toHaveBeenCalled();
+      expect(speaker.speaking).toBe(false);
+
+      bridge.requests[1]?.resolve(audio('2'));
+      await done;
+      expect(hoisted.enqueue).toHaveBeenCalledTimes(1);
+      expect(cb.onEnd).not.toHaveBeenCalled();
+      expect(cb.onBoundary).not.toHaveBeenCalled();
+    });
+
+    it('rejects at once as well when the sentence that is being made is a later one, and the one queued behind the first is stopped', async () => {
+      const bridge = controlledBridge();
+      const speaker = new NaturalSpeaker(bridge as never);
+      const cb = callbacks();
+      let failFirst: (error: Error) => void = () => undefined;
+      let endSecond: () => void = () => undefined;
+      hoisted.enqueue
+        .mockImplementationOnce(
+          () =>
+            new Promise<void>((_resolve, reject) => {
+              failFirst = reject;
+            }),
+        )
+        .mockImplementationOnce(
+          () =>
+            new Promise<void>((resolve) => {
+              endSecond = resolve;
+            }),
+        );
+      hoisted.stop.mockImplementation(() => endSecond());
+      let outcome: unknown = 'pending';
+      const done = speaker.speak(THREE, cb).then(
+        () => {
+          outcome = 'resolved';
+        },
+        (error: unknown) => {
+          outcome = error;
+        },
+      );
+      await flush();
+      bridge.requests[0]?.resolve(audio('1'));
+      bridge.requests[1]?.resolve(audio('2'));
+      await flush();
+      expect(hoisted.enqueue).toHaveBeenCalledTimes(2);
+
+      const error = new Error('The first audio cannot be decoded.');
+      failFirst(error);
+      await flush();
+      expect(outcome).toBe(error);
+      expect(cb.onEnd).not.toHaveBeenCalled();
+
+      bridge.requests[2]?.resolve(audio('3'));
+      await done;
+      expect(hoisted.enqueue).toHaveBeenCalledTimes(2);
+      expect(cb.onEnd).not.toHaveBeenCalled();
+    });
+
+    it('does not queue a sentence that is ready in the same turn as the failure of the first one', async () => {
+      const bridge = controlledBridge();
+      const speaker = new NaturalSpeaker(bridge as never);
+      const cb = callbacks();
+      let failFirst: (error: Error) => void = () => undefined;
+      hoisted.enqueue.mockImplementationOnce(
+        () =>
+          new Promise<void>((_resolve, reject) => {
+            failFirst = reject;
+          }),
+      );
+      let outcome: unknown = 'pending';
+      void speaker
+        .speak('The first sentence is long enough. The second sentence is long enough.', cb)
+        .then(
+          () => {
+            outcome = 'resolved';
+          },
+          (error: unknown) => {
+            outcome = error;
+          },
+        );
+      await flush();
+      bridge.requests[0]?.resolve(audio('1'));
+      await flush();
+      expect(hoisted.enqueue).toHaveBeenCalledTimes(1);
+
+      // The first cannot be played, and the sentence after it is ready, in the same turn: it is not said by this voice, which gave up.
+      const error = new Error('The first audio cannot be decoded.');
+      failFirst(error);
+      bridge.requests[1]?.resolve(audio('2'));
+      await flush();
+
+      expect(outcome).toBe(error);
+      expect(hoisted.enqueue).toHaveBeenCalledTimes(1);
+      expect(cb.onBoundary).not.toHaveBeenCalled();
+      expect(cb.onEnd).not.toHaveBeenCalled();
+    });
+
+    it('leaves no rejection unhandled when the sentences that were being made fail after the first could not be played', async () => {
+      const bridge = controlledBridge();
+      const speaker = new NaturalSpeaker(bridge as never);
+      let failFirst: (error: Error) => void = () => undefined;
+      hoisted.enqueue.mockImplementationOnce(
+        () =>
+          new Promise<void>((_resolve, reject) => {
+            failFirst = reject;
+          }),
+      );
+      let outcome: unknown = 'pending';
+      void speaker
+        .speak(
+          'The first sentence is long enough. The second sentence is long enough. The third sentence is long enough. The fourth sentence is long enough.',
+          callbacks(),
+        )
+        .then(
+          () => {
+            outcome = 'resolved';
+          },
+          (error: unknown) => {
+            outcome = error;
+          },
+        );
+      await flush();
+      bridge.requests[0]?.resolve(audio('1'));
+      await flush();
+      // The second and the third sentence are being made: the fourth is not asked for yet.
+      expect(bridge.requests).toHaveLength(3);
+      failFirst(new Error('The first audio cannot be decoded.'));
+      await flush();
+      expect(outcome).toEqual(new Error('The first audio cannot be decoded.'));
+
+      bridge.requests[1]?.reject(new Error('engine busy'));
+      bridge.requests[2]?.reject(new Error('engine busy'));
+      await flush();
+
+      // Nothing waits for them any more: each was given a handler when it was asked for, so that its failure is nobody's error.
+      expect(bridge.requests.map((request) => request.handled())).toEqual([true, true, true]);
+      expect(bridge.requests).toHaveLength(3);
+    });
+
     it('does not stop the sound of a newer reply when the first sentence of an older one, that was cancelled, turns out not to be playable', async () => {
       const bridge = controlledBridge();
       const speaker = new NaturalSpeaker(bridge as never);
@@ -335,7 +517,7 @@ describe('NaturalSpeaker', () => {
     const speaker = new NaturalSpeaker(bridge as never);
     const cb = callbacks();
     await speaker.speak('**', cb);
-    expect(bridge.invoke).not.toHaveBeenCalled();
+    expect(bridge.requests).toHaveLength(0);
     expect(cb.onStart).not.toHaveBeenCalled();
   });
 

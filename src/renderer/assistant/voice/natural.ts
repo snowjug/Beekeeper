@@ -49,7 +49,8 @@ export class NaturalSpeaker {
    * Resolves when the whole reply has been spoken (or was cancelled). Rejects only when the very
    * first sentence could not be synthesised, or could not be played (its audio cannot be decoded),
    * so the caller can fall back to another voice; that voice then owns the callbacks, and the end of
-   * the speech is not reported by this one.
+   * the speech is not reported by this one. A first sentence that cannot be played is told at once:
+   * the sentences that are still being made are not waited for, as the other voice has to begin.
    */
   async speak(text: string, options: NaturalSpeakOptions): Promise<void> {
     this.cancel();
@@ -77,9 +78,15 @@ export class NaturalSpeaker {
     const playing: Array<Promise<void>> = [];
     // The first sentence cannot be played: what is queued behind it is not said, and another voice says all of it.
     const first: { failed: boolean; error: unknown } = { failed: false, error: undefined };
+    // What waits for a sentence to be made is let go when the first cannot be played (it is told nothing, as it is when there is no
+    // sentence left): the other voice has to begin, and the sentences that are still being made are not waited for.
+    let firstFailed: () => void = () => undefined;
+    const failure = new Promise<undefined>((resolve) => {
+      firstFailed = () => resolve(undefined);
+    });
     try {
       for (let index = 0; index < chunks.length; index += 1) {
-        const result = await request(index);
+        const result = await Promise.race([request(index), failure]);
         if (!result) break;
         if (generation !== this.generation) return;
         if (first.failed) break;
@@ -96,6 +103,7 @@ export class NaturalSpeaker {
             first.failed = true;
             first.error = error;
             this.player.stop();
+            firstFailed();
           });
         }
         playing.push(clip);
