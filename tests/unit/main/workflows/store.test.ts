@@ -1626,7 +1626,7 @@ describe('WorkflowStore: a private session that begins while the file is being w
     const ids = await keep(world, 1, 2);
     return { ...world, ids };
   }
-  const changes: Array<[string, (store: WorkflowStore, ids: string[]) => Promise<unknown>]> = [
+  const changes: Array<[string, (store: PageStore, ids: string[]) => Promise<unknown>]> = [
     ['save', (store) => store.save(workflowOf(3))],
     ['delete', (store, ids) => store.delete(ids[0] ?? '')],
     ['delete all', (store) => store.clear()],
@@ -1930,7 +1930,7 @@ describe('WorkflowStore: the generation', () => {
   });
 
   it('counts a change of the mode that any look saw, and not only the look at the generation: a look that comes between a change and its undoing is the one that sees it', async () => {
-    const looks: Array<[string, (store: WorkflowStore) => unknown]> = [
+    const looks: Array<[string, (store: PageStore) => unknown]> = [
       ['view', (store) => store.view()],
       ['list', (store) => store.list()],
       ['get', (store) => store.get(idOf(1))],
