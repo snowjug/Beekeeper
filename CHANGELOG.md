@@ -408,7 +408,8 @@ itself`, `i got a blue screen`), or ask about the error log or the event log, a 
   says so and moves nothing in its place. Windows land where you asked by their visible frame, on the monitor that they are on (a window to another monitor keeps its place and size relative to it); a
   window that Windows will not move (a program that runs as administrator) or that does not stay where it was put is named in the answer. Every answer names the programs that moved, never the title of a
   window, and has a button, or the words "put my windows back", that put them back as they were (the last 10 arrangements, for half an hour, in memory only, and a window that was moved by somebody else since
-  is left alone). It does not close windows, type, click or change the focus. Read-only mode refuses it. Not built: a tool for the Queen, workspaces. Built and tested with simulated windows and monitors; the
+  is left alone). It does not close windows, type, click or change the focus. Read-only mode refuses it, and read-only mode turned on (or the switch turned off) while windows are being moved or put back ends it at once:
+  the windows that were not reached are left as they are, and the answer says so. Not built: a tool for the Queen, workspaces. Built and tested with simulated windows and monitors; the
   calls to Windows have checks in `tests/windows/tools2/windowPlacer.windows.test.ts`, never run on Windows: see TO-10 in `docs/WINDOWS-VERIFICATION.md`.
 - **Bees hand their answers to each other (AG-10, AG-12).** The Queen can pass the answer of an earlier bee to the next one by its name: every reply of a bee now says what its answer is
   called ("Its answer is called scout-1."), and `delegate` takes up to three of those names as `inputs`. The next bee is given exactly what the first one said, as data in a block of
