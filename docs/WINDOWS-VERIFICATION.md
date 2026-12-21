@@ -2104,8 +2104,22 @@ sees pictures (`ollama pull llava`) is only needed for AI-06.
    are gone (each line ends with "(removed)") with **Clear usage** at hand. Switch **Keep questions on this PC** off and
    press **Clear usage**, **Yes, clear it**: both groups go, as they are not there on a fresh install.
 
-(AI-05: the **Answers** switch in step 3 is the quick or careful choice. It applies to every question, but not to a
-task of the Queen, which always asks for careful thinking, so the row stays "Foundation".)
+(AI-05: the **Answers** switch in step 3 is the quick or careful choice for every question that is not a task; the choice for
+a task of the Queen, which does not follow **Answers**, is **Thinking** under Tasks with several steps: see AI-05 below.)
+
+### AI-05: Fast and advanced reasoning modes
+
+Set-up: as in AI-04 (the models "Quick" and "Careful", both switched on, and both with **Can use tools** on). In Settings, under AI and Tasks with several steps, switch **Plan tasks** on. Guardian on its default level "Ask every time". To see which model a task asked, press **Refresh** in **Spending and usage** before and after it: the **requests** of a model go up by the number of times that the task asked it. Two requests are used, as they are written (a short request that a command knows, such as `what is 2 plus 2`, never reaches the Queen): the short one, `write an e-mail draft to me@example.com that says hello`, and the long one, `first write an e-mail draft to me@example.com that says hello, then tell me the time`.
+
+1. **Thinking** is there, reads "Careful (default)", and lists "Quick" and "Automatic". Ask the short request and allow the question: the requests of "Careful" went up (by two when the model asks for the step and then answers; a small model may take more) and those of "Quick" did not.
+2. Choose **Quick** and ask the short request again: now it is "Quick" that was asked and "Careful" not at all. Ask the long one: still only "Quick", for as long as the choice is Quick (Guardian asked its question as in every mode).
+3. Choose **Automatic** and ask the short request, and allow the question: "Quick" was asked, "Careful" not. Ask the long one: "Careful" was asked from its first step, "Quick" not.
+4. Still on **Automatic**, ask the short request and this time answer the question with **No**: "Quick" was asked once, for the step, and "Careful" for what the task said after that (a step that was declined makes the rest of the task careful). Switch **Read-only mode** on (Settings > Guardian), ask the short request: the step shows "Not allowed" and it is again "Quick" once and "Careful" after it. Switch it off.
+5. With **Let bees help** on and **Thinking** on **Quick**, ask `first check the weather in Paris, then set an alarm for 7:30`: every request, of the Queen and of the bees, went to "Quick" (the requests of "Careful" do not move). Choose **Careful** and ask again: the Queen asks "Careful" and each bee "Quick", as it always did.
+6. Change **Thinking** while a task waits for your answer: that task goes on as it began, and so do the bees that it hands parts to afterwards; the next task follows the new choice.
+7. Settings > Guardian > Audit log holds the same lines for a task in every mode: Guardian does not change with the choice.
+
+(The usage count is of what the model was asked, not of what it said. A model that is not switched on, or that cannot use tools, is never asked, whatever the choice: with only one model on, every choice asks it.)
 
 ### AI-06: Separate capabilities for voice, vision and reasoning
 

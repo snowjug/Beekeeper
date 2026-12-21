@@ -382,6 +382,7 @@ export function createQueen(deps: QueenDeps): Queen {
           },
           roles: () => beeRoles,
           enabled: teamOn,
+          thinking: () => deps.settings().ai.agentMode,
           newId: deps.newId,
           now: clock,
           logger: deps.logger,
@@ -410,6 +411,7 @@ export function createQueen(deps: QueenDeps): Queen {
       });
     },
     budget: () => budgetFromSettings(deps.settings().ai),
+    thinking: () => deps.settings().ai.agentMode,
     now: () => clock().getTime(),
     isPrivate: deps.isPrivate,
     ...(deps.memory === undefined ? {} : { memory: deps.memory }),

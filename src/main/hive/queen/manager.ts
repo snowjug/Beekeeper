@@ -20,6 +20,7 @@ import {
 import { MAX_LLM_PROVIDERS } from '@shared/ai/settings';
 import { failureForLog } from '@shared/failure';
 import { singleLine } from '@shared/guardian/text';
+import type { AgentMode } from '@shared/hive/settings';
 import type { Workflow } from '@shared/hive/workflow';
 import type { RunInput } from '@shared/hive/workflowHistory';
 import type { Logger } from '@shared/logger';
@@ -44,6 +45,7 @@ import {
   type PlannerDeps,
 } from './planner';
 import { watchForOrders } from './watch';
+import { thinkingFor } from './mode';
 
 /** Changes of mind one task takes in all; past this the user is better off starting again. */
 const MAX_AMENDMENTS = 20;
@@ -129,6 +131,11 @@ export interface TaskManagerDeps {
   prompt: () => string;
   /** The limits for the next task, read when it starts. */
   budget: () => PlanBudget;
+  /**
+   * How the Queen thinks about the next task (AI-05, `ai.agentMode`): the careful models, the quick ones, or automatically. Read when the task starts, so that a change of the setting
+   * takes effect with the next one. Without it she thinks carefully, as she always did.
+   */
+  thinking?: () => AgentMode;
   /**
    * The memories of the user that match what the user has said to a task, as the block that a model is given (`memoryBlock`), or nothing: asked before every turn of the task (see
    * `PlanInput.memory`) with the request and every change of it and answer to a question so far, one to a line, for a change or an answer may make a memory relevant that the request did
@@ -653,6 +660,7 @@ export class TaskManager {
     const agents = this.deps.agents;
     const control = this.controlFor(run);
     const budget = this.deps.budget();
+    const thinking = thinkingFor(this.deps.thinking?.() ?? 'deliberate', instruction);
     const remember: PlanInput['memory'] =
       memory === undefined ? undefined : () => memory(run.said.join('\n'));
     // The handlers with which the Queen hands parts to bees, one part or two or three at once, made for this run: they keep what is counted for it, and nothing outlives it.
@@ -707,6 +715,9 @@ export class TaskManager {
           system: this.deps.prompt(),
           instruction,
           budget,
+          // The default (the careful models) is no option at all, as it was: only a quick start says what it asks for.
+          ...(thinking.options.mode === 'deliberate' ? {} : { options: thinking.options }),
+          ...(thinking.escalates ? { escalates: true } : {}),
           ...(remember === undefined ? {} : { memory: remember }),
         },
         control,

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { BUILTIN_ROLES, limitsOf, roleOf, toolNamesOf } from '@shared/hive/agents/roles';
 import { AiError } from '@main/ai/errors';
 import { MAX_ANSWER_CHARS, MAX_DELEGATIONS, MAX_REQUEST_CHARS } from '@main/hive/agents/runtime';
-import { agentWorld, asks, says, text, textOf, done } from './support/world';
+import { agentWorld, asks, says, text, textOf, done, type WorldOptions } from './support/world';
 
 // What the Queen is told of a bee's part, what the bee is told, and what holds for every bee whatever a model does: the limits of its role, the request that it is part of, the stop,
 // the pause, the budget and the words that never reach the audit log.
@@ -633,6 +633,107 @@ describe('the Queen’s run is told of a part', () => {
 
     expect(w.flags.delegated).toBe(1);
     expect(worker?.id).toBe('worker');
+  });
+});
+
+describe('how a bee thinks (AI-05)', () => {
+  const part = (mode?: string, id = 'delegate-mode') => ({
+    id,
+    name: 'delegate',
+    arguments: JSON.stringify({
+      bee: 'scout',
+      note: 'Find the weather in Paris',
+      ...(mode === undefined ? {} : { mode }),
+    }),
+  });
+  const QUICK = { needs: ['tools'], mode: 'fast' };
+  const CAREFUL = { needs: ['tools'], mode: 'deliberate' };
+
+  it('is as its role says when the Queen asked for nothing: quick, as it always was', async () => {
+    const w = agentWorld({ turns: [says('Paris is 18 degrees.')] });
+    await w.delegate(part(), w.root.signal);
+    expect(w.optionsSeen).toEqual([QUICK]);
+  });
+
+  it('is as the Queen asked for the part: careful for a part that needs it', async () => {
+    const w = agentWorld({ turns: [says('Paris is 18 degrees.')] });
+    await w.delegate(part('deliberate'), w.root.signal);
+    expect(w.optionsSeen).toEqual([CAREFUL]);
+  });
+
+  it.each(['deliberate', 'auto'] as const)(
+    'is quick again when the Queen asks for it, whatever the user chose for tasks (%s)',
+    async (thinking) => {
+      const w = agentWorld({ thinking, turns: [says('Paris is 18 degrees.')] });
+      await w.delegate(part('fast'), w.root.signal);
+      expect(w.optionsSeen).toEqual([QUICK]);
+    },
+  );
+
+  it('is always quick when the user chose the quick models for tasks, whatever the Queen asked for', async () => {
+    const w = agentWorld({ thinking: 'fast', turns: [says('Paris is 18 degrees.')] });
+    await w.delegate(part('deliberate'), w.root.signal);
+    expect(w.optionsSeen).toEqual([QUICK]);
+  });
+
+  it('turns to the careful models once its part goes badly when the user chose automatic, and not when the user chose anything else', async () => {
+    const script = [asks('get_weather', { nonsense: true }, 'a'), says('I could not.')];
+    const automatic = agentWorld({ thinking: 'auto', turns: script });
+    await automatic.delegate(part(), automatic.root.signal);
+    expect(automatic.optionsSeen).toEqual([QUICK, CAREFUL]);
+
+    for (const thinking of ['deliberate', 'fast'] as const) {
+      const other = agentWorld({ thinking, turns: script });
+      await other.delegate(part(), other.root.signal);
+      expect(other.optionsSeen, thinking).toEqual([QUICK, QUICK]);
+    }
+  });
+
+  it('keeps a bee with no tool from asking for a model that can use them, whatever it thinks about', async () => {
+    const block =
+      '<untrusted-data-0123456789 source="tool" label="memories">\n1. likes tea\n</untrusted-data-0123456789>';
+    const asked = {
+      id: 'memory-mode',
+      name: 'delegate',
+      arguments: JSON.stringify({
+        bee: 'memory',
+        note: 'What does the user drink?',
+        mode: 'deliberate',
+      }),
+    };
+    const w = agentWorld({ memory: block, turns: [says('The user likes tea.')] });
+
+    await w.delegate(asked, w.root.signal);
+
+    expect(w.optionsSeen).toEqual([{ mode: 'deliberate' }]);
+  });
+
+  it('keeps to the choice that the user had made when the task began, for every part of the task', async () => {
+    const choice: WorldOptions = {
+      thinking: 'auto',
+      turns: [asks('get_weather', { nonsense: true }, 'a'), says('I could not.')],
+    };
+    const w = agentWorld(choice);
+
+    // The user changes the setting while the task goes on.
+    choice.thinking = 'deliberate';
+    await w.delegate(part(), w.root.signal);
+
+    expect(w.optionsSeen).toEqual([QUICK, CAREFUL]);
+  });
+
+  it('does not turn to anything when it was careful from the start, and is not given a mode that is not one', async () => {
+    const careful = agentWorld({
+      thinking: 'auto',
+      turns: [asks('get_weather', { nonsense: true }, 'a'), says('I could not.')],
+    });
+    await careful.delegate(part('deliberate'), careful.root.signal);
+    expect(careful.optionsSeen).toEqual([CAREFUL, CAREFUL]);
+
+    const odd = agentWorld({ turns: [says('Never.')] });
+    const outcome = await odd.delegate(part('slow'), odd.root.signal);
+    expect(outcome.status).toBe('refused');
+    expect(odd.requests).toHaveLength(0);
   });
 });
 
