@@ -1274,14 +1274,16 @@ The checks below need what the Queen needs: a language model that can use tools 
 default level, "Ask every time". The doctor is off at a fresh install: turn on Settings > **Doctor** > **Let tasks check this PC**. Open Task Manager (Ctrl+Shift+Esc, the
 Processes tab sorted by Memory) to compare its figures with what Beekeeper says. `npm run verify:windows` reads the real PC with the helper scripts under Windows PowerShell 5.1
 (the processors, the memory, the drives, the programs, and the time that each process began) and closes two windows of its own with the closing script, one politely and one by
-force, and checks that a window of a process that began at another moment is left alone; what only a person can look at is below.
+force, and checks that a window of a process that began at another moment is left alone; what only a person can look at is below. A complaint or a question about the PC (`my computer
+is slow`, `why is my pc so slow`, `what is using all my memory`) is no order, so the planner would not take it; while the doctor is on it is taken as a task all the same, and the card of
+the task appears. With the doctor off it is answered in words, as before.
 
 ### DO-06: Identify resource-intensive applications
 
 Set-up: open a browser with many tabs, or any program that holds a few gigabytes, and leave Task Manager on the Processes tab.
 
-1. Ask `my computer feels slow, why?`. Guardian asks "Let Beekeeper look at the programs, startup items, services and error log of this PC for this task, and tell the AI model
-   that plans it what it finds?" Press **Allow**. The task shows a step "Check this PC for what slows it down" that ends with a line such as "1 problem: memory is almost full"
+1. Ask `my computer feels slow, why?`. A task starts (its card appears in the bar), and Guardian asks "Let Beekeeper look at what runs on this PC for this task, and tell the AI model that
+   plans it what it finds?" Press **Allow**. The task shows a step "Check this PC for what slows it down" that ends with a line such as "1 problem: memory is almost full"
    (or "nothing looks wrong" when the PC is fine), and the answer names the program that holds the most memory and says how much.
 2. Compare with Task Manager: expand the program there and add up its processes, in the Memory column. The figure is within about 10% (Beekeeper counts the memory that a
    program holds for itself, which is what that column shows, and not the memory that programs share).

@@ -14,6 +14,7 @@ import {
   describeRefusal,
 } from '@shared/hive/doctor/describe';
 import { FIX_KINDS, FIX_SPECS } from '@shared/hive/doctor/fixes';
+import { wantsDoctor } from '@shared/hive/doctor/intent';
 import type { ApplyRefusal, ProposalStatus } from '@shared/hive/doctor/fixes';
 import { statusCard } from '../../commands/lib/status';
 import type { AnyCommandModule, RunContext } from '../../commands/types';
@@ -187,6 +188,8 @@ export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
     id: 'doctor',
     tools: [checkPc, applyFix] as HiveTool[],
     modules,
+    // A complaint about the PC is no order, and the router of the Queen would not take it as one: with the doctor on, it is a request for these tools.
+    takes: (text) => enabled() && wantsDoctor(text),
     visible: (tool, scope) => {
       if (!enabled()) return false;
       if (tool.name !== APPLY_TOOL) return true;

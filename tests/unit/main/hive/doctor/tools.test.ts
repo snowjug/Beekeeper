@@ -23,7 +23,7 @@ type Turns = NonNullable<QueenHarnessOptions['turns']>;
 
 /** What the user is asked before the PC is looked at: it says where what is found goes. */
 const ALLOW_LOOK =
-  'Let Beekeeper look at the programs, startup items, services and error log of this PC for this task, and tell the AI model that plans it what it finds?';
+  'Let Beekeeper look at what runs on this PC for this task, and tell the AI model that plans it what it finds?';
 
 function queenFor(s: Setup, turns: Turns, options: QueenHarnessOptions = {}) {
   // The Queen is built with the family, and the family reads the settings that the Queen was built with.
@@ -406,6 +406,52 @@ describe('a fix that does not work', () => {
     await run(built);
     expect(toldAfter(built, 2)).toMatch(/may have been done in part/);
     expect(steps(built)[1]).toMatchObject({ state: 'failed' });
+  });
+});
+
+describe('a complaint about the PC', () => {
+  it('is taken as a task while the doctor is on, though it is no order, and is not while it is off', () => {
+    const on = queenFor(setup(), []);
+    for (const text of [
+      'my computer is slow',
+      'why is my pc so slow',
+      'what is using all my memory',
+      'check my pc',
+    ]) {
+      expect(on.queen.port.takes(text), text).toBe(true);
+    }
+    expect(on.queen.port.takes('what is the capital of France')).toBe(false);
+    expect(on.queen.port.takes('my phone is slow')).toBe(false);
+
+    const off = queenFor(setup(), [], { settings: { doctor: { enabled: false } } });
+    expect(off.queen.port.takes('my computer is slow')).toBe(false);
+    expect(off.queen.port.takes('why is my pc so slow')).toBe(false);
+    // What the list of the Queen takes is taken whatever the doctor says.
+    expect(off.queen.port.takes('open notepad')).toBe(true);
+  });
+
+  it('is not taken when tasks are off, or when no model could plan it, whatever it says', () => {
+    const tasksOff = queenFor(setup(), [], { settings: { ai: { agentEnabled: false } } });
+    expect(tasksOff.queen.port.takes('my computer is slow')).toBe(false);
+    const noModel = queenFor(setup(), [], { available: false });
+    expect(noModel.queen.port.takes('my computer is slow')).toBe(false);
+  });
+
+  it('runs the whole journey from the words of the complaint: taken, looked at, a fix that the user allowed, the figures after', async () => {
+    const s = setup();
+    const built = queenFor(s, [
+      [call('check_pc', {}, 'a'), done],
+      [call('apply_fix', { fix: 'f1' }, 'b'), done],
+      [text('I closed chrome, and memory in use went from 93% to 32%.'), done],
+    ]);
+    expect(built.queen.port.takes('my computer is slow')).toBe(true);
+    await run(built, 'my computer is slow');
+    expect(built.queen.manager.list()[0]).toMatchObject({
+      instruction: 'my computer is slow',
+      state: 'succeeded',
+    });
+    expect(toldAfter(built, 2)).toContain('Memory in use went from 93% to 32%.');
+    expect(s.world.closes).toHaveLength(1);
   });
 });
 
