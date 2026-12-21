@@ -183,12 +183,12 @@ describe.skipIf(!enabled)('the doctor, reading and closing on the real PC', () =
     // The raw reply: nothing but the fields of a group, and no text that Windows wrote in a record. A day of the log holds no more than a week of it.
     const week = await runner.run(
       'doctor-events',
-      { Days: 7, MaxPerProvider: 1000 },
+      { Days: 7, MaxPerId: 1000 },
       { signal, timeoutMs: 90_000 },
     );
     const day = await runner.run(
       'doctor-events',
-      { Days: 1, MaxPerProvider: 1000 },
+      { Days: 1, MaxPerId: 1000 },
       { signal, timeoutMs: 90_000 },
     );
     const total = (reply: unknown): number =>

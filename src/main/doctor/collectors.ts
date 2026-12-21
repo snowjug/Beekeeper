@@ -111,7 +111,7 @@ export function createCollectors(options: CollectorOptions): DoctorCollectors {
         'system-log',
         'doctor-events',
         // What is read and how far back are the doctor's own numbers, and are never asked of anyone else: the helper takes them as parameters so that its tests can ask for less.
-        { Days: THRESHOLDS.events.windowDays, MaxPerProvider: THRESHOLDS.events.maxPerProvider },
+        { Days: THRESHOLDS.events.windowDays, MaxPerId: THRESHOLDS.events.maxPerId },
         EVENTS_TIMEOUT_MS,
         (data, at) => parseEvents(data, at, { windowDays: THRESHOLDS.events.windowDays }),
         signal,

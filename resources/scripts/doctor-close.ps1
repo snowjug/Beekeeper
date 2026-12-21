@@ -22,7 +22,8 @@ param(
 # this script hold), how many of those had ended when the wait was over, how many were still running, how many Windows would not let this end (a program that runs with
 # more rights), and how many were not running as measured at the start.
 
-$targetShape = '^[0-9]{1,10}:[0-9]{10,15}:[0-9a-f]{2,240}$'
+# A name is at most 60 letters (`MAX_PROGRAM_NAME`), each of at most four bytes of UTF-8, as two digits for each byte: 480 digits.
+$targetShape = '^[0-9]{1,10}:[0-9]{10,15}:[0-9a-f]{2,480}$'
 
 try {
   $wanted = [System.Collections.Generic.List[object]]::new()

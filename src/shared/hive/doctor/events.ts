@@ -43,8 +43,8 @@ const ALL: readonly EventLevel[] = ['critical', 'error', 'warning'];
 const FAILURE: readonly EventLevel[] = ['warning', 'error'];
 
 /**
- * The providers that are read, one query each: a provider that is noisy fills its own share and no other's. The order is the order in which they are read, and the words that a
- * pair is told in are in `eventlog.ts`.
+ * The providers that are read, in this order, the log being asked once for each id of a provider (a provider that is noisy fills its own share of records, and an id that is noisy fills
+ * its own and no other id's: a week of one id of a provider must not hide an older, rarer id of the same provider). The words that a pair is told in are in `eventlog.ts`.
  */
 export const WATCHED_PROVIDERS: readonly WatchedProvider[] = [
   {
@@ -61,12 +61,13 @@ export const WATCHED_PROVIDERS: readonly WatchedProvider[] = [
   },
   {
     provider: 'disk',
+    // 7 is a bad block, 11 a controller error, 52 a failure that the drive predicts and 51 an error during a PAGING operation (Windows could not read or write the paging file, which is what
+    // a failing drive or a cable does): the signs of a failing drive. 153 is a retry. Not 15: "the device is not ready for access yet" is a boot, a card reader or an optical drive, no retry.
     events: [
       { id: 7, area: 'disk', levels: FAILURE },
       { id: 11, area: 'disk', levels: FAILURE },
       { id: 52, area: 'disk', levels: FAILURE },
-      { id: 15, area: 'retries', levels: FAILURE },
-      { id: 51, area: 'retries', levels: FAILURE },
+      { id: 51, area: 'disk', levels: FAILURE },
       { id: 153, area: 'retries', levels: FAILURE },
     ],
   },

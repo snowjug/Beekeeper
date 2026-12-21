@@ -200,7 +200,7 @@ describe('the reader of the system log', () => {
     expect(calls.map((call) => [call.script, call.args])).toEqual([
       [
         'doctor-events',
-        { Days: THRESHOLDS.events.windowDays, MaxPerProvider: THRESHOLDS.events.maxPerProvider },
+        { Days: THRESHOLDS.events.windowDays, MaxPerId: THRESHOLDS.events.maxPerId },
       ],
     ]);
     // Reading a log takes a while on a PC with a big one, and the helper has its own budget inside this one.
@@ -814,7 +814,7 @@ describe('the doctor, put together as the app does it', () => {
     ).toEqual([
       [
         'C:\\Program Files\\Beekeeper\\resources\\scripts\\doctor-events.ps1',
-        ['-Days', '7', '-MaxPerProvider', '1000'],
+        ['-Days', '7', '-MaxPerId', '1000'],
       ],
     ]);
     // The tool is among the ones that the family hands to the Queen, and is a look at this PC.
