@@ -34,6 +34,11 @@ describe('Privacy section', () => {
     expect(
       screen.getByText(/no telemetry: nothing is collected or sent about you/),
     ).toBeInTheDocument();
+    // The page says that it lists all of it, so it must not call the list a few things (c-docs 112251 F2).
+    expect(
+      screen.getByText(/It works offline; everything that can use the internet is listed below\./),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/the few things/)).not.toBeInTheDocument();
 
     const network = screen.getByRole('group', { name: 'What can use the internet' });
     for (const name of [

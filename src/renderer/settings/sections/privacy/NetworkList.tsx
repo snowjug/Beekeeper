@@ -1,9 +1,10 @@
 import { Icon, type IconName } from '@renderer/components/Icon';
 import { SettingsGroup } from '@renderer/components/forms';
+import { DESKDIVE_WINDOWS_X64 } from '@shared/hive/engine';
 import { modelManifest } from '@shared/models';
 import { SPEECH_PACKS, type SpeechPackId } from '@shared/speech/packs';
 
-interface NetworkUse {
+export interface NetworkUse {
   icon: IconName;
   title: string;
   text: string;
@@ -21,7 +22,11 @@ function packHosts(id: SpeechPackId): string {
   return hostsOf(archive ? [archive.url] : (files ?? []).map((file) => file.url));
 }
 
-const NETWORK_USES: readonly NetworkUse[] = [
+/**
+ * Everything that can touch the network, as PRIVACY.md lists it (a test holds the two to each other: a row of the table that has no entry here fails it). The list is what the page says is all of it,
+ * so a service that is not in it is a service that the page tells the user is not used.
+ */
+export const NETWORK_USES: readonly NetworkUse[] = [
   {
     icon: 'cloud',
     title: 'Weather',
@@ -36,6 +41,11 @@ const NETWORK_USES: readonly NetworkUse[] = [
     icon: 'book',
     title: 'Dictionary',
     text: 'dictionaryapi.dev looks up the word when you ask Beekeeper to define something.',
+  },
+  {
+    icon: 'search',
+    title: 'Web search, Translate and websites',
+    text: 'Search, Translate and Visual Search open bing.com in your default browser with what you chose to search for ("Keep questions on this PC" stops a search for words that nothing else understood). "google ..." and "... on youtube" open those sites with what you said, and "open github.com" opens the address you say. Beekeeper sends nothing itself: your browser asks the site.',
   },
   {
     icon: 'download',
@@ -53,6 +63,11 @@ const NETWORK_USES: readonly NetworkUse[] = [
     text: `Only when you download Whisper: once, from ${packHosts('whisper-small')}. The files are checked against SHA-256 checksums before they are used. Recognition itself runs on this PC.`,
   },
   {
+    icon: 'download',
+    title: 'Screen engine download',
+    text: `Only when you download the screen engine: once, from ${hostsOf([DESKDIVE_WINDOWS_X64.artifact.url])}. The file is checked against pinned SHA-256 checksums before it is used, and the engine runs on this PC.`,
+  },
+  {
     icon: 'sparkle',
     title: 'Azure (optional)',
     text: 'Only if you add keys and turn it on: your voice goes to your Azure Speech resource, and questions (plus any screen selection you ask about) to your Azure OpenAI deployment.',
@@ -61,6 +76,21 @@ const NETWORK_USES: readonly NetworkUse[] = [
     icon: 'speaker',
     title: 'ElevenLabs (optional)',
     text: "Only if you add an ElevenLabs key and choose it as the assistant voice: the text of Beekeeper's replies is sent to api.elevenlabs.io to be turned into speech. Your voice and everything else stay on this PC.",
+  },
+  {
+    icon: 'cloud',
+    title: 'Your own language models (optional)',
+    text: 'Only for a model that you add and turn on under AI: your question, your standing instructions and, for "Ask about this", the circled image (if the model reads images) go to the address that you typed for that model, with your own key. A model on this PC keeps them here, and "Keep questions on this PC" keeps them away from a model in the cloud.',
+  },
+  {
+    icon: 'sparkle',
+    title: 'Tasks with several steps (optional)',
+    text: 'What a task reads goes to the model that plans it: your request and the last things you asked, the names of the tools, and what each step returns (names of files and folders, your notes if it listed them, the text of a window, and a picture of the screen if you allowed it). With a model in the cloud this leaves this PC; "Keep questions on this PC" keeps it here.',
+  },
+  {
+    icon: 'folder',
+    title: 'Documents on a file server',
+    text: 'If Windows keeps your Documents or Desktop folder on a file server (a \\\\server\\share path), a task that looks for files, after you allowed files for it, makes Windows ask that server for the names in the folder and for the file it opens, with the sign-in that Windows adds. "Keep questions on this PC" does not keep that away.',
   },
   {
     icon: 'refresh',
@@ -74,7 +104,7 @@ export function NetworkList() {
   return (
     <SettingsGroup
       title="What can use the internet"
-      footer="Everything else, including speech recognition, reading text from the screen and your notes, happens on this PC."
+      footer="Everything else, including speech recognition, reading text from the screen and your notes, happens on this PC. What a task reads or sees goes only to the model that you chose to plan it: to a model on this PC it stays here."
     >
       <ul className="divide-y divide-line">
         {NETWORK_USES.map((use) => (
