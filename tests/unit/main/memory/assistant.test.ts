@@ -1141,6 +1141,25 @@ describe('MemoryAssistant: the browser of the user', () => {
     expect(store.items).toHaveLength(1);
   });
 
+  // c-win 232603 F1: Opera and Opera GX are two apps (two shortcuts, two profiles): teaching the one when the other is kept is a different browser, and not
+  // "I already remember that".
+  it.each([
+    ['Opera GX', 'Opera', 'my browser is Opera', 'remember that my browser is Opera GX'],
+    ['Opera', 'Opera GX', 'my browser is Opera GX', 'remember that my browser is Opera'],
+  ])(
+    'says that a different browser is kept, and keeps nothing, when %s is taught and %s is kept',
+    async (_taught, kept, text, words) => {
+      const { store, say } = setup();
+      store.add(text, 1, { key: 'default_browser', value: kept });
+      const answer = await say(words);
+      expect(store.typedCalls).toEqual([]);
+      const card = statusOf(answer?.cards ?? []);
+      expect(card.title).toBe('I remember a different browser');
+      expect(card.detail).toContain(text);
+      expect(store.items).toHaveLength(1);
+    },
+  );
+
   it('forgets the old browser when the user says so next, and takes the new one after that', async () => {
     const { store, say } = setup();
     store.add('my browser is Edge', 1, EDGE);

@@ -15,7 +15,9 @@ const BROWSERS: ReadonlyArray<{ name: string; called: string }> = [
   { name: 'Chrome', called: 'google chrome|chrome' },
   { name: 'Firefox', called: 'mozilla firefox|firefox' },
   { name: 'Brave', called: 'brave' },
-  { name: 'Opera', called: 'opera gx|opera' },
+  // Opera and Opera GX are two apps, each with its own shortcut and profile: neither is the other.
+  { name: 'Opera GX', called: 'opera gx' },
+  { name: 'Opera', called: 'opera' },
   { name: 'Vivaldi', called: 'vivaldi' },
 ];
 

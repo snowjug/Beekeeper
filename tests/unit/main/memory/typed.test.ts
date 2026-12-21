@@ -15,6 +15,12 @@ describe('typedMemoryOf: what is an explicit statement of the browser', () => {
     ['I prefer Firefox', 'Firefox'],
     ['I prefer Chrome as my browser', 'Chrome'],
     ['prefer Opera for my default browser', 'Opera'],
+    // Opera and Opera GX are two apps, with two shortcuts and two profiles: each is its own browser (c-win 232603 F1).
+    ['my browser is Opera GX', 'Opera GX'],
+    ['I prefer Opera GX', 'Opera GX'],
+    ['Opera GX is my default browser', 'Opera GX'],
+    ['use opera  gx as my browser', 'Opera GX'],
+    ['my browser is Opera', 'Opera'],
     ['use Edge as my browser', 'Edge'],
     ['use Mozilla Firefox as my default browser', 'Firefox'],
     ['I use Vivaldi as my main browser', 'Vivaldi'],
@@ -143,6 +149,21 @@ describe('preferredBrowser: what the memory says of the browser of the user', ()
         ]),
       ),
     ).toEqual({ state: 'conflict', browsers: ['Brave', 'Edge', 'Firefox'] });
+  });
+
+  it('names Opera and Opera GX as two when both were kept: they are two apps, and neither is taken for the other', () => {
+    expect(preferredBrowser(view([item('default_browser', 'Opera GX')]))).toEqual({
+      state: 'known',
+      browser: 'Opera GX',
+    });
+    expect(
+      preferredBrowser(
+        view([
+          item('default_browser', 'opera gx'),
+          item('default_browser', 'Opera', 'memory-bbbb'),
+        ]),
+      ),
+    ).toEqual({ state: 'conflict', browsers: ['Opera', 'Opera GX'] });
   });
 
   it('does not read a memory that is off, and says that it is off', () => {

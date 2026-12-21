@@ -9,7 +9,8 @@ import { EmergencyStop } from '@main/guardian/stop';
 import { STOP_OPERATIONS, stopMattered } from '@main/guardian/stopReport';
 import { createMemory, type Memory } from '@main/memory/compose';
 import type { MemoryFileName, MemoryFiles } from '@main/memory/ports';
-import type { AppMatch } from '@main/system/types';
+import { rankApps } from '@main/system/appRanking';
+import type { AppMatch, InstalledApp } from '@main/system/types';
 import type { SecretCipher } from '@main/services/secureKeys';
 import { createFakeLogger, createFakeServices, createFakeSystem, NOW } from '../commands/helpers';
 
@@ -93,6 +94,8 @@ function world(
     files?: FakeFiles;
     secret?: ReturnType<typeof fakeSecret>;
     findApps?: AppMatch[];
+    /** The apps that are installed, ranked for each name as the application ranks them (instead of the matches that `findApps` fixes). */
+    apps?: InstalledApp[];
   } = {},
 ) {
   electron.handlers.clear();
@@ -129,7 +132,12 @@ function world(
   const launchApp = vi.fn(() => Promise.resolve());
   const base = createFakeServices(allCommands, {
     system: createFakeSystem({
-      findApps: () => Promise.resolve(options.findApps ?? []),
+      findApps: (query, limit) =>
+        Promise.resolve(
+          options.apps === undefined
+            ? (options.findApps ?? [])
+            : rankApps(query, options.apps, limit),
+        ),
       launchApp,
     }),
     memory: memory.commands,
@@ -776,6 +784,47 @@ describe('the memory as the application puts it together: the browser of the use
     const known = await say('open my browser');
     expect(titleOf(known)).toBe('Opening Microsoft Edge');
     expect(launchApp).toHaveBeenCalledOnce();
+  });
+
+  // c-win 232603 F1: Opera and Opera GX are two apps, each with its own shortcut: the one that was taught is the one that is opened, through the ranking
+  // of the apps as the application does it, and the other one is not what makes it ask which was meant.
+  it.each([
+    ['Opera GX', 'Opera GX'],
+    ['Opera', 'Opera'],
+  ])(
+    'opens %s, and asks nothing, when %s was taught and both Operas are installed',
+    async (taught, opened) => {
+      const operas: InstalledApp[] = [
+        { name: 'Opera', key: 'opera', kind: 'shortcut', target: 'C:\\Start Menu\\Opera.lnk' },
+        {
+          name: 'Opera GX',
+          key: 'opera gx',
+          kind: 'shortcut',
+          target: 'C:\\Start Menu\\Opera GX.lnk',
+        },
+      ];
+      const { say, state, launchApp, memory } = world({ apps: operas });
+      state.enabled = true;
+      expect(titleOf(await say(`remember that my browser is ${taught}`))).toBe('Remembered');
+      expect(memory.commands.browser()).toEqual({ state: 'known', browser: taught });
+      expect(titleOf(await say('open my browser'))).toBe(`Opening ${opened}`);
+      expect(launchApp).toHaveBeenCalledOnce();
+      expect(launchApp).toHaveBeenCalledWith(
+        expect.objectContaining({ name: opened }),
+        expect.anything(),
+        expect.anything(),
+      );
+    },
+  );
+
+  it('says that it knows the browser that was taught, and not that it knows another Opera, when it is told again', async () => {
+    const { say, state } = world();
+    state.enabled = true;
+    await say('remember that my browser is Opera GX');
+    expect(titleOf(await say('remember that I prefer Opera GX'))).toBe('I already remember that');
+    expect(titleOf(await say('remember that my browser is Opera'))).toBe(
+      'I remember a different browser',
+    );
   });
 
   it('says that the memory is off when the browser is asked for, and does not use what was kept while it was on', async () => {
