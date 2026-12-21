@@ -1054,6 +1054,82 @@ describe('a file of a workflow', () => {
     expect(problemsOf(read(' '.repeat(WORKFLOW_LIMITS.fileBytes)))[0]?.code).toBe('not-json');
   });
 
+  // c-cor 063705 F3 (P1): each text and each list of the format had its limit and the whole of it had none. Fifty steps of 2,000 characters that take three bytes are 300,000 bytes of text, which
+  // `parseWorkflow` took and the file of which `parseWorkflowFile` refused as `too-big`: a workflow that was accepted could be exported and not imported again. What is accepted is what can be exported and read again.
+  describe('the size of the whole', () => {
+    const bytesOf = (text: string): number => new TextEncoder().encode(text).length;
+
+    /** A workflow that holds `chars` characters of `unit` in the arguments of its steps: texts of a thousand characters, as many steps as that takes, and no parameter. */
+    function holding(chars: number, unit: string): Json {
+      const steps: Json[] = [];
+      let left = chars;
+      for (let index = 0; left > 0 && index < WORKFLOW_LIMITS.steps; index += 1) {
+        const args: Json = {};
+        for (let key = 0; left > 0 && key < WORKFLOW_LIMITS.argKeys; key += 1) {
+          const take = Math.min(1_000, left);
+          args[`k${key}`] = unit.repeat(take);
+          left -= take;
+        }
+        steps.push({ id: `s${index}`, tool: 'add_note', args, maxRisk: 'low' });
+      }
+      return raw((d) => {
+        d['params'] = [];
+        d['steps'] = steps;
+      });
+    }
+
+    /** The most characters of `unit` that a workflow is accepted with. */
+    function mostAccepted(unit: string): number {
+      let low = 0;
+      let high = 2_000_000;
+      while (low < high) {
+        const middle = Math.ceil((low + high) / 2);
+        if (parseWorkflow(holding(middle, unit)).ok) low = middle;
+        else high = middle - 1;
+      }
+      return low;
+    }
+
+    it('refuses the fifty steps of 2,000 characters of three bytes that the format took, as too big, in one problem that has none of its words', () => {
+      const steps = Array.from({ length: WORKFLOW_LIMITS.steps }, (_, index) => ({
+        id: `s${index}`,
+        tool: 'add_note',
+        args: { text: '\u20ac'.repeat(WORKFLOW_LIMITS.textChars) },
+        maxRisk: 'low',
+      }));
+      const draft = raw((d) => {
+        d['params'] = [];
+        d['steps'] = steps;
+      });
+      expect(problemsOf(parseWorkflow(draft))).toEqual([{ code: 'too-big', at: '' }]);
+    });
+
+    it.each([
+      ['one byte', 'x', 1],
+      ['two bytes', '\u00e9', 2],
+      ['three bytes', '\u20ac', 3],
+      ['four bytes', '\u{1F41D}', 4],
+    ])(
+      'accepts the most that a file may hold and not one character more, for characters of %s, and what is accepted is read again from its file',
+      (_what, unit, width) => {
+        const most = mostAccepted(unit);
+        expect(most).toBeGreaterThan(40_000);
+        const workflow = parsed(holding(most, unit));
+        const text = workflowFileText(workflow, sha256);
+        // The file of what is accepted is within the size, and so close to it that no more of the characters would have been.
+        expect(bytesOf(text)).toBeLessThanOrEqual(WORKFLOW_LIMITS.fileBytes);
+        expect(WORKFLOW_LIMITS.fileBytes - bytesOf(text)).toBeLessThan(width);
+        expect(problemsOf(parseWorkflow(holding(most + 1, unit)))).toEqual([
+          { code: 'too-big', at: '' },
+        ]);
+        // The same workflow, exported and read again: nothing is lost on the way, and the digest is the one that it had.
+        const back = read(text);
+        if (!back.ok) throw new Error(JSON.stringify(back.problems));
+        expect(workflowDigest(back.workflow, sha256)).toBe(workflowDigest(workflow, sha256));
+      },
+    );
+  });
+
   it('checks the digest against what was read and not before: a file that is wrong is wrong whatever its digest says', () => {
     const text = changed((d) => (step(d, 0)['retry'] = 3));
     expect(problemsOf(read(text))).toContainEqual({ code: 'unknown-field', at: 'steps[0]' });

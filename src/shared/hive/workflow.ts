@@ -815,14 +815,18 @@ function readSteps(
 
 /**
  * A workflow that was read from data of any kind (the file of the store, a message of a window): checked, copied, and frozen, with the fields that may be left out
- * (`description`, `params`, `intent`, `derived`) given their value, so that one workflow has one form. Nothing here throws: what cannot be read is a problem.
+ * (`description`, `params`, `intent`, `derived`) given their value, so that one workflow has one form. Nothing here throws: what cannot be read is a problem. A workflow
+ * whose file would be more than `WORKFLOW_LIMITS.fileBytes` (`workflowFileBytes`) is `too-big`: each text and each list has its limit, and the whole has one too, so that what
+ * is accepted is what can be exported and read again.
  */
 export function parseWorkflow(input: unknown): ParsedWorkflow {
   const reader = new Reader();
   try {
     const workflow = readWorkflow(reader, input);
-    if (workflow !== null && reader.problems.length === 0)
+    if (workflow !== null && reader.problems.length === 0) {
+      if (workflowFileBytes(workflow) > WORKFLOW_LIMITS.fileBytes) return failure('too-big', '');
       return { ok: true, workflow: deepFreeze(workflow) };
+    }
   } catch {
     return { ok: false, problems: [{ code: 'unreadable', at: '' }] };
   }
@@ -864,6 +868,21 @@ export function workflowDigestText(workflow: Workflow): string {
 
 export function workflowDigest(workflow: Workflow, sha256: Sha256): string {
   return sha256(workflowDigestText(workflow));
+}
+
+/** What the digest adds to the text of a file: `,"digest":"`, the sixty-four digits of a SHA-256, and the closing quote. */
+const DIGEST_LINE_BYTES = ',"digest":"'.length + 64 + 1;
+
+/**
+ * How many bytes (UTF-8) the text of the file of a workflow has, with its digest (`workflowFileText`): what a file may be is limited in bytes, and a workflow that its file
+ * could not be read again from is not one that is accepted (`parseWorkflow`).
+ */
+export function workflowFileBytes(workflow: Workflow): number {
+  const { format, version, name, description, params, steps } = workflow;
+  return (
+    new TextEncoder().encode(canonicalJson({ format, version, name, description, params, steps }))
+      .length + DIGEST_LINE_BYTES
+  );
 }
 
 /** The text of a file for the export of a workflow: canonical JSON of the workflow, with its digest (a check that the text was not damaged: it signs nothing) and no source. */
