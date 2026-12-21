@@ -186,10 +186,11 @@ export interface Undone {
 /**
  * Puts back what the batch moved, the newest first, each file only if it is still the file that was moved and its old place is free. The record is not trusted more than the disk: a
  * file goes back only from a folder that is still a plain folder of the folder that was sorted (a junction put in the place of one would lead to another place, and a place that Guardian
- * protects must stay untouched), and to the folder itself; what the record names anywhere else stays where it is.
+ * protects must stay untouched), and to the folder itself; what the record names anywhere else stays where it is. The folder is looked at before each file, and before each folder is
+ * taken away: what was found of it for the file before is not kept, since a folder can be moved and replaced between two files.
  */
 export async function undoBatch(
-  env: Pick<ApplyEnv, 'ops' | 'journal' | 'hold'> & { places: Places },
+  env: Pick<ApplyEnv, 'ops' | 'journal' | 'hold' | 'places'>,
   batch: UndoBatch,
   signal: AbortSignal,
 ): Promise<Undone> {
@@ -200,17 +201,8 @@ export async function undoBatch(
   let restored = 0;
   let left = 0;
   let stoppedBy: Undone['stoppedBy'] = null;
-  /** Whether each folder that files are to be taken out of was looked at, and what came of it: once for each folder, however many files are in it. */
-  const folders = new Map<string, boolean>();
-  const stays = async (folder: string): Promise<boolean> => {
-    const key = folder.toLowerCase();
-    let found = folders.get(key);
-    if (found === undefined) {
-      found = await folderStaysInside(ops, env.places, batch.root, batch.rootReal, folder);
-      folders.set(key, found);
-    }
-    return found;
-  };
+  const stays = (folder: string): Promise<boolean> =>
+    folderStaysInside(ops, env.places, batch.root, batch.rootReal, folder);
   try {
     for (const move of [...batch.moves].reverse()) {
       if (move.state !== 'moved' && move.state !== 'planned') continue;
