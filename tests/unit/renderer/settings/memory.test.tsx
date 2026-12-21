@@ -775,10 +775,12 @@ describe('Memory page: forgetting all of it', () => {
     const h = await mount({ handlers: held.handlers });
     await screen.findByText(/A private session is on/);
 
-    h.emit('memory:changed', view({ items: [CAT], private: false }));
+    // As the main process sends it when the session ends (the memory publishes nothing then): the state of the session, and only that.
+    h.emit('guardian:state', { privateSession: false });
 
     await waitFor(() => expect(screen.queryByText(/A private session is on/)).toBeNull());
     expect(forgetButton('my cat is Mo')).toBeEnabled();
+    expect(h.inputsOf('memory:view')).toHaveLength(1);
     h.stop();
   });
 
@@ -820,7 +822,8 @@ describe('Memory page: forgetting all of it', () => {
     await user.click(screen.getByRole('button', { name: 'Forget all' }));
     expect(screen.getByRole('group', { name: /Forget all 2 things/ })).toBeInTheDocument();
 
-    h.emit('memory:changed', view({ items: [CAT, TEA], private: true }));
+    // As the main process sends it when a session begins (the memory publishes nothing then): the state of the session, and only that.
+    h.emit('guardian:state', { privateSession: true });
 
     await waitFor(() => expect(screen.queryByRole('group', { name: /Forget all/ })).toBeNull());
     expect(screen.getByRole('button', { name: 'Forget all' })).toBeDisabled();
@@ -986,6 +989,80 @@ describe('Memory page: forgetting all of it', () => {
     expect(h.inputsOf('memory:view')).toHaveLength(2);
     expect(screen.getByText('my cat is Mo')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Forget all' })).toHaveFocus();
+    h.stop();
+  });
+});
+
+describe('Memory page: a private session that begins or ends while the page is open', () => {
+  // The main process publishes the state of a private session on `guardian:state`, and publishes nothing of the memory at that moment:
+  // that is what these tests emit, and never a `memory:changed`.
+  const NOTE = 'A private session is on: nothing is remembered or forgotten until it ends.';
+
+  it('begins: says that nothing is remembered or forgotten, disables Forget and Forget all, and asks nothing of the memory', async () => {
+    const h = await mount({ handlers: holding([CAT, TEA]).handlers });
+    await screen.findByText('my cat is Mo');
+    expect(screen.queryByText(NOTE)).toBeNull();
+    expect(forgetButton('my cat is Mo')).toBeEnabled();
+
+    h.emit('guardian:state', { privateSession: true });
+
+    expect(await screen.findByText(NOTE)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Forget all' })).toBeDisabled();
+    expect(forgetButton('my cat is Mo')).toBeDisabled();
+    expect(forgetButton('I take tea without sugar')).toBeDisabled();
+    expect(h.inputsOf('memory:view')).toHaveLength(1);
+    h.stop();
+  });
+
+  it('follows each change of the session that comes after another', async () => {
+    const h = await mount({ handlers: holding([CAT]).handlers });
+    await screen.findByText('my cat is Mo');
+
+    h.emit('guardian:state', { privateSession: true });
+    await waitFor(() => expect(forgetButton('my cat is Mo')).toBeDisabled());
+    h.emit('guardian:state', { privateSession: false });
+    await waitFor(() => expect(forgetButton('my cat is Mo')).toBeEnabled());
+    expect(screen.queryByText(NOTE)).toBeNull();
+    h.emit('guardian:state', { privateSession: true });
+
+    await waitFor(() => expect(forgetButton('my cat is Mo')).toBeDisabled());
+    expect(screen.getByText(NOTE)).toBeInTheDocument();
+    h.stop();
+  });
+
+  it('goes by what the main process said last of the session, and not by a view of the memory that is older', async () => {
+    const h = await mount({ handlers: holding([CAT], { private: true }).handlers });
+    await screen.findByText(NOTE);
+
+    h.emit('guardian:state', { privateSession: false });
+    await waitFor(() => expect(forgetButton('my cat is Mo')).toBeEnabled());
+    // A view of the memory that was made while the session was on, and that is heard after it ended.
+    h.emit('memory:changed', view({ items: [CAT, TEA], private: true }));
+
+    expect(await screen.findByText('I take tea without sugar')).toBeInTheDocument();
+    expect(forgetButton('my cat is Mo')).toBeEnabled();
+    expect(forgetButton('I take tea without sugar')).toBeEnabled();
+    expect(screen.queryByText(NOTE)).toBeNull();
+    h.stop();
+  });
+
+  it('goes by what the main process said of the session, even when that is heard before the memory has answered', async () => {
+    const release = gate();
+    const h = await mount({
+      handlers: {
+        'memory:view': async () => {
+          await release.promise;
+          return view({ items: [CAT], private: true });
+        },
+      },
+    });
+
+    h.emit('guardian:state', { privateSession: false });
+    release.open();
+
+    expect(await screen.findByText('my cat is Mo')).toBeInTheDocument();
+    expect(forgetButton('my cat is Mo')).toBeEnabled();
+    expect(screen.queryByText(NOTE)).toBeNull();
     h.stop();
   });
 });

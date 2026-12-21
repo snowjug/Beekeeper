@@ -44,7 +44,7 @@ function useNow(everyMs: number): number {
  */
 export function MemoryBody({ off, focusOnMount }: { off: boolean; focusOnMount: boolean }) {
   const controller = useController();
-  const { view, failed, refresh } = useMemoryView();
+  const { view, privateSession: inPrivateSession, failed, refresh } = useMemoryView();
   const headingId = useId();
   const heading = useRef<HTMLHeadingElement>(null);
   const rows = useRef(new Map<string, HTMLLIElement>());
@@ -57,7 +57,6 @@ export function MemoryBody({ off, focusOnMount }: { off: boolean; focusOnMount: 
   const now = useNow(60_000);
 
   const items = useMemo(() => (view === null ? [] : newestFirst(view.items)), [view]);
-  const inPrivateSession = view?.private ?? false;
 
   useEffect(() => {
     if (takesFocus.current) heading.current?.focus();
