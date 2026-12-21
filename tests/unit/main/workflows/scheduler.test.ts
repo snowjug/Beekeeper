@@ -618,6 +618,70 @@ describe('a wake that is late', () => {
     clock.advanceTo(at('2026-06-10T08:00:00Z'));
     expect(offers).toHaveLength(1);
   });
+
+  // c-cor 083709 F3 (P1): after an offer at 08:00 the clock is put back to 07:59 (a correction of Windows) and the times are worked out again: 08:00 was due once more, and offered twice.
+  describe('after the clock was put back behind a time that was dealt with', () => {
+    it('does not offer the time that was offered again, and waits for the next day', () => {
+      const { clock, scheduler, offers } = setup();
+      scheduler.set([daily('a', '08:00')]);
+      clock.advanceTo(at('2026-06-10T08:00:00Z'));
+      expect(offers).toEqual([due('a', '2026-06-10T08:00:00Z')]);
+
+      clock.time = at('2026-06-10T07:59:00Z');
+      scheduler.rearm();
+      expect(clock.waiting()).toEqual([at('2026-06-11T08:00:00Z')]);
+      clock.advanceTo(at('2026-06-10T08:30:00Z'));
+
+      expect(offers).toHaveLength(1);
+      clock.advanceTo(at('2026-06-11T08:00:00Z'));
+      expect(offers).toEqual([due('a', '2026-06-10T08:00:00Z'), due('a', '2026-06-11T08:00:00Z')]);
+    });
+
+    it('does not deal with a time that was skipped again either', () => {
+      const { clock, scheduler, offers, missed } = setup();
+      scheduler.set([daily('a', '08:00')]);
+      clock.sleep(3 * HOUR + 3 * MINUTE);
+      clock.wake();
+      expect(missed).toEqual([['a', at('2026-06-10T08:00:00Z')]]);
+
+      clock.time = at('2026-06-10T07:59:00Z');
+      scheduler.rearm();
+      clock.advanceTo(at('2026-06-10T08:30:00Z'));
+
+      expect(offers).toEqual([]);
+      expect(missed).toHaveLength(1);
+    });
+
+    it('works the next time of a schedule that repeats out from the last time that was dealt with, and not from the clock that went back', () => {
+      const { clock, scheduler, offers } = setup();
+      scheduler.set([every('e', 10)]);
+      clock.advanceTo(START + 10 * MINUTE);
+      expect(offers).toEqual([due('e', '2026-06-10T05:10:00Z')]);
+
+      clock.time = START;
+      scheduler.rearm();
+
+      expect(clock.waiting()).toEqual([START + 20 * MINUTE]);
+      clock.advanceTo(START + 19 * MINUTE);
+      expect(offers).toHaveLength(1);
+    });
+
+    it('keeps what was dealt with when the same list is handed in again, and begins afresh with a schedule that was changed', () => {
+      const { clock, scheduler, offers } = setup();
+      scheduler.set([daily('a', '08:00')]);
+      clock.advanceTo(at('2026-06-10T08:00:00Z'));
+      clock.time = at('2026-06-10T07:59:00Z');
+
+      scheduler.set([daily('a', '08:00')]);
+      clock.advanceTo(at('2026-06-10T08:30:00Z'));
+      expect(offers).toHaveLength(1);
+
+      clock.time = at('2026-06-10T07:50:00Z');
+      scheduler.set([daily('a', '07:55')]);
+      clock.advanceTo(at('2026-06-10T07:55:00Z'));
+      expect(offers).toEqual([due('a', '2026-06-10T08:00:00Z'), due('a', '2026-06-10T07:55:00Z')]);
+    });
+  });
 });
 
 describe('a change of the zone', () => {

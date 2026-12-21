@@ -361,6 +361,9 @@ All notable changes to Beekeeper are documented here. The format follows
   answer that is streamed: after `calculate 15% of 2400` (360) and a question that a model answered, "copy that" copied `360` and said that it had copied what was on the bar. The text is kept as it is
   written, so that it is what is copied while the answer is still being written and when it ended short (a stop, a failure), and it is not kept for an answer of a conversation that was forgotten (a private
   session that ended) or of a request that a newer one came after.
+- **A time of a workflow that was offered is not offered again when the clock is put back.** After an offer at 08:00 the clock was put back to 07:59 (a correction of Windows, a change of the zone), the next times were worked out again
+  from there, and 08:00 was due once more and offered twice for the same schedule. Each schedule keeps the latest time that was dealt with (offered or skipped as missed), the next time is worked out from the later of the
+  clock and that time, and a list that is handed in again keeps it for a schedule that is as it was (a schedule that was changed begins afresh). Nothing offers workflows yet: the offers are not wired.
 - **A joiner between two letters of Latin is no longer let through as writing that needs it.** A note whose text had `pay` and `load` with a zero-width joiner (U+200D) or non-joiner (U+200C) between them passed the schema of
   the note and the gate (both sides of the joiner are seen), the question showed `payload` (it leaves out what is not seen) and the note that was kept had the joiner in it: a model could carry hidden bits in the joiners
   between ordinary letters, and the approval did not show them. A joiner passes now only where it changes how the text is drawn: between the parts of an emoji of several (a skin tone and the selector of a form are

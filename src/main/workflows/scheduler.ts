@@ -68,8 +68,13 @@ export interface ScheduleSetResult {
 
 interface Entry {
   readonly schedule: Schedule;
-  /** The next time that is due: always after the moment that it was worked out at. */
+  /** The next time that is due: always after the moment that it was worked out at, and after the last time of this schedule that was dealt with. */
   next: number | null;
+  /**
+   * The latest time of this schedule that was dealt with, offered or skipped. A clock that was put back (a correction of Windows, a change of the zone) works the next time out again from
+   * an earlier moment, and without this the time that was offered would be due once more and offered twice (c-cor 083709 F3).
+   */
+  handled: number | null;
 }
 
 /** The order of the ids, as plain text (a code unit after another): the ids that are compared are different, for the list that is kept has none twice. */
@@ -107,7 +112,14 @@ export class WorkflowScheduler {
       const parsed = parseSchedule(candidate);
       if (parsed.ok && !kept.has(parsed.schedule.id)) kept.set(parsed.schedule.id, parsed.schedule);
     }
-    this.entries = [...kept.values()].sort(byId).map((schedule) => ({ schedule, next: null }));
+    // What was dealt with of a schedule that is kept as it was is not dealt with again: a list that is handed in again (the page saves) is not a new schedule.
+    const before = new Map(this.entries.map((entry) => [entry.schedule.id, entry]));
+    this.entries = [...kept.values()].sort(byId).map((schedule) => {
+      const known = before.get(schedule.id);
+      const same =
+        known !== undefined && JSON.stringify(known.schedule) === JSON.stringify(schedule);
+      return { schedule, next: null, handled: same ? known.handled : null };
+    });
     this.recompute();
     this.arm();
     return { kept: this.entries.length, ignored: schedules.length - this.entries.length };
@@ -190,7 +202,11 @@ export class WorkflowScheduler {
       this.logger.error('A workflow schedule could not be worked out', failureForLog(error));
       return;
     }
-    for (const entry of this.entries) entry.next = this.nextOf(entry.schedule, now);
+    for (const entry of this.entries) {
+      // From now, and from the last time that was dealt with when the clock has gone back behind it: that time is not due again.
+      const from = entry.handled === null ? now : Math.max(now, entry.handled);
+      entry.next = this.nextOf(entry.schedule, from);
+    }
   }
 
   private clear(): void {
@@ -254,6 +270,7 @@ export class WorkflowScheduler {
     for (const { entry, at } of due) {
       // An offer that came before in this round may have replaced the list, or dealt with this time itself (through rearm() or resume()).
       if (entry.next !== at || !this.entries.includes(entry)) continue;
+      entry.handled = at;
       entry.next = this.nextOf(entry.schedule, now);
       if (!this.mayOffer()) continue;
       const { id, workflowId } = entry.schedule;
