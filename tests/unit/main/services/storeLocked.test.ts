@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type * as NodeFs from 'node:fs';
 import type { SecretCipher } from '@main/services/secureKeys';
+import { FIRST_LOOK_MS } from '@main/services/backoff';
 import type { ProviderInfo } from '@shared/ai/providers';
 import { emptyUsageFile, monthKeyOf, UsageFileSchema, type UsageFile } from '@shared/ai/usage';
 import type { Logger } from '@shared/logger';
@@ -413,11 +414,12 @@ describe('the notes, the history and the timers, while their files cannot be rea
 
     expect(() => timers.startTimer({ durationMs: 1000 })).toThrow(StoreLockedError);
     expect(timers.list()).toEqual([]);
-    expect(armed).toEqual([]);
+    // Nothing that the file holds is armed, and the one timer that the service has is the one that waits to look at the file again.
+    expect(armed).toEqual([FIRST_LOOK_MS]);
     unlock();
 
     expect(timers.list().map((timer) => timer.label)).toEqual(['tea']);
-    expect(armed).toEqual([60_000]);
+    expect(armed).toEqual([FIRST_LOOK_MS, 60_000]);
   });
 });
 
