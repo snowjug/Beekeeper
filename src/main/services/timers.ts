@@ -195,6 +195,8 @@ export class TimersServiceImpl implements TimersService {
   }
 
   cancel(id: string): boolean {
+    // What stands for a file that cannot be read holds no timer: "no such timer" is not known then (see `JsonStore.assertReadable`).
+    this.store.assertReadable();
     const record = this.find(id);
     if (record === undefined || record.state !== 'running') return false;
     this.disarm(id);
@@ -207,6 +209,7 @@ export class TimersServiceImpl implements TimersService {
   }
 
   cancelAll(): number {
+    this.store.assertReadable();
     const running = this.running();
     if (running.length === 0) return 0;
     const ids = new Set(running.map((record) => record.id));

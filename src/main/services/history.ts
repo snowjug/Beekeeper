@@ -122,6 +122,8 @@ export class HistoryServiceImpl implements HistoryService {
   }
 
   clear(): number {
+    // What stands for a file that cannot be read holds no entry: it is not "nothing to clear" (see `JsonStore.assertReadable`).
+    this.store.assertReadable();
     const count = this.store.get().entries.length;
     if (count > 0) this.store.update((file) => ({ ...file, entries: [] }));
     return count;

@@ -161,11 +161,20 @@ export class JsonStore<T> {
 
   /** Mutates in place (or returns a replacement) and schedules a write. Throws `StoreLockedError` while the file cannot be read. */
   update(mutate: (current: T) => T | void): T {
-    this.mustBeReadable();
+    this.assertReadable();
     const result = mutate(this.value);
     if (result !== undefined) this.value = result;
     this.changed();
     return this.value;
+  }
+
+  /**
+   * Throws `StoreLockedError` while the file cannot be read, when it has been read again if it was not tried a moment ago. For what answers "there is nothing to do" from what the document holds (a clear, a delete, a
+   * cancel): what stands for a file that cannot be read holds nothing, and nothing is known of what the file holds, so "nothing" is no answer to give then, and it is no success to report.
+   */
+  assertReadable(): void {
+    this.recover();
+    if (this.locked) throw new StoreLockedError();
   }
 
   /**
@@ -273,11 +282,6 @@ export class JsonStore<T> {
         );
       }
     }
-  }
-
-  private mustBeReadable(): void {
-    this.recover();
-    if (this.locked) throw new StoreLockedError();
   }
 
   /**

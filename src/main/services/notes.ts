@@ -95,6 +95,8 @@ export function createNotesService(options: NotesServiceOptions): NotesService {
     },
 
     deleteLast() {
+      // What stands for a file that cannot be read has no note: "none" is not known then, and it is not told.
+      store.assertReadable();
       const [latest, ...rest] = store.get().notes;
       if (latest === undefined) return null;
       store.update((file) => ({ ...file, notes: rest }));
@@ -102,6 +104,8 @@ export function createNotesService(options: NotesServiceOptions): NotesService {
     },
 
     clear() {
+      // The same: a count of nothing in the document of a file that cannot be read is no reason to leave the notes that the file holds, and to say that they were cleared.
+      store.assertReadable();
       const count = store.get().notes.length;
       if (count > 0) store.update((file) => ({ ...file, notes: [] }));
       return count;
