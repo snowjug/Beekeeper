@@ -830,6 +830,52 @@ describe('read-only mode', () => {
     expect(service.pendingCount()).toBe(1);
     await expect(service.confirm(questionCard.confirmId)).resolves.toEqual({ status: 'executed' });
   });
+
+  it.each(['workspace', 'file-changes', 'empty-recycle-bin'] as const)(
+    'holds back what changes something (%s) while the mode is on, as it holds back everything but a forgetting and the questions of Guardian',
+    async (action) => {
+      const { service, mode } = withReadOnly();
+      const { request, run } = build({ action });
+      const card = service.request(request);
+      mode.on = true;
+      await expect(service.confirm(card.confirmId)).resolves.toMatchObject({ status: 'failed' });
+      expect(run).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(['clipboard-history', 'workspace-delete'] as const)(
+    'lets a request that only makes Beekeeper forget what it kept (%s) go on while the mode is on: what the user asked to be forgotten can always be',
+    async (action) => {
+      const { service, mode } = withReadOnly();
+      const forgetting = build({ action });
+      const changing = build();
+      const forgettingCard = service.request(forgetting.request);
+      const changingCard = service.request(changing.request);
+      mode.on = true;
+      await expect(service.confirm(forgettingCard.confirmId)).resolves.toEqual({
+        status: 'executed',
+      });
+      expect(forgetting.run).toHaveBeenCalledTimes(1);
+      await expect(service.confirm(changingCard.confirmId)).resolves.toMatchObject({
+        status: 'failed',
+      });
+      expect(changing.run).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(['clipboard-history', 'workspace-delete'] as const)(
+    'does not cancel a request that only makes Beekeeper forget what it kept (%s) when the mode begins',
+    (action) => {
+      const { service, mode, settled } = withReadOnly();
+      const forgetting = service.request(build({ action }).request);
+      const changing = service.request(build().request);
+      mode.on = true;
+      expect(service.cancelChanges()).toBe(1);
+      expect(settled.map((event) => event.confirmId)).toEqual([changing.confirmId]);
+      expect(service.pendingCount()).toBe(1);
+      expect(forgetting.kind).toBe('confirm');
+    },
+  );
 });
 
 describe('with real timers', () => {

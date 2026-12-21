@@ -32,6 +32,7 @@ describe('the switches of the everyday tools', () => {
         'focus',
         'routines',
         'windows',
+        'workspaces',
       ].sort(),
     );
     const stored = parseStoredSettings({ tools: { files: true, focus: true } }).tools;

@@ -20,6 +20,7 @@ import type {
 } from '@shared/hive/tools/windows/types';
 import { silentLogger, type Logger } from '@shared/logger';
 import type { ProbedWindow, WindowProbe } from '../../drive/windows';
+import { createSupervisor } from '../supervision';
 import type { MonitorsPort, Standing, WindowKey, WindowPlacerPort } from './ports';
 
 /** How long "this window" is the window that was in front when the bar was opened. */
@@ -108,12 +109,39 @@ export type UndoOutcome =
     }
   | { ok: false; reason: ArrangeRefusal | 'nothing' | 'stopped' };
 
+export type SnapshotOutcome =
+  | {
+      ok: true;
+      /** The program of each window (the name of its file) and where its frame is, the one on top first. */
+      windows: readonly { app: string; frame: Rect }[];
+      monitors: readonly Monitor[];
+    }
+  | { ok: false; reason: ArrangeRefusal | 'cannot-look' | 'no-windows' | 'stopped' };
+
+/** What a request may say of itself besides what it asks for. */
+export interface ArrangeOptions {
+  /**
+   * The requests that carry the same group, one after another, are put back as one: what a workspace does to the windows of its programs is undone by one "put my windows back", and not by one for each
+   * program. A request of another group, or of none, that came between them starts a batch of its own.
+   */
+  group?: symbol;
+}
+
 export interface WindowArranger {
   /** Why nothing can be arranged now, or null. */
   unavailable(): ArrangeRefusal | null;
   /** Notes the window in front: asked right before the bar is shown. Never throws. */
   noteForeground(): void;
-  arrange(request: ArrangeRequest, signal: AbortSignal): Promise<ArrangeOutcome>;
+  arrange(
+    request: ArrangeRequest,
+    signal: AbortSignal,
+    options?: ArrangeOptions,
+  ): Promise<ArrangeOutcome>;
+  /**
+   * The windows that can be arranged as they stand, the one on top first, with the monitors that they are on: what a workspace is made of ("save my windows as writing"). It changes nothing, and tells
+   * the program and the frame of each window and nothing else: a title is not carried out of the service.
+   */
+  snapshot(signal: AbortSignal): Promise<SnapshotOutcome>;
   /** Puts the windows of the last arrangement back as they were. */
   undo(signal: AbortSignal): Promise<UndoOutcome>;
   /** Whether there is an arrangement to put back. */
@@ -134,6 +162,8 @@ interface Held {
 interface Batch {
   at: number;
   held: Held[];
+  /** What the requests that put it back as one are told to be by (see `ArrangeOptions`). */
+  group?: symbol;
 }
 
 const noop = (): void => undefined;
@@ -176,9 +206,10 @@ const programName = (app: string): string => app.replace(/\.exe$/i, '');
 
 /**
  * Whether a name that was said is the name of a program: it is its name (without ".exe"), or, from three letters on, begins or ends it ("word" for winword.exe, "edge" for msedge.exe) or is in the title of its
- * window, or, from four letters on, is in it. Two letters are only ever the whole name: they would be in too many.
+ * window, or, from four letters on, is in it. Two letters are only ever the whole name: they would be in too many. `byProgram`: the name is one that a program was given and not one that was said, so
+ * the title of a window is not looked in (a name that is in the title of a window of another program is no reason to move that window).
  */
-function named(name: string, window: ProbedWindow): boolean {
+function named(name: string, window: ProbedWindow, byProgram = false): boolean {
   const wanted = squashed(programName(name));
   const app = squashed(programName(window.app ?? ''));
   if (wanted === '' || app === '') return false;
@@ -186,15 +217,14 @@ function named(name: string, window: ProbedWindow): boolean {
   if (wanted.length < 3) return false;
   if (app.startsWith(wanted) || app.endsWith(wanted)) return true;
   if (wanted.length >= 4 && app.includes(wanted)) return true;
-  return squashed(window.title).includes(wanted);
+  return !byProgram && squashed(window.title).includes(wanted);
 }
 
-/** What ends a request that is being worked on when the switch is turned off or read-only mode is turned on: the reason is in the signal. */
-class Halted extends Error {
-  constructor(readonly why: ArrangeRefusal) {
-    super(why === 'off' ? 'Arranging windows was turned off.' : 'Read-only mode was turned on.');
-  }
-}
+/** What a request that was ended says to the calls underneath it. */
+const HALT_WORDS: Readonly<Record<ArrangeRefusal, string>> = {
+  off: 'Arranging windows was turned off.',
+  'read-only': 'Read-only mode was turned on.',
+};
 
 export function createWindowArranger(deps: WindowArrangerDeps): WindowArranger {
   const logger = deps.logger ?? silentLogger;
@@ -208,7 +238,8 @@ export function createWindowArranger(deps: WindowArrangerDeps): WindowArranger {
    */
   let epoch = 0;
   /** The requests that are being worked on: each can be ended on its own by the switch or by read-only mode. */
-  const running = new Set<AbortController>();
+  const supervisor = createSupervisor<ArrangeRefusal>(HALT_WORDS);
+  const supervised = supervisor.run;
 
   /** One request at a time: a second is made when the first is done. */
   const inTurn = <T>(work: () => Promise<T>): Promise<T> => {
@@ -231,9 +262,8 @@ export function createWindowArranger(deps: WindowArrangerDeps): WindowArranger {
     const policy = deps.policy();
     if (!policy.enabled && wasEnabled) forget();
     wasEnabled = policy.enabled;
-    if (!policy.enabled || policy.readOnly) {
-      for (const own of running) own.abort(new Halted(policy.enabled ? 'read-only' : 'off'));
-    }
+    if (!policy.enabled) supervisor.halt('off');
+    else if (policy.readOnly) supervisor.halt('read-only');
     return policy;
   };
 
@@ -242,25 +272,6 @@ export function createWindowArranger(deps: WindowArrangerDeps): WindowArranger {
     if (!policy.enabled) return 'off';
     return policy.readOnly ? 'read-only' : null;
   };
-
-  /**
-   * Works on a request with a signal that ends when the signal of the caller does and when the switch or read-only mode ends it, and says which of the two did (the reason of the second). A
-   * request is told of the switch and of read-only mode through this signal, and looks at them again with `refusal()` right before it asks Windows to change a window.
-   */
-  async function supervised<T>(
-    signal: AbortSignal,
-    work: (signal: AbortSignal, haltedBy: () => ArrangeRefusal | null) => Promise<T>,
-  ): Promise<T> {
-    const own = new AbortController();
-    running.add(own);
-    try {
-      return await work(AbortSignal.any([signal, own.signal]), () =>
-        own.signal.reason instanceof Halted ? own.signal.reason.why : null,
-      );
-    } finally {
-      running.delete(own);
-    }
-  }
 
   const prune = (): void => {
     const limit = deps.now() - BATCH_LIFETIME_MS;
@@ -294,7 +305,9 @@ export function createWindowArranger(deps: WindowArrangerDeps): WindowArranger {
       const missing: string[] = [];
       for (const name of subject.names) {
         const found = candidates.find(
-          (window) => named(name, window) && !windows.some((taken) => taken.id === window.id),
+          (window) =>
+            named(name, window, subject.byProgram === true) &&
+            !windows.some((taken) => taken.id === window.id),
         );
         if (found === undefined) missing.push(name);
         else windows.push(found);
@@ -317,13 +330,19 @@ export function createWindowArranger(deps: WindowArrangerDeps): WindowArranger {
     return { windows: onHome.slice(0, MAX_WINDOWS), missing: [] };
   }
 
-  async function arrange(request: ArrangeRequest, caller: AbortSignal): Promise<ArrangeOutcome> {
+  async function arrange(
+    request: ArrangeRequest,
+    caller: AbortSignal,
+    options: ArrangeOptions = {},
+  ): Promise<ArrangeOutcome> {
     const refused = refusal();
     if (refused !== null) return { ok: false, reason: refused };
     if (caller.aborted) return { ok: false, reason: 'stopped' };
     prune();
     const began = epoch;
-    return supervised(caller, (signal, haltedBy) => arrangeNow(request, signal, haltedBy, began));
+    return supervised(caller, (signal, haltedBy) =>
+      arrangeNow(request, signal, haltedBy, began, options.group),
+    );
   }
 
   async function arrangeNow(
@@ -331,6 +350,7 @@ export function createWindowArranger(deps: WindowArrangerDeps): WindowArranger {
     signal: AbortSignal,
     haltedBy: () => ArrangeRefusal | null,
     began: number,
+    group: symbol | undefined,
   ): Promise<ArrangeOutcome> {
     const listed = await deps.probe.visible(signal);
     // The switch or read-only mode may have turned while the windows were being looked at: nothing is moved then.
@@ -406,7 +426,13 @@ export function createWindowArranger(deps: WindowArrangerDeps): WindowArranger {
     }
     // What was written down is kept only while the stretch of time that it belongs to goes on: the switch turned off, or a private session that ended, while the windows were being moved, lets it go.
     const kept = held.length > 0 && epoch === began;
-    if (kept) batches = [...batches, { at: deps.now(), held }];
+    if (kept) {
+      const last = batches.at(-1);
+      batches =
+        group !== undefined && last?.group === group
+          ? [...batches.slice(0, -1), { at: deps.now(), held: [...last.held, ...held], group }]
+          : [...batches, { at: deps.now(), held, ...(group === undefined ? {} : { group }) }];
+    }
     const halted = results.some((window) => window.result === 'stopped') ? haltedBy() : null;
     return {
       ok: true,
@@ -425,6 +451,28 @@ export function createWindowArranger(deps: WindowArrangerDeps): WindowArranger {
       return standing.state === (target.state === 'maximize' ? 'maximized' : 'minimized');
     }
     return standing.state === 'normal' && near(standing.frame, target.rect, 1);
+  }
+
+  async function snapshot(signal: AbortSignal): Promise<SnapshotOutcome> {
+    if (!policyNow().enabled) return { ok: false, reason: 'off' };
+    if (signal.aborted) return { ok: false, reason: 'stopped' };
+    const listed = await deps.probe.visible(signal);
+    // The switch may have been turned off while the windows were being looked at: nothing is told then.
+    if (!policyNow().enabled) return { ok: false, reason: 'off' };
+    if (listed === null) return { ok: false, reason: 'cannot-look' };
+    const windows: { app: string; frame: Rect }[] = [];
+    for (const window of listed
+      .filter((one) => arrangeable(one, deps.selfPid))
+      .slice(0, MAX_WINDOWS)) {
+      if (signal.aborted) return { ok: false, reason: 'stopped' };
+      const standing = await standingOf(window);
+      if (standing === null || window.app === null) continue;
+      windows.push({ app: window.app, frame: standing.frame });
+    }
+    if (!policyNow().enabled) return { ok: false, reason: 'off' };
+    return windows.length === 0
+      ? { ok: false, reason: 'no-windows' }
+      : { ok: true, windows, monitors: deps.monitors() };
   }
 
   async function undo(caller: AbortSignal): Promise<UndoOutcome> {
@@ -502,7 +550,8 @@ export function createWindowArranger(deps: WindowArrangerDeps): WindowArranger {
       }
     },
 
-    arrange: (request, signal) => inTurn(() => arrange(request, signal)),
+    arrange: (request, signal, options) => inTurn(() => arrange(request, signal, options)),
+    snapshot,
     undo: (signal) => inTurn(() => undo(signal)),
     hasUndo: () => {
       policyNow();

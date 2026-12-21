@@ -1,0 +1,625 @@
+/**
+ * Workspaces (TO-11): a name for a few things that are opened together, an app, a file or a web page, each app with the place of the screen that its window goes to. This is the one place that decides
+ * what is kept and what is opened, for the commands of the bar, the page of Settings and, later, a task's tool, so that no way in can leave a rule out.
+ *
+ * What is kept is the person's own list: it can be looked at, changed and taken away whatever the switch and read-only mode say (a Forget button works in every mode), and nothing is ever kept that is not a
+ * workspace (`WorkspaceSchema`). Starting one, and making one of the windows on the screen, are held to the switch and to read-only mode: they are looked at right before each thing that is opened, as the
+ * windows are (c-sec 202915 F1), and a request that is under way is ended when either turns. Nothing is ever closed, and nothing is opened in place of what was named: an app that is not found, or that
+ * cannot be told from another, is said so.
+ */
+import {
+  MAX_WORKSPACES,
+  WorkspaceItemSchema,
+  WorkspaceSchema,
+  shownApp,
+  workspaceKey,
+  type Workspace,
+  type WorkspaceItem,
+} from '@shared/hive/tools/workspaces/model';
+import { captureItems, programsLeftOut } from '@shared/hive/tools/workspaces/capture';
+import type { Snap } from '@shared/hive/tools/windows/types';
+import { failureForLog } from '@shared/failure';
+import { silentLogger, type Logger } from '@shared/logger';
+import { StoreLockedError } from '@shared/storeLocked';
+import { parseSafeExternalUrl } from '@shared/url';
+import { decideLaunch } from '../../../commands/apps-web/open-app';
+import { createSupervisor } from '../supervision';
+import type { WindowArranger } from '../windows/service';
+import type { AppMatchRef, InstalledAppRef, OpenPorts, WorkspaceStorePort } from './ports';
+
+/** How many apps a name is looked for among. */
+const APP_LOOKUP_LIMIT = 8;
+/** How long, and how often, a window that a program is opening is waited for before it is given its place. */
+const WINDOW_POLL_MS = 500;
+const WINDOW_WAIT_MS = 10_000;
+
+export type WorkspaceRefusal = 'off' | 'read-only';
+
+export interface WorkspacesPolicy {
+  /** The switch of Settings > Tools that is for arranging windows and for workspaces. */
+  enabled: boolean;
+  /** Read-only mode of Settings > Guardian. */
+  readOnly: boolean;
+}
+
+export interface WorkspacesDeps {
+  store: WorkspaceStorePort;
+  /** The arranging of windows, which gives the apps of a workspace their places and tells which windows are on the screen. Absent: places are not given, and a workspace cannot be made of the screen. */
+  windows?: WindowArranger;
+  /** Asked again at every call, so that a switch takes effect at once. */
+  policy: () => WorkspacesPolicy;
+  /** Whether a private session is on: a workspace is not made of the programs that are open while one is, since that would keep a record of what was done. */
+  isPrivate: () => boolean;
+  /** Makes the id of a workspace that is kept for the first time. */
+  newId: () => string;
+  /** The wait between two looks for a window. */
+  sleep?: (ms: number) => Promise<void>;
+  logger?: Logger;
+}
+
+export type SaveFailure = 'invalid' | 'too-many' | 'exists' | 'unknown' | 'locked';
+
+export type SaveOutcome =
+  | { ok: true; workspace: Workspace; replaced: boolean }
+  | { ok: false; reason: SaveFailure; message?: string };
+
+export type RemoveOutcome =
+  { ok: true; workspace: Workspace } | { ok: false; reason: 'unknown' | 'locked' };
+
+export type CaptureOutcome =
+  | {
+      ok: true;
+      workspace: Workspace;
+      replaced: boolean;
+      /** How many programs with a window did not fit: a workspace holds at most as many as `MAX_ITEMS`. */
+      left: number;
+    }
+  | {
+      ok: false;
+      reason:
+        | WorkspaceRefusal
+        | SaveFailure
+        /** The arranging of windows, which looks at the windows, is off (it has its own switch). */
+        | 'windows-off'
+        /** A private session is on, or began or ended while the windows were looked at: nothing is kept of what is open. */
+        | 'private'
+        | 'cannot-look'
+        | 'no-windows'
+        | 'stopped';
+    };
+
+export type ItemResultKind =
+  | 'opened'
+  /** Nothing that is installed comes to the name. */
+  | 'not-found'
+  /** The name comes to more than one app, or to none that comes close enough: nothing was opened. */
+  | 'unclear'
+  /** The file or the page may not be opened (the tools for files are off, the address is not https...): `why` says. */
+  | 'refused'
+  | 'failed'
+  /** It was not reached: the switch, read-only mode or a stop came first. */
+  | 'stopped';
+
+export interface ItemResult {
+  item: WorkspaceItem;
+  result: ItemResultKind;
+  /** For a file that the files service would not open: what it said. For an address that is not one: "address". */
+  why?: string;
+}
+
+export type SlotResultKind =
+  | 'placed'
+  /** No window of the program was seen in time. */
+  | 'no-window'
+  | 'not-arranged'
+  /** The arranging of windows is off (it has its own switch): the program was started and its window was left where it is. */
+  | 'windows-off'
+  | 'stopped';
+
+export interface SlotResult {
+  app: string;
+  slot: Snap;
+  result: SlotResultKind;
+}
+
+export type StartOutcome =
+  | {
+      ok: true;
+      workspace: Workspace;
+      items: readonly ItemResult[];
+      slots: readonly SlotResult[];
+      /** The switch was turned off, or read-only mode was turned on, while it was being started: what was not reached was left as it was. */
+      halted?: WorkspaceRefusal;
+    }
+  | {
+      ok: false;
+      reason:
+        | WorkspaceRefusal
+        | 'unknown'
+        | 'stopped'
+        /** It is not what the person was asked about: the workspace was changed, or the switch or the mode turned, since. */
+        | 'changed';
+    };
+
+/** What a person was asked about, which is what a yes to the question starts: the workspace as it was shown, and the stretch of time (see `Workspaces.session`) that it was shown in. */
+export interface AskedAbout {
+  workspace: Workspace;
+  session: number;
+}
+
+export interface Workspaces {
+  /** Why a workspace cannot be started or made of the screen now: the switch is off, or read-only mode is on. Null when it can. */
+  unavailable(): WorkspaceRefusal | null;
+  /** The file cannot be read now: nothing can be changed, and what is listed is not all that is kept. */
+  ready(): boolean;
+  list(): readonly Workspace[];
+  /** The workspace that a name is, in any case and with any spaces between the words. */
+  find(name: string): Workspace | null;
+  /** Keeps a workspace: a new one, or the one that `id` names changed. */
+  save(input: unknown, options?: { replace?: boolean }): SaveOutcome;
+  remove(id: string): RemoveOutcome;
+  /** Makes a workspace of the windows that are on the screen, and keeps it. */
+  capture(
+    name: string,
+    ports: Pick<OpenPorts, 'findApps'>,
+    signal: AbortSignal,
+    options?: { replace?: boolean },
+  ): Promise<CaptureOutcome>;
+  /**
+   * Starts a workspace. `asked` is what a yes is given to: the workspace is started only when it is that, as it is kept now, and when the switch and the mode have not turned off since
+   * (`changed` otherwise), so that a yes to a question that is old, or to the preview of a workspace that was edited meanwhile, opens nothing.
+   */
+  start(
+    id: string,
+    ports: OpenPorts,
+    signal: AbortSignal,
+    asked?: AskedAbout,
+  ): Promise<StartOutcome>;
+  /** Counts the stretches of time in which workspaces may be started: it goes up whenever the switch or read-only mode is seen to forbid them, and when a private session begins or ends. */
+  session(): number;
+  /** Whether what was written is on the disk: the file follows a change within a moment, and a person who is told that it is gone should be told the truth. */
+  flush(): Promise<boolean>;
+  /** A private session ended. */
+  endPrivateSession(): void;
+  /** The switch, read-only mode or a private session may have turned: what is being started is ended when it must be. */
+  refresh(): void;
+}
+
+const HALT_WORDS: Readonly<Record<WorkspaceRefusal, string>> = {
+  off: 'Workspaces were turned off.',
+  'read-only': 'Read-only mode was turned on.',
+};
+
+const noop = (): void => undefined;
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+const KEYS = new Set(['id', 'name', 'items']);
+
+export function createWorkspaces(deps: WorkspacesDeps): Workspaces {
+  const logger = deps.logger ?? silentLogger;
+  const sleep =
+    deps.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+  const supervisor = createSupervisor<WorkspaceRefusal>(HALT_WORDS);
+  let queue: Promise<void> = Promise.resolve();
+  /** What a question that was put to the person belongs to: it moves on whenever the switch or the mode forbids workspaces, and whenever a private session begins or ends. */
+  let epoch = 0;
+  /** Counts the private sessions that began or ended: a capture of the windows that was under way is not kept over one. */
+  let privateEpoch = 0;
+  let wasPrivate = deps.isPrivate();
+
+  /** One start at a time: a second is made when the first is done. */
+  const inTurn = <T>(work: () => Promise<T>): Promise<T> => {
+    const turn = queue.then(work);
+    queue = turn.then(noop, noop);
+    return turn;
+  };
+
+  /** The policy as it is now, and whatever is being started is ended every time that it is seen to forbid it. */
+  const refusal = (): WorkspaceRefusal | null => {
+    const policy = deps.policy();
+    if (!policy.enabled) {
+      epoch += 1;
+      supervisor.halt('off');
+      return 'off';
+    }
+    if (policy.readOnly) {
+      epoch += 1;
+      supervisor.halt('read-only');
+      return 'read-only';
+    }
+    return null;
+  };
+
+  /** A private session that began or ended since it was last looked at ends a stretch of time. */
+  const privateNow = (): boolean => {
+    const now = deps.isPrivate();
+    if (now !== wasPrivate) {
+      wasPrivate = now;
+      privateEpoch += 1;
+    }
+    return now;
+  };
+
+  const list = (): readonly Workspace[] => deps.store.read().workspaces;
+
+  const find = (name: string): Workspace | null => {
+    const key = workspaceKey(name);
+    return key === '' ? null : (list().find((one) => workspaceKey(one.name) === key) ?? null);
+  };
+
+  /** Writes the document, or says that the file cannot be written now. */
+  function write(workspaces: readonly Workspace[]): boolean {
+    try {
+      deps.store.write({ version: 1, workspaces: [...workspaces] });
+      return true;
+    } catch (error) {
+      if (!(error instanceof StoreLockedError)) {
+        logger.warn('The workspaces could not be written', failureForLog(error));
+      }
+      return false;
+    }
+  }
+
+  function save(input: unknown, options: { replace?: boolean } = {}): SaveOutcome {
+    if (!deps.store.ready()) return { ok: false, reason: 'locked' };
+    if (!isRecord(input) || !Object.keys(input).every((key) => KEYS.has(key))) {
+      return { ok: false, reason: 'invalid' };
+    }
+    const current = list();
+    let target: Workspace | undefined;
+    if (input['id'] !== undefined) {
+      target = current.find((one) => one.id === input['id']);
+      if (target === undefined) return { ok: false, reason: 'unknown' };
+    }
+    const parsed = WorkspaceSchema.safeParse({
+      id: target?.id ?? deps.newId(),
+      name: input['name'],
+      items: input['items'],
+    });
+    if (!parsed.success) {
+      return {
+        ok: false,
+        reason: 'invalid',
+        message: parsed.error.issues[0]?.message ?? 'not a workspace',
+      };
+    }
+    const key = workspaceKey(parsed.data.name);
+    const sameName = current.find((one) => workspaceKey(one.name) === key);
+    if (sameName !== undefined && sameName.id !== target?.id) {
+      if (target !== undefined || options.replace !== true) return { ok: false, reason: 'exists' };
+      target = sameName;
+    }
+    if (target === undefined && current.length >= MAX_WORKSPACES) {
+      return { ok: false, reason: 'too-many' };
+    }
+    const workspace: Workspace = { ...parsed.data, id: target?.id ?? parsed.data.id };
+    const next =
+      target === undefined
+        ? [...current, workspace]
+        : current.map((one) => (one.id === target?.id ? workspace : one));
+    if (!write(next)) return { ok: false, reason: 'locked' };
+    return { ok: true, workspace, replaced: target !== undefined };
+  }
+
+  function remove(id: string): RemoveOutcome {
+    if (!deps.store.ready()) return { ok: false, reason: 'locked' };
+    const gone = list().find((one) => one.id === id);
+    if (gone === undefined) return { ok: false, reason: 'unknown' };
+    if (!write(list().filter((one) => one.id !== id))) return { ok: false, reason: 'locked' };
+    return { ok: true, workspace: gone };
+  }
+
+  /**
+   * The name that the person knows an app by, for a program that was seen in a window: the name of the installed app whose shortcut leads to that program, so that what is kept reads as "Word" and not as
+   * "winword", and is found by that name when it is started. The name of the program itself when no installed app leads to it (or when the name of the app is not one that a workspace can hold).
+   */
+  async function knownAs(
+    item: WorkspaceItem,
+    ports: Pick<OpenPorts, 'findApps'>,
+  ): Promise<WorkspaceItem> {
+    if (item.kind !== 'app') return item;
+    try {
+      const matches = await ports.findApps(item.app, APP_LOOKUP_LIMIT);
+      const led = matches.filter(({ app }) => app.kind === 'shortcut' && app.program === item.app);
+      const names = new Set(led.map(({ app }) => app.key));
+      const [first] = led;
+      if (first === undefined || names.size !== 1) return item;
+      const renamed = WorkspaceItemSchema.safeParse({ ...item, app: first.app.name });
+      return renamed.success ? renamed.data : item;
+    } catch {
+      return item;
+    }
+  }
+
+  async function capture(
+    name: string,
+    ports: Pick<OpenPorts, 'findApps'>,
+    caller: AbortSignal,
+    options: { replace?: boolean } = {},
+  ): Promise<CaptureOutcome> {
+    const refused = refusal();
+    if (refused !== null) return { ok: false, reason: refused };
+    // Which programs are open is a record of what was done: a private session keeps none.
+    if (privateNow()) return { ok: false, reason: 'private' };
+    const windows = deps.windows;
+    if (windows === undefined) return { ok: false, reason: 'windows-off' };
+    if (!WorkspaceSchema.shape.name.safeParse(name).success)
+      return { ok: false, reason: 'invalid' };
+    if (!deps.store.ready()) return { ok: false, reason: 'locked' };
+    if (find(name) !== null && options.replace !== true) return { ok: false, reason: 'exists' };
+    if (caller.aborted) return { ok: false, reason: 'stopped' };
+    const began = privateEpoch;
+    /**
+     * Nothing is kept when the switch or the mode forbids workspaces, or when a private session is on, or began or ended, since the capture began. (A switch that went off and on is no case of its own: every
+     * look that sees it off ends the request that is under way, which is stopped then.)
+     */
+    const unchanged = (): CaptureOutcome | null => {
+      const turned = refusal();
+      if (turned !== null) return { ok: false, reason: turned };
+      return privateNow() || privateEpoch !== began ? { ok: false, reason: 'private' } : null;
+    };
+    return supervisor.run(caller, async (signal): Promise<CaptureOutcome> => {
+      const looked = await windows.snapshot(signal);
+      const changed = unchanged();
+      if (changed !== null) return changed;
+      if (!looked.ok) {
+        return {
+          ok: false,
+          reason: looked.reason === 'off' ? 'windows-off' : looked.reason,
+        };
+      }
+      const items: WorkspaceItem[] = [];
+      const captured = captureItems(looked.windows, looked.monitors);
+      // Windows of programs that no workspace may name (a name with a colon or a slash) leave nothing to keep: that is no fault of the name that was given.
+      if (captured.length === 0) return { ok: false, reason: 'no-windows' };
+      for (const item of captured) {
+        if (signal.aborted) return { ok: false, reason: 'stopped' };
+        items.push(await knownAs(item, ports));
+      }
+      const again = unchanged();
+      if (again !== null) return again;
+      if (signal.aborted) return { ok: false, reason: 'stopped' };
+      const saved = save({ name, items }, { replace: options.replace === true });
+      return saved.ok
+        ? { ...saved, left: programsLeftOut(looked.windows, captured) }
+        : { ok: false, reason: saved.reason };
+    });
+  }
+
+  /** The app that a name comes to and may be opened for it: one that is told by the program that its shortcut leads to, else the one that the name is clearly of. */
+  function chosenApp(
+    item: Extract<WorkspaceItem, { kind: 'app' }>,
+    matches: readonly AppMatchRef[],
+  ): { kind: 'launch'; match: AppMatchRef } | { kind: 'unclear' } | { kind: 'none' } {
+    const name = shownApp(item.app);
+    const wanted = name.toLowerCase();
+    const led = matches.filter(({ app }) => app.kind === 'shortcut' && app.program === wanted);
+    const [only] = led;
+    if (only !== undefined && new Set(led.map(({ app }) => app.key)).size === 1) {
+      return { kind: 'launch', match: only };
+    }
+    const decision = decideLaunch(name, led.length > 0 ? led : matches);
+    if (decision.kind === 'launch') return { kind: 'launch', match: decision.match };
+    return decision.kind === 'choose' ? { kind: 'unclear' } : { kind: 'none' };
+  }
+
+  /** The program by which the windows of an app that was started are found: the one that its shortcut leads to, else the name that the workspace holds. */
+  const programOf = (
+    app: InstalledAppRef,
+    item: Extract<WorkspaceItem, { kind: 'app' }>,
+  ): string =>
+    app.kind === 'shortcut' && typeof app.program === 'string' && app.program !== ''
+      ? app.program
+      : shownApp(item.app);
+
+  async function openItem(
+    item: WorkspaceItem,
+    ports: OpenPorts,
+    signal: AbortSignal,
+  ): Promise<ItemResult & { program?: string }> {
+    try {
+      switch (item.kind) {
+        case 'app': {
+          const matches = await ports.findApps(shownApp(item.app), APP_LOOKUP_LIMIT);
+          if (signal.aborted || refusal() !== null) return { item, result: 'stopped' };
+          const chosen = chosenApp(item, matches);
+          if (chosen.kind === 'none') return { item, result: 'not-found' };
+          if (chosen.kind === 'unclear') return { item, result: 'unclear' };
+          const lastLook = (): void => {
+            // The last word, asked right before the program is started: the switch and the mode are looked at again.
+            if (refusal() !== null || signal.aborted)
+              throw new Error('It was ended before it was started.');
+          };
+          // The look is handed on. A guard that stands over the system calls (read-only mode) puts a look of its own in its place, and what is left of the time before the program is started is covered by the
+          // signal, which is ended by the supervisor the moment the switch or the mode turns, and which `launchApp` honours until the program is started.
+          await ports.launchApp(chosen.match.app, signal, lastLook);
+          return { item, result: 'opened', program: programOf(chosen.match.app, item) };
+        }
+        case 'file': {
+          const answer = await ports.openFile(item.path, signal, () =>
+            Promise.resolve(refusal() === null && !signal.aborted),
+          );
+          if (!answer.ok) return { item, result: 'refused', why: answer.reason };
+          return { item, result: answer.value ? 'opened' : 'failed' };
+        }
+        case 'url': {
+          const url = parseSafeExternalUrl(item.url);
+          if (url === null || url.protocol !== 'https:') {
+            return { item, result: 'refused', why: 'address' };
+          }
+          return { item, result: (await ports.openUrl(url.href)) ? 'opened' : 'failed' };
+        }
+      }
+    } catch (error) {
+      logger.warn('Something of a workspace could not be opened', failureForLog(error));
+      return { item, result: 'failed' };
+    }
+  }
+
+  /**
+   * Gives the windows of the apps that were started their places, waiting for the programs to open them. They are looked for together, every half second, and for ten seconds in all (not ten for each
+   * program), and only by the name of the program that each was started as: the title of a window is not looked in, so that a window of another program is not moved for a word in its title.
+   * What is done is put back by one "put my windows back".
+   */
+  async function placeAll(
+    wanted: readonly { app: string; program: string; slot: Snap }[],
+    arranger: WindowArranger | undefined,
+    signal: AbortSignal,
+  ): Promise<SlotResult[]> {
+    const done = new Map<number, SlotResult>();
+    const settle = (index: number, kind: SlotResultKind): void => {
+      const one = wanted[index];
+      if (one !== undefined) done.set(index, { app: one.app, slot: one.slot, result: kind });
+    };
+    const ordered = (): SlotResult[] =>
+      wanted.flatMap((_unused, index) => {
+        const one = done.get(index);
+        return one === undefined ? [] : [one];
+      });
+    if (wanted.length === 0) return [];
+    if (arranger === undefined) {
+      wanted.forEach((_unused, index) => settle(index, 'not-arranged'));
+      return ordered();
+    }
+    const group = Symbol('workspace');
+    for (let waited = 0; ; waited += WINDOW_POLL_MS) {
+      for (const [index, one] of wanted.entries()) {
+        if (done.has(index)) continue;
+        if (refusal() !== null || signal.aborted) {
+          settle(index, 'stopped');
+          continue;
+        }
+        const outcome = await arranger.arrange(
+          {
+            operation: { kind: 'snap', where: one.slot },
+            subject: { kind: 'apps', names: [one.program], byProgram: true },
+          },
+          signal,
+          { group },
+        );
+        if (outcome.ok) {
+          // A window that was not reached because the arranging was ended says so itself (the switch of the windows, the mode, a stop of the person or the switch of the workspaces ended it): none of them is Windows refusing to move it.
+          const cut = outcome.windows.some(({ result }) => result === 'stopped');
+          if (outcome.halted === 'off') settle(index, 'windows-off');
+          else if (cut) settle(index, 'stopped');
+          else {
+            const there = outcome.windows.every(
+              ({ result }) => result === 'moved' || result === 'unchanged',
+            );
+            settle(index, there ? 'placed' : 'not-arranged');
+          }
+        } else if (outcome.reason === 'off') settle(index, 'windows-off');
+        else if (outcome.reason === 'read-only' || outcome.reason === 'stopped') {
+          settle(index, 'stopped');
+        } else if (outcome.reason !== 'no-windows') settle(index, 'not-arranged');
+      }
+      if (done.size === wanted.length) break;
+      if (waited >= WINDOW_WAIT_MS) {
+        wanted.forEach((_unused, index) => {
+          if (!done.has(index)) settle(index, 'no-window');
+        });
+        break;
+      }
+      await sleep(WINDOW_POLL_MS);
+    }
+    return ordered();
+  }
+
+  async function run(
+    workspace: Workspace,
+    ports: OpenPorts,
+    signal: AbortSignal,
+    haltedBy: () => WorkspaceRefusal | null,
+  ): Promise<StartOutcome> {
+    const items: ItemResult[] = [];
+    const programs = new Map<number, string>();
+    let stopped = false;
+    for (const [index, item] of workspace.items.entries()) {
+      // The last word before something is opened: the switch, read-only mode and a stop are looked at again, as any of them may have come since the start began.
+      if (stopped || refusal() !== null || signal.aborted) {
+        stopped = true;
+        items.push({ item, result: 'stopped' });
+        continue;
+      }
+      const { program, ...opened } = await openItem(item, ports, signal);
+      // What came of an item after the switch, the mode or a stop took effect is not its own failure: it was not reached.
+      if (opened.result !== 'opened' && (refusal() !== null || signal.aborted)) {
+        stopped = true;
+        items.push({ item, result: 'stopped' });
+        continue;
+      }
+      if (program !== undefined) programs.set(index, program);
+      items.push(opened);
+    }
+    const wanted: { app: string; program: string; slot: Snap }[] = [];
+    for (const [index, item] of workspace.items.entries()) {
+      if (item.kind !== 'app' || item.slot === undefined || items[index]?.result !== 'opened')
+        continue;
+      wanted.push({
+        app: shownApp(item.app),
+        program: programs.get(index) ?? shownApp(item.app),
+        slot: item.slot,
+      });
+    }
+    const slots = await placeAll(wanted, deps.windows, signal);
+    const ended =
+      items.some(({ result }) => result === 'stopped') ||
+      slots.some(({ result }) => result === 'stopped');
+    const halted = ended ? haltedBy() : null;
+    return { ok: true, workspace, items, slots, ...(halted === null ? {} : { halted }) };
+  }
+
+  /** Whether two workspaces are the same: the same name and the same items in the same order. */
+  const same = (one: Workspace, other: Workspace): boolean =>
+    one.id === other.id && JSON.stringify(one) === JSON.stringify(other);
+
+  function start(
+    id: string,
+    ports: OpenPorts,
+    caller: AbortSignal,
+    asked?: AskedAbout,
+  ): Promise<StartOutcome> {
+    return inTurn(async () => {
+      const refused = refusal();
+      if (refused !== null) return { ok: false, reason: refused };
+      const workspace = list().find((one) => one.id === id);
+      if (workspace === undefined) return { ok: false, reason: 'unknown' };
+      if (
+        asked !== undefined &&
+        (asked.session !== session() || !same(workspace, asked.workspace))
+      ) {
+        return { ok: false, reason: 'changed' };
+      }
+      if (caller.aborted) return { ok: false, reason: 'stopped' };
+      return supervisor.run(caller, (signal, haltedBy) => run(workspace, ports, signal, haltedBy));
+    });
+  }
+
+  function session(): number {
+    privateNow();
+    return epoch + privateEpoch;
+  }
+
+  return {
+    unavailable: refusal,
+    ready: () => deps.store.ready(),
+    list,
+    find,
+    save,
+    remove,
+    flush: () => deps.store.flush(),
+    capture,
+    start,
+    session,
+    endPrivateSession() {
+      privateEpoch += 1;
+      wasPrivate = deps.isPrivate();
+    },
+    refresh() {
+      refusal();
+      privateNow();
+    },
+  };
+}

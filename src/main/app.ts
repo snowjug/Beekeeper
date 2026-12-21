@@ -84,6 +84,12 @@ import { holdQuitForEngine, screenEngineStop } from './hive/drive/stopping';
 import { registerHiveHandlers } from './hive/handlers';
 import { presentTasks } from './hive/presenter';
 import { createQueen, type Queen } from './hive/queen/queen';
+import {
+  emptyWorkspaces,
+  parseWorkspacesFile,
+  workspaceStoreOver,
+} from './hive/tools/workspaces/store';
+import type { WorkspacesFile } from '@shared/hive/tools/workspaces/model';
 import { createSealedStorage } from './hive/tools/clipboard/sealed';
 import { createHiveTools } from './hive/tools/compose';
 import { createWebTools } from './hive/web/tools';
@@ -856,6 +862,14 @@ export function bootstrap(mainDir: string): AppContext {
     parse: parseJournalFile,
     logger,
   });
+  // The workspaces of the user (a name for a few apps, files and pages that are opened together): a document of the user data folder with what the user wrote or what was taken from the screen (names of
+  // programs, paths of files, addresses of pages), never the text of a document. A file that is not one is put aside by the store and not written over.
+  const workspacesFile = new JsonStore<WorkspacesFile>({
+    filePath: join(paths.userData, 'workspaces.json'),
+    defaults: emptyWorkspaces,
+    parse: parseWorkspacesFile,
+    logger,
+  });
   // The windows that can be seen, and where windows are put, for the everyday tools: the window in front when a copy is made, and the windows that are arranged. Loaded when asked, except the one
   // that is asked about the window in front right before the bar is shown, which is loaded at the start (the answer cannot wait for it).
   const toolsWindowProbe = createLazyWindowProbe({
@@ -920,6 +934,14 @@ export function bootstrap(mainDir: string): AppContext {
       placer: windowPlacer,
       monitors: createElectronMonitors(),
       selfPid: process.pid,
+      logger,
+    },
+    // Workspaces (Settings > Tools, off until the user turns it on): kept in a document of the user data folder. What a workspace opens is asked of the services of the bar when it is started, and the windows
+    // that it arranges are those of the arranging of windows above.
+    workspaces: {
+      store: workspaceStoreOver(workspacesFile),
+      isPrivate: () => privateSession.isOn(),
+      newId: randomUUID,
       logger,
     },
   });
@@ -1151,6 +1173,7 @@ export function bootstrap(mainDir: string): AppContext {
     notesStore.flushSync();
     timersStore.flushSync();
     usageStore.flushSync();
+    workspacesFile.flushSync();
   };
   flushWhenTheSessionEnds({
     windows: () => BrowserWindow.getAllWindows(),

@@ -1180,6 +1180,28 @@ architecture is built around "renderers cannot do anything the main process has 
   apps (as no direct command does: they are the words of the user); a task will arrange windows with a tool that names them and asks Guardian for its own step (`window.arrange`, low, asked like any step that
   changes something), which is not built. What it does not do: it does not close, focus, type into or click a window, it does not see a window of another desktop or a minimized one (it lists the windows that can be
   seen), and it does not move a window that Windows keeps from being moved. Nothing here has been run on Windows.
+- **Everyday tools (HiveTools): workspaces.** A workspace is a name for at most 8 items that open together: a program (by name, with an optional place for its window), a file (by a full path of a drive) and a web page
+  (https only, no name and password in it). It has its own switch (Settings > Tools > Start workspaces, off), not the one of arranging windows, and is ended by one service
+  (`src/main/hive/tools/workspaces/service.ts`) that the bar and the page of Settings end in, which looks at the switch and at read-only mode again right before each item is opened, gives every call the signal of a
+  supervisor that is ended the moment either turns (as the windows service does: c-sec 202915 F1), and tells what it did not reach. A start is asked about first, and the yes carries what the question showed: the
+  workspace as it was and a counter that moves whenever the switch or the mode forbade workspaces and whenever a private session began or ended, so that a workspace that was edited since, or a question from before the
+  switch went off and on, opens nothing (`changed`). What a program is opened by is its name: the installed app that comes to it is found right before it is started by the rules of "open <app>" (a shortcut that leads to
+  that program wins, else the one app that the name clearly is; two that it comes to equally, or none, open nothing), and never a path or a command line, and the services of a command put the guard of read-only mode's last look over
+  the call of `launchApp` (replacing the caller's own), so the service asks its own look right before the call as well and hands the supervised signal on. This is not frozen at the question: an app that was
+  installed between the question and the yes can change which app a name comes to, within those rules. A file is opened by the files tool (inside the user's folders, kinds that are not programs, the switch of "Look for files",
+  Guardian's permission, read-only mode, and a last word asked as the last thing before it is handed over: that tool checks its own gate first and then awaits the caller's word, so a word that took real time could see the
+  switch revoked meanwhile (a known gap of that tool, which is not reachable here: the service's word resolves in the same tick)), and a page by the browser of the user after the address is checked again. Nothing is ever closed. The windows are found by the program that was started (a title is never
+  looked in), the top window of each program only, and are put back by one undo; a program that already had a window may be given its top window, not necessarily a new one (a launch returns no process). Making a workspace
+  of the open windows reads only the program and the frame of each (never a title), needs both switches, and is refused in a private session and when one begins or ends while it looks. The list is `workspaces.json`
+  (versioned, checked by a strict schema on every read, written atomically by the store of documents; a file that cannot be read locks the list and is never written over, one that is not valid is put aside); the page of
+  Settings is the only window that may list, keep or delete (`workspaces:*`, settings role), each call is validated again by the service, an id is made and never taken from a call, and names are one line of plain text with no
+  character that cannot be seen. Deleting from the bar asks first, deleting from Settings does not, and both work in read-only mode and while the switch is off (what a person asks to forget can be forgotten). What it does not
+  do: it does not close or focus a window, type or click, run a command line or a script, or open a file outside the user's folders; Beekeeper's guard for apps and its never-touch list are for tasks, not for the words of the
+  user in the bar, and a task will not start a workspace in one step (it will open the items one by one with their own tools, each asked of Guardian), which is not built. The words "open … workspace" are taken by
+  this command whatever the switch says, so that they are not taken from opening an app: when the switch is off, or no workspace is called so, they are handed to the other commands exactly as the engine would
+  have chosen without this one (so "open citrix workspace" opens the app), after the check of read-only mode that was made for the words as a start; this adds no authority, since what runs then is the command
+  that would have run. A compromised assistant window can submit a request and
+  press a confirm button as it can for every question of the bar. Nothing here has been run on Windows.
 - **Updates** come from GitHub Releases over HTTPS through `electron-updater` (and are disabled for the
   portable build). Releases are **not code signed**, so Windows SmartScreen shows a warning on first
   run ("More info" > "Run anyway"). Verify downloads against the release page.

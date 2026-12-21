@@ -2463,6 +2463,38 @@ and it lists the two manual checks of TO-10 that are about a program that runs a
 17. A window on its own desktop or full screen. Put a video full screen (F11) and `snap this window left`: it is not arranged (a window that fills the screen with no title is not one that can be told) or it is arranged and
     comes back; write down what the bar said, and whether the video went on playing.
 
+### TO-11: Custom workspace presets
+
+Set-up: the packaged app on a Windows 11 PC, **Start workspaces**, **Arrange my windows** and **Look for files and folders** switched on in Settings > Tools (all off at a fresh install). Notepad, Calculator (a program of the Store) and a
+browser installed; a second monitor for step 12. Nothing of this was run on Windows when it was written. TO-11 asks Windows for nothing of its own: where a window goes is the placer of TO-10 (its five automatic checks are in
+`npm run verify:windows`), a program is started by the same launcher as "open notepad", a file by the files tool and a page by the browser, so this list has no automatic check of its own.
+
+1. Off means off. In a fresh install say `list my workspaces`: the bar says "Workspaces are off" and where to turn it on. With only **Arrange my windows** on it says the same, and `%APPDATA%\Beekeeper\workspaces.json` does not exist until something is kept.
+   `start my writing workspace` is answered as opening an app is (it looks for an app called "writing workspace" and says that there is none), and the card "Workspaces are off" comes after it. If an app with "workspace" in its name is installed
+   (for example Citrix Workspace), `open citrix workspace` opens it with the switch off, and with the switch on when no workspace is called citrix; when one is, the bar asks "Start the citrix workspace?" first.
+2. Making one. Put Notepad on the left half and Calculator on the right third (`snap this window to the left half`, `snap this window to the right third`), keep the browser where it is, and say `save my windows as writing`: the card says
+   "Saved the writing workspace" and names the programs as the Start menu knows them ("Notepad", "Calculator"), each with its place when it is in one; a window that is minimized, or on another desktop, is not kept, and the card says so. Open `workspaces.json`: the names
+   of programs, the places and nothing else, no title of a window and no name of a file that was open (open a file called `passwords-2026.txt` in Notepad first and look for the name).
+3. Starting it. Close all three programs and say `start my writing workspace`: a card lists what will open and a question asks "Start the writing workspace?"; nothing has opened. Press **Start it**: the three open one after the other, Notepad lands
+   on the left half and Calculator on the right third (it may keep a size of its own: the card then says so), and the card says "Opened the writing workspace". One `put my windows back` puts both windows back where they were.
+4. A program that is open already. Open Notepad with two windows (two files) and start the workspace: write down which Notepad window moved (the one on top should), and whether the other stayed. Say `put my windows back`: it is back.
+5. An app that is not there. In Settings > Tools > Workspaces change the workspace and add the program `excel` (not installed): the card says "no installed app comes to that name" and everything else opens. Name a program that two shortcuts come to equally
+   (for example two versions of the same program): the card says that more than one app comes to that name and opens none.
+6. A file and a page. Add a **File** item with the full path of a document in Documents and a **Web page** item `https://example.com/`: the file opens in the program that Windows has for it, the page in the browser that you chose. Turn **Look for files and folders**
+   off: the card says that looking for files is off and the file is not opened (the rest is). A path outside your folders (`C:\Windows\win.ini`), a path on another computer (`\\server\share\a.txt`) and a file of a kind that is a program (`.exe`, `.lnk`) are not opened.
+7. The stop. Start a workspace of several programs that are slow to start and press Escape twice (or say `stop`): no program is started after it, the card says that it was stopped and what was opened, and what was opened stays open. Nothing is closed by Beekeeper.
+8. The switch and the mode while it runs. Start the workspace and turn **Start workspaces** off in Settings at once: it stops, and the card says that workspaces were turned off while it was done. Do the same with read-only mode (Settings > Guardian): "Read-only mode was turned on while this was done".
+   Ask for the workspace, turn the switch off and on again, then press **Start it**: nothing opens and the card says that it changed after you were asked.
+9. A window that is slow. Start a workspace with a program whose window takes several seconds (a large program): its place is given when the window comes, for ten seconds in all for every program together; a window that did not come in that time is named in the card ("I did not see its window").
+   With **Arrange my windows** off, the programs open and the card says that arranging windows is off, so each window was left where it is.
+10. Replacing and deleting. Say `save my windows as writing` again: it asks "Replace the writing workspace?" and replaces it only after **Replace it** (the name keeps its capitals). `delete the writing workspace` asks "Delete the writing workspace?" and, after **Delete it**, the workspace is gone from Settings;
+    the programs and files that it opened are untouched. With read-only mode on, deleting works and the other two are refused. Delete one in Settings > Tools > Workspaces: it asks once and is gone at once.
+11. A private session (GU-14). `save my windows as private-test` says that a private session is on and keeps nothing; `start my writing workspace` works as usual.
+12. Two monitors (one at 150%, one at 100%). Start a workspace whose programs are on both: each window is put in its place on the monitor that it opens on, and the card says nothing of a failure; write down where each landed. Move Notepad to the other monitor, start again: it goes to the same place of that monitor.
+13. A file that cannot be read. Open `workspaces.json` in a program that keeps it open and shut to others (a backup or an antivirus scan does so for a moment): `list my workspaces` says that Beekeeper cannot use the workspaces right now, Settings says that they cannot be read, and nothing is written over the file.
+    When the program lets go it all works again. A file that is not JSON (quit Beekeeper, put `{` in it, start it): the file is put aside as `workspaces.json.corrupt-<time>`, there are no workspaces, and a new one can be kept.
+14. History. After `start my writing workspace` the History of the bar lists what you typed and the first card ("The writing workspace opens 3 things"), and never a path, an address or a title of a window; Beekeeper's log holds no name of a file or address either.
+
 ## HiveGuardian: action previews and rollback
 
 ### GU-18: Action previews and supported rollback mechanisms
