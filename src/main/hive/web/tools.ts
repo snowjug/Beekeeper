@@ -22,8 +22,13 @@ export const FETCH_TOOL = 'fetch_page';
 
 /** The most characters of the words of a page that the model is shown. */
 export const PAGE_CHARS = 8_000;
-/** What the executor lets the model see of the result: the words of the page, the title and a line of the tool's own. */
+/** What the executor lets the model see of the result: the words of the page, the title and a line of the tool's own. The executor hides what it hides first, and cuts after, saying how much it cut. */
 const OBSERVATION_CHARS = PAGE_CHARS + 1_000;
+/**
+ * How far the words of a page are read: further than the model is shown, so that a card number or a key that stands across the cut is whole when the executor hides it, and is not left as a piece that
+ * no longer looks like one. The page is said to go on only where this is cut.
+ */
+const READ_CHARS = OBSERVATION_CHARS + 1_500;
 
 /** What `plan` leaves for the module: the address that was checked, and nothing else. */
 const FetchSlots = z.object({ url: z.string().min(1).max(MAX_PAGE_URL_CHARS) }).strict();
@@ -141,8 +146,8 @@ export function createWebTools(deps: WebToolsDeps): ToolFamily {
         }
         const host = new URL(url).hostname;
         const page = MARKUP.test(got.contentType)
-          ? htmlToText(got.body, { base: url, maxChars: PAGE_CHARS })
-          : plainToText(got.body, PAGE_CHARS);
+          ? htmlToText(got.body, { base: url, maxChars: READ_CHARS })
+          : plainToText(got.body, READ_CHARS);
         const header = `Page: ${page.title === '' ? host : `${page.title} (${host})`}`;
         const goesOn =
           page.truncated || got.truncated

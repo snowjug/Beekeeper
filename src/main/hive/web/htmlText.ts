@@ -186,6 +186,14 @@ const oneLine = (text: string, limit: number): string => {
   return words.length > limit ? words.slice(0, limit).trimEnd() : words;
 };
 
+/** Where a piece of `text` that begins at `from` and is meant to end at `to` ends: not inside an entity that is cut off (`&#x4E`), and not in the middle of a character of two units. */
+function pieceEnd(text: string, from: number, to: number): number {
+  if (to >= text.length) return text.length;
+  const entity = text.lastIndexOf('&', to - 1);
+  if (entity > from && to - entity <= 12) return entity;
+  return /[\ud800-\udbff]/.test(text[to - 1] ?? '') ? to - 1 : to;
+}
+
 /** Text that is cut at a number of characters, not in the middle of a character of two units. */
 function cut(text: string, limit: number): string {
   if (text.length <= limit) return text;
@@ -386,9 +394,18 @@ function readTag(html: string, from: number): Tag | null {
   return null;
 }
 
-/** Whether a style hides what is in it from a reader: gone, invisible, of no size, clear, or put far off the page. */
+/** Nothing, as a size is written: 0, 0.0, .0, 00. */
+const ZERO = '(?:0+(?:\\.0*)?|\\.0+)';
+// Nothing is nothing in any unit: what follows the number may be a unit or the end, but not a digit or a point that goes on with it.
+const NO_FONT_SIZE = new RegExp(`(?:^|;)font-size:${ZERO}(?![\\d.])`);
+const NO_OPACITY = new RegExp(`(?:^|;)opacity:${ZERO}(?![\\d.])`);
+const NO_WIDTH = new RegExp(`(?:^|;)(?:max-)?width:${ZERO}(?![\\d.])`);
+const NO_HEIGHT = new RegExp(`(?:^|;)(?:max-)?height:${ZERO}(?![\\d.])`);
+
+/** Whether a style hides what is in it from a reader: gone, invisible, of no size, clear, or put far off the page. The comments of a style are not part of it (a browser leaves them out). */
 function hidesBy(style: string): boolean {
   const css = style
+    .replace(/\/\*[\s\S]*?(?:\*\/|$)/g, '')
     .toLowerCase()
     .replace(/!important/g, '')
     .replace(/\s+/g, '');
@@ -396,14 +413,14 @@ function hidesBy(style: string): boolean {
   if (/(?:^|;)display:none/.test(css) || /(?:^|;)visibility:(?:hidden|collapse)/.test(css)) {
     return true;
   }
-  if (/(?:^|;)font-size:0(?:px|em|rem|pt|%)?(?![\d.])/.test(css)) return true;
-  if (/(?:^|;)opacity:0(?:\.0+)?(?![\d.])/.test(css)) return true;
+  if (NO_FONT_SIZE.test(css)) return true;
+  if (NO_OPACITY.test(css)) return true;
   if (/(?:^|;)color:transparent/.test(css)) return true;
   if (/(?:^|;)(?:left|right|top|bottom):-\d{4,}/.test(css)) return true;
   if (/(?:^|;)text-indent:-\d{4,}/.test(css)) return true;
   if (/(?:^|;)clip:rect\(0(?:px)?,?0(?:px)?,?0(?:px)?,?0(?:px)?\)/.test(css)) return true;
-  const noWidth = /(?:^|;)(?:max-)?width:0(?:px)?(?![\d.])/.test(css);
-  const noHeight = /(?:^|;)(?:max-)?height:0(?:px)?(?![\d.])/.test(css);
+  const noWidth = NO_WIDTH.test(css);
+  const noHeight = NO_HEIGHT.test(css);
   const clipped = /(?:^|;)overflow:hidden/.test(css);
   return (noWidth && noHeight) || ((noWidth || noHeight) && clipped);
 }
@@ -427,10 +444,24 @@ function addressOf(href: string, base: string | undefined): string | null {
   }
 }
 
+/** The elements whose content is text and not elements: it is read to their own closing tag, so that a closing tag that is written in it is not one of an element that holds them. */
+const TEXT_ELEMENTS = new Set([
+  'script',
+  'style',
+  'textarea',
+  'title',
+  'xmp',
+  'iframe',
+  'noembed',
+  'noframes',
+  'noscript',
+]);
+
 /**
  * Where the closing tag of an element that is read as it stands (a script, a title) is: the first one, whatever the case and whatever stands before its `>`. Where there is none, the end of the
- * page. For an element that may hold one of its own name (`nests`) it is the first one that no inner element has opened for: what is behind the first closing tag of a template that holds a
- * template is still inside the outer one, as a browser has it, and is not words.
+ * page. For an element that may hold one of its own name (`nests`) the markup in it is read tag by tag and the closing tag is the one that no inner element has opened for, as a browser has it:
+ * what is behind the first closing tag of a template that holds a template is still inside the outer one, and a closing tag that is written in a value, a comment or a script of what is inside is not
+ * one. Everything is read once, forwards.
  */
 function closingOf(
   html: string,
@@ -438,24 +469,52 @@ function closingOf(
   from: number,
   nests = false,
 ): { from: number; after: number } {
-  const marks = new RegExp(`<(/?)${name}(?=[\\s/>])`, 'gi');
-  marks.lastIndex = from;
-  let depth = 1;
-  for (let found = marks.exec(html); found !== null; found = marks.exec(html)) {
-    if (found[1] === '/') {
-      depth -= 1;
-      if (depth > 0) continue;
-      const end = html.indexOf('>', marks.lastIndex);
-      return { from: found.index, after: end === -1 ? html.length : end + 1 };
-    }
-    if (!nests) continue;
-    // An inner one is read to the end of its tag, so that a value that has a tag in it is not taken for one; the markup that ends inside it has no closing tag after.
-    const inner = readTag(html, found.index);
-    if (inner === null) break;
-    marks.lastIndex = inner.end;
-    if (!(inner.selfClosing && FOREIGN.has(name))) depth += 1;
+  const over = { from: html.length, after: html.length };
+  if (!nests) {
+    const closing = new RegExp(`</${name}(?=[\\s/>])`, 'gi');
+    closing.lastIndex = from;
+    const found = closing.exec(html);
+    if (found === null) return over;
+    const end = html.indexOf('>', closing.lastIndex);
+    return { from: found.index, after: end === -1 ? html.length : end + 1 };
   }
-  return { from: html.length, after: html.length };
+  let depth = 1;
+  let at = from;
+  for (;;) {
+    const open = html.indexOf('<', at);
+    if (open === -1) return over;
+    if (html.startsWith('<!--', open)) {
+      const close = html.indexOf('-->', open + 4);
+      if (close === -1) return over;
+      at = close + 3;
+      continue;
+    }
+    const next = html[open + 1] ?? '';
+    if (next === '!' || next === '?') {
+      const close = html.indexOf('>', open + 2);
+      if (close === -1) return over;
+      at = close + 1;
+      continue;
+    }
+    if (!/[A-Za-z/]/.test(next)) {
+      at = open + 1;
+      continue;
+    }
+    // A tag is read to its end, so that a value that has a tag in it is not taken for one; the markup that ends inside a tag has no closing tag after it.
+    const tag = readTag(html, open);
+    if (tag === null) return over;
+    at = tag.end;
+    if (tag.name === name) {
+      if (tag.closing) {
+        depth -= 1;
+        if (depth === 0) return { from: open, after: tag.end };
+      } else if (!(tag.selfClosing && FOREIGN.has(name))) {
+        depth += 1;
+      }
+    } else if (!tag.closing && TEXT_ELEMENTS.has(tag.name)) {
+      at = closingOf(html, tag.name, at).after;
+    }
+  }
 }
 
 /** The markup that was cut off, without the start of a tag that the cut left half written (what was never finished is not words). */
@@ -472,6 +531,9 @@ export function htmlToText(html: string, options: HtmlOptions = {}): PageText {
   const unseen = new Unseen();
   const open: Open[] = [];
   const counts = new Map<string, number>();
+  // The address that a link is read against: the one of the page, or the first base that the page gives.
+  let base = options.base;
+  let baseGiven = false;
   let hiddenFrom = -1;
   let preDepth = 0;
   let links = 0;
@@ -482,10 +544,16 @@ export function htmlToText(html: string, options: HtmlOptions = {}): PageText {
       unseen.add(raw);
       return;
     }
-    const room = writer.room * 4 + 64;
-    const piece = decodeEntities(raw.length > room ? raw.slice(0, room) : raw);
-    if (preDepth > 0) writer.verbatim(piece);
-    else writer.words(piece);
+    // Taken in pieces, each as long as what can still be written might need (an entity takes up to ten signs for one) and none ending inside an entity, until the words fit or the text is read:
+    // what is left of a text that holds blanks and entities is not thrown away unread.
+    let from = 0;
+    while (from < raw.length && !writer.full) {
+      const to = pieceEnd(raw, from, from + writer.room * 12 + 64);
+      const piece = decodeEntities(raw.slice(from, to));
+      if (preDepth > 0) writer.verbatim(piece);
+      else writer.words(piece);
+      from = to;
+    }
   };
 
   const popTo = (index: number): void => {
@@ -558,6 +626,15 @@ export function htmlToText(html: string, options: HtmlOptions = {}): PageText {
     // and `<div hidden/>` opens an element that is hidden.
     const selfClosing = tag.selfClosing && (FOREIGN.has(tag.name) || (counts.get('math') ?? 0) > 0);
 
+    if (tag.name === 'base' && !baseGiven && tag.attributes.has('href')) {
+      const given = addressOf(tag.attributes.get('href') ?? '', base);
+      if (given !== null) {
+        base = given;
+        baseGiven = true;
+      }
+      continue;
+    }
+
     if (tag.name === 'title') {
       const closing = closingOf(source, 'title', at);
       if (title === null) {
@@ -584,7 +661,9 @@ export function htmlToText(html: string, options: HtmlOptions = {}): PageText {
 
     const hides =
       tag.attributes.has('hidden') ||
-      tag.attributes.get('aria-hidden')?.trim().toLowerCase() === 'true' ||
+      decodeEntities(tag.attributes.get('aria-hidden') ?? '')
+        .trim()
+        .toLowerCase() === 'true' ||
       hidesBy(decodeEntities(tag.attributes.get('style') ?? ''));
     const tooltip = tag.attributes.get('title') ?? tag.attributes.get('aria-label');
     if (tooltip !== undefined) unseen.add(tooltip);
@@ -594,7 +673,7 @@ export function htmlToText(html: string, options: HtmlOptions = {}): PageText {
         const entry: Open = { name: tag.name };
         const address =
           tag.name === 'a' && !hides && hiddenFrom < 0
-            ? addressOf(tag.attributes.get('href') ?? '', options.base)
+            ? addressOf(tag.attributes.get('href') ?? '', base)
             : null;
         if (address !== null) entry.link = { from: writer.out.length, address };
         if (hides && hiddenFrom < 0) hiddenFrom = open.length;

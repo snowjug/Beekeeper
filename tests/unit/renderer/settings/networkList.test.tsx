@@ -37,6 +37,7 @@ const TITLE_OF: Readonly<Record<string, string>> = {
   'ElevenLabs (optional)': 'ElevenLabs (optional)',
   'Your own language models (optional)': 'Your own language models (optional)',
   'Tasks with several steps (optional)': 'Tasks with several steps (optional)',
+  'Reading web pages for a task (optional)': 'Reading web pages for a task (optional)',
   'Documents on a file server': 'Documents on a file server',
   'Internet checks of the PC doctor (optional)': 'Internet checks of the PC doctor (optional)',
 };
@@ -76,6 +77,22 @@ describe('the list of what can use the internet, in Settings > Privacy', () => {
     expect(text).toContain('the address that you typed for that model');
     expect(text).toContain('A model on this PC keeps them here');
     expect(text).toContain('"Keep questions on this PC" keeps them away from a model in the cloud');
+  });
+
+  it('says that a task that reads a web page asks first with the whole address, sends nothing but the request, and gives the words of the page to the model that plans it', () => {
+    const group = shown();
+    const item = within(group).getByText('Reading web pages for a task (optional)').closest('li');
+    expect(item).not.toBeNull();
+    const text = item?.textContent ?? '';
+    expect(text).toContain('Let tasks read web pages');
+    expect(text).toContain('the whole address in the question');
+    expect(text).toContain('its path and its query can carry words');
+    expect(text).toContain('never one of this PC or of a network');
+    expect(text).toContain('no cookie, no sign-in, no referrer');
+    expect(text).toContain('The words of the page go to the model that plans the task');
+    expect(text).toContain(
+      '"Keep questions on this PC" does not keep the request for the page away',
+    );
   });
 
   it('says that what a task reads (a window, a picture of the screen) goes to the model that plans it, and leaves this PC with a model in the cloud', () => {
