@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { UndoBatch } from '@main/hive/tools/files/changes/types';
+import type { FileFacts, UndoBatch } from '@main/hive/tools/files/changes/types';
 import { FakeOps } from '../../support/fakeOps';
 import {
   changesWorld,
@@ -8,6 +8,7 @@ import {
   KB,
   messyDownloads,
   NOW,
+  OWN_DATA,
   type ChangesWorld,
 } from '../../support/changesHarness';
 
@@ -375,5 +376,188 @@ describe('a yes to putting a change back is for the change that it was asked abo
       ok: true,
       restored: 4,
     });
+  });
+});
+
+/**
+ * A disk on which a folder can be made a link after the files were put in it: what is asked about the folder itself says that it is a link (or only where it really leads), while a
+ * file at its old path is still found there, as Windows finds it through a junction.
+ */
+class Relinked extends FakeOps {
+  private readonly asLink = new Set<string>();
+  private readonly leads = new Map<string, string>();
+
+  /** The folder is a link to `target` now. */
+  junction(path: string, target: string): this {
+    this.asLink.add(this.key(path));
+    this.leads.set(this.key(path), target);
+    return this;
+  }
+
+  /** The folder is still a folder, but where it really is has changed. */
+  moveReally(path: string, real: string): this {
+    this.leads.set(this.key(path), real);
+    return this;
+  }
+
+  override async facts(path: string): Promise<FileFacts | null> {
+    const found = await super.facts(path);
+    return found !== null && this.asLink.has(this.key(path)) ? { ...found, kind: 'other' } : found;
+  }
+
+  override realpath(path: string): Promise<string | null> {
+    const real = this.leads.get(this.key(path));
+    return real === undefined ? super.realpath(path) : Promise.resolve(real);
+  }
+}
+
+describe('putting back from a folder that is not what it was when the files were put in it', () => {
+  async function world(strategy: 'kind' | 'kind-and-month' = 'kind') {
+    const w = changesWorld({ ops: new Relinked() });
+    const ops = w.ops as Relinked;
+    messyDownloads(ops);
+    const plan = await w.changes.plan({ folder: 'downloads', strategy }, 'user', w.signal);
+    if (!plan.ok) throw new Error(`no plan: ${plan.reason}`);
+    const done = await w.changes.apply(plan.plan.id, 'user', w.signal);
+    if (!done.ok) throw new Error(`no apply: ${done.reason}`);
+    const moved: string[] = [];
+    ops.onCall = (call, path) => {
+      if (call === 'move') moved.push(path);
+    };
+    return { w, ops, moved };
+  }
+
+  it.each<[string, (ops: Relinked) => void]>([
+    [
+      'a link now',
+      (ops) => {
+        ops.junction(`${DOWNLOADS}\\Images`, 'D:\\Elsewhere\\Images');
+      },
+    ],
+    [
+      'a folder that leads out of the folder that was sorted',
+      (ops) => {
+        ops.moveReally(`${DOWNLOADS}\\Images`, 'D:\\Elsewhere\\Images');
+      },
+    ],
+    [
+      'a folder that leads into a place that Guardian protects',
+      (ops) => {
+        ops.moveReally(`${DOWNLOADS}\\Images`, `${OWN_DATA}\\Images`);
+      },
+    ],
+    [
+      'a folder that leads into the folder that was sorted itself',
+      (ops) => {
+        ops.moveReally(`${DOWNLOADS}\\Images`, DOWNLOADS);
+      },
+    ],
+  ])(
+    'leaves the files of a folder that is %s where they are, and puts back the others',
+    async (_what, change) => {
+      const { w, ops, moved } = await world();
+      change(ops);
+      const result = await undoLast(w);
+      expect(result).toMatchObject({ ok: true, restored: 5, left: 2 });
+      // Nothing was read of those files and nothing was moved: not so much as asked.
+      expect(moved.filter((path) => path.includes('\\Images\\'))).toEqual([]);
+      expect(ops.has(`${DOWNLOADS}\\Images\\holiday.jpg`)).toBe(true);
+      expect(ops.has(`${DOWNLOADS}\\holiday.jpg`)).toBe(false);
+      expect(ops.has(`${DOWNLOADS}\\Q3 report.docx`)).toBe(true);
+    },
+  );
+
+  it('leaves the files of a folder that Guardian protects, even one that is a folder of the folder that was sorted, and puts back the others', async () => {
+    const { w, ops, moved } = await world();
+    w.protectedList.push(`${DOWNLOADS}\\Images`);
+    expect(await undoLast(w)).toMatchObject({ ok: true, restored: 5, left: 2 });
+    expect(moved.filter((path) => path.includes('\\Images\\'))).toEqual([]);
+    expect(ops.has(`${DOWNLOADS}\\Images\\holiday.jpg`)).toBe(true);
+  });
+
+  it('looks at each folder once, however many files are in it', async () => {
+    const { w, ops } = await world();
+    const asked: string[] = [];
+    ops.onCall = (call, path) => {
+      if (call === 'realpath') asked.push(path);
+    };
+    await undoLast(w);
+    expect(asked.filter((path) => path === `${DOWNLOADS}\\Images`)).toHaveLength(1);
+  });
+
+  it('leaves the files of a folder that leads out, when only the folder above the one that they are in does (a sorting by kind and by month)', async () => {
+    const { w, ops, moved } = await world('kind-and-month');
+    ops.junction(`${DOWNLOADS}\\Images`, 'D:\\Elsewhere\\Images');
+    const result = await undoLast(w);
+    expect(result).toMatchObject({ ok: true, restored: 5, left: 2 });
+    expect(moved.filter((path) => path.includes('\\Images\\'))).toEqual([]);
+  });
+
+  it('refuses a record that names a place outside the folder that was sorted, however it came to be one', async () => {
+    const w = changesWorld();
+    const { ops } = w;
+    const a = ops.file(`${DOWNLOADS}\\Documents\\a.docx`, KB, NOW - 1000);
+    const b = ops.file('C:\\Windows\\b.docx', KB, NOW - 1000);
+    const c = ops.file(`${DOWNLOADS}\\Documents\\Deeper\\c.docx`, KB, NOW - 1000);
+    const d = ops.file(`${DOWNLOADS}\\Documents\\d.docx`, KB, NOW - 1000);
+    // A folder that is empty and is not in the folder that was sorted, which the record says that the sorting made.
+    ops.folder(`${DOCUMENTS}\\Empty`);
+    const move = (id: string, from: string, to: string) => ({
+      from,
+      to,
+      was: { id, sizeBytes: KB, modifiedAt: NOW - 1000 },
+      state: 'moved' as const,
+    });
+    const tampered: UndoBatch = {
+      id: 'tampered',
+      at: NOW,
+      kind: 'organize',
+      root: DOWNLOADS,
+      rootReal: DOWNLOADS,
+      madeFolders: [`${DOCUMENTS}\\Empty`],
+      moves: [
+        // goes back to somewhere that is not the folder that was sorted
+        move(a, `${DOCUMENTS}\\a.docx`, `${DOWNLOADS}\\Documents\\a.docx`),
+        // comes from outside of the folder that was sorted
+        move(b, `${DOWNLOADS}\\b.docx`, 'C:\\Windows\\b.docx'),
+        // goes back to a folder inside the folder that was sorted, and not to the folder itself
+        move(
+          c,
+          `${DOWNLOADS}\\Documents\\Deeper\\up.docx`,
+          `${DOWNLOADS}\\Documents\\Deeper\\c.docx`,
+        ),
+        // an honest one
+        move(d, `${DOWNLOADS}\\d.docx`, `${DOWNLOADS}\\Documents\\d.docx`),
+      ],
+      state: 'done',
+    };
+    await w.journal.begin(tampered);
+    const result = await undoLast(w);
+    expect(result).toMatchObject({ ok: true, restored: 1, left: 3 });
+    expect(ops.pathOf(d)).toBe(`${DOWNLOADS}\\d.docx`);
+    expect(ops.pathOf(a)).toBe(`${DOWNLOADS}\\Documents\\a.docx`);
+    expect(ops.pathOf(b)).toBe('C:\\Windows\\b.docx');
+    expect(ops.pathOf(c)).toBe(`${DOWNLOADS}\\Documents\\Deeper\\c.docx`);
+    // And what the record says that the sorting made is not taken away when it is not in the folder that was sorted.
+    expect(ops.has(`${DOCUMENTS}\\Empty`)).toBe(true);
+  });
+
+  it('still puts back from a folder that is where it was, whichever way the folder that was sorted is spelled', async () => {
+    const real = 'D:\\Data\\Downloads';
+    class Aliased extends FakeOps {
+      override async realpath(path: string): Promise<string | null> {
+        const found = await super.realpath(path);
+        if (found === null) return null;
+        const base = this.key(DOWNLOADS);
+        const key = this.key(found);
+        return key === base || key.startsWith(`${base}\\`)
+          ? `${real}${found.slice(DOWNLOADS.length)}`
+          : found;
+      }
+    }
+    const w = changesWorld({ ops: new Aliased() });
+    messyDownloads(w.ops);
+    await sorted(w);
+    expect(await undoLast(w)).toMatchObject({ ok: true, restored: 7, left: 0 });
   });
 });

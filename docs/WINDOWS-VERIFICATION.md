@@ -1891,7 +1891,8 @@ file that is only in the cloud (OneDrive: right-click > **Free up space**). Noth
    sorting made are gone (`Old stuff` was never touched). `undo the sorting` again says that there is nothing to undo.
 4. A file that is not as the sorting left it: sort again, and then put a new file called `budget.xlsx` in Downloads and undo. The sorted `budget.xlsx` stays in `Spreadsheets` (its old place is taken), the new file is
    not touched, the card says that 1 file stayed ("changed since, or the old place is taken"), and the other eight are back. Sort again and delete `Images\photo café.JPG` before the undo: the card says that 1 file
-   stayed, and nothing else is changed.
+   stayed, and nothing else is changed. Sort again, move `Downloads\Documents` into another folder of the same drive (outside Downloads) and make a junction in its old place with `mklink /J` (the new place is
+   its target): `undo the sorting` puts back the files of the other folders, leaves what is in the junction where it is (the card says that those files stayed), and does not read or move anything through the junction.
 5. A name that is taken: put `Report 2026.pdf` in Downloads again, with an older file `Documents\Report 2026.pdf` already in place, and `organize my downloads by type`: the line of `Documents` has no "new folder"
    (it is there already), and after **Move the files** the file is called `Report 2026 (2).pdf` in it, and the older file is as it was. `report 2026.PDF` and `Report 2026.pdf` are the same name (Windows does not tell
    the case): the second one is numbered in the same way.

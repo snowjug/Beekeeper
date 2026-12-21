@@ -294,7 +294,7 @@ export function createFileChanges(deps: FileChangesDeps): FileChanges {
           }
           let restored = 0;
           try {
-            const undone = await undoBatch(applyEnv, batch, signal);
+            const undone = await undoBatch({ ...applyEnv, places: deps }, batch, signal);
             restored = undone.restored;
             return { ok: true, ...undone };
           } finally {

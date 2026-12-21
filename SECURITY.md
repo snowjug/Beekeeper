@@ -867,8 +867,10 @@ architecture is built around "renderers cannot do anything the main process has 
   that lets it be undone (every move as `planned`, saved as it goes and at the end, so that a change that was cut off by a power failure can still be undone from what the disk says);
   when either cannot be written nothing is moved. The emergency stop, and every reason to hold (the switch turned off, Guardian's permission to use files, read-only mode), end the
   run between two files, and a hold that goes away does not use up a plan. Undo is only for you (there is no tool of a model for it), is held to the same rules, is written to the
-  audit log first, and puts a file back only if it is the file that was moved (by its identity) and its old place is empty; what it cannot put back stays where it is, and the folders
-  that the change made are taken away only when empty. The record is on the disk (`file-changes.json`: paths, sizes, dates and identities, never contents) for the last 20 sorts and 30
+  audit log first, and puts a file back only if it is the file that was moved (by its identity), its old place is empty, and the folder that it is in is still a plain folder of the folder that was
+  sorted (each folder from the sorted one inwards is a folder and no link, and where it really is lies inside the sorted folder and in no place that Guardian protects: a junction that took the
+  place of a folder, after the sorting, leads nowhere); what the record names outside the sorted folder is not touched; what it cannot put back stays where it is, and the folders
+  that the change made are taken away only when empty, and only when they are still plain folders of the sorted one. The record is on the disk (`file-changes.json`: paths, sizes, dates and identities, never contents) for the last 20 sorts and 30
   days, and in a private session in memory only. The audit log gets the number of files and the name of the folder, never the name of a file (and no words in a private session); what the
   bar says is written from the plan and the answers of the engine, a name of a file is in a code span and never markup, and what the disk said (an error message) is never shown. What it
   does not do: it does not watch a folder (nothing moves without a preview and a yes), it does not move files between drives, it does not sort the folders that are inside the folder,
