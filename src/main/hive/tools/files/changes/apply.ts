@@ -152,11 +152,15 @@ export async function applyOrganizePlan(
     // Whatever ended the loop, the record says what was done. A folder that this change made and that nothing was put in is taken away again, unless a stop or a reason to hold has come: nothing
     // on the disk is changed after that, and the record still names the folder, so that the undo takes it away.
     for (const path of [...batch.madeFolders].reverse()) {
+      if (!proceed()) break;
       const relative = win32.relative(plan.root, path).toLowerCase();
       const holdsFiles = [...filled].some(
         (folder) => folder === relative || folder.startsWith(`${relative}\\`),
       );
-      if (!holdsFiles && proceed() && (await ops.removeFolderIfEmpty(path)) === 'removed') {
+      if (holdsFiles) continue;
+      const removal = await ops.removeFolderIfEmpty(path, proceed);
+      if (removal === 'held') break;
+      if (removal === 'removed') {
         batch.madeFolders = batch.madeFolders.filter((made) => made !== path);
       }
     }
@@ -245,7 +249,9 @@ export async function undoBatch(
       for (const path of [...batch.madeFolders].reverse()) {
         // Only a folder that is still a plain folder of the folder that was sorted: the record may not make the engine take away a folder anywhere else. And not once a stop or a reason to
         // hold has come: nothing on the disk is changed after that.
-        if ((await stays(path)) && proceed()) await ops.removeFolderIfEmpty(path);
+        if (!proceed()) break;
+        if (!(await stays(path))) continue;
+        if ((await ops.removeFolderIfEmpty(path, proceed)) === 'held') break;
       }
     }
   } finally {
