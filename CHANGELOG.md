@@ -21,6 +21,15 @@ All notable changes to Beekeeper are documented here. The format follows
   the times that it asked which one you meant for the same words, and the browser that you open most when none is remembered. Nothing is used until you press **Use it**: then Beekeeper opens that app without asking when you
   say those words (the card says why; a task of the Queen is never given it), and you can change it, stop it or forget it. **Remember it as my browser** makes the memory keep the browser as if you had said it. Unit-tested,
   never run on Windows.
+- **Beekeeper points out memories that use nearly the same words (ME-13).** Under the list in Settings > Memory, two memories that use the same words, or three of every four of all their words, are listed side by
+  side with when each was kept, and the page says that they may say the same thing twice or the opposite of one another. Nothing is merged, edited or forgotten by Beekeeper: you forget the one that you do not need. It is made
+  by the Settings window from the list that it already shows, and nothing of it is kept or sent. Unit-tested, never run on Windows.
+- **What Beekeeper learned is tidied once a day, and the page says what was done (ME-13, with the same switch).** While "Learn from how I use Beekeeper" is on, once a day (and when you press **Tidy up now** under
+  **Tidying up** in Settings > Memory, which asks first), tasks that ended more than 30 days before the newest thing that Beekeeper kept are folded into the totals of their month (kept for 24 months), and apps, folders and
+  picks that were last used more than 90 days before it are forgotten; what you decided is never aged. A list says what each tidying did, in fixed words with a date and a count and no name, and can be cleared; forgetting a
+  part takes its lines with it. It is the newest thing kept that sets the age and not the clock of the PC, there is no timer while learning is off, nothing is tidied in a private session, no model is used, and no memory that
+  you asked Beekeeper to keep is read, changed or forgotten. The page is also told of a change without a view being made (it asks again), so that nothing of the memory is read for a page that did not ask. Unit-tested,
+  never run on Windows.
 - **One emergency stop (Guardian).** Everything that runs on your behalf now registers with a single stop: a
   pending confirmation, a streamed answer and speech today, and the agent tasks the next versions add. Esc in the
   assistant bar and the `stop` command both trigger it, it never asks a model and never waits for anything to

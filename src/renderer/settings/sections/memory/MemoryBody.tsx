@@ -2,6 +2,7 @@ import { motion, type Variants } from 'framer-motion';
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { MemoryItem } from '@shared/memory/types';
 import { spring } from '@renderer/motion/tokens';
+import { LookAlikeMemories } from '@renderer/extras/learned/LookAlikeMemories';
 import { useController } from '../../context';
 import { useMemoryView } from '../../hooks/useMemoryView';
 import { pluralize } from '../../lib/format';
@@ -427,6 +428,7 @@ export function MemoryBody({ off, focusOnMount }: { off: boolean; focusOnMount: 
           {announcement === null ? null : <span key={announcement.n}>{announcement.text}</span>}
         </div>
       </motion.section>
+      <LookAlikeMemories items={items} privateSession={inPrivateSession} />
     </>
   );
 }

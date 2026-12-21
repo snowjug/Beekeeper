@@ -11,6 +11,7 @@
 import { z } from 'zod';
 import { holdsSecret } from '../../guardian/secret';
 import { asShown } from '../../guardian/text';
+import { stampOf, stampSchema } from './stamps';
 
 export const USAGE_LIMITS = {
   /** How many apps are counted: when there are more, the least used, and the least recent of those, goes. */
@@ -70,7 +71,7 @@ const part = (max: number) =>
   z.string().refine((value) => cleanPart(value, max) === value, {
     message: 'Not a name of a folder that may be kept',
   });
-const at = z.number().int().min(0);
+const at = stampSchema;
 const count = z.number().int().min(1).max(USAGE_LIMITS.count);
 
 /**
@@ -188,7 +189,7 @@ export function withAppOpened(
   const shown = cleanName(app.name, USAGE_LIMITS.name);
   const kind = APP_KINDS.find((one) => one === app.kind);
   if (key === null || shown === null || kind === undefined || !Number.isFinite(now)) return null;
-  const when = Math.max(0, Math.round(now));
+  const when = stampOf(now);
   const id = appIdOf({ kind, key });
   const apps = counted(parts.apps, USAGE_LIMITS.apps, id, appIdOf, (earlier) => ({
     key,
@@ -196,7 +197,8 @@ export function withAppOpened(
     kind,
     count: bump(earlier?.count),
     first: earlier?.first ?? when,
-    last: when,
+    // A clock that went back does not make an app older than it was.
+    last: Math.max(earlier?.last ?? 0, when),
   }));
   // The words that an app was picked for are listed with the app: when the least used app goes, so do they.
   const kept = new Set(apps.map(appIdOf));
@@ -222,7 +224,7 @@ export function withChoice(
       key,
       kind,
       count: bump(earlier?.count),
-      last: Math.max(0, Math.round(now)),
+      last: Math.max(earlier?.last ?? 0, stampOf(now)),
     })),
   };
 }
@@ -248,7 +250,7 @@ export function withFolderUsed(
       root,
       parts: names,
       count: bump(earlier?.count),
-      last: Math.max(0, Math.round(now)),
+      last: Math.max(earlier?.last ?? 0, stampOf(now)),
     })),
   };
 }

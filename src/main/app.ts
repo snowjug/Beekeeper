@@ -373,7 +373,7 @@ export function bootstrap(mainDir: string): AppContext {
     secret: safeStorage,
     enabled: () => settings.get().memory.learn,
     isPrivate: () => privateSession.isOn(),
-    changed: (view) => windows.send('settings', 'learned:changed', view),
+    changed: () => windows.send('settings', 'learned:changed', null),
     // The Queen is made below: what her toolbox knows is asked when a task ends.
     toolNames: () => queen?.toolbox.names() ?? [],
     // The browser that the user opens most is suggested as a memory, which the memory keeps under its own rules when the user presses the button (ME-07).
@@ -899,6 +899,8 @@ export function bootstrap(mainDir: string): AppContext {
   });
   workflows.attach(queen);
   learned.watch(queen.manager);
+  // The daily tidying of what was learned: a timer that exists only while learning is on.
+  learned.start();
   registerHiveHandlers({ router, manager: queen.manager });
   // What the doctor offered to a task is let go when the task ends, whichever way it ends.
   queen.manager.onChange((view) => {
@@ -1090,6 +1092,7 @@ export function bootstrap(mainDir: string): AppContext {
     ) {
       event.preventDefault();
     }
+    learned.stop();
     engines.dispose();
     hotkeys.dispose();
     updates.stop();
