@@ -248,7 +248,9 @@ architecture is built around "renderers cannot do anything the main process has 
   to the memory when it has just shown you a list, and a stop in the same words. The memory is asked first of what is said, so it would have
   forgotten a memory (or asked which one, or said that read-only mode is on) and the stop would never have run. While a task runs, is paused
   or waits for you (the Queen says so), or while a confirmation waits for a click, counts down (a restart, a shutdown, sleep: ten seconds
-  that you can cancel) or runs (the confirmations of the application say so), a request that is no more than a stop (`stop`, `cancel`,
+  that you can cancel) or runs (the confirmations of the application say so), or while a command that was asked for has not answered yet, or
+  while the memory is making a change or has one waiting for its turn (what is said to the memory then is made after the change, and `forget that`
+  would delete what the change had just kept or listed), a request that is no more than a stop (`stop`, `cancel`,
   `never mind`, `forget that`, as the `stop` command reads them) is not given to the memory: it goes to the `stop` command, typed or
   spoken, which ends all of them. Everything else that is said to the memory (`remember that ...`, `what do you remember`,
   `forget number 2`, the Forget button of a card) is its own as before. If what is under way cannot be told, a stop is taken as one that is.

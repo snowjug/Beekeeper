@@ -418,15 +418,19 @@ export class AssistantService {
 
   /**
    * Whether something is under way that a stop would end and that must not be left to the memory: a task of the Queen (it runs, is paused or
-   * waits for the user), a confirmation (it waits for a click, counts down or runs), or an answer that a model is streaming. What cannot be told
-   * is taken as under way: a stop is never given to the memory on a guess.
+   * waits for the user), a confirmation (it waits for a click, counts down or runs), an answer that a model is streaming, a command that is
+   * running, or a change of the memory that is being made or waits for its turn (what is said to the memory while it is queued behind them is not
+   * asked of the memory: "forget that" would be made after the change, as the deletion of the memory that was listed). What cannot be told is
+   * taken as under way: a stop is never given to the memory on a guess.
    */
   private somethingToStop(): boolean {
     try {
       return (
         this.deps.queen?.active?.() === true ||
         this.deps.stoppable?.() === true ||
-        this.activeStreams > 0
+        this.activeStreams > 0 ||
+        this.underway !== null ||
+        this.memoryRuns.size > 0
       );
     } catch {
       return true;

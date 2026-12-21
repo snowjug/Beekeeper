@@ -334,6 +334,11 @@ All notable changes to Beekeeper are documented here. The format follows
   PC (it is loaded when the first file is put in place, and where it cannot be loaded, and off Windows, the file is renamed and flushed as before). The files of the workflows have the move,
   the same tries and the same question to the one who writes as those of the memory. A test makes the files as the application does, with only koffi faked, and sees `MoveFileExW`
   called with the write-through flag for the key, the memory and a forget.
+- **"Forget that" is the stop, and forgets nothing, while a command is running or the memory is making a change.** The stop of the memory covered a task, a
+  confirmation and an answer that is being written, and not a command that has not answered yet (a search of the installed programs that takes a while) nor
+  a change of the memory that is being made or waits behind another: what was said to the memory then was made after it, and `forget that` deleted the memory that
+  the change had just kept or listed. While one of them is under way a request that is no more than a stop goes to the `stop` command, as with the others;
+  `forget number 2` and the button of a card are still the memory's.
 - **A stop said in Hindi or Hinglish as the answer to a question of a task is a stop.** `रुको`, `बस करो`, `चुप हो जाओ`, `chup ho jao`, `ruko` and
   `रहने दो`, said after **Answer by voice**, were taken for the answer (the task was told `The user answered: "रुको"`) and nothing stopped, though
   the commands run the same words as a stop. The bar and the commands now read one list of those words, and a stop is one of them with, beside it, the

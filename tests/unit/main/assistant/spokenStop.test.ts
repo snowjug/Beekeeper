@@ -14,7 +14,8 @@ import { createMemory } from '@main/memory/compose';
 import type { MemoryFileName, MemoryFiles } from '@main/memory/ports';
 import { ConfirmationServiceImpl } from '@main/services/confirmation';
 import type { SecretCipher } from '@main/services/secureKeys';
-import { createFakeLogger, createFakeServices, NOW } from '../commands/helpers';
+import type { SystemApi } from '@main/system/types';
+import { createFakeLogger, createFakeServices, createFakeSystem, NOW } from '../commands/helpers';
 
 // The only things of Electron that the bridge of the commands to the application uses.
 vi.mock('electron', () => ({
@@ -68,6 +69,8 @@ interface WorldOptions {
   stoppable?: () => boolean;
   /** A model is configured, and the answer that it streams is one that does not end by itself: only a stop (or the end of the test) ends it. */
   streams?: boolean;
+  /** What the commands run on of the system (the apps that are found, and how fast): a test holds a command by holding what it waits for. */
+  system?: Partial<SystemApi>;
 }
 
 /**
@@ -101,7 +104,11 @@ function world(options: WorldOptions = {}) {
     startDictation: vi.fn(),
     logger,
   });
-  const services: CommandServices = { ...createFakeServices(), ui };
+  const services: CommandServices = {
+    ...createFakeServices(),
+    ...(options.system === undefined ? {} : { system: createFakeSystem(options.system) }),
+    ui,
+  };
   let counter = 0;
   const newId = (): string => `id-${String((counter += 1)).padStart(5, '0')}`;
   const state = { readOnly: false, running: false };
@@ -594,5 +601,114 @@ describe('a stop that is also a request of the memory, while a model is answerin
     expect(result.closeNow).toBeUndefined();
     expect(w.stopped).toEqual([]);
     expect(kept(w)).toEqual(['my cat is Mo']);
+  });
+});
+
+// c-adv 095539 F2 [P0]: the guard knew the tasks of the Queen, the confirmations and an answer that a model streams, and not a command that is running, nor a change of the memory that is being
+// made or waits for its turn: "forget that", said while an app was being looked for, or while "remember that" was in the file, was taken by the memory, which forgot what it had listed (and, in the
+// second case, was queued behind the change that was in the file, so that the stop never ran).
+describe('a stop that is also a request of the memory, while a command runs or a change of the memory is made', () => {
+  /** The memory holds one thing and it was just shown, and the search for an app is held: `release` lets it go. */
+  async function looking() {
+    let release: () => void = () => undefined;
+    const lookup = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let entered: () => void = () => undefined;
+    const searching = new Promise<void>((resolve) => {
+      entered = resolve;
+    });
+    const w = world({
+      memory: true,
+      system: {
+        findApps: () => {
+          entered();
+          return lookup.then(() => []);
+        },
+      },
+    });
+    await showMemories(w, ['my cat is Mo']);
+    const opening = w.service.submit('open Notepad', 'text');
+    await searching;
+    return { ...w, release, opening };
+  }
+
+  it.each(['forget that', 'please forget that'])(
+    'is the stop for %j while an app is being looked for: the stop command runs, and the memory is as it was',
+    async (words) => {
+      const w = await looking();
+
+      const result = await w.service.submit(words, 'voice');
+      w.release();
+      await w.opening;
+
+      expect(result).toMatchObject({ cards: [], closeNow: true });
+      expect(w.stopped.map((one) => one.source)).toEqual(['voice']);
+      expect(kept(w)).toEqual(['my cat is Mo']);
+    },
+  );
+
+  it('is the request of the memory once the command is over: what was shown is forgotten and nothing is stopped', async () => {
+    const w = await looking();
+    w.release();
+    await w.opening;
+
+    const result = await w.service.submit('forget that', 'voice');
+
+    expect(result.cards[0]).toMatchObject({ kind: 'status', title: 'Forgotten' });
+    expect(result.closeNow).toBeUndefined();
+    expect(w.stopped).toEqual([]);
+    expect(kept(w)).toEqual([]);
+  });
+
+  it('leaves every other request of the memory to the memory while a command runs', async () => {
+    const w = await looking();
+
+    const result = await w.service.submit('what do you remember', 'voice');
+    w.release();
+    await w.opening;
+
+    expect(result.closeNow).toBeUndefined();
+    expect(w.stopped).toEqual([]);
+    expect(kept(w)).toEqual(['my cat is Mo']);
+  });
+
+  it.each(['forget that', 'please forget that'])(
+    'is the stop for %j while a change of the memory is in the file: it is not queued behind the change as the deletion of what was listed, and the change is finished whole',
+    async (words) => {
+      const w = world({ memory: true });
+      await showMemories(w, ['my cat is Mo']);
+      let release: () => void = () => undefined;
+      w.files.held = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const remembering = w.service.submit('remember that my dog is Rex', 'text');
+      await flush();
+
+      const stopping = await w.service.submit(words, 'voice');
+      release();
+      await remembering;
+
+      expect(stopping).toMatchObject({ cards: [], closeNow: true });
+      expect(w.stopped.map((one) => one.source)).toEqual(['voice']);
+      expect(kept(w)).toEqual(['my cat is Mo', 'my dog is Rex']);
+    },
+  );
+
+  it('leaves another change of the memory to the memory while one is in the file: both are made, in order', async () => {
+    const w = world({ memory: true });
+    let release: () => void = () => undefined;
+    w.files.held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const first = w.service.submit('remember that my cat is Mo', 'text');
+    await flush();
+    const second = w.service.submit('remember that my dog is Rex', 'text');
+    await flush();
+    release();
+
+    expect(titleOf(await first)).toBe('Remembered');
+    expect(titleOf(await second)).toBe('Remembered');
+    expect(kept(w)).toEqual(['my cat is Mo', 'my dog is Rex']);
   });
 });
