@@ -94,6 +94,7 @@ describe('the clipboard history: the channels of the settings window', () => {
       count: 0,
       keepOnDisk: false,
       diskProblem: false,
+      saveProblem: false,
     } satisfies ClipboardStatus);
 
     w.turnOn();

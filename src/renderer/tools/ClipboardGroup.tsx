@@ -47,7 +47,9 @@ function holdingWords(status: ClipboardStatus | null, on: boolean): string {
   if (status.paused) return 'A private session is on, so nothing is being recorded or shown.';
   return status.count === 0
     ? 'Nothing is kept yet. What you copy from now on is kept here.'
-    : `${pluralize(status.count, 'item')} kept in memory on this PC.`;
+    : status.keepOnDisk
+      ? `${pluralize(status.count, 'item')} kept on this PC, sealed on its disk.`
+      : `${pluralize(status.count, 'item')} kept in memory on this PC.`;
 }
 
 /** Settings > Tools > Clipboard history (TO-04): the switch, what it holds, and forgetting all of it. */
@@ -55,6 +57,7 @@ export function ClipboardGroup() {
   const controller = useController();
   const { tools } = useView();
   const history = useToolsSwitch('clipboardHistory');
+  const keep = useToolsSwitch('clipboardKeepOnDisk');
   const [status, change] = useClipboardStatus(tools.clipboardHistory);
 
   const clear = async (): Promise<void> => {
@@ -72,6 +75,7 @@ export function ClipboardGroup() {
 
   const count = status?.count ?? 0;
   const problem = status?.diskProblem === true;
+  const saveProblem = status?.saveProblem === true;
 
   return (
     <SettingsGroup
@@ -82,12 +86,34 @@ export function ClipboardGroup() {
         label="Remember what I copy"
         description={
           'Keeps the text you copied lately, so you can find it again and put it back on the clipboard with a few words in the bar ("show my clipboard history", "copy number 2 again"). ' +
-          `It keeps up to ${String(CLIPBOARD_LIMITS.items)} items for a day, in memory only, and forgets them when you turn this off or close Beekeeper. ` +
-          'It never keeps what looks like a password or a key, what a password manager copied, or what comes from a program that your Guardian rules keep it away from. It all stays on this PC.'
+          `It keeps up to ${String(CLIPBOARD_LIMITS.items)} items for a day, in memory, and forgets them when you turn this off or close Beekeeper (unless you ask below for them to be kept). ` +
+          'It never keeps what looks like a password, a key or a card number, what a password manager copied, or what comes from a program that your Guardian rules keep it away from. It all stays on this PC.'
         }
         checked={tools.clipboardHistory}
         onChange={history.change}
         below={history.notice}
+      />
+      <ToggleRow
+        label="Keep it when Beekeeper closes"
+        description={
+          'Keeps the list in a file that only you can open on this PC (its key is sealed by Windows for your account), so that it is still there the next time Beekeeper starts. ' +
+          'The file is removed when you turn this off, turn the history off or press Clear now.'
+        }
+        checked={tools.clipboardKeepOnDisk}
+        disabled={!tools.clipboardHistory}
+        onChange={keep.change}
+        below={
+          keep.notice === undefined && !saveProblem ? undefined : (
+            <>
+              {keep.notice}
+              {saveProblem ? (
+                <InlineNotice tone="warning">
+                  Beekeeper could not keep the list on your disk, so it is in memory only for now.
+                </InlineNotice>
+              ) : undefined}
+            </>
+          )
+        }
       />
       <SettingRow
         label="What it keeps"

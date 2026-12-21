@@ -257,6 +257,7 @@ describe('status', () => {
       count: 3,
       keepOnDisk: false,
       diskProblem: false,
+      saveProblem: false,
     });
     world.flags.private = true;
     expect(world.history.status()).toMatchObject({ recording: false, paused: true, count: 3 });

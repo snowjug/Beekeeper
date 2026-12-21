@@ -62,6 +62,10 @@ describe('app.ts and the clipboard history', () => {
     expect(given['selfPid']).toBe('process.pid');
     expect(given['isPrivate']).toBe('() => privateSession.isOn()');
     expect(given['foreground']).toMatch(/^createClipboardForeground\(\s*createLazyWindowProbe\(/);
+    // What is kept over a restart is sealed with a key that Windows seals for this user, in a folder of the user data.
+    expect(given['storage']).toMatch(/^createSealedStorage\(/);
+    expect(given['storage']).toContain("join(paths.userData, 'clipboard')");
+    expect(given['storage']).toContain('cipher: createMemoryCipher(safeStorage)');
     // The timer never keeps the program alive.
     expect(given['every']).toContain('.unref()');
   });

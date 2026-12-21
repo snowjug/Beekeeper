@@ -41,6 +41,8 @@ export interface ClipboardStorage {
   save(items: readonly ClipboardItem[]): void;
   /** Removes what is kept on the disk and says whether nothing of it is left (false: a file could not be removed, or is locked). Never rejects. */
   erase(): Promise<boolean>;
+  /** The last write could not be made (nothing can be sealed here, or the disk refused): what is kept is in memory only until one can. */
+  failed(): boolean;
 }
 
 /** Calls `run` every `ms` milliseconds until the function that is returned is called. A timer that never keeps the program alive. */

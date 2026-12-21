@@ -80,12 +80,14 @@ import { registerHiveHandlers } from './hive/handlers';
 import { presentTasks } from './hive/presenter';
 import { createQueen, type Queen } from './hive/queen/queen';
 import { createHiveTools } from './hive/tools/compose';
+import { createSealedStorage } from './hive/tools/clipboard/sealed';
 import { createWindowReader } from './hive/ui/reader';
 import { registerAiHandlers, registerCircleHandlers } from './ipc/circleHandlers';
 import { registerCoreHandlers } from './ipc/handlers';
 import { IpcRouter } from './ipc/router';
 import { initLogging } from './logging';
 import { createMemory } from './memory/compose';
+import { createMemoryCipher } from './memory/cipher';
 import { memoryFilter } from './memory/consent';
 import { resolveAppPaths } from './paths';
 import { registerAppProtocol } from './protocol';
@@ -106,6 +108,7 @@ import { createSystemApi } from './system';
 import { programsOf } from './system/appPrograms';
 import { createLazyAttributesPort } from './system/attributes';
 import { createClipboardForeground } from './system/clipboardForeground';
+import { createDiskSealedFiles } from './system/clipboardFiles';
 import { createLazyClipboardProbe } from './system/clipboardProbe';
 import { createElectronClipboardText } from './system/clipboardText.electron';
 import { createLazyDrivePort } from './system/drives';
@@ -823,6 +826,13 @@ export function bootstrap(mainDir: string): AppContext {
       ),
       selfPid: process.pid,
       isPrivate: () => privateSession.isOn(),
+      // What the history keeps over a restart, when the user asks for that: sealed, in a folder of the user data, with a key that Windows seals for this user.
+      storage: createSealedStorage({
+        files: createDiskSealedFiles({ folder: join(paths.userData, 'clipboard') }),
+        cipher: createMemoryCipher(safeStorage),
+        random: randomBytes,
+        logger,
+      }),
       every: (ms, run) => {
         const timer = setInterval(run, ms);
         timer.unref();

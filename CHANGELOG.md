@@ -348,14 +348,16 @@ internet`, `is my internet working`), a task can check how the PC is connected, 
   steps of a workflow, which you approved as a whole. Unit-tested with a scripted model, never run on Windows (see AG-08 in `docs/WINDOWS-VERIFICATION.md`).
 - **A history of what you copy (Settings > Tools > Remember what I copy, off until you turn it on).** Say or type "show my clipboard history", "clipboard history search for invoice",
   "copy number 2 again", "pin number 1" or "delete number 3", and "clear my clipboard history" (which asks first). It keeps the text that you copied lately (up to 50 items for a
-  day, a pinned one for a week), in memory only: it is gone when you turn the switch off, when Beekeeper closes, and when you press **Clear now** on the page. It keeps no copy that looks
+  day, a pinned one for a week), in memory: it is gone when you turn the switch off, when Beekeeper closes, and when you press **Clear now** on the page, unless you also turn on **Keep it when
+  Beekeeper closes**: then it is written to a file of Beekeeper's data folder, sealed (AES-256-GCM, with a key that Windows seals for your account, which no other user of the PC can open) so that it is
+  still there at the next start, and the file is removed when you turn either switch off or press **Clear now**. It keeps no copy that looks
   like a password, a key or a card number, none that a password manager or another program marks as not to be recorded (the formats that Windows' own history looks at), none from a
   program of Guardian's never-touch list or one that your rules for apps say never or ask about, none from a program that cannot be told, and none that Beekeeper made itself. What
   was on the clipboard when the history was switched on, or when a private session ended, is not in it, and a private session records and shows nothing. The page and the bar say how
   many items are kept and never what they are: the words of a copy are shown only in the list that you asked for, as plain code, are never said aloud, are not what "copy that" or "repeat that" take, and are in no history, log or audit entry. Windows is asked
   about the clipboard without opening it (it is looked at every three-quarters of a second, so a copy that is replaced within that time is missed), and nothing leaves this PC. Not
-  built: keeping the history over a restart, pictures and files, and a tool for the Queen (what you copy is not given to a model). Built and tested with a simulated clipboard; the calls
-  to Windows have checks in `tests/windows/tools2/clipboardHistory.windows.test.ts`, never run on Windows: see TO-04 in `docs/WINDOWS-VERIFICATION.md`.
+  built: pictures and files, and a tool for the Queen (what you copy is not given to a model). Built and tested with a simulated clipboard and disk; the calls
+  to Windows and the files have checks in `tests/windows/tools2/clipboardHistory.windows.test.ts` and `clipboardFiles.windows.test.ts`, never run on Windows: see TO-04 in `docs/WINDOWS-VERIFICATION.md`.
 
 ### Changed
 

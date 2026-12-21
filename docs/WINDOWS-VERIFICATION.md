@@ -1835,7 +1835,8 @@ Explorer) and six of the engine that sorts files (a sort and its undo, a move th
 file that a program has open, a junction in the place of a folder), each in a folder of its own in the temporary folder of the PC, which it removes,
 and lists the manual checks of TO-02 and TO-06 under "Manual checks". It also runs three checks of what the clipboard history asks Windows about the clipboard (the number that counts its changes, its
 owner, and the formats that say that a copy is not to be recorded: `tests/windows/tools2/clipboardHistory.windows.test.ts`, which set the clipboard from Windows PowerShell 5.1 in a process of their
-own and put back nothing, so the clipboard holds a line of the check when they end) and lists the manual checks of TO-04.
+own and put back nothing, so the clipboard holds a line of the check when they end) and three of the files of the history (`clipboardFiles.windows.test.ts`: the files are written and removed, a file that another program holds open
+is not removed and is said to be still there, and a new file is put in place over one that is held for a moment, in a folder of their own in the temporary folder, which they remove), and lists the manual checks of TO-04.
 
 ### TO-02: Natural-language file and folder search
 
@@ -1945,7 +1946,7 @@ below that need no person (they leave a line of the check on the clipboard).
    Copy a text that looks like a key (`sk-` followed by 32 letters and digits) from Notepad, and `4111 1111 1111 1111` from Notepad: neither is in the list. Copy a picture (Snipping Tool) and a file (Ctrl+C in File Explorer): neither is
    in the list. In Settings > Guardian > Rules for apps give Notepad **Never** and copy a sentence in Notepad: it is not in the list; remove the rule and copy it again: it is. Write down what the list held.
 5. What was there before. Copy `from before`. Switch **Remember what I copy** off and on again: the list is empty, and `from before` (which is still on the clipboard) is not in it; copy something else and it is.
-   Quit Beekeeper from the tray icon and start it again: the history is empty, and (still on) it records what is copied from then on, and not what was on the clipboard at the start.
+   Quit Beekeeper from the tray icon and start it again (with **Keep it when Beekeeper closes** off): the history is empty, and (still on) it records what is copied from then on, and not what was on the clipboard at the start.
 6. A private session (Settings > Guardian > Private session). Start one and copy a sentence: type `show my clipboard history`: the bar says that the history is paused, and shows no item. End the session: the
    items from before it are listed, the sentence that was copied in it is not, and what was on the clipboard when it ended is not recorded either.
 7. The page. Open Settings > Tools while the history holds items: "What it keeps" says "3 items kept in memory on this PC." and never what they are; the count follows what is copied while the page is open (a few
@@ -1959,6 +1960,21 @@ below that need no person (they leave a line of the check on the clipboard).
 10. Read-only mode (GU-10) on: `show my clipboard history` and `delete number 2` work; `copy number 2 again` and `pin number 1` say that Read-only mode is on, and nothing is put on the clipboard.
 11. A program that has the clipboard open. Open the clipboard in a program that holds it (an RDP session, or a program that polls it) and copy something while the history is on: the program is not disturbed (it
     never reports that the clipboard is busy), and the copy is recorded within a few seconds or, when Windows kept the clipboard from being read, not at all; nothing hangs. Write down what the program said, if anything.
+12. Keeping it over a restart. Switch on **Keep it when Beekeeper closes** (it can be switched on only while **Remember what I copy** is on) and copy a sentence that holds the word `zebrafish`. In File Explorer open
+    `%APPDATA%\Beekeeper\clipboard`: it holds `clipboard.key` and `clipboard.bin` (and nothing else). Open `clipboard.bin` in Notepad and search it for `zebrafish`: it is not there (the file is bytes that mean nothing),
+    and neither is anything that you copied in `clipboard.key`. Quit Beekeeper from the tray icon, start it again and type `show my clipboard history`: the sentence is listed, with the program it came from and "pinned"
+    where it was pinned; the page says "1 item kept on this PC, sealed on its disk.". Write down the size of `clipboard.bin` before and after copying a longer text.
+13. Forgetting the files. With a copy kept in the files: switch **Keep it when Beekeeper closes** off: the folder holds no `clipboard.bin` and no `clipboard.key` (and the list in the bar still has the copy: it is in
+    memory). Switch it on, copy something, press **Clear now**: the folder is empty again. Switch it on, copy something, switch **Remember what I copy** off: the folder is empty, and the list is gone. Switch both on again:
+    the new `clipboard.key` is not the same file as the old one (copy it before and compare: a new key is made after every erase). Quit Beekeeper while the history is switched off in Settings but the files are still there
+    (copy the folder back in while Beekeeper is closed) and start it: the files are removed at the start.
+14. A file that cannot be used. With Beekeeper closed, change one character of `clipboard.bin` in a hex editor and start it with both switches on: the history is empty, and the files are removed. Put the folder of a
+    first Windows user in the place of a second user's (see the check of `tests/windows/tools2/clipboardFiles.windows.test.ts`) and start Beekeeper there: the second user sees an empty history, and the files are removed.
+    Make `%APPDATA%\Beekeeper\clipboard` unwritable for your account (Properties > Security > Deny Write) and copy something: the page says "Beekeeper could not keep the list on your disk, so it is in memory only for
+    now.", and the list in the bar still has the copy. Remove the deny entry and copy again: the notice goes and the files are made.
+15. A program that holds the file. With the files in place, open `clipboard.bin` in a program that keeps it open and shut to others (a backup or an antivirus scan does so for a moment; the check of
+    `clipboardFiles.windows.test.ts` makes one) and press **Clear now**: the page says "Beekeeper could not remove everything that it kept. Press "Clear now" to try again." and, when the program lets go, **Clear now**
+    removes the files. A copy that is made while the program holds the file is written about a second later or, when it holds it for longer, not at all (the notice of step 14 says so), and nothing hangs.
 
 ## HiveGuardian: action previews and rollback
 

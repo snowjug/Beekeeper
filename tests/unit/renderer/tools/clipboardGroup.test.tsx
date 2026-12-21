@@ -21,6 +21,7 @@ const OFF: ClipboardStatus = {
   count: 0,
   keepOnDisk: false,
   diskProblem: false,
+  saveProblem: false,
 };
 
 const SWITCH = 'Remember what I copy';
@@ -34,6 +35,96 @@ async function mount(options: StartOptions = {}) {
 afterEach(() => {
   vi.restoreAllMocks();
   clearToasts();
+});
+
+describe('Settings > Tools > Clipboard history > keeping it over a restart', () => {
+  const KEEP = 'Keep it when Beekeeper closes';
+
+  it('is off in a fresh install, and cannot be turned on while the history is off', async () => {
+    const user = userEvent.setup();
+    const { h } = await mount();
+    const keep = screen.getByRole('switch', { name: KEEP });
+    expect(keep).toHaveAttribute('aria-checked', 'false');
+    expect(keep).toBeDisabled();
+    await user.click(keep);
+    expect(h.inputsOf('settings:update')).toEqual([]);
+    await user.click(screen.getByRole('switch', { name: SWITCH }));
+    expect(screen.getByRole('switch', { name: KEEP })).toBeEnabled();
+    h.stop();
+  });
+
+  it('turns on with one minimal patch of its own, and does not turn the history on', async () => {
+    const user = userEvent.setup();
+    const { h } = await mount({
+      view: makeView((view) => (view.tools.clipboardHistory = true)),
+    });
+    await user.click(screen.getByRole('switch', { name: KEEP }));
+    expect(h.inputsOf('settings:update')).toEqual([{ tools: { clipboardKeepOnDisk: true } }]);
+    expect(h.main.view.tools.clipboardKeepOnDisk).toBe(true);
+    expect(screen.getByRole('switch', { name: KEEP })).toHaveAttribute('aria-checked', 'true');
+    h.stop();
+  });
+
+  it('says that what it keeps is sealed on the disk, and that it could not be kept there', async () => {
+    const { h } = await mount({
+      view: makeView((view) => {
+        view.tools.clipboardHistory = true;
+        view.tools.clipboardKeepOnDisk = true;
+      }),
+      handlers: {
+        'clipboard:status': () => ({
+          ...OFF,
+          enabled: true,
+          recording: true,
+          keepOnDisk: true,
+          count: 2,
+          saveProblem: true,
+        }),
+      },
+    });
+    expect(
+      await screen.findByText('2 items kept on this PC, sealed on its disk.'),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'Beekeeper could not keep the list on your disk, so it is in memory only for now.',
+      ),
+    ).toBeInTheDocument();
+    h.stop();
+  });
+
+  it('says nothing of the disk when it is not asked to keep the list there', async () => {
+    const { h } = await mount({
+      view: makeView((view) => (view.tools.clipboardHistory = true)),
+      handlers: {
+        'clipboard:status': () => ({ ...OFF, enabled: true, recording: true, count: 2 }),
+      },
+    });
+    expect(await screen.findByText('2 items kept in memory on this PC.')).toBeInTheDocument();
+    expect(screen.queryByText(/could not keep the list on your disk/)).not.toBeInTheDocument();
+    h.stop();
+  });
+
+  it('says why when the change could not be written to the disk, next to its own switch', async () => {
+    const user = userEvent.setup();
+    let view = makeView((value) => (value.tools.clipboardHistory = true));
+    const { h } = await mount({
+      handlers: {
+        'settings:get': () => view,
+        'settings:update': (patch) => {
+          view = applyPatch(view, asPatch(patch));
+          throw new Error('Beekeeper could not save that setting to your disk.');
+        },
+      },
+    });
+    await user.click(screen.getByRole('switch', { name: KEEP }));
+    const notice = await screen.findByRole('alert');
+    expect(
+      within(notice).getByText(/could not save that setting to your disk/i),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('switch', { name: KEEP })).toHaveAttribute('aria-checked', 'true');
+    h.stop();
+  });
 });
 
 describe('Settings > Tools > Clipboard history', () => {

@@ -227,6 +227,7 @@ export async function startController(options: StartOptions = {}): Promise<Harne
       count: 0,
       keepOnDisk: false,
       diskProblem: false,
+      saveProblem: false,
     }),
     'updates:state': () => ({ status: 'idle' as const }),
     'app:log': () => undefined,

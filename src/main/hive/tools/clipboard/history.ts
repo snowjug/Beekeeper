@@ -129,6 +129,8 @@ export function createClipboardHistory(deps: ClipboardHistoryDeps): ClipboardHis
   let shown: { ids: string[]; at: number } | null = null;
   let failedRead: { sequence: number; tries: number } | null = null;
   let diskProblem = false;
+  /** What was kept on the disk could not be looked at (nothing can be sealed here): the history is in memory only. */
+  let loadFailed = false;
   let wasEnabled = false;
   let wasPrivate = false;
   let wasKeeping = false;
@@ -159,14 +161,13 @@ export function createClipboardHistory(deps: ClipboardHistoryDeps): ClipboardHis
     if (deps.storage === undefined) return;
     const loaded = await deps.storage.load();
     if (ticket !== generation || !deps.policy().keepOnDisk) return;
+    loadFailed = loaded.state === 'unavailable';
     if (loaded.state === 'ready') {
       // Nothing is recorded until this is read (the look waits for it), so what was kept is all there is. What expired while the program was not running goes with the next look, from the file too.
       items = [...items, ...loaded.items].slice(0, CLIPBOARD_LIMITS.items);
     } else if (loaded.state === 'damaged') {
       // A file that cannot be opened is of no use, and holds what the user once copied: it goes.
       void erase();
-    } else if (loaded.state === 'unavailable') {
-      diskProblem = true;
     }
   };
 
@@ -306,13 +307,15 @@ export function createClipboardHistory(deps: ClipboardHistoryDeps): ClipboardHis
     status() {
       const policy = deps.policy();
       const paused = policy.enabled && deps.isPrivate();
+      const keeping = policy.enabled && policy.keepOnDisk;
       return {
         enabled: policy.enabled,
         recording: policy.enabled && !paused,
         paused,
         count: policy.enabled ? items.length : 0,
-        keepOnDisk: policy.enabled && policy.keepOnDisk,
+        keepOnDisk: keeping,
         diskProblem,
+        saveProblem: keeping && (loadFailed || deps.storage?.failed() === true),
       };
     },
 
@@ -414,6 +417,7 @@ export function createClipboardHistory(deps: ClipboardHistoryDeps): ClipboardHis
         shown = null;
         loading = null;
         failedRead = null;
+        loadFailed = false;
         void erase();
         return;
       }
@@ -434,7 +438,10 @@ export function createClipboardHistory(deps: ClipboardHistoryDeps): ClipboardHis
           if (ticket === generation) loading = null;
         });
       }
-      if (stoppedKeeping && !becameEnabled) void erase();
+      if (stoppedKeeping && !becameEnabled) {
+        loadFailed = false;
+        void erase();
+      }
       if (startedKeeping && !becameEnabled) deps.storage?.save(items);
     },
 

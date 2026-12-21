@@ -90,6 +90,8 @@ export class FakeStorage implements ClipboardStorage {
   erased = 0;
   eraseResult = true;
   loads = 0;
+  /** The last write could not be made. */
+  writeFailed = false;
   /** A load waits for this before it answers. */
   gate: Promise<void> | null = null;
 
@@ -106,6 +108,10 @@ export class FakeStorage implements ClipboardStorage {
   erase(): Promise<boolean> {
     this.erased += 1;
     return Promise.resolve(this.eraseResult);
+  }
+
+  failed(): boolean {
+    return this.writeFailed;
   }
 }
 

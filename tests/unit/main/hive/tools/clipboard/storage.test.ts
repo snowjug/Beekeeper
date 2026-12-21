@@ -77,13 +77,35 @@ describe('keeping the history over a restart', () => {
     expect(world.texts()).toEqual([]);
   });
 
-  it('says so when nothing can be sealed on this PC', async () => {
+  it('says so when nothing can be sealed on this PC, and says nothing once it can or when the history is not kept', async () => {
     const world = historyWorld({ storage: true, policy: { keepOnDisk: true }, start: false });
     if (world.storage === undefined) throw new Error('A world with a storage was asked for.');
     world.storage.loadResult = { state: 'unavailable' };
     world.history.refresh();
     await world.baseline();
-    expect(world.history.status().diskProblem).toBe(true);
+    expect(world.history.status()).toMatchObject({ saveProblem: true, diskProblem: false });
+    // Nothing that could not be looked at is removed: the file may well be good when it can.
+    expect(world.storage.erased).toBe(0);
+    world.policy.keepOnDisk = false;
+    expect(world.history.status().saveProblem).toBe(false);
+    world.history.refresh();
+    world.policy.keepOnDisk = true;
+    world.storage.loadResult = { state: 'absent' };
+    world.history.refresh();
+    await world.baseline();
+    expect(world.history.status().saveProblem).toBe(false);
+  });
+
+  it('says so when the last write could not be made, and when it could', async () => {
+    const world = historyWorld({ storage: true, policy: { keepOnDisk: true } });
+    if (world.storage === undefined) throw new Error('A world with a storage was asked for.');
+    await world.baseline();
+    expect(world.history.status().saveProblem).toBe(false);
+    world.storage.writeFailed = true;
+    expect(world.history.status().saveProblem).toBe(true);
+    // A history that is not kept has nothing to say of the disk.
+    world.policy.keepOnDisk = false;
+    expect(world.history.status().saveProblem).toBe(false);
   });
 });
 

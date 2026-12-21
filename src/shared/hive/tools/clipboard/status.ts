@@ -10,8 +10,10 @@ export interface ClipboardStatus {
   count: number;
   /** The history is kept over a restart too, sealed. */
   keepOnDisk: boolean;
-  /** What was kept on the disk could not be removed, or cannot be written. */
+  /** What was kept on the disk could not be removed: a file is still there. */
   diskProblem: boolean;
+  /** The history is to be kept over a restart and cannot be (nothing can be sealed here, or the disk refused the last write): it is in memory only until it can. */
+  saveProblem: boolean;
 }
 
 export interface ClipboardClearResult {
