@@ -263,5 +263,13 @@ describe('the cards of a search', () => {
       tone: 'warning',
       detail: expect.stringContaining('Settings > Guardian') as string,
     });
+    expect(refusalCard(ctx, 'read-only')).toMatchObject({
+      kind: 'status',
+      tone: 'warning',
+      icon: 'lock',
+      title: 'Read-only mode is on',
+      detail:
+        'Nothing is opened or shown while it is on, so I did not hand the file to Windows. You can turn it off in Settings > Guardian.',
+    });
   });
 });

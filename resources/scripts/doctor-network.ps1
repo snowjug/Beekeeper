@@ -1,5 +1,7 @@
 [CmdletBinding()]
-param()
+param(
+  [ValidateRange(0, 1)][int]$Probe = 0
+)
 
 . ([System.IO.Path]::Combine($PSScriptRoot, '_common.ps1'))
 . ([System.IO.Path]::Combine($PSScriptRoot, '_doctor.ps1'))
@@ -9,10 +11,16 @@ param()
 # and whether a proxy is set. It reads what Windows already knows and sends nothing to anyone: not a packet, not a request. Each part is read on its own, and a part that
 # could not be read is told in "gaps" by one word (see Get-GapCode): a part that is not known is never taken for one that is fine.
 #
+# With -Probe 1 (which the doctor gives only when the user has switched the internet checks on) it also asks: the router of this PC, four times, to answer; the name of the
+# one address that Windows itself asks to tell whether it is online, to be looked up; and a small page of that address. Nothing of the user is in what it asks, there is no
+# other address that it can be made to ask (the address is written here and is no parameter), and what it says of them is a word of a closed list and numbers.
+#
 # It never says the name of an adapter or of a network, an address, the name of a server or the text of a proxy setting: they are read to be told apart (see the
 # functions at the end of _doctor.ps1) and what is printed is the word that they came to.
 
 $MaxAdapters = 8
+# The gateway that the router is asked through: the first way out of an adapter that is up and has an address that a network gave it.
+$script:FirstGateway = $null
 
 function Read-Adapters {
   $rows = [System.Collections.Generic.List[string]]::new()
@@ -43,6 +51,7 @@ function Read-Adapters {
       $address = Get-AddressState $addresses
       $gateway = Test-HasGateway $gateways
       $dns = Get-DnsKind $servers $gateways
+      if ($null -eq $script:FirstGateway -and $address -eq 'assigned' -and $gateway) { $script:FirstGateway = Get-FirstGateway $gateways }
     }
     $rows.Add('{"kind":"' + $kind + '","up":' + (ConvertTo-JsonBool $up) + ',"speed":' + $speed +
       ',"address":"' + $address + '","gateway":' + (ConvertTo-JsonBool $gateway) + ',"dns":"' + $dns + '"}')
@@ -80,11 +89,22 @@ function Read-Proxy {
   }
 }
 
+# The internet checks: the router (when there is a way out to ask through), the lookup of the name, and, only when the name was found, a small page. Only called with -Probe 1.
+function Read-Probes {
+  $router = 'null'
+  if ($null -ne $script:FirstGateway) { $router = Invoke-PingProbe $script:FirstGateway 4 1000 }
+  $lookup = Invoke-DnsProbe $script:ProbeHost 5000
+  $fetch = 'null'
+  if ($lookup.Ok) { $fetch = Invoke-WebProbe $script:ProbeUrl $script:ProbePage 5000 }
+  return '{"router":' + $router + ',"lookup":' + $lookup.Json + ',"fetch":' + $fetch + '}'
+}
+
 try {
   $gaps = New-Gaps
   $adaptersJson = '[]'
   $connectivityJson = 'null'
   $proxyJson = 'null'
+  $probesJson = 'null'
 
   try {
     $adaptersJson = Read-Adapters
@@ -101,11 +121,19 @@ try {
   } catch {
     Add-Gap $gaps 'proxy' (Get-GapCode $_.Exception)
   }
+  if ($Probe -eq 1) {
+    try {
+      $probesJson = Read-Probes
+    } catch {
+      Add-Gap $gaps 'probes' (Get-GapCode $_.Exception)
+    }
+  }
 
   Write-Result ('{"takenAt":' + (ConvertTo-JsonInt (Get-NowMs)) +
     ',"adapters":' + $adaptersJson +
     ',"connectivity":' + $connectivityJson +
     ',"proxy":' + $proxyJson +
+    ',"probes":' + $probesJson +
     ',"gaps":' + (ConvertTo-GapsJson $gaps) + '}')
 } catch {
   Exit-Failure 'failed' 'The network could not be read.'

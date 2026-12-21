@@ -1,0 +1,284 @@
+/**
+ * The store of a sealed document (`SealedFile`): the one list of what is kept of a kind, read when it is first used and changed one change at a time, each from the document
+ * as the change before it left it, so that a record is never made from a document that a forget has emptied since. A change is made whole, from the reading to the putting of
+ * the new file in place, and is answered only after that.
+ *
+ * Two kinds of change are told apart. A `record` is the program's own bookkeeping (a count, an outcome): it is refused while the switch of the settings is off and while a private
+ * session is on, and the one who changes is asked again right before the file is put in place (a private session may begin while a write waits for a program that has the old file
+ * open). An `edit` is the user's own (a forget, a changed preference, the page of the settings): it is refused in a private session, as everything of the memory is, and not when the
+ * switch is off, as the page may still list and forget what the program no longer uses.
+ *
+ * What was begun before something that must void it is not made after it. The `epoch` goes up when the switch or the private session changes (told by `modeChanged`, and seen at
+ * every look) and when an erase is ASKED FOR (not when it gets its turn): whoever begins something that will be recorded (a task is admitted, a port is called) takes the epoch,
+ * and the record is refused as `stale` when the epoch is another at its turn and again right before the file is put in place, the key included. A private session that began and
+ * ended while the thing was under way is not seen by what the thing was told at its end: the epoch is what says that it was.
+ */
+import type { MemoryState } from '@shared/memory/types';
+import { MemoryWriteError } from '../../../memory/ports';
+import { SealedRejected, type SealedFileApi, type SealedLoad } from './file';
+
+/** Why a change was not made. The `reason` of a change that refuses itself is its own (`full`, `invalid`): they are the words of the store as well. */
+export type SealedRefusal =
+  | 'off'
+  | 'private'
+  | 'locked'
+  | 'damaged'
+  | 'unavailable'
+  | 'invalid'
+  | 'full'
+  | 'not-found'
+  /** What was begun before the switch or the private session changed, or before an erase was asked for, is not recorded. */
+  | 'stale'
+  | 'write-failed'
+  | 'unknown-outcome';
+
+export type SealedResult<R> =
+  { ok: true; result: R; leftover?: true } | { ok: false; reason: SealedRefusal };
+
+/** What a change comes to: a new document to keep, nothing to change (no write, no notice), or a refusal of its own. */
+export type Outcome<T, R> =
+  | { kind: 'write'; next: T; result: R }
+  | { kind: 'same'; result: R }
+  | { kind: 'refuse'; reason: SealedRefusal };
+
+/** A change of the document: a pure function of the document as it is when the turn of the change comes. */
+export type Change<T, R> = (current: T) => Outcome<T, R>;
+
+/** What the page of the settings is shown of a document. `value` is the empty document unless the document is `ready`. */
+export interface SealedView<T> {
+  state: MemoryState;
+  /** The switch of the settings: off, nothing is recorded. */
+  enabled: boolean;
+  /** A private session is on: nothing is written, and nothing is forgotten either. */
+  private: boolean;
+  value: T;
+}
+
+export interface SealedStoreDeps<T> {
+  file: SealedFileApi<T>;
+  /** The document with nothing in it: what a file that is not there stands for, and what forgetting puts in its place. */
+  empty: () => T;
+  /** The switch of the settings. */
+  enabled: () => boolean;
+  /** A private session is on. */
+  isPrivate: () => boolean;
+  /**
+   * Called when the document changed: something was kept or forgotten, it was started again, or a change may or may not have been made. What it does, or throws, is of no concern to
+   * the change, which is made and answered all the same.
+   */
+  changed?: () => void;
+}
+
+const refused = (reason: SealedRefusal): { ok: false; reason: SealedRefusal } => ({
+  ok: false,
+  reason,
+});
+
+export class SealedStore<T> {
+  /** What the file held when it was read, or what was put in it: null before it is read, and when a write left it in doubt. */
+  private current: SealedLoad<T> | null = null;
+  /** The end of the operations that are queued: the next one begins when it is over, whatever came of it. */
+  private queue: Promise<unknown> = Promise.resolve();
+  private invalidations = 0;
+  private seen: { enabled: boolean; isPrivate: boolean } | null = null;
+
+  constructor(private readonly deps: SealedStoreDeps<T>) {}
+
+  /**
+   * Goes up at every change of the switch or of the private session that the store sees or is told of, and at every erase (a forget of all, a purge, a start afresh) the moment that
+   * it is asked for: what was begun under an older number is not recorded. An ordinary change of the document does not move it.
+   */
+  get epoch(): number {
+    this.noteMode();
+    return this.invalidations;
+  }
+
+  /** Resolves when every change that was asked for before this call is over, whatever came of each: for the end of the program, which waits for it for a moment. */
+  idle(): Promise<void> {
+    return this.queue.then(
+      () => undefined,
+      () => undefined,
+    );
+  }
+
+  view(): SealedView<T> {
+    this.noteMode();
+    const load = this.known();
+    return {
+      state: load.state,
+      enabled: this.deps.enabled(),
+      private: this.deps.isPrivate(),
+      value: load.state === 'ready' ? load.value : this.deps.empty(),
+    };
+  }
+
+  mode(): { enabled: boolean; private: boolean } {
+    this.noteMode();
+    return { enabled: this.deps.enabled(), private: this.deps.isPrivate() };
+  }
+
+  /** Whether an older copy of the file could not be removed at the last try: it holds an older document, sealed with the key that is still in place. */
+  leftover(): boolean {
+    return this.deps.file.leftover?.() === true;
+  }
+
+  /**
+   * The switch or the private session changed, which whoever changes it says. The mode is looked at only when the document is used, and a change that is undone before it is looked
+   * at again (a private session that began and ended) leaves it as it was seen: what was begun before it is stale all the same. Every change that is told of counts once.
+   */
+  modeChanged(): void {
+    this.invalidations += 1;
+    this.seen = { enabled: this.deps.enabled(), isPrivate: this.deps.isPrivate() };
+  }
+
+  /**
+   * The program's own bookkeeping: refused while the switch is off and while a private session is on, at the turn of the change and again right before the file is put in place.
+   * With a `ticket` (the `epoch` that the one who begins the thing took) it is also refused as `stale` when the epoch is another then.
+   */
+  record<R>(change: Change<T, R>, ticket?: number): Promise<SealedResult<R>> {
+    const fresh = (): boolean => ticket === undefined || this.epoch === ticket;
+    return this.locked(async () => {
+      if (!fresh()) return refused('stale');
+      if (!this.deps.enabled()) return refused('off');
+      if (this.deps.isPrivate()) return refused('private');
+      return this.apply(change, () => fresh() && this.deps.enabled() && !this.deps.isPrivate());
+    });
+  }
+
+  /** The user's own change: refused in a private session, and not when the switch is off. */
+  edit<R>(change: Change<T, R>): Promise<SealedResult<R>> {
+    return this.locked(async () => {
+      if (this.deps.isPrivate()) return refused('private');
+      return this.apply(change, () => !this.deps.isPrivate());
+    });
+  }
+
+  /** Forgets all of it in one write: the document with nothing in it takes the place of the file. A document that was never written has nothing to forget, and no file is made for it. */
+  forgetAll(): Promise<SealedResult<void>> {
+    // From now on, and not from the turn of the change: what was begun before is not recorded after it.
+    this.invalidations += 1;
+    return this.locked(async () => {
+      if (this.deps.isPrivate()) return refused('private');
+      return this.erase(() => !this.deps.isPrivate());
+    });
+  }
+
+  /**
+   * The program's own erase, for what must not outlast what it was kept for (a private session begins, or ends): the same write as forgetting all, and made in a private session and
+   * while the switch is off, for taking something out is never what a private session keeps from happening.
+   */
+  purge(): Promise<SealedResult<void>> {
+    this.invalidations += 1;
+    return this.locked(async () => this.erase(() => true));
+  }
+
+  /** Puts the document with nothing in it in place of the file, when there is a file that holds something. */
+  private async erase(mayReplace: () => boolean): Promise<SealedResult<void>> {
+    const load = this.known();
+    if (load.state === 'absent') return { ok: true, result: undefined };
+    if (load.state !== 'ready') return refused(load.state);
+    return this.put(this.deps.empty(), undefined, mayReplace);
+  }
+
+  /** For a document that is locked or damaged: its files are put aside (never deleted) and it begins again. Refused in a private session. */
+  startFresh(): Promise<SealedResult<void>> {
+    this.invalidations += 1;
+    return this.locked(() => {
+      if (this.deps.isPrivate()) return refused('private');
+      const load = this.known();
+      // The files of a document that is ready, or that is not there, are not put aside: only one that cannot be had.
+      if (load.state !== 'locked' && load.state !== 'damaged') return refused('invalid');
+      try {
+        this.deps.file.startFresh();
+      } catch {
+        return refused('write-failed');
+      }
+      this.current = { state: 'absent' };
+      this.notice();
+      return { ok: true, result: undefined };
+    });
+  }
+
+  /** Runs `operation` when the ones before it are over: one at a time, each from the document as the one before it left it. */
+  private locked<R>(operation: () => R | Promise<R>): Promise<R> {
+    const run = this.queue.then(() => {
+      this.noteMode();
+      return operation();
+    });
+    this.queue = run.catch(() => undefined);
+    return run;
+  }
+
+  /** What the file holds. It is read the first time, and again when it could not be read; a document that is held is not read again, and a leftover is tried again at this look all the same. */
+  private known(): SealedLoad<T> {
+    if (this.current === null || this.current.state === 'unavailable') {
+      this.current = this.deps.file.load();
+    } else {
+      this.deps.file.retryCleanup?.();
+    }
+    return this.current;
+  }
+
+  private async apply<R>(
+    change: Change<T, R>,
+    mayReplace: () => boolean,
+  ): Promise<SealedResult<R>> {
+    const load = this.known();
+    if (load.state !== 'ready' && load.state !== 'absent') return refused(load.state);
+    const current = load.state === 'ready' ? load.value : this.deps.empty();
+    let outcome: Outcome<T, R>;
+    try {
+      outcome = change(current);
+    } catch {
+      // A change that throws is a fault of the one who wrote it: nothing was changed.
+      return refused('invalid');
+    }
+    if (outcome.kind === 'refuse') return refused(outcome.reason);
+    if (outcome.kind === 'same') return { ok: true, result: outcome.result };
+    return this.put(outcome.next, outcome.result, mayReplace);
+  }
+
+  /** Puts the document in place of the file, and says `result` when that is over, or why it is not. */
+  private async put<R>(next: T, result: R, mayReplace: () => boolean): Promise<SealedResult<R>> {
+    try {
+      await this.deps.file.commit(next, mayReplace);
+    } catch (error) {
+      if (error instanceof SealedRejected) return refused(error.reason);
+      if (error instanceof MemoryWriteError && error.kind === 'unknown-outcome') {
+        // The file may or may not have been replaced: it is read again the next time, and what it holds is what is.
+        this.current = null;
+        this.notice();
+        return refused('unknown-outcome');
+      }
+      // Nothing was put in place: the document is as it was, and nobody is told that it changed.
+      if (error instanceof MemoryWriteError && error.kind === 'refused') {
+        // The one who changes said no right before the file was put in place: the mode, or the epoch, is not what it was.
+        return refused(this.deps.isPrivate() ? 'private' : this.deps.enabled() ? 'stale' : 'off');
+      }
+      return refused('write-failed');
+    }
+    this.current = { state: 'ready', value: next };
+    this.notice();
+    return this.leftover() ? { ok: true, result, leftover: true } : { ok: true, result };
+  }
+
+  /** Says that the document changed. What the one who is told does with it is its own concern. */
+  private notice(): void {
+    try {
+      this.deps.changed?.();
+    } catch {
+      // A page that cannot be told is not a reason for a change that was made not to be answered.
+    }
+  }
+
+  /** What the document was last used under is noted, and a change of it (the switch, a private session) makes what was begun before it stale. */
+  private noteMode(): void {
+    const enabled = this.deps.enabled();
+    const isPrivate = this.deps.isPrivate();
+    const before = this.seen;
+    this.seen = { enabled, isPrivate };
+    if (before !== null && (before.enabled !== enabled || before.isPrivate !== isPrivate)) {
+      this.invalidations += 1;
+    }
+  }
+}

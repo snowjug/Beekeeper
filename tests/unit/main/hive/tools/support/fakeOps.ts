@@ -229,8 +229,9 @@ export class FakeOps implements FileOpsPort {
     return Promise.resolve('removed');
   }
 
-  move(from: string, to: string): Promise<MoveResult> {
+  move(from: string, to: string, proceed?: () => boolean): Promise<MoveResult> {
     this.onCall?.('move', from);
+    if (proceed !== undefined && !proceed()) return Promise.resolve('held');
     const node = this.nodes.get(this.key(from));
     if (node?.kind !== 'file') return Promise.resolve('missing');
     if (this.nodes.has(this.key(to))) return Promise.resolve('exists');

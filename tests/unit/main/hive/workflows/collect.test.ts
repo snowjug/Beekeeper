@@ -7,6 +7,7 @@ import { toolboxDescriber } from '@main/hive/workflows/describe';
 import {
   collectWorkflow,
   isUsersOwn,
+  OVERSIZED_ARGUMENTS,
   type CollectDeps,
   type RecordedCall,
   type TaskRecord,
@@ -282,6 +283,25 @@ describe('the draft of a workflow from a task', () => {
   it('keeps the arguments as the tool read them: what the schema trims is trimmed, and the review shows what the tool will be given', () => {
     const { workflow } = collected(recordOf([call('open_app', { name: '  notepad  ' })]));
     expect(workflow.steps[0]?.args).toEqual({ name: 'notepad' });
+  });
+
+  // c-cor 093351 F1 [P2]: a call with more arguments than a workflow could hold was recorded with an empty text, which is a call with no arguments: `get_time`, the one tool that takes none, was saved as a plain look at the time.
+  it('leaves out a call whose arguments were too long to keep, for any tool, and does not read it as a call with no arguments', () => {
+    const { workflow, skipped } = collected(
+      recordOf(
+        [
+          { tool: 'get_time', arguments: OVERSIZED_ARGUMENTS, status: 'done' },
+          { tool: 'open_app', arguments: OVERSIZED_ARGUMENTS, status: 'done' },
+          call('open_app', { name: 'word' }),
+        ],
+        'open word',
+      ),
+    );
+    expect(workflow.steps.map((step) => step.tool)).toEqual(['open_app']);
+    expect(skipped).toEqual([
+      { position: 1, tool: 'get_time', reason: 'bad-arguments' },
+      { position: 2, tool: 'open_app', reason: 'bad-arguments' },
+    ]);
   });
 
   it('reads arguments that are empty text as no arguments, as the executor does', () => {

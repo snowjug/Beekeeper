@@ -19,6 +19,7 @@ export function queenFor(s: Setup, turns: Turns, options: QueenHarnessOptions = 
   const family = createDoctorTools({
     service: s.service,
     enabled: () => holder.settings?.doctor.enabled === true,
+    internetChecks: () => holder.settings?.doctor.internetChecks === true,
   });
   const built = buildQueen({
     ...options,

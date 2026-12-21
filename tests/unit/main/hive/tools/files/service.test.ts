@@ -9,7 +9,10 @@ const NOW = new Date(2026, 10, 10, 15, 42, 0);
 const query = parseFileQuery('pdfs about taxes', NOW);
 
 function setup(
-  state: { enabled: boolean; access: CapabilityMode } = { enabled: true, access: 'ask' },
+  state: { enabled: boolean; access: CapabilityMode; readOnly?: boolean } = {
+    enabled: true,
+    access: 'ask',
+  },
 ) {
   const result: FileSearchResult = {
     found: [TAX_RETURN],
@@ -22,7 +25,9 @@ function setup(
   const open = vi.fn((_path: string, _signal: AbortSignal, _last?: () => Promise<boolean>) =>
     Promise.resolve(true),
   );
-  const reveal = vi.fn((_path: string, _signal: AbortSignal) => Promise.resolve(false));
+  const reveal = vi.fn((_path: string, _signal: AbortSignal, _last?: () => Promise<boolean>) =>
+    Promise.resolve(false),
+  );
   const port: FileSearchPort = {
     roots: () => [DOCUMENTS, DOWNLOADS],
     find: () => Promise.resolve([]),
@@ -34,6 +39,7 @@ function setup(
     files: port,
     enabled: () => state.enabled,
     fileAccess: () => state.access,
+    readOnly: () => state.readOnly === true,
   });
   return { service, state, search, open, reveal, signal: new AbortController().signal };
 }
@@ -101,12 +107,18 @@ describe('the files tools as one service', () => {
 
   it('opens a file with the last word of the caller kept for the end, and says what the port said', async () => {
     const world = setup();
-    const last = () => Promise.resolve(true);
+    const last = vi.fn(() => Promise.resolve(true));
     expect(await world.service.open(TAX_RETURN.path, world.signal, last)).toEqual({
       ok: true,
       value: true,
     });
-    expect(world.open).toHaveBeenCalledWith(TAX_RETURN.path, world.signal, last);
+    expect(world.open).toHaveBeenCalledWith(TAX_RETURN.path, world.signal, expect.any(Function));
+    // What the port is given as the last word asks the caller too, and says what the caller says.
+    const given = world.open.mock.calls[0]?.[2];
+    expect(await given?.()).toBe(true);
+    expect(last).toHaveBeenCalledTimes(1);
+    last.mockResolvedValueOnce(false);
+    expect(await given?.()).toBe(false);
   });
 
   it('shows a file in Explorer, and says what the port said', async () => {
@@ -115,6 +127,125 @@ describe('the files tools as one service', () => {
       ok: true,
       value: false,
     });
-    expect(world.reveal).toHaveBeenCalledWith(TAX_RETURN.path, world.signal);
+    expect(world.reveal).toHaveBeenCalledWith(TAX_RETURN.path, world.signal, expect.any(Function));
+  });
+});
+
+describe('opening and showing a file while read-only mode is on', () => {
+  it('refuses both before the disk is asked anything, and still searches, which changes nothing', async () => {
+    const world = setup({ enabled: true, access: 'ask', readOnly: true });
+    expect(await world.service.open(TAX_RETURN.path, world.signal)).toEqual({
+      ok: false,
+      reason: 'read-only',
+    });
+    expect(await world.service.reveal(TAX_RETURN.path, world.signal)).toEqual({
+      ok: false,
+      reason: 'read-only',
+    });
+    expect(world.open).not.toHaveBeenCalled();
+    expect(world.reveal).not.toHaveBeenCalled();
+    expect((await world.service.search(query, 10, world.signal)).ok).toBe(true);
+    // The feature itself is there: it is the handoff that read-only mode holds back.
+    expect(world.service.unavailable()).toBeNull();
+  });
+
+  it('says that the switch and the permission come first, when they hold it back as well', async () => {
+    const world = setup({ enabled: false, access: 'deny', readOnly: true });
+    expect(await world.service.open(TAX_RETURN.path, world.signal)).toEqual({
+      ok: false,
+      reason: 'off',
+    });
+    world.state.enabled = true;
+    expect(await world.service.reveal(TAX_RETURN.path, world.signal)).toEqual({
+      ok: false,
+      reason: 'denied',
+    });
+  });
+});
+
+describe('what changes while the port looks at a file, before it hands it to Windows', () => {
+  /** A port that looks at the file as the real one does (it waits for the disk, which is where the settings change) and asks the last word before it hands anything over. */
+  function waiting(change: () => void) {
+    const handed: string[] = [];
+    const port: FileSearchPort = {
+      roots: () => [DOCUMENTS],
+      find: () => Promise.resolve([]),
+      search: () => Promise.resolve({ found: [], truncated: false, searched: [] }),
+      open: async (path, _signal, last) => {
+        await Promise.resolve();
+        change();
+        if (last !== undefined && !(await last())) return false;
+        handed.push(`open ${path}`);
+        return true;
+      },
+      reveal: async (path, _signal, last) => {
+        await Promise.resolve();
+        change();
+        if (last !== undefined && !(await last())) return false;
+        handed.push(`reveal ${path}`);
+        return true;
+      },
+    };
+    return { port, handed };
+  }
+
+  it.each<
+    [string, (state: { enabled: boolean; access: CapabilityMode; readOnly: boolean }) => void]
+  >([
+    [
+      'read-only mode is turned on',
+      (state) => {
+        state.readOnly = true;
+      },
+    ],
+    [
+      'the switch of Settings > Tools is turned off',
+      (state) => {
+        state.enabled = false;
+      },
+    ],
+    [
+      'the permission to read files is taken away',
+      (state) => {
+        state.access = 'deny';
+      },
+    ],
+  ])('hands nothing to Windows, to open or to show, when %s', async (_what, change) => {
+    for (const action of ['open', 'reveal'] as const) {
+      const state = { enabled: true, access: 'ask' as CapabilityMode, readOnly: false };
+      const { port, handed } = waiting(() => {
+        change(state);
+      });
+      const service = createFileToolsService({
+        files: port,
+        enabled: () => state.enabled,
+        fileAccess: () => state.access,
+        readOnly: () => state.readOnly,
+      });
+      const signal = new AbortController().signal;
+      const attempt =
+        action === 'open'
+          ? await service.open(TAX_RETURN.path, signal)
+          : await service.reveal(TAX_RETURN.path, signal);
+      expect(attempt, action).toEqual({ ok: true, value: false });
+      expect(handed, action).toEqual([]);
+    }
+  });
+
+  it('hands the file over when nothing changed, and the last word of the caller is still asked, last', async () => {
+    const state = { enabled: true, access: 'ask' as CapabilityMode, readOnly: false };
+    const { port, handed } = waiting(() => undefined);
+    const service = createFileToolsService({
+      files: port,
+      enabled: () => state.enabled,
+      fileAccess: () => state.access,
+      readOnly: () => state.readOnly,
+    });
+    const signal = new AbortController().signal;
+    const no = () => Promise.resolve(false);
+    expect(await service.open(TAX_RETURN.path, signal, no)).toEqual({ ok: true, value: false });
+    expect(await service.open(TAX_RETURN.path, signal)).toEqual({ ok: true, value: true });
+    expect(await service.reveal(TAX_RETURN.path, signal)).toEqual({ ok: true, value: true });
+    expect(handed).toEqual([`open ${TAX_RETURN.path}`, `reveal ${TAX_RETURN.path}`]);
   });
 });

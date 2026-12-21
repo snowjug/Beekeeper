@@ -385,14 +385,19 @@ export async function runPlan(
   // event, for the card names where they went: each model in the cloud that had them, the place that the user is not at and the one that they
   // allowed in Settings.
   const wentTo = new Set<string>();
+  // Where the memories went is the provider as it was when they were given, and not its id: an edit of a provider in the settings keeps the id and is read again at every turn, so a
+  // server on this PC that is at an address in the cloud at the next turn (or another model, or a name for another thing) is a place that the user is not at, and is told too.
+  const destinationOf = (info: ProviderInfo): string =>
+    JSON.stringify([info.id, info.label, info.kind, info.model, info.local, info.endpoint ?? null]);
   // What a model that was given the memories said or asked is in the conversation from the turn that it answered, whether or not the next turn
   // is given them: the runner keeps such a conversation from a model that the memories may not go to, and from every model once the memory is not
   // what it was made from (`ChatRequest.memoryDerived`: the first block that a model was given, which is good only while nothing that the
   // conversation holds was forgotten or switched off since).
   let derived: string | undefined;
   const memoriesGiven = (info: ProviderInfo): void => {
-    if (wentTo.has(info.id)) return;
-    wentTo.add(info.id);
+    const destination = destinationOf(info);
+    if (wentTo.has(destination)) return;
+    wentTo.add(destination);
     task.taint(
       `The memories that the user asked Beekeeper to keep were given to ${forTheName(info.label)}: a step of this task that changes something is asked about.`,
     );

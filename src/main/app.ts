@@ -728,6 +728,7 @@ export function bootstrap(mainDir: string): AppContext {
     resourcesDir: paths.resourcesDir,
     logger,
     enabled: () => settings.get().doctor.enabled,
+    internetChecks: () => settings.get().doctor.internetChecks,
     selfPids: () => [process.pid, ...app.getAppMetrics().map((metric) => metric.pid)],
     selfName: basename(process.execPath, '.exe'),
     newId: randomUUID,
@@ -920,17 +921,20 @@ export function bootstrap(mainDir: string): AppContext {
     if (!previous.guardian.readOnly && next.guardian.readOnly) confirmations.cancelChanges();
     // The switch of the memory turned: told to it as well as seen by it, so that off and on again between two looks is not missed.
     if (next.memory.enabled !== previous.memory.enabled) memory.modeChanged();
-    // The same for the workflows, which also have a switch of the history that a run is kept by.
-    if (
-      next.workflows.enabled !== previous.workflows.enabled ||
-      next.workflows.history !== previous.workflows.history
-    ) {
+    // The same for the workflows. The switch that lets them run, or keep a task, closes the window that is open and takes back what waits; the switch of the history of the runs is told to the history alone, for it
+    // changes nothing of what may be run or kept (a task that finished well stays to be kept, and a keep that is being asked about goes on).
+    if (next.workflows.enabled !== previous.workflows.enabled) {
       workflows.modeChanged();
+    } else if (next.workflows.history !== previous.workflows.history) {
+      workflows.historyChanged();
     }
     // Switched off: the screen engine is not left running.
     if (previous.ai.driveEnabled && !next.ai.driveEnabled) screenEngine.release();
     // The PC doctor is switched off: what it is doing ends, and nothing that it offered can be taken up after.
     if (previous.doctor.enabled && !next.doctor.enabled) doctor.service.disable();
+    // The internet checks are switched off: the ones under way end, and nothing that they bring back is told.
+    if (previous.doctor.internetChecks && !next.doctor.internetChecks)
+      doctor.service.stopInternet();
     if (next.general.startWithWindows !== previous.general.startWithWindows) {
       applyLoginItem(next.general.startWithWindows);
     }

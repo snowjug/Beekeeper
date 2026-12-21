@@ -119,8 +119,9 @@ export class SpeechPlayer {
   }
 
   /**
-   * Stops everything that is playing or queued, and every clip that is still being prepared;
-   * pending `enqueue` promises resolve.
+   * Stops everything that is playing or queued, and every clip that is still being prepared: such a clip plays nothing when it is
+   * done. The promises of the clips that were scheduled resolve; one that is still being decoded resolves when its decoder is
+   * done, for a decoder is not stopped (whoever waits for clips must not wait for those: `NaturalSpeaker` does not).
    */
   stop(): void {
     this.generation += 1;
