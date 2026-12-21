@@ -105,6 +105,7 @@ export function fakeChanges(options: FakeChangesOptions = {}) {
         failed: 0,
         stoppedBy: null,
         folders: ['Documents', 'Spreadsheets', 'Images', 'Installers', 'Archives', 'Other'],
+        undoable: true,
       },
     ),
   );

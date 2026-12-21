@@ -220,4 +220,31 @@ describe('the folders that a sorting made, looked at the whole way before each i
       `${DOWNLOADS}\\Documents\\2026-10`,
     ]);
   });
+
+  it('leaves the folder that it made when a hold stopped it, though the hold is gone by the time that the record is written', async () => {
+    const ops = new Relinked();
+    const world = changesWorld({ ops });
+    ops.file(`${DOWNLOADS}\\a.pdf`, KB, OCTOBER);
+    ops.file(`${DOWNLOADS}\\b.jpg`, KB, OCTOBER);
+    const plan = await planFor(world);
+    // Read-only mode comes as the first folder is made, and goes again while the record of the folders is written: the second folder is not made, and nothing is moved.
+    ops.onCall = (call) => {
+      if (call !== 'makeFolder') return;
+      ops.onCall = null;
+      world.hold.reason = 'read-only';
+    };
+    const flush = world.storage.storage.flush.bind(world.storage.storage);
+    let writes = 0;
+    world.storage.storage.flush = () => {
+      writes += 1;
+      if (writes === 2) world.hold.reason = null;
+      return flush();
+    };
+    const result = await world.changes.apply(plan.id, 'user', world.signal);
+    expect(result).toMatchObject({ ok: true, moved: 0, stoppedBy: 'hold' });
+    expect(rmdirs(ops)).toEqual([]);
+    const made = world.storage.state.file.batches[0]?.madeFolders ?? [];
+    expect(made).toHaveLength(1);
+    expect(ops.has(made[0] ?? 'no folder')).toBe(true);
+  });
 });

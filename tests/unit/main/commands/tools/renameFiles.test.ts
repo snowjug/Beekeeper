@@ -162,6 +162,7 @@ describe('renaming files from the bar', () => {
         failed: 0,
         stoppedBy: null,
         folders: [],
+        undoable: true,
       },
     });
     const found = matchOf(renameFilesCommand, REQUEST);

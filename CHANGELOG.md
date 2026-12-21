@@ -524,6 +524,13 @@ with windows`, `what are my startup programs`), a sixth tool, `check_startup`, r
 
 ### Fixed
 
+- **Undoing a sorting or a renaming is for the change that moved something, is kept 30 days, and can be finished.** A change whose every file the disk refused no longer stands in front of the one
+  before it (the undo asked about 0 files, and the earlier sorting could not be reached). A record older than 30 days is no longer offered for undo, and is deleted when Beekeeper starts and every six hours
+  after, and not only when the next change was written (the old and new names of files stayed in `file-changes.json` for as long as you sorted nothing). A file that was edited since it was moved now
+  stays where it is, as the question says ("a file that changed since stays"); a file that is gone, or has been replaced by another, is told of and let go of, and no longer keeps the batch open for ever; a
+  file that is at its old place already (a putting back that was cut off, or a move that was written down and never made) counts as put back. When the private session ends while the files are being moved, the card
+  says that the change cannot be undone, and has no Undo button (it said "Say undo", and then "nothing to undo"). A hold that stopped a sorting no longer lets a folder that it made be taken away by a
+  record that is written a moment after.
 - **The PC doctor's fix is held to read-only mode while it runs, and to the very process that was checked.** Switching read-only mode on cancelled a question that was still open,
   but not the helper (PowerShell) that a fix that you had allowed was already starting: it could go on, a moment later, and close the program. The helper is now ended as a stop ends it
   when the mode is switched on while it runs, and what a helper that was ended in the middle did is told as not known ("may have been done in part"), not tried again. The helper also

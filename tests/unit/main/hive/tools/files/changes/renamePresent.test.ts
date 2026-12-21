@@ -190,6 +190,7 @@ describe('what is said of a renaming that was made', () => {
     failed: 0,
     stoppedBy: null,
     folders: [],
+    undoable: true,
     ...over,
   });
 
@@ -199,6 +200,15 @@ describe('what is said of a renaming that was made', () => {
     expect(said.detail).toBe('Say "undo" to put the old names back.');
     expect(said.actions).toEqual([{ type: 'command', label: 'Undo', text: 'undo' }]);
     expect(status(appliedCard(ctx, done({ moved: 1 }), 1, 'rename')).title).toBe('Renamed 1 file');
+  });
+
+  it('says that the renaming cannot be undone, with no button for it, when the record of it was dropped', () => {
+    const said = status(appliedCard(ctx, done({ undoable: false }), 3, 'rename'));
+    expect(said).toMatchObject({ tone: 'warning', title: 'Renamed 3 files' });
+    expect(said.detail).toBe(
+      'The private session ended while they were being renamed, so nothing was kept to put the old names back: they cannot be undone.',
+    );
+    expect(said.actions).toBeUndefined();
   });
 
   it('says what changed since the preview, and what a program held, in the words of a renaming', () => {

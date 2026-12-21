@@ -230,6 +230,7 @@ describe('sorting a folder', () => {
         failed: 0,
         stoppedBy: 'stop',
         folders: ['Images'],
+        undoable: true,
       },
     });
     await organizeFilesCommand.run({ folder: 'downloads', strategy: 'kind' }, ctx);
@@ -251,6 +252,7 @@ describe('sorting a folder', () => {
         failed: 1,
         stoppedBy: null,
         folders: ['Images'],
+        undoable: true,
       },
     });
     await organizeFilesCommand.run({ folder: 'downloads', strategy: 'kind' }, ctx);
@@ -442,7 +444,7 @@ describe('taking the last sorting back', () => {
     const said = status(request.outcome?.());
     expect(said).toMatchObject({ tone: 'success', title: 'Put back 5 files' });
     expect(said.detail).toBe(
-      '2 files stayed where they are: changed since, or the old place is taken.',
+      '2 files stayed where they are: changed since, not there any more, or the old place is taken.',
     );
   });
 
