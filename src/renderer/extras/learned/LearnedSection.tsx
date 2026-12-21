@@ -1,0 +1,65 @@
+import { useState, type ReactNode } from 'react';
+import { Button } from '@renderer/components/Button';
+import { SettingsGroup, ToggleRow } from '@renderer/components/forms';
+import { useController, useSettingsStore, useView } from '@renderer/settings/context';
+import { patchOf } from '@renderer/settings/lib/patch';
+import { InlineNotice } from '@renderer/settings/ui/InlineNotice';
+import { LearnedBody } from './LearnedBody';
+
+/** One switch of what is learned: it shows what the app has, and says next to the switch when the change could not be saved to the disk. */
+function useLearnSwitch(): { change: (on: boolean) => void; notice: ReactNode } {
+  const controller = useController();
+  const problem = useSettingsStore((state) => state.saveFailures['memory.learn']);
+  return {
+    change: (on) => {
+      void controller.save(patchOf('memory', 'learn', on));
+    },
+    notice:
+      problem === undefined ? undefined : <InlineNotice tone="danger">{problem}</InlineNotice>,
+  };
+}
+
+/** The list, or (while learning is off) that it is off, with a way to look at what was kept: it is not read before the user asks. */
+function LearnedList() {
+  const { memory } = useView();
+  const [looking, setLooking] = useState(false);
+  if (memory.learn || looking) return <LearnedBody off={!memory.learn} focusOnMount={looking} />;
+  return (
+    <section
+      aria-label="What Beekeeper learned"
+      className="bk-glass-card flex flex-col gap-3 rounded-card px-4 py-3"
+    >
+      <p className="text-[13px] leading-5 text-fg-muted">
+        Learning is off. Nothing is learned, and this page does not read what was kept either.
+      </p>
+      <div>
+        <Button size="sm" onClick={() => setLooking(true)}>
+          Show what was learned
+        </Button>
+      </div>
+    </section>
+  );
+}
+
+/**
+ * What Beekeeper learns from how it is used (Settings > Memory): the switch, which is off until it is turned on, and what was learned, which can be looked at and forgotten also
+ * while the switch is off. It is kept apart for each state of the switch, so that each change of it begins afresh.
+ */
+export function LearnedSection() {
+  const { memory } = useView();
+  const learn = useLearnSwitch();
+  return (
+    <>
+      <SettingsGroup>
+        <ToggleRow
+          label="Learn from how I use Beekeeper"
+          description="Beekeeper keeps a short record of how each task ended: the kinds of work it did, how many steps, whether it worked and how long it took. It never keeps what you asked or what anything said, and none of it leaves this PC."
+          checked={memory.learn}
+          onChange={learn.change}
+          below={learn.notice}
+        />
+      </SettingsGroup>
+      <LearnedList key={memory.learn ? 'on' : 'off'} />
+    </>
+  );
+}

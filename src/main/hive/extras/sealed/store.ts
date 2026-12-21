@@ -80,6 +80,8 @@ export class SealedStore<T> {
   /** The end of the operations that are queued: the next one begins when it is over, whatever came of it. */
   private queue: Promise<unknown> = Promise.resolve();
   private invalidations = 0;
+  /** How many changes were asked for and are not over. */
+  private pending = 0;
   private seen: { enabled: boolean; isPrivate: boolean } | null = null;
 
   constructor(private readonly deps: SealedStoreDeps<T>) {}
@@ -91,6 +93,11 @@ export class SealedStore<T> {
   get epoch(): number {
     this.noteMode();
     return this.invalidations;
+  }
+
+  /** Whether a change that was asked for is not over yet. */
+  get busy(): boolean {
+    return this.pending > 0;
   }
 
   /** Resolves when every change that was asked for before this call is over, whatever came of each: for the end of the program, which waits for it for a moment. */
@@ -201,11 +208,19 @@ export class SealedStore<T> {
 
   /** Runs `operation` when the ones before it are over: one at a time, each from the document as the one before it left it. */
   private locked<R>(operation: () => R | Promise<R>): Promise<R> {
+    this.pending += 1;
     const run = this.queue.then(() => {
       this.noteMode();
       return operation();
     });
-    this.queue = run.catch(() => undefined);
+    this.queue = run.then(
+      () => {
+        this.pending -= 1;
+      },
+      () => {
+        this.pending -= 1;
+      },
+    );
     return run;
   }
 

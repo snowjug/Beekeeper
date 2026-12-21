@@ -99,6 +99,25 @@ architecture is built around "renderers cannot do anything the main process has 
   already kept reads nothing, and it tries that removal too. A change that waits for a program that has the file open is asked again, right before the file is put
   in place, whether a private session is on: one that began meanwhile is not saved over (the file is not replaced, the temporary file is removed, and the answer
   is that this is a private session).
+- **What Beekeeper learns is a record of numbers and closed words, sealed, off until you turn it on, and void across a private session.** With "Learn from how I use
+  Beekeeper" (`memory.learn`, off by default) Beekeeper keeps how each task of the Queen ended, in `%APPDATA%\Beekeeper\learned`: a sealed document of the same make as
+  the memory (`SealedFile`: AES-256-GCM, a 12-byte nonce, the header `BKLRN` and its version as the associated data, the key sealed by DPAPI; over the same disk adapter, so
+  that a file is put in place whole and a temporary file is removed), 256 KB at most and 300 outcomes. An outcome is read again by a strict schema when it is made and when the
+  file is opened: the id of the task, when it ended, how it ended, at most four kinds of work (the kits of `src/shared/hive/agents/kits.ts`), at most eight names of tools, counts
+  that are bounded, two flags and a number of seconds. The step of a task is shown by a label that is made from the name that the MODEL called, before anything checked that the tool
+  exists, so a label is never kept: it is looked up among the names of the tools that the toolbox knows, and a label that is not one of them is dropped (a model that calls
+  `format c`, `constructor` or a sentence leaves nothing in the record but a count of steps). The request, the answer, the model, the notice, the warning and the detail of a step are
+  never read by the recorder. A task is recorded when it ends, once, under a ticket that was taken when it was admitted: the ticket is the epoch of the store, which goes up when the
+  switch or the private session changes and the moment that an erase is asked for (and not when it gets its turn), so that a private session that began and ended while the task
+  ran, a switch that was turned off and on, or a forget, makes the record stale and it is not made (the task's own mark of being private is taint, and says nothing of a session that
+  overlapped it); the ticket is asked again at the turn of the change and right before each file, the key included, is put in place, as the private session and the switch are. The program's own
+  changes (`record`) are refused while the switch is off or a private session is on; the page's (`edit`: forget) are refused in a private session and not when the switch is off. The
+  three channels (`learned:view`, `learned:forget`, `learned:startFresh`) are answered for the Settings window only, with the payload checked by the router and a refused payload or a
+  failure answered with one fixed sentence, and only the Settings window is told of a change (`learned:changed`); the page shows the kinds of work in the words of the kits and
+  everything else as numbers, and a name that is not a kit is shown as "something else". The end of the program waits at most a second and a half for a change that was asked for
+  (`holdQuitForStores`), never ahead of the screen engine. What is limited: the folder is the user's own, so a program that runs as the same user of Windows can ask Windows to open the
+  key as the app does (as for the memory), and a restored backup of the folder brings back what it held; the file that a private session was begun over may have been staged
+  (encrypted) a moment before the write was refused, and is removed. Not run on Windows (see ME-04 in `docs/WINDOWS-VERIFICATION.md`).
 - **Workflows are off until you turn them on, are confirmed in a window of Windows that no page can press, and are kept as plain text.** The steps that a
   task did can be kept as a workflow, with the button **Keep as a workflow** on the card of a task of the Queen that went well (the main process kept a record
   of the task only if workflows were on when it began; a change of the switch or of the private session while it ran lets that record go), and run with **Run**

@@ -25,7 +25,7 @@ describe('defaults', () => {
     expect(DEFAULT_SETTINGS.ai.useAzureOpenAi).toBe(false);
     expect(DEFAULT_SETTINGS.ai.useAzureSpeech).toBe(false);
     // What Beekeeper keeps of what you tell it to remember is opt-in, and so is its use by a cloud model.
-    expect(DEFAULT_SETTINGS.memory).toEqual({ enabled: false, useWithCloud: false });
+    expect(DEFAULT_SETTINGS.memory).toEqual({ enabled: false, useWithCloud: false, learn: false });
   });
 
   it('are a complete, valid settings object', () => {
@@ -42,6 +42,7 @@ describe('the switch of the memory', () => {
     expect(parseStoredSettings({ general: { theme: 'dark' } }).memory).toEqual({
       enabled: false,
       useWithCloud: false,
+      learn: false,
     });
   });
 
@@ -58,12 +59,16 @@ describe('the switch of the memory', () => {
 });
 
 describe('the switch that lets a cloud model use the memories', () => {
-  const allowed = { ...DEFAULT_SETTINGS, memory: { enabled: false, useWithCloud: true } };
+  const allowed = {
+    ...DEFAULT_SETTINGS,
+    memory: { enabled: false, useWithCloud: true, learn: false },
+  };
 
   it('is off in a settings file that has the memory switch but not this one, and off when what was written is not a switch', () => {
     expect(parseStoredSettings({ memory: { enabled: true } }).memory).toEqual({
       enabled: true,
       useWithCloud: false,
+      learn: false,
     });
     expect(parseStoredSettings({ memory: { useWithCloud: 'yes' } }).memory.useWithCloud).toBe(
       false,
@@ -74,10 +79,12 @@ describe('the switch that lets a cloud model use the memories', () => {
     expect(parseStoredSettings({ memory: { enabled: false, useWithCloud: true } }).memory).toEqual({
       enabled: false,
       useWithCloud: true,
+      learn: false,
     });
     expect(parseStoredSettings({ memory: { enabled: true, useWithCloud: false } }).memory).toEqual({
       enabled: true,
       useWithCloud: false,
+      learn: false,
     });
   });
 
@@ -87,6 +94,7 @@ describe('the switch that lets a cloud model use the memories', () => {
     expect(applySettingsPatch(DEFAULT_SETTINGS, patch).memory).toEqual({
       enabled: false,
       useWithCloud: true,
+      learn: false,
     });
     expect(SettingsPatchSchema.safeParse({ memory: { useWithCloud: 1 } }).success).toBe(false);
     expect(SettingsPatchSchema.safeParse({ memory: { useWithCloud: 'yes' } }).success).toBe(false);
@@ -102,11 +110,13 @@ describe('the switch that lets a cloud model use the memories', () => {
     expect(applySettingsPatch(allowed, memory).memory).toEqual({
       enabled: true,
       useWithCloud: true,
+      learn: false,
     });
     const other = SettingsPatchSchema.parse({ general: { theme: 'dark' } });
     expect(applySettingsPatch(allowed, other).memory).toEqual({
       enabled: false,
       useWithCloud: true,
+      learn: false,
     });
   });
 });

@@ -1137,6 +1137,27 @@ by itself are not built. A default browser of Windows that is not Edge, and Memo
    the cloud is given what is spoken. The same when the browser is not installed (the voice says "I couldn't find your browser") and when
    two are remembered (it says "Which browser? I remember more than one."). Write down what the voice said.
 
+### ME-04: Remember successful and failed tasks
+
+What is built: how each task of the Queen ends is kept, and nothing that it was about, while **Learn from how I use Beekeeper** (Settings > Memory, below the list of memories) is on. It
+is off after an install. The Queen must be on (Settings > AI) with a model that can use tools. The file is in `%APPDATA%\Beekeeper\learned`. `npm run verify:windows` runs three checks
+of that file against the real file system of Windows and lists the manual check of step 8 under "Manual checks".
+
+1. With the switch off, ask the bar for something that needs a task (`what is my battery level, and then the time`) and let it end. Look in `%APPDATA%\Beekeeper`: there is no folder
+   `learned`. Settings > Memory says "Learning is off", and lists nothing until you press **Show what was learned**.
+2. Turn the switch on and ask for the same task again. When its card says that it ended, Settings > Memory lists "1 task: 1 worked", the kind of work in words ("what this PC, the notes,
+   the timers and the folders of documents hold") and a line like "... worked, 2 steps, just now". No word of what you asked is on the page.
+3. Open `%APPDATA%\Beekeeper\learned`: `memory.key` and `memory.bin` and nothing else. Open `memory.bin` in Notepad: it is bytes, and neither "battery" nor "worked" is in it.
+4. Ask for a task and press **Cancel** on its card before it ends: the list counts "1 was stopped". Ask for something that no tool can do: a task that ends with the Queen saying that she could
+   not is counted as "did not work" only when the task itself failed, so write down what the list says for it.
+5. Start a private session (Settings > Guardian), ask for a task and let it end, then end the session: the list has not changed. Ask for a task and, while it runs, start and end a private
+   session: that task is not listed either.
+6. Press **Forget how my tasks ended**: it asks first, and after the yes the list says "No task has ended since Beekeeper began to learn." Switch learning off: the list can still be looked
+   at (**Show what was learned**) and forgotten, and a task that ends adds nothing.
+7. Search `%APPDATA%\Beekeeper\logs` and `%APPDATA%\Beekeeper\audit` for the request that you made: it is not there. What was learned is in no log, no audit entry and no history.
+8. The manual check that `npm run verify:windows` prints under "Manual checks" for ME-04 (the key is sealed by Windows and opened again after a restart; nothing is kept in a private session): do it
+   as its text says.
+
 ### ME-08: Contextual memory retrieval during execution
 
 Needs what the Queen needs (see "HiveDrive: tasks of the Queen"): a model that can use tools, and **Plan tasks** on.

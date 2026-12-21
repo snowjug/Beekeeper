@@ -1,0 +1,152 @@
+/**
+ * What Beekeeper learned (`src/main/hive/extras/learned`: the sealed document `memory.key` and `memory.bin` of a folder `learned` of the user-data folder), kept on the real file
+ * system of Windows, which the unit tests can only make a fake say: the document written and read back through the disk adapter of the memory, a replacement that leaves no temporary file,
+ * a write that a private session refuses right before the file is put in place, and a folder that is put aside. Every check works in a folder of its own in the temporary folder of
+ * the PC, which it removes. The key is sealed by a cipher that only scrambles: the real one is Electron's `safeStorage` (DPAPI), which has no Windows check that a program can make, and
+ * its round trip is a manual check below. Switched on by `npm run verify:windows`.
+ */
+import { randomBytes } from 'node:crypto';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { basename, dirname, join } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { emptyLearned, type LearnedFile, type Outcome } from '@shared/hive/extras/learned';
+import { learnedCodec } from '@main/hive/extras/learned/codec';
+import { SealedFile } from '@main/hive/extras/sealed/file';
+import { SealedStore } from '@main/hive/extras/sealed/store';
+import { createDiskMemoryFiles } from '@main/memory/diskFiles';
+import type { MemoryCipher } from '@main/memory/ports';
+import { manualCheck } from '../support/manual';
+
+const enabled = process.platform === 'win32' && process.env['BEEKEEPER_WINDOWS_VERIFY'] === '1';
+
+/** A text that is scrambled, and the same text when it is opened: the cipher of the checks, which keeps nothing secret. */
+const scrambler: MemoryCipher = {
+  seal: (text) =>
+    Buffer.from(Buffer.from(text, 'utf8').map((byte) => byte ^ 0x5a)).toString('base64'),
+  open: (sealed) =>
+    Buffer.from(Buffer.from(sealed, 'base64').map((byte) => byte ^ 0x5a)).toString('utf8'),
+};
+
+function outcome(n: number): Outcome {
+  return {
+    id: `verify-task-${String(n).padStart(4, '0')}`,
+    at: 1_700_000_000_000 + n,
+    result: n % 3 === 0 ? 'failed' : 'succeeded',
+    kinds: ['launch', 'notes'],
+    tools: ['open_app', 'add_note'],
+    steps: 2,
+    problems: 0,
+    asked: false,
+    screen: false,
+    bees: 0,
+    seconds: 3,
+  };
+}
+
+describe.skipIf(!enabled)('what Beekeeper learned, on the real file system of Windows', () => {
+  const roots: string[] = [];
+
+  /** A folder of its own in the temporary folder of the PC, removed after the check whatever came of it. */
+  function scratch(): string {
+    const root = mkdtempSync(join(tmpdir(), 'beekeeper-verify-learned-'));
+    roots.push(root);
+    return root;
+  }
+
+  const fileOver = (dir: string): SealedFile<LearnedFile> =>
+    new SealedFile({
+      codec: learnedCodec,
+      files: createDiskMemoryFiles(dir),
+      cipher: scrambler,
+      random: (count) => randomBytes(count),
+    });
+
+  const storeOver = (dir: string, mode: { isPrivate: boolean } = { isPrivate: false }) =>
+    new SealedStore<LearnedFile>({
+      file: fileOver(dir),
+      empty: emptyLearned,
+      enabled: () => true,
+      isPrivate: () => mode.isPrivate,
+    });
+
+  afterEach(() => {
+    for (const root of roots.splice(0)) {
+      rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
+    }
+  });
+
+  it('[ME-04] keeps the outcomes of tasks in two files, reads them back after the program is made again, and leaves no temporary file', async () => {
+    const dir = join(scratch(), 'learned');
+    const store = storeOver(dir);
+    for (let n = 1; n <= 30; n += 1) {
+      const result = await store.record((file) => ({
+        kind: 'write',
+        next: { ...file, outcomes: [outcome(n), ...file.outcomes] },
+        result: n,
+      }));
+      expect(result, `the record of task ${String(n)}`).toEqual({ ok: true, result: n });
+    }
+    expect(readdirSync(dir).sort(), 'what the folder holds').toEqual(['memory.bin', 'memory.key']);
+    const bin = readFileSync(join(dir, 'memory.bin'));
+    expect(bin.subarray(0, 6).toString('latin1'), 'the mark and the version').toBe('BKLRN\u0001');
+    expect(bin.includes(Buffer.from('open_app')), 'a word of the document in clear').toBe(false);
+
+    const again = storeOver(dir).view();
+    expect(again.state).toBe('ready');
+    expect(again.value.outcomes).toHaveLength(30);
+    expect(again.value.outcomes[0]?.id).toBe('verify-task-0030');
+  });
+
+  it('[ME-04] puts nothing in place, the key included, when a private session begins before the file is put in place', async () => {
+    const dir = join(scratch(), 'learned');
+    const mode = { isPrivate: false };
+    const store = storeOver(dir, mode);
+    const waiting = store.record((file) => {
+      // The session begins while the change is made: the one who writes is asked again right before the file is put in place.
+      mode.isPrivate = true;
+      return { kind: 'write', next: { ...file, outcomes: [outcome(1)] }, result: 1 };
+    });
+    expect(await waiting).toEqual({ ok: false, reason: 'private' });
+    expect(existsSync(dir) ? readdirSync(dir) : [], 'what the folder holds').toEqual([]);
+  });
+
+  it('[ME-04] forgets it in one write that replaces the file, and puts the folder aside when it is to begin again', async () => {
+    const dir = join(scratch(), 'learned');
+    const store = storeOver(dir);
+    await store.record((file) => ({
+      kind: 'write',
+      next: { ...file, outcomes: [outcome(1)] },
+      result: undefined,
+    }));
+    expect(await store.forgetAll()).toEqual({ ok: true, result: undefined });
+    expect(storeOver(dir).view().value.outcomes, 'what is held after a forget').toEqual([]);
+    expect(readdirSync(dir).sort(), 'what the folder holds after a forget').toEqual([
+      'memory.bin',
+      'memory.key',
+    ]);
+
+    fileOver(dir).startFresh();
+    expect(existsSync(dir), 'the folder that was put aside is still there').toBe(false);
+    const aside = readdirSync(dirname(dir)).filter(
+      (name) => name.startsWith(`${basename(dir)}.`) && name.endsWith('.old'),
+    );
+    expect(aside, 'the folder that was put aside').toHaveLength(1);
+    expect(storeOver(dir).view().state).toBe('absent');
+  });
+
+  manualCheck(
+    '[ME-04] how a task ended is kept only when "Learn from how I use Beekeeper" is on, and the key is sealed by Windows (DPAPI)',
+    {
+      steps: [
+        'Install the packaged app (the installer that `npm run dist` makes, not `npm run dev`) and start it. In Settings > Memory leave "Learn from how I use Beekeeper" off. Switch on the Queen in Settings > AI and give her a model.',
+        'Ask the bar for something that needs a task ("what is my battery level and then lock nothing"), and let it end. Look in the user-data folder of the app (`%APPDATA%\\Beekeeper`): there is no folder `learned`.',
+        'In Settings > Memory switch "Learn from how I use Beekeeper" on. Ask for the same task again and let it end. The page lists "1 task" and the kind of work in words, and no word of what you asked.',
+        'Open `%APPDATA%\\Beekeeper\\learned`. It holds `memory.key` and `memory.bin` and nothing else. Open `memory.key` in Notepad: it is one long line of letters and digits (the key as Windows sealed it), and not 44 characters. Quit Beekeeper from its tray icon and start it again.',
+        'Start a private session (Settings > Guardian), ask for a task and let it end, then end the private session.',
+      ],
+      expected:
+        'The page still lists "1 task" after the restart (the key was opened again by Windows), the two files exist only after the switch was on, and the task of the private session is not listed. "Forget how my tasks ended" empties the list and asks first.',
+    },
+  );
+});
