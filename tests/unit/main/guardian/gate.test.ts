@@ -344,13 +344,28 @@ describe('a step the policy allows', () => {
   );
 
   // c-adv 044757 F1, F2 and F3 (P0): the body of a block scalar of YAML under a password, a quoted value of more than twenty lines, and a PIN, were written into the audit log
-  // with the instruction of the task.
+  // with the instruction of the task. c-cor 063705 F2 (P0): and the same when the node has an anchor or a tag before its scalar.
   it.each([
     ...['|', '|-', '|+', '>', '>-', '>+'].map((style) => [
       `the body of the block that \`${style}\` opens under a password`,
       `Type this configuration:\npassword: ${style}\n  FakeSecretPartA\n  FakeSecretPartB`,
       'FakeSecretPart',
     ]),
+    ...['&cred |', '!!str |-', '&cred !!str >', '!<tag:yaml.org,2002:str> |+'].map((header) => [
+      `the body of the block that \`${header}\` opens under a password`,
+      `Type this configuration:\npassword: ${header}\n  FakeSecretPartA\n  FakeSecretPartB`,
+      'FakeSecretPart',
+    ]),
+    [
+      'a value in quotes after a tag',
+      'Type this configuration:\npassword: !!str "two words FakeSecretTail"',
+      'FakeSecretTail',
+    ],
+    [
+      'a scalar below the tag of a name',
+      'Type this configuration:\napi_key: !!str\n  FakeSecretTail987',
+      'FakeSecretTail987',
+    ],
     [
       'a value in quotes that closes twenty-two lines on',
       `Type this configuration:\npassword: "first\n${'  x\n'.repeat(21)}  FakeSecretTail"`,

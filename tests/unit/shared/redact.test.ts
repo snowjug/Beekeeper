@@ -2510,6 +2510,113 @@ describe('redactString, against the body of a block scalar of YAML (c-adv 044757
   });
 });
 
+// c-cor 063705 F2 (P0): a node of YAML may have an anchor and a tag before its scalar (`password: &cred |`, `password: !!str "two words"`). The anchor was taken for the password, and the scalar after it,
+// a block, a value in quotes or a word, was left in the text, and the audit log wrote it with the instruction of the task.
+describe('redactString, against the anchor and the tag of a node of YAML (c-cor 063705 F2)', () => {
+  const BODY = '  FakeSecretPartA\n  FakeSecretPartB';
+
+  it.each([
+    ['an anchor', '&cred'],
+    ['a tag', '!!str'],
+    ['the tag of a binary', '!!binary'],
+    ['a local tag', '!secret'],
+    ['a tag that is written out', '!<tag:yaml.org,2002:str>'],
+    ['an anchor and a tag', '&cred !!str'],
+    ['a tag and an anchor', '!!str &cred'],
+    ['an anchor that is a mark alone', '&'],
+    ['two blanks after it', '&cred  '],
+  ])('hides the body of a block that has %s before its indicator', (_what, properties) => {
+    for (const style of ['|', '|-', '>', '>+', '|2']) {
+      const header = `${properties} ${style}`;
+      expect(redactString(`password: ${header}\n${BODY}`), header).toBe('password=[redacted]');
+      // A name whose value has to be six characters has nothing but the header to say that this is a block.
+      expect(redactString(`api_key: ${header}\n${BODY}`), header).toBe('api_key=[redacted]');
+    }
+  });
+
+  it.each([
+    ['a value in double quotes', '!!str "two words FakeSecretTail"'],
+    ['a value in single quotes', "&cred 'two words FakeSecretTail'"],
+    ['a value in quotes after an anchor and a tag', '&cred !!str "two words FakeSecretTail"'],
+    ['a word', '&cred FakeSecretTail987'],
+    ['a word after a tag', '!!str FakeSecretTail987'],
+  ])('hides a scalar that is %s after the properties of its node', (_what, value) => {
+    expect(redactString(`password: ${value}`)).toBe('password=[redacted]');
+    expect(redactString(`api_key: ${value}`)).toBe('api_key=[redacted]');
+    expect(redactString(`Type this:\npassword: ${value}\nnext: kept`)).toBe(
+      'Type this:\npassword=[redacted]\nnext: kept',
+    );
+  });
+
+  it.each([
+    ['a tag', 'api_key: !!str\n  FakeApiKey987654', 'api_key=[redacted]'],
+    [
+      'an anchor',
+      'secret: &cred\n  FakeSecretValue987\nnext: kept',
+      'secret=[redacted]\nnext: kept',
+    ],
+    [
+      'a tag, with a line break of Windows',
+      'api_key: !!str\r\n  FakeApiKey987654\r\nnext: kept',
+      'api_key=[redacted]\r\nnext: kept',
+    ],
+    ['a tag, with a carriage return', 'api_key: !!str\r  FakeApiKey987654', 'api_key=[redacted]'],
+    [
+      'an anchor, over more than one line',
+      'token: &cred\n  FakeTokenPartA\n    FakeTokenPartB\nnext: kept',
+      'token=[redacted]\nnext: kept',
+    ],
+    [
+      'an anchor and a block, which begins on the next line',
+      'password:\n  &cred |\n    FakeSecretPartA\n    FakeSecretPartB\nnext: kept',
+      'password=[redacted]\nnext: kept',
+    ],
+  ])('hides the scalar that stands on the lines below %s', (_what, text, expected) => {
+    expect(redactString(text)).toBe(expected);
+  });
+
+  it('keeps what is not the value: the next key, the lines that are not deeper, and a name that has no secret', () => {
+    expect(redactString(`password: &cred |\n${BODY}\nnext: kept\n  deeper: kept`)).toBe(
+      'password=[redacted]\nnext: kept\n  deeper: kept',
+    );
+    expect(redactString('user: &anchor bob\npassword: x1y2z3\nnext: kept')).toBe(
+      'user: &anchor bob\npassword=[redacted]\nnext: kept',
+    );
+    // A value in quotes ends at its quote, and the lines that are deeper than its name are not a part of it.
+    expect(redactString('password: &cred "two words"\n  extra: kept')).toBe(
+      'password=[redacted]\n  extra: kept',
+    );
+    // The properties and nothing after them: there is no scalar, and what a password name is given is hidden as it was.
+    expect(redactString('password: &cred\nnext: kept')).toBe('password=[redacted]\nnext: kept');
+    expect(redactString('api_key: !!str\nnext: kept')).toBe('api_key: !!str\nnext: kept');
+    // The properties are of YAML, which has a colon: a name that is followed by an equals sign has its first word for its value, as it had.
+    expect(redactString('password=&cred |\n  kept')).toBe('password=[redacted] |\n  kept');
+    expect(redactString('password=!Pa55 and more')).toBe('password=[redacted] and more');
+  });
+
+  it.each(['!Passw0rd', '&Secret99x', '!!!!!!!!', '&&&&&&&&', '!Pa55 w0rd'])(
+    'still hides a password that begins with a mark of YAML: %s',
+    (value) => {
+      for (const text of [`password: ${value}`, `my password: ${value} is for the wifi`]) {
+        expect(redactString(text), text).not.toMatch(/Passw0rd|Secret99x|!!!!|&&&&|Pa55/);
+      }
+    },
+  );
+
+  it('is not made slow by many properties, or many names with them', () => {
+    for (const text of [
+      `password: ${'&a '.repeat(50_000)}|\n  x`,
+      `password: ${'!x '.repeat(50_000)}`,
+      'password: &a |\n  x\n'.repeat(30_000),
+      'api_key: !!str\n  x\n'.repeat(30_000),
+    ]) {
+      const started = performance.now();
+      redactString(text);
+      expect(performance.now() - started).toBeLessThan(4_000);
+    }
+  });
+});
+
 describe('redactString, against a value of YAML that goes on over the lines below it', () => {
   it.each([
     [

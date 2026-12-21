@@ -511,26 +511,57 @@ function indentedLinesEnd(text: string, from: number, column: number): number {
 const BLOCK_HEADER = /[|>](?:[1-9][+-]?|[+-][1-9]?)?(?=[^\S\r\n]*(?:#[^\r\n]*)?(?:[\r\n]|$))/y;
 
 /**
- * Where the value of a name ends once what YAML does with it is taken in, and -1 when there is no value. A block scalar (`password: |` and its
- * indented lines) is all of its lines, for the header says nothing of what is a secret and the body is all of it, whatever the name is; and a
- * value that is not in quotes goes on over the lines below it that are deeper than its name (a plain scalar of YAML may be written over several
- * lines). `end` is where the value ends as `valueEnd` read it.
+ * What YAML may put before the scalar of a node, each ended by a blank or by the end of the line: its anchor (`&credential`) and its tag (`!!str`, `!local`,
+ * `!<tag:yaml.org,2002:str>`), in either order. They say nothing of the scalar: it is the value, and a password with an anchor on it is as much a password as
+ * one without.
  */
-function valueEndInYaml(text: string, found: FoundName, end: number, column: () => number): number {
-  if (!found.colon) return end;
-  BLOCK_HEADER.lastIndex = found.valueAt;
+const NODE_PROPERTIES =
+  /(?:(?:&[^\s,[\]{}]*|!<[^>\s]*>|![^\s,[\]{}]*)(?:[^\S\r\n]+|(?=[\r\n]|$)))+/y;
+
+/**
+ * Where the value of a name ends when its scalar begins at `at`, once what YAML does with it is taken in, and -1 when there is no value. A block scalar
+ * (`password: |` and its indented lines) is all of its lines, for the header says nothing of what is a secret and the body is all of it, whatever the name
+ * is; and a value that is not in quotes goes on over the lines below it that are deeper than its name (a plain scalar of YAML may be written over several
+ * lines).
+ */
+function scalarEndInYaml(text: string, at: number, found: FoundName, column: () => number): number {
+  const end = valueEnd(text, at, found.short, column);
+  BLOCK_HEADER.lastIndex = at;
   if (BLOCK_HEADER.test(text)) {
     const lineEnd = lineEndFrom(text, BLOCK_HEADER.lastIndex);
     const body = indentedLinesEnd(text, lineEnd, column());
     return body > lineEnd ? body : end;
   }
-  if (end < 0 || QUOTES.includes(text[found.valueAt] ?? '') || text[found.valueAt] === '\\')
-    return end;
+  if (end < 0 || QUOTES.includes(text[at] ?? '') || text[at] === '\\') return end;
   let rest = end;
   while (rest < text.length && BLANK.test(text[rest] ?? '')) rest += 1;
   if (rest >= text.length || (text[rest] !== '\n' && text[rest] !== '\r')) return end;
   const more = indentedLinesEnd(text, rest, column());
   return more > rest ? more : end;
+}
+
+/**
+ * Where the value of a name ends once what YAML does with it is taken in, and -1 when there is no value. The anchor and the tag of its node (`password:
+ * &cred |`, `api_key: !!str "two words"`) are not the value: the scalar that comes after them is, a block, a value in quotes or a word, and so is the scalar
+ * on the lines below them when there is none on their line. They go with it into the mark. A name that has the properties and no scalar has them for its
+ * value, as it had before.
+ */
+function valueEndInYaml(text: string, found: FoundName, column: () => number): number {
+  if (found.colon) {
+    NODE_PROPERTIES.lastIndex = found.valueAt;
+    if (NODE_PROPERTIES.test(text)) {
+      const at = NODE_PROPERTIES.lastIndex;
+      if (at >= text.length || text[at] === '\n' || text[at] === '\r') {
+        const below = indentedLinesEnd(text, at, column());
+        if (below > at) return below;
+      } else {
+        const scalar = scalarEndInYaml(text, at, found, column);
+        if (scalar >= 0) return scalar;
+      }
+    }
+    return scalarEndInYaml(text, found.valueAt, found, column);
+  }
+  return valueEnd(text, found.valueAt, found.short, column);
 }
 
 /** The column of a name, worked out when it is asked for and not before (a text of one long line with many names would take the square of its length). */
@@ -550,12 +581,7 @@ function redactNamed(input: string): string {
   let from = 0;
   for (let found = names.find(input, from); found !== null; found = names.find(input, from)) {
     const column = lazyColumn(input, found.index);
-    const end = valueEndInYaml(
-      input,
-      found,
-      valueEnd(input, found.valueAt, found.short, column),
-      column,
-    );
+    const end = valueEndInYaml(input, found, column);
     if (end < 0) {
       from = found.valueAt;
       continue;
