@@ -25,6 +25,10 @@ class FakeStore implements MemoryStorePort {
   onRemember: (() => void) | null = null;
   /** When it is set, a change waits for it before it is made, as one that is queued behind another does in the real store. */
   hold: Promise<void> | null = null;
+  /** When it is set, a change waits for it AFTER its turn has come (the guard was asked and said yes), as the write of the file does: a stop that comes then does not undo it. */
+  writing: Promise<void> | null = null;
+  /** When it is set, it runs as the turn of a change comes, right after the guard said yes: a stop that it makes is one that comes after the turn. */
+  afterTurn: (() => void) | null = null;
   /** How often what the memory holds was asked for: what does not need it (the switch, a private session) is asked with `mode`. */
   viewCalls = 0;
   readonly calls: string[] = [];
@@ -79,6 +83,7 @@ class FakeStore implements MemoryStorePort {
     // As the real store does, at the turn of the change: the guard is asked first of all.
     const stopped = guard?.() ?? null;
     if (stopped !== null) return { ok: false, reason: stopped };
+    this.afterTurn?.();
     if (this.refuse !== null) return { ok: false, reason: this.refuse };
     if (!this.enabled) return { ok: false, reason: 'off' };
     if (this.private) return { ok: false, reason: 'private' };
@@ -86,6 +91,7 @@ class FakeStore implements MemoryStorePort {
     if (typed !== undefined && this.items.some((item) => item.key === typed.key)) {
       return { ok: false, reason: 'held' };
     }
+    if (this.writing !== null) await this.writing;
     return { ok: true, item: this.add(text, 1, typed) };
   }
 
@@ -978,6 +984,91 @@ describe('MemoryAssistant: a change that the user stops while it waits behind an
     const answer = await say('remember that my cat is Mo', AT, stop.signal);
     expect(statusOf(answer?.cards ?? []).title).toBe('Stopped');
     expect(store.items).toEqual([]);
+  });
+});
+
+// c-cor 234612 F1 (P0): a change whose write had begun when the user stopped it is whole (a file is never left half written), and it finished after they had
+// opened the bar again and asked what is remembered: the list showed the one memory that there was, and the change that they had stopped, whose answer they
+// never saw, became what "forget that" meant. A change that was stopped makes no thing that "that" means: it is not offered, and not shown.
+describe('MemoryAssistant: what the user stopped is not what "that" means, though it was made whole (c-cor 234612 F1)', () => {
+  /** "my cat is Mo" is kept; a request to keep something else is begun (the turn of its change has come) and the user stops it while it is written. */
+  async function stoppedWhileWritten(words: string) {
+    const world = setup();
+    world.store.add('my cat is Mo');
+    let finish: () => void = () => undefined;
+    world.store.writing = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    const stop = new AbortController();
+    const teaching = world.say(words, AT, stop.signal);
+    await Promise.resolve();
+    stop.abort();
+    world.store.writing = null;
+    return { ...world, finish, teaching };
+  }
+
+  it('forgets the memory that the list showed, and not the one that was written after the stop, when told to forget that', async () => {
+    const { store, say, finish, teaching } = await stoppedWhileWritten(
+      'remember that my dog is Bo',
+    );
+    // The bar is opened again, and shows what there is: one memory.
+    expect(textOf((await say('what do you remember'))?.cards ?? []).markdown).toBe(
+      '1. my cat is Mo',
+    );
+    finish();
+    await teaching;
+    // The write was whole, and is not undone.
+    expect(store.items.map((item) => item.text)).toEqual(['my cat is Mo', 'my dog is Bo']);
+    const answer = await say('forget that');
+    expect(statusOf(answer?.cards ?? []).title).toBe('Forgotten');
+    expect(store.calls.at(-1)).toBe('forget memory-0001 1');
+    expect(store.items.map((item) => item.text)).toEqual(['my dog is Bo']);
+  });
+
+  it('is not an answer of the memory, and forgets nothing, when told to forget that and nothing was shown: what the user stopped is not what they were shown', async () => {
+    const { store, say, finish, teaching } = await stoppedWhileWritten(
+      'remember that my dog is Bo',
+    );
+    finish();
+    await teaching;
+    expect(store.items).toHaveLength(2);
+    // "forget that" with nothing shown is what the user says to dismiss the bar.
+    expect(await say('forget that')).toBeNull();
+    expect(store.items).toHaveLength(2);
+  });
+
+  it('does not make a statement of the browser that was stopped what "that" means either', async () => {
+    const { store, say, finish, teaching } = await stoppedWhileWritten(
+      'remember that my browser is Chrome',
+    );
+    finish();
+    await teaching;
+    expect(store.items.map((item) => item.text)).toEqual(['my cat is Mo', 'my browser is Chrome']);
+    expect(await say('forget that')).toBeNull();
+  });
+
+  it('does not offer the old browser for forgetting when the user stopped the request whose answer says so: the card was never shown', async () => {
+    const { store, say } = setup();
+    const stop = new AbortController();
+    // Another request keeps a browser between the look of this one and the turn of its change, and the user stops this one when its turn has come.
+    store.onRemember = () => {
+      store.onRemember = null;
+      store.add('my browser is Edge', 1, { key: 'default_browser', value: 'Edge' });
+    };
+    store.afterTurn = () => stop.abort();
+    const answer = await say('remember that my browser is Chrome', AT, stop.signal);
+    expect(statusOf(answer?.cards ?? []).title).toBe('I remember a different browser');
+    expect(await say('forget that')).toBeNull();
+    expect(store.items).toHaveLength(1);
+  });
+
+  it('still makes "forget that" mean what was kept, and what is offered, when the request was not stopped', async () => {
+    const { store, say } = setup();
+    store.add('my cat is Mo');
+    store.writing = Promise.resolve();
+    await say('remember that my dog is Bo', AT, new AbortController().signal);
+    await say('forget that');
+    expect(store.items.map((item) => item.text)).toEqual(['my cat is Mo']);
   });
 });
 

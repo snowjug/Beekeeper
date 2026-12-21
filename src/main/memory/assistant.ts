@@ -286,7 +286,7 @@ export class MemoryAssistant {
     if (typed !== null) {
       const held = this.heldOfBrowser(typed.value);
       if (held?.kind === 'same') return this.say(now, ALREADY);
-      if (held?.kind === 'other') return this.differentBrowser(now, held.item);
+      if (held?.kind === 'other') return this.differentBrowser(now, held.item, guard);
     }
     const result =
       typed === null
@@ -296,10 +296,10 @@ export class MemoryAssistant {
     if (!result.ok && result.reason === 'held' && typed !== null) {
       const taken = this.heldOfBrowser(typed.value);
       if (taken?.kind === 'same') return this.say(now, ALREADY);
-      if (taken?.kind === 'other') return this.differentBrowser(now, taken.item);
+      if (taken?.kind === 'other') return this.differentBrowser(now, taken.item, guard);
     }
     if (!result.ok) return this.say(now, REFUSED[result.reason]);
-    this.touched = this.shownNow([{ id: result.item.id, version: result.item.version }], now);
+    this.touch([{ id: result.item.id, version: result.item.version }], now, guard);
     return {
       cards: [
         this.status(now, {
@@ -331,9 +331,23 @@ export class MemoryAssistant {
     return other === null ? null : { kind: 'other', item: other };
   }
 
+  /**
+   * What "that" is about once something was kept, or offered for forgetting. A request that the user stopped (Esc, "stop") after its change had begun is made
+   * whole, for a file is never left half written, but its answer is not shown to them: what they were never shown is not what "that" may mean, and the list that
+   * they asked for in the meantime is the last thing that they saw.
+   */
+  private touch(
+    items: Array<{ id: string; version: number }>,
+    now: number,
+    guard: MemoryGuard,
+  ): void {
+    if (guard() === 'cancelled') return;
+    this.touched = this.shownNow(items, now);
+  }
+
   /** Another browser is told than the one that is kept: nothing is changed, and the old one is offered for forgetting, which is the next thing to say. */
-  private differentBrowser(now: number, old: MemoryItem): MemoryAnswer {
-    this.touched = this.shownNow([{ id: old.id, version: old.version }], now);
+  private differentBrowser(now: number, old: MemoryItem, guard: MemoryGuard): MemoryAnswer {
+    this.touch([{ id: old.id, version: old.version }], now, guard);
     return {
       cards: [
         this.status(now, {
