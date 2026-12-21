@@ -111,6 +111,8 @@ function setup(
     confirmations: 0,
     streams: service.cancelStreams(),
   }));
+  // "copy that" and "say that again" ask for the last answer: the real UI bridge gives them the service's.
+  services.ui.getLastAnswerText.mockImplementation(() => service.getLastAnswerText());
   return { service, services, historyAdd, emitStream, logger, effects, settings };
 }
 
@@ -677,6 +679,103 @@ describe('AI fallback streaming', () => {
       service.cancelStreams();
 
       expect(signals[1]?.aborted).toBe(true);
+    });
+  });
+
+  // c-ui 092516 F1 (P1): "copy that" copies the text of the last answer, which was taken from the card that the request was answered with: the card of a streamed answer is empty, and what was written into it
+  // afterwards never reached it, so "copy that" copied the answer before ("360") and said that it had copied what was on the bar.
+  describe('"copy that" after an answer that was streamed', () => {
+    /** An answer that is written in pieces that the test lets through one at a time, and ends when the test says so. */
+    function writing() {
+      const pieces: Array<(event: { delta?: string; done?: boolean }) => void> = [];
+      const ends: Array<{ resolve: () => void; reject: (error: Error) => void }> = [];
+      const built = setup({
+        streamer: streamer((request, _signal, emit) => {
+          pieces.push((event) => emit({ cardId: request.cardId, ...event }));
+          return new Promise<void>((resolve, reject) => {
+            ends.push({ resolve, reject });
+          });
+        }),
+        ai: true,
+      });
+      return { ...built, pieces, ends };
+    }
+
+    it('is the answer that was written, and not the one before it: it was 360 and the answer is another', async () => {
+      const { service, pieces, ends } = writing();
+      await service.submit('calculate 15% of 2400', 'text');
+      expect(service.getLastAnswerText()).toBe('360');
+
+      await service.submit('tell me something interesting', 'text');
+      pieces[0]?.({ delta: 'Bees ' });
+      pieces[0]?.({ delta: 'dance.' });
+      pieces[0]?.({ done: true });
+      ends[0]?.resolve();
+      await new Promise((done) => setTimeout(done, 0));
+
+      expect(service.getLastAnswerText()).toBe('Bees dance.');
+    });
+
+    it('is what has been written so far when it is asked for while the answer is being written, and when the answer ended short', async () => {
+      const { service, pieces, ends } = writing();
+      await service.submit('calculate 15% of 2400', 'text');
+      await service.submit('tell me something interesting', 'text');
+
+      pieces[0]?.({ delta: 'Bees ' });
+      expect(service.getLastAnswerText()).toBe('Bees ');
+      pieces[0]?.({ delta: 'dance' });
+      ends[0]?.reject(new Error('the connection broke'));
+      await new Promise((done) => setTimeout(done, 0));
+
+      expect(service.getLastAnswerText()).toBe('Bees dance');
+    });
+
+    it('is not an answer that has no text yet: the answer before it is what is on hand until the first words come', async () => {
+      const { service, pieces } = writing();
+      await service.submit('calculate 15% of 2400', 'text');
+      await service.submit('tell me something interesting', 'text');
+
+      expect(service.getLastAnswerText()).toBe('360');
+      pieces[0]?.({ delta: '   ' });
+      expect(service.getLastAnswerText()).toBe('360');
+    });
+
+    it('is not taken from the answer of an older request that goes on writing after a newer request was answered', async () => {
+      const { service, pieces } = writing();
+      await service.submit('tell me something interesting', 'text');
+      pieces[0]?.({ delta: 'The first answer ' });
+      await service.submit('calculate 15% of 2400', 'text');
+      expect(service.getLastAnswerText()).toBe('360');
+
+      pieces[0]?.({ delta: 'goes on after it was ended' });
+
+      expect(service.getLastAnswerText()).toBe('360');
+    });
+
+    it('is not taken from an answer that was begun before what was said was forgotten, and that goes on writing after', async () => {
+      const { service, pieces } = writing();
+      await service.submit('tell me something interesting', 'text');
+      pieces[0]?.({ delta: 'Before ' });
+      service.forgetConversation();
+      expect(service.getLastAnswerText()).toBeNull();
+
+      pieces[0]?.({ delta: 'and after.' });
+
+      expect(service.getLastAnswerText()).toBeNull();
+    });
+
+    it('is what "copy that" copies: the answer that was written, said right after it ended', async () => {
+      const { service, services, pieces, ends } = writing();
+      await service.submit('calculate 15% of 2400', 'text');
+      await service.submit('tell me something interesting', 'text');
+      pieces[0]?.({ delta: 'Bees dance.' });
+      ends[0]?.resolve();
+      await new Promise((done) => setTimeout(done, 0));
+
+      const copied = await service.submit('copy that', 'text');
+
+      expect(services.ui.copyToClipboard).toHaveBeenCalledWith('Bees dance.');
+      expect(copied.cards[0]).toMatchObject({ kind: 'status', title: 'Copied to clipboard' });
     });
   });
 });

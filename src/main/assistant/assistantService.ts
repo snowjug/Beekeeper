@@ -570,8 +570,22 @@ export class AssistantService {
       const owner = this.abort;
       this.streamAbort = owner;
       if (owner !== null) this.streamOwners.set(cardId, owner);
+      // "Copy that" copies the answer that is on the bar, which is the one that is being written: the text is kept as it comes, so that it is what is copied while the answer is still
+      // being written and when it ended short (a stop, a failure), and not the answer that came before it (c-ui 092516 F1). It is the text of this request while no other has begun
+      // (`abort` is the run of the newest request) and what was said is not forgotten (a private session ended).
+      const generation = this.generation;
+      let written = '';
+      const observed = (event: StreamEvent): void => {
+        if (event.delta !== undefined) {
+          written += event.delta;
+          if (this.generation === generation && this.abort === owner && written.trim() !== '') {
+            this.lastAnswer = written;
+          }
+        }
+        this.deps.emitStream(event);
+      };
       void streamer
-        .stream({ cardId, prompt: text, turns: this.turns }, context.signal, this.deps.emitStream)
+        .stream({ cardId, prompt: text, turns: this.turns }, context.signal, observed)
         .catch((error: unknown) => {
           this.deps.logger.error('AI answer failed:', failureForLog(error));
           this.deps.emitStream({ cardId, error: 'The answer could not be completed.' });

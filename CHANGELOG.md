@@ -353,6 +353,10 @@ All notable changes to Beekeeper are documented here. The format follows
   that cannot be saved says "That note was not saved" and no longer "Note saved". The file is read
   again whenever the document is asked for, at most four times a second: when it can be read the document is the file's, the settings are applied again (and the windows told), and the
   timers that it holds are armed. The choice "Start with Windows" in the menu of the tray, when the settings cannot be written, is written down and the box goes back to what is kept.
+- **"Copy that" and "say that again" use the answer that a model wrote, and not the one before it.** The last answer was taken from the card that the request was answered with, which is empty for an
+  answer that is streamed: after `calculate 15% of 2400` (360) and a question that a model answered, "copy that" copied `360` and said that it had copied what was on the bar. The text is kept as it is
+  written, so that it is what is copied while the answer is still being written and when it ended short (a stop, a failure), and it is not kept for an answer of a conversation that was forgotten (a private
+  session that ended) or of a request that a newer one came after.
 - **A stop said in Hindi or Hinglish as the answer to a question of a task is a stop.** `रुको`, `बस करो`, `चुप हो जाओ`, `chup ho jao`, `ruko` and
   `रहने दो`, said after **Answer by voice**, were taken for the answer (the task was told `The user answered: "रुको"`) and nothing stopped, though
   the commands run the same words as a stop. The bar and the commands now read one list of those words, and a stop is one of them with, beside it, the

@@ -1671,6 +1671,9 @@ cloud model is optional (step 7): it needs a key of any OpenAI-compatible servic
 10. Close Settings, open `%APPDATA%\Beekeeper\settings.json` in Notepad: it holds no key, only the addresses and model
     names of the models that are left. `%APPDATA%\Beekeeper\secrets.json` holds the keys as unreadable text and, for each
     key that goes to an address, the origin (host) that it is bound to, which is readable and holds no secret.
+11. "Copy that" copies the answer of a model. In the bar ask `calculate 15% of 2400` (the card says 360), then a question that a model answers, wait for the end of the answer and say `copy that`:
+    paste into Notepad, it is the answer of the model and not `360`. Ask a long question and say `copy that` while the answer is still being written: it is what had been written. `repeat that`
+    reads the same answer. Press Esc or Stop in the middle of an answer and say `copy that`: it is the part that was written. Write down which of these did what.
 
 ### AI-04: Automatic model selection based on task requirements
 
