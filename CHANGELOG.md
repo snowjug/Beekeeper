@@ -471,6 +471,11 @@ internet`, `is my internet working`), a task can check how the PC is connected, 
   or flushed after the move was made is an outcome that is not known (the new file is in place and the move is not made again; the memory says "I am not sure that was forgotten. Check the
   list."). Where the functions cannot be bound, and off Windows, the file is renamed and flushed as before. Tested against stand-ins for the calls; a power loss cannot be made on purpose, so it has
   not been seen on Windows: see ME-01 in `docs/WINDOWS-VERIFICATION.md`.
+- **A folder that Windows will not open for writing no longer makes every write "not sure".** The flush of the folder (the entry above) was a failure when Windows refused to open the folder for writing, or
+  to flush it, and a refusal like that is a property of the folder and not a fault of the disk: if a PC gave it for the folder of the memory, every remember, forget and saved workflow there would have said
+  "I am not sure that was saved", dropped what the memory had cached and, for a repeated "remember that", kept a second copy. Now the errors that say that the folder has no flush to give (1, 5, 50, 87 and 120:
+  the access is refused, or the volume has no such request) leave the write as the move made it, which is in place, and Windows does not promise that a flush of a folder puts its entry on the disk where it
+  gives one; any other error (the disk says that it could not) is still an outcome that is not known. Tested against stand-ins for the calls, and through the files of the memory, for the open and for the flush.
 - **"Forget that" is the stop, and forgets nothing, while a command is running or the memory is making a change.** The stop of the memory covered a task, a
   confirmation and an answer that is being written, and not a command that has not answered yet (a search of the installed programs that takes a while) nor
   a change of the memory that is being made or waits behind another: what was said to the memory then was made after it, and `forget that` deleted the memory that

@@ -94,8 +94,10 @@ architecture is built around "renderers cannot do anything the main process has 
   `MOVEFILE_WRITE_THROUGH` (kernel32, through koffi, loaded when the first file is put in place, for the files of the memory and of the workflows alike), and the
   folder that holds it is then opened (`CreateFileW`, for writing, as a folder) and flushed (`FlushFileBuffers`) and closed, so that nothing is flushed after both and
   "kept" and "forgotten" are said after both. The flag alone is not enough: Windows promises the disk for a move "performed as a copy and delete operation", and the replace of a
-  file in its own folder is a change of the entry of the folder, which is on the disk when the folder is flushed. A move that fails is an
-  I/O failure and the old file is still there; a folder that cannot be opened or flushed after the move was made is an outcome that is not known (the new file is in place, and the move
+  file in its own folder is a change of the entry of the folder, which is on the disk when the folder is flushed. A folder that Windows will not open for writing, or will not flush, for what it is (the errors 1, 5, 50, 87 and
+  120: the access is refused, or the volume has no such request) has no flush to give, and the write is kept as the move left it: the file is in place, and Windows does not promise that the flush of a folder puts its
+  entry on the disk where it lets one be flushed. A move that fails is an
+  I/O failure and the old file is still there; a folder whose open or flush fails for another reason after the move was made (the disk says that it could not) is an outcome that is not known (the new file is in place, and the move
   is not made again). Where it cannot be loaded or bound, and off Windows, the file is renamed and then flushed (the folder where one can be opened,
   and on Windows the file, which does not promise that the rename itself is on the disk): a flush that fails is told as an outcome that is not known, and a power
   loss right after "Forgotten" may then still bring back the older file on a drive that misreports its cache (not run on Windows, see ME-01 in
