@@ -241,9 +241,33 @@ All notable changes to Beekeeper are documented here. The format follows
   looks like orders: every step of it that changes something asks for your click, its card says so and names the model in the cloud that
   had them, and the audit log notes that they were given and to whom (never what they say). See ME-08 in
   `docs/WINDOWS-VERIFICATION.md`.
+- **Change what Beekeeper remembers (Settings > Memory).** Each row has an **Edit** button beside **Forget**: it turns the row into a field with the
+  words in it, a count of the characters (300 at most, an emoji is one), **Save** and **Cancel**. Enter saves, Escape gives the edit up, a line break
+  that is pasted becomes a space, and a word that an input method is still composing is left alone. The memory checks the new words as it checks the
+  ones that you say to it (one line, and nothing that names a secret) and the page says why it refused, in words of its own that never repeat yours; a
+  memory that was changed or forgotten meanwhile is refused, and the list is read again, so that an edit never writes over words that it did not
+  see. A memory that sets something (`my browser is Edge`) says so under its words, and when the new words no longer say it the page says that the
+  memory is no longer used for that. The buttons are off in a private session. Built and tested against a simulated page: the look, an input
+  method and a screen reader are for Windows, see ME-10 and UX-12 in `docs/WINDOWS-VERIFICATION.md`.
 
 ### Changed
 
+- **The audit log and the logs keep only what is plain, and a label of the rest.** Before, a secret was found in the words of a request by its name and its value (in the
+  dozens of ways that a value can be written), and every way that was not thought of left the secret in the log: sixty findings in a few days, and each fix left the next
+  corner. Now the summary and the detail of an entry of the audit log, and every text that the program hands to the logger, are kept as they are only when everything about
+  them is plain (one short line of letters, digits and a few marks, of one script, with no long or odd word, no hidden or look-alike character and no word that names a
+  secret), and as a label when anything is not: `[text with structure, 312 characters, not shown, 3fa91c07]` says that there was a text, why it is not shown, how long it was
+  and a digest that is good for this run only (two entries of one run that have the same text have the same one, and it tells nothing else). A failure is logged as its kind
+  and place, never by its message; the value of a field that names a secret is never logged. What a rule of Guardian is called (the program and the window title) and what a
+  model is called are kept as they are when their shape is plain, and as a label when it is not. A seeded test plants a secret in about fifty syntaxes under thirty-six names and
+  checks that what is kept never holds it. What it cannot cover is said in SECURITY.md: a secret that is plain words in a short line with no word that names it is kept, since
+  nothing about it differs from what you said. What you see in the audit log in Settings > Guardian for a request with a bracket, an `=` or a long word in it is a label now.
+- **"Forget that" after an answer about nothing forgets nothing.** With one memory kept, "what do you remember", then "remember that" with nothing after it (or words that the memory
+  refused, or a secret), then "forget that" forgot the memory of the list. After an answer that is about no memory (words that were not understood or refused, read-only mode, a
+  private session, a memory that is off or cannot be read, "forget everything", which is answered by where to do it) "that" is nothing, and the numbers of the list that was shown
+  are still its numbers ("forget number 1"); asking what you remember again makes the list "that" again.
+- **Circle to Search says when another model took over.** When a model in the cloud answers a circled picture because the model on this PC failed, the overlay says so, in the words
+  of the bar and before the answer, with the two models by their names and the reason. It still does not say which model answered when none took over, and never shows a model name, an address or a key.
 - The log no longer repeats what a request was about. A command that failed used to write the name, the address, the
   city or the word that you had asked for (and the message of the error, which often repeated it) to `main.log`, also in a
   private session; it now writes only what kind of failure it was. What you are told on the card is unchanged.
@@ -287,6 +311,22 @@ All notable changes to Beekeeper are documented here. The format follows
 - **Forget all** in Settings > Memory forgets the list that you confirmed, and nothing else. The page names the list that it shows, and the
   memory refuses when it is another by the time the request is made (something was kept in the bar, or forgotten, while you were deciding):
   "The memory changed while you were deciding, so nothing was forgotten. The list is up to date now: forget all again if you still want to."
+- **A stop said in Hindi or Hinglish as the answer to a question of a task is a stop.** `रुको`, `बस करो`, `चुप हो जाओ`, `chup ho jao`, `ruko` and
+  `रहने दो`, said after **Answer by voice**, were taken for the answer (the task was told `The user answered: "रुको"`) and nothing stopped, though
+  the commands run the same words as a stop. The bar and the commands now read one list of those words, and a stop is one of them with, beside it, the
+  words that the commands set aside: the polite and colloquial words (`रुको जी`, `अरे यार रुको`, `ज़रा रुको`), the light verbs and their polite forms
+  (`रुक जाइए`, `रोक दीजिए`), "you", "this", "now" and "go" (`तुम रुको`, `इसे रोको`, `अभी रुको`); they are the commands' own lists, so what one
+  takes the other takes. "Quit", "kill", "exit" and "close" (`quit karo`, `किल करो`, `क्लोज़ करो`, and `क्विट` alone in Devanagari) are a stop too, for
+  nobody answers a question with them. A text in Latin script counts only with a word that the commands themselves take for Hindi (their own list of a hundred
+  and nineteen: `ruko`, `karo`, `abhi`, `zara`, `hai`, `kijiye`, `toh` and the like, so that `stop zara` and `quit hai` are stops, and `stop stop` is not): `bas`, `ruk` and `rehne do` alone
+  are English there, and so an answer, as are the words for "off" (`बंद`, `band`, `off`: "on or off?" is answered with them). See LV-06 in `docs/WINDOWS-VERIFICATION.md`.
+- **A task of a private session leaves none of its words in a notification of Windows.** The bar says that nothing that you ask in a private session is kept, and a notification
+  (a question that waits for you, or the end of a task, while the bar is hidden) stays in the Notification Center of Windows after the session is over: it was given the question, the
+  answer or the request of a private task. It says "Open the bar to answer." or "Open the bar to see what it did." now, with the same titles, also when the session was over before
+  the task was; a task that is not private has its words in its notifications as before. See GU-14, step 8, in `docs/WINDOWS-VERIFICATION.md`.
+- **A task is given the memories that fit what you said to it, and not only its first request.** The memories are asked for before every turn, and a change of the request that you made while the
+  task ran, or an answer that you gave to its question, never reached that search: a memory that the change made relevant ("Make it for my sister" and "my sister is called Maya") was not given to
+  the model during that task. They are asked for with the request, every change of it and every answer, one to a line (a blank answer or a question that you turned down adds nothing).
 - "Remember that ..." says no where it should. "remember that I prefer Edge and open Chrome" (a second request that only names an app) and
   "can you remember that who is Maya?" (a question put after "that") are refused, and so are "my Wi-Fi key", "my product key" and the other
   keys of a network, a licence or a machine, which are told as a secret as a password is (a key of a house or a car is not one). "remember
@@ -321,7 +361,11 @@ All notable changes to Beekeeper are documented here. The format follows
   place or the word, and the question to save a note shows the text of the note, since it goes to the disk. A note that is longer than the
   question can show whole (the question holds 600 characters, and what Guardian itself says in it comes first) is not asked about and is not
   saved: the model is told "This step carries more text than a question can show whole", and the audit log has one line for it. Before, the
-  question cut the text of such a note in the middle, and allowing it saved the whole note, with the cut part never shown to you.
+  question cut the text of such a note in the middle, and allowing it saved the whole note, with the cut part never shown to you. The same
+  for a note with a character that cannot be seen in it (a zero-width space, a mark that turns the direction of the text, a tag, a soft hyphen):
+  the question shows the text with such characters left out, and the note that was saved had them in it, so such a note is refused too ("This step
+  carries text with characters that a question cannot show"), and the model is told to say it again in plain text. The joiners that writing needs
+  (an emoji of a family, the half-space of Persian, the joiner of the letters of Hindi) are let through where they join.
 - In the files that a task may search and open, a link that leads to a drive that is not known to be one of this PC (a drive mapped to a
   share, or one that Windows does not say) is not followed, and a link that the system writes as `\??\C:\docs` is read as `C:\docs`: a share
   behind a link in a path no longer makes Windows contact its server and sign in to it. Windows says what a drive is without reading
@@ -354,7 +398,8 @@ All notable changes to Beekeeper are documented here. The format follows
   value was taken to be the sign alone; it is hidden with the sign, under any name, and so are the lines that go on below a plain value of YAML and are deeper than
   its name. A value in quotes that went over more than twenty lines was hidden to the end of its first line, and the end of a secret that long, with its closing
   quote, stayed: a quote that closes anywhere in the text ends the value now, and one that is not closed takes its line and the lines below it that are as deep
-  as the value stands. Not found: a list under a name in YAML, a card number, and a phrase of several words with no quotes (its words after the first stay).
+  as the value stands. The same when the node has an anchor or a tag before its scalar (`password: &cred |`, `password: !!str "two words"`, `api_key: !!str` with the
+  value on the next line): the anchor was taken for the password and what came after it was left in the log. Not found: a list under a name in YAML, a card number, and a phrase of several words with no quotes (its words after the first stay).
 - Reading a window: a box that holds a secret is now told by its name as a person reads it. A character that cannot be seen
   (a variation selector, a grapheme joiner, a filler, a tag, a soft hyphen: every one that Unicode says is to be ignored when
   text is drawn) hidden inside "PIN", "password" or "API key" no longer hides the word, in the name, the id, the help text or

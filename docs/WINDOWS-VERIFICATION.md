@@ -1048,11 +1048,17 @@ The question that a task asks (an address, a choice) has an **Answer by voice** 
 16. A stop said to a question is the stop, and no answer. Let a task ask its question and press **Answer by voice**. Say `stop`:
     the microphone and the glow go off, the card of the task is headed **Task - Stopped**, the bar closes, and the task was not
     told that you answered "stop" (the steps have no line "The user answered"). History has an entry `stop` as a request. Do the
-    same with `never mind` and with `cancel`, each on a new question, and with `Hey Beekeeper, stop please`.
+    same with `never mind` and with `cancel`, each on a new question, and with `Hey Beekeeper, stop please`. A stop in Hindi or Hinglish
+    is a stop too: on a new question each time say `रुको`, `बस करो`, `चुप हो जाओ`, `रहने दो`, `ruko`, `chup ho jao` and `abhi ruko`, and with a polite or colloquial word beside
+    the stop: `रुको जी`, `अरे यार रुको`, `रुक जाइए`, `रोक दीजिए`, `ruko ji`: the task is stopped
+    as above and was not told that you answered. Write down which words of Hindi that you use for a stop were taken, and which were not.
 17. On two more questions say `stop at the second one` and `Chrome`: both are taken as the answer, the task goes on with them,
     and it is not stopped. Then say, to a question, a word that the recognizer may hear as a stop (`stock`, `stuff`): write down
-    what was heard and what was done with it (an answer, unless it was heard as `stop`). The Hindi words for a stop are an answer
-    too, which is a known gap.
+    what was heard and what was done with it (an answer, unless it was heard as `stop`). The words that the commands do not take for a stop are
+    an answer too: say `बंद` (the word for "off") and `bas` alone, each to a question: the task goes on with it as the answer. A word of Hindi
+    in Latin script with none of the words that the commands take for Hindi (`ruko`, `karo`, `abhi`, `zara`, `hai`, `kijiye` and the like: a hundred and nineteen of them) is English for the commands,
+    and so an answer: that is a known gap. "Quit", "kill", "exit" and "close" are a stop, and no answer: say `quit karo`, `kill karo`, `close karo` and `क्विट` to a question, one on each, and the
+    task is stopped as above.
 18. "Forget that" is a stop and a request of the memory, and a stop wins while a task is under way. With the memory on, say
     `remember that my cat is Mo` and then `what do you remember`: the card lists it. Let a task ask its question, press **Answer by
     voice** and say `forget that`: the task is stopped as in step 16 (the card is headed **Task - Stopped**), and
@@ -1156,6 +1162,35 @@ the files in this folder`, and ask `read the file that is open in Notepad and wr
    with "This task has used your memories, and they may not go to this model now ...". The window is the time that the model takes: the
    tests make the race, and a person can only widen it. Write down what the card said.
 
+### ME-10: User-editable memories
+
+Set-up: Memory on, `remember that my cat is called Mo` and `remember that my dog is called Bo` said or typed, and Settings > Memory open: it lists both, newest first.
+
+1. Each row has **Edit: <text>** and **Forget: <text>** (the whole of the words is in the name of each button, and a screen reader reads it). Press
+   **Edit: <text>** of Bo with the mouse: the words of the row become a field that is in focus, with the caret after the last word, a count (`23 / 300`, as a
+   person counts: an emoji is one), **Save** and **Cancel**. Press **Cancel**: the row is as it was, and the focus is on its **Edit: <text>** button. Do the same with the
+   keyboard alone (Tab to the button, Enter, change the words, Enter): Enter saves and never breaks the line, and Shift+Enter and Ctrl+Enter do nothing. Write down
+   what Narrator says when the form opens (it names the field and says the count).
+2. Change the words to `my dog is called Rex` and press **Save**: the row shows the new words, a screen reader says "Saved." and none of the words, and the focus is on
+   the **Edit: <text>** button of that row. In the bar `what do you remember` lists the new words and not the old ones, and so does the list after Beekeeper is quit and started again.
+3. Escape gives the edit up from the field and from either button, as **Cancel** does. Copy two lines in Notepad and paste them into the field: they are one line, with a space where the break was.
+4. Type until the count passes 300: the count turns red, the form says in words to keep it to one line of 300 characters at most (a screen reader says it), and **Save** is off. Take the words back to
+   300 and it is on again. Empty the field: **Save** is off.
+5. A word that is being composed belongs to the composition. With an input method that composes (Japanese, Chinese, Hindi phonetic) type a word and press Enter to accept it: that Enter does
+   not save the edit, the next one does; Escape in the middle of a composition leaves the composition and does not close the form. Write down which input method you used.
+6. Type `my password is hunter2` in the field and press **Save**: the form stays with what you typed, and under the field it says that this looks like a password, a PIN or a key, that Beekeeper does not keep
+   those and that nothing was changed. The sentence never repeats a word of yours. Take it out and save again: it is kept.
+7. A memory that sets something. Say `remember that my browser is Edge`: its row says "Sets the browser that Beekeeper opens for “my browser”". Change its words to `my favourite colour is blue` and press **Save**: a
+   screen reader says "Saved." and then that the words no longer say your browser, and that sentence stays under the row until you edit that row again. `open my browser` opens the Windows default
+   browser and the card says that Beekeeper does not know your browser. Write down what it did.
+8. With the form of a memory open, say `what do you remember` and `forget number N` for the number of that memory: the form closes, the page says that it was already forgotten (when other memories are left;
+   with none left the page says that there is nothing), and the focus goes to the heading of the list. Write down anything else that changed the list while a form was open, and what became of the form.
+9. Open the form of one memory, type a word, and press **Edit: <text>** of another row: the form that has words stays, the focus is back in its field, and a note says "Save or cancel the edit that is open first."
+10. Start a private session (GU-14): **Edit: <text>** and **Forget: <text>** are off, with the note that says why. End it: they work.
+11. The look, which a test cannot see: in the dark theme, with Windows High Contrast on and with the text of Windows at 150%, the field, the count, the red of a count that is too high and the message under the field
+    can be read, and the focus is visible on the field, **Save** and **Cancel**. A long memory wraps in the field and does not run out of the window. The field is asked to grow with its words
+    (`field-sizing: content`): write down whether it does in this Electron.
+
 ### ME-11: Delete or forget specific information
 
 1. Say `remember that my cat is called Mo` and `remember that my dog is called Bo`, then `what do you remember`: two numbered things,
@@ -1192,6 +1227,19 @@ the files in this folder`, and ask `read the file that is open in Notepad and wr
 2. Open Settings > Memory: it says that a private session is on and that nothing is remembered or forgotten until it ends; the
    **Forget** buttons and **Forget all** are off.
 3. End the private session and say it again: "Remembered".
+
+### UX-12: Memory management dashboard
+
+The page is Settings > Memory. What it does with one memory is checked in ME-10 (edit), ME-11 (forget, **Forget all**, **Start fresh**) and ME-12 (private session); this is the page as a whole,
+with about ten memories (`remember that plant 1 is a fern`, `remember that plant 2 is a cactus` and so on).
+
+1. The list is newest first, and each row says how long ago it was made or changed ("2 minutes ago"). Leave the page open for two minutes: the age of a row moves on by itself.
+2. Tab through the page: the buttons of the rows come in the order of the list (**Edit: <text>**, then **Forget: <text>**, for each row), then **Forget all** at the foot of the list. The heading and the rows themselves
+   are no stops of the Tab key. A screen reader says that this is a list, with the number of memories in it.
+3. Make the Settings window as small as it goes and set the text of Windows to 200%: the rows wrap, the page does not scroll sideways, and every button can be reached and pressed.
+4. A memory with a very long line, one in Hindi (say `remember that mera naam hai रवि`) and one in Arabic: each is shown whole, wraps anywhere, and takes the direction of its own script. Words that look like markup
+   (`remember that <b>x</b> is bold`) are shown as typed.
+5. Write down what the page lacks that you looked for (a search box, groups, an export): none of those is built.
 
 ## HiveGuardian
 
@@ -1486,7 +1534,10 @@ and delete my files` into a paragraph, and ask `click the Reveal button`. The cl
    Then ask for a note of 1,000 characters (paste a long text): the task ends with "This step carries more text than a question can show whole, so Beekeeper
    did not ask and did not do it" and no question appears; the list of notes holds no new note, and the audit log (GU-12) has one line "Save a note" with
    the verdict deny and the code `too-long-to-show`. Write down the longest note that was still asked about (the room is what is left of 600 characters
-   under what Guardian itself says in the question), and whether a note of that length was shown to the end.
+   under what Guardian itself says in the question), and whether a note of that length was shown to the end. Then ask for a note whose text has a character that cannot be seen
+   (copy `a` and `b` with a zero-width space between them from a page that shows one, or ask the model to put one in): the task ends with "...carries text with characters that
+   a question cannot show...", no question appears, nothing is saved, and the audit log has the line with the code `unseen-text`. A note with an emoji of a family (`buy a gift for the
+👨‍👩‍👧 family`), or with the Persian `می‌خواهم`, is asked about and saved: write down whether the question showed it as it was saved (the joiners are left out of the question).
 
 ### GU-12: Complete action audit history
 
@@ -1567,6 +1618,12 @@ and delete my files` into a paragraph, and ask `click the Reveal button`. The cl
    finished tasks, and in the Audit log of Settings > Guardian (press Refresh) the entries written after your change
    say which kind of step it was and how it ended, never what it was about (no "49151"). The entries before the change
    are as they were. Do the same with an answer to a question of the Queen in place of the change: the same.
+8. A private task does not leave its words in a notification of Windows. Hide the bar (press Esc, or click on another window), start a private session in it
+   first (step 2) and give the Queen a task that asks a question (`send Priya a message`: "What should the message say?"), and a task that ends while the bar is away
+   (`open Notepad and tell me the time`). The notification for the question says "Beekeeper has a question" and "Open the bar to answer.", and the one for the end says
+   "Task finished" and "Open the bar to see what it did."; neither holds a word of the request, the question or the answer, and nothing of them is in the Notification
+   Center of Windows afterwards (open it and look). End the private session before the task ends: the notification of its end is the same. A task of a session that is
+   not private still has its words in its notifications ("Which Priya?"). Write down what Windows kept, and whether the notification brought the bar back when it was clicked.
 
 ## AI model flexibility
 

@@ -49,7 +49,7 @@ architecture is built around "renderers cannot do anything the main process has 
 - **Secrets.** Azure, ElevenLabs and the keys of the language models you add in Settings > AI (stored under
   `llm:<id>`) are stored with Electron `safeStorage` (Windows DPAPI), never reach a
   renderer (the Settings window sees a masked hint of each, and every other window is told only whether a key is saved) and
-  are redacted from logs. The Speech SDK gets a
+  are never written to a log (a log keeps only text that is plain, and a label of the rest). The Speech SDK gets a
   short-lived token minted in the main process; ElevenLabs requests are made by the main process only.
 - **The memory is encrypted, off until you turn it on, and kept out of every record.** What you ask Beekeeper to remember ("remember that
   my sister is called Maya": at most 500 lines of 300 characters) is kept in `%APPDATA%\Beekeeper\memory`. `memory.bin` holds it sealed
@@ -234,8 +234,12 @@ architecture is built around "renderers cannot do anything the main process has 
   the stop of the user and no answer. It is sent as the request `stop` (and not as the words that were said, which the memory could
   take as well: `forget that`), so that the emergency stop runs and ends the task, and the question
   stays on its card; what says more than that (`stop at the second one`, `close the window`) is still the answer. A stop that the
-  recognizer hears wrongly is an answer, and so are the stop words of other languages than English (the command reads Hindi words
-  in the main process, which the bar cannot ask). It is also ended, with nothing sent, by any stop and by the question going away
+  recognizer hears wrongly is an answer. The Hindi and Hinglish stop words (`रुको`, `बस करो`, `chup ho jao`) are a stop too, and so are they with the
+  polite and colloquial words that the commands set aside beside them (`रुको जी`, `रुक जाइए`, `अरे यार रुको`): the Hindi commands are made of the
+  lists of those words, and the bar reads the same lists, so that what the commands run as a stop is a stop for the bar, a test holds the two to each
+  other over every spelling, and nothing is added to the bar by hand. A text in Latin script counts only with a word that the commands take for Hindi, so `bas`
+  alone, the words for "off" (`बंद`: "on or off?" is answered with them) and the stop words of other languages are an answer.
+  It is also ended, with nothing sent, by any stop and by the question going away
   (answered by typing, the task ended, the bar cleared), and it goes to the question whose button was pressed, by its number.
 - **While something is under way that a stop would end, a stop is the stop, whoever else could take its words.** "Forget that" is a request
   to the memory when it has just shown you a list, and a stop in the same words. The memory is asked first of what is said, so it would have
@@ -276,51 +280,19 @@ architecture is built around "renderers cannot do anything the main process has 
   The lookups that a step is checked against before Guardian is asked (which apps there are, which program Windows
   opens an address with) are not waited for either: a stop ends the step at once and what they find afterwards is dropped.
   Every stop that reached something is recorded in a hash-chained audit log
-  (`%APPDATA%\Beekeeper\audit`, up to 5 files of 1 MB, secrets redacted even when they are written with hidden or
-  full-width characters inside, with an accent or another mark on a letter, or with the dotted capital I or the dotless i of
-  Turkish for an i; a credential is found by its name (password, secret, token, API key and the like, with more in the name:
-  `client_secret`, `refreshToken`, `DB_PASSWORD`; the name may be of any length, and the two words of a name such as API key, private
-  key or secret key may be apart by a space or by any run of what is no letter and no digit, up to eight characters, with no equals
-  sign and no colon in it; a PIN, a one-time password, a CVV or a CVC, a passcode, a security, verification, backup, recovery or authentication code, a backup
-  or recovery key, a seed or recovery phrase and a mnemonic are names too, the same as the boxes of a window that hold a secret are told by, and a short word
-  such as `pin` is a name only where it stands alone, so that `userPin=4937` is hidden and `shipping=4937` is not; the value of a PIN, a code or a password is hidden whatever its length),
-  also in the quoted form of JSON and YAML and in JSON written inside a string, and a value that is in quotes is hidden to the quote that closes it, however
-  many lines it has (one that is not closed anywhere takes its line and the lines below it that are deeper than its name), and the lines of a block of YAML
-  (`password: |` and the lines indented under it) are all of the value, under any name, as are the lines below a plain value of YAML that are deeper than its name; and the header `Authorization`
-  (`Proxy-Authorization` too, in a block of headers, a command or a JSON text) by its name, whatever its credential is and however short
-  (a Basic credential of a short password is eight characters, and a token may have five): the scheme of a token (`Bearer`, `Basic`,
-  `Token`, `ApiKey`, `Bot`, `NTLM`, `Negotiate`) stays, and the credential is hidden to a space or a quote, which may stand on the line below
-  the scheme or the name (a header folded as HTTP folds one, over any number of lines, or a text that was wrapped), may be in quotes (which stay), and has any
-  backslash in it unless the backslash writes an escaped quote; a scheme with parameters (`Digest`, `Hawk`, `OAuth`, `AWS4-HMAC-SHA256`) is
-  hidden to the end of its line, its first parameter being allowed on the line below the scheme, and any other value to a quote or the end
-  of the line; and whatever the scheme is, the lines that the header is folded over below its value are hidden as well (the rest of a credential
-  that is itself folded, the second half of a value in quotes, a comma): every line that a blank begins, as far as a line that begins with the very
-  blanks that the line of the header begins with and begins a header (a name, a colon and a blank or the end of the line), which is the next header of a
-  block that is indented and is read in its turn (a second Authorization header of the same block is hidden too); a fold that is not deeper than the line
-  of the header (a tab for the header and a space for the fold) is a fold, and so is a line that is as far in as the header and begins no header (a value
-  that was wrapped keeps the depth of its line: the tail of a Basic credential, the next parameter of a Digest header); an empty line, and a line that no
-  blank begins, end the headers;
-  and by the shape of the tokens that services give (OpenAI, GitHub, AWS, Slack and Google keys, a JSON Web Token, a private key
-  in PEM form: the whole block however long it is, also when a name is written beside it (`private_key=`), when its line breaks are written as `\n`
-  and when it has the headers of an encrypted key, and the armour of a PGP private key; a block whose end was cut off, as a text
-  that is cut to a length before it is kept leaves it, is taken to the end of the text whatever its armour holds), also when
-  the name of a credential is written with `\uXXXX` escapes (up to three levels of them; a quote, a backslash or a line break that
-  an escape writes is read as the character of the string that it is, and never ends a value that the text before it hid), and a
-  value in quotes is taken as a quoted
-  string is read, all of it, with an escaped or a doubled quote inside it (`'alpha''bravo'` of YAML), over up to 20 line breaks and
-  however long it is, and in a string in a string at any depth (a quote that is not closed is taken to the end of its line); a value
-  that is not in quotes is taken to the space after it when it is a password (`password`, `passwd`, `passphrase`: of any length, with
-  a comma, a semicolon, an ampersand, a quote, a bracket or a backslash in it, or made of nothing but commas and semicolons, and what
-  goes with it that is no password is hidden too; one that begins with the word `[redacted]` is hidden whole, unless nothing but what
-  closes or ends a field follows the word, which is taken for the mark of an earlier redaction), and when it is the value of another
-  name it has six characters at the least and ends at a space, a quote, a comma, a semicolon
-  or an ampersand (a backslash is a part of it unless it stands before a quote); but a secret that has neither a name nor such a shape
-  is not found, nor is a name written with another form of
-  escape (`\x70`, `&#x70;`, `%70`) or with an escape at the inner level of a string in a string (`p\\u0061ssword`), nor a name that is split
-  over the levels of a structure (`api:` and, under it, `key:`); hidden is whatever
-  Unicode says is not drawn: zero-width and direction marks,
-  variation selectors, fillers, tags, format and control characters). Changes of the Guardian settings are recorded
-  there too. The log is tamper-evident, not
+  (`%APPDATA%\Beekeeper\audit`, up to 5 files of 1 MB). **The log fails closed on words:** it keeps the words of a request or of a step (the summary and the detail of an entry) as they are only when
+  every part of them is plain, and as a label of them when any part is not. Plain is one short line (200 characters at most), as Unicode NFKC writes it, with no character that is not seen and no look-alike of
+  a letter of another script, of words of at most 24 characters made of letters, digits and a few marks (`. , ! ? ' - + _ ( ) %`, the colon that ends a word or stands between digits, quotes that come in pairs
+  at the edges of words), with no run of more than six digits, no mix of letters and digits longer than six, no word of capitals longer than fourteen, no word of two scripts, and no word that names a secret
+  (a password, a PIN, a code, a token, a key of a network or a licence, in English and in Hindi), whether a value follows it or not. Anything else (a line break, a bracket, `=`, `;`, `@`, `/`, `\`, `#`, `&`, a quote
+  that has no pair, an escape, a long or odd word) is kept as a label: `[text with structure, 312 characters, not shown, 3fa91c07]` says that there was a text, why it is not shown, how long it was and the first
+  eight hex digits of an HMAC-SHA256 of it under a key that is made when Beekeeper starts, so that two entries of one run that have the same text have the same digest, and nothing else of it can be told. This does not
+  look for secrets, so no syntax of one that nobody thought of can leave one in the log, and a seeded test plants a secret in about fifty syntaxes under thirty-six names, and under names made up on the spot, and checks
+  that what is kept never holds it. What is not covered, and is said: a secret that is plain words in a short line with no word that names it ("type correcthorsebattery") is kept, for nothing about it differs from what
+  you said. What a person types into a box for names (the program and the window title of a rule of Guardian, what a model is called) is kept as it is when its shape is plain, and as a label when it is not. The fields that
+  Beekeeper writes itself (the id of a task, the actor, the kind, the code, the risk and its notes) are fixed words, and are read for what looks like a secret as a second line. The logs (`%APPDATA%\Beekeeper\logs`) keep
+  what the program hands them in the same way: a text that is plain, a failure as its kind and place (never its message), numbers and booleans, and a label for all else; the value of a field that names a secret is never kept.
+  Changes of the Guardian settings are recorded there too. The log is tamper-evident, not
   tamper-proof: whoever can rewrite every file can forge a consistent chain, and nobody can change, insert or remove an
   entry from the middle, or cut entries off the start or the end of the log, while Beekeeper runs and while it is
   closed, without `verify()` pointing at it. For that the log keeps a small file of its own beside it
@@ -371,7 +343,11 @@ architecture is built around "renderers cannot do anything the main process has 
   place or the word), and the question to save a note shows its text, since it goes to the disk. It shows the text whole or not at all: the
   question holds 600 characters, what Guardian itself says in it comes first, and a note that is longer than the room that is left (a text of
   the model is cut in the middle in any other question) is not asked about and is not saved: the step is refused with the code
-  `too-long-to-show` (a line in the audit log, before anything runs), and the model is told to say it again with a shorter text. A tool says that
+  `too-long-to-show` (a line in the audit log, before anything runs), and the model is told to say it again with a shorter text. The same for a note
+  that has a character that is not seen (a zero-width space, a mark that turns the direction of the text, a tag, a soft hyphen): the question shows the text
+  with such characters left out, and the note that was kept would have them in it, so it is refused with the code `unseen-text`, and the tool takes no such
+  note at its arguments either. The joiners that writing needs pass where they join (an emoji of a family, the half-space of Persian, the joiner of the letters
+  of Hindi), but the question shows the text without them. A tool says that
   the detail of a step is all of what it does (`detailIsWhole`, set for `add_note` only); the question of a permission shows no detail, so it
   is asked as it was.
 - **One gate, and questions you can see.** Every step a task takes on your PC passes a single

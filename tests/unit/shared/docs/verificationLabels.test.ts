@@ -29,6 +29,7 @@ const BUILT: Readonly<Record<string, RegExp>> = {
   'Forget 1': /`Forget \$\{[^}]+\}`/,
   'Forget 2': /`Forget \$\{[^}]+\}`/,
   'Forget: <text>': /`Forget: \$\{[^}]+\}`/,
+  'Edit: <text>': /`Edit: \$\{[^}]+\}`/,
 };
 
 /** Whether a name that a step of the checks puts in bold is on a screen of the application. */

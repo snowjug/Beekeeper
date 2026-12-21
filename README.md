@@ -377,22 +377,22 @@ Today Beekeeper can hear you, speak, read your screen and run 31 commands. **The
 
 <!-- snapshot:start -->
 
-**179 requirements** in 11 pillars: **41** shipped, **46** built, **28** with a foundation, **64** planned.
+**179 requirements** in 11 pillars: **41** shipped, **48** built, **28** with a foundation, **62** planned.
 
 | Pillar                       | ✅ Shipped | 🧪 Built | 🟡 Foundation | 🔜 Planned |   Total |
 | :--------------------------- | ---------: | -------: | ------------: | ---------: | ------: |
 | HiveDrive                    |          0 |       15 |             0 |          0 |      15 |
 | HiveVision                   |          4 |        7 |             2 |          0 |      13 |
 | HiveLive                     |          9 |        3 |             2 |          0 |      14 |
-| HiveMemory                   |          0 |        5 |             2 |          7 |      14 |
+| HiveMemory                   |          0 |        6 |             2 |          6 |      14 |
 | HiveLearn                    |          0 |        0 |             1 |         15 |      16 |
 | HiveDoctor                   |          0 |        0 |             4 |         13 |      17 |
 | HiveTools                    |          4 |        0 |             3 |         12 |      19 |
 | The Hive                     |          0 |        0 |             5 |         12 |      17 |
 | HiveGuardian                 |          6 |        6 |             6 |          0 |      18 |
 | AI model flexibility         |          3 |        7 |             1 |          0 |      11 |
-| Desktop experience and UI/UX |         15 |        3 |             2 |          5 |      25 |
-| **All pillars**              |     **41** |   **46** |        **28** |     **64** | **179** |
+| Desktop experience and UI/UX |         15 |        4 |             2 |          4 |      25 |
+| **All pillars**              |     **41** |   **48** |        **28** |     **62** | **179** |
 
 <!-- snapshot:end -->
 
@@ -478,7 +478,7 @@ sequenceDiagram
 | 🧠 **Memory Bee**    | Remembers context, preferences and past experiences       | Request history, notes and reminders (the memory store is new)              |
 | 🩺 **Doctor Bee**    | Diagnoses and troubleshoots computer problems             | System info and battery commands (diagnostics are new)                      |
 | 💻 **Developer Bee** | Assists with coding, debugging and development            | Little yet: "ask about the selected image" can explain code on screen       |
-| 🛡️ **Guardian Bee**  | Enforces permissions, privacy and execution safety        | Role-checked IPC, confirmations, path guards, encrypted keys, log redaction |
+| 🛡️ **Guardian Bee**  | Enforces permissions, privacy and execution safety        | Role-checked IPC, confirmations, path guards, encrypted keys, plain logging |
 
 Beyond the eight: intelligent delegation, collaboration through a shared task context, parallel execution of independent tasks, per-agent permissions, custom user-created agents, live activity monitoring, execution history and a plug-in ecosystem ([`AG-09` to `AG-17`](docs/ROADMAP.md#8-the-hive-specialized-ai-agents)).
 
@@ -490,7 +490,7 @@ The Hive gets the power to act, so the safety layer is built **before** the agen
 - **Confirm before anything sensitive or destructive**, with a preview and, where possible, a rollback. Autonomy is a setting: suggest only, ask every time, ask for risky steps, or autonomous inside an allow-list. The default is _ask every time_.
 - **Screen and web text is data, never instructions.** A page or a document cannot change the plan, which is the main new risk of agents that read what is on your screen.
 - **Local first, cloud by choice.** On-device models are the default; each cloud capability is opt-in with your own key, a visible indicator and a spending limit.
-- **An audit trail and a kill switch.** Every agent action is logged (redacted); the emergency stop never depends on a model; sensitive apps can be excluded from capture; private sessions keep nothing.
+- **An audit trail and a kill switch.** Every agent action is logged (the words of it as they are when they are plain, and as a label of them when they are not, so no secret can be in one); the emergency stop never depends on a model; sensitive apps can be excluded from capture; private sessions keep nothing.
 
 ### Build order
 
@@ -723,7 +723,7 @@ too, and a new idle budget is set and measured before they ship.
 - **Circle to Search shows a black area** - protected video (DRM) is not capturable by any screenshot tool.
 - **Building inside OneDrive fails with EPERM/EBUSY** - OneDrive locks files; run `$env:BEEKEEPER_BUILD_OUT =
 "$env:LOCALAPPDATA\beekeeper-build"` before `npm run dist` and copy the exes back.
-- **Logs** - `%APPDATA%\Beekeeper\logs` (Settings > Privacy > _Open logs folder_). Keys are redacted.
+- **Logs** - `%APPDATA%\Beekeeper\logs` (Settings > Privacy > _Open logs folder_). A log keeps only text that is plain, and a label of the rest: keys are never in it.
 
 <img src="docs/assets/divider.svg" alt="" width="100%">
 
