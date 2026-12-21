@@ -252,6 +252,8 @@ export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
       const result = await service.apply(asked.scope, asked.id, {
         signal: ctx.signal,
         ...(ctx.beforeHandoff === undefined ? {} : { lastWord: ctx.beforeHandoff }),
+        // The helper goes on after the last word, in PowerShell: read-only mode, switched on meanwhile, ends it as a stop does.
+        ...(ctx.holdEffect === undefined ? {} : { hold: ctx.holdEffect }),
       });
       if (!result.ok) return notDone(ctx, describeRefusal(result.refusal, result.status));
       const { fix } = result;

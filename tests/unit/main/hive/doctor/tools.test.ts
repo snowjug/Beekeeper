@@ -557,4 +557,75 @@ describe('the tools and their modules, one by one', () => {
     expect(JSON.stringify(result.cards)).toContain('read-only mode may be on');
     expect(s.world.closes).toEqual([]);
   });
+
+  it('asks the task for the hold of the helper as the fix begins, gives the helper the signal that it makes and lets it go (c-sec F1)', async () => {
+    const s = setup();
+    await s.service.diagnose('task:task-1', new AbortController().signal);
+    const apply = family(s).modules.find((module) => module.id === 'doctor-apply');
+    if (apply === undefined) throw new Error('no module');
+    const events: string[] = [];
+    const mode = new AbortController();
+    s.world.closeBehaviour = (_request, given) => {
+      events.push(given === mode.signal ? 'helper, held to the mode' : 'helper, not held');
+      return Promise.resolve<CloseOutcome>({ status: 'closed' });
+    };
+    const result = await apply.run(
+      { scope: 'task:task-1', id: 'f1', kind: 'close-app', name: 'chrome' },
+      {
+        ...runContext(),
+        holdEffect: () => {
+          events.push('hold');
+          return {
+            signal: mode.signal,
+            endedByMode: () => false,
+            release: () => {
+              events.push('release');
+            },
+          };
+        },
+      },
+    );
+    expect(result).not.toHaveProperty('failed');
+    expect(events).toEqual(['hold', 'helper, held to the mode', 'release']);
+  });
+
+  it('ends the helper of an approved fix when read-only mode is switched on after it was handed the job and before it closed anything, and says that it may be done in part (c-sec F1)', async () => {
+    const s = setup();
+    const built = queenFor(s, [
+      [call('check_pc', {}, 'a'), done],
+      [call('apply_fix', { fix: 'f1' }, 'b'), done],
+      [text('It was stopped.'), done],
+    ]);
+    let closed = false;
+    let given: AbortSignal | undefined;
+    s.world.closeBehaviour = (_request, signalOfHelper) => {
+      given = signalOfHelper;
+      return new Promise<CloseOutcome>((resolve, reject) => {
+        // The user switches read-only mode on while PowerShell starts: nothing has been closed yet.
+        built.settings.guardian.readOnly = true;
+        // A helper that is not ended goes on to close the program a moment later.
+        const timer = setTimeout(() => {
+          closed = true;
+          resolve({ status: 'closed' });
+        }, 500);
+        signalOfHelper.addEventListener(
+          'abort',
+          () => {
+            clearTimeout(timer);
+            reject(signalOfHelper.reason as Error);
+          },
+          { once: true },
+        );
+      });
+    };
+    await run(built);
+
+    expect(given?.aborted).toBe(true);
+    expect(closed).toBe(false);
+    expect(s.world.closes).toHaveLength(1);
+    expect(toldAfter(built, 2)).toContain('may have been done in part');
+    expect(steps(built)[1]).toMatchObject({ state: 'failed' });
+    // It is not tried again.
+    expect(s.service.proposal('task:id-1', 'f1')?.status).toBe('unknown');
+  });
 });
