@@ -7,7 +7,12 @@ import type { ProviderInfo } from '@shared/ai/providers';
 import { emptyUsageFile, UsageFileSchema, type UsageFile } from '@shared/ai/usage';
 import type { ChatProvider, ChatRequest } from '@main/ai/chat';
 import { AiError, type AiErrorKind } from '@main/ai/errors';
-import { describeFallback, streamWithFallback, type RunEvent } from '@main/ai/fallback';
+import {
+  describeFallback,
+  requestForProvider,
+  streamWithFallback,
+  type RunEvent,
+} from '@main/ai/fallback';
 import { createWireProvider } from '@main/ai/openaiWire';
 import {
   estimateInputTokens,
@@ -1619,10 +1624,60 @@ describe('counting a request that carries memories', () => {
     expect(estimateInputTokens(asked)).toBe(10);
   });
 
-  it('holds, when a provider is let in, what the question alone is expected to cost: whether it is given the memories is not known yet', () => {
-    // Room for the question (10 tokens, $0.00002) but not for the memories as well (110 tokens, $0.00022).
-    const { meter } = setup(0.0002);
-    meter.tally(asked).admit(CLOUD);
-    expect(() => meter.tally(asked).admit(OTHER)).not.toThrow();
+  // p5-code-review P1 (spending): a provider is let in for the request that it is sent, which holds the memories when it is given them and is the
+  // question alone when it is not. The first of these used to say that whether a provider is given the memories is not known when it is let in,
+  // and held the question alone whatever the provider was sent: a request that carried a block was charged for it when it was counted, and had not
+  // been looked at against the limit with it.
+  describe('let in for the request that it is sent', () => {
+    // Room for the question (10 tokens, $0.00002) but not for the memories as well (110 tokens, $0.00022), with one question in flight.
+    const withMemories = requestForProvider(asked, true);
+    const questionAlone = requestForProvider(asked, false);
+
+    it('holds what the request that it is sent is expected to cost: the memories as well, for a provider that is given them', () => {
+      const { meter } = setup(0.0002);
+      meter.tally(asked).admit(CLOUD, withMemories);
+      expect(() => meter.tally(asked).admit(OTHER)).toThrow(/monthly spending limit/i);
+    });
+
+    it('holds the question alone for a provider that is not given them', () => {
+      const { meter } = setup(0.0002);
+      meter.tally(asked).admit(CLOUD, questionAlone);
+      expect(() => meter.tally(asked).admit(OTHER)).not.toThrow();
+    });
+
+    it('holds the request as it was given when no other is said, which is the question alone: the memories go to a provider only when the filter says so', () => {
+      const { meter } = setup(0.0002);
+      meter.tally(asked).admit(CLOUD);
+      expect(() => meter.tally(asked).admit(OTHER)).not.toThrow();
+    });
+
+    it('refuses a provider whose request does not fit among the ones in flight, though the question alone would, and holds nothing for it', () => {
+      const { meter } = setup(0.00023);
+      meter.tally(asked).admit(CLOUD, questionAlone);
+      expect(() => meter.tally(asked).admit(OTHER, withMemories)).toThrow(
+        /monthly spending limit/i,
+      );
+      // Nothing is held for the one that was refused: another question fits in what is left.
+      expect(() => meter.tally(asked).admit(OTHER, questionAlone)).not.toThrow();
+    });
+
+    it('holds what the last admission asked for, and lets go of what it held before for the same run', () => {
+      const { meter } = setup(0.0002);
+      const tally = meter.tally(asked);
+      tally.admit(CLOUD, withMemories);
+      tally.admit(OTHER, questionAlone);
+      expect(() => meter.tally(asked).admit(CLOUD)).not.toThrow();
+    });
+
+    it('lets go of what it held when it refuses the next: a run does not keep a promise for a provider that was kept out', () => {
+      // Two questions in flight ($0.00004) leave room for a third ($0.00002 more), but not for one that holds the memories as well.
+      const { meter } = setup(0.00005);
+      const tally = meter.tally(asked);
+      tally.admit(CLOUD, questionAlone);
+      meter.tally(asked).admit(OTHER, questionAlone);
+      expect(() => tally.admit(CLOUD, withMemories)).toThrow(/monthly spending limit/i);
+      // Its own promise went with the refusal: had it been kept, there would be no room for another question.
+      expect(() => meter.tally(asked).admit(OTHER, questionAlone)).not.toThrow();
+    });
   });
 });

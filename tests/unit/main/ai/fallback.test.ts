@@ -1091,6 +1091,200 @@ describe('the memories of a request', () => {
       );
     },
   );
+
+  // p5-code-review P1 (spending): what a provider is counted for, and what is held back for it while it is asked, is the request that it is sent,
+  // which is known only when the filter has answered for it. `admit` is called with that request, for every provider that is sent one, so that the
+  // limit is looked at for it, and a provider that it keeps out is kept out as one that `allow` keeps out.
+  describe('the request that a provider is counted for', () => {
+    function admitting() {
+      const calls: { info: ProviderInfo; request: ChatRequest }[] = [];
+      return {
+        calls,
+        admit: (candidate: ProviderInfo, request: ChatRequest): void => {
+          calls.push({ info: candidate, request });
+        },
+      };
+    }
+    const kept =
+      (id: string, kind: AiErrorKind = 'budget') =>
+      (candidate: ProviderInfo): void => {
+        if (candidate.id === id) throw failure(kind);
+      };
+
+    it('is called with the request that the provider is sent, made for it: with the block for one that the filter says yes to, and without it for one that it says no to', async () => {
+      const local = scripted(LOCAL, [failure('server')]);
+      const cloud = scripted(CLOUD, [text('From the cloud'), done]);
+      const { calls, admit } = admitting();
+      const { options } = setup({ local, cloud }, { memory: onThisPc, admit });
+      const { error } = await runRequest([LOCAL, CLOUD], asking(), options);
+      expect(error).toBeNull();
+      expect(calls.map((call) => call.info)).toEqual([LOCAL, CLOUD]);
+      expect(calls[0]?.request).toBe(sentTo(local));
+      expect(calls[1]?.request).toBe(sentTo(cloud));
+      expect(calls[0]?.request.messages).toContainEqual(system(BLOCK));
+      expect(JSON.stringify(calls[1]?.request)).not.toContain(MARK);
+      expect(calls[1]?.request).toStrictEqual(without(asking()));
+    });
+
+    it('is called after the provider is let in and the filter has answered for it, and before its request goes out', async () => {
+      const order: string[] = [];
+      const a = scripted(A, [text('From A'), done]);
+      const watched: Fake = {
+        calls: a.calls,
+        chat: {
+          info: A,
+          stream: (asked, signal) => {
+            order.push('send a');
+            return a.chat.stream(asked, signal);
+          },
+        },
+      };
+      const { options } = setup(
+        { a: watched },
+        {
+          allow: () => {
+            order.push('allow a');
+          },
+          memory: () => {
+            order.push('filter a');
+            return true;
+          },
+          admit: () => {
+            order.push('admit a');
+          },
+        },
+      );
+      await runRequest([A], asking(), options);
+      expect(order).toEqual(['allow a', 'filter a', 'admit a', 'send a']);
+    });
+
+    it('is called once for every provider that is sent a request, and not for one that is kept out by `allow` or not set up', async () => {
+      const a = scripted(A, [failure('server')]);
+      const d = scripted(D, [text('From D'), done]);
+      const { calls, admit } = admitting();
+      // B is kept out by a rule of the user, and C has no provider behind it.
+      const { options } = setup(
+        { a, d },
+        {
+          memory: () => true,
+          admit,
+          allow: (candidate) => {
+            if (candidate.id === 'b') throw failure('local-only');
+          },
+        },
+      );
+      const { error } = await runRequest([A, B, C, D], asking(), options);
+      expect(error).toBeNull();
+      expect(calls.map((call) => call.info)).toEqual([A, D]);
+    });
+
+    it('is called for a request that carries no memories too, with the very request that it was given', async () => {
+      const a = scripted(A, [text('From A'), done]);
+      const { calls, admit } = admitting();
+      const { options } = setup({ a }, { memory: () => true, admit });
+      const plainly = { messages: [system('You are Beekeeper.'), user('hello')] };
+      await runRequest([A], plainly, options);
+      expect(calls).toHaveLength(1);
+      expect(calls[0]?.request).toBe(plainly);
+    });
+
+    it('is called, for a conversation that holds what the memories said, with the request that goes out, which has neither of the two fields', async () => {
+      const local = scripted(LOCAL, [text('From this PC'), done]);
+      const { calls, admit } = admitting();
+      const { options } = setup({ local }, { memory: onThisPc, admit });
+      const derived: ChatRequest = {
+        messages: [system('You are Beekeeper.'), user('hello')],
+        memoryDerived: BLOCK,
+      };
+      await runRequest([LOCAL], derived, options);
+      expect(calls).toHaveLength(1);
+      expect(calls[0]?.request).toBe(sentTo(local));
+      expect(calls[0]?.request).not.toHaveProperty('memoryDerived');
+      expect(calls[0]?.request).not.toHaveProperty('memory');
+    });
+
+    it('keeps a provider out when it says that the limit is reached: nothing is sent to it and it is not announced, it is not one of the attempts, and the next is asked', async () => {
+      const a = scripted(A, [text('From A'), done]);
+      const b = scripted(B, [text('From B'), done]);
+      const { options } = setup({ a, b }, { maxAttempts: 1, admit: kept('a') });
+      const { events, error } = await runRequest([A, B], asking(), options);
+      expect(error).toBeNull();
+      expect(a.calls.count).toBe(0);
+      expect(b.calls.count).toBe(1);
+      expect(kinds(events)).toEqual(['fallback', 'provider', 'memory', 'text', 'done']);
+      expect(events[0]).toEqual({ type: 'fallback', from: A, to: B, reason: 'budget' });
+      expect(memoryEvents(events)).toEqual([{ type: 'memory', included: false, info: B }]);
+    });
+
+    it.each(['budget', 'unpriced'] as const)(
+      'keeps a provider out for the kind %s as `allow` does, and says so in the switch',
+      async (kind) => {
+        const a = scripted(A, [text('From A'), done]);
+        const b = scripted(B, [text('From B'), done]);
+        const { options } = setup({ a, b }, { admit: kept('a', kind) });
+        const { events } = await runRequest([A, B], asking(), options);
+        expect(events[0]).toEqual({ type: 'fallback', from: A, to: B, reason: kind });
+      },
+    );
+
+    it('does not announce a switch to a provider that it kept out: the switch is from the one that was left to the one that is taken', async () => {
+      const a = scripted(A, [failure('server')]);
+      const b = scripted(B, [text('From B'), done]);
+      const c = scripted(C, [text('From C'), done]);
+      const { options } = setup({ a, b, c }, { admit: kept('b') });
+      const { events, error } = await runRequest([A, B, C], asking(), options);
+      expect(error).toBeNull();
+      expect(b.calls.count).toBe(0);
+      expect(kinds(events)).toEqual([
+        'provider',
+        'memory',
+        'attempt-failed',
+        'fallback',
+        'provider',
+        'memory',
+        'text',
+        'done',
+      ]);
+      expect(events.filter((event) => event.type === 'fallback')).toEqual([
+        { type: 'fallback', from: B, to: C, reason: 'budget' },
+      ]);
+    });
+
+    it('ends with the limit as what the user hears when it kept every provider out', async () => {
+      const a = scripted(A, [text('From A'), done]);
+      const b = scripted(B, [text('From B'), done]);
+      const { options } = setup(
+        { a, b },
+        {
+          admit: () => {
+            throw failure('budget');
+          },
+        },
+      );
+      const { events, error } = await runRequest([A, B], asking(), options);
+      expect(error?.kind).toBe('budget');
+      expect(events).toEqual([]);
+      expect(a.calls.count + b.calls.count).toBe(0);
+    });
+
+    it('ends the run when it fails in some other way, as `allow` does: that is no provider that failed', async () => {
+      const a = scripted(A, [text('From A'), done]);
+      const b = scripted(B, [text('From B'), done]);
+      const { options } = setup(
+        { a, b },
+        {
+          admit: (candidate) => {
+            if (candidate.id === 'a') throw new Error('the meter is broken');
+          },
+        },
+      );
+      const { events, error } = await runRequest([A, B], asking(), options);
+      expect(error?.kind).toBe('server');
+      expect(a.calls.count).toBe(0);
+      expect(b.calls.count).toBe(0);
+      expect(events).toEqual([]);
+    });
+  });
 });
 
 // p5-code-review P0 #1 and p5-security-review #1: a model on this PC that has read the memories may quote them in what it says or asks, and that

@@ -7,7 +7,8 @@
  * The memories of a request (`request.memory`) are given to a provider only when the filter says so for that provider,
  * and it is asked for every attempt on its own: the same request goes to several providers in turn, and what was fine for
  * the first (a model on this PC) is not for the next (one in the cloud). Each provider is sent a request made for it from the
- * one that was given, which is never changed.
+ * one that was given, which is never changed. What a provider is let in for, against the spending limit, is looked at for that
+ * request too (`FallbackOptions.admit`), once it is made and before it is sent: that is the request that is counted for it.
  */
 import type { ProviderInfo } from '@shared/ai/providers';
 import { failureForLog } from '@shared/failure';
@@ -67,6 +68,15 @@ export interface FallbackOptions {
    * a provider out of this run: the next one is tried, so a model on this PC can still answer.
    */
   allow?: (info: ProviderInfo) => void;
+  /**
+   * Called with the request that a provider is going to be sent, when it has been made for it (the memories given to it, or not) and before
+   * it is sent. What a provider is counted for, and what is held back for it while it is asked, is the request that it is sent, and that is
+   * known only when the filter has answered for it, which is after `allow`: the limit is looked at for that request. Throws an `AiError` of
+   * kind `budget` or `unpriced` to keep the provider out of this run, as `allow` does: nothing was sent to it, it is not announced and does
+   * not count as an attempt, and the next one is tried. Anything else that it throws ends the run. Called for every provider that is sent a
+   * request, with the very request that it is sent.
+   */
+  admit?: (info: ProviderInfo, request: ChatRequest) => void;
   /**
    * Whether the memories may be given to this provider: a model on this PC, or one in the cloud when the user lets it. It is asked in
    * two ways. With the block (`block` is its text) of the request, when it carries one: may this block go to this provider now, for every
@@ -245,15 +255,13 @@ export async function* streamWithFallback(
     let started = false;
     let finished = false;
     let announced = false;
+    // What is thrown for a provider that `admit` refused in a way that is no limit ends the run, as it does when `allow` throws it.
+    let refused = false;
     try {
       const provider = options.open(info);
       // Nothing is sent to a provider that is not the one that was chosen and allowed: it is as good as not set up.
       if (!sameRoute(info, provider.info)) {
         throw new AiError('unconfigured', failureMessage('unconfigured', info.label));
-      }
-      const previous = failures.at(-1);
-      if (previous !== undefined) {
-        yield { type: 'fallback', from: previous.info, to: info, reason: previous.error.kind };
       }
       // What this provider is sent is made now, from the request as it was given and for this attempt alone: whether the
       // memories may go to it is asked of the filter, for this provider, and what another provider was sent says nothing. The
@@ -262,6 +270,25 @@ export async function* streamWithFallback(
       const carries = carriesMemory(request);
       const included = carries && mayGive(options.memory, info, memoryOf(request), logger);
       const sent = requestForProvider(request, included);
+      // What a provider is counted for, and what is held back for it while it is asked, is what it is sent, which was not known when it
+      // was let in: the limit is looked at for it now. A provider that it keeps out is kept out as one that `allow` keeps out: nothing was
+      // sent to it, it is not announced and it is not one of the attempts, so that no switch is announced to it either.
+      try {
+        options.admit?.(info, sent);
+      } catch (raw) {
+        const error = normalize(raw, info, signal, logger);
+        if (!KEPT_OUT.has(error.kind)) {
+          refused = true;
+          throw error;
+        }
+        attempts -= 1;
+        failures.push({ info, error });
+        continue;
+      }
+      const previous = failures.at(-1);
+      if (previous !== undefined) {
+        yield { type: 'fallback', from: previous.info, to: info, reason: previous.error.kind };
+      }
       announced = true;
       yield { type: 'provider', info };
       if (carries) yield { type: 'memory', included, info };
@@ -280,7 +307,7 @@ export async function* streamWithFallback(
       return;
     } catch (raw) {
       const error = normalize(raw, info, signal, logger);
-      if (started || !shouldFailOver(error.kind)) throw error;
+      if (refused || started || !shouldFailOver(error.kind)) throw error;
       failures.push({ info, error });
       // Only a provider that was asked has anything to be counted.
       if (announced) {

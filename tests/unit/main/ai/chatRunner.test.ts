@@ -71,6 +71,8 @@ function setup(
     limitUsd: () => settings.value.ai.monthlyLimitUsd,
   });
   const asked: string[] = [];
+  /** The models that were made to be asked, in the order they were made: a model that is kept out is not one of them. */
+  const opened: string[] = [];
   /** What each provider was sent, in the order they were asked. */
   const received: { id: string; request: ChatRequest }[] = [];
   const registry = {
@@ -79,23 +81,26 @@ function setup(
       hooks.afterList?.(configure);
       return listed;
     },
-    open: (chosen: ProviderInfo): ChatProvider => ({
-      info: chosen,
-      async *stream(request) {
-        asked.push(chosen.id);
-        received.push({ id: chosen.id, request });
-        hooks.onAsk?.(chosen.id, configure);
-        for (const step of behaviours[chosen.id] ?? []) {
-          if (step instanceof Error) throw step;
-          // Something the test holds back until it says so: the request is in flight until then.
-          if (step instanceof Promise) {
-            await step;
-            continue;
+    open: (chosen: ProviderInfo): ChatProvider => {
+      opened.push(chosen.id);
+      return {
+        info: chosen,
+        async *stream(request) {
+          asked.push(chosen.id);
+          received.push({ id: chosen.id, request });
+          hooks.onAsk?.(chosen.id, configure);
+          for (const step of behaviours[chosen.id] ?? []) {
+            if (step instanceof Error) throw step;
+            // Something the test holds back until it says so: the request is in flight until then.
+            if (step instanceof Promise) {
+              await step;
+              continue;
+            }
+            yield await Promise.resolve(step);
           }
-          yield await Promise.resolve(step);
-        }
-      },
-    }),
+        },
+      };
+    },
   };
   const runner = createChatRunner({
     registry,
@@ -104,7 +109,7 @@ function setup(
     logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
     ...extra,
   });
-  return { runner, meter, store, asked, configure, received };
+  return { runner, meter, store, asked, opened, configure, received };
 }
 
 const say = (text: string): Behaviour => [
@@ -505,6 +510,138 @@ describe('the memories of a request', () => {
       );
       await askRemembering(harness, heavy);
       expect(inputOf(harness, 'quick')).toBe(77);
+    });
+  });
+
+  // p5-code-review P1 (spending): a model is let in, against the limit and against what the requests in flight have promised, for the request that
+  // it is sent: the memories as well when it is given them, and the question alone when it is not. That is known only when the filter has answered
+  // for it, which is after the model is opened, so what a model is let in for is looked at once more then.
+  describe('let in for the request that it is sent', () => {
+    // The question is 100 tokens ($0.0001 at a dollar a million) and the memories 100 more: $0.0002 in all.
+    const plain: ChatRequest = { messages: [{ role: 'user', content: 'x'.repeat(400) }] };
+    const asking: ChatRequest = { ...plain, memory: 'm'.repeat(400) };
+    // One question in flight and $0.00025 in all: the question fits again ($0.0002), and the memories as well do not ($0.0003).
+    const LIMIT = 0.00025;
+    const inputOf = (harness: ReturnType<typeof setup>, id: string): number | undefined =>
+      harness.meter.summary().byProvider.find((entry) => entry.id === id)?.counts.inputTokens;
+
+    function held(): { until: Promise<void>; release: () => void } {
+      let release!: () => void;
+      const until = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      return { until, release };
+    }
+
+    it('keeps out a cloud model that is given the memories when the request with them does not fit among the ones in flight, though the question alone would', async () => {
+      const gate = held();
+      const harness = setup(
+        [QUICK],
+        { quick: [gate.until, ...say('ok')] },
+        { monthlyLimitUsd: LIMIT },
+        {},
+        { memoryAllowed: () => true },
+      );
+      const first = askRemembering(harness, plain);
+      const second = await askRemembering(harness, asking);
+      expect(second.error?.kind).toBe('budget');
+      gate.release();
+      expect((await first).error).toBeNull();
+      expect(harness.asked).toEqual(['quick']);
+    });
+
+    it('lets in a cloud model that is not given the memories for the question alone', async () => {
+      const gate = held();
+      const harness = setup(
+        [QUICK],
+        { quick: [gate.until, ...say('ok')] },
+        { monthlyLimitUsd: LIMIT },
+      );
+      const first = askRemembering(harness, plain);
+      const second = askRemembering(harness, asking);
+      gate.release();
+      expect((await first).error).toBeNull();
+      expect((await second).error).toBeNull();
+      expect(harness.asked).toEqual(['quick', 'quick']);
+      expect(JSON.stringify(harness.received[1]?.request)).not.toContain('mmmm');
+    });
+
+    it('lets in, for the question alone, the cloud model that takes over from a model on this PC that was given the memories and failed', async () => {
+      const harness = setup(
+        [LOCAL, QUICK],
+        { local: [down], quick: say('From the cloud') },
+        { monthlyLimitUsd: LIMIT },
+      );
+      // One question is in flight: the cloud model fits as it is sent the question alone, and would not with the memories.
+      harness.meter.tally(plain).admit(QUICK);
+      const { events, error } = await askRemembering(harness, asking);
+      expect(error).toBeNull();
+      expect(harness.asked).toEqual(['local', 'quick']);
+      expect(harness.received[0]?.request.messages).toHaveLength(2);
+      expect(JSON.stringify(harness.received[1]?.request)).not.toContain('mmmm');
+      expect(events).toContainEqual({ type: 'text', delta: 'From the cloud' });
+    });
+
+    it('takes the next model when the one that is given the memories is kept out, and that one is not given them: the switch says why', async () => {
+      const harness = setup(
+        [QUICK, CAREFUL],
+        { quick: say('From quick'), careful: say('From careful') },
+        { monthlyLimitUsd: LIMIT },
+        {},
+        { memoryAllowed: (candidate) => candidate.id === 'quick' },
+      );
+      harness.meter.tally(plain).admit(QUICK);
+      const { events, error } = await askRemembering(harness, asking);
+      expect(error).toBeNull();
+      expect(harness.asked).toEqual(['careful']);
+      expect(events).toContainEqual({
+        type: 'fallback',
+        from: QUICK,
+        to: CAREFUL,
+        reason: 'budget',
+      });
+      expect(memoryEvents(events)).toEqual([{ type: 'memory', included: false, info: CAREFUL }]);
+    });
+
+    it('lets in a request that carries no memories as before, whatever the filter says', async () => {
+      const gate = held();
+      const harness = setup(
+        [QUICK],
+        { quick: [gate.until, ...say('ok')] },
+        { monthlyLimitUsd: LIMIT },
+        {},
+        { memoryAllowed: () => true },
+      );
+      const first = askRemembering(harness, plain);
+      const second = askRemembering(harness, plain);
+      gate.release();
+      expect((await first).error).toBeNull();
+      expect((await second).error).toBeNull();
+    });
+
+    it('counts what it was sent, and lets go of what was held for it: the next question is let in when what was spent leaves room for it', async () => {
+      // $0.0002 is spent on the memories and the question. Had the promise for them been kept as well, nothing would be left of $0.0003.
+      const harness = setup(
+        [QUICK],
+        { quick: say('ok') },
+        { monthlyLimitUsd: 0.0003 },
+        {},
+        { memoryAllowed: () => true },
+      );
+      expect((await askRemembering(harness, asking)).error).toBeNull();
+      expect(inputOf(harness, 'quick')).toBe(200);
+      expect((await askRemembering(harness, plain)).error).toBeNull();
+      expect(harness.asked).toEqual(['quick', 'quick']);
+    });
+
+    it('keeps a model out before it is made when even the question alone does not fit among the ones in flight: the request that it would be sent is looked at only for a model that was let in', async () => {
+      const harness = setup([QUICK], { quick: say('ok') }, { monthlyLimitUsd: LIMIT });
+      // Two questions in flight ($0.0002) leave no room for a third ($0.0001 more), whatever it is sent.
+      harness.meter.tally(plain).admit(QUICK);
+      harness.meter.tally(plain).admit(QUICK);
+      const { error } = await askRemembering(harness, plain);
+      expect(error?.kind).toBe('budget');
+      expect(harness.opened).toEqual([]);
     });
   });
 });

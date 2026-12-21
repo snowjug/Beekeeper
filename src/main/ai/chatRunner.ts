@@ -92,6 +92,9 @@ export function createChatRunner(deps: ChatRunnerDeps): ChatRunner {
             }
             tally.admit(info);
           },
+          // Whether the memories go with the request is known only when the model is opened and the filter has answered for it: what
+          // the model is let in for is then the request that it is sent, the memories as well when it is given them.
+          admit: (info, sent) => tally.admit(info, sent),
           memory: deps.memoryAllowed ?? onThisPc,
           logger: deps.logger,
         }),

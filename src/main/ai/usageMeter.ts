@@ -167,8 +167,9 @@ export class UsageMeter {
    * expected to cost until `release`. When other requests are in flight, it also has to fit in what is left: a request
    * that is alone may go over by its own length, which is not known in advance, but requests that join each other may
    * not go over by one each. Returns null when nothing is kept back: a model on this PC, or no limit. What is kept back
-   * is for the request as it was given, without its memories: they are given or not provider by provider, after this
-   * one is let in, so they are counted when the request is over, for the providers that were given them.
+   * is for the request that is given, as it is counted (`estimateInputTokens`): the memories of a request are no part of it
+   * but when they are sent as a message of their own, so a run gives the request that the provider is sent, the memories
+   * as well when it is given them, once the filter has answered for it, and the question alone before that.
    */
   reserve(info: ProviderInfo, request: ChatRequest): Reservation | null {
     const limit = this.deps.limitUsd();
@@ -275,11 +276,14 @@ export class Tally {
 
   /**
    * Lets a provider in, or throws what `assertAllowed` throws (and a budget error when the request does not fit among
-   * the ones in flight). A run holds what it asks of one provider at a time: what it held for the one before is let go.
+   * the ones in flight). It holds what a request is expected to cost: the one that was given to the tally, which is the question
+   * alone since the memories go only to a provider that is given them, or the request that the provider is going to be sent,
+   * when the run knows it (the memories as well when it is given them). A run holds what it asks of one provider at a time: what
+   * it held for the one before, or for the same one before, is let go.
    */
-  admit(info: ProviderInfo): void {
+  admit(info: ProviderInfo, request: ChatRequest = this.request): void {
     this.letGo();
-    const reservation = this.meter.reserve(info, this.request);
+    const reservation = this.meter.reserve(info, request);
     if (reservation !== null) this.held = { info, reservation };
   }
 
