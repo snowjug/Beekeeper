@@ -1,3 +1,4 @@
+import { HINGLISH_MARKERS } from './hinglish';
 import { normalizeInput } from './normalize';
 
 /**
@@ -29,6 +30,13 @@ export const HINDI_STOP_WORDS = {
     'रहने_दो छोड़ो छोड़_दो जाने_दो भूल_जाओ कोई_बात_नहीं नेवर_माइंड नेवरमाइंड कुछ_नहीं rehne_do ' +
     'chhodo koi_baat_nahi nevermind never_mind',
 } as const;
+
+/**
+ * "Close", "quit", "exit" and "kill", and their spellings in Devanagari: the words for "off" that are no answer to a question ("on or off?" is answered with "बंद" or "off", and nothing asks "quit or kill?"). The commands take
+ * them for a stop, as they take the words of `HINDI_STOP_WORDS`, with the words that stand beside a stop ("quit karo", "किल करो") and, in Devanagari, bare; so does the bar, which must not keep them for the answer to the question of a
+ * task. They are written as `HINDI_STOP_WORDS` are, and the vocabulary of the commands has them among its words for off, with the mark of how a spelling is matched there (the commands close a program with them: "quit Notepad").
+ */
+export const HINDI_EXIT_WORDS = 'क्लोज़ क्लोज close क्विट quit एग्जिट एग्ज़िट exit किल kill';
 
 /**
  * The words that the command pipeline sets aside, or lets stand, beside a stop ("बस करो", "रुक जाओ", "अभी रुको", "रुको जी"), by the tag that it gives them, written as its
@@ -63,21 +71,6 @@ export const HINDI_STOP_COMPANIONS = {
   KO: '!!को !!ko',
   GO: '!जाओ !जा !जाइए !जाइये !jao !ja',
 } as const;
-
-/**
- * Latin-script words that the command pipeline takes for Hindi by themselves. A text in Latin script is Hindi for it, and so one of the
- * stops of the lists above, only with one of them; without one it is English there, and is read by the English words alone ("stop stop"
- * is no stop).
- */
-export const HINGLISH_STOP_MARKERS = [
-  'ruko',
-  'roko',
-  'chup',
-  'karo',
-  'kar',
-  'abhi',
-  'nahi',
-] as const;
 
 /** Hindi for the command pipeline by its script: a letter of Devanagari, and the danda, which ends a sentence, is none. */
 const DEVANAGARI = /[\u0900-\u0963\u0966-\u097F]/;
@@ -116,17 +109,22 @@ const tailsOf = (tags: readonly Companion[]): Phrase[] =>
     .flatMap((tag) => phrasesOf(HINDI_STOP_COMPANIONS[tag]))
     .sort((one, other) => other.length - one.length);
 
-/** The stop, the cancel and the "be quiet" go together; the "never mind" has words of its own and is not mixed with them. */
+/** The stop, the cancel and the "be quiet" go together, and "quit", "kill", "exit" and "close" with them; the "never mind" has words of its own and is not mixed with them. */
 const STOP_PHRASES = [
   HINDI_STOP_WORDS.STOPW,
   HINDI_STOP_WORDS.QUIET,
   HINDI_STOP_WORDS.CANCEL,
+  HINDI_EXIT_WORDS,
 ].flatMap(phrasesOf);
 const NEVERMIND_PHRASES = phrasesOf(HINDI_STOP_WORDS.NEVERMIND);
 /** What the pipeline lets stand beside a "never mind", and beside a stop, a cancel and a "be quiet": see `HINDI_STOP_COMPANIONS`. */
 const NEVERMIND_TAILS = tailsOf([...IGNORED, 'THAT', 'ME']);
 const STOP_TAILS = tailsOf([...IGNORED, 'THAT', 'ME', 'NOW', 'KO', 'GO']);
-const MARKERS: ReadonlySet<string> = new Set<string>(HINGLISH_STOP_MARKERS);
+/**
+ * A text in Latin script is Hindi for the command pipeline, and so one of the stops of the lists above, only with one of the words of `HINGLISH_MARKERS`, the pipeline's own; without one it is English there, and is
+ * read by the English words alone ("stop stop" is no stop, "stop zara" is).
+ */
+const MARKERS: ReadonlySet<string> = new Set<string>(HINGLISH_MARKERS);
 
 function phraseAt(
   words: readonly string[],
@@ -174,8 +172,8 @@ function isHindiStop(normalized: string): boolean {
 /**
  * Whether what was typed or said is, as the command engine reads it, a complete request to stop: the stop command takes it, whatever
  * capitals, full stops, politeness or wake phrase it comes with ("Stop.", "Hey Beekeeper, stop please"), and in Hindi and Hinglish the
- * stop words of `HINDI_STOP_WORDS` with, beside them, the words that the commands set aside (`HINDI_STOP_COMPANIONS`: "रुको", "बस करो", "chup ho jao",
- * "रुको जी", "रुक जाइए").
+ * stop words of `HINDI_STOP_WORDS` and the words for "quit", "kill", "exit" and "close" of `HINDI_EXIT_WORDS` with, beside them, the words that the commands set aside (`HINDI_STOP_COMPANIONS`: "रुको", "बस करो", "chup ho jao",
+ * "रुको जी", "रुक जाइए", "quit karo").
  * A caller that must not keep such words for itself (the answer to the question of a task) asks this, and sends them on as the request
  * that they are.
  */

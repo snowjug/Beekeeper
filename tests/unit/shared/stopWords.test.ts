@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import { HINGLISH_MARKERS } from '@shared/assistant/hinglish';
 import {
+  HINDI_EXIT_WORDS,
   HINDI_STOP_COMPANIONS,
   HINDI_STOP_WORDS,
-  HINGLISH_STOP_MARKERS,
   isStopRequest,
   isStopText,
 } from '@shared/assistant/stopWords';
@@ -74,13 +75,77 @@ describe('isStopRequest, in Hindi and Hinglish', () => {
   it('writes every word of its lists the way that it reads what it hears: NFKC and lower case, and with no mark of the vocabulary', () => {
     const words = [
       ...Object.values(HINDI_STOP_WORDS).flatMap((list) => list.split(' ')),
-      ...HINGLISH_STOP_MARKERS,
+      ...HINDI_EXIT_WORDS.split(' '),
+      ...HINGLISH_MARKERS,
     ];
     for (const word of words) {
       expect(word, word).not.toBe('');
       expect(word, word).toBe(word.normalize('NFKC').toLowerCase());
       expect(word.startsWith('!'), word).toBe(false);
     }
+  });
+
+  // c-sec 082655 F1 (P0): "quit", "kill", "exit" and "close" (and क्विट, किल, एग्जिट, क्लोज) are no answer to "on or off?": said with a word that stands beside a stop ("quit karo"), or in Devanagari, they are the stop of the
+  // user, and the question of a task is not answered with them. "बंद", "off" and "band", which are an answer as often as a stop, stay an answer.
+  describe('the words for quit, kill, exit and close', () => {
+    const SPELLINGS = HINDI_EXIT_WORDS.split(' ');
+    const LATIN = SPELLINGS.filter((word) => /^[a-z]+$/.test(word));
+    const DEVANAGARI = SPELLINGS.filter((word) => !/^[a-z]+$/.test(word));
+
+    it('are four words in Latin script and the spellings of them in Devanagari', () => {
+      expect(LATIN).toEqual(['close', 'quit', 'exit', 'kill']);
+      expect(DEVANAGARI.length).toBeGreaterThanOrEqual(6);
+    });
+
+    it.each(LATIN)(
+      'takes %s with a word that stands beside a stop as a request to stop',
+      (word) => {
+        for (const text of [
+          `${word} karo`,
+          `karo ${word}`,
+          `${word} kar do`,
+          `please ${word} karo`,
+        ]) {
+          expect(isStopRequest(text), text).toBe(true);
+        }
+      },
+    );
+
+    it.each(DEVANAGARI)(
+      'takes %s alone, and with a word that stands beside a stop, as a request to stop',
+      (word) => {
+        for (const text of [word, `${word} करो`, `${word} कर दो`, `अभी ${word}`, `${word} जी`]) {
+          expect(isStopRequest(text), text).toBe(true);
+        }
+      },
+    );
+
+    it('leaves a word for quit that has nothing of Hindi beside it to English, as the commands do, and what is closed makes a request of its own', () => {
+      for (const text of [
+        'quit',
+        'kill',
+        'exit',
+        'quit notepad',
+        'kill karo notepad',
+        'क्विट करो नोटपैड',
+      ]) {
+        expect(isStopRequest(text), text).toBe(false);
+      }
+      expect(isStopRequest('close')).toBe(true);
+    });
+
+    it.each(['बंद', 'बंद करो', 'ऑफ', 'band', 'band karo', 'off', 'off karo', 'bandh', 'बन्द'])(
+      'leaves %j to be the answer to a question that is asked of the user',
+      (text) => {
+        expect(isStopRequest(text), text).toBe(false);
+      },
+    );
+
+    it('reads a nukta however the recogniser wrote it', () => {
+      expect(isStopRequest('क्लो\u095b')).toBe(true);
+      expect(isStopRequest('क्लोज\u093c करो')).toBe(true);
+      expect(isStopRequest('एग्\u095bिट')).toBe(true);
+    });
   });
 
   // c-cor 063705 F1 (P0): "रुको जी" is a stop for the commands (`जी` is a filler: every rule of them ignores it) and was an answer for the bar, whose few words that may stand beside a stop did not have it.

@@ -1,4 +1,8 @@
-import { HINDI_STOP_COMPANIONS, HINDI_STOP_WORDS } from '@shared/assistant/stopWords';
+import {
+  HINDI_EXIT_WORDS,
+  HINDI_STOP_COMPANIONS,
+  HINDI_STOP_WORDS,
+} from '@shared/assistant/stopWords';
 
 /**
  * The Hindi / Hinglish concept vocabulary: every word the command rules care about, in Devanagari
@@ -237,6 +241,15 @@ const COMPUTER: readonly VocabularyEntry[] = [
   ['VOICE', '!वॉइस !वॉयस !वायस !voice'],
 ];
 
+/**
+ * The words for "off": "बंद", "off" and the like are an answer to a question ("on or off?") as often as a stop, so the bar does not take them for a stop (see `HINDI_STOP_WORDS`); "close", "quit", "exit" and "kill" are
+ * the list that the bar reads for those that are a stop (`HINDI_EXIT_WORDS`), and what the commands close a program with.
+ */
+const OFF_SPELLINGS = [
+  '!बंद !बन्द !band !bandh !bnd !ऑफ !off',
+  ...HINDI_EXIT_WORDS.split(' ').map((spelling) => `!${spelling}`),
+].join(' ');
+
 const VERBS: readonly VocabularyEntry[] = [
   [
     'OPEN',
@@ -257,10 +270,7 @@ const VERBS: readonly VocabularyEntry[] = [
     'चलाओ चला चलाइए चलाइये चलाएँ चलाएं चलाना बजाओ बजाइए बजाइये बजाना प्ले सुनाओ सुनाइए सुना ' +
       'सुनाना chalao chala chalaiye chalana bajao play sunao',
   ],
-  [
-    'OFF',
-    '!बंद !बन्द !band !bandh !bnd !ऑफ !off !क्लोज़ !क्लोज !close !क्विट !quit !एग्जिट !एग्ज़िट !exit !किल !kill',
-  ],
+  ['OFF', OFF_SPELLINGS],
   [
     'INC',
     'बढ़ाओ बढ़ा बढ़ाइए बढ़ाइये बढ़ाएँ बढ़ाएं बढ़ाना बढ़ाओगे ज़्यादा ज्यादा अधिक तेज़ तेज ऊँचा ऊंचा ऊपर ऊँची ऊंची ' +

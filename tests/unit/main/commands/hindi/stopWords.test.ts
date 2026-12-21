@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import { HINGLISH_MARKERS } from '@shared/assistant/hinglish';
 import {
+  HINDI_EXIT_WORDS,
   HINDI_STOP_COMPANIONS,
   HINDI_STOP_WORDS,
-  HINGLISH_STOP_MARKERS,
   isStopRequest,
 } from '@shared/assistant/stopWords';
 import { normalizeUtterance } from '@main/commands/hindi';
@@ -17,8 +18,11 @@ import { understand } from './support';
 /** Whether the commands run a stop for these words, as the assistant reads them: through the Hindi pipeline and the real command engine. */
 const commandsStop = (text: string): boolean => understand(text).intent?.command.id === 'stop';
 
+/** The words that the bar and the commands take for a stop by themselves: the stop, the "be quiet", the cancel and the "never mind", and "quit", "kill", "exit" and "close" (c-sec 082655 F1). */
+const STOP_WORDS_OF_BOTH = { ...HINDI_STOP_WORDS, EXIT: HINDI_EXIT_WORDS };
+
 /** Every spelling of the lists, a phrase as the words that it is said with. */
-const SPELLINGS = Object.entries(HINDI_STOP_WORDS).flatMap(([tag, list]) =>
+const SPELLINGS = Object.entries(STOP_WORDS_OF_BOTH).flatMap(([tag, list]) =>
   list.split(' ').map((spelling) => ({ tag, text: spelling.replace(/_/g, ' ') })),
 );
 
@@ -29,6 +33,27 @@ const COMPANIONS = Object.entries(HINDI_STOP_COMPANIONS).flatMap(([tag, list]) =
     .map((spelling) => ({ tag, text: spelling.replace(/^!+/, '').replace(/_/g, ' ') })),
 );
 const TAILS: readonly string[] = COMPANIONS.map(({ text }) => text);
+/**
+ * The first spelling of each kind of stop (the stop, the "be quiet", the cancel, the "never mind", "quit" and the like), and the words in Latin script that are no word of Hindi by themselves (they are English to the
+ * commands unless a word that is Hindi stands beside them: "stop zara", "quit hai"; c-sec 082655 F1).
+ */
+const FIRSTS: readonly string[] = [
+  ...Object.keys(STOP_WORDS_OF_BOTH).map(
+    (tag) => SPELLINGS.find((spelling) => spelling.tag === tag)?.text ?? '',
+  ),
+  'stop',
+  'bas',
+  'ruk',
+  'quiet',
+  'shant',
+  'cancel',
+  'nevermind',
+  'chhodo',
+  'close',
+  'quit',
+  'exit',
+  'kill',
+];
 /** One of each, for the texts that have two of them. */
 const FEW: readonly string[] = Object.keys(HINDI_STOP_COMPANIONS).map(
   (tag) => COMPANIONS.find((companion) => companion.tag === tag)?.text ?? '',
@@ -41,9 +66,7 @@ function candidates(): string[] {
     texts.push(text, `${text} ${text}`);
     for (const tail of FEW) texts.push(`${text} ${tail}`, `${tail} ${text}`);
   }
-  const firsts = Object.keys(HINDI_STOP_WORDS).map(
-    (tag) => SPELLINGS.find((spelling) => spelling.tag === tag)?.text ?? '',
-  );
+  const firsts = FIRSTS;
   for (const first of firsts) {
     for (const tail of TAILS) texts.push(`${first} ${tail}`, `${tail} ${first}`);
     for (const one of FEW) {
@@ -63,6 +86,15 @@ describe('the stop words of the commands and of the assistant bar are one list',
     },
   );
 
+  // c-sec 082655 F1 (P0): the words for "quit", "kill", "exit" and "close" are words for off in the vocabulary (it closes a program with them), and the list of them is the bar's: the bar was not told them.
+  it('has the words for quit, kill, exit and close among the words for off in the vocabulary, written as the vocabulary writes a word of its own, and the words that are an answer stay among them', () => {
+    const off = VOCABULARY.filter(([symbol]) => symbol === 'OFF').flatMap(([, spellings]) =>
+      spellings.split(' '),
+    );
+    for (const word of HINDI_EXIT_WORDS.split(' ')) expect(off, word).toContain(`!${word}`);
+    for (const word of ['!बंद', '!band', '!ऑफ', '!off']) expect(off, word).toContain(word);
+  });
+
   it.each(SPELLINGS)('agree on the word "$text" ($tag)', ({ text }) => {
     expect(isStopRequest(text), text).toBe(commandsStop(text));
   });
@@ -78,9 +110,7 @@ describe('the stop words of the commands and of the assistant bar are one list',
   // c-cor 063705 F1 (P0): the other way as well. A word that the commands set aside beside a stop ("रुको जी") was an answer for the bar, which had a few of them by hand. The words are
   // the vocabulary's own now, and a stop that has any of them beside it is the same for both: what the commands run as a stop is a stop for the bar, and what the bar keeps is one for the commands.
   it('agrees with the commands on a stop with each word that they set aside beside it, before and after, for each kind of stop', () => {
-    const firsts = Object.keys(HINDI_STOP_WORDS).map(
-      (tag) => SPELLINGS.find((spelling) => spelling.tag === tag)?.text ?? '',
-    );
+    const firsts = FIRSTS;
     const different: string[] = [];
     let stops = 0;
     for (const first of firsts) {
@@ -104,7 +134,7 @@ describe('the stop words of the commands and of the assistant bar are one list',
     },
   );
 
-  it.each(HINGLISH_STOP_MARKERS)('%s is a word that the commands take for Hindi', (marker) => {
+  it.each(HINGLISH_MARKERS)('%s is a word that the commands take for Hindi', (marker) => {
     expect(normalizeUtterance(marker).locale).toBe('hi');
   });
 });
