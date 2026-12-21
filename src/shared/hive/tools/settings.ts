@@ -3,6 +3,7 @@
  * (Settings > Tools), and each has a default, so that a settings file from before they existed still loads.
  */
 import { z } from 'zod';
+import { DownloadRuleSchema, MAX_DOWNLOAD_RULES } from './downloadRules';
 
 export const ToolsSchema = z.object({
   /** Look for files and folders, and show or open what was found: what reads the names of the files of the user. */
@@ -26,9 +27,21 @@ export const ToolsSchema = z.object({
    * and a task that has read such text goes on only with a model on this PC.
    */
   cloudText: z.boolean().default(false),
+  /**
+   * The user's rules for sorting the Downloads folder, in the order in which they are tried: the first that a file fits sends it to its folder, and a file that fits none is sorted by its
+   * kind. Not a switch: they are used only when "Organize files and folders" is on, and only by what the user asks for.
+   */
+  downloadRules: z.array(DownloadRuleSchema).max(MAX_DOWNLOAD_RULES).default([]),
 });
 
 export type ToolsSettings = z.infer<typeof ToolsSchema>;
 
-/** The names of the switches, for the page of the settings and for the tests. */
-export const TOOLS_SWITCHES = Object.keys(ToolsSchema.shape) as readonly (keyof ToolsSettings)[];
+/** The settings of the tools that are a switch. */
+export type ToolsSwitch = {
+  [Name in keyof ToolsSettings]: ToolsSettings[Name] extends boolean ? Name : never;
+}[keyof ToolsSettings];
+
+/** The names of the switches, for the page of the settings and for the tests: the settings that are on or off, and no other. */
+export const TOOLS_SWITCHES: readonly ToolsSwitch[] = Object.entries(ToolsSchema.shape)
+  .filter(([, field]) => field instanceof z.ZodDefault && field.unwrap() instanceof z.ZodBoolean)
+  .map(([name]) => name as ToolsSwitch);

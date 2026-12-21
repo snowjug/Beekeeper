@@ -313,6 +313,7 @@ describe('what is said of a change that was taken back', () => {
 
   it.each([
     ['nothing', 'neutral', 'info', 'There is nothing to undo'],
+    ['not-the-last', 'warning', 'info', 'That is not the last change any more'],
     ['stopped', 'neutral', 'stop', 'Stopped'],
     ['no-record', 'error', 'error', 'I changed nothing'],
     ['failed', 'error', 'error', 'Something went wrong'],
@@ -338,6 +339,8 @@ describe('what is said when something holds changes back or there is no plan', (
 
   it.each([
     [{ ok: false, reason: 'no-such-folder' }, 'neutral', 'search', "I don't sort that folder"],
+    [{ ok: false, reason: 'no-rules' }, 'neutral', 'settings', 'You have no rules yet'],
+    [{ ok: false, reason: 'rules-elsewhere' }, 'neutral', 'info', 'Your rules are for Downloads'],
     [{ ok: false, reason: 'protected' }, 'warning', 'lock', 'That folder is protected'],
     [{ ok: false, reason: 'not-local' }, 'warning', 'warning', 'That folder is not on this PC'],
     [{ ok: false, reason: 'stopped' }, 'neutral', 'stop', 'Stopped'],
@@ -350,6 +353,19 @@ describe('what is said when something holds changes back or there is no plan', (
       icon,
       title,
     });
+  });
+
+  it('says what to do about the rules, when there are none and when they are asked for another folder', () => {
+    expect(
+      status(planRefusalCard(ctx, { ok: false, reason: 'no-rules' }, ['Downloads'])).detail,
+    ).toBe(
+      'Add them in Settings > Tools: a folder, and the kinds of file or the words in a name that go to it.',
+    );
+    expect(
+      status(planRefusalCard(ctx, { ok: false, reason: 'rules-elsewhere' }, ['Downloads'])).detail,
+    ).toBe(
+      'The rules that you wrote sort your Downloads folder. Say "organize my downloads by my rules".',
+    );
   });
 
   it('names the folders that it does sort, when it is asked for one that it does not', () => {

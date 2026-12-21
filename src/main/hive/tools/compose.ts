@@ -5,7 +5,7 @@
  */
 import { win32 } from 'node:path';
 import type { Settings } from '@shared/settings';
-import type { ToolsSettings } from '@shared/hive/tools/settings';
+import type { ToolsSwitch } from '@shared/hive/tools/settings';
 import { createFileChanges, type AuditNote, type HoldReason } from './files/changes/engine';
 import { createUndoJournal, type JournalStorage } from './files/changes/journal';
 import type { FileOpsPort } from './files/changes/ports';
@@ -73,6 +73,7 @@ function createChanges(deps: HiveToolsDeps, ports: ChangesDeps): Changes {
     now,
     newId: ports.newId,
     hold,
+    rules: () => deps.settings().tools.downloadRules,
     ...(ports.audit === undefined ? {} : { audit: ports.audit }),
   });
   return {
@@ -80,6 +81,7 @@ function createChanges(deps: HiveToolsDeps, ports: ChangesDeps): Changes {
       ...engine,
       unavailable: hold,
       folders: () => deps.files.roots().map((root) => win32.basename(root)),
+      hasRules: () => deps.settings().tools.downloadRules.length > 0,
     },
     endPrivateSession() {
       journal.endPrivateSession();
@@ -98,8 +100,8 @@ export function createHiveTools(deps: HiveToolsDeps): HiveTools {
   const changes = deps.changes === undefined ? undefined : createChanges(deps, deps.changes);
 
   // The switch that decides whether a tool is offered: a tool that is on no list is never offered.
-  const switchOf = new Map<string, keyof ToolsSettings>(
-    fileTools.tools.map((tool): [string, keyof ToolsSettings] => [tool.name, 'files']),
+  const switchOf = new Map<string, ToolsSwitch>(
+    fileTools.tools.map((tool): [string, ToolsSwitch] => [tool.name, 'files']),
   );
 
   return {

@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import type { Strategy } from '@main/hive/tools/files/changes/organize';
+import type { DownloadRule } from '@shared/hive/tools/downloadRules';
 import {
   changesWorld,
   DAY,
@@ -12,15 +14,12 @@ import {
   PICTURES,
 } from '../../support/changesHarness';
 
-const request = (strategy: 'kind' | 'month' | 'kind-and-month' = 'kind') => ({
+const request = (strategy: Strategy = 'kind') => ({
   folder: 'downloads',
   strategy,
 });
 
-async function planned(
-  world = changesWorld(),
-  strategy: 'kind' | 'month' | 'kind-and-month' = 'kind',
-) {
+async function planned(world = changesWorld(), strategy: Strategy = 'kind') {
   const result = await world.changes.plan(request(strategy), 'user', world.signal);
   if (!result.ok) throw new Error(`no plan: ${result.reason}`);
   return { ...world, plan: result.plan };
@@ -337,5 +336,172 @@ describe('making a plan for a folder', () => {
     const second = await planned(huge);
     expect(second.plan.looked).toBe(5000);
     expect(second.plan.capped).toBe(true);
+  });
+});
+
+const INVOICES: DownloadRule = {
+  folder: 'Invoices',
+  extensions: ['pdf'],
+  nameContains: ['invoice', 'receipt'],
+};
+const SLIDES: DownloadRule = { folder: 'Slides', extensions: ['pptx'], nameContains: [] };
+
+function downloadsWithRules(rules: readonly DownloadRule[] = [INVOICES, SLIDES]) {
+  const world = changesWorld({ rules });
+  world.ops.file(`${DOWNLOADS}\\Invoice March.pdf`, KB, NOW - DAY);
+  world.ops.file(`${DOWNLOADS}\\deck.pptx`, KB, NOW - DAY);
+  world.ops.file(`${DOWNLOADS}\\report.pdf`, KB, NOW - DAY);
+  world.ops.file(`${DOWNLOADS}\\cat.png`, KB, NOW - DAY);
+  return world;
+}
+
+describe('making a plan by the rules of the user', () => {
+  it('sends a file to the folder of the first rule that it fits, and the others by their kind', async () => {
+    const { plan } = await planned(downloadsWithRules(), 'rules');
+    expect(
+      plan.moves.map((move) => `${move.from.split('\\').pop() ?? ''} > ${move.folder}`).sort(),
+    ).toEqual([
+      'Invoice March.pdf > Invoices',
+      'cat.png > Images',
+      'deck.pptx > Slides',
+      'report.pdf > Documents',
+    ]);
+    expect(plan.strategy).toBe('by your rules, then by kind of file');
+    expect(plan.folders.map((folder) => `${folder.name}:${String(folder.count)}`).sort()).toEqual([
+      'Documents:1',
+      'Images:1',
+      'Invoices:1',
+      'Slides:1',
+    ]);
+  });
+
+  it('does not use the rules when the folder is sorted by kind, whatever rules there are', async () => {
+    const { plan } = await planned(downloadsWithRules(), 'kind');
+    expect(plan.moves.map((move) => move.folder).sort()).toEqual([
+      'Documents',
+      'Documents',
+      'Images',
+      'Presentations',
+    ]);
+  });
+
+  it('reads the rules when the plan is made, and not again when it is applied', async () => {
+    const world = downloadsWithRules();
+    const { plan } = await planned(world, 'rules');
+    world.rules.length = 0;
+    const done = await world.changes.apply(plan.id, 'user', world.signal);
+    expect(done).toMatchObject({ ok: true, moved: 4 });
+    expect(world.ops.has(`${DOWNLOADS}\\Invoices\\Invoice March.pdf`)).toBe(true);
+  });
+
+  it('uses a folder of a rule that is there already, and numbers a name that it has, whatever the case', async () => {
+    const world = downloadsWithRules();
+    world.ops.file(`${DOWNLOADS}\\Invoices\\invoice march.PDF`, KB, OCTOBER);
+    const { plan } = await planned(world, 'rules');
+    const move = plan.moves.find((entry) => entry.folder === 'Invoices');
+    expect(move?.to).toBe(`${DOWNLOADS}\\Invoices\\Invoice March (2).pdf`);
+    expect(plan.folders.find((folder) => folder.name === 'Invoices')).toMatchObject({
+      exists: true,
+      count: 1,
+    });
+  });
+
+  it('leaves the files of a rule whose folder is a file or a link, and sorts the others', async () => {
+    const world = downloadsWithRules();
+    world.ops.file(`${DOWNLOADS}\\Slides`, KB, NOW - DAY);
+    world.ops.link(`${DOWNLOADS}\\Invoices`, 'D:\\Elsewhere');
+    const { plan } = await planned(world, 'rules');
+    expect(plan.moves.map((move) => move.folder).sort()).toEqual(['Documents', 'Images', 'Other']);
+    expect(plan.skipped).toEqual(
+      expect.arrayContaining([
+        { name: 'Invoice March.pdf', why: 'place' },
+        { name: 'deck.pptx', why: 'place' },
+      ]),
+    );
+  });
+
+  it('is one folder in the plan for two rules that spell it in two ways', async () => {
+    const world = changesWorld({
+      rules: [
+        { folder: 'Bills', extensions: [], nameContains: ['electric'] },
+        { folder: 'bills', extensions: [], nameContains: ['water'] },
+      ],
+    });
+    world.ops.file(`${DOWNLOADS}\\electric.pdf`, KB, NOW - DAY);
+    world.ops.file(`${DOWNLOADS}\\water.pdf`, KB, NOW - DAY);
+    const { plan } = await planned(world, 'rules');
+    expect(plan.folders).toEqual([{ name: 'Bills', exists: false, count: 2 }]);
+    expect(plan.moves.map((move) => move.to).sort()).toEqual([
+      `${DOWNLOADS}\\Bills\\electric.pdf`,
+      `${DOWNLOADS}\\Bills\\water.pdf`,
+    ]);
+  });
+
+  it('does not make a folder of the name of the folder that is sorted', async () => {
+    const world = changesWorld({
+      rules: [{ folder: 'Downloads', extensions: ['pdf'], nameContains: [] }],
+    });
+    world.ops.file(`${DOWNLOADS}\\a.pdf`, KB, NOW - DAY);
+    const { plan } = await planned(world, 'rules');
+    expect(plan.moves.map((move) => move.folder)).toEqual(['Downloads (sorted)']);
+  });
+
+  it('leaves a file whose rule names a folder that Windows would refuse, as it leaves one whose folder cannot be used', async () => {
+    const world = changesWorld({
+      rules: [{ folder: 'NUL', extensions: ['pdf'], nameContains: [] }],
+    });
+    world.ops.file(`${DOWNLOADS}\\a.pdf`, KB, NOW - DAY);
+    world.ops.file(`${DOWNLOADS}\\b.png`, KB, NOW - DAY);
+    const { plan } = await planned(world, 'rules');
+    expect(plan.moves.map((move) => move.folder)).toEqual(['Images']);
+    expect(plan.skipped).toEqual([{ name: 'a.pdf', why: 'place' }]);
+  });
+});
+
+describe('asking for the rules when there is nothing to ask them of', () => {
+  it('says that there are no rules, when the user has written none', async () => {
+    const world = changesWorld();
+    messyDownloads(world.ops);
+    expect(await world.changes.plan(request('rules'), 'user', world.signal)).toEqual({
+      ok: false,
+      reason: 'no-rules',
+    });
+    expect(world.ops.log).toEqual([]);
+  });
+
+  it('says that the rules are for Downloads, when another folder is asked for', async () => {
+    const world = changesWorld({ rules: [INVOICES] });
+    world.ops.file(`${DOCUMENTS}\\Invoice.pdf`, KB, NOW - DAY);
+    world.ops.file(`${DOWNLOADS}\\Invoice.pdf`, KB, NOW - DAY);
+    expect(
+      await world.changes.plan({ folder: 'documents', strategy: 'rules' }, 'user', world.signal),
+    ).toEqual({ ok: false, reason: 'rules-elsewhere' });
+    expect(
+      await world.changes.plan({ folder: 'Downloads', strategy: 'rules' }, 'user', world.signal),
+    ).toMatchObject({ ok: true });
+  });
+
+  it('asks first what holds changes back, and which folder it is, and only then about the rules', async () => {
+    const world = changesWorld();
+    world.hold.reason = 'read-only';
+    expect(await world.changes.plan(request('rules'), 'user', world.signal)).toMatchObject({
+      ok: false,
+      reason: 'held',
+    });
+    world.hold.reason = null;
+    expect(
+      await world.changes.plan({ folder: 'music', strategy: 'rules' }, 'user', world.signal),
+    ).toEqual({ ok: false, reason: 'no-such-folder' });
+  });
+
+  it('reads the rules at every plan, so that a rule that was added is used at once', async () => {
+    const world = downloadsWithRules([]);
+    expect(await world.changes.plan(request('rules'), 'user', world.signal)).toEqual({
+      ok: false,
+      reason: 'no-rules',
+    });
+    world.rules.push(INVOICES);
+    const { plan } = await planned(world, 'rules');
+    expect(plan.moves.some((move) => move.folder === 'Invoices')).toBe(true);
   });
 });

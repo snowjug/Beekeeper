@@ -3,7 +3,8 @@ import type { Card, ConversationTurn, StatusCard, TextCard } from '@shared/cards
 import { allCommands, createCommandEngine } from '@main/commands';
 import { organizeFilesCommand, undoFileChangesCommand } from '@main/commands/tools/organizeFiles';
 import type { ConfirmRequest } from '@main/commands/types';
-import { DOWNLOADS } from '../../hive/tools/support/changesHarness';
+import type { LastChange } from '@main/hive/tools/files/changes/engine';
+import { DOCUMENTS, DOWNLOADS } from '../../hive/tools/support/changesHarness';
 import {
   fakeChanges,
   SAMPLE_PLAN,
@@ -32,11 +33,11 @@ function world(options: FakeChangesOptions = {}) {
   return { ...fake, services, ctx: runContext({ services }) };
 }
 
-/** The question that a command asked, as the fake confirmation service kept it. */
-function asked(services: ReturnType<typeof world>['services']): ConfirmRequest {
+/** The question that a command asked, as the fake confirmation service kept it: the last one, or the one that was asked at `index`. */
+function asked(services: ReturnType<typeof world>['services'], index = -1): ConfirmRequest {
   const calls = (services.confirm.request as unknown as { mock: { calls: ConfirmRequest[][] } })
     .mock.calls;
-  const [request] = calls.at(-1) ?? [];
+  const [request] = calls.at(index) ?? [];
   if (request === undefined) throw new Error('nothing was asked');
   return request;
 }
@@ -53,9 +54,9 @@ function questions(services: ReturnType<typeof world>['services']): number {
 
 describe('the words that ask for a folder to be sorted', () => {
   it.each([
-    ['organize my downloads', { folder: 'downloads', strategy: 'kind' }],
-    ['organise my downloads', { folder: 'downloads', strategy: 'kind' }],
-    ['sort my downloads', { folder: 'downloads', strategy: 'kind' }],
+    ['organize my downloads', { folder: 'downloads', strategy: undefined }],
+    ['organise my downloads', { folder: 'downloads', strategy: undefined }],
+    ['sort my downloads', { folder: 'downloads', strategy: undefined }],
     ['sort my downloads by month', { folder: 'downloads', strategy: 'month' }],
     ['sort my downloads by date', { folder: 'downloads', strategy: 'month' }],
     ['organize my downloads by type', { folder: 'downloads', strategy: 'kind' }],
@@ -64,12 +65,19 @@ describe('the words that ask for a folder to be sorted', () => {
       { folder: 'downloads', strategy: 'kind-and-month' },
     ],
     ['organize my pictures by type and date', { folder: 'pictures', strategy: 'kind-and-month' }],
-    ['tidy up my desktop', { folder: 'desktop', strategy: 'kind' }],
-    ['clean up my documents folder', { folder: 'documents', strategy: 'kind' }],
-    ['please organize the downloads folder', { folder: 'downloads', strategy: 'kind' }],
-    ['organize my photos', { folder: 'pictures', strategy: 'kind' }],
+    ['tidy up my desktop', { folder: 'desktop', strategy: undefined }],
+    ['clean up my documents folder', { folder: 'documents', strategy: undefined }],
+    ['please organize the downloads folder', { folder: 'downloads', strategy: undefined }],
+    ['organize my photos', { folder: 'pictures', strategy: undefined }],
     ['arrange my docs by month', { folder: 'documents', strategy: 'month' }],
-    ['clear up my downloads', { folder: 'downloads', strategy: 'kind' }],
+    ['clear up my downloads', { folder: 'downloads', strategy: undefined }],
+    ['organize my downloads by my rules', { folder: 'downloads', strategy: 'rules' }],
+    ['sort my downloads with my rules', { folder: 'downloads', strategy: 'rules' }],
+    ['sort my downloads using my rules', { folder: 'downloads', strategy: 'rules' }],
+    ['organize my downloads by rule', { folder: 'downloads', strategy: 'rules' }],
+    ['tidy up my downloads by my download rules', { folder: 'downloads', strategy: 'rules' }],
+    ['organize my downloads by my rules and type', { folder: 'downloads', strategy: 'rules' }],
+    ['organize my documents by my rules', { folder: 'documents', strategy: 'rules' }],
   ])('"%s"', (words, slots) => {
     const found = matchOf(organizeFilesCommand, words);
     expect(found?.slots).toEqual(slots);
@@ -85,7 +93,7 @@ describe('the words that ask for a folder to be sorted', () => {
       'clean up my stuff',
     ]) {
       const found = matchOf(organizeFilesCommand, words);
-      expect(found?.slots, words).toEqual({ folder: undefined, strategy: 'kind' });
+      expect(found?.slots, words).toEqual({ folder: undefined, strategy: undefined });
       expect(found?.score).toBe(0.9);
     }
   });
@@ -105,8 +113,54 @@ describe('the words that ask for a folder to be sorted', () => {
     'open my downloads',
     'organize my downloads folder tomorrow',
     'sort the list alphabetically',
+    'sort my downloads with a hammer',
+    'organize my downloads by my rules and month',
+    'sort my downloads by the rulebook',
   ])('"%s" is not for sorting a folder', (words) => {
     expect(idFor(words)).not.toBe('organize-files');
+  });
+});
+
+describe('which way a folder is sorted', () => {
+  const sorted = async (
+    slots: { folder: string; strategy: 'kind' | 'month' | 'kind-and-month' | 'rules' | undefined },
+    hasRules: boolean,
+  ) => {
+    const { ctx, plan } = world({ hasRules });
+    await organizeFilesCommand.run(slots, ctx);
+    return plan.mock.calls.at(-1)?.[0].strategy;
+  };
+
+  it('is by the rules of the user for Downloads when the words do not say and there are rules, and by kind of file otherwise', async () => {
+    expect(await sorted({ folder: 'downloads', strategy: undefined }, true)).toBe('rules');
+    expect(await sorted({ folder: 'downloads', strategy: undefined }, false)).toBe('kind');
+    expect(await sorted({ folder: 'documents', strategy: undefined }, true)).toBe('kind');
+    expect(await sorted({ folder: 'pictures', strategy: undefined }, false)).toBe('kind');
+  });
+
+  it('is what the words say, rules or not: by type with rules is by type, and by the rules is by the rules', async () => {
+    expect(await sorted({ folder: 'downloads', strategy: 'kind' }, true)).toBe('kind');
+    expect(await sorted({ folder: 'downloads', strategy: 'month' }, true)).toBe('month');
+    expect(await sorted({ folder: 'downloads', strategy: 'rules' }, true)).toBe('rules');
+    expect(await sorted({ folder: 'downloads', strategy: 'rules' }, false)).toBe('rules');
+    expect(await sorted({ folder: 'documents', strategy: 'rules' }, true)).toBe('rules');
+  });
+
+  it('says what the engine says when there are no rules to sort by, or they are asked for another folder', async () => {
+    const none = world({ plan: { ok: false, reason: 'no-rules' } });
+    const result = await organizeFilesCommand.run(
+      { folder: 'downloads', strategy: 'rules' },
+      none.ctx,
+    );
+    expect(status(result.cards[0]).title).toBe('You have no rules yet');
+    expect(questions(none.services)).toBe(0);
+    const elsewhere = world({ plan: { ok: false, reason: 'rules-elsewhere' } });
+    expect(
+      status(
+        (await organizeFilesCommand.run({ folder: 'documents', strategy: 'rules' }, elsewhere.ctx))
+          .cards[0],
+      ).title,
+    ).toBe('Your rules are for Downloads');
   });
 });
 
@@ -392,6 +446,34 @@ describe('taking the last sorting back', () => {
     );
   });
 
+  it('asks the engine to put back the change that the question was about, and no other one, whichever is the last when it is answered', async () => {
+    let current: LastChange = { id: 'batch-a', at: NOW.getTime(), root: DOWNLOADS, files: 3 };
+    const { ctx, undo, services } = world({ last: () => current });
+    await undoFileChangesCommand.run({}, ctx);
+    // Another change was made, and a second question was asked about that one.
+    current = { id: 'batch-b', at: NOW.getTime() + 1, root: DOCUMENTS, files: 5 };
+    await undoFileChangesCommand.run({}, ctx);
+    expect(asked(services, 0).title).toBe('Put back 3 files in Downloads?');
+    expect(asked(services, 1).title).toBe('Put back 5 files in Documents?');
+
+    const signal = new AbortController().signal;
+    // Answered in the other order, and after the change had moved on: each says what it was about.
+    await asked(services, 1).run(signal);
+    await asked(services, 0).run(signal);
+    expect(undo.mock.calls.map((call) => call[0])).toEqual(['batch-b', 'batch-a']);
+  });
+
+  it('says that it is not the last change any more, when the engine says so', async () => {
+    const { ctx, services } = world({ undo: { ok: false, reason: 'not-the-last' } });
+    await undoFileChangesCommand.run({}, ctx);
+    const request = asked(services);
+    await request.run(new AbortController().signal);
+    expect(status(request.outcome?.())).toMatchObject({
+      tone: 'warning',
+      title: 'That is not the last change any more',
+    });
+  });
+
   it('says so when a stop came in the middle, and that saying it again goes on', async () => {
     const { ctx, services } = world({
       undo: { ok: true, restored: 3, left: 0, stoppedBy: 'stop' },
@@ -441,7 +523,9 @@ describe('taking the last sorting back', () => {
   });
 
   it('says "1 file" for one, and what folder', async () => {
-    const { ctx, services } = world({ last: { at: NOW.getTime(), root: DOWNLOADS, files: 1 } });
+    const { ctx, services } = world({
+      last: { id: 'batch-1', at: NOW.getTime(), root: DOWNLOADS, files: 1 },
+    });
     await undoFileChangesCommand.run({}, ctx);
     expect(asked(services).title).toBe('Put back 1 file in Downloads?');
   });

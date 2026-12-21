@@ -23,6 +23,10 @@ async function sorted(world: ChangesWorld) {
   return result;
 }
 
+/** Takes back the last change: the one that a question would have been asked about, by its identity. */
+const undoLast = (world: ChangesWorld, signal = world.signal) =>
+  world.changes.undo(world.changes.lastChange()?.id ?? 'no change', signal);
+
 describe('taking the last change back', () => {
   it('puts every file where it was, and takes away the folders that the change made', async () => {
     const world = changesWorld();
@@ -30,7 +34,7 @@ describe('taking the last change back', () => {
     const before = world.ops.paths();
     await sorted(world);
     expect(world.ops.paths()).not.toEqual(before);
-    const result = await world.changes.undo(world.signal);
+    const result = await undoLast(world);
     expect(result).toEqual({ ok: true, restored: 7, left: 0, stoppedBy: null });
     expect(world.ops.paths()).toEqual(before);
     expect(world.ops.pathOf(ids['report'] ?? '')).toBe(`${DOWNLOADS}\\Q3 report.docx`);
@@ -50,10 +54,10 @@ describe('taking the last change back', () => {
     world.audits.length = 0;
     world.auditFails.on = true;
     const before = world.ops.paths();
-    expect(await world.changes.undo(world.signal)).toEqual({ ok: false, reason: 'no-record' });
+    expect(await undoLast(world)).toEqual({ ok: false, reason: 'no-record' });
     expect(world.ops.paths()).toEqual(before);
     world.auditFails.on = false;
-    expect(await world.changes.undo(world.signal)).toMatchObject({ ok: true, restored: 7 });
+    expect(await undoLast(world)).toMatchObject({ ok: true, restored: 7 });
     expect(
       world.audits.map((entry) => `${entry.what}:${entry.phase}:${String(entry.files)}`),
     ).toEqual(['undo:begin:7', 'undo:end:7']);
@@ -61,14 +65,18 @@ describe('taking the last change back', () => {
 
   it('has nothing to take back twice, and nothing before a change was made', async () => {
     const world = changesWorld();
-    expect(await world.changes.undo(world.signal)).toEqual({ ok: false, reason: 'nothing' });
+    expect(await undoLast(world)).toEqual({ ok: false, reason: 'nothing' });
     expect(world.changes.lastChange()).toBeNull();
     messyDownloads(world.ops);
     await sorted(world);
-    expect(world.changes.lastChange()).toEqual({ at: NOW, root: DOWNLOADS, files: 7 });
-    expect(await world.changes.undo(world.signal)).toMatchObject({ ok: true });
+    expect(world.changes.lastChange()).toMatchObject({ at: NOW, root: DOWNLOADS, files: 7 });
+    expect(world.changes.lastChange()?.id).toEqual(expect.stringMatching(/\S/));
+    expect(await undoLast(world)).toMatchObject({ ok: true });
     expect(world.changes.lastChange()).toBeNull();
-    expect(await world.changes.undo(world.signal)).toEqual({ ok: false, reason: 'nothing' });
+    expect(await world.changes.undo('id-2', world.signal)).toEqual({
+      ok: false,
+      reason: 'nothing',
+    });
   });
 
   it('puts back a file that was edited since, and does not put back one that is not the file that was moved', async () => {
@@ -79,7 +87,7 @@ describe('taking the last change back', () => {
     world.ops.edit(`${DOWNLOADS}\\Documents\\Q3 report.docx`, 999, NOW + 1000);
     world.ops.remove(`${DOWNLOADS}\\Spreadsheets\\budget.xlsx`);
     const other = world.ops.file(`${DOWNLOADS}\\Spreadsheets\\budget.xlsx`, KB, NOW);
-    const result = await world.changes.undo(world.signal);
+    const result = await undoLast(world);
     expect(result).toMatchObject({ ok: true, restored: 6, left: 1 });
     expect(world.ops.pathOf(ids['report'] ?? '')).toBe(`${DOWNLOADS}\\Q3 report.docx`);
     expect(world.ops.pathOf(other)).toBe(`${DOWNLOADS}\\Spreadsheets\\budget.xlsx`);
@@ -97,7 +105,7 @@ describe('taking the last change back', () => {
     world.ops.onCall = (call, path) => {
       if (call === 'move') asked.push(path);
     };
-    const result = await world.changes.undo(world.signal);
+    const result = await undoLast(world);
     expect(result).toMatchObject({ ok: true, restored: 6, left: 1 });
     // It does not even ask for the move of a file to a place that is taken: the disk would refuse it, and the check is its own.
     expect(asked).not.toContain(`${DOWNLOADS}\\Images\\cat.png`);
@@ -111,7 +119,7 @@ describe('taking the last change back', () => {
     messyDownloads(world.ops);
     await sorted(world);
     world.ops.file(`${DOWNLOADS}\\Archives\\mine.txt`, KB, NOW);
-    await world.changes.undo(world.signal);
+    await undoLast(world);
     expect(world.ops.has(`${DOWNLOADS}\\Archives\\mine.txt`)).toBe(true);
     expect(world.ops.has(`${DOWNLOADS}\\Archives`)).toBe(true);
     expect(world.ops.has(`${DOWNLOADS}\\Images`)).toBe(false);
@@ -123,7 +131,7 @@ describe('taking the last change back', () => {
     await sorted(world);
     world.hold.reason = 'off';
     const before = world.ops.log.length;
-    expect(await world.changes.undo(world.signal)).toEqual({
+    expect(await undoLast(world)).toEqual({
       ok: false,
       reason: 'held',
       held: 'off',
@@ -137,12 +145,12 @@ describe('taking the last change back', () => {
       moves += 1;
       if (moves === 3) stop.abort();
     };
-    const partly = await world.changes.undo(stop.signal);
+    const partly = await undoLast(world, stop.signal);
     expect(partly).toMatchObject({ ok: true, restored: 3, stoppedBy: 'stop' });
     expect(world.storage.state.file.batches[0]?.state).toBe('partly-undone');
     // What is left is put back by the next one.
     world.ops.afterMove = null;
-    const rest = await world.changes.undo(world.signal);
+    const rest = await undoLast(world);
     expect(rest).toMatchObject({ ok: true, restored: 4, stoppedBy: null });
     expect(world.changes.lastChange()).toBeNull();
   });
@@ -156,7 +164,7 @@ describe('taking the last change back', () => {
       moves += 1;
       if (moves === 2) world.hold.reason = 'read-only';
     };
-    expect(await world.changes.undo(world.signal)).toMatchObject({
+    expect(await undoLast(world)).toMatchObject({
       ok: true,
       restored: 2,
       stoppedBy: 'hold',
@@ -168,7 +176,7 @@ describe('taking the last change back', () => {
     messyDownloads(stranger.ops);
     await sorted(stranger);
     stranger.roots.splice(0, stranger.roots.length, DOCUMENTS);
-    expect(await stranger.changes.undo(stranger.signal)).toEqual({
+    expect(await undoLast(stranger)).toEqual({
       ok: false,
       reason: 'not-a-folder',
     });
@@ -177,13 +185,13 @@ describe('taking the last change back', () => {
     messyDownloads(guarded.ops);
     await sorted(guarded);
     guarded.protectedList.push(DOWNLOADS);
-    expect(await guarded.changes.undo(guarded.signal)).toEqual({ ok: false, reason: 'protected' });
+    expect(await undoLast(guarded)).toEqual({ ok: false, reason: 'protected' });
 
     const mapped = changesWorld();
     messyDownloads(mapped.ops);
     await sorted(mapped);
     mapped.ops.remote.add('c:');
-    expect(await mapped.changes.undo(mapped.signal)).toEqual({ ok: false, reason: 'not-local' });
+    expect(await undoLast(mapped)).toEqual({ ok: false, reason: 'not-local' });
 
     class Moved extends FakeOps {
       away = false;
@@ -197,7 +205,7 @@ describe('taking the last change back', () => {
     messyDownloads(moved.ops);
     await sorted(moved);
     (moved.ops as Moved).away = true;
-    expect(await moved.changes.undo(moved.signal)).toEqual({ ok: false, reason: 'moved' });
+    expect(await undoLast(moved)).toEqual({ ok: false, reason: 'moved' });
   });
 
   it('does nothing when it is stopped before it begins', async () => {
@@ -207,7 +215,7 @@ describe('taking the last change back', () => {
     const stop = new AbortController();
     stop.abort();
     const before = world.ops.log.length;
-    expect(await world.changes.undo(stop.signal)).toEqual({ ok: false, reason: 'stopped' });
+    expect(await undoLast(world, stop.signal)).toEqual({ ok: false, reason: 'stopped' });
     expect(world.ops.log).toHaveLength(before);
   });
 
@@ -238,7 +246,7 @@ describe('taking the last change back', () => {
     await ops.move(`${DOWNLOADS}\\a.pdf`, `${DOWNLOADS}\\Documents\\a.pdf`);
     await ops.move(`${DOWNLOADS}\\b.pdf`, `${DOWNLOADS}\\Documents\\b.pdf`);
     expect(world.changes.lastChange()).toMatchObject({ root: DOWNLOADS, files: 3 });
-    const result = await world.changes.undo(world.signal);
+    const result = await undoLast(world);
     expect(result).toEqual({ ok: true, restored: 2, left: 0, stoppedBy: null });
     expect(ops.pathOf(a)).toBe(`${DOWNLOADS}\\a.pdf`);
     expect(ops.pathOf(b)).toBe(`${DOWNLOADS}\\b.pdf`);
@@ -254,7 +262,7 @@ describe('taking the last change back', () => {
     world.privateSession.on = true;
     await sorted(world);
     expect(world.storage.state.file.batches).toEqual([]);
-    expect(await world.changes.undo(world.signal)).toMatchObject({ ok: true, restored: 7 });
+    expect(await undoLast(world)).toMatchObject({ ok: true, restored: 7 });
     expect(world.ops.paths()).toEqual(before);
     expect(world.storage.state.file.batches).toEqual([]);
   });
@@ -272,11 +280,100 @@ describe('taking the last change back', () => {
         };
       }
     };
-    expect(await world.changes.undo(world.signal)).toMatchObject({
+    expect(await undoLast(world)).toMatchObject({
       ok: false,
       reason: 'failed',
       message: 'the disk fell off the table',
     });
     expect(world.storage.state.file.batches[0]?.state).toBe('partly-undone');
+  });
+});
+
+describe('a yes to putting a change back is for the change that it was asked about', () => {
+  /** Downloads sorted twice: the older change moves seven files, the newer one a file that came after. */
+  async function twoChanges(world: ChangesWorld) {
+    messyDownloads(world.ops);
+    await sorted(world);
+    const older = world.changes.lastChange();
+    world.ops.file(`${DOWNLOADS}\\new report.docx`, KB, NOW - 24 * 60 * 60 * 1000);
+    await sorted(world);
+    const newer = world.changes.lastChange();
+    if (older === null || newer === null) throw new Error('no change was made');
+    expect(newer.id).not.toBe(older.id);
+    expect([older.files, newer.files]).toEqual([7, 1]);
+    return { older, newer };
+  }
+
+  it('does not put back an older change when a second question about the newer one is answered after the first', async () => {
+    const world = changesWorld();
+    const { older, newer } = await twoChanges(world);
+    // Two questions were asked, one after the other, and both were about the newer change.
+    expect(await world.changes.undo(newer.id, world.signal)).toMatchObject({
+      ok: true,
+      restored: 1,
+    });
+    const before = world.ops.paths();
+    const audits = world.audits.length;
+    expect(await world.changes.undo(newer.id, world.signal)).toEqual({
+      ok: false,
+      reason: 'not-the-last',
+    });
+    // The older change is where it was, and nothing was written about it: nobody was asked.
+    expect(world.ops.paths()).toEqual(before);
+    expect(world.audits).toHaveLength(audits);
+    expect(world.changes.lastChange()).toMatchObject({ id: older.id, files: 7 });
+  });
+
+  it('puts back the newer change once when both answers come together', async () => {
+    const world = changesWorld();
+    const { older, newer } = await twoChanges(world);
+    const [one, two] = await Promise.all([
+      world.changes.undo(newer.id, world.signal),
+      world.changes.undo(newer.id, world.signal),
+    ]);
+    expect(one).toMatchObject({ ok: true, restored: 1 });
+    expect(two).toEqual({ ok: false, reason: 'not-the-last' });
+    expect(world.changes.lastChange()).toMatchObject({ id: older.id, files: 7 });
+  });
+
+  it('refuses a question about the older change while a newer one is the last, and changes nothing', async () => {
+    const world = changesWorld();
+    const { older, newer } = await twoChanges(world);
+    const before = world.ops.paths();
+    expect(await world.changes.undo(older.id, world.signal)).toEqual({
+      ok: false,
+      reason: 'not-the-last',
+    });
+    expect(await world.changes.undo('not a change', world.signal)).toEqual({
+      ok: false,
+      reason: 'not-the-last',
+    });
+    expect(world.ops.paths()).toEqual(before);
+    expect(world.changes.lastChange()?.id).toBe(newer.id);
+  });
+
+  it('lets the question about a change that was put back in part finish it, since it is still the last', async () => {
+    const world = changesWorld();
+    messyDownloads(world.ops);
+    await sorted(world);
+    const asked = world.changes.lastChange();
+    if (asked === null) throw new Error('no change was made');
+    const stop = new AbortController();
+    let moves = 0;
+    world.ops.afterMove = () => {
+      moves += 1;
+      if (moves === 3) stop.abort();
+    };
+    expect(await world.changes.undo(asked.id, stop.signal)).toMatchObject({
+      ok: true,
+      restored: 3,
+      stoppedBy: 'stop',
+    });
+    world.ops.afterMove = null;
+    expect(world.changes.lastChange()?.id).toBe(asked.id);
+    expect(await world.changes.undo(asked.id, world.signal)).toMatchObject({
+      ok: true,
+      restored: 4,
+    });
   });
 });
