@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { workflowDigest, workflowDigestText, type Workflow } from '@shared/hive/workflow';
-import { WORKFLOW_STORE_LIMITS, type SaveOutcome } from '@shared/hive/workflowStore';
+import {
+  WORKFLOW_CLEAR_OUTCOMES,
+  WORKFLOW_DELETE_OUTCOMES,
+  WORKFLOW_REPAIR_OUTCOMES,
+  WORKFLOW_SAVE_OUTCOMES,
+  WORKFLOW_START_FRESH_OUTCOMES,
+  WORKFLOW_STORE_LIMITS,
+  type SaveOutcome,
+} from '@shared/hive/workflowStore';
 import { storedFileSize } from '@main/workflows/file';
 import {
   WorkflowWriteError,
@@ -8,7 +16,7 @@ import {
   type WorkflowFileApi,
   type WorkflowLoad,
 } from '@main/workflows/ports';
-import { WorkflowStore } from '@main/workflows/store';
+import { loadSignature, WorkflowStore } from '@main/workflows/store';
 import { propertyAsync } from '../../support/property';
 import {
   bulkyRecords,
@@ -16,6 +24,8 @@ import {
   gate,
   idOf,
   NOW,
+  PageStore,
+  raise,
   rawWorkflow,
   recordOf,
   sha256,
@@ -23,6 +33,9 @@ import {
 } from './support';
 
 const FILE_LIMIT = WORKFLOW_STORE_LIMITS.fileBytes;
+/** What a damaged file is known by: the fingerprint of its bytes (64 hex digits). */
+const FINGERPRINT = 'f'.repeat(64);
+const OTHER_FINGERPRINT = 'e'.repeat(64);
 
 type Fate = 'none' | 'io' | 'unknown-outcome';
 
@@ -32,17 +45,31 @@ class FakeFile implements WorkflowFileApi {
   stored: StoredWorkflow[] | null = null;
   /** What `load` says when it is not what the file holds. */
   load_: WorkflowLoad | null = null;
-  /** What `load` says was left out of the file, when it holds records. */
+  /** What `load` says was left out of the file, when it holds records: a write puts the file in place with none. */
   dropped = 0;
   loads = 0;
   commits: StoredWorkflow[][] = [];
   freshened = 0;
+  /** What was done to the file and what was kept of it, in order: `commit`, `backup` and `startFresh`. */
+  calls: string[] = [];
+  /** The fingerprints that the store gave to `startFresh`, in order. */
+  fingerprints: string[] = [];
+  /** How many copies of the file were kept. */
+  backups = 0;
+  /** What every backup fails with, when it is not null: nothing is kept then. */
+  backupError: unknown = null;
+  /** A backup that is asked waits for this to be settled before it is kept. */
+  backupHeld: Promise<void> | null = null;
   /** How a commit goes: after how long, and whether it fails (before the file is replaced), or fails with the file replaced. */
   delay = 0;
   fail: Fate = 'none';
   /** The fate of the next commits, one for each, before `fail` is looked at. */
   script: Fate[] = [];
   failStartFresh = false;
+  /** The file is not the one that was damaged any more: `startFresh` refuses to put it aside. */
+  refuseStartFresh = false;
+  /** What `startFresh` throws, when it is not null and is not what `failStartFresh` or `refuseStartFresh` says. */
+  startFreshError: unknown = null;
   /** How many were in flight at once, at most. */
   active = 0;
   mostActive = 0;
@@ -67,6 +94,7 @@ class FakeFile implements WorkflowFileApi {
     this.active += 1;
     this.mostActive = Math.max(this.mostActive, this.active);
     try {
+      this.calls.push('commit');
       this.onCommit?.();
       this.commits.push([...records]);
       const fate = this.script.shift() ?? this.fail;
@@ -77,6 +105,7 @@ class FakeFile implements WorkflowFileApi {
       this.beforeReplace?.();
       if (mayReplace?.() === false) throw new WorkflowWriteError('refused', 'not put in place');
       this.stored = [...records];
+      this.dropped = 0;
       this.load_ = null;
       if (fate === 'unknown-outcome') throw new WorkflowWriteError('unknown-outcome', 'maybe');
     } finally {
@@ -84,11 +113,22 @@ class FakeFile implements WorkflowFileApi {
     }
   }
 
-  startFresh(): void {
+  startFresh(fingerprint: string): void {
+    this.calls.push('startFresh');
+    this.fingerprints.push(fingerprint);
+    if (this.startFreshError !== null) raise(this.startFreshError);
+    if (this.refuseStartFresh) throw new WorkflowWriteError('refused', 'not the damaged file');
     if (this.failStartFresh) throw new WorkflowWriteError('io', 'cannot move');
     this.freshened += 1;
     this.stored = null;
     this.load_ = null;
+  }
+
+  async backup(): Promise<void> {
+    this.calls.push('backup');
+    if (this.backupHeld !== null) await this.backupHeld;
+    if (this.backupError !== null) raise(this.backupError);
+    this.backups += 1;
   }
 
   retryCleanup(): void {
@@ -98,7 +138,7 @@ class FakeFile implements WorkflowFileApi {
 
 interface World {
   file: FakeFile;
-  store: WorkflowStore;
+  store: PageStore;
   mode: { enabled: boolean; isPrivate: boolean };
   clock: { at: number };
   /** The names of what the store listed each time that it said that the list changed. */
@@ -113,7 +153,7 @@ function setup(
   const clock = { at: 1_000 };
   const changes: string[][] = [];
   let ids = 0;
-  const store: WorkflowStore = new WorkflowStore({
+  const store: PageStore = new PageStore({
     file,
     sha256: options.sha256 ?? sha256,
     newId: options.newId ?? (() => idOf((ids += 1))),
@@ -128,9 +168,15 @@ function setup(
   return { file, store, mode, clock, changes };
 }
 
+const damagedLoad = (fingerprint = FINGERPRINT): WorkflowLoad => ({
+  state: 'damaged',
+  reason: 'parse',
+  fingerprint,
+});
+
 const UNREADABLE: Array<[string, WorkflowLoad]> = [
   ['locked', { state: 'locked' }],
-  ['damaged', { state: 'damaged', reason: 'parse' }],
+  ['damaged', damagedLoad()],
   ['unavailable', { state: 'unavailable' }],
 ];
 
@@ -143,6 +189,7 @@ async function keep(world: World, ...numbers: number[]): Promise<string[]> {
     ids.push(result.id);
   }
   world.file.commits = [];
+  world.file.calls = [];
   world.changes.length = 0;
   return ids;
 }
@@ -157,6 +204,14 @@ function idsFrom(n: number): () => string {
   return () => idOf(next++);
 }
 
+/** A file that holds two workflows that can be read, and three records that cannot (and that the store counts as left out). */
+function withLeftOut(): World {
+  const world = setup();
+  world.file.stored = [recordOf(1), recordOf(2)];
+  world.file.dropped = 3;
+  return world;
+}
+
 describe('WorkflowStore: what it holds', () => {
   it('has nothing, and has not been written, until something is saved', () => {
     const { store, file } = setup();
@@ -165,6 +220,7 @@ describe('WorkflowStore: what it holds', () => {
       enabled: true,
       private: false,
       dropped: 0,
+      revision: 0,
       workflows: [],
     });
     expect(store.list()).toEqual([]);
@@ -334,20 +390,20 @@ describe('WorkflowStore: what it holds', () => {
 
   it('does not read a file that is damaged again: it stays as it is until the user starts fresh', () => {
     const { store, file } = setup();
-    file.load_ = { state: 'damaged', reason: 'schema' };
+    file.load_ = { state: 'damaged', reason: 'schema', fingerprint: FINGERPRINT };
     store.view();
     store.view();
     store.list();
     expect(file.loads).toBe(1);
   });
 
-  it('says how many records were left out when the file was read, and none once the file was written, which holds no more than what is kept', async () => {
+  it('says how many records were left out when the file was read, and none once the file was repaired, which holds no more than what is kept', async () => {
     const { store, file } = setup();
     file.stored = [recordOf(1)];
     file.dropped = 2;
     expect(store.view()).toMatchObject({ state: 'ready', dropped: 2 });
     expect(store.view().workflows).toHaveLength(1);
-    await store.save(workflowOf(2));
+    await store.repair();
     expect(store.view()).toMatchObject({ dropped: 0 });
   });
 
@@ -368,7 +424,7 @@ describe('WorkflowStore: what it holds', () => {
     await store.delete(idOf(9));
     expect(file.retries).toBe(1);
     const damaged = setup();
-    damaged.file.load_ = { state: 'damaged', reason: 'parse' };
+    damaged.file.load_ = damagedLoad();
     damaged.store.view();
     damaged.store.view();
     expect(damaged.file.retries).toBe(1);
@@ -400,6 +456,7 @@ describe('WorkflowStore: what it holds', () => {
       load: () => ({ state: 'ready', records: [recordOf(1)], dropped: 0 }),
       commit: () => Promise.resolve(),
       startFresh: () => undefined,
+      backup: () => Promise.resolve(),
     };
     const store = new WorkflowStore({
       file,
@@ -449,7 +506,7 @@ describe('WorkflowStore: the workflow that the review and the run use', () => {
     expect(store.get('constructor')).toBeNull();
     expect(store.get('__proto__')).toBeNull();
     const damaged = setup();
-    damaged.file.load_ = { state: 'damaged', reason: 'size' };
+    damaged.file.load_ = { state: 'damaged', reason: 'size', fingerprint: FINGERPRINT };
     expect(damaged.store.get(idOf(1))).toBeNull();
   });
 
@@ -966,12 +1023,13 @@ describe('WorkflowStore: deleting all of them', () => {
     expect(file.commits).toEqual([]);
   });
 
-  it('writes the empty list when the file holds records that were left out and none that were kept: they are in the file, and are deleted with the rest', async () => {
+  it('writes the empty list when the file holds records that were left out and none that were kept, once it has kept the file as it is: they are in the file, and are deleted with the rest', async () => {
     const { store, file } = setup();
     file.stored = [];
     file.dropped = 3;
     expect(store.view().dropped).toBe(3);
     expect(await store.clear()).toEqual({ outcome: 'cleared' });
+    expect(file.calls).toEqual(['backup', 'commit']);
     expect(file.commits).toEqual([[]]);
     expect(store.view().dropped).toBe(0);
   });
@@ -1013,13 +1071,14 @@ describe('WorkflowStore: deleting all of them', () => {
     expect(changes).toEqual([[]]);
   });
 
-  it('answers cleared to a clear that comes after a clear, which finds nothing, and writes once', async () => {
+  it('answers cleared to a clear that comes after a clear, which finds nothing, and writes once, when it was asked with the revision that the first makes', async () => {
     const { store, file } = setup();
     file.stored = [recordOf(1)];
+    store.view();
     const hold = gate();
     file.held = hold.promise;
-    const first = store.clear();
-    const second = store.clear();
+    const first = store.clear(store.revision);
+    const second = store.clear(store.revision + 1);
     hold.open();
     expect(await Promise.all([first, second])).toEqual([
       { outcome: 'cleared' },
@@ -1027,10 +1086,387 @@ describe('WorkflowStore: deleting all of them', () => {
     ]);
     expect(file.commits).toEqual([[]]);
   });
+
+  it('answers changed to a clear that comes after a clear that was asked with the same revision: it is judged after the first, and the list is not what was seen', async () => {
+    const { store, file } = setup();
+    file.stored = [recordOf(1)];
+    store.view();
+    const hold = gate();
+    file.held = hold.promise;
+    const first = store.clear(store.revision);
+    const second = store.clear(store.revision);
+    hold.open();
+    expect(await Promise.all([first, second])).toEqual([
+      { outcome: 'cleared' },
+      { outcome: 'changed' },
+    ]);
+    expect(file.commits).toEqual([[]]);
+  });
+});
+
+describe('WorkflowStore: a file that has records that were left out', () => {
+  const ASKED: Array<[string, (store: PageStore) => Promise<{ outcome: string }>]> = [
+    ['a save of a workflow that is not kept', (store) => store.save(workflowOf(7))],
+    ['a save of a workflow that is kept already', (store) => store.save(workflowOf(1))],
+    ['a delete of a workflow that is kept', (store) => store.delete(idOf(1))],
+    ['a delete of one that is not kept', (store) => store.delete(idOf(9))],
+  ];
+
+  it.each(ASKED)(
+    'answers needs-repair to %s, and writes nothing, keeps nothing, and tells nobody',
+    async (_what, ask) => {
+      const world = withLeftOut();
+      world.store.view();
+      const generation = world.store.generation;
+      expect(await ask(world.store)).toEqual({ outcome: 'needs-repair' });
+      expect(world.file.calls).toEqual([]);
+      expect(world.file.stored?.map((one) => one.id)).toEqual([idOf(1), idOf(2)]);
+      expect(world.file.dropped).toBe(3);
+      expect(world.changes).toEqual([]);
+      expect(world.store.generation).toBe(generation);
+      expect(world.store.revision).toBe(0);
+      expect(world.store.view()).toMatchObject({ state: 'ready', dropped: 3 });
+      expect(namesOf(world.store)).toEqual(['Workflow 1', 'Workflow 2']);
+    },
+  );
+
+  it('says it each time that it is asked, and not once: the file is the same until it is repaired', async () => {
+    const world = withLeftOut();
+    for (let at = 0; at < 3; at += 1) {
+      expect(await world.store.save(workflowOf(7))).toEqual({ outcome: 'needs-repair' });
+      expect(await world.store.delete(idOf(1))).toEqual({ outcome: 'needs-repair' });
+    }
+    expect(world.file.calls).toEqual([]);
+  });
+
+  it('answers needs-repair, and not full, when the list is full and records were left out', async () => {
+    const world = setup();
+    world.file.stored = Array.from({ length: 100 }, (_unused, at) => recordOf(at + 1));
+    world.file.dropped = 1;
+    expect(await world.store.save(workflowOf(500))).toEqual({ outcome: 'needs-repair' });
+    expect(world.file.calls).toEqual([]);
+  });
+
+  it('answers invalid for what is not a workflow, and private in a private session, as it ever did: those come first, and before the file is looked at', async () => {
+    const world = withLeftOut();
+    expect(await world.store.save({ nothing: true } as unknown as Workflow)).toEqual({
+      outcome: 'invalid',
+    });
+    world.mode.isPrivate = true;
+    expect(await world.store.save(workflowOf(7))).toEqual({ outcome: 'private' });
+    expect(await world.store.delete(idOf(1))).toEqual({ outcome: 'private' });
+    expect(world.file.loads).toBe(0);
+  });
+
+  it('goes on as it did for what only reads: the list, a workflow, the view and what the review sees are what could be read', () => {
+    const world = withLeftOut();
+    expect(world.store.view()).toMatchObject({ state: 'ready', dropped: 3 });
+    expect(world.store.view().workflows).toHaveLength(2);
+    expect(namesOf(world.store)).toEqual(['Workflow 1', 'Workflow 2']);
+    expect(world.store.get(idOf(2))).toEqual(recordOf(2));
+  });
+
+  it('keeps and deletes once the file is repaired', async () => {
+    const world = withLeftOut();
+    expect((await world.store.repair()).outcome).toBe('repaired');
+    expect((await world.store.save(workflowOf(7))).outcome).toBe('saved');
+    expect((await world.store.delete(idOf(1))).outcome).toBe('deleted');
+    expect(namesOf(world.store)).toEqual(['Workflow 2', 'Workflow 7']);
+  });
+});
+
+describe('WorkflowStore: repairing a file that has records that were left out', () => {
+  it('keeps the file as it is, and then writes the workflows that were read and no other: repaired', async () => {
+    const world = withLeftOut();
+    expect(world.store.view()).toMatchObject({ dropped: 3 });
+    const generation = world.store.generation;
+    expect(await world.store.repair(world.store.revision)).toEqual({ outcome: 'repaired' });
+    expect(world.file.calls).toEqual(['backup', 'commit']);
+    expect(world.file.backups).toBe(1);
+    expect(world.file.commits).toEqual([[recordOf(1), recordOf(2)]]);
+    expect(world.file.stored).toEqual([recordOf(1), recordOf(2)]);
+    expect(world.store.view()).toMatchObject({ state: 'ready', dropped: 0 });
+    expect(namesOf(world.store)).toEqual(['Workflow 1', 'Workflow 2']);
+    expect(world.changes).toEqual([['Workflow 1', 'Workflow 2']]);
+    expect(world.store.generation).toBe(generation);
+  });
+
+  it('writes nothing until the file is kept: the write waits for the copy, and what is asked meanwhile waits for both', async () => {
+    const world = withLeftOut();
+    const hold = gate();
+    world.file.backupHeld = hold.promise;
+    const repairing = world.store.repair(world.store.revision);
+    await flush();
+    const saving = world.store.save(workflowOf(7));
+    await flush();
+    expect(world.file.calls).toEqual(['backup']);
+    expect(world.file.commits).toEqual([]);
+    expect(world.store.view()).toMatchObject({ dropped: 3 });
+    hold.open();
+    expect(await repairing).toEqual({ outcome: 'repaired' });
+    expect(await saving).toMatchObject({ outcome: 'saved' });
+    expect(world.file.calls).toEqual(['backup', 'commit', 'commit']);
+  });
+
+  it('says not-needed, and does nothing, when no record was left out, and for a file that is not there, and for the second repair', async () => {
+    const plain = setup();
+    plain.file.stored = [recordOf(1)];
+    expect(await plain.store.repair()).toEqual({ outcome: 'not-needed' });
+    const absent = setup();
+    expect(await absent.store.repair()).toEqual({ outcome: 'not-needed' });
+    const twice = withLeftOut();
+    expect((await twice.store.repair()).outcome).toBe('repaired');
+    expect(await twice.store.repair()).toEqual({ outcome: 'not-needed' });
+    for (const world of [plain, absent]) expect(world.file.calls).toEqual([]);
+    expect(twice.file.calls).toEqual(['backup', 'commit']);
+  });
+
+  it.each(UNREADABLE)(
+    'says unreadable, and does nothing, when the file is %s',
+    async (_state, load) => {
+      const { store, file } = setup();
+      file.load_ = load;
+      expect(await store.repair()).toEqual({ outcome: 'unreadable' });
+      expect(file.calls).toEqual([]);
+    },
+  );
+
+  it('says private in a private session, before it looks at the file', async () => {
+    const world = withLeftOut();
+    world.mode.isPrivate = true;
+    expect(await world.store.repair()).toEqual({ outcome: 'private' });
+    expect(world.file.loads).toBe(0);
+    expect(world.file.calls).toEqual([]);
+  });
+
+  it('says changed, and not not-needed, for a revision that is not the store, when nothing was left out', async () => {
+    const world = setup();
+    world.file.stored = [recordOf(1)];
+    expect(await world.store.repair(world.store.view().revision + 1)).toEqual({
+      outcome: 'changed',
+    });
+  });
+
+  it.each([
+    ['the file cannot be kept (it says so)', new WorkflowWriteError('io', 'no room')],
+    ['the file cannot be kept (it throws something else)', new Error('unexpected')],
+  ])(
+    'says failed, and writes nothing, when %s: the list and the file are as they were, and nobody is told',
+    async (_what, failure) => {
+      const world = withLeftOut();
+      world.store.view();
+      world.file.backupError = failure;
+      expect(await world.store.repair(world.store.revision)).toEqual({ outcome: 'failed' });
+      expect(world.file.calls).toEqual(['backup']);
+      expect(world.file.commits).toEqual([]);
+      expect(world.file.dropped).toBe(3);
+      expect(world.store.view()).toMatchObject({ dropped: 3 });
+      expect(namesOf(world.store)).toEqual(['Workflow 1', 'Workflow 2']);
+      expect(world.store.revision).toBe(0);
+      expect(world.changes).toEqual([]);
+      world.file.backupError = null;
+      expect(await world.store.repair(world.store.revision)).toEqual({ outcome: 'repaired' });
+    },
+  );
+
+  it('says failed when the write fails after the file was kept: the copy stays, and nothing else changed', async () => {
+    const world = withLeftOut();
+    world.store.view();
+    world.file.fail = 'io';
+    expect(await world.store.repair(world.store.revision)).toEqual({ outcome: 'failed' });
+    expect(world.file.calls).toEqual(['backup', 'commit']);
+    expect(world.file.backups).toBe(1);
+    expect(world.file.dropped).toBe(3);
+    expect(world.store.view()).toMatchObject({ dropped: 3 });
+    expect(world.store.revision).toBe(0);
+    expect(world.changes).toEqual([]);
+  });
+
+  it('says unknown when the write may have put the file in place: the page is told, and the file is read again', async () => {
+    const world = withLeftOut();
+    world.store.view();
+    world.file.fail = 'unknown-outcome';
+    expect(await world.store.repair(world.store.revision)).toEqual({ outcome: 'unknown' });
+    expect(world.changes).toEqual([['Workflow 1', 'Workflow 2']]);
+    expect(world.store.view()).toMatchObject({ dropped: 0 });
+    expect(world.file.loads).toBe(2);
+  });
+
+  it('says private when a private session begins right before the file is put in place: the copy was kept, and nothing was written', async () => {
+    const world = withLeftOut();
+    world.store.view();
+    world.file.beforeReplace = () => {
+      world.mode.isPrivate = true;
+    };
+    expect(await world.store.repair(world.store.revision)).toEqual({ outcome: 'private' });
+    expect(world.file.calls).toEqual(['backup', 'commit']);
+    expect(world.file.dropped).toBe(3);
+    expect(world.store.view()).toMatchObject({ dropped: 3 });
+    expect(world.changes).toEqual([]);
+  });
+
+  it('makes none of what was asked before a clear and was not made, as any change: a repair that waits for the copy when a clear is asked is not made, and the clear writes the empty list', async () => {
+    const world = withLeftOut();
+    world.store.view();
+    const hold = gate();
+    world.file.backupHeld = hold.promise;
+    const repairing = world.store.repair(world.store.revision);
+    await flush();
+    const again = world.store.repair(world.store.revision);
+    const clearing = world.store.clear(world.store.revision);
+    hold.open();
+    expect(await repairing).toEqual({ outcome: 'failed' });
+    expect(await again).toEqual({ outcome: 'failed' });
+    expect(await clearing).toEqual({ outcome: 'cleared' });
+    // The repair that was under way was refused when its file was to be put in place, the one that waited never began, and the clear kept the file as it was and wrote the empty list.
+    expect(world.file.calls).toEqual(['backup', 'commit', 'backup', 'commit']);
+    expect(world.file.commits.map((records) => records.length)).toEqual([2, 0]);
+    expect(world.file.stored).toEqual([]);
+  });
+});
+
+describe('WorkflowStore: deleting all of them from a file that has records that were left out', () => {
+  it('keeps the file as it is first, and then writes the empty list', async () => {
+    const world = withLeftOut();
+    expect(await world.store.clear(world.store.view().revision)).toEqual({ outcome: 'cleared' });
+    expect(world.file.calls).toEqual(['backup', 'commit']);
+    expect(world.file.commits).toEqual([[]]);
+    expect(world.store.view()).toMatchObject({ state: 'ready', dropped: 0, workflows: [] });
+  });
+
+  it('does not keep a copy of a file that has nothing left out, and does not keep one of a list with nothing in it', async () => {
+    const plain = setup();
+    plain.file.stored = [recordOf(1)];
+    expect(await plain.store.clear()).toEqual({ outcome: 'cleared' });
+    expect(plain.file.calls).toEqual(['commit']);
+    const empty = setup();
+    expect(await empty.store.clear()).toEqual({ outcome: 'cleared' });
+    expect(empty.file.calls).toEqual([]);
+  });
+
+  it.each([
+    ['says so', new WorkflowWriteError('io', 'no room')],
+    ['throws something else', new Error('unexpected')],
+  ])(
+    'deletes nothing, and answers failed, when the file cannot be kept and the file %s: the records that were left out are not lost',
+    async (_what, failure) => {
+      const world = withLeftOut();
+      world.store.view();
+      world.file.backupError = failure;
+      expect(await world.store.clear(world.store.revision)).toEqual({ outcome: 'failed' });
+      expect(world.file.calls).toEqual(['backup']);
+      expect(world.file.commits).toEqual([]);
+      expect(world.file.stored).toEqual([recordOf(1), recordOf(2)]);
+      expect(world.file.dropped).toBe(3);
+      expect(namesOf(world.store)).toEqual(['Workflow 1', 'Workflow 2']);
+      expect(world.store.view()).toMatchObject({ dropped: 3 });
+      expect(world.changes).toEqual([]);
+      expect(world.store.revision).toBe(0);
+    },
+  );
+
+  it('answers failed, or unknown, when the write fails after the file was kept, and the copy stays', async () => {
+    const failing = withLeftOut();
+    failing.file.fail = 'io';
+    expect((await failing.store.clear()).outcome).toBe('failed');
+    expect(failing.file.backups).toBe(1);
+    expect(failing.file.dropped).toBe(3);
+    const unknown = withLeftOut();
+    unknown.file.fail = 'unknown-outcome';
+    expect((await unknown.store.clear()).outcome).toBe('unknown');
+    expect(unknown.file.backups).toBe(1);
+    expect(unknown.changes).toEqual([[]]);
+  });
+});
+
+describe('WorkflowStore: starting fresh, bound to the damaged file that was seen', () => {
+  it('gives the file the fingerprint of the damaged file that it holds, so that only that file is put aside', async () => {
+    const { store, file } = setup();
+    file.load_ = damagedLoad(OTHER_FINGERPRINT);
+    store.view();
+    expect(await store.startFresh()).toEqual({ outcome: 'started' });
+    expect(file.fingerprints).toEqual([OTHER_FINGERPRINT]);
+  });
+
+  it('answers changed, and puts nothing aside, when the file says that it is not the damaged file that was seen: nobody is told, and the file is read again at the next look', async () => {
+    const { store, file, changes } = setup();
+    file.load_ = damagedLoad();
+    const revision = store.view().revision;
+    const generation = store.generation;
+    file.refuseStartFresh = true;
+    file.load_ = damagedLoad(OTHER_FINGERPRINT);
+    expect(await store.startFresh(revision)).toEqual({ outcome: 'changed' });
+    expect(file.freshened).toBe(0);
+    expect(changes).toEqual([]);
+    expect(store.generation).toBe(generation);
+    expect(store.revision).toBe(0);
+    const loads = file.loads;
+    expect(store.view()).toMatchObject({ state: 'damaged', revision: 1 });
+    expect(file.loads).toBe(loads + 1);
+    file.refuseStartFresh = false;
+    expect(await store.startFresh(store.revision)).toEqual({ outcome: 'started' });
+    expect(file.fingerprints).toEqual([FINGERPRINT, OTHER_FINGERPRINT]);
+  });
+
+  it('shows what the file has become when it is not damaged any more, with a revision that is not the one that was seen', async () => {
+    const { store, file } = setup();
+    file.load_ = damagedLoad();
+    const revision = store.view().revision;
+    file.refuseStartFresh = true;
+    file.load_ = null;
+    file.stored = [recordOf(1)];
+    expect(await store.startFresh(revision)).toEqual({ outcome: 'changed' });
+    expect(store.view()).toMatchObject({ state: 'ready', revision: 1 });
+    expect(namesOf(store)).toEqual(['Workflow 1']);
+  });
+
+  it('does not make the revision go up when the file is found to be the damaged file that it was: the next try is the same try', async () => {
+    const { store, file } = setup();
+    file.load_ = damagedLoad();
+    const revision = store.view().revision;
+    file.refuseStartFresh = true;
+    expect(await store.startFresh(revision)).toEqual({ outcome: 'changed' });
+    file.load_ = damagedLoad();
+    expect(store.view().revision).toBe(revision);
+    file.refuseStartFresh = false;
+    expect(await store.startFresh(revision)).toEqual({ outcome: 'started' });
+  });
+
+  it('answers failed, and keeps what it holds, without reading the file again, when the file cannot be put aside', async () => {
+    const { store, file } = setup();
+    file.load_ = damagedLoad();
+    store.view();
+    file.failStartFresh = true;
+    expect(await store.startFresh()).toEqual({ outcome: 'failed' });
+    expect(file.loads).toBe(1);
+    expect(store.view()).toMatchObject({ state: 'damaged', revision: 0 });
+    expect(file.loads).toBe(1);
+  });
+
+  it.each([
+    ['an error', new Error('unexpected')],
+    ['a text', 'unexpected'],
+  ])(
+    'answers failed, and not changed, when the file throws %s that is not a failure to write',
+    async (_what, thrown) => {
+      const { store, file } = setup();
+      file.load_ = damagedLoad();
+      file.startFreshError = thrown;
+      expect(await store.startFresh()).toEqual({ outcome: 'failed' });
+    },
+  );
+
+  it('answers changed for a revision that is not the store, and asks nothing of the file', async () => {
+    const { store, file } = setup();
+    file.load_ = damagedLoad();
+    const revision = store.view().revision;
+    expect(await store.startFresh(revision + 1)).toEqual({ outcome: 'changed' });
+    expect(file.calls).toEqual([]);
+  });
 });
 
 describe('WorkflowStore: starting fresh', () => {
-  const damaged: WorkflowLoad = { state: 'damaged', reason: 'parse' };
+  const damaged: WorkflowLoad = damagedLoad();
 
   it('puts a damaged file aside, begins again with nothing, tells the page, and then keeps workflows', async () => {
     const { store, file, changes } = setup();
@@ -1137,11 +1573,21 @@ describe('WorkflowStore: one change at a time', () => {
     expect(file.stored?.map((one) => one.workflow.name)).toEqual(['Workflow 2']);
   });
 
-  it('lets a delete that waits behind a save find the workflow that the save kept', async () => {
+  it('judges a delete that waits behind a save when its turn comes, from the list as the save left it: the revision that it was asked with is the one before the save, and is stale', async () => {
     const { store, file } = setup();
     file.delay = 3;
     const saving = store.save(workflowOf(1));
-    const deleting = store.delete(idOf(1));
+    const deleting = store.delete(idOf(1), store.revision);
+    expect((await saving).outcome).toBe('saved');
+    expect(await deleting).toEqual({ outcome: 'changed' });
+    expect(namesOf(store)).toEqual(['Workflow 1']);
+  });
+
+  it('lets a delete that waits behind a save find the workflow that the save kept, when it was asked with the revision that the save makes', async () => {
+    const { store, file } = setup();
+    file.delay = 3;
+    const saving = store.save(workflowOf(1));
+    const deleting = store.delete(idOf(1), store.revision + 1);
     expect((await saving).outcome).toBe('saved');
     expect(await deleting).toEqual({ outcome: 'deleted' });
     expect(store.list()).toEqual([]);
@@ -1230,7 +1676,7 @@ describe('WorkflowStore: a private session that begins while the file is being w
     expect(answers).toEqual([true, false]);
   });
 
-  it('puts the file in place when a session began and ended during the wait: it is asked at the moment, and nothing else is carried over', async () => {
+  it('puts the file in place when a session began and ended and nobody said so, and nothing looked in between: the mode is looked at when the list is used, and told of by whoever changes it', async () => {
     const { store, file, mode } = await withTwo();
     file.held = Promise.resolve();
     file.beforeReplace = () => {
@@ -1239,6 +1685,25 @@ describe('WorkflowStore: a private session that begins while the file is being w
     };
     expect(await store.save(workflowOf(3))).toMatchObject({ outcome: 'saved' });
   });
+
+  it.each(changes)(
+    'does not put the file in place for %s when a session began and ended, and was told of, while the change waited for the file: it answers failed, and the list is as it was',
+    async (_what, change) => {
+      const { store, file, mode, ids, changes: told } = await withTwo();
+      const before = namesOf(store);
+      file.held = Promise.resolve();
+      file.beforeReplace = () => {
+        mode.isPrivate = true;
+        store.modeChanged();
+        mode.isPrivate = false;
+        store.modeChanged();
+      };
+      expect(await change(store, ids)).toEqual({ outcome: 'failed' });
+      expect(file.stored?.map((one) => one.workflow.name)).toEqual(before);
+      expect(namesOf(store)).toEqual(before);
+      expect(told).toHaveLength(0);
+    },
+  );
 });
 
 // Clear is the user taking everything away. What was asked before it, and has not been made yet, is not made after it: it would put a list in place that holds what the user has just
@@ -1337,10 +1802,10 @@ describe('WorkflowStore: a clear while changes wait', () => {
     expect(file.stored?.map((one) => one.workflow.name)).toEqual(['Workflow 4']);
   });
 
-  it('is not made to fail by a clear that is asked after it: two clears are both made', async () => {
+  it('is not made to fail by a clear that is asked after it: two clears are both made, the second with the revision that the first makes', async () => {
     const { store, file, release } = await withAWriteThatWaits();
-    const first = store.clear();
-    const second = store.clear();
+    const first = store.clear(store.revision);
+    const second = store.clear(store.revision + 1);
     release();
     expect(await first).toEqual({ outcome: 'cleared' });
     expect(await second).toEqual({ outcome: 'cleared' });
@@ -1482,6 +1947,531 @@ describe('WorkflowStore: the generation', () => {
   });
 });
 
+describe('loadSignature: what counts as the same thing at a look', () => {
+  const ready = (numbers: number[], dropped = 0): WorkflowLoad => ({
+    state: 'ready',
+    records: numbers.map((n) => recordOf(n)),
+    dropped,
+  });
+
+  it('is the same for a load that is the same, though it is another object', () => {
+    expect(loadSignature(ready([1, 2], 1))).toBe(loadSignature(ready([1, 2], 1)));
+    expect(loadSignature({ state: 'locked' })).toBe(loadSignature({ state: 'locked' }));
+    expect(loadSignature({ state: 'unavailable' })).toBe(loadSignature({ state: 'unavailable' }));
+    expect(loadSignature({ state: 'absent' })).toBe(loadSignature({ state: 'absent' }));
+    expect(loadSignature(damagedLoad())).toBe(loadSignature(damagedLoad()));
+  });
+
+  it('is another for each of the states', () => {
+    const signatures = [
+      { state: 'absent' },
+      ready([]),
+      { state: 'locked' },
+      damagedLoad(),
+      { state: 'unavailable' },
+    ].map((load) => loadSignature(load as WorkflowLoad));
+    expect(new Set(signatures).size).toBe(5);
+  });
+
+  it('is another for another list: a workflow more or less, another one, another digest under the same id, another order, or another number of records that were left out', () => {
+    const base = loadSignature(ready([1, 2]));
+    const others: WorkflowLoad[] = [
+      ready([1]),
+      ready([1, 2, 3]),
+      ready([1, 3]),
+      ready([2, 1]),
+      ready([1, 2], 1),
+      {
+        state: 'ready',
+        records: [recordOf(1), { ...recordOf(2), digest: digestOf(3) }],
+        dropped: 0,
+      },
+    ];
+    for (const other of others) expect(loadSignature(other)).not.toBe(base);
+    expect(new Set([base, ...others.map(loadSignature)]).size).toBe(others.length + 1);
+  });
+
+  it('does not tell a list from another that has the same ids and digests, and other times: the times are not what the page sees of a change of the list', () => {
+    const later: WorkflowLoad = {
+      state: 'ready',
+      records: [{ ...recordOf(1), updatedAt: NOW + 5000 }],
+      dropped: 0,
+    };
+    expect(loadSignature(later)).toBe(loadSignature(ready([1])));
+  });
+
+  it('is another for a damaged file that has another fingerprint', () => {
+    expect(loadSignature(damagedLoad())).not.toBe(loadSignature(damagedLoad(OTHER_FINGERPRINT)));
+  });
+
+  it('cannot be made the same by two lists that are not: what separates the parts is not what an id or a digest is made of', () => {
+    const a: WorkflowLoad = { state: 'ready', records: [recordOf(1)], dropped: 1 };
+    const b: WorkflowLoad = { state: 'ready', records: [recordOf(1)], dropped: 11 };
+    expect(loadSignature(a)).not.toBe(loadSignature(b));
+    expect(loadSignature(ready([1, 2]))).not.toBe(loadSignature(ready([12])));
+  });
+});
+
+describe('WorkflowStore: the revision', () => {
+  it('begins at 0, reads nothing to say it, and is not changed by a look, the first one included', () => {
+    const { store, file } = setup();
+    file.stored = [recordOf(1)];
+    expect(store.revision).toBe(0);
+    expect(file.loads).toBe(0);
+    expect(store.view().revision).toBe(0);
+    store.list();
+    store.get(idOf(1));
+    store.view();
+    expect(store.revision).toBe(0);
+    expect(file.loads).toBe(1);
+  });
+
+  it('is the revision of the list that the view shows: it is read after the look, which can change it', () => {
+    const { store, file } = setup();
+    file.load_ = { state: 'locked' };
+    expect(store.view()).toMatchObject({ state: 'locked', revision: 0 });
+    file.load_ = null;
+    file.stored = [recordOf(1)];
+    expect(store.view()).toMatchObject({ state: 'ready', revision: 1 });
+    expect(store.revision).toBe(1);
+  });
+
+  it.each<[string, (world: World) => void, (store: PageStore) => Promise<unknown>]>([
+    [
+      'a save that wrote',
+      (world) => (world.file.stored = [recordOf(1)]),
+      (store) => store.save(workflowOf(2)),
+    ],
+    [
+      'a delete',
+      (world) => (world.file.stored = [recordOf(1), recordOf(2)]),
+      (store) => store.delete(idOf(1)),
+    ],
+    ['a clear', (world) => (world.file.stored = [recordOf(1)]), (store) => store.clear()],
+    [
+      'a clear of a file that has only records that were left out',
+      (world) => {
+        world.file.stored = [];
+        world.file.dropped = 2;
+      },
+      (store) => store.clear(),
+    ],
+    [
+      'a repair',
+      (world) => {
+        world.file.stored = [recordOf(1)];
+        world.file.dropped = 2;
+      },
+      (store) => store.repair(),
+    ],
+    ['a start fresh', (world) => (world.file.load_ = damagedLoad()), (store) => store.startFresh()],
+  ])(
+    'goes up by one for %s, and by no more at the look that comes after it',
+    async (_what, arrange, change) => {
+      const world = setup();
+      arrange(world);
+      expect(world.store.view().revision).toBe(0);
+      await change(world.store);
+      expect(world.store.revision).toBe(1);
+      expect(world.store.view().revision).toBe(1);
+      expect(world.store.revision).toBe(1);
+    },
+  );
+
+  it('goes up once for a write whose outcome is not known, and not again when the file is read again, whatever it is found to hold', async () => {
+    const { store, file } = setup();
+    file.stored = [recordOf(1)];
+    store.view();
+    file.fail = 'unknown-outcome';
+    expect(await store.save(workflowOf(2))).toEqual({ outcome: 'unknown' });
+    expect(store.revision).toBe(1);
+    expect(store.view().revision).toBe(1);
+    expect(file.loads).toBe(2);
+    expect(namesOf(store)).toEqual(['Workflow 1', 'Workflow 2']);
+    expect(store.revision).toBe(1);
+  });
+
+  it('goes up for a delete and a clear and a repair whose outcome is not known, once each', async () => {
+    const changes: Array<[(store: PageStore) => Promise<{ outcome: string }>, number]> = [
+      [(store) => store.delete(idOf(1)), 0],
+      [(store) => store.clear(), 0],
+      [(store) => store.repair(), 1],
+    ];
+    for (const [change, dropped] of changes) {
+      const { store, file } = setup();
+      file.stored = [recordOf(1)];
+      file.dropped = dropped;
+      store.view();
+      file.fail = 'unknown-outcome';
+      expect((await change(store)).outcome).toBe('unknown');
+      expect(store.revision).toBe(1);
+      store.view();
+      expect(store.revision).toBe(1);
+    }
+  });
+
+  it('does not go up for a change that changes nothing: a workflow that is kept already, one that is not a workflow, a delete of what is not kept, a write that failed, a change that a private session refused, one that was not needed, and one that was stale', async () => {
+    const { store, file, mode } = setup();
+    file.stored = [recordOf(1)];
+    store.view();
+    expect((await store.save(workflowOf(1))).outcome).toBe('unchanged');
+    expect((await store.save({ nothing: true } as unknown as Workflow)).outcome).toBe('invalid');
+    expect((await store.delete(idOf(9))).outcome).toBe('missing');
+    expect((await store.repair()).outcome).toBe('not-needed');
+    expect((await store.startFresh()).outcome).toBe('not-needed');
+    expect((await store.delete(idOf(1), store.revision + 1)).outcome).toBe('changed');
+    file.fail = 'io';
+    expect((await store.save(workflowOf(2))).outcome).toBe('failed');
+    expect((await store.delete(idOf(1))).outcome).toBe('failed');
+    expect((await store.clear()).outcome).toBe('failed');
+    file.fail = 'none';
+    mode.isPrivate = true;
+    expect((await store.save(workflowOf(2))).outcome).toBe('private');
+    expect((await store.delete(idOf(1))).outcome).toBe('private');
+    expect((await store.clear()).outcome).toBe('private');
+    expect((await store.repair()).outcome).toBe('private');
+    expect((await store.startFresh()).outcome).toBe('private');
+    expect(store.revision).toBe(0);
+  });
+
+  it('does not go up for a clear that finds nothing to delete', async () => {
+    const { store } = setup();
+    expect((await store.clear()).outcome).toBe('cleared');
+    expect(store.revision).toBe(0);
+  });
+
+  it('does not go up for a change that the file refused to put in place because a private session began', async () => {
+    const { store, file, mode } = setup();
+    file.stored = [recordOf(1)];
+    store.view();
+    file.beforeReplace = () => {
+      mode.isPrivate = true;
+    };
+    expect((await store.save(workflowOf(2))).outcome).toBe('private');
+    expect(store.revision).toBe(0);
+  });
+
+  it('goes up once for a clear, and for nothing that was asked before it and was not made', async () => {
+    const world = setup();
+    await keep(world, 1);
+    const hold = gate();
+    world.file.held = hold.promise;
+    const before = world.store.revision;
+    const saving = world.store.save(workflowOf(2));
+    const clearing = world.store.clear(before);
+    hold.open();
+    expect((await saving).outcome).toBe('failed');
+    expect((await clearing).outcome).toBe('cleared');
+    expect(world.store.revision).toBe(before + 1);
+  });
+
+  it.each<[string, () => WorkflowLoad, () => WorkflowLoad, boolean]>([
+    [
+      'locked, as it was found locked before: it stays',
+      () => ({ state: 'locked' }),
+      () => ({ state: 'locked' }),
+      false,
+    ],
+    [
+      'unavailable, as it was found unavailable before: it stays',
+      () => ({ state: 'unavailable' }),
+      () => ({ state: 'unavailable' }),
+      false,
+    ],
+    [
+      'unavailable, when it was found locked: it goes up',
+      () => ({ state: 'locked' }),
+      () => ({ state: 'unavailable' }),
+      true,
+    ],
+    [
+      'locked, when it was found unavailable: it goes up',
+      () => ({ state: 'unavailable' }),
+      () => ({ state: 'locked' }),
+      true,
+    ],
+    [
+      'damaged, when it was found locked: it goes up',
+      () => ({ state: 'locked' }),
+      () => damagedLoad(),
+      true,
+    ],
+    [
+      'absent, when it was found unavailable: it goes up',
+      () => ({ state: 'unavailable' }),
+      () => ({ state: 'absent' }),
+      true,
+    ],
+    [
+      'a list, when it was found locked: it goes up',
+      () => ({ state: 'locked' }),
+      () => ({ state: 'ready', records: [recordOf(1)], dropped: 0 }),
+      true,
+    ],
+    [
+      'an empty list, when it was found unavailable: it goes up',
+      () => ({ state: 'unavailable' }),
+      () => ({ state: 'ready', records: [], dropped: 0 }),
+      true,
+    ],
+  ])('at a look that finds the file %s', (_found, before, after, goesUp) => {
+    const { store, file } = setup();
+    file.load_ = before();
+    store.view();
+    expect(store.revision).toBe(0);
+    file.load_ = after();
+    store.view();
+    expect(store.revision).toBe(goesUp ? 1 : 0);
+    expect(file.loads).toBe(2);
+  });
+
+  it('compares what the load says and not the object that says it: a file that is found locked in a new object each time is the same file', () => {
+    const { store, file } = setup();
+    for (let at = 0; at < 4; at += 1) {
+      file.load_ = { state: 'locked' };
+      store.view();
+    }
+    expect(store.revision).toBe(0);
+    expect(file.loads).toBe(4);
+  });
+
+  it('goes up each time that a look finds the file in another state, and never down', () => {
+    const { store, file } = setup();
+    const seen: number[] = [];
+    for (const load of [
+      { state: 'locked' },
+      { state: 'unavailable' },
+      { state: 'unavailable' },
+      { state: 'locked' },
+      { state: 'locked' },
+      { state: 'unavailable' },
+    ] as WorkflowLoad[]) {
+      file.load_ = load;
+      seen.push(store.view().revision);
+    }
+    expect(seen).toEqual([0, 1, 1, 2, 2, 3]);
+  });
+
+  it('is not made to go up by the changes of the switch or of the private session, which are what the generation is for', () => {
+    const { store, mode } = setup();
+    store.view();
+    mode.enabled = false;
+    mode.isPrivate = true;
+    store.modeChanged();
+    expect(store.view().revision).toBe(0);
+    expect(store.generation).toBeGreaterThan(0);
+  });
+
+  it('is not made to go up by a retry of the cleanup, which reads nothing', () => {
+    const { store, file } = setup();
+    store.view();
+    store.view();
+    store.list();
+    expect(file.retries).toBe(2);
+    expect(store.revision).toBe(0);
+  });
+});
+
+describe('WorkflowStore: a change that is bound to the list that the user saw', () => {
+  const FROM = { state: 'locked' } as const;
+
+  /** A change that has something to do, the file that it is for, and what it says when it does it. */
+  interface Bound {
+    name: string;
+    arrange: (world: World) => void;
+    ask: (store: PageStore, revision: number) => Promise<{ outcome: string }>;
+    done: string;
+    /** The names of what the list holds after it was done. */
+    after: string[];
+  }
+
+  const BOUND: Bound[] = [
+    {
+      name: 'a delete',
+      arrange: (world) => (world.file.stored = [recordOf(1), recordOf(2)]),
+      ask: (store, revision) => store.delete(idOf(1), revision),
+      done: 'deleted',
+      after: ['Workflow 2'],
+    },
+    {
+      name: 'a clear',
+      arrange: (world) => (world.file.stored = [recordOf(1), recordOf(2)]),
+      ask: (store, revision) => store.clear(revision),
+      done: 'cleared',
+      after: [],
+    },
+    {
+      name: 'a repair',
+      arrange: (world) => {
+        world.file.stored = [recordOf(1), recordOf(2)];
+        world.file.dropped = 2;
+      },
+      ask: (store, revision) => store.repair(revision),
+      done: 'repaired',
+      after: ['Workflow 1', 'Workflow 2'],
+    },
+    {
+      name: 'a start fresh',
+      arrange: (world) => (world.file.load_ = damagedLoad()),
+      ask: (store, revision) => store.startFresh(revision),
+      done: 'started',
+      after: [],
+    },
+  ];
+
+  /** The world that the user sees when they act: the file was locked, and was seen so (revision 0), and it is as `arrange` says by the time that they look again (revision 1). */
+  function seen(bound: Bound): World {
+    const world = setup();
+    world.file.load_ = FROM;
+    expect(world.store.view().revision).toBe(0);
+    bound.arrange(world);
+    if (bound.name !== 'a start fresh') world.file.load_ = null;
+    world.store.view();
+    expect(world.store.revision).toBe(1);
+    return world;
+  }
+
+  describe.each(BOUND)('$name', (bound) => {
+    it('is made when it is asked with the revision of the view that it was acted on', async () => {
+      const world = seen(bound);
+      expect(await bound.ask(world.store, world.store.view().revision)).toEqual({
+        outcome: bound.done,
+      });
+      expect(namesOf(world.store)).toEqual(bound.after);
+    });
+
+    it.each([
+      ['one that is behind', 0],
+      ['one that is ahead', 2],
+      ['one that is far ahead', 1001],
+      ['one that is negative', -1],
+      ['one that is not a whole number', 0.5],
+      ['one that is not a number', Number.NaN],
+    ])(
+      'answers changed for %s, and does nothing: no copy, no write, nothing put aside, nobody told, the list and the revision as they were',
+      async (_what, revision) => {
+        const world = seen(bound);
+        const names = namesOf(world.store);
+        const generation = world.store.generation;
+        world.file.calls = [];
+        world.file.loads = 0;
+        expect(await bound.ask(world.store, revision)).toEqual({ outcome: 'changed' });
+        expect(world.file.calls).toEqual([]);
+        expect(world.file.loads).toBe(0);
+        expect(world.changes).toEqual([]);
+        expect(namesOf(world.store)).toEqual(names);
+        expect(world.store.generation).toBe(generation);
+        expect(world.store.revision).toBe(1);
+        expect(await bound.ask(world.store, world.store.revision)).toEqual({ outcome: bound.done });
+      },
+    );
+
+    it('answers changed for a revision that is not a number at all: nothing is done', async () => {
+      const world = seen(bound);
+      world.file.calls = [];
+      const answer = await bound.ask(world.store, '1' as unknown as number);
+      expect(answer).toEqual({ outcome: 'changed' });
+      expect(world.file.calls).toEqual([]);
+    });
+
+    it('is not made a second time with the revision that it was made with: the second is changed', async () => {
+      const world = seen(bound);
+      const revision = world.store.revision;
+      expect((await bound.ask(world.store, revision)).outcome).toBe(bound.done);
+      expect(world.store.revision).toBe(revision + 1);
+      world.file.calls = [];
+      expect((await bound.ask(world.store, revision)).outcome).toBe('changed');
+      expect(world.file.calls).toEqual([]);
+    });
+
+    it('is judged after what was asked before it, when its turn comes: the revision is read then', async () => {
+      const world = seen(bound);
+      const revision = world.store.revision;
+      const hold = gate();
+      world.file.held = hold.promise;
+      const saving = world.store.save(workflowOf(7));
+      await flush();
+      const asking = bound.ask(world.store, revision);
+      hold.open();
+      const saved = (await saving).outcome;
+      const answer = (await asking).outcome;
+      // The save is made unless the file needs repair, and then nothing was made before the change and it is not stale.
+      if (saved === 'saved') expect(answer).toBe('changed');
+      else expect(answer).toBe(bound.done);
+    });
+
+    it('is answered private in a private session before it is answered changed, and before the file is looked at', async () => {
+      const world = seen(bound);
+      world.mode.isPrivate = true;
+      world.file.loads = 0;
+      expect(await bound.ask(world.store, 12345)).toEqual({ outcome: 'private' });
+      expect(world.file.loads).toBe(0);
+      expect(world.file.calls).toEqual([]);
+    });
+  });
+
+  it('asks the file again, as it does at a look, before it compares the revision: a file that could not be read and can be now is another list than the one that was seen', async () => {
+    const world = setup();
+    world.file.load_ = { state: 'locked' };
+    const revision = world.store.view().revision;
+    world.file.load_ = null;
+    world.file.stored = [recordOf(1), recordOf(2)];
+    expect(await world.store.delete(idOf(1), revision)).toEqual({ outcome: 'changed' });
+    expect(namesOf(world.store)).toEqual(['Workflow 1', 'Workflow 2']);
+    expect(world.file.commits).toEqual([]);
+  });
+
+  it('is told unreadable, and not changed, for a file that is still as it was when the user saw it: the revision is the same', async () => {
+    for (const load of [{ state: 'locked' }, { state: 'unavailable' }] as WorkflowLoad[]) {
+      const world = setup();
+      world.file.load_ = load;
+      const revision = world.store.view().revision;
+      world.file.load_ = { ...load };
+      expect(await world.store.delete(idOf(1), revision)).toEqual({ outcome: 'unreadable' });
+      expect(await world.store.clear(revision)).toEqual({ outcome: 'unreadable' });
+      expect(await world.store.repair(revision)).toEqual({ outcome: 'unreadable' });
+      expect(await world.store.startFresh(revision)).toEqual({ outcome: 'not-needed' });
+    }
+  });
+
+  it('does not delete a workflow that a save brought in between: the clear that the user confirmed was of the list that they saw', async () => {
+    const world = setup();
+    const [first] = await keep(world, 1);
+    const seenRevision = world.store.view().revision;
+    expect((await world.store.save(workflowOf(2))).outcome).toBe('saved');
+    expect(await world.store.clear(seenRevision)).toEqual({ outcome: 'changed' });
+    expect(namesOf(world.store)).toEqual(['Workflow 1', 'Workflow 2']);
+    expect(await world.store.delete(first ?? '', seenRevision)).toEqual({ outcome: 'changed' });
+    expect(namesOf(world.store)).toEqual(['Workflow 1', 'Workflow 2']);
+    expect(world.file.commits.map((records) => records.length)).toEqual([2]);
+  });
+
+  it('lets a save be made whatever the revision: a save adds, and never deletes what the user saw', async () => {
+    const world = setup();
+    await keep(world, 1);
+    expect((await world.store.save(workflowOf(2))).outcome).toBe('saved');
+    expect((await world.store.save(workflowOf(3))).outcome).toBe('saved');
+    expect(world.store.revision).toBe(3);
+  });
+
+  // A clear counts from the moment that it is asked (see `clear`), and its revision is judged when its turn comes: a clear that turns out to be stale still makes what was asked before it, and
+  // was not made yet, not be made. That is a change that fails and that the user asks again; nothing that the user saw is deleted.
+  it('still keeps what was asked before it from being made when it turns out to be stale: that change fails, and nothing is deleted', async () => {
+    const world = setup();
+    await keep(world, 1);
+    const stale = world.store.revision;
+    expect((await world.store.save(workflowOf(2))).outcome).toBe('saved');
+    const hold = gate();
+    world.file.held = hold.promise;
+    const earlier = world.store.save(workflowOf(3));
+    const clearing = world.store.clear(stale);
+    hold.open();
+    expect((await earlier).outcome).toBe('failed');
+    expect((await clearing).outcome).toBe('changed');
+    expect(namesOf(world.store)).toEqual(['Workflow 1', 'Workflow 2']);
+  });
+});
+
 describe('WorkflowStore: saying that the list changed', () => {
   it('says so once for each workflow that was kept or deleted, when the file already holds it', async () => {
     const { store, changes } = setup();
@@ -1529,7 +2519,7 @@ describe('WorkflowStore: saying that the list changed', () => {
 
   it('says so when a file that could not be opened is started again', async () => {
     const { store, file, changes } = setup();
-    file.load_ = { state: 'damaged', reason: 'schema' };
+    file.load_ = { state: 'damaged', reason: 'schema', fingerprint: FINGERPRINT };
     store.view();
     expect(await store.startFresh()).toEqual({ outcome: 'started' });
     expect(changes).toEqual([[]]);
@@ -1563,6 +2553,362 @@ describe('WorkflowStore: saying that the list changed', () => {
     });
     await store.save(workflowOf(1));
     expect(seen).toEqual([1]);
+  });
+});
+
+// The mode (the switch, a private session) is read when a change is asked: the store keeps a count of the changes of the mode that it saw (`modeChanged`, or a look that sees the switch or the
+// private session differ), a change reads it when it is asked, and the file is not put in place when the count is another. A private session that began and ended, or a switch that went off and on, while
+// a change waited behind another, or for a program that has the file open, is a change that is refused: it is not made after the mode went away and came back.
+describe('WorkflowStore: a change that was asked before the mode changed', () => {
+  interface Asked {
+    name: string;
+    arrange: (world: World) => void;
+    ask: (store: PageStore) => Promise<{ outcome: string }>;
+  }
+
+  const CHANGES: Asked[] = [
+    {
+      name: 'a save',
+      arrange: (world) => (world.file.stored = [recordOf(1)]),
+      ask: (store) => store.save(workflowOf(2)),
+    },
+    {
+      name: 'a delete',
+      arrange: (world) => (world.file.stored = [recordOf(1), recordOf(2)]),
+      ask: (store) => store.delete(idOf(1)),
+    },
+    {
+      name: 'a clear',
+      arrange: (world) => (world.file.stored = [recordOf(1), recordOf(2)]),
+      ask: (store) => store.clear(),
+    },
+    {
+      name: 'a clear of a file that has records that were left out',
+      arrange: (world) => {
+        world.file.stored = [recordOf(1)];
+        world.file.dropped = 2;
+      },
+      ask: (store) => store.clear(),
+    },
+    {
+      name: 'a repair',
+      arrange: (world) => {
+        world.file.stored = [recordOf(1)];
+        world.file.dropped = 2;
+      },
+      ask: (store) => store.repair(),
+    },
+  ];
+
+  const MODES: Array<[string, (world: World) => void]> = [
+    [
+      'a private session began and ended',
+      (world) => {
+        world.mode.isPrivate = true;
+        world.store.modeChanged();
+        world.mode.isPrivate = false;
+        world.store.modeChanged();
+      },
+    ],
+    [
+      'the switch was turned off and on again',
+      (world) => {
+        world.mode.enabled = false;
+        world.store.modeChanged();
+        world.mode.enabled = true;
+        world.store.modeChanged();
+      },
+    ],
+    [
+      'a private session began and ended, and was only seen by looks',
+      (world) => {
+        world.mode.isPrivate = true;
+        world.store.list();
+        world.mode.isPrivate = false;
+        world.store.list();
+      },
+    ],
+    [
+      'the switch was turned off and stays off',
+      (world) => {
+        world.mode.enabled = false;
+        world.store.modeChanged();
+      },
+    ],
+  ];
+
+  describe.each(CHANGES)('$name', (change) => {
+    /** The file as it is, and what the list holds, before the change: what a refused change leaves. */
+    function snapshot(world: World): { stored: StoredWorkflow[] | null; names: string[] } {
+      return {
+        stored: world.file.stored === null ? null : [...world.file.stored],
+        names: namesOf(world.store),
+      };
+    }
+
+    it.each(MODES)(
+      'is refused when %s while it waited for the file to be put in place: it answers failed, nothing is written, and nobody is told',
+      async (_what, flip) => {
+        const world = setup();
+        change.arrange(world);
+        world.store.view();
+        const before = snapshot(world);
+        const revision = world.store.revision;
+        const hold = gate();
+        world.file.held = hold.promise;
+        const asking = change.ask(world.store);
+        await flush();
+        expect(world.file.active).toBe(1);
+        flip(world);
+        hold.open();
+        expect(await asking).toEqual({ outcome: 'failed' });
+        expect(snapshot(world)).toEqual(before);
+        expect(world.changes).toEqual([]);
+        expect(world.store.revision).toBe(revision);
+      },
+    );
+
+    it.each(MODES)(
+      'is made as any other when it is asked after the mode changed: %s before it was asked',
+      async (_what, flip) => {
+        const world = setup();
+        change.arrange(world);
+        world.store.view();
+        flip(world);
+        world.mode.isPrivate = false;
+        world.mode.enabled = true;
+        world.store.modeChanged();
+        const answer = await change.ask(world.store);
+        expect(['saved', 'deleted', 'cleared', 'repaired']).toContain(answer.outcome);
+      },
+    );
+
+    it('is made when the mode did not change while it waited for the file', async () => {
+      const world = setup();
+      change.arrange(world);
+      world.store.view();
+      const hold = gate();
+      world.file.held = hold.promise;
+      const asking = change.ask(world.store);
+      await flush();
+      hold.open();
+      expect(['saved', 'deleted', 'cleared', 'repaired']).toContain((await asking).outcome);
+    });
+  });
+
+  it('refuses a repair that waits behind another one, at its turn, when the mode changed after it was asked and before its turn: nothing of it is done, and no copy is kept for it', async () => {
+    const world = setup();
+    world.file.stored = [recordOf(1)];
+    world.file.dropped = 2;
+    world.store.view();
+    const hold = gate();
+    world.file.backupHeld = hold.promise;
+    const first = world.store.repair();
+    await flush();
+    const second = world.store.repair();
+    world.mode.isPrivate = true;
+    world.store.modeChanged();
+    world.mode.isPrivate = false;
+    world.store.modeChanged();
+    hold.open();
+    expect(await first).toEqual({ outcome: 'failed' });
+    expect(await second).toEqual({ outcome: 'failed' });
+    expect(world.file.calls).toEqual(['backup', 'commit']);
+    expect(world.file.stored).toEqual([recordOf(1)]);
+    expect(world.file.dropped).toBe(2);
+    expect(world.store.view()).toMatchObject({ dropped: 2 });
+  });
+
+  it('refuses a clear that waits behind a change, at its turn, when the mode changed after it was asked and before its turn: no copy is kept for it, and nothing is written', async () => {
+    const world = setup();
+    world.file.stored = [recordOf(1)];
+    world.file.dropped = 2;
+    world.store.view();
+    const hold = gate();
+    world.file.held = hold.promise;
+    const first = world.store.repair();
+    await flush();
+    const second = world.store.clear();
+    world.mode.enabled = false;
+    world.store.modeChanged();
+    world.mode.enabled = true;
+    world.store.modeChanged();
+    hold.open();
+    expect(await first).toEqual({ outcome: 'failed' });
+    expect(await second).toEqual({ outcome: 'failed' });
+    expect(world.file.calls).toEqual(['backup', 'commit']);
+    expect(world.file.stored).toEqual([recordOf(1)]);
+    expect(world.file.dropped).toBe(2);
+  });
+
+  it('makes a change that was asked after the mode went away and came back, though it waits behind one that was asked before and is refused', async () => {
+    const world = setup();
+    await keep(world, 1);
+    const hold = gate();
+    world.file.held = hold.promise;
+    const before = world.store.save(workflowOf(2));
+    await flush();
+    world.mode.isPrivate = true;
+    world.store.modeChanged();
+    world.mode.isPrivate = false;
+    world.store.modeChanged();
+    const after = world.store.save(workflowOf(3));
+    hold.open();
+    expect(await before).toEqual({ outcome: 'failed' });
+    expect(await after).toMatchObject({ outcome: 'saved' });
+    expect(namesOf(world.store)).toEqual(['Workflow 1', 'Workflow 3']);
+  });
+
+  it('answers private, and not failed, when the session is still on at the moment that the change is refused', async () => {
+    const world = setup();
+    await keep(world, 1);
+    const hold = gate();
+    world.file.held = hold.promise;
+    const asking = world.store.save(workflowOf(2));
+    await flush();
+    world.mode.isPrivate = true;
+    world.store.modeChanged();
+    hold.open();
+    expect(await asking).toEqual({ outcome: 'private' });
+  });
+
+  it('is not refused for a change of the mode that came before it was asked and that nobody had said or seen yet: it reads the mode as it is when it is asked', async () => {
+    const world = setup();
+    await keep(world, 1);
+    world.mode.enabled = false;
+    expect(await world.store.delete(idOf(1))).toEqual({ outcome: 'deleted' });
+  });
+});
+
+describe('WorkflowStore: the closed lists of answers', () => {
+  /** Collects what each of the changes that a test makes says. */
+  function collector(): {
+    said: Set<string>;
+    note: (promise: Promise<{ outcome: string }>) => Promise<void>;
+  } {
+    const said = new Set<string>();
+    return {
+      said,
+      note: async (promise) => {
+        said.add((await promise).outcome);
+      },
+    };
+  }
+
+  it('says every word of the closed list of what a save comes to, and no other: each is the answer to a save of its own', async () => {
+    const { said, note } = collector();
+    const plain = setup();
+    await note(plain.store.save(workflowOf(1)));
+    await note(plain.store.save(workflowOf(1)));
+    await note(plain.store.save({ nothing: true } as unknown as Workflow));
+    const inPrivate = setup();
+    inPrivate.mode.isPrivate = true;
+    await note(inPrivate.store.save(workflowOf(1)));
+    const full = setup();
+    full.file.stored = Array.from({ length: 100 }, (_unused, at) => recordOf(at + 1));
+    await note(full.store.save(workflowOf(500)));
+    const locked = setup();
+    locked.file.load_ = { state: 'locked' };
+    await note(locked.store.save(workflowOf(1)));
+    await note(withLeftOut().store.save(workflowOf(7)));
+    const failing = setup();
+    failing.file.fail = 'io';
+    await note(failing.store.save(workflowOf(1)));
+    const unknown = setup();
+    unknown.file.fail = 'unknown-outcome';
+    await note(unknown.store.save(workflowOf(1)));
+    expect([...said].sort()).toEqual([...WORKFLOW_SAVE_OUTCOMES].sort());
+  });
+
+  it('says every word of the closed list of what a delete comes to, and no other', async () => {
+    const { said, note } = collector();
+    const plain = setup();
+    plain.file.stored = [recordOf(1), recordOf(2)];
+    await note(plain.store.delete(idOf(1)));
+    await note(plain.store.delete(idOf(9)));
+    await note(plain.store.delete(idOf(2), plain.store.revision + 1));
+    const inPrivate = setup();
+    inPrivate.mode.isPrivate = true;
+    await note(inPrivate.store.delete(idOf(1)));
+    const locked = setup();
+    locked.file.load_ = { state: 'locked' };
+    await note(locked.store.delete(idOf(1)));
+    await note(withLeftOut().store.delete(idOf(1)));
+    const failing = setup();
+    failing.file.stored = [recordOf(1)];
+    failing.file.fail = 'io';
+    await note(failing.store.delete(idOf(1)));
+    const unknown = setup();
+    unknown.file.stored = [recordOf(1)];
+    unknown.file.fail = 'unknown-outcome';
+    await note(unknown.store.delete(idOf(1)));
+    expect([...said].sort()).toEqual([...WORKFLOW_DELETE_OUTCOMES].sort());
+  });
+
+  it('says every word of the closed list of what a clear comes to, and no other', async () => {
+    const { said, note } = collector();
+    const plain = setup();
+    plain.file.stored = [recordOf(1)];
+    await note(plain.store.clear());
+    await note(plain.store.clear(plain.store.revision + 1));
+    const inPrivate = setup();
+    inPrivate.mode.isPrivate = true;
+    await note(inPrivate.store.clear());
+    const locked = setup();
+    locked.file.load_ = { state: 'locked' };
+    await note(locked.store.clear());
+    const failing = setup();
+    failing.file.stored = [recordOf(1)];
+    failing.file.fail = 'io';
+    await note(failing.store.clear());
+    const unknown = setup();
+    unknown.file.stored = [recordOf(1)];
+    unknown.file.fail = 'unknown-outcome';
+    await note(unknown.store.clear());
+    expect([...said].sort()).toEqual([...WORKFLOW_CLEAR_OUTCOMES].sort());
+  });
+
+  it('says every word of the closed list of what a start fresh comes to, and no other', async () => {
+    const { said, note } = collector();
+    const damaged = setup();
+    damaged.file.load_ = damagedLoad();
+    await note(damaged.store.startFresh());
+    const plain = setup();
+    await note(plain.store.startFresh());
+    const inPrivate = setup();
+    inPrivate.mode.isPrivate = true;
+    await note(inPrivate.store.startFresh());
+    const stale = setup();
+    stale.file.load_ = damagedLoad();
+    await note(stale.store.startFresh(stale.store.revision + 1));
+    const failing = setup();
+    failing.file.load_ = damagedLoad();
+    failing.file.failStartFresh = true;
+    await note(failing.store.startFresh());
+    expect([...said].sort()).toEqual([...WORKFLOW_START_FRESH_OUTCOMES].sort());
+  });
+
+  it('says every word of the closed list of what a repair comes to, and no other', async () => {
+    const { said, note } = collector();
+    await note(withLeftOut().store.repair());
+    const plain = setup();
+    plain.file.stored = [recordOf(1)];
+    await note(plain.store.repair());
+    const inPrivate = withLeftOut();
+    inPrivate.mode.isPrivate = true;
+    await note(inPrivate.store.repair());
+    const stale = withLeftOut();
+    await note(stale.store.repair(stale.store.revision + 1));
+    const locked = setup();
+    locked.file.load_ = { state: 'locked' };
+    await note(locked.store.repair());
+    const failing = withLeftOut();
+    failing.file.backupError = new WorkflowWriteError('io', 'no room');
+    await note(failing.store.repair());
+    const unknown = withLeftOut();
+    unknown.file.fail = 'unknown-outcome';
+    await note(unknown.store.repair());
+    expect([...said].sort()).toEqual([...WORKFLOW_REPAIR_OUTCOMES].sort());
   });
 });
 

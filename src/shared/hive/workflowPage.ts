@@ -47,7 +47,8 @@ export type WorkflowRunAnswer =
 
 /**
  * Why a task was not kept as a workflow: the answers of a run that fit it, and `no-task` (the task is gone, was not of the Queen, did not go well, was private or began while workflows were off),
- * `nothing` (no step of it can be in a workflow), and what the store says of a change that is not made: `full`, `unreadable`, `failed`, `unknown`.
+ * `nothing` (no step of it can be in a workflow), and what the store says of a change that is not made: `full`, `needs-repair` (records of the file could not be read, and a save would lose
+ * them), `unreadable`, `failed`, `unknown`.
  */
 export const WORKFLOW_SAVE_TASK_REFUSALS = [
   'off',
@@ -60,6 +61,7 @@ export const WORKFLOW_SAVE_TASK_REFUSALS = [
   'declined',
   'changed',
   'full',
+  'needs-repair',
   'unreadable',
   'failed',
   'unknown',

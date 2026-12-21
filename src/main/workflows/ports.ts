@@ -51,8 +51,9 @@ export type WorkflowDamage = 'size' | 'parse' | 'version' | 'schema';
 
 /**
  * What opening the file finds. `locked` is a file that is there and cannot be read now (a program has it open, or the user may not read it); `unavailable` is one that cannot be
- * read for another reason. Neither is known to be bad, so neither is written over; both are read again at the next look. `damaged` is kept as it is until the user starts fresh.
- * `dropped` is how many records were left out: not a valid workflow, a bad or a repeated id, or more than the store keeps.
+ * read for another reason. Neither is known to be bad, so neither is written over; both are read again at the next look. `damaged` is kept as it is until the user starts fresh, and
+ * carries the fingerprint of the bytes that were read: the file is put aside only while it is still that file. `dropped` is how many records were left out: not a valid workflow, a bad
+ * or a repeated id, or more than the store keeps.
  */
 export type WorkflowLoad =
   | { readonly state: 'absent' }
@@ -62,12 +63,21 @@ export type WorkflowLoad =
       readonly dropped: number;
     }
   | { readonly state: 'locked' }
-  | { readonly state: 'damaged'; readonly reason: WorkflowDamage }
+  | {
+      readonly state: 'damaged';
+      readonly reason: WorkflowDamage;
+      /**
+       * The SHA-256 of the bytes that were read, as lowercase hex, made with the hash that the file is given: that hash takes text, so the bytes are given to it as text of one character for each
+       * byte (Latin-1), which is the same hash for a file of ASCII and is not the same text for two files that differ, as a decoding as UTF-8 would make it.
+       */
+      readonly fingerprint: string;
+    }
   | { readonly state: 'unavailable' };
 
 /**
  * A write that failed (`io`), or whose outcome is not known (`unknown-outcome`: it failed after the file was put in place), or that the one who changes the list refused right
- * before the file was put in place (`refused`: a private session began meanwhile, or the list was cleared; nothing was put in place).
+ * before the file was put in place (`refused`: a private session began meanwhile, or the mode changed, or the list was cleared; nothing was put in place), or a start fresh of a file that is
+ * not the damaged file that was seen (`refused`: nothing was put aside).
  */
 export class WorkflowWriteError extends Error {
   constructor(
@@ -80,7 +90,7 @@ export class WorkflowWriteError extends Error {
 }
 
 /**
- * The file of workflows, as the store sees it. `load` never throws; `commit` and `startFresh` throw a `WorkflowWriteError`. One operation at a time is the store's to ensure;
+ * The file of workflows, as the store sees it. `load` never throws; `commit`, `startFresh` and `backup` throw a `WorkflowWriteError`. One operation at a time is the store's to ensure;
  * the file also serialises its own writes.
  */
 export interface WorkflowFileApi {
@@ -92,8 +102,16 @@ export interface WorkflowFileApi {
    * `WorkflowFiles.write`): a no puts nothing in place, and the write throws a `WorkflowWriteError` of the kind `refused`.
    */
   commit(records: readonly StoredWorkflow[], mayReplace?: () => boolean): Promise<void>;
-  /** Puts the file aside (never deletes it); the next `load` finds nothing. */
-  startFresh(): void;
+  /**
+   * Puts the file aside (never deletes it) when it is the file that has this fingerprint, the one that a load of a damaged file gave: the file is read again, and when it is another one nothing is
+   * put aside and this throws a `WorkflowWriteError` of the kind `refused`. A file that is not there any more is no failure. The next `load` finds nothing.
+   */
+  startFresh(fingerprint: string): void;
+  /**
+   * Keeps a copy of the file as it is, byte for byte, that no later write replaces (see `WorkflowFiles.copyAside`), before the file is written over. It reads and changes nothing of the file, and a file that
+   * is not there is no failure and has no copy. It is over when the copy is made, and a copy that could not be made is a `WorkflowWriteError`.
+   */
+  backup(): Promise<void>;
   /**
    * Tries again to remove what a write that was cut off left behind, when that is still to do, and does nothing else: it reads no file. The store asks it at every look at a list
    * that it already holds (a look that reads the file is the file's to clean at).

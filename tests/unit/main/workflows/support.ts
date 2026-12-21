@@ -1,11 +1,18 @@
 import { createHash } from 'node:crypto';
 import { parseWorkflow, workflowDigest, type Workflow } from '@shared/hive/workflow';
+import type {
+  ClearOutcome,
+  DeleteOutcome,
+  RepairOutcome,
+  StartFreshOutcome,
+} from '@shared/hive/workflowStore';
 import {
   WorkflowWriteError,
   type StoredWorkflow,
   type WorkflowFileName,
   type WorkflowFiles,
 } from '@main/workflows/ports';
+import { WorkflowStore } from '@main/workflows/store';
 
 export const NOW = 1_700_000_000_000;
 
@@ -214,6 +221,28 @@ export class FakeWorkflowFiles implements WorkflowFiles {
 }
 
 const LITERAL = 2000;
+
+/**
+ * A store whose changes that are bound to a revision (`delete`, `clear`, `startFresh`, `repair`) may be asked without one, for the tests that are not about it: the revision is then the one that the
+ * store has at the moment that the change is asked, as the page sends the revision of the list that it has just looked at. A test that is about the revision gives it.
+ */
+export class PageStore extends WorkflowStore {
+  override delete(id: string, revision: number = this.revision): Promise<DeleteOutcome> {
+    return super.delete(id, revision);
+  }
+
+  override clear(revision: number = this.revision): Promise<ClearOutcome> {
+    return super.clear(revision);
+  }
+
+  override startFresh(revision: number = this.revision): Promise<StartFreshOutcome> {
+    return super.startFresh(revision);
+  }
+
+  override repair(revision: number = this.revision): Promise<RepairOutcome> {
+    return super.repair(revision);
+  }
+}
 
 /** A workflow of `literals` text literals of 2,000 characters, the last of them `last` long, and a description of `describe` characters: large, and valid (at most 98 literals in a step). */
 function bulkyRaw(n: number, literals: number, last: number, describe: number): Json {

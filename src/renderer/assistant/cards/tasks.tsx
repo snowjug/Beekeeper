@@ -293,6 +293,8 @@ export const KEEP_WORDS: Readonly<Record<WorkflowSaveTaskRefusal, string | null>
   changed: 'What you were asked about is not what is there any more, so the task was not kept.',
   full: 'You have as many workflows as Beekeeper keeps, and Settings > Workflows cannot delete one yet. To make room, quit Beekeeper and delete the folder %APPDATA%\\Beekeeper\\workflows (all your workflows go with it).',
   unreadable: 'The file of your workflows cannot be read right now, so the task was not kept.',
+  'needs-repair':
+    'Some records in the file of your workflows could not be read, and keeping the task would lose them, so it was not kept.',
   failed: 'The task could not be written to your disk, so it was not kept.',
   unknown: 'It is not known whether the task was kept. Look in Settings > Workflows.',
   unavailable: 'Something went wrong, so the task was not kept.',

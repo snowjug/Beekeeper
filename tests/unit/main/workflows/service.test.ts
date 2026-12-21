@@ -11,9 +11,9 @@ import type { ConfirmPage } from '@main/workflows/confirmation';
 import { Confirmer, type ConfirmOwner, type ConfirmPort } from '@main/workflows/confirmer';
 import { WorkflowFile } from '@main/workflows/file';
 import { WorkflowService } from '@main/workflows/service';
-import { WorkflowStore } from '@main/workflows/store';
+import type { WorkflowStore } from '@main/workflows/store';
 import { createFakeLogger, loggedText } from '../commands/helpers';
-import { FakeWorkflowFiles, flush, idOf, NOW, sha256, workflowOf } from './support';
+import { FakeWorkflowFiles, flush, idOf, NOW, PageStore, sha256, workflowOf } from './support';
 
 // Phase 6, P6-F: the service that runs a workflow and keeps a task as one, on the user's yes in a native window, and follows the mode.
 
@@ -59,7 +59,7 @@ function world(start: { enabled?: boolean; isPrivate?: boolean } = {}) {
   const files = new FakeWorkflowFiles();
   const file = new WorkflowFile({ files, sha256, pause: () => undefined });
   let ids = 0;
-  const realStore = new WorkflowStore({
+  const realStore = new PageStore({
     file,
     sha256,
     newId: () => idOf((ids += 1)),
@@ -697,6 +697,7 @@ describe('keeping a task as a workflow', () => {
   it.each([
     ['private', 'private'],
     ['full', 'full'],
+    ['needs-repair', 'needs-repair'],
     ['unreadable', 'unreadable'],
     ['failed', 'failed'],
     ['unknown', 'unknown'],

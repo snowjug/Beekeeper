@@ -192,6 +192,7 @@ export class WorkflowService {
         case 'private':
           return { ok: false, reason: 'private' };
         case 'full':
+        case 'needs-repair':
         case 'unreadable':
         case 'failed':
         case 'unknown':

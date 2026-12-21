@@ -6,7 +6,7 @@ import { canonicalJson, parseWorkflow, workflowDigest } from '@shared/hive/workf
 import { createDiskWorkflowFiles } from '@main/workflows/diskFiles';
 import { storedFileText, WorkflowFile } from '@main/workflows/file';
 import { WorkflowWriteError, type StoredWorkflow, type WorkflowFiles } from '@main/workflows/ports';
-import { WorkflowStore } from '@main/workflows/store';
+import type { WorkflowStore } from '@main/workflows/store';
 import { propertyAsync } from '../../support/property';
 import { DIR, FakeFs, temp } from './fakeFs';
 import {
@@ -16,6 +16,7 @@ import {
   gate,
   idOf,
   NOW,
+  PageStore,
   rawWorkflow,
   recordOf,
   sha256,
@@ -35,7 +36,7 @@ function open(files: WorkflowFiles) {
       pauses.push(ms);
     },
   });
-  const store: WorkflowStore = new WorkflowStore({
+  const store: PageStore = new PageStore({
     file,
     sha256,
     newId: () => randomBytes(12).toString('base64url'),
@@ -202,7 +203,7 @@ describe('the store of workflows, over the real file and a fake folder', () => {
     expect(namesOf(store)).toEqual(['Workflow 1']);
   });
 
-  it('counts the records that were left out when it read the file, and the file holds only what is kept once it is written', async () => {
+  it('counts the records that were left out when it read the file, writes nothing over them, and holds only what is kept once the file is repaired, with a copy of the file as it was', async () => {
     const files = new FakeWorkflowFiles();
     const entry = (n: number): Record<string, unknown> => ({
       id: idOf(n),
@@ -210,20 +211,25 @@ describe('the store of workflows, over the real file and a fake folder', () => {
       updatedAt: NOW,
       workflow: rawWorkflow(n),
     });
-    files.seed(
-      'workflows.json',
-      canonicalJson({
-        version: 1,
-        records: [entry(1), { ...entry(2), workflow: { not: 'a workflow' } }, entry(1), entry(3)],
-      }),
-    );
+    const original = canonicalJson({
+      version: 1,
+      records: [entry(1), { ...entry(2), workflow: { not: 'a workflow' } }, entry(1), entry(3)],
+    });
+    files.seed('workflows.json', original);
     const { store } = open(files);
     expect(store.view()).toMatchObject({ state: 'ready', dropped: 2 });
     expect(namesOf(store)).toEqual(['Workflow 1', 'Workflow 3']);
-    await store.save(workflowOf(4));
+    expect(await store.save(workflowOf(4))).toEqual({ outcome: 'needs-repair' });
+    expect(await store.delete(idOf(1))).toEqual({ outcome: 'needs-repair' });
+    expect(files.text()).toBe(original);
+    expect(files.writes()).toEqual([]);
+    expect(await store.repair()).toEqual({ outcome: 'repaired' });
+    expect(files.copies).toHaveLength(1);
+    expect(Buffer.from(files.copies[0]?.bytes ?? []).toString('utf8')).toBe(original);
     expect(store.view().dropped).toBe(0);
     const data = JSON.parse(files.text() ?? '') as { records: unknown[] };
-    expect(data.records).toHaveLength(3);
+    expect(data.records).toHaveLength(2);
+    expect(await store.save(workflowOf(4))).toMatchObject({ outcome: 'saved' });
     expect(open(files).store.view()).toMatchObject({ dropped: 0 });
   });
 
