@@ -1,0 +1,842 @@
+import {
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { createDiskWorkflowFiles, pauseSync } from '@main/workflows/diskFiles';
+import { WorkflowWriteError, type WorkflowFiles } from '@main/workflows/ports';
+import { DIR, FakeFs, temp, type Op } from './fakeFs';
+import { asText, errno, flush, raised, rejection, utf8 } from './support';
+
+const NOW = Date.UTC(2026, 11, 20, 15, 24, 27, 123);
+const STAMP = '2026-12-20T15-24-27-123Z';
+
+function make(platform: NodeJS.Platform = 'linux') {
+  const fs = new FakeFs();
+  const sleeps: number[] = [];
+  let draws = 0;
+  const files = createDiskWorkflowFiles(DIR, {
+    fs,
+    sleep: (ms) => {
+      sleeps.push(ms);
+      return Promise.resolve();
+    },
+    random: (bytes) => {
+      draws += 1;
+      return new Uint8Array(bytes).fill(draws);
+    },
+    now: () => NOW,
+    platform,
+  });
+  return { fs, files, sleeps };
+}
+
+const attempts = (fs: FakeFs): number => fs.log.filter((line) => line.startsWith('rename ')).length;
+const unlinks = (fs: FakeFs): string[] => fs.log.filter((line) => line.startsWith('unlink'));
+
+describe('createDiskWorkflowFiles', () => {
+  describe('read', () => {
+    it('gives the bytes of the file that is asked for, and of no other', () => {
+      const { fs, files } = make();
+      fs.seed('workflows.json', 'the workflows');
+      fs.seed('workflow-history.json', 'the history');
+      expect(asText(files.read('workflows.json'))).toBe('the workflows');
+      expect(asText(files.read('workflow-history.json'))).toBe('the history');
+      expect(fs.log).toEqual(['readFileSync workflows.json', 'readFileSync workflow-history.json']);
+    });
+
+    it('gives null, and not an error, when there is no file or no folder', () => {
+      const { fs, files } = make();
+      expect(files.read('workflows.json')).toBeNull();
+      fs.seed('workflow-history.json', 'x');
+      expect(files.read('workflows.json')).toBeNull();
+    });
+
+    it.each(['EACCES', 'EPERM', 'EBUSY', 'EISDIR', 'ENOTDIR', 'EIO', 'EMFILE'])(
+      'throws the error as it is when the read says %s, and does not say that there is nothing',
+      (code) => {
+        const { fs, files } = make();
+        fs.seed('workflows.json', 'x');
+        const failure = errno(code);
+        fs.fail('readFileSync', failure);
+        expect(raised(() => files.read('workflows.json'))).toBe(failure);
+      },
+    );
+
+    it('reads the file of the folder that it was given, whatever the way that the folder is written', () => {
+      const fs = new FakeFs();
+      fs.seed('workflows.json', 'the workflows');
+      const files = createDiskWorkflowFiles('workflows-folder/', { fs });
+      expect(asText(files.read('workflows.json'))).toBe('the workflows');
+    });
+  });
+
+  describe('write', () => {
+    it('makes the folder, writes a temporary file in it, flushes and closes it, puts it in place over the file, and flushes the folder', async () => {
+      const { fs, files } = make();
+      await files.write('workflows.json', utf8('abc'));
+      expect(fs.log).toEqual([
+        'mkdir . 700',
+        `open ${temp('workflows.json')} wx 600`,
+        `writeFile ${temp('workflows.json')} 3`,
+        `sync ${temp('workflows.json')}`,
+        `close ${temp('workflows.json')}`,
+        `rename ${temp('workflows.json')} -> workflows.json`,
+        'syncFolder .',
+      ]);
+      expect(fs.names()).toEqual(['workflows.json']);
+      expect(fs.content('workflows.json')).toBe('abc');
+    });
+
+    it('does not flush the folder on Windows, where a folder cannot be opened, and flushes the file that it put in place instead, after the rename and before it says that it wrote', async () => {
+      const { fs, files } = make('win32');
+      fs.fail('syncFolder', errno('EISDIR'));
+      await files.write('workflows.json', utf8('abc'));
+      expect(fs.log).toEqual([
+        'mkdir . 700',
+        `open ${temp('workflows.json')} wx 600`,
+        `writeFile ${temp('workflows.json')} 3`,
+        `sync ${temp('workflows.json')}`,
+        `close ${temp('workflows.json')}`,
+        `rename ${temp('workflows.json')} -> workflows.json`,
+        'syncFile workflows.json',
+      ]);
+      expect(fs.content('workflows.json')).toBe('abc');
+    });
+
+    it('does not flush the file where the folder is flushed', async () => {
+      const { fs, files } = make();
+      await files.write('workflows.json', utf8('abc'));
+      expect(fs.log.filter((line) => line.startsWith('syncFile'))).toEqual([]);
+    });
+
+    it('makes the folder, and the folders above it, private to the user', async () => {
+      const { fs, files } = make();
+      await files.write('workflows.json', utf8('abc'));
+      expect(fs.made).toEqual([{ path: DIR, recursive: true, mode: 0o700 }]);
+    });
+
+    it('replaces the file that is there, and never deletes it first', async () => {
+      const { fs, files } = make();
+      fs.seed('workflows.json', 'the old');
+      await files.write('workflows.json', utf8('the new'));
+      expect(fs.content('workflows.json')).toBe('the new');
+      expect(unlinks(fs)).toEqual([]);
+      expect(fs.names()).toEqual(['workflows.json']);
+    });
+
+    it('writes each of the two files under its own name, and leaves the other as it is', async () => {
+      const { fs, files } = make();
+      await files.write('workflows.json', utf8('the workflows'));
+      await files.write('workflow-history.json', utf8('the history'));
+      expect(fs.content('workflows.json')).toBe('the workflows');
+      expect(fs.content('workflow-history.json')).toBe('the history');
+      expect(fs.names()).toEqual(['workflow-history.json', 'workflows.json']);
+      expect(fs.log).toContain(
+        `rename ${temp('workflow-history.json', 2)} -> workflow-history.json`,
+      );
+    });
+
+    it('uses a new name for the temporary file at every write, of the form that the cleanup knows', async () => {
+      const { fs, files } = make();
+      await files.write('workflows.json', utf8('1'));
+      await files.write('workflows.json', utf8('2'));
+      const opened = fs.log.filter((line) => line.startsWith('open '));
+      expect(opened).toHaveLength(2);
+      expect(new Set(opened.map((line) => line.split(' ')[1])).size).toBe(2);
+      expect(
+        opened.every((line) => /^open workflows\.json\.[0-9a-f]{12}\.tmp wx 600$/.test(line)),
+      ).toBe(true);
+    });
+
+    it('writes into the folder that it was given, whatever the way that the folder is written', async () => {
+      const fs = new FakeFs();
+      const files = createDiskWorkflowFiles('workflows-folder/', { fs, platform: 'win32' });
+      await files.write('workflows.json', utf8('abc'));
+      expect(fs.content('workflows.json')).toBe('abc');
+    });
+
+    describe('when it fails before the file is put in place', () => {
+      const stages: Array<[string, Op, string[]]> = [
+        ['the folder cannot be made', 'mkdir', ['mkdir . 700']],
+        [
+          'the temporary file cannot be created',
+          'open',
+          ['mkdir . 700', `open ${temp('workflows.json')} wx 600`],
+        ],
+        [
+          'the bytes cannot be written',
+          'writeFile',
+          [
+            'mkdir . 700',
+            `open ${temp('workflows.json')} wx 600`,
+            `writeFile ${temp('workflows.json')} 7`,
+            `close ${temp('workflows.json')}`,
+            `unlink ${temp('workflows.json')}`,
+          ],
+        ],
+        [
+          'the file cannot be flushed',
+          'sync',
+          [
+            'mkdir . 700',
+            `open ${temp('workflows.json')} wx 600`,
+            `writeFile ${temp('workflows.json')} 7`,
+            `sync ${temp('workflows.json')}`,
+            `close ${temp('workflows.json')}`,
+            `unlink ${temp('workflows.json')}`,
+          ],
+        ],
+        [
+          'the file cannot be closed',
+          'close',
+          [
+            'mkdir . 700',
+            `open ${temp('workflows.json')} wx 600`,
+            `writeFile ${temp('workflows.json')} 7`,
+            `sync ${temp('workflows.json')}`,
+            `close ${temp('workflows.json')}`,
+            `close ${temp('workflows.json')}`,
+            `unlink ${temp('workflows.json')}`,
+          ],
+        ],
+      ];
+
+      it.each(stages)(
+        'says that it could not, with the code and not the path, and leaves no file and the old file, when %s',
+        async (_what, op, expected) => {
+          const { fs, files } = make();
+          fs.seed('workflows.json', 'the old');
+          fs.fail(op, errno('ENOSPC'));
+          const error = await rejection(files.write('workflows.json', utf8('the new')));
+          expect(error).toBeInstanceOf(WorkflowWriteError);
+          expect(error).toMatchObject({ kind: 'io' });
+          expect((error as Error).message).toContain('workflows.json');
+          expect((error as Error).message).toContain('ENOSPC');
+          expect((error as Error).message).not.toMatch(/someone|Users/);
+          expect(fs.log).toEqual(expected);
+          expect(fs.names()).toEqual(['workflows.json']);
+          expect(fs.content('workflows.json')).toBe('the old');
+        },
+      );
+
+      it('does not delete a file that it did not make, when the name of the temporary file is taken', async () => {
+        const { fs, files } = make();
+        fs.seed(temp('workflows.json'), 'a file of someone else');
+        const error = await rejection(files.write('workflows.json', utf8('x')));
+        expect(error).toMatchObject({ kind: 'io' });
+        expect((error as Error).message).toContain('EEXIST');
+        expect(unlinks(fs)).toEqual([]);
+        expect(fs.content(temp('workflows.json'))).toBe('a file of someone else');
+      });
+
+      it('says the first thing that went wrong, when removing the temporary file fails too', async () => {
+        const { fs, files } = make();
+        fs.fail('writeFile', errno('ENOSPC'));
+        fs.fail('unlink', errno('EBUSY'));
+        const error = await rejection(files.write('workflows.json', utf8('x')));
+        expect(error).toMatchObject({ kind: 'io' });
+        expect((error as Error).message).toContain('ENOSPC');
+        expect((error as Error).message).not.toContain('EBUSY');
+      });
+
+      it('says that it could not, with no code, when the failure has none', async () => {
+        const { fs, files } = make();
+        fs.fail('mkdir', new Error('no code at all'));
+        const error = await rejection(files.write('workflows.json', utf8('x')));
+        expect(error).toMatchObject({ kind: 'io' });
+        expect((error as Error).message).toContain('no code');
+        expect((error as Error).message).not.toContain('no code at all');
+      });
+
+      it('does not try again when the folder cannot be made, even with a code that is also the one of a file in use', async () => {
+        const { fs, files, sleeps } = make();
+        fs.fail('mkdir', errno('EPERM'));
+        await rejection(files.write('workflows.json', utf8('x')));
+        expect(sleeps).toEqual([]);
+        expect(fs.log).toEqual(['mkdir . 700']);
+      });
+    });
+
+    describe('when Windows says that a program has the file open', () => {
+      it.each(['EPERM', 'EBUSY', 'EACCES'])(
+        'tries the rename again after %s, with waits that grow, and puts the file in place',
+        async (code) => {
+          const { fs, files, sleeps } = make();
+          fs.seed('workflows.json', 'the old');
+          fs.fail('rename', errno(code), { times: 2 });
+          await files.write('workflows.json', utf8('the new'));
+          expect(attempts(fs)).toBe(3);
+          expect(sleeps).toEqual([20, 40]);
+          expect(fs.content('workflows.json')).toBe('the new');
+          expect(fs.names()).toEqual(['workflows.json']);
+          expect(unlinks(fs)).toEqual([]);
+        },
+      );
+
+      it('writes the temporary file once, and not again at every try', async () => {
+        const { fs, files } = make();
+        fs.fail('rename', errno('EBUSY'), { times: 3 });
+        await files.write('workflows.json', utf8('x'));
+        for (const op of ['mkdir', 'open', 'writeFile', 'sync', 'close']) {
+          expect(
+            fs.log.filter((line) => line.startsWith(`${op} `)),
+            op,
+          ).toHaveLength(1);
+        }
+      });
+
+      it('puts the file in place at the last try that it makes', async () => {
+        const { fs, files, sleeps } = make();
+        fs.fail('rename', errno('EPERM'), { times: 7 });
+        await files.write('workflows.json', utf8('the new'));
+        expect(attempts(fs)).toBe(8);
+        expect(sleeps).toEqual([20, 40, 80, 160, 320, 320, 320]);
+        expect(fs.content('workflows.json')).toBe('the new');
+      });
+
+      it('gives up after eight tries, removes the temporary file, and leaves the old file as it was', async () => {
+        const { fs, files, sleeps } = make();
+        fs.seed('workflows.json', 'the old');
+        fs.fail('rename', errno('EPERM'));
+        const error = await rejection(files.write('workflows.json', utf8('the new')));
+        expect(error).toBeInstanceOf(WorkflowWriteError);
+        expect(error).toMatchObject({ kind: 'io' });
+        expect((error as Error).message).toContain('EPERM');
+        expect(attempts(fs)).toBe(8);
+        expect(sleeps).toEqual([20, 40, 80, 160, 320, 320, 320]);
+        expect(unlinks(fs)).toEqual([`unlink ${temp('workflows.json')}`]);
+        expect(fs.names()).toEqual(['workflows.json']);
+        expect(fs.content('workflows.json')).toBe('the old');
+        expect(fs.log).not.toContain('syncFolder .');
+      });
+
+      it('gives up at once, and does not wait, when the failure is not of the kinds that pass', async () => {
+        for (const code of ['ENOSPC', 'EIO', 'ENOENT', 'EXDEV', 'EISDIR', 'ENOTEMPTY', 'EROFS']) {
+          const { fs, files, sleeps } = make();
+          fs.fail('rename', errno(code));
+          const error = await rejection(files.write('workflows.json', utf8('x')));
+          expect(error, code).toMatchObject({ kind: 'io' });
+          expect(attempts(fs), code).toBe(1);
+          expect(sleeps, code).toEqual([]);
+          expect(fs.names(), code).toEqual([]);
+        }
+      });
+
+      it('gives up at once when the failure has no code', async () => {
+        const { fs, files, sleeps } = make();
+        fs.fail('rename', 'a text, and no error');
+        expect(await rejection(files.write('workflows.json', utf8('x')))).toMatchObject({
+          kind: 'io',
+        });
+        expect(attempts(fs)).toBe(1);
+        expect(sleeps).toEqual([]);
+      });
+
+      it('says the last failure, when it ends with another than the one that it began with', async () => {
+        const { fs, files } = make();
+        fs.fail('rename', errno('EBUSY'), { times: 2 });
+        fs.fail('rename', errno('ENOSPC'));
+        const error = await rejection(files.write('workflows.json', utf8('x')));
+        expect(error).toMatchObject({ kind: 'io' });
+        expect((error as Error).message).toContain('ENOSPC');
+        expect(attempts(fs)).toBe(3);
+      });
+    });
+
+    // The one who changes the list is asked right before each try to put the file in place: a private session can begin during the waits (they come to 1.26 s), and nothing is
+    // put in place after it.
+    describe('when the one who writes says no before the file is put in place', () => {
+      it('asks before the first try, puts nothing in place, removes the temporary file and leaves the old file as it was', async () => {
+        const { fs, files, sleeps } = make();
+        fs.seed('workflows.json', 'the old');
+        const error = await rejection(files.write('workflows.json', utf8('the new'), () => false));
+        expect(error).toBeInstanceOf(WorkflowWriteError);
+        expect(error).toMatchObject({ kind: 'refused' });
+        expect(attempts(fs)).toBe(0);
+        expect(sleeps).toEqual([]);
+        expect(unlinks(fs)).toEqual([`unlink ${temp('workflows.json')}`]);
+        expect(fs.names()).toEqual(['workflows.json']);
+        expect(fs.content('workflows.json')).toBe('the old');
+        expect(fs.log).not.toContain('syncFolder .');
+      });
+
+      it('asks again before every try that follows a wait, and does not try again once it said no', async () => {
+        const { fs, files, sleeps } = make();
+        fs.seed('workflows.json', 'the old');
+        fs.fail('rename', errno('EBUSY'), { times: 5 });
+        let asked = 0;
+        const error = await rejection(
+          files.write('workflows.json', utf8('the new'), () => {
+            asked += 1;
+            return asked < 3;
+          }),
+        );
+        expect(error).toMatchObject({ kind: 'refused' });
+        expect(asked).toBe(3);
+        expect(attempts(fs)).toBe(2);
+        expect(sleeps).toEqual([20, 40]);
+        expect(fs.names()).toEqual(['workflows.json']);
+        expect(fs.content('workflows.json')).toBe('the old');
+        expect(unlinks(fs)).toEqual([`unlink ${temp('workflows.json')}`]);
+      });
+
+      it('is asked once for every try, and puts the file in place when it keeps saying yes', async () => {
+        const { fs, files } = make();
+        fs.seed('workflows.json', 'the old');
+        fs.fail('rename', errno('EBUSY'), { times: 2 });
+        let asked = 0;
+        await files.write('workflows.json', utf8('the new'), () => {
+          asked += 1;
+          return true;
+        });
+        expect(asked).toBe(3);
+        expect(attempts(fs)).toBe(3);
+        expect(fs.content('workflows.json')).toBe('the new');
+        expect(fs.names()).toEqual(['workflows.json']);
+      });
+
+      it('is asked after the file was staged and not before: a write that has nothing to put in place asks nothing', async () => {
+        const { fs, files } = make();
+        fs.fail('open', errno('ENOSPC'));
+        let asked = 0;
+        await rejection(
+          files.write('workflows.json', utf8('x'), () => {
+            asked += 1;
+            return true;
+          }),
+        );
+        expect(asked).toBe(0);
+      });
+    });
+
+    describe('when it fails after the file is put in place', () => {
+      it('says that it is not known whether it is kept, when the folder cannot be flushed, and the file is in place', async () => {
+        const { fs, files } = make();
+        fs.seed('workflows.json', 'the old');
+        fs.fail('syncFolder', errno('EIO'));
+        const error = await rejection(files.write('workflows.json', utf8('the new')));
+        expect(error).toBeInstanceOf(WorkflowWriteError);
+        expect(error).toMatchObject({ kind: 'unknown-outcome' });
+        expect((error as Error).message).toContain('EIO');
+        expect((error as Error).message).not.toMatch(/someone|Users/);
+        expect(fs.content('workflows.json')).toBe('the new');
+        expect(fs.names()).toEqual(['workflows.json']);
+      });
+
+      it('does not say that it is not known, nor flush the folder, when the file could not be put in place', async () => {
+        const { fs, files } = make();
+        fs.fail('rename', errno('ENOSPC'));
+        fs.fail('syncFolder', errno('EIO'));
+        expect(await rejection(files.write('workflows.json', utf8('x')))).toMatchObject({
+          kind: 'io',
+        });
+        expect(fs.log).not.toContain('syncFolder .');
+      });
+
+      it('says that it is not known whether it is kept, on Windows, when the file that was put in place cannot be flushed, and the file is in place', async () => {
+        const { fs, files } = make('win32');
+        fs.seed('workflows.json', 'the old');
+        fs.fail('syncFile', errno('EIO'));
+        const error = await rejection(files.write('workflows.json', utf8('the new')));
+        expect(error).toBeInstanceOf(WorkflowWriteError);
+        expect(error).toMatchObject({ kind: 'unknown-outcome' });
+        expect((error as Error).message).toContain('EIO');
+        expect(fs.content('workflows.json')).toBe('the new');
+        expect(fs.names()).toEqual(['workflows.json']);
+      });
+
+      it('flushes the file again, on Windows, while a program has it open, with the waits that the rename has, and goes on when it is flushed', async () => {
+        const { fs, files, sleeps } = make('win32');
+        fs.fail('syncFile', errno('EBUSY'), { times: 2 });
+        await files.write('workflows.json', utf8('abc'));
+        expect(fs.log.filter((line) => line.startsWith('syncFile'))).toHaveLength(3);
+        expect(sleeps).toEqual([20, 40]);
+        expect(fs.content('workflows.json')).toBe('abc');
+      });
+
+      it('says that it is not known, on Windows, when the file stays open for the whole of the waits, and does not wait for any other failure', async () => {
+        const busy = make('win32');
+        busy.fs.fail('syncFile', errno('EBUSY'));
+        expect(await rejection(busy.files.write('workflows.json', utf8('x')))).toMatchObject({
+          kind: 'unknown-outcome',
+        });
+        expect(busy.fs.log.filter((line) => line.startsWith('syncFile'))).toHaveLength(8);
+        expect(busy.sleeps).toEqual([20, 40, 80, 160, 320, 320, 320]);
+
+        const other = make('win32');
+        other.fs.fail('syncFile', errno('ENOSPC'));
+        expect(await rejection(other.files.write('workflows.json', utf8('x')))).toMatchObject({
+          kind: 'unknown-outcome',
+        });
+        expect(other.fs.log.filter((line) => line.startsWith('syncFile'))).toHaveLength(1);
+        expect(other.sleeps).toEqual([]);
+      });
+
+      it('does not flush the file on Windows when it could not be put in place', async () => {
+        const { fs, files } = make('win32');
+        fs.fail('rename', errno('ENOSPC'));
+        expect(await rejection(files.write('workflows.json', utf8('x')))).toMatchObject({
+          kind: 'io',
+        });
+        expect(fs.log.filter((line) => line.startsWith('syncFile'))).toEqual([]);
+      });
+    });
+  });
+
+  describe('moveAside', () => {
+    it('renames the file, and no other, in one step, to a name with the time, and deletes nothing', async () => {
+      const { fs, files } = make();
+      await files.write('workflows.json', utf8('the workflows'));
+      await files.write('workflow-history.json', utf8('the history'));
+      fs.log.length = 0;
+      files.moveAside('workflows.json');
+      expect(fs.log).toEqual([`renameSync workflows.json -> workflows.json.${STAMP}.old`]);
+      expect(fs.content(`workflows.json.${STAMP}.old`)).toBe('the workflows');
+      expect(fs.content('workflow-history.json')).toBe('the history');
+      expect(fs.names()).toEqual(['workflow-history.json', `workflows.json.${STAMP}.old`].sort());
+    });
+
+    it('puts the history aside under its own name, and leaves the workflows', async () => {
+      const { fs, files } = make();
+      await files.write('workflows.json', utf8('the workflows'));
+      await files.write('workflow-history.json', utf8('the history'));
+      files.moveAside('workflow-history.json');
+      expect(fs.content('workflows.json')).toBe('the workflows');
+      expect(fs.content(`workflow-history.json.${STAMP}.old`)).toBe('the history');
+    });
+
+    it('makes a name without a colon, which Windows does not allow in one, and that the cleanup of temporary files does not take for one of its own', () => {
+      const { fs, files } = make();
+      fs.seed('workflows.json', 'x');
+      files.moveAside('workflows.json');
+      const name = fs.names().find((one) => one !== 'workflows.json') ?? '';
+      expect(name).toBe(`workflows.json.${STAMP}.old`);
+      expect(name).not.toMatch(/[:]/);
+      files.removeStale();
+      expect(fs.names()).toEqual([name]);
+    });
+
+    it('finds nothing at the next read, and the next write makes the file again', async () => {
+      const { fs, files } = make();
+      await files.write('workflows.json', utf8('x'));
+      files.moveAside('workflows.json');
+      expect(files.read('workflows.json')).toBeNull();
+      await files.write('workflows.json', utf8('y'));
+      expect(fs.content('workflows.json')).toBe('y');
+    });
+
+    it('does nothing, and does not fail, when there is no file', () => {
+      const { fs, files } = make();
+      expect(() => files.moveAside('workflows.json')).not.toThrow();
+      expect(fs.log).toEqual([`renameSync workflows.json -> workflows.json.${STAMP}.old`]);
+      expect(fs.files.size).toBe(0);
+    });
+
+    it.each(['EPERM', 'EBUSY', 'EACCES', 'EIO'])(
+      'throws the error as it is, and does not try again, when the rename says %s',
+      (code) => {
+        const { fs, files } = make();
+        fs.seed('workflows.json', 'x');
+        const failure = errno(code);
+        fs.fail('renameSync', failure);
+        expect(raised(() => files.moveAside('workflows.json'))).toBe(failure);
+        expect(fs.log.filter((line) => line.startsWith('renameSync'))).toHaveLength(1);
+        expect(fs.content('workflows.json')).toBe('x');
+      },
+    );
+  });
+
+  describe('removeStale', () => {
+    it('removes the temporary files that it made, of both files, and nothing else', () => {
+      const { fs, files } = make();
+      for (const name of [
+        temp('workflows.json', 3),
+        temp('workflow-history.json', 200),
+        'workflows.json',
+        'workflow-history.json',
+        'notes.tmp',
+        'workflows.json.tmp',
+        'workflows.json.0123456789a.tmp',
+        'workflows.json.0123456789abc.tmp',
+        'workflows.json.0123456789AB.tmp',
+        'workflows.json.zzzzzzzzzzzz.tmp',
+        'workflows.old.0123456789ab.tmp',
+        'xworkflows.json.0123456789ab.tmp',
+        'workflows.json.0123456789ab.tmp.bak',
+        'memory.bin.0123456789ab.tmp',
+        'workflow.json.0123456789ab.tmp',
+        'workflows.json.2026-12-20T15-24-27-123Z.old',
+      ]) {
+        fs.seed(name, 'x');
+      }
+      files.removeStale();
+      expect(fs.names()).toEqual(
+        [
+          'workflows.json',
+          'workflow-history.json',
+          'notes.tmp',
+          'workflows.json.tmp',
+          'workflows.json.0123456789a.tmp',
+          'workflows.json.0123456789abc.tmp',
+          'workflows.json.0123456789AB.tmp',
+          'workflows.json.zzzzzzzzzzzz.tmp',
+          'workflows.old.0123456789ab.tmp',
+          'xworkflows.json.0123456789ab.tmp',
+          'workflows.json.0123456789ab.tmp.bak',
+          'memory.bin.0123456789ab.tmp',
+          'workflow.json.0123456789ab.tmp',
+          'workflows.json.2026-12-20T15-24-27-123Z.old',
+        ].sort(),
+      );
+    });
+
+    it('removes the temporary file that a write that was cut off left behind', async () => {
+      const { fs, files } = make();
+      fs.fail('rename', errno('ENOSPC'), { times: 1 });
+      fs.fail('unlink', errno('EBUSY'), { times: 1 });
+      await rejection(files.write('workflows.json', utf8('x')));
+      expect(fs.names()).toEqual([temp('workflows.json')]);
+      files.removeStale();
+      expect(fs.names()).toEqual([]);
+    });
+
+    it('does nothing, and does not fail, when there is no folder', () => {
+      const { fs, files } = make();
+      expect(() => files.removeStale()).not.toThrow();
+      expect(fs.log).toEqual(['readdirSync .']);
+    });
+
+    it.each(['EACCES', 'EPERM', 'ENOTDIR'])(
+      'throws the error as it is when the folder cannot be listed: %s',
+      (code) => {
+        const { fs, files } = make();
+        fs.seed(temp('workflows.json'), 'x');
+        const failure = errno(code);
+        fs.fail('readdirSync', failure);
+        expect(raised(() => files.removeStale())).toBe(failure);
+        expect(fs.names()).toEqual([temp('workflows.json')]);
+      },
+    );
+
+    it('removes the rest, and then throws the first error, when one file cannot be removed', () => {
+      const { fs, files } = make();
+      for (const name of [
+        temp('workflows.json', 1),
+        temp('workflows.json', 2),
+        temp('workflow-history.json', 3),
+      ]) {
+        fs.seed(name, 'x');
+      }
+      const first = errno('EBUSY');
+      fs.fail('unlinkSync', first, { on: temp('workflows.json', 1) });
+      fs.fail('unlinkSync', errno('EPERM'), { on: temp('workflow-history.json', 3) });
+      expect(raised(() => files.removeStale())).toBe(first);
+      expect(fs.names()).toEqual(
+        [temp('workflow-history.json', 3), temp('workflows.json', 1)].sort(),
+      );
+    });
+
+    it('does not fail when a file is gone by the time that it is removed', () => {
+      const { fs, files } = make();
+      fs.seed(temp('workflows.json'), 'x');
+      fs.fail('unlinkSync', errno('ENOENT'));
+      expect(() => files.removeStale()).not.toThrow();
+    });
+
+    // c-cor 042713 F2: a cleanup that a look runs, while a write waits (a program has the old file open and the rename is tried again), deleted the temporary file of that
+    // write, and the write failed with ENOENT though what it had staged was valid. The temporary file of a write that is under way is never one that is removed.
+    describe('while a write is under way', () => {
+      /** Begins a write that waits at `op`, and gives it to the test with the others that were left by writes that were cut off earlier. */
+      async function writeWaitingAt(op: Op, platform: NodeJS.Platform = 'linux') {
+        const world = make(platform);
+        const hold = world.fs.hold(op);
+        world.fs.seed(temp('workflows.json', 90), 'left by a write that was cut off');
+        world.fs.seed(temp('workflow-history.json', 91), 'left by another');
+        const write = world.files.write('workflows.json', utf8('the new'));
+        await hold.reached;
+        return { ...world, write, release: hold.release };
+      }
+
+      it.each(['writeFile', 'sync', 'close', 'rename'] as const)(
+        'does not remove its temporary file when it waits at %s, and removes the others that are left',
+        async (op) => {
+          const { fs, files, write, release } = await writeWaitingAt(op);
+          files.removeStale();
+          expect(fs.names()).toContain(temp('workflows.json', 1));
+          expect(fs.names()).not.toContain(temp('workflows.json', 90));
+          expect(fs.names()).not.toContain(temp('workflow-history.json', 91));
+          release();
+          await write;
+          expect(fs.content('workflows.json')).toBe('the new');
+          expect(fs.names()).toEqual(['workflows.json']);
+        },
+      );
+
+      it('does not remove it either when the rename is tried again after a wait, and a look comes during every wait', async () => {
+        const fs = new FakeFs();
+        const sleeps: number[] = [];
+        const files: WorkflowFiles = createDiskWorkflowFiles(DIR, {
+          fs,
+          sleep: (ms) => {
+            sleeps.push(ms);
+            files.removeStale();
+            return flush();
+          },
+          random: () => new Uint8Array(6).fill(1),
+          now: () => NOW,
+          platform: 'linux',
+        });
+        fs.fail('rename', errno('EBUSY'), { times: 3 });
+        await files.write('workflows.json', utf8('the new'));
+        expect(sleeps).toEqual([20, 40, 80]);
+        expect(fs.log.filter((line) => line.startsWith('readdirSync'))).toHaveLength(3);
+        expect(fs.content('workflows.json')).toBe('the new');
+        expect(fs.names()).toEqual(['workflows.json']);
+      });
+
+      it('does not remove the temporary files of two writes that are under way at once', async () => {
+        const { fs, files } = make();
+        const holdOne = fs.hold('rename', 'workflows.json.');
+        const holdTwo = fs.hold('rename', 'workflow-history.json.');
+        const first = files.write('workflows.json', utf8('one'));
+        const second = files.write('workflow-history.json', utf8('two'));
+        await Promise.all([holdOne.reached, holdTwo.reached]);
+        files.removeStale();
+        expect(fs.names()).toEqual(
+          [temp('workflow-history.json', 2), temp('workflows.json', 1)].sort(),
+        );
+        holdOne.release();
+        holdTwo.release();
+        await Promise.all([first, second]);
+        expect(fs.names()).toEqual(['workflow-history.json', 'workflows.json']);
+        expect(fs.content('workflows.json')).toBe('one');
+        expect(fs.content('workflow-history.json')).toBe('two');
+      });
+
+      it('still says that a leftover could not be removed, though the one that is under way is passed over', async () => {
+        const { fs, files, write, release } = await writeWaitingAt('rename');
+        const stuck = errno('EBUSY');
+        fs.fail('unlinkSync', stuck, { on: temp('workflows.json', 90) });
+        expect(raised(() => files.removeStale())).toBe(stuck);
+        expect(fs.names()).toContain(temp('workflows.json', 1));
+        expect(fs.names()).not.toContain(temp('workflow-history.json', 91));
+        release();
+        await write;
+        expect(fs.content('workflows.json')).toBe('the new');
+      });
+
+      it('lets a later write have the name of a temporary file that an earlier write used, once that one is over', async () => {
+        const { fs, files } = make();
+        await files.write('workflows.json', utf8('one'));
+        fs.seed(temp('workflows.json', 1), 'a file that has the name of the one that was used');
+        files.removeStale();
+        expect(fs.names()).toEqual(['workflows.json']);
+      });
+    });
+  });
+
+  describe('pauseSync', () => {
+    it('holds the process for the time that it is given, at least', () => {
+      const before = Date.now();
+      pauseSync(30);
+      expect(Date.now() - before).toBeGreaterThanOrEqual(25);
+    });
+  });
+
+  describe('on the real file system', () => {
+    let scratch: string;
+
+    beforeEach(() => {
+      const root = join(process.cwd(), 'test-results');
+      mkdirSync(root, { recursive: true });
+      scratch = mkdtempSync(join(root, 'workflows-disk-'));
+    });
+
+    afterEach(() => {
+      rmSync(scratch, { recursive: true, force: true });
+    });
+
+    it('writes, reads, replaces, removes what was left behind, and puts a file aside', async () => {
+      const dir = join(scratch, 'user-data', 'workflows');
+      const files = createDiskWorkflowFiles(dir);
+      expect(files.read('workflows.json')).toBeNull();
+      await files.write('workflows.json', utf8('one'));
+      await files.write('workflow-history.json', utf8('the history'));
+      expect(readdirSync(dir).sort()).toEqual(['workflow-history.json', 'workflows.json']);
+      expect(asText(files.read('workflows.json'))).toBe('one');
+      expect(asText(files.read('workflow-history.json'))).toBe('the history');
+      if (process.platform !== 'win32') {
+        expect(statSync(join(dir, 'workflows.json')).mode & 0o077).toBe(0);
+        expect(statSync(dir).mode & 0o077).toBe(0);
+      }
+
+      await files.write('workflows.json', utf8('two'));
+      expect(asText(files.read('workflows.json'))).toBe('two');
+      expect(readdirSync(dir).sort()).toEqual(['workflow-history.json', 'workflows.json']);
+
+      writeFileSync(join(dir, 'workflows.json.0123456789ab.tmp'), 'left behind');
+      writeFileSync(join(dir, 'notes.tmp'), 'not of the workflows');
+      files.removeStale();
+      expect(readdirSync(dir).sort()).toEqual([
+        'notes.tmp',
+        'workflow-history.json',
+        'workflows.json',
+      ]);
+
+      files.moveAside('workflows.json');
+      const aside = readdirSync(dir).filter((name) => /^workflows\.json\..+\.old$/.test(name));
+      expect(aside).toHaveLength(1);
+      expect(readFileSync(join(dir, aside[0] ?? ''), 'utf8')).toBe('two');
+      expect(files.read('workflows.json')).toBeNull();
+      expect(asText(files.read('workflow-history.json'))).toBe('the history');
+      expect(() => files.moveAside('workflows.json')).not.toThrow();
+
+      await files.write('workflows.json', utf8('three'));
+      expect(asText(files.read('workflows.json'))).toBe('three');
+    });
+
+    it('does not mistake a folder for a file: it is not absent, and it is not read', () => {
+      const dir = join(scratch, 'workflows');
+      mkdirSync(join(dir, 'workflows.json'), { recursive: true });
+      expect(() => createDiskWorkflowFiles(dir).read('workflows.json')).toThrow();
+    });
+
+    it('flushes a file that it put in place, as it does on Windows, with the real file system: the file is opened to be flushed and closed, and holds what was written', async () => {
+      const dir = join(scratch, 'workflows');
+      const files = createDiskWorkflowFiles(dir, { platform: 'win32' });
+      await files.write('workflows.json', utf8('one'));
+      await files.write('workflows.json', utf8('two'));
+      expect(asText(files.read('workflows.json'))).toBe('two');
+      expect(readdirSync(dir)).toEqual(['workflows.json']);
+    });
+
+    it('keeps its temporary file from the cleanup that a look runs while it writes, with real files: every write goes through', async () => {
+      const dir = join(scratch, 'workflows');
+      const files = createDiskWorkflowFiles(dir);
+      for (let at = 0; at < 12; at += 1) {
+        let over = false;
+        const cleaning = (async () => {
+          while (!over) {
+            files.removeStale();
+            await new Promise((resolve) => setImmediate(resolve));
+          }
+        })();
+        try {
+          await files.write('workflows.json', utf8(`write ${at}`));
+        } finally {
+          over = true;
+          await cleaning;
+        }
+        expect(asText(files.read('workflows.json'))).toBe(`write ${at}`);
+      }
+      expect(readdirSync(dir)).toEqual(['workflows.json']);
+    });
+  });
+});
