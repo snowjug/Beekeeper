@@ -9,10 +9,12 @@ import type { UsageSummary } from '../ai/usage';
 import type { Card } from '../cards';
 import { SettingsPatchSchema, type SettingsView } from '../settings';
 import type { WindowRole } from '../windows';
+import { clipboardInvokeSchemas } from './areas/clipboard.contract';
 import { dictationEventSchemas, dictationInvokeSchemas } from './areas/dictation.contract';
 import { driveEventSchemas, driveInvokeSchemas } from './areas/drive.contract';
 import { guardianEventSchemas, guardianInvokeSchemas } from './areas/guardian.contract';
 import { hiveEventSchemas, hiveInvokeSchemas } from './areas/hive.contract';
+import { learnedEventSchemas, learnedInvokeSchemas } from './areas/learned.contract';
 import { memoryEventSchemas, memoryInvokeSchemas } from './areas/memory.contract';
 import { speechEventSchemas, speechInvokeSchemas } from './areas/speech.contract';
 import { studioEventSchemas, studioInvokeSchemas } from './areas/studio.contract';
@@ -107,7 +109,9 @@ export const invokeSchemas = {
   ...hiveInvokeSchemas,
   ...driveInvokeSchemas,
   ...memoryInvokeSchemas,
+  ...learnedInvokeSchemas,
   ...workflowsInvokeSchemas,
+  ...clipboardInvokeSchemas,
   'app:info': { input: z.void(), output: out<AppInfo>() },
   'app:log': {
     input: z.object({
@@ -276,6 +280,7 @@ export const eventSchemas = {
   ...hiveEventSchemas,
   ...driveEventSchemas,
   ...memoryEventSchemas,
+  ...learnedEventSchemas,
   ...workflowsEventSchemas,
   'theme:changed': out<{ theme: 'light' | 'dark' }>(),
   'settings:changed': out<SettingsView>(),

@@ -260,6 +260,32 @@ describe('a program that does not close', () => {
     expect(first.followUp?.id).toBe('f3');
     expect(s.service.proposal(TASK, 'f2')?.status).toBe('offered');
   });
+
+  // c-win F2, c-cor F1 (P1): a program of several processes of which some ended and some did not is a program that was partly closed, and is told so: not as one that nothing
+  // was done to.
+  it('says that a program of which some processes ended and some did not was closed in part, and still offers the force for the rest', async () => {
+    const s = setup();
+    await diagnosed(s);
+    s.world.closeBehaviour = () =>
+      Promise.resolve<CloseOutcome>({ status: 'still-running', ended: 2 });
+    const first = fixOf(await s.service.apply(TASK, 'f1', { signal: signal() }));
+    expect(first).toMatchObject({
+      completion: 'not-confirmed',
+      someEnded: true,
+      partly: false,
+      proposal: { status: 'failed' },
+      followUp: { kind: 'force-close-app' },
+    });
+  });
+
+  it('does not say it for a program of which no process ended', async () => {
+    const s = setup();
+    await diagnosed(s);
+    s.world.closeBehaviour = () => Promise.resolve<CloseOutcome>({ status: 'still-running' });
+    expect(fixOf(await s.service.apply(TASK, 'f1', { signal: signal() }))).not.toHaveProperty(
+      'someEnded',
+    );
+  });
 });
 
 describe('what the doctor refuses to do', () => {
@@ -657,6 +683,72 @@ describe('a fix is held to read-only mode while its helper runs (c-sec F1)', () 
       refusal: 'denied',
     });
     expect(mode.calls).toEqual(['hold', 'release']);
+  });
+});
+
+// c-wire F5 (P1): what the doctor offered is let go when its time is over, whether or not anybody asks again (a task that is paused asks nothing), and when it is switched off.
+describe('the doctor lets go of what it offered', () => {
+  const withTimers = (): { s: Setup; timers: NonNullable<Setup['timers']> } => {
+    const s = setup(machine(), { timers: true });
+    if (s.timers === undefined) throw new Error('no timers');
+    return { s, timers: s.timers };
+  };
+
+  it('sets one timer for the end of what it offered, which sweeps it, and sets none when nothing stands', async () => {
+    const { s, timers } = withTimers();
+    expect(timers.pending).toBe(0);
+    await diagnosed(s);
+    expect(timers.pending).toBe(1);
+    // A newer reading voids the offers of the first and makes others: one timer still waits.
+    await diagnosed(s);
+    expect(timers.pending).toBe(1);
+    timers.advance(THRESHOLDS.offerMs - 1);
+    expect(timers.pending).toBe(1);
+    // The time of the first reading came and went (its offers were voided), and the timer waits for the end of the second one.
+    timers.advance(1);
+    timers.advance(1);
+    expect(timers.pending).toBe(0);
+    expect(s.service.proposal(TASK, 'f2')?.status).toBe('expired');
+  });
+
+  it('waits again for the end of the next offer after it swept the first, and sweeps that one too when its time comes', async () => {
+    const { s, timers } = withTimers();
+    const other = taskScope('t2');
+    await diagnosed(s);
+    // The second task is offered something later, so its end is later than the end of the first.
+    timers.advance(THRESHOLDS.offerMs / 2);
+    await diagnosed(s, other);
+    expect(timers.pending).toBe(1);
+    timers.advance(THRESHOLDS.offerMs / 2 + 1);
+    expect(s.service.proposal(TASK, 'f1')?.status).toBe('expired');
+    expect(s.service.proposal(other, 'f1')?.status).toBe('offered');
+    // The end of the second is waited for, and when it comes nobody has to ask for the offer to be let go.
+    expect(timers.pending).toBe(1);
+    timers.advance(THRESHOLDS.offerMs / 2);
+    expect(timers.pending).toBe(0);
+    const kept = s.service.proposal(other, 'f1');
+    expect(kept?.status).toBe('expired');
+    expect(JSON.stringify(kept)).not.toContain('chrome');
+  });
+
+  it('keeps its timer to a single one however often it offers, and does not set one when nothing was offered', async () => {
+    const { s, timers } = withTimers();
+    const quiet = setup(machine({ baseBytes: 1 * GIB, programs: [] }), { timers: true });
+    await diagnosed(quiet);
+    expect(quiet.timers?.pending).toBe(0);
+    for (let round = 0; round < 5; round += 1) await diagnosed(s);
+    expect(timers.pending).toBe(1);
+  });
+
+  it('calls its timer off when it is switched off, and what it held is let go', async () => {
+    const { s, timers } = withTimers();
+    await diagnosed(s);
+    expect(timers.pending).toBe(1);
+    s.service.disable();
+    expect(timers.pending).toBe(0);
+    const kept = s.service.proposal(TASK, 'f1');
+    expect(kept?.status).toBe('voided');
+    expect(JSON.stringify(kept)).not.toContain('chrome');
   });
 });
 

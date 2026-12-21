@@ -35,6 +35,8 @@ export interface DoctorOptions {
   now?: () => number;
   /** Waits, and ends at once with the reason of the stop when it is stopped. Default: really waits. */
   sleep?: (milliseconds: number, signal: AbortSignal) => Promise<void>;
+  /** Runs something once after a while, and gives the way to call it off. Default: a timer that does not keep the program alive. */
+  later?: (milliseconds: number, run: () => void) => () => void;
   /** The runner of the helper scripts, when the caller has one that it wants to use. */
   runner?: PowerShellRunner;
 }
@@ -62,6 +64,15 @@ function waitFor(milliseconds: number, signal: AbortSignal): Promise<void> {
     }, milliseconds);
     signal.addEventListener('abort', onAbort, { once: true });
   });
+}
+
+/** Runs something once after a while. The timer does not keep the program alive, and the way that is given calls it off. */
+function runLater(milliseconds: number, run: () => void): () => void {
+  const timer = setTimeout(run, milliseconds);
+  timer.unref();
+  return () => {
+    clearTimeout(timer);
+  };
 }
 
 function cacheDirOf(env: NodeJS.ProcessEnv): string | undefined {
@@ -99,6 +110,7 @@ export function createDoctor(options: DoctorOptions): Doctor {
     internetChecks,
     now,
     sleep: options.sleep ?? waitFor,
+    later: options.later ?? runLater,
     newId: options.newId,
     logger: options.logger,
   });

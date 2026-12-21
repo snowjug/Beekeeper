@@ -171,6 +171,119 @@ const CASES = [
   '$log.Clear()',
   "$out.heldExited = Get-HeldTarget (New-FakeProcess $log 1766318400000 'chrome' 'exited') 1766318400000 'chrome'",
   '$out.heldExitedLog = @($log)',
+  // The system log (DO-05): a level is a word of the doctor or none, the stop code of a blue screen is the hex at the very beginning of the first value and nothing else, the records of one
+  // provider come to a line for each id, level and code (how many, on how many days, when the newest was written), and the one query asks for the records of the ids and levels of the
+  // table, in the days that were asked for, the newest few. These stand in for the records of Windows and for the cmdlet that reads them; a time is given in UTC so that the days are the same wherever this runs.
+  '$levels = @(); foreach ($one in @(1, 2, 3, 4, 5, 0, $null, "x")) { $levels += ,(ConvertTo-LevelWord $one) }',
+  '$out.levels = $levels',
+  'function New-FakeRecord { param([int]$Id, $Level, $When, $First) $props = @(); if ($null -ne $First) { $props = @([pscustomobject]@{ Value = $First }) }; return [pscustomobject]@{ Id = $Id; Level = $Level; TimeCreated = $When; Properties = $props } }',
+  '$d1 = [DateTime]::new(2026, 12, 20, 10, 0, 0, [DateTimeKind]::Utc)',
+  '$d2 = [DateTime]::new(2026, 12, 21, 9, 0, 0, [DateTimeKind]::Utc)',
+  '$d3 = [DateTime]::new(2026, 12, 21, 10, 0, 0, [DateTimeKind]::Utc)',
+  "$out.stopFull = Get-StopCodeOf (New-FakeRecord 1001 2 $d1 '0x00000133 (0x0000000000000003, 0x1)')",
+  "$out.stopShort = Get-StopCodeOf (New-FakeRecord 1001 2 $d1 '0xA (1, 2)')",
+  "$out.stopUpperDigits = Get-StopCodeOf (New-FakeRecord 1001 2 $d1 '0x0000000A')",
+  "$out.stopUpperX = Get-StopCodeOf (New-FakeRecord 1001 2 $d1 '0X0000000A')",
+  "$out.stopTooLong = Get-StopCodeOf (New-FakeRecord 1001 2 $d1 '0x123456789 (1)')",
+  "$out.stopInWords = Get-StopCodeOf (New-FakeRecord 1001 2 $d1 'The bugcheck was: 0x133')",
+  "$out.stopWord = Get-StopCodeOf (New-FakeRecord 1001 2 $d1 '0xzz')",
+  '$out.stopNoValue = Get-StopCodeOf (New-FakeRecord 1001 2 $d1 $null)',
+  '$out.stopNoRecord = Get-StopCodeOf $null',
+  '$diskWatch = @{ Provider = "disk"; Ids = @(7, 153) }',
+  '$diskRecords = @((New-FakeRecord 153 3 $d1 $null), (New-FakeRecord 153 3 $d2 $null), (New-FakeRecord 153 3 $d3 $null), (New-FakeRecord 7 2 $d1 $null), (New-FakeRecord 99 2 $d1 $null), (New-FakeRecord 7 4 $d1 $null), (New-FakeRecord 7 2 $null $null), (New-FakeRecord 153 "x" $d1 $null))',
+  '$diskLines = Get-EventGroups $diskWatch $diskRecords $false',
+  '$out.groupsType = $diskLines.GetType().Name',
+  '$out.groups = @($diskLines)',
+  '$cutLines = Get-EventGroups $diskWatch $diskRecords $true',
+  '$out.groupsCut = @($cutLines)',
+  '$emptyLines = Get-EventGroups $diskWatch @() $false',
+  '$out.groupsEmpty = @($emptyLines).Count',
+  '$bugWatch = @{ Provider = "Microsoft-Windows-WER-SystemErrorReporting"; Ids = @(1001); StopCodeId = 1001 }',
+  '$bugRecords = @((New-FakeRecord 1001 2 $d1 "0x0000000A (0x1)"), (New-FakeRecord 1001 2 $d2 "0x0000000a (0x2)"), (New-FakeRecord 1001 2 $d3 "garbage"), (New-FakeRecord 1001 2 $d3 $null))',
+  '$bugLines = Get-EventGroups $bugWatch $bugRecords $false',
+  '$out.groupsBug = @($bugLines)',
+  // A pair that has no stop code never has one, whatever the first value of its records is.
+  '$noCodeLines = Get-EventGroups @{ Provider = "disk"; Ids = @(7) } @((New-FakeRecord 7 2 $d1 "0x00000133")) $false',
+  '$out.groupsNoCode = @($noCodeLines)',
+  '$manyRecords = @(); foreach ($n in 1..60) { $manyRecords += ,(New-FakeRecord 1001 2 $d1 ("0x{0:x8}" -f $n)) }',
+  '$cappedLines = Get-EventGroups $bugWatch $manyRecords $false',
+  '$out.groupsCapped = @($cappedLines).Count',
+  'function Get-WinEvent { [CmdletBinding()] param($FilterHashtable, $MaxEvents) $script:asked = [ordered]@{ keys = @($FilterHashtable.Keys | Sort-Object); log = $FilterHashtable.LogName; provider = $FilterHashtable.ProviderName; ids = @($FilterHashtable.Id); levels = @($FilterHashtable.Level); start = ($FilterHashtable.StartTime -is [DateTime]); max = $MaxEvents }; if ($script:mode -eq "none") { throw [System.Management.Automation.ErrorRecord]::new([System.Exception]::new("No events were found that match the specified selection criteria."), "NoMatchingEventsFound,Microsoft.PowerShell.Commands.GetWinEventCommand", [System.Management.Automation.ErrorCategory]::ObjectNotFound, $null) }; if ($script:mode -eq "denied") { throw [System.UnauthorizedAccessException]::new("x") }; return @((New-FakeRecord 41 1 $d1 $null), (New-FakeRecord 41 1 $d2 $null)) }',
+  '$script:mode = "records"',
+  '$read = Read-WatchedEvents @{ Provider = "Microsoft-Windows-Kernel-Power"; Ids = @(41) } $d1 50',
+  '$out.readCount = @($read).Count',
+  '$out.readAsked = $script:asked',
+  '$script:mode = "none"',
+  '$none = Read-WatchedEvents @{ Provider = "disk"; Ids = @(7, 153) } $d1 50',
+  '$out.readNone = @($none).Count',
+  '$script:mode = "denied"',
+  'try { [void](Read-WatchedEvents @{ Provider = "disk"; Ids = @(7) } $d1 50); $out.readDenied = "no error" } catch { $out.readDenied = Get-GapCode $_.Exception }',
+  // What starts with Windows (DO-08): the program that a command starts is the file name when that is certain and none otherwise; whether an entry is on comes from the first byte of its approval;
+  // and the files of a Startup folder are the files, by name, without desktop.ini. The commands are written here, so that the cases do not depend on the machine that they run on.
+  '$progs = [ordered]@{}',
+  String.raw`$progs.quoted = Get-StartupProgram '"C:\Program Files (x86)\Steam\steam.exe" -silent'`,
+  String.raw`$progs.quotedArgs = Get-StartupProgram '"C:\Users\ana\AppData\Roaming\Spotify\Spotify.exe" --minimized --autostart'`,
+  String.raw`$progs.bare = Get-StartupProgram 'C:\Windows\System32\SecurityHealthSystray.exe'`,
+  String.raw`$progs.bareArgs = Get-StartupProgram 'C:\Users\ana\AppData\Local\Viber\Viber.exe StartMinimized'`,
+  String.raw`$progs.variable = Get-StartupProgram '%LOCALAPPDATA%\Microsoft\OneDrive\OneDrive.exe /background'`,
+  String.raw`$progs.blanks = Get-StartupProgram 'C:\Program Files\Foo\foo.exe -x'`,
+  String.raw`$progs.upper = Get-StartupProgram 'C:\apps\FOO.EXE'`,
+  String.raw`$progs.slashes = Get-StartupProgram 'C:/x/y/zoom.exe'`,
+  String.raw`$progs.unc = Get-StartupProgram '\\server\share\tool.exe'`,
+  String.raw`$progs.noPath = Get-StartupProgram 'notepad.exe'`,
+  String.raw`$progs.spaceName = Get-StartupProgram '"C:\Program Files\My App\my app.exe"'`,
+  String.raw`$progs.leading = Get-StartupProgram '   "C:\apps\foo.exe"'`,
+  String.raw`$progs.afterQuote = Get-StartupProgram '"C:\apps\foo.exe"x'`,
+  String.raw`$progs.cmd = Get-StartupProgram 'cmd.exe /c start foo'`,
+  String.raw`$progs.cmdQuoted = Get-StartupProgram '"C:\Windows\System32\cmd.exe" /c "C:\apps\spotify.exe"'`,
+  String.raw`$progs.powershell = Get-StartupProgram 'powershell.exe -File x.ps1'`,
+  String.raw`$progs.update = Get-StartupProgram 'C:\Users\ana\AppData\Local\Discord\Update.exe --processStart Discord.exe'`,
+  String.raw`$progs.rundll = Get-StartupProgram 'C:\Windows\System32\rundll32.exe x.dll,Go'`,
+  String.raw`$progs.browser = Get-StartupProgram '"C:\Program Files\Google\Chrome\Application\chrome.exe" --app=https://x'`,
+  String.raw`$progs.script = Get-StartupProgram 'wscript.exe x.vbs'`,
+  String.raw`$progs.batch = Get-StartupProgram 'C:\apps\run.bat'`,
+  String.raw`$progs.backup = Get-StartupProgram 'C:\apps\tool.exe.bak'`,
+  String.raw`$progs.openQuote = Get-StartupProgram '"C:\apps\foo.exe -silent'`,
+  String.raw`$progs.openQuoteExe = Get-StartupProgram '"C:\apps\foo.exe'`,
+  String.raw`$progs.emptyQuotes = Get-StartupProgram '""'`,
+  String.raw`$progs.spaceBeforeQuote = Get-StartupProgram '"C:\apps\foo.exe "'`,
+  "$progs.empty = Get-StartupProgram ''",
+  "$progs.blank = Get-StartupProgram '   '",
+  '$progs.nothing = Get-StartupProgram $null',
+  '$progs.number = Get-StartupProgram 123',
+  String.raw`$progs.long = Get-StartupProgram ('"C:\' + ('a' * 1100) + '\foo.exe"')`,
+  String.raw`$progs.longName = Get-StartupProgram ('C:\apps\' + ('a' * 70) + '.exe')`,
+  String.raw`$progs.longestName = Get-StartupProgram ('C:\apps\' + ('a' * 64) + '.exe')`,
+  '$out.progs = $progs',
+  '$states = [ordered]@{}',
+  '$states.none = ConvertTo-ApprovalState $null',
+  '$states.two = ConvertTo-ApprovalState ([byte[]](2,0,0,0,0,0,0,0,0,0,0,0))',
+  '$states.six = ConvertTo-ApprovalState ([byte[]](6,0,0,0,0,0,0,0,0,0,0,0))',
+  '$states.three = ConvertTo-ApprovalState ([byte[]](3,0,0,0,1,2,3,4,5,6,7,8))',
+  '$states.seven = ConvertTo-ApprovalState ([byte[]](7,0,0,0,0,0,0,0,0,0,0,0))',
+  '$states.zero = ConvertTo-ApprovalState ([byte[]](0,0,0,0))',
+  '$states.one = ConvertTo-ApprovalState ([byte[]](1,0,0,0))',
+  '$states.four = ConvertTo-ApprovalState ([byte[]](4,0,0,0))',
+  '$states.high = ConvertTo-ApprovalState ([byte[]](255,0,0,0))',
+  '$states.empty = ConvertTo-ApprovalState ([byte[]]@())',
+  "$states.text = ConvertTo-ApprovalState 'text'",
+  '$states.number = ConvertTo-ApprovalState 2',
+  '$out.states = $states',
+  "$folder = Join-Path ([System.IO.Path]::GetTempPath()) ('bk-startup-' + [guid]::NewGuid().ToString('N'))",
+  '[void][System.IO.Directory]::CreateDirectory($folder)',
+  "foreach ($n in @('b.lnk', 'A.url', 'c.exe', 'Z.lnk', 'desktop.ini', 'Desktop.INI')) { [System.IO.File]::WriteAllText([System.IO.Path]::Combine($folder, $n), 'x') }",
+  "[void][System.IO.Directory]::CreateDirectory([System.IO.Path]::Combine($folder, 'sub'))",
+  "[System.IO.File]::WriteAllText([System.IO.Path]::Combine($folder, 'sub', 'inner.lnk'), 'x')",
+  '$files = Get-StartupFolderFiles $folder 10',
+  '$out.folderType = $files.GetType().Name',
+  '$out.folder = @($files)',
+  '$capped = Get-StartupFolderFiles $folder 2',
+  '$out.folderCapped = @($capped)',
+  "$absent = Get-StartupFolderFiles ([System.IO.Path]::Combine($folder, 'missing')) 10",
+  '$out.folderMissing = @($absent).Count',
+  "$nowhere = Get-StartupFolderFiles '' 10",
+  '$out.folderNoPath = @($nowhere).Count',
+  'Remove-Item -LiteralPath $folder -Recurse -Force',
   '[Console]::Out.Write(($out | ConvertTo-Json -Compress))',
 ];
 
@@ -324,6 +437,103 @@ export const HELPER_EXPECTATIONS: ReadonlyArray<{
     },
   },
   {
+    name: 'count the records of the system log without reading a word of them: the level, the stop code at the very beginning of the first value, a line for each id, level and code, and the one query for a provider (DO-05)',
+    check: (out) => {
+      // 1, 2 and 3 are critical, error and warning; information, verbose, nothing and what is no number are no level.
+      expect(out['levels']).toEqual(['critical', 'error', 'warning', null, null, null, null, null]);
+      // The code: eight digits and lower case whatever was written, and only when it is the very beginning of the value and has no more digits than a code.
+      expect(out['stopFull']).toBe('0x00000133');
+      expect(out['stopShort']).toBe('0x0000000a');
+      expect(out['stopUpperDigits']).toBe('0x0000000a');
+      for (const key of [
+        'stopUpperX',
+        'stopTooLong',
+        'stopInWords',
+        'stopWord',
+        'stopNoValue',
+        'stopNoRecord',
+      ]) {
+        expect(out[key], key).toBeNull();
+      }
+      const at = (...parts: [number, number, number, number, number]): number =>
+        Date.UTC(parts[0], parts[1] - 1, parts[2], parts[3], parts[4]);
+      /** The lines of JSON that the helper wrote for a provider, as the objects that they are. */
+      const linesOf = (value: unknown): Array<Record<string, unknown>> =>
+        (value as string[]).map((line) => JSON.parse(line) as Record<string, unknown>);
+      const d1 = at(2026, 12, 20, 10, 0);
+      const d2 = at(2026, 12, 21, 9, 0);
+      const d3 = at(2026, 12, 21, 10, 0);
+      // What counts: the ids of the row, at a level that is a level, with a time. The biggest group first; the days are the different days of the records.
+      expect(out['groupsType']).toMatch(/^List/);
+      expect(linesOf(out['groups'])).toEqual([
+        {
+          provider: 'disk',
+          id: 153,
+          level: 'warning',
+          count: 3,
+          days: 2,
+          lastAt: d3,
+          code: null,
+          cut: false,
+        },
+        {
+          provider: 'disk',
+          id: 7,
+          level: 'error',
+          count: 1,
+          days: 1,
+          lastAt: d1,
+          code: null,
+          cut: false,
+        },
+      ]);
+      // The query that reached its limit says so on every line of it.
+      expect(linesOf(out['groupsCut']).map((line) => line['cut'])).toEqual([true, true]);
+      expect(out['groupsEmpty']).toBe(0);
+      // A blue screen is told by its code, and a record with no code at the beginning of its value is a group of its own with none.
+      expect(linesOf(out['groupsBug'])).toEqual([
+        {
+          provider: 'Microsoft-Windows-WER-SystemErrorReporting',
+          id: 1001,
+          level: 'error',
+          count: 2,
+          days: 1,
+          lastAt: d3,
+          code: null,
+          cut: false,
+        },
+        {
+          provider: 'Microsoft-Windows-WER-SystemErrorReporting',
+          id: 1001,
+          level: 'error',
+          count: 2,
+          days: 2,
+          lastAt: d2,
+          code: '0x0000000a',
+          cut: false,
+        },
+      ]);
+      // Only the row that has a stop code reads one.
+      expect(linesOf(out['groupsNoCode']).map((line) => line['code'])).toEqual([null]);
+      // A provider made to write records with many codes cannot make the reply long.
+      expect(out['groupsCapped']).toBe(32);
+      // The one query: the log is the System log, the provider, ids and levels are those of the row and of the table, the start is a time and the limit is the one that was given.
+      expect(out['readCount']).toBe(2);
+      expect(out['readAsked']).toEqual({
+        keys: ['Id', 'Level', 'LogName', 'ProviderName', 'StartTime'],
+        log: 'System',
+        provider: 'Microsoft-Windows-Kernel-Power',
+        ids: [41],
+        levels: [1, 2, 3],
+        start: true,
+        max: 50,
+      });
+      // A provider that wrote none of them gives none (Windows says it as an error that is known by its id), and any other failure is not hidden: the caller tells it by one word.
+      expect(out['readNone']).toBe(0);
+      expect(out['readDenied']).toBe('denied');
+    },
+  },
+  {
     name: 'tell the moment now, and when a process began, as the same kind of number, and none when it cannot be told',
     check: (out, now) => {
       expect(Math.abs((out['nowMs'] as number) - now)).toBeLessThan(120_000);
@@ -464,6 +674,79 @@ export const HELPER_EXPECTATIONS: ReadonlyArray<{
       expect(found.ms).toBeGreaterThanOrEqual(0);
       expect(out['lookupLostOk']).toBe(false);
       expect(JSON.parse(out['lookupLost'] as string)).toEqual({ result: 'failed', ms: null });
+    },
+  },
+  {
+    name: 'tell the program that a command of a startup entry starts only when that is certain (the file name of a path in quotes, or without blanks, that ends in .exe), and none for what is not',
+    check: (out) => {
+      expect(out['progs']).toEqual({
+        quoted: 'steam',
+        quotedArgs: 'Spotify',
+        bare: 'SecurityHealthSystray',
+        bareArgs: 'Viber',
+        // A name in a variable is not expanded: only the file name is used.
+        variable: 'OneDrive',
+        // Blanks and no quotes: a command that Windows itself tries one way after another is no certainty.
+        blanks: null,
+        upper: 'FOO',
+        slashes: 'zoom',
+        unc: 'tool',
+        noPath: 'notepad',
+        spaceName: 'my app',
+        leading: 'foo',
+        // What follows the closing quote is what the program is given, and is not looked at.
+        afterQuote: 'foo',
+        // A program that starts other programs, a launcher, a browser and a script host say nothing of which program they start.
+        cmd: null,
+        cmdQuoted: null,
+        powershell: null,
+        update: null,
+        rundll: null,
+        browser: null,
+        script: null,
+        // What is not a program, an open quote, a path that does not end where it should, nothing, and what is too long.
+        batch: null,
+        backup: null,
+        openQuote: null,
+        openQuoteExe: null,
+        emptyQuotes: null,
+        spaceBeforeQuote: null,
+        empty: null,
+        blank: null,
+        nothing: null,
+        number: null,
+        long: null,
+        longName: null,
+        longestName: 'a'.repeat(64),
+      });
+    },
+  },
+  {
+    name: 'tell whether Windows has an entry on from the first byte of its approval: 2 and 6 are on, 3 and 7 are off, no value is on, and any other byte or shape is not known (never on or off)',
+    check: (out) => {
+      expect(out['states']).toEqual({
+        none: 'on',
+        two: 'on',
+        six: 'on',
+        three: 'off',
+        seven: 'off',
+        zero: 'unknown',
+        one: 'unknown',
+        four: 'unknown',
+        high: 'unknown',
+        empty: 'unknown',
+        text: 'unknown',
+        number: 'unknown',
+      });
+    },
+  },
+  {
+    name: 'list the files of a Startup folder by name, without desktop.ini and without a folder, the first few when asked for few, and none for a folder that is not there',
+    check: (out) => {
+      expect(out['folderType']).toMatch(/^List/);
+      expect(out['folder']).toEqual(['A.url', 'b.lnk', 'c.exe', 'Z.lnk']);
+      expect(out['folderCapped']).toEqual(['A.url', 'b.lnk']);
+      expect([out['folderMissing'], out['folderNoPath']]).toEqual([0, 0]);
     },
   },
 ];

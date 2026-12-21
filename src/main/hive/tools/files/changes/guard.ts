@@ -15,6 +15,21 @@ const key = (path: string): string =>
 /** Whether two paths name the same place: Windows does not tell case, nor a slash from a backslash. */
 export const samePath = (a: string, b: string): boolean => key(a) === key(b);
 
+/** Whether two paths are the same but for the case of some letters: a file that is renamed so is found at its new place already, since Windows does not tell case. */
+export const onlyCase = (a: string, b: string): boolean =>
+  win32.normalize(a) !== win32.normalize(b) && samePath(a, b);
+
+/** Whether the place that a file is moved to (`target`) is free: nothing is there, or only the very file that is moved, under its name in another case. */
+export async function placeIsFree(
+  ops: FileOpsPort,
+  source: string,
+  target: string,
+  id: string,
+): Promise<boolean> {
+  const there = await ops.facts(target);
+  return there === null || (onlyCase(source, target) && there.id === id);
+}
+
 /** Whether `path` is `folder` or something in it. */
 export function inside(folder: string, path: string): boolean {
   const base = key(folder);
@@ -38,6 +53,21 @@ async function isProtected(ops: FileOpsPort, places: Places, path: string): Prom
     if (real !== null && inside(real, path)) return true;
   }
   return false;
+}
+
+/**
+ * Whether a folder of the folder that is sorted, one that need not be there yet, is in a place that Guardian protects: by the name that it has, and by where it would really be (the
+ * sorted folder may itself be reached through a link). Asked before a folder is made, and when a plan is made for a folder that is not there.
+ */
+export async function protectedFolder(
+  ops: FileOpsPort,
+  places: Places,
+  root: string,
+  rootReal: string,
+  folder: string,
+): Promise<boolean> {
+  if (await isProtected(ops, places, folder)) return true;
+  return isProtected(ops, places, win32.join(rootReal, win32.relative(root, folder)));
 }
 
 export type RootRefusal = 'protected' | 'not-local' | 'unreadable' | 'moved';
@@ -86,16 +116,18 @@ export async function checkRoot(
   return { ok: true, real };
 }
 
-/** Whether the disk still has the file that the plan was made for: the same file, the same size and date, under one name, in sight, and whole on this PC. */
-export function sameFile(facts: FileFacts | null, was: Identity): facts is FileFacts {
+/** Whether the file that the disk has is the file that was recorded: the same file, of the same size and date. What is known of the file besides that (a link, a hidden one) is `sameFile`'s to say. */
+export function sameIdentity(facts: FileFacts | null, was: Identity): facts is FileFacts {
   return (
     facts !== null &&
     facts.kind === 'file' &&
     facts.id === was.id &&
     facts.sizeBytes === was.sizeBytes &&
-    facts.modifiedAt === was.modifiedAt &&
-    facts.links === 1 &&
-    !facts.hidden &&
-    !facts.placeholder
+    facts.modifiedAt === was.modifiedAt
   );
+}
+
+/** Whether the disk still has the file that the plan was made for: the same file, the same size and date, under one name, in sight, and whole on this PC. */
+export function sameFile(facts: FileFacts | null, was: Identity): facts is FileFacts {
+  return sameIdentity(facts, was) && facts.links === 1 && !facts.hidden && !facts.placeholder;
 }

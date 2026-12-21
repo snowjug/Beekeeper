@@ -40,7 +40,19 @@ function codeOf(error: unknown): string {
   return '';
 }
 
-const damaged = (reason: WorkflowDamage): WorkflowLoad => ({ state: 'damaged', reason });
+/**
+ * The fingerprint of the bytes of a file: the hash that is given, of the bytes as text of one character for each byte (Latin-1). The hash takes text, and a decoding as UTF-8 would give two files that
+ * differ at a byte that is not text the same text; as Latin-1 it is the SHA-256 of the file itself for a file of ASCII, and the text of two files that differ is not the same.
+ */
+function fingerprintOf(bytes: Uint8Array, sha256: Sha256): string {
+  return sha256(Buffer.from(bytes).toString('latin1'));
+}
+
+const damaged = (reason: WorkflowDamage, bytes: Uint8Array, sha256: Sha256): WorkflowLoad => ({
+  state: 'damaged',
+  reason,
+  fingerprint: fingerprintOf(bytes, sha256),
+});
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -86,17 +98,19 @@ function readRecord(raw: unknown, sha256: Sha256): StoredWorkflow | null {
 }
 
 function decode(bytes: Uint8Array, sha256: Sha256): WorkflowLoad {
-  if (bytes.length > WORKFLOW_STORE_LIMITS.fileBytes) return damaged('size');
+  if (bytes.length > WORKFLOW_STORE_LIMITS.fileBytes) return damaged('size', bytes, sha256);
   let data: unknown;
   try {
     data = JSON.parse(new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes));
   } catch {
-    return damaged('parse');
+    return damaged('parse', bytes, sha256);
   }
-  if (!isObject(data)) return damaged('schema');
-  if (data['version'] !== WORKFLOW_STORE_FILE_VERSION) return damaged('version');
+  if (!isObject(data)) return damaged('schema', bytes, sha256);
+  if (data['version'] !== WORKFLOW_STORE_FILE_VERSION) return damaged('version', bytes, sha256);
   const items = data['records'];
-  if (Object.keys(data).length !== 2 || !Array.isArray(items)) return damaged('schema');
+  if (Object.keys(data).length !== 2 || !Array.isArray(items)) {
+    return damaged('schema', bytes, sha256);
+  }
   const records: StoredWorkflow[] = [];
   const ids = new Set<string>();
   for (const item of items as readonly unknown[]) {
@@ -116,7 +130,8 @@ function decode(bytes: Uint8Array, sha256: Sha256): WorkflowLoad {
  * an earlier record has, is left out and counted. The digest of a record is computed from its workflow, and there is none in the file to believe.
  *
  * It never writes over what it has not read as a file of workflows: a file that is locked, damaged or not readable stays as it is, until the user starts fresh (a damaged one is put
- * aside then, and never by a read). A write goes to a temporary file and is put in place whole (see `WorkflowFiles`); the file asks the one who changes the list again right before.
+ * aside then, and never by a read, and only while it is still the file that was seen: a load of it carries the fingerprint of its bytes). A file that has records that were left out is written
+ * over only after a copy of it was kept (`backup`). A write goes to a temporary file and is put in place whole (see `WorkflowFiles`); the file asks the one who changes the list again right before.
  */
 export class WorkflowFile implements WorkflowFileApi {
   /** Whether the last look found the file absent or ready: it may be written over. Null when that is not known (no look yet, a write left it in doubt, the file was put aside). */
@@ -155,13 +170,33 @@ export class WorkflowFile implements WorkflowFileApi {
     await turn;
   }
 
-  startFresh(): void {
+  /**
+   * Puts the file aside when it is the file that was seen: it is read again, and it is the one only when its fingerprint is the one that was given. Another file is not put aside, and the one who
+   * asked is told so (`refused`). A file that is not there is no failure. What goes wrong otherwise is a failure of its own, which holds no path.
+   */
+  startFresh(fingerprint: string): void {
     try {
-      this.deps.files.moveAside(NAME);
-    } catch {
+      const bytes = this.deps.files.read(NAME);
+      if (bytes !== null) {
+        if (fingerprintOf(bytes, this.deps.sha256) !== fingerprint) {
+          throw new WorkflowWriteError('refused', `${NAME} is not the file that was damaged`);
+        }
+        this.deps.files.moveAside(NAME);
+      }
+    } catch (error) {
+      if (error instanceof WorkflowWriteError) throw error;
       throw new WorkflowWriteError('io', `${NAME} could not be put aside`);
     }
     this.writable = null;
+  }
+
+  /** Keeps a copy of the file as it is before it is written over. It reads and writes nothing of the file itself. */
+  async backup(): Promise<void> {
+    try {
+      await this.deps.files.copyAside(NAME);
+    } catch {
+      throw new WorkflowWriteError('io', `${NAME} could not be kept`);
+    }
   }
 
   private read(): WorkflowLoad {

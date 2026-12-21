@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import {
   canonicalJson,
@@ -60,6 +61,12 @@ const fileOf = (records: unknown[]): string => canonicalJson({ version: 1, recor
 function ready(load: WorkflowLoad): Extract<WorkflowLoad, { state: 'ready' }> {
   if (load.state !== 'ready') throw new Error(`It is not ready: ${JSON.stringify(load)}`);
   return load;
+}
+
+/** The fingerprint that a load of a damaged file carries. */
+function fingerprintOf(load: WorkflowLoad): string {
+  if (load.state !== 'damaged') throw new Error(`It is not damaged: ${JSON.stringify(load)}`);
+  return load.fingerprint;
 }
 
 const idsOf = (load: WorkflowLoad): string[] => ready(load).records.map((one) => one.id);
@@ -372,7 +379,18 @@ describe('WorkflowFile: a file that is damaged', () => {
   it.each(damaged)('is damaged when it is %s, and says why', (_what, content, reason) => {
     const { files, file } = setup();
     files.seed('workflows.json', content);
-    expect(file.load()).toEqual({ state: 'damaged', reason });
+    const load = file.load();
+    expect(load).toMatchObject({ state: 'damaged', reason });
+    expect(fingerprintOf(load)).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  it('tells two files of the table apart: no two of them have the same fingerprint', () => {
+    const prints = damaged.map(([, content]) => {
+      const { files, file } = setup();
+      files.seed('workflows.json', content);
+      return fingerprintOf(file.load());
+    });
+    expect(new Set(prints).size).toBe(damaged.length);
   });
 
   it('is kept as it is: a read puts nothing aside, writes nothing and deletes nothing', () => {
@@ -381,7 +399,7 @@ describe('WorkflowFile: a file that is damaged', () => {
     files.seed('workflow-history.json', 'the history');
     expect(file.load().state).toBe('damaged');
     expect(file.load().state).toBe('damaged');
-    expect(files.log.filter((line) => /moveAside|write|replaced/.test(line))).toEqual([]);
+    expect(files.log.filter((line) => /moveAside|copyAside|write|replaced/.test(line))).toEqual([]);
     expect(files.text()).toBe('not json');
     expect(files.text('workflow-history.json')).toBe('the history');
   });
@@ -399,32 +417,186 @@ describe('WorkflowFile: a file that is damaged', () => {
       expect(idsOf(file.load())).toEqual([idOf(1)]);
     });
 
-    it('is damaged when it is a byte more, though it is JSON, and it is not read', () => {
+    it('is damaged when it is a byte more, though it is JSON, and it is not read: its fingerprint is the one of the bytes that were read', () => {
       const { files, file } = setup();
-      files.seed('workflows.json', padded(8 * MEBIBYTE + 1));
-      expect(file.load()).toEqual({ state: 'damaged', reason: 'size' });
+      const bytes = padded(8 * MEBIBYTE + 1);
+      files.seed('workflows.json', bytes);
+      expect(file.load()).toEqual({
+        state: 'damaged',
+        reason: 'size',
+        fingerprint: createHash('sha256').update(bytes).digest('hex'),
+      });
     });
   });
 });
 
-describe('WorkflowFile: starting fresh', () => {
-  it('puts workflows.json aside, and no other file, and finds nothing after that', () => {
+describe('WorkflowFile: the fingerprint of a damaged file', () => {
+  it('is the SHA-256 of the bytes that were read, as lowercase hex, for a file that is text of one byte for each character', () => {
+    const { files, file } = setup();
+    files.seed('workflows.json', '{"version":1,"records":[ nobody can read this');
+    expect(fingerprintOf(file.load())).toBe(
+      createHash('sha256')
+        .update(Buffer.from('{"version":1,"records":[ nobody can read this'))
+        .digest('hex'),
+    );
+  });
+
+  it('is the same for the same bytes, at every look', () => {
     const { files, file } = setup();
     files.seed('workflows.json', 'not json');
-    files.seed('workflow-history.json', 'the history');
-    expect(file.load().state).toBe('damaged');
-    file.startFresh();
+    expect(fingerprintOf(file.load())).toBe(fingerprintOf(file.load()));
+  });
+
+  it('tells two files apart that differ in one byte, whatever the byte is, also where it is not text', () => {
+    const prints = new Set<string>();
+    for (const byte of [0x80, 0xfe, 0xff, 0x00, 0x7f, 0xc3]) {
+      const { files, file } = setup();
+      files.seed('workflows.json', new Uint8Array([0x7b, byte, 0x7d]));
+      prints.add(fingerprintOf(file.load()));
+    }
+    expect(prints.size).toBe(6);
+  });
+
+  it('gives the hash the bytes as text of one character for each byte, so that a file that is not UTF-8 is not made the same text as another one', () => {
+    const asked: string[] = [];
+    const files = new FakeWorkflowFiles();
+    const file = new WorkflowFile({
+      files,
+      sha256: (text) => {
+        asked.push(text);
+        return sha256(text);
+      },
+      pause: () => undefined,
+    });
+    files.seed('workflows.json', new Uint8Array([0xff, 0x61, 0xc3, 0xa9]));
+    file.load();
+    expect(asked).toEqual(['\u00ffa\u00c3\u00a9']);
+  });
+
+  it('is not asked of a file that is not damaged, which has no use for it, and the hash that fails makes the file unavailable and does not throw', () => {
+    const { files, file } = setup();
+    files.seed('workflows.json', fileOf([entry(1)]));
+    expect(file.load().state).toBe('ready');
+    const failing = new FakeWorkflowFiles();
+    failing.seed('workflows.json', 'not json');
+    const hashing = new WorkflowFile({
+      files: failing,
+      sha256: () => {
+        throw new Error('no hashing');
+      },
+      pause: () => undefined,
+    });
+    expect(hashing.load()).toEqual({ state: 'unavailable' });
+  });
+});
+
+describe('WorkflowFile: starting fresh', () => {
+  /** A file that is damaged, as it was seen: the fingerprint that the one who looked at it holds. */
+  function damagedFile() {
+    const world = setup();
+    world.files.seed('workflows.json', 'not json');
+    world.files.seed('workflow-history.json', 'the history');
+    const fingerprint = fingerprintOf(world.file.load());
+    return { ...world, fingerprint };
+  }
+
+  it('puts workflows.json aside, and no other file, and finds nothing after that, when it is the file that was seen', () => {
+    const { files, file, fingerprint } = damagedFile();
+    file.startFresh(fingerprint);
     expect(files.aside.map((one) => one.name)).toEqual(['workflows.json']);
     expect(asString(files.aside[0]?.bytes)).toBe('not json');
     expect(files.text('workflow-history.json')).toBe('the history');
     expect(file.load()).toEqual({ state: 'absent' });
   });
 
-  it('says that it could not, with a failure of its own and no path, when the file cannot be put aside', () => {
-    const { files, file } = setup();
+  it('reads the file again, once, to know it, and puts it aside only then', () => {
+    const { files, file, fingerprint } = damagedFile();
+    files.log.length = 0;
+    file.startFresh(fingerprint);
+    expect(files.log).toEqual(['read workflows.json', 'moveAside workflows.json']);
+  });
+
+  it('says that it was refused, and puts nothing aside, when the file is not the one that was seen', () => {
+    const { files, file, fingerprint } = damagedFile();
+    files.seed('workflows.json', 'not json, but another file');
+    const error = raised(() => file.startFresh(fingerprint));
+    expect(error).toBeInstanceOf(WorkflowWriteError);
+    expect(error).toMatchObject({ kind: 'refused' });
+    expect((error as Error).message).toContain('workflows.json');
+    expect((error as Error).message).not.toMatch(/someone|Users/);
+    expect(files.aside).toEqual([]);
+    expect(files.log).not.toContain('moveAside workflows.json');
+    expect(files.text()).toBe('not json, but another file');
+  });
+
+  it('refuses a file that differs by one byte, also when it is as long, and one that is a list of workflows now', () => {
+    const { files, file, fingerprint } = damagedFile();
+    files.seed('workflows.json', 'not jsoN');
+    expect(raised(() => file.startFresh(fingerprint))).toMatchObject({ kind: 'refused' });
+    files.seed('workflows.json', fileOf([entry(1)]));
+    expect(raised(() => file.startFresh(fingerprint))).toMatchObject({ kind: 'refused' });
+    expect(files.aside).toEqual([]);
+  });
+
+  it('refuses whatever fingerprint is not the one of the file: one that is empty, or in capitals, or the one of another file', () => {
+    const { files, file, fingerprint } = damagedFile();
+    for (const given of ['', fingerprint.toUpperCase(), sha256('another file')]) {
+      expect(raised(() => file.startFresh(given))).toMatchObject({ kind: 'refused' });
+    }
+    expect(files.aside).toEqual([]);
+  });
+
+  it('does not make the file writable when it refuses: a write is still not put in place over the file that is there', async () => {
+    const { files, file, fingerprint } = damagedFile();
+    files.seed('workflows.json', 'another file');
+    raised(() => file.startFresh(fingerprint));
+    expect(await rejection(file.commit([recordOf(1)]))).toMatchObject({ kind: 'io' });
+    expect(files.text()).toBe('another file');
+  });
+
+  it('is no failure, and puts nothing aside, when the file is not there any more', () => {
+    const { files, file, fingerprint } = damagedFile();
+    files.stored.delete('workflows.json');
+    expect(() => file.startFresh(fingerprint)).not.toThrow();
+    expect(files.aside).toEqual([]);
+    expect(files.log).not.toContain('moveAside workflows.json');
+    expect(file.load()).toEqual({ state: 'absent' });
+  });
+
+  it('says that it could not, with a failure of its own and no path, when the file cannot be read again', () => {
+    const { files, file, fingerprint } = damagedFile();
+    files.readFails = errno('EBUSY');
+    const error = raised(() => file.startFresh(fingerprint));
+    expect(error).toBeInstanceOf(WorkflowWriteError);
+    expect(error).toMatchObject({ kind: 'io' });
+    expect((error as Error).message).toContain('workflows.json');
+    expect((error as Error).message).not.toMatch(/someone|Users|EBUSY/);
+    expect(files.aside).toEqual([]);
+    expect(files.text()).toBe('not json');
+  });
+
+  it('says that it could not, with a failure of its own, when the hash fails', () => {
+    const files = new FakeWorkflowFiles();
     files.seed('workflows.json', 'not json');
+    let working = true;
+    const file = new WorkflowFile({
+      files,
+      sha256: (text) => {
+        if (!working) throw new Error('no hashing');
+        return sha256(text);
+      },
+      pause: () => undefined,
+    });
+    const fingerprint = fingerprintOf(file.load());
+    working = false;
+    expect(raised(() => file.startFresh(fingerprint))).toMatchObject({ kind: 'io' });
+    expect(files.aside).toEqual([]);
+  });
+
+  it('says that it could not, with a failure of its own and no path, when the file cannot be put aside', () => {
+    const { files, file, fingerprint } = damagedFile();
     files.moveAsideError = errno('EBUSY');
-    const error = raised(() => file.startFresh());
+    const error = raised(() => file.startFresh(fingerprint));
     expect(error).toBeInstanceOf(WorkflowWriteError);
     expect(error).toMatchObject({ kind: 'io' });
     expect((error as Error).message).toContain('workflows.json');
@@ -433,13 +605,68 @@ describe('WorkflowFile: starting fresh', () => {
   });
 
   it('lets the next write go through, as the file that was damaged is gone', async () => {
-    const { files, file } = setup();
-    files.seed('workflows.json', 'not json');
-    expect(file.load().state).toBe('damaged');
-    file.startFresh();
+    const { files, file, fingerprint } = damagedFile();
+    file.startFresh(fingerprint);
     await file.commit([recordOf(1)]);
     expect(files.text()).toBe(storedFileText([recordOf(1)]));
     expect(idsOf(file.load())).toEqual([idOf(1)]);
+  });
+});
+
+describe('WorkflowFile: keeping the file as it is before it is written over', () => {
+  it('asks for a copy of workflows.json, and of no other file, and reads and writes nothing', async () => {
+    const { files, file } = setup();
+    files.seed('workflows.json', 'not json');
+    files.seed('workflow-history.json', 'the history');
+    files.log.length = 0;
+    await file.backup();
+    expect(files.log).toEqual(['copyAside workflows.json']);
+    expect(files.copies.map((one) => one.name)).toEqual(['workflows.json']);
+    expect(asString(files.copies[0]?.bytes)).toBe('not json');
+    expect(files.text()).toBe('not json');
+  });
+
+  it('keeps no copy, and does not fail, when there is no file', async () => {
+    const { files, file } = setup();
+    await file.backup();
+    expect(files.copies).toEqual([]);
+  });
+
+  it('keeps a copy of a file that is a list of workflows, byte for byte', async () => {
+    const { files, file } = setup();
+    files.seed('workflows.json', fileOf([entry(1), { not: 'a record' }]));
+    expect(ready(file.load()).dropped).toBe(1);
+    await file.backup();
+    expect(asString(files.copies[0]?.bytes)).toBe(fileOf([entry(1), { not: 'a record' }]));
+  });
+
+  it('says that it could not, with a failure of its own and no path, when the copy cannot be kept', async () => {
+    const { files, file } = setup();
+    files.seed('workflows.json', 'not json');
+    files.copyAsideError = errno('ENOSPC');
+    const error = await rejection(file.backup());
+    expect(error).toBeInstanceOf(WorkflowWriteError);
+    expect(error).toMatchObject({ kind: 'io' });
+    expect((error as Error).message).toContain('workflows.json');
+    expect((error as Error).message).not.toMatch(/someone|Users|ENOSPC/);
+    expect(files.copies).toEqual([]);
+  });
+
+  it('is over when the copy is made, and not before', async () => {
+    const { files, file } = setup();
+    files.seed('workflows.json', 'not json');
+    const hold = gate();
+    files.copyWait = hold.promise;
+    let over = false;
+    const backing = file.backup().then(() => {
+      over = true;
+    });
+    await flush();
+    expect(over).toBe(false);
+    hold.open();
+    await backing;
+    expect(over).toBe(true);
+    expect(files.copies).toHaveLength(1);
   });
 });
 

@@ -4,7 +4,8 @@
  * The helpers themselves are tried in `scripts.test.ts` (by a real PowerShell that is not Windows) and on Windows in docs/WINDOWS-VERIFICATION.md.
  */
 import { describe, expect, it } from 'vitest';
-import { MAX_MEMBERS } from '@shared/hive/doctor/readings';
+import { MAX_MEMBERS, MAX_STARTUP_PER_SOURCE } from '@shared/hive/doctor/readings';
+import { THRESHOLDS } from '@shared/hive/doctor/thresholds';
 import { createCollectors, gapCodeOf, SAMPLE_MS } from '@main/doctor/collectors';
 import { createFixPorts, hexOf, targetsOf } from '@main/doctor/fixes';
 import { createDoctor } from '@main/doctor';
@@ -165,6 +166,174 @@ describe('the reader of the network', () => {
   });
 });
 
+const eventsReply = {
+  takenAt: NOW,
+  windowDays: 7,
+  groups: [
+    {
+      provider: 'Microsoft-Windows-Kernel-Power',
+      id: 41,
+      level: 'critical',
+      count: 2,
+      days: 2,
+      lastAt: NOW - 3_600_000,
+      code: null,
+      cut: false,
+    },
+  ],
+  unread: [],
+  gaps: [],
+};
+
+describe('the reader of the system log', () => {
+  it('runs its helper for the days and the limit that the thresholds say, tells what it counted, and holds it to a time', async () => {
+    const { runner, calls } = fakeRunner(() => eventsReply);
+    const reading = await createCollectors({ runner, now: () => NOW, selfPid: 1 }).events(signal());
+    expect(reading).toMatchObject({
+      status: 'ok',
+      data: {
+        windowDays: 7,
+        groups: [{ provider: 'Microsoft-Windows-Kernel-Power', id: 41, count: 2 }],
+      },
+    });
+    expect(calls.map((call) => [call.script, call.args])).toEqual([
+      [
+        'doctor-events',
+        { Days: THRESHOLDS.events.windowDays, MaxPerProvider: THRESHOLDS.events.maxPerProvider },
+      ],
+    ]);
+    // Reading a log takes a while on a PC with a big one, and the helper has its own budget inside this one.
+    expect(calls[0]?.options.timeoutMs).toBeGreaterThanOrEqual(45_000);
+  });
+
+  it('does not believe a helper that answers for another window than the one that it was asked for', async () => {
+    const { runner } = fakeRunner(() => ({ ...eventsReply, windowDays: 30 }));
+    expect(await createCollectors({ runner, now: () => NOW, selfPid: 1 }).events(signal())).toEqual(
+      { status: 'gap', gap: { part: 'system-log', code: 'invalid' } },
+    );
+  });
+
+  it.each([
+    ['unsupported', 'unsupported'],
+    ['timeout', 'timeout'],
+    ['not-found', 'unavailable'],
+    ['failed', 'failed'],
+  ] as const)(
+    'tells a helper that failed with %s as a gap of the system log: %s',
+    async (code, gap) => {
+      const { runner } = fakeRunner(() => {
+        throw new SystemError(code, 'The "doctor-events" helper failed: \\\\PC\\share');
+      });
+      const reading = await createCollectors({ runner, now: () => NOW, selfPid: 1 }).events(
+        signal(),
+      );
+      expect(reading).toEqual({ status: 'gap', gap: { part: 'system-log', code: gap } });
+      expect(JSON.stringify(reading)).not.toContain('share');
+    },
+  );
+
+  it('tells a reply that holds the text of a record as invalid, and never says what it said', async () => {
+    const { runner } = fakeRunner(() => ({
+      ...eventsReply,
+      groups: [
+        { ...eventsReply.groups[0], message: 'The previous shutdown at 3:14 was unexpected' },
+      ],
+    }));
+    const reading = await createCollectors({ runner, now: () => NOW, selfPid: 1 }).events(signal());
+    expect(reading).toEqual({ status: 'gap', gap: { part: 'system-log', code: 'invalid' } });
+    expect(JSON.stringify(reading)).not.toContain('3:14');
+  });
+
+  it('is stopped before it begins when the work was stopped, and runs nothing', async () => {
+    const { runner, calls } = fakeRunner(() => eventsReply);
+    const stopped = new AbortController();
+    stopped.abort(new Error('stop'));
+    expect(
+      await createCollectors({ runner, now: () => NOW, selfPid: 1 }).events(stopped.signal),
+    ).toEqual({ status: 'gap', gap: { part: 'system-log', code: 'stopped' } });
+    expect(calls).toEqual([]);
+  });
+});
+
+const startupReply = {
+  takenAt: NOW,
+  items: [
+    { source: 'run-user', name: 'Spotify', program: 'Spotify', state: 'on' },
+    { source: 'folder-user', name: 'Dropbox.lnk', program: null, state: 'off' },
+  ],
+  cut: [],
+  unread: [],
+  gaps: [],
+};
+
+describe('the reader of what starts with Windows', () => {
+  it('runs its helper for as many entries of a source as the doctor reads, tells what it found, and holds it to a time', async () => {
+    const { runner, calls } = fakeRunner(() => startupReply);
+    const reading = await createCollectors({ runner, now: () => NOW, selfPid: 1 }).startup(
+      signal(),
+    );
+    expect(reading).toEqual({
+      status: 'ok',
+      data: {
+        at: NOW,
+        items: [
+          { source: 'run-user', name: 'Spotify', program: 'Spotify', state: 'on' },
+          { source: 'folder-user', name: 'Dropbox.lnk', program: null, state: 'off' },
+        ],
+        cut: [],
+        unread: [],
+        gaps: [],
+      },
+    });
+    expect(calls.map((call) => [call.script, call.args])).toEqual([
+      ['doctor-startup', { MaxPerSource: MAX_STARTUP_PER_SOURCE }],
+    ]);
+    // The helper has a budget of its own, and PowerShell takes a while to start: this is the time of the helper as a whole.
+    expect(calls[0]?.options.timeoutMs).toBeGreaterThanOrEqual(15_000);
+  });
+
+  it('does not believe a helper that says what no helper that is right says', async () => {
+    const { runner } = fakeRunner(() => ({
+      ...startupReply,
+      items: [{ ...startupReply.items[0], command: '"C:\\Users\\ana\\x.exe" --token=SECRET' }],
+    }));
+    const reading = await createCollectors({ runner, now: () => NOW, selfPid: 1 }).startup(
+      signal(),
+    );
+    expect(reading).toEqual({ status: 'gap', gap: { part: 'startup', code: 'invalid' } });
+    expect(JSON.stringify(reading)).not.toContain('SECRET');
+  });
+
+  it.each([
+    ['unsupported', 'unsupported'],
+    ['timeout', 'timeout'],
+    ['not-found', 'unavailable'],
+    ['failed', 'failed'],
+  ] as const)(
+    'tells a helper that failed with %s as a gap of the startup entries: %s',
+    async (code, gap) => {
+      const { runner } = fakeRunner(() => {
+        throw new SystemError(code, 'The "doctor-startup" helper failed: \\\\PC\\share');
+      });
+      const reading = await createCollectors({ runner, now: () => NOW, selfPid: 1 }).startup(
+        signal(),
+      );
+      expect(reading).toEqual({ status: 'gap', gap: { part: 'startup', code: gap } });
+      expect(JSON.stringify(reading)).not.toContain('share');
+    },
+  );
+
+  it('is stopped before it begins when the work was stopped, and runs nothing', async () => {
+    const { runner, calls } = fakeRunner(() => startupReply);
+    const stopped = new AbortController();
+    stopped.abort(new Error('stop'));
+    expect(
+      await createCollectors({ runner, now: () => NOW, selfPid: 1 }).startup(stopped.signal),
+    ).toEqual({ status: 'gap', gap: { part: 'startup', code: 'stopped' } });
+    expect(calls).toEqual([]);
+  });
+});
+
 describe('the readers', () => {
   it('run the helper of each reading, for a short sample, and leave out the program that started it', async () => {
     const { runner, calls } = fakeRunner(({ script }) =>
@@ -297,6 +466,22 @@ describe('the fix', () => {
     });
     expect(calls[0]?.args).toMatchObject({ Mode: 'force', WaitMs: 3000 });
     expect(await ports.closePrograms(request(), signal())).toEqual({ status: 'still-running' });
+  });
+
+  // c-win F2, c-cor F1 (P1): a refusal for what was left, after some had ended, was told as a refusal of the whole: "nothing was changed".
+  it('says that a force that ended one process and was refused for the other is a program that is partly closed, and not a refusal of the whole', async () => {
+    const { runner } = fakeRunner(() => ({
+      verified: 2,
+      ended: 1,
+      remaining: 1,
+      denied: 1,
+      gone: 0,
+    }));
+    const ports = createFixPorts({ runner, policy, logger: createFakeLogger() });
+    expect(await ports.closePrograms(request({ mode: 'force' }), signal())).toEqual({
+      status: 'still-running',
+      ended: 1,
+    });
   });
 
   it.each([
@@ -487,8 +672,67 @@ describe('the doctor, put together as the app does it', () => {
       ok: false,
       reason: 'off',
     });
+    expect(await doctor.service.diagnoseEvents(signal())).toEqual({ ok: false, reason: 'off' });
+    expect(await doctor.service.diagnoseStartup(signal())).toEqual({ ok: false, reason: 'off' });
     expect(exec.calls).toEqual([]);
     expect(doctor.family.visible?.(doctor.family.tools[0]!, { taskId: 't1' })).toBe(false);
+  });
+
+  it('reads the system log with the helper of the app, told how far back to read and how many records to take, and tells what it counted: the check of the log is reachable through the real composition', async () => {
+    const exec = fakeExec(({ args }) => {
+      const script = args[args.indexOf('-File') + 1] ?? '';
+      if (script.endsWith('doctor-events.ps1')) {
+        return { stdout: successReply(eventsReply), stderr: '' };
+      }
+      throw childProcessError({ code: 'ENOENT' });
+    });
+    const doctor = build({ ...exec, sleeps: [] });
+    const checked = await doctor.service.diagnoseEvents(signal());
+    if (!checked.ok) throw new Error('no diagnosis');
+    expect(checked.diagnosis.findings.map((finding) => finding.rule)).toEqual([
+      'ev-unexpected-shutdown',
+    ]);
+    expect(checked.diagnosis.gaps).toEqual([]);
+    expect(
+      exec.calls.map((call) => [
+        call.args[call.args.indexOf('-File') + 1],
+        call.args.slice(call.args.indexOf('-File') + 2),
+      ]),
+    ).toEqual([
+      [
+        'C:\\Program Files\\Beekeeper\\resources\\scripts\\doctor-events.ps1',
+        ['-Days', '7', '-MaxPerProvider', '1000'],
+      ],
+    ]);
+    // The tool is among the ones that the family hands to the Queen, and is a look at this PC.
+    expect(doctor.family.tools.map((tool) => tool.name)).toContain('check_events');
+  });
+
+  it('reads what starts with Windows with the helper of the app, told how many entries of a source to tell, and tells what it found: the check of the startup entries is reachable through the real composition', async () => {
+    const exec = fakeExec(({ args }) => {
+      const script = args[args.indexOf('-File') + 1] ?? '';
+      if (script.endsWith('doctor-startup.ps1')) {
+        return { stdout: successReply(startupReply), stderr: '' };
+      }
+      throw childProcessError({ code: 'ENOENT' });
+    });
+    const doctor = build({ ...exec, sleeps: [] });
+    const checked = await doctor.service.diagnoseStartup(signal());
+    if (!checked.ok) throw new Error('no diagnosis');
+    expect(checked.diagnosis.findings.map((finding) => finding.rule)).toEqual(['startup-optional']);
+    expect(checked.diagnosis.gaps).toEqual([]);
+    expect(
+      exec.calls.map((call) => [
+        call.args[call.args.indexOf('-File') + 1],
+        call.args.slice(call.args.indexOf('-File') + 2),
+      ]),
+    ).toEqual([
+      [
+        'C:\\Program Files\\Beekeeper\\resources\\scripts\\doctor-startup.ps1',
+        ['-MaxPerSource', '40'],
+      ],
+    ]);
+    expect(doctor.family.tools.map((tool) => tool.name)).toContain('check_startup');
   });
 
   it('is told as a program that is not running when nothing was as measured, and never claims the fix helped', async () => {

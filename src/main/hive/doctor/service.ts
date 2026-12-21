@@ -15,11 +15,13 @@ import type {
 } from '@shared/hive/doctor/fixes';
 import {
   metricOf,
+  type EventsReading,
   type Gap,
   type GapPart,
   type HealthReading,
   type NetworkReading,
   type Reading,
+  type StartupReading,
 } from '@shared/hive/doctor/readings';
 import { THRESHOLDS } from '@shared/hive/doctor/thresholds';
 import {
@@ -29,10 +31,12 @@ import {
   type VerifyResult,
 } from '@shared/hive/doctor/verify';
 import type { Logger } from '@shared/logger';
-import { analyze } from './analyze';
+import { analyze, type RuleOutput } from './analyze';
+import { analyzeEvents } from './eventlog';
 import { analyzeNetwork } from './network';
 import type { CloseOutcome, DoctorCollectors, FixPorts, ProgramPolicy } from './ports';
 import { ProposalBook, viewOf, type Proposal, type Scope } from './proposals';
+import { analyzeStartup } from './startup';
 
 export interface DoctorServiceDeps {
   collectors: DoctorCollectors;
@@ -43,6 +47,12 @@ export interface DoctorServiceDeps {
   /** Whether the user switched on the internet checks (a ping of the router, the lookup of a Microsoft test name and a small page of it), asked at every use. Off when not given. */
   internetChecks?: () => boolean;
   now: () => number;
+  /**
+   * Runs something once after a while, and gives the way to call it off: the doctor lets go of what it offered when the time of an offer is over, whether or not anybody asks
+   * about it since (a task that is paused asks nothing). Not given: nothing is scheduled, and what is held is let go when it is asked about, when a newer reading is made, when its
+   * scope ends and when the doctor is switched off.
+   */
+  later?: (milliseconds: number, run: () => void) => () => void;
   /** Waits; a stop ends the wait and rejects with the reason of the stop. */
   sleep: (milliseconds: number, signal: AbortSignal) => Promise<void>;
   newId: () => string;
@@ -92,6 +102,17 @@ export interface DoctorService {
    * user has them switched on, and `internet-off` is said when they are not, with nothing read and nothing asked. The doctor being off is said first.
    */
   diagnoseInternet(signal: AbortSignal): Promise<DiagnoseResult>;
+  /**
+   * Reads what the System log of Windows holds of the pairs that the doctor watches, for the last days, and judges that. The log is the past, and evidence and no proof: what it
+   * finds is told as what Windows recorded and never as what is wrong now. Nothing is offered, because nothing of the log or of what it is about is changed by the doctor, and the
+   * offers of any scope are left as they are. Nothing is sent to anyone.
+   */
+  diagnoseEvents(signal: AbortSignal): Promise<DiagnoseResult>;
+  /**
+   * Reads what starts when the user signs in (the startup lists and the Startup folders) and judges that. Advice only: nothing is offered (a fix of this kind comes with the part that
+   * can carry it out), the offers of any scope are left as they are, nothing is changed and nothing is sent. A source that could not be read is told as one and never as empty.
+   */
+  diagnoseStartup(signal: AbortSignal): Promise<DiagnoseResult>;
   /** The user switched the internet checks off: the ones under way end, and nothing that they bring back is told. Returns how many were ended. A check of the network that is not one of them goes on. */
   stopInternet(): number;
   /** The offer of this id in this scope, and where it stands. */
@@ -123,6 +144,18 @@ export function createDoctorService(deps: DoctorServiceDeps): DoctorService {
   const activities = new Set<Activity>();
   // A switch off, or a stop, ends what is under way; what an activity of an earlier generation brings back after that is dropped.
   let generation = 0;
+  // One timer at most, for the end of the first offer that stands: it sweeps what is over and waits again for the next end, if there is one.
+  let sweeping: (() => void) | undefined;
+  function scheduleSweep(): void {
+    if (deps.later === undefined || sweeping !== undefined) return;
+    const next = book.nextExpiry();
+    if (next === undefined) return;
+    sweeping = deps.later(Math.max(0, next - deps.now()) + 1, () => {
+      sweeping = undefined;
+      book.sweep();
+      scheduleSweep();
+    });
+  }
 
   function begin(signal: AbortSignal, kind: Activity['kind'] = 'other'): Activity {
     const controller = new AbortController();
@@ -205,6 +238,7 @@ export function createDoctorService(deps: DoctorServiceDeps): DoctorService {
         }
       });
       const offers = book.offer(scope, drafts);
+      scheduleSweep();
 
       const findings: Finding[] = outputs.map((output, index) => ({
         ...output.finding,
@@ -293,6 +327,74 @@ export function createDoctorService(deps: DoctorServiceDeps): DoctorService {
       if (!internetOn()) return { ok: false, reason: 'internet-off' };
       if (over(activity)) return { ok: false, reason: 'stopped' };
       return { ok: true, diagnosis: networkDiagnosis(reading, true) };
+    } finally {
+      activity.release();
+    }
+  }
+
+  /**
+   * What a reading that is only advised on comes to: the findings of its rules, most serious first, with no offer (the doctor changes nothing of what it read, and the offers that stand
+   * are not touched). A gap, or a part that could not be read, is told as one and is never a quiet list.
+   */
+  function adviceDiagnosis<T extends { at: number; gaps: readonly Gap[] }>(
+    reading: Reading<T>,
+    rules: (data: T | null, book: EvidenceBook) => RuleOutput[],
+  ): Diagnosis {
+    const gaps: Gap[] = reading.status === 'gap' ? [reading.gap] : [...reading.data.gaps];
+    const evidence = new EvidenceBook();
+    const outputs = rules(reading.status === 'ok' ? reading.data : null, evidence);
+    const findings: Finding[] = outputs.map((output) => ({ ...output.finding, fixes: [] }));
+    findings.sort((a, b) => severityRank(b.severity) - severityRank(a.severity));
+    const at = reading.status === 'ok' ? reading.data.at : 0;
+    return {
+      id: deps.newId(),
+      takenAt: at > 0 ? at : deps.now(),
+      findings,
+      evidence: evidence.records(),
+      proposals: [],
+      gaps,
+    };
+  }
+
+  /** What a reading of the System log comes to: a log that could not be read is a gap, and never a quiet log. */
+  const eventsDiagnosis = (reading: Reading<EventsReading>): Diagnosis =>
+    adviceDiagnosis(reading, (events, book) => analyzeEvents({ events, book }));
+
+  async function diagnoseEvents(signal: AbortSignal): Promise<DiagnoseResult> {
+    if (!deps.enabled()) return { ok: false, reason: 'off' };
+    const activity = begin(signal);
+    try {
+      const reading = await read(
+        'system-log',
+        (s) => deps.collectors.events(s),
+        activity.controller.signal,
+      );
+      if (over(activity) || !deps.enabled()) {
+        return { ok: false, reason: deps.enabled() ? 'stopped' : 'off' };
+      }
+      return { ok: true, diagnosis: eventsDiagnosis(reading) };
+    } finally {
+      activity.release();
+    }
+  }
+
+  /** What a reading of the startup entries comes to: a list that could not be read in full is a gap, and never a list with nothing to suggest. */
+  const startupDiagnosis = (reading: Reading<StartupReading>): Diagnosis =>
+    adviceDiagnosis(reading, (startup, book) => analyzeStartup({ startup, book }));
+
+  async function diagnoseStartup(signal: AbortSignal): Promise<DiagnoseResult> {
+    if (!deps.enabled()) return { ok: false, reason: 'off' };
+    const activity = begin(signal);
+    try {
+      const reading = await read(
+        'startup',
+        (s) => deps.collectors.startup(s),
+        activity.controller.signal,
+      );
+      if (over(activity) || !deps.enabled()) {
+        return { ok: false, reason: deps.enabled() ? 'stopped' : 'off' };
+      }
+      return { ok: true, diagnosis: startupDiagnosis(reading) };
     } finally {
       activity.release();
     }
@@ -427,7 +529,10 @@ export function createDoctorService(deps: DoctorServiceDeps): DoctorService {
           evidence: proposal.evidence,
           expect: proposal.expect,
         });
-        if (forced !== undefined) followUp = viewOf(forced, 'offered');
+        if (forced !== undefined) {
+          followUp = viewOf(forced, 'offered');
+          scheduleSweep();
+        }
       }
 
       let verify: VerifyResult | null;
@@ -444,6 +549,8 @@ export function createDoctorService(deps: DoctorServiceDeps): DoctorService {
       }
       const status = completion === 'not-confirmed' ? 'failed' : 'applied';
       settle(status);
+      // Some of the processes of the program ended and some did not: that is known, and it is told as it is.
+      const someEnded = outcome.status === 'still-running' && (outcome.ended ?? 0) > 0;
       return {
         ok: true,
         fix: {
@@ -451,6 +558,7 @@ export function createDoctorService(deps: DoctorServiceDeps): DoctorService {
           completion,
           verify,
           partly: false,
+          ...(someEnded ? { someEnded: true as const } : {}),
           followUp,
         },
       };
@@ -465,6 +573,8 @@ export function createDoctorService(deps: DoctorServiceDeps): DoctorService {
     diagnose,
     diagnoseNetwork,
     diagnoseInternet,
+    diagnoseEvents,
+    diagnoseStartup,
     stopInternet: () => {
       const running = [...activities].filter((activity) => activity.kind === 'internet');
       for (const activity of running)
@@ -490,6 +600,9 @@ export function createDoctorService(deps: DoctorServiceDeps): DoctorService {
     disable: () => {
       generation += 1;
       book.voidAll();
+      // Nothing that stands is left to wait for.
+      sweeping?.();
+      sweeping = undefined;
       for (const activity of [...activities])
         activity.controller.abort(new Error('The doctor was switched off.'));
     },

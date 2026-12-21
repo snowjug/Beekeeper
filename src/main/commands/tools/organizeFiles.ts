@@ -10,6 +10,7 @@ import {
   questionWords,
   undoneCard,
 } from '../../hive/tools/files/changes/present';
+import type { PlanKind } from '../../hive/tools/files/changes/types';
 import type { FileChangesService } from '../../hive/tools/services';
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -143,56 +144,94 @@ function whichFolderCard(ctx: RunContext, changes: FileChangesService) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// "undo the sorting", "put my files back", and "undo" right after a sorting
+// "undo the sorting", "undo the renaming", "put my files back", and "undo" right after one of them
 // ---------------------------------------------------------------------------------------------------------------------
 
 const UNDO_VERB = String.raw`(?:please\s+)?(?:undo|revert|reverse|roll\s+back)`;
-const CHANGE = String.raw`(?:file\s+|files\s+|folder\s+)?(?:sorting|sort|organi[sz]ing|organi[sz]ation|organi[sz]e|changes?|moves?|clean\s*up|tidying)`;
+const SORTING = String.raw`(?:sorting|sort|organi[sz]ing|organi[sz]ation|organi[sz]e|clean\s*up|tidying)`;
+const RENAMING = String.raw`(?:renam(?:e|es|ed|ing)|name\s+changes?)`;
+const CHANGE = String.raw`(?:file\s+|files\s+|folder\s+)?(?:${SORTING}|${RENAMING}|changes?|moves?)`;
 const EXPLICIT_UNDO = new RegExp(
   String.raw`^${UNDO_VERB}\s+(?:the\s+|my\s+|that\s+|last\s+|latest\s+|previous\s+)*${CHANGE}(?:\s+of\s+(?:my\s+|the\s+)?${FOLDER}(?:\s+folder)?)?(?:\s+(?:of|in)\s+(?:my\s+|the\s+)?${FOLDER}(?:\s+folder)?)?$`,
 );
 const ORGANIZED = new RegExp(
   String.raw`^${UNDO_VERB}\s+(?:organi[sz]ing|sorting|tidying(?:\s+up)?|cleaning\s+up)\s+(?:my\s+|the\s+)?${FOLDER}(?:\s+folder)?$`,
 );
+const RENAMED = new RegExp(
+  String.raw`^${UNDO_VERB}\s+renaming\s+(?:(?:my\s+|the\s+)?files\s+(?:in|of)\s+)?(?:my\s+|the\s+)?${FOLDER}(?:\s+folder)?$`,
+);
 const PUT_BACK = new RegExp(
   String.raw`^(?:please\s+)?put\s+(?:back\s+)?(?:all\s+)?(?:my\s+|the\s+)?(?:files|downloads|documents|docs|pictures|photos)\s+back(?:\s+where\s+(?:they\s+were|i\s+had\s+them))?$`,
 );
+const NAMES_BACK = new RegExp(
+  String.raw`^(?:please\s+)?(?:(?:put|restore|bring)\s+(?:back\s+)?(?:all\s+)?(?:the\s+|my\s+)?(?:old|original|previous)\s+(?:file\s*)?names?(?:\s+back)?|put\s+(?:the\s+|my\s+)?(?:file\s*)?names\s+back)$`,
+);
 const BARE_UNDO = /^(?:please\s+)?undo(?:\s+(?:that|it|this))?$/;
 
-/** How long after a sorting a bare "undo" is taken to be about it. */
+/** How long after a sorting or a renaming a bare "undo" is taken to be about it. */
 const FOLLOW_UP_MS = 30 * 60 * 1000;
 
-/** Whether the answer right before this one was about sorting or putting back, and recent: only then does a bare "undo" mean the sorting. */
-function followsSorting(ctx: ParseContext): boolean {
+/** What the answer right before this one was about, when it was about sorting, renaming or putting back, and recent: only then does a bare "undo" mean a change of files. */
+function followed(ctx: ParseContext): { kind: PlanKind | undefined } | null {
   const last = ctx.turns.at(-1);
-  return (
-    last !== undefined &&
-    (last.commandId === 'organize-files' || last.commandId === 'undo-file-changes') &&
-    ctx.now.getTime() - last.at <= FOLLOW_UP_MS
-  );
+  if (last === undefined || ctx.now.getTime() - last.at > FOLLOW_UP_MS) return null;
+  switch (last.commandId) {
+    case 'organize-files':
+      return { kind: 'organize' };
+    case 'rename-files':
+      return { kind: 'rename' };
+    case 'undo-file-changes':
+      return { kind: undefined };
+    default:
+      return null;
+  }
 }
 
-export const undoFileChangesCommand = defineCommand<Record<string, never>>({
+/** Which change the words of an undo are about, when they say. */
+function kindOfWords(text: string): PlanKind | undefined {
+  if (/\brenam|\bname\s+changes?\b|\bnames\b/.test(text)) return 'rename';
+  if (/\b(?:sort|organi|tidy|clean)/.test(text)) return 'organize';
+  return undefined;
+}
+
+interface UndoSlots {
+  /** The change that the words are about: nothing is put back when the last change is not of this kind. */
+  kind?: PlanKind;
+}
+
+const CHANGED_WORDS: Readonly<Record<PlanKind, string>> = {
+  organize: 'a sorting',
+  rename: 'a renaming',
+};
+
+export const undoFileChangesCommand = defineCommand<UndoSlots>({
   id: 'undo-file-changes',
   number: 53,
   group: 'productivity',
-  title: 'Undo sorting files',
+  title: 'Undo sorting or renaming files',
   icon: 'app',
-  examples: ['Undo the file sorting', 'Put my files back'],
+  examples: ['Undo the file sorting', 'Put my files back', 'Undo the renaming'],
 
   match(input, ctx) {
-    if (
+    const named =
       EXPLICIT_UNDO.test(input.text) ||
       ORGANIZED.test(input.text) ||
-      PUT_BACK.test(input.text) ||
-      (BARE_UNDO.test(input.text) && followsSorting(ctx))
-    ) {
-      return { slots: {}, score: 0.97 };
+      RENAMED.test(input.text) ||
+      NAMES_BACK.test(input.text);
+    const kind = named ? kindOfWords(input.text) : undefined;
+    if (named || PUT_BACK.test(input.text)) {
+      return { slots: kind === undefined ? {} : { kind }, score: 0.97 };
+    }
+    if (BARE_UNDO.test(input.text)) {
+      const after = followed(ctx);
+      if (after !== null) {
+        return { slots: after.kind === undefined ? {} : { kind: after.kind }, score: 0.97 };
+      }
     }
     return null;
   },
 
-  run(_slots, ctx) {
+  run(slots, ctx) {
     const changes = ctx.services.tools?.changes;
     if (changes === undefined) return { cards: [heldCard(ctx, 'off')] };
     const held = changes.unavailable();
@@ -206,17 +245,36 @@ export const undoFileChangesCommand = defineCommand<Record<string, never>>({
         speech: 'There is nothing to undo.',
       };
     }
+    // Words about a sorting do not put back a renaming, nor the other way round: the last change is not what was asked about, and it is said what it is.
+    if (slots.kind !== undefined && slots.kind !== last.kind) {
+      return {
+        cards: [
+          statusCard(ctx, {
+            tone: 'neutral',
+            icon: 'info',
+            title: `The last change was ${CHANGED_WORDS[last.kind]}`,
+            detail: `You asked about ${CHANGED_WORDS[slots.kind]}. Nothing was put back: say "undo" to put back the last change.`,
+          }),
+        ],
+        speech: `The last change was ${CHANGED_WORDS[last.kind]}, and nothing was put back.`,
+      };
+    }
     const folder = last.root.split(/[\\/]/).at(-1) ?? last.root;
     let result: UndoOutcome | undefined;
-    const title = `Put back ${String(last.files)} ${last.files === 1 ? 'file' : 'files'} in ${folder}?`;
+    const files = `${String(last.files)} ${last.files === 1 ? 'file' : 'files'}`;
+    const renamed = last.kind === 'rename';
+    const title = renamed
+      ? `Put back the old names of ${files} in ${folder}?`
+      : `Put back ${files} in ${folder}?`;
     // The question is about this change, and the yes is for it: when another is the last by then, nothing is put back.
     const asked = last.id;
     const question = ctx.services.confirm.request({
       action: 'file-changes',
       title,
-      detail:
-        'They go back where they were. A file that changed since, or whose old place is taken, stays where it is.',
-      confirmLabel: 'Put them back',
+      detail: renamed
+        ? 'They get the names that they had. A file that changed since, or whose old name is taken, keeps the name that it has.'
+        : 'They go back where they were. A file that changed since, or whose old place is taken, stays where it is.',
+      confirmLabel: renamed ? 'Put the names back' : 'Put them back',
       danger: false,
       run: async (signal) => {
         result = await changes.undo(asked, signal);

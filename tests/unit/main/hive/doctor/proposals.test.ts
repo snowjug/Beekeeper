@@ -235,6 +235,79 @@ describe('the offers of fixes', () => {
     expect(book.statusOf(taskScope(`later-${(MAX_SCOPES + 3).toString()}`), 'f1')).toBe('offered');
   });
 
+  // c-wire F5 (P1): PRIVACY.md says that what the doctor read is gone when the doctor is switched off and within half an hour. The offers only changed their status: the name of the
+  // program and the ids and start times of its processes were still in memory, and could be read, until the task that made them ended (which a paused task does not).
+  describe('what is kept of an offer that is over', () => {
+    const NOTHING_OF_IT = (kept: unknown): void => {
+      const written = JSON.stringify(kept);
+      for (const word of ['chrome', 'Chrome', '4100', '4188', 'mem.used', 'prog.chrome']) {
+        expect(written, word).not.toContain(word);
+      }
+    };
+
+    it('is nothing of the program once the doctor is switched off, whatever the offer was', () => {
+      const { book } = setup();
+      const task = taskScope('t1');
+      book.offer(task, [closeDraft()]);
+      book.voidAll();
+      expect(book.statusOf(task, 'f1')).toBe('voided');
+      const kept = book.get(task, 'f1');
+      expect(kept).toMatchObject({ id: 'f1', kind: 'close-app', title: '', evidence: [] });
+      expect(kept?.target).toEqual({ kind: 'programs', name: '', members: [] });
+      NOTHING_OF_IT(kept);
+    });
+
+    it('is nothing of the program once a newer reading voided it, and what stands is whole', () => {
+      const { book } = setup();
+      const task = taskScope('t1');
+      book.offer(task, [closeDraft()]);
+      book.offer(task, [closeDraft()]);
+      NOTHING_OF_IT(book.get(task, 'f1'));
+      expect(book.get(task, 'f2')?.target).toMatchObject({ name: 'chrome' });
+      expect(book.get(task, 'f2')?.title).toBe('Close Chrome');
+    });
+
+    it('is nothing of the program once its time is over, whether anybody asked after it or not', () => {
+      const { book, clock } = setup();
+      const task = taskScope('t1');
+      book.offer(task, [closeDraft()]);
+      clock.advance(LIFETIME - 1);
+      book.sweep();
+      expect(book.get(task, 'f1')?.title).toBe('Close Chrome');
+      clock.advance(1);
+      // Nobody asked about the offer: the sweep is what lets it go.
+      book.sweep();
+      NOTHING_OF_IT(book.get(task, 'f1'));
+      expect(book.statusOf(task, 'f1')).toBe('expired');
+      expect(refusal(book.reserve(task, 'f1'))).toBe('expired');
+    });
+
+    it('is nothing of the program once a fix is settled, and is whole while it is applying', () => {
+      const { book } = setup();
+      const task = taskScope('t1');
+      book.offer(task, [closeDraft()]);
+      const reserved = book.reserve(task, 'f1');
+      expect(book.get(task, 'f1')?.target).toMatchObject({ name: 'chrome' });
+      book.settle(task, 'f1', 'unknown');
+      NOTHING_OF_IT(book.get(task, 'f1'));
+      expect(book.statusOf(task, 'f1')).toBe('unknown');
+      // What the one that took it up holds is its own: the end of the offer does not take it away.
+      expect(reserved.ok && reserved.proposal.target.name).toBe('chrome');
+    });
+
+    it('says when the next offer ends, and nothing when none stands', () => {
+      const { book, clock } = setup();
+      expect(book.nextExpiry()).toBeUndefined();
+      const task = taskScope('t1');
+      book.offer(task, [closeDraft()]);
+      clock.advance(1000);
+      book.offer(DASHBOARD_SCOPE, [closeDraft()]);
+      expect(book.nextExpiry()).toBe(clock.read() - 1000 + LIFETIME);
+      book.voidAll();
+      expect(book.nextExpiry()).toBeUndefined();
+    });
+  });
+
   property(
     'never lets two fixes run at once, never takes up what is not offered, and never goes back',
     (random) => {

@@ -165,6 +165,10 @@ export function analyzeNetwork(input: NetworkInput): RuleOutput[] {
   const router = probes?.router ?? null;
   const lookup = probes?.lookup ?? null;
   const page = probes?.fetch ?? null;
+  // A page of Microsoft that came as it should, and a name that was found, are facts of this moment: they beat what Windows keeps of an outage (it checks now and then) and what
+  // the configuration of an adapter that is listed says (the connection may be one that is not listed). Neither is a reason to say that something is out.
+  const reached = page?.result === 'ok';
+  const nameFound = lookup?.result === 'ok';
   const routerId =
     router === null
       ? null
@@ -197,7 +201,7 @@ export function analyzeNetwork(input: NetworkInput): RuleOutput[] {
         });
 
   // Nothing is connected, and Windows does not say that anything is reached (a virtual switch can carry the whole connection of a PC).
-  if (known && up.length === 0 && verdict !== 'internet' && verdict !== 'local') {
+  if (known && up.length === 0 && verdict !== 'internet' && verdict !== 'local' && !reached) {
     const hasWifi = adapters.some((adapter) => adapter.kind === 'wifi');
     const hasCable = adapters.some((adapter) => adapter.kind === 'ethernet');
     const sentences = ['No network adapter is connected.'];
@@ -224,8 +228,9 @@ export function analyzeNetwork(input: NetworkInput): RuleOutput[] {
     });
   }
 
-  // Connected, but the network gave no address: nothing can be reached, and the other findings are about what is past it.
-  if (known && up.length > 0 && assigned.length === 0) {
+  // Connected, but the network gave no address: nothing can be reached, and the other findings are about what is past it. Only the real adapters are listed, so a PC that reaches the
+  // internet over one that is not (a virtual switch, a PPP link) has an adapter that is up and has no address and a Windows that says that the internet is reached: it is not told then.
+  if (known && up.length > 0 && assigned.length === 0 && verdict !== 'internet' && !reached) {
     const kinds = kindWordsOf(up);
     add({
       id: 'net-no-address',
@@ -238,12 +243,13 @@ export function analyzeNetwork(input: NetworkInput): RuleOutput[] {
     });
   }
 
-  const localOnly = verdict === 'local' && (!known || assigned.length > 0);
+  const localOnly = verdict === 'local' && (!known || assigned.length > 0) && !reached;
   const noWayOut =
     known &&
     assigned.length > 0 &&
     !assigned.some((adapter) => adapter.gateway) &&
-    verdict !== 'internet';
+    verdict !== 'internet' &&
+    !reached;
   if (localOnly || noWayOut) {
     const sentences: string[] = [];
     if (localOnly) {
@@ -268,7 +274,15 @@ export function analyzeNetwork(input: NetworkInput): RuleOutput[] {
     });
   }
 
-  if (known && verdict !== 'internet' && assigned.some((adapter) => adapter.dns === 'none')) {
+  // Windows keeps the DNS servers of each connection apart: a connection that has none is no reason to say that names cannot be looked up while another one that has an address has them
+  // (the router's, on the one that carries the internet). Said when none of the connections that have an address has one, and the internet is not reached, and no name was found.
+  if (
+    known &&
+    verdict !== 'internet' &&
+    !nameFound &&
+    assigned.length > 0 &&
+    assigned.every((adapter) => adapter.dns === 'none')
+  ) {
     add({
       id: 'net-no-dns',
       rule: 'net-no-dns',
@@ -281,11 +295,13 @@ export function analyzeNetwork(input: NetworkInput): RuleOutput[] {
     });
   }
 
-  // A proxy is only said to be a suspect when Windows does not reach the internet: one that is there on purpose is no finding while everything works.
+  // A proxy is only said to be a suspect when Windows does not reach the internet: one that is there on purpose is no finding while everything works, and a page that came through it
+  // shows that it works.
   if (
     (proxy === 'manual' || proxy === 'script') &&
     (verdict === 'local' || verdict === 'none') &&
-    (!known || up.length > 0)
+    (!known || up.length > 0) &&
+    !reached
   ) {
     add({
       id: 'net-proxy',
@@ -295,6 +311,21 @@ export function analyzeNetwork(input: NetworkInput): RuleOutput[] {
       summary: `A proxy is ${proxy === 'manual' ? 'set by hand' : 'set by a script'} in Windows, and Windows says that this PC does not reach the internet. Programs that use it send their traffic through that server, and when it does not work pages do not load. If you do not use a proxy on purpose, switch it off in Settings > Network & internet > Proxy.`,
       spoken: 'A proxy is set in Windows, which may be why pages do not load.',
       evidence: cited(proxyId, verdictId),
+    });
+  }
+
+  // Windows keeps its own verdict for a while and it can be wrong (a proxy or a filter can fool it): when a page of Microsoft came as it should and Windows says that the internet is not
+  // reached, the internet works, and the disagreement is told in place of an outage that was contradicted.
+  if (reached && (verdict === 'local' || verdict === 'none')) {
+    add({
+      id: 'net-verdict-differs',
+      rule: 'net-verdict-differs',
+      severity: 'info',
+      title: 'The internet works, though Windows says that it does not',
+      summary:
+        'Windows says that this PC does not reach the internet, but the test page of Microsoft came as it should, so the internet works for this PC now. What Windows says is kept for a while and can be out of date or wrong (its icon in the taskbar may still show a warning). If a program still cannot connect, the fault is more likely in that program or its settings.',
+      spoken: 'The internet works for this PC, though Windows says that it does not.',
+      evidence: cited(verdictId, pageId, lookupId),
     });
   }
 

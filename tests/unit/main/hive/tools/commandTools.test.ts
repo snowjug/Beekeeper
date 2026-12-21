@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { ACTION_CATALOG, isActionKind, riskRank, type ActionKind } from '@shared/guardian/actions';
 import { GateRequestSchema } from '@shared/guardian/policy';
@@ -627,6 +627,74 @@ describe('the arguments a model sends', () => {
     ).toBe(true);
   });
 
+  // c-sec 112841 F2 and c-cor 121453 F1 (both P1): a joiner that the check let through (between any two pictures, behind a mark) was shown without itself in the question and kept in the note.
+  it('refuse a joiner that no drawing needs in a note, wherever it stands, and take the ones that a drawing needs', () => {
+    const noteOf = (text: string) => toolNamed('add_note').args.safeParse({ text });
+    for (const joiner of [
+      '\u2764\u200d\u2764',
+      '\u{1F469}\u0301\u200d\u{1F468}',
+      '\u0915\u094d\u0301\u200d\u0937',
+      '\u{1F600}\ufe0f',
+      '1\ufe0e',
+    ]) {
+      expect(noteOf(joiner).success, JSON.stringify(joiner)).toBe(false);
+      expect(noteOf(`buy milk ${joiner} and eggs`).success, JSON.stringify(joiner)).toBe(false);
+    }
+    for (const text of [
+      '\u{1F468}\u200d\u{1F469}\u200d\u{1F467}',
+      '\u2764\ufe0f\u200d\u{1F525}',
+      '\u0645\u064e\u200c\u0645',
+      '\u0915\u094d\u200d\u0937',
+    ]) {
+      expect(noteOf(`buy milk ${text} and eggs`).success, JSON.stringify(text)).toBe(true);
+    }
+  });
+
+  it('keep the text of a note as the shape trims it, so that a byte order mark at an end is not in the note that is kept', () => {
+    const parsed = toolNamed('add_note').args.safeParse({ text: '\ufeff milk \u00a0' });
+    expect(parsed.success).toBe(true);
+    if (parsed.success) expect(parsed.data).toEqual({ text: 'milk' });
+  });
+
+  // c-sec 112841 F2 (P1) and the like: what a step saves or sends is shown by the question with a character that is not seen left out, and the step is done with it in.
+  it.each([
+    ['set_reminder', { text: 'pay the rent', at: AT_9_00 }, 'text'],
+    ['search_web', { query: 'best pizza' }, 'query'],
+    ['play_youtube', { query: 'despacito' }, 'query'],
+    ['get_weather', { place: 'Oslo' }, 'place'],
+    ['define_word', { word: 'serendipity' }, 'word'],
+    ['start_timer', { seconds: 60, label: 'tea' }, 'label'],
+  ])(
+    '%s takes no character that is not seen in its %s, and takes the joiners that writing needs',
+    (name, args, key) => {
+      const tool = toolNamed(name);
+      const text = (args as Record<string, string>)[key] ?? '';
+      for (const bad of [
+        `${text}\u200b`,
+        `${text}\u202e`,
+        `${text} \u2764\u200d\u2764`,
+        `pay\u200dload ${text}`,
+        `${text} \u0915\u094d\u0301\u200d\u0937`,
+      ]) {
+        expect(tool.args.safeParse({ ...args, [key]: bad }).success, `${name}: ${bad}`).toBe(false);
+      }
+      const joined = `${text} \u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645`;
+      expect(tool.args.safeParse({ ...args, [key]: joined }).success, name).toBe(true);
+    },
+  );
+
+  it('say once that a control character is not plain, and not that it is not seen as well, for the text that a step saves or sends', () => {
+    const control = toolNamed('search_web').args.safeParse({ query: 'best\u0007 pizza' });
+    expect(control.success).toBe(false);
+    if (control.success) return;
+    expect(describeArgsProblem(control.error)).toContain('one line of plain text');
+    expect(describeArgsProblem(control.error)).not.toContain('cannot be seen');
+    const unseen = toolNamed('search_web').args.safeParse({ query: 'best\u200b pizza' });
+    expect(unseen.success).toBe(false);
+    if (unseen.success) return;
+    expect(describeArgsProblem(unseen.error)).toContain('cannot be seen');
+  });
+
   it('refuse numbers that make no sense', () => {
     const bad = (name: string, args: unknown): boolean =>
       !toolNamed(name).args.safeParse(args).success;
@@ -821,6 +889,103 @@ describe('a step that sends words to a service on the internet, or keeps them', 
     expect(kinds).toEqual(['info.lookup', 'net.fetch']);
     expect(gateOf('calculate', { expression: '2+2' }).kind).toBe('info.query');
     expect(gateOf('get_time', { place: 'Oslo' }).kind).toBe('info.query');
+  });
+});
+
+// c-cor 131846 F2: the question for an alarm or a reminder said the day and the minute, and nothing of the seconds or of the offset, so that `09:00:00Z` and `09:00:59Z` were one line for two instants, and the two passes of an hour that the
+// clocks repeat were one line for two hours. What a step says of a moment is the moment as the tool keeps it: the time on the clock of this PC with its offset, the seconds when there are some, and the instant in UTC, exactly.
+describe('an alarm and a reminder say their moment as the tool keeps it', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+  });
+
+  const BEFORE = new Date('2026-10-01T00:00:00Z');
+
+  function gateOf(tool: 'set_alarm' | 'set_reminder', at: string, now: Date = BEFORE) {
+    const found = toolNamed(tool);
+    const args: unknown = found.args.parse(
+      tool === 'set_alarm' ? { at } : { text: 'call Leo', at },
+    );
+    const planned = found.plan(args, { now });
+    if (!planned.ok || planned.gate === null) throw new Error(`${tool} ${at}: not planned`);
+    return planned.gate;
+  }
+
+  it('says the seconds when there are some, so that two moments of one minute are not said alike, and the instant in UTC', () => {
+    vi.stubEnv('TZ', 'Europe/Paris');
+    const whole = gateOf('set_alarm', '2026-12-22T09:00:00Z');
+    const late = gateOf('set_alarm', '2026-12-22T09:00:59Z');
+    expect(whole.summary).toBe('Set an alarm for Tue, Dec 22, 10:00 AM GMT+01:00');
+    expect(late.summary).toBe('Set an alarm for Tue, Dec 22, 10:00:59 AM GMT+01:00');
+    expect(whole.detail).toBe('Exact time: 2026-12-22T09:00:00Z (UTC)');
+    expect(late.detail).toBe('Exact time: 2026-12-22T09:00:59Z (UTC)');
+  });
+
+  it('says the parts of a second when there are some, and the same for a reminder', () => {
+    vi.stubEnv('TZ', 'Europe/Paris');
+    const part = gateOf('set_reminder', '2026-12-22T09:00:59.250Z');
+    expect(part.summary).toBe('Remind you "call Leo" on Tue, Dec 22, 10:00:59.250 AM GMT+01:00');
+    expect(part.detail).toBe('Exact time: 2026-12-22T09:00:59.250Z (UTC)');
+    const other = gateOf('set_reminder', '2026-12-22T09:00:59.251Z');
+    expect(other.summary).not.toBe(part.summary);
+    expect(other.detail).not.toBe(part.detail);
+  });
+
+  it('says the offset of the clock of this PC at that moment, so that the two passes of an hour that the clocks repeat are two lines', () => {
+    vi.stubEnv('TZ', 'America/New_York');
+    const first = gateOf('set_alarm', '2026-11-01T01:30:00-04:00');
+    const second = gateOf('set_alarm', '2026-11-01T01:30:00-05:00');
+    expect(first.summary).toBe('Set an alarm for Sun, Nov 1, 1:30 AM GMT-04:00');
+    expect(second.summary).toBe('Set an alarm for Sun, Nov 1, 1:30 AM GMT-05:00');
+    expect(first.detail).toBe('Exact time: 2026-11-01T05:30:00Z (UTC)');
+    expect(second.detail).toBe('Exact time: 2026-11-01T06:30:00Z (UTC)');
+  });
+
+  it('says the moment that comes of a time that the clocks skip, and not the time that was written', () => {
+    vi.stubEnv('TZ', 'America/New_York');
+    const skipped = gateOf('set_alarm', '2026-03-08T02:30:00', new Date('2026-02-01T00:00:00Z'));
+    expect(skipped.summary).toBe('Set an alarm for Sun, Mar 8, 3:30 AM GMT-04:00');
+    expect(skipped.detail).toBe('Exact time: 2026-03-08T07:30:00Z (UTC)');
+  });
+
+  it('reads a time that has no offset in the clock of this PC, and says it in UTC all the same', () => {
+    vi.stubEnv('TZ', 'Asia/Kolkata');
+    const local = gateOf('set_alarm', '2026-12-22T09:00:00');
+    expect(local.summary).toBe('Set an alarm for Tue, Dec 22, 9:00 AM GMT+05:30');
+    expect(local.detail).toBe('Exact time: 2026-12-22T03:30:00Z (UTC)');
+  });
+
+  it('says one moment in one way, whatever offset it was written in', () => {
+    vi.stubEnv('TZ', 'Europe/Paris');
+    expect(gateOf('set_alarm', '2026-12-22T10:00:00+01:00')).toEqual(
+      gateOf('set_alarm', '2026-12-22T09:00:00Z'),
+    );
+  });
+
+  it('writes the spaces of the clock as plain spaces, whatever version of the locale data writes them', () => {
+    vi.stubEnv('TZ', 'Europe/Paris');
+    vi.spyOn(Date.prototype, 'toLocaleString').mockReturnValue(
+      'Tue, Dec 22, 10:00\u202fAM\u00a0GMT+01:00',
+    );
+    expect(gateOf('set_alarm', '2026-12-22T09:00:00Z').summary).toBe(
+      'Set an alarm for Tue, Dec 22, 10:00 AM GMT+01:00',
+    );
+  });
+
+  it('is a request that Guardian reads, for the longest words, the parts of a second and a clock whose offset has minutes', () => {
+    vi.stubEnv('TZ', 'Asia/Kathmandu');
+    const found = toolNamed('set_reminder');
+    const planned = found.plan(
+      found.args.parse({ text: 'x'.repeat(200), at: '2026-12-22T21:59:59.999Z' }),
+      { now: BEFORE },
+    );
+    if (!planned.ok || planned.gate === null) throw new Error('not planned');
+    expect(planned.gate.summary).toContain('GMT+05:45');
+    expect(GateRequestSchema.safeParse(planned.gate).success).toBe(true);
+    expect(gateOf('set_alarm', '2026-12-22T21:59:59.999Z').detail).toBe(
+      'Exact time: 2026-12-22T21:59:59.999Z (UTC)',
+    );
   });
 });
 

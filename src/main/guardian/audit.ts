@@ -18,7 +18,7 @@ import {
 } from '@shared/guardian/audit';
 import { singleLine } from '@shared/guardian/text';
 import { silentLogger, type Logger } from '@shared/logger';
-import { forTheName, forTheProgram, forTheRecord } from './record';
+import { forTheKind, forTheProgram, forTheRecord } from './record';
 
 export const GENESIS_HASH = '0'.repeat(64);
 
@@ -129,7 +129,8 @@ const FIELD_ORDER = [
 const TEXT_LIMITS = {
   taskId: 120,
   actor: 40,
-  kind: 60,
+  // A kind that Guardian does not know is a label, which is longer than any kind that it knows: 100 holds it whole, with its length and its digest.
+  kind: 100,
   code: 40,
   risk: 20,
   summary: 200,
@@ -232,17 +233,18 @@ export function entryHash(entry: Omit<AuditEntry, 'hash'>): string {
 
 /**
  * The fields that hold the words of a person or of a model (what a task was asked, what a step was about): they are kept as they are when everything about them is plain, and as a label when it is not
- * (see `forTheRecord`), so that no syntax of a secret that nobody thought of can leave it in the log. The kind of a step is a name that a model gives it, and it is kept as a name is (`forTheName`: the kinds
- * that Guardian knows are plain, and one that it does not know is a decision to refuse it, not words to keep). The other fields are the program's own (an id, an actor, a code, a risk, a note that it wrote),
- * and are read for what looks like a secret (`forTheProgram`): a label when one does.
+ * (see `forTheRecord`), so that no syntax of a secret that nobody thought of can leave it in the log. The kind of a step is one of a closed list (`forTheKind`): the kinds that Guardian knows are kept, and
+ * one that it does not know is a request that was refused and whose words are a model's or a page's, so a label stands for it (c-adv 171335 F2). The other fields are the program's own (an id, an actor,
+ * a code, a risk, a note that it wrote), and are read for what looks like a secret (`forTheProgram`): a label when one does. A note is what the program wrote: the text of a failure, which is anyone's words
+ * (a helper of Windows says what it likes), is never put in one (`Task.run` writes a fixed note), and a name in a note has been through `forTheName` where it came in.
  */
 const WORDS_FIELDS: ReadonlySet<string> = new Set(['summary', 'detail']);
-const NAME_FIELDS: ReadonlySet<string> = new Set(['kind']);
+const KIND_FIELDS: ReadonlySet<string> = new Set(['kind']);
 
 /** How the record keeps the text of a field. */
 function keptText(field: string, value: string): string {
   if (WORDS_FIELDS.has(field)) return forTheRecord(value);
-  return NAME_FIELDS.has(field) ? forTheName(value) : forTheProgram(value);
+  return KIND_FIELDS.has(field) ? forTheKind(value) : forTheProgram(value);
 }
 
 function cleanRecord(record: AuditRecord): AuditRecord {

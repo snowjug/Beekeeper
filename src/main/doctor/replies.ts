@@ -6,6 +6,12 @@
  */
 import { z } from 'zod';
 import {
+  EVENT_LEVELS,
+  takesLevel,
+  watchedEvent,
+  watchedProvider,
+} from '@shared/hive/doctor/events';
+import {
   ADAPTER_KINDS,
   ADDRESS_STATES,
   CONNECTIVITY_STATES,
@@ -15,11 +21,18 @@ import {
   GAP_PARTS,
   LOOKUP_RESULTS,
   MAX_ADAPTERS,
+  MAX_EVENT_GROUPS,
   MAX_MEMBERS,
   MAX_PINGS,
   MAX_PROGRAMS,
+  MAX_STARTUP_ITEMS,
+  MAX_STARTUP_PER_SOURCE,
   PROXY_KINDS,
+  STARTUP_SOURCES,
+  STARTUP_STATES,
   type AdapterReading,
+  type EventGroup,
+  type EventsReading,
   type Gap,
   type HealthReading,
   type NetworkReading,
@@ -27,8 +40,11 @@ import {
   type ProgramReading,
   type ProgramUse,
   type Reading,
+  type StartupItem,
+  type StartupReading,
 } from '@shared/hive/doctor/readings';
-import { programName } from '@shared/hive/doctor/text';
+import { normalStopCode } from '@shared/hive/doctor/stopcodes';
+import { entryName, programName } from '@shared/hive/doctor/text';
 import type { CloseOutcome } from '../hive/doctor/ports';
 
 const percent = z.number().min(0).max(100);
@@ -351,6 +367,176 @@ export function parseNetwork(
   };
 }
 
+/** One group of the System log: what the script counted for an id and a level of a provider. Nothing that a record says has a field here. */
+const EventRowSchema = z
+  .object({
+    provider: z.string().min(1).max(64),
+    id: z.number().int().min(1).max(65_535),
+    level: z.enum(EVENT_LEVELS),
+    count: z.number().int().min(1).max(1_000_000),
+    days: z.number().int().min(1).max(32),
+    lastAt: epochMs,
+    /** The stop code of a blue screen, in the one way that the script writes it: "0x" and one to eight digits of hex, in lower case. */
+    code: z
+      .string()
+      .regex(/^0x[0-9a-f]{1,8}$/)
+      .nullable(),
+    cut: z.boolean(),
+  })
+  .strict();
+
+const EventsReplySchema = z
+  .object({
+    takenAt: epochMs,
+    windowDays: z.number().int().min(1).max(31),
+    groups: z.array(EventRowSchema).max(MAX_EVENT_GROUPS),
+    unread: z.array(z.string().max(64)).max(32),
+    gaps: GapsSchema,
+  })
+  .strict();
+
+export interface EventsReplyOptions {
+  /** How many days of the log the helper was asked to read: a reply for another window is no reading. */
+  windowDays: number;
+}
+
+/**
+ * What the System log holds of the pairs that the doctor watches, or why it could not be read. The schema has no field that could hold the text of a record, a path or a name:
+ * a script that sent one would make the reply no reading. A group of a provider, an id or a level that the table does not name is left out (it was not asked for, and is never told
+ * or judged); a stop code with a pair that has none, a group twice, more days than there are records or than the window spans, or a window that was not asked for make the reply
+ * no reading, since a script that does that is wrong and not believed. The names of the providers are the table's, whatever the case that the script wrote.
+ */
+export function parseEvents(
+  data: unknown,
+  now: number,
+  options: EventsReplyOptions,
+): Reading<EventsReading> {
+  const parsed = EventsReplySchema.safeParse(data);
+  if (!parsed.success) return invalid('system-log');
+  const reply = parsed.data;
+  if (reply.windowDays !== options.windowDays) return invalid('system-log');
+  const at = stamp(reply.takenAt, now);
+  const kept = new Set<string>();
+  const groups: EventGroup[] = [];
+  for (const row of reply.groups) {
+    if (row.days > row.count || row.days > reply.windowDays + 1) return invalid('system-log');
+    const watched = watchedProvider(row.provider);
+    const event = watched === undefined ? undefined : watchedEvent(row.provider, row.id);
+    if (watched === undefined || event === undefined || !takesLevel(event, row.level)) continue;
+    // A code is there for the pair that carries one and for no other.
+    if (row.code !== null && event.stopCode !== true) return invalid('system-log');
+    const code = row.code === null ? null : normalStopCode(row.code);
+    const key = `${watched.provider}|${row.id.toString()}|${row.level}|${code ?? ''}`;
+    if (kept.has(key)) return invalid('system-log');
+    kept.add(key);
+    groups.push({
+      provider: watched.provider,
+      id: row.id,
+      level: row.level,
+      count: row.count,
+      days: row.days,
+      lastAt: Math.min(row.lastAt, at),
+      code,
+      cut: row.cut,
+    });
+  }
+  const unread = [
+    ...new Set(
+      reply.unread.flatMap((name) => {
+        const watched = watchedProvider(name);
+        return watched === undefined ? [] : [watched.provider];
+      }),
+    ),
+  ];
+  return {
+    status: 'ok',
+    data: { at, windowDays: reply.windowDays, groups, unread, gaps: reply.gaps },
+  };
+}
+
+/**
+ * One entry that starts with Windows, as the script tells it. The name and the program are text that someone else wrote and are held to a length here, and to what a plain name is when the
+ * reading is made (see `parseStartup`); nothing else of an entry has a field, so a script that sent a command, a path or an argument would make the reply no reading.
+ */
+const StartupRowSchema = z
+  .object({
+    source: z.enum(STARTUP_SOURCES),
+    name: z.string().max(256).nullable(),
+    program: z.string().max(256).nullable(),
+    state: z.enum(STARTUP_STATES),
+  })
+  .strict();
+
+const StartupSourcesSchema = z.array(z.enum(STARTUP_SOURCES)).max(STARTUP_SOURCES.length);
+
+const StartupReplySchema = z
+  .object({
+    takenAt: epochMs,
+    items: z.array(StartupRowSchema).max(MAX_STARTUP_ITEMS),
+    cut: StartupSourcesSchema,
+    unread: StartupSourcesSchema,
+    gaps: GapsSchema,
+  })
+  .strict();
+
+/**
+ * What starts when the user signs in, or why it could not be read. A name or a program that is not a plain name (one that a reader would see otherwise than it is written, a path, a quote) is
+ * told as none, and never cleaned: the entry is kept, since it is there. A reply that no script that is right could write makes it no reading: a source twice in the lists of those cut
+ * or unread, a source that is both, a source that is unread and has entries, one that has more entries than a source may be read for, a name twice in a source (Windows does not tell
+ * two names apart that differ in case), a program for the entry of a Startup folder (nothing is made of the command of a file), and a source that is unread or cut with no word that says
+ * so among the gaps (a reading that is not whole is never told as one that is).
+ */
+export function parseStartup(data: unknown, now: number): Reading<StartupReading> {
+  const parsed = StartupReplySchema.safeParse(data);
+  if (!parsed.success) return invalid('startup');
+  const reply = parsed.data;
+  const cut = new Set(reply.cut);
+  const unread = new Set(reply.unread);
+  if (cut.size !== reply.cut.length || unread.size !== reply.unread.length) {
+    return invalid('startup');
+  }
+  if (reply.cut.some((source) => unread.has(source))) return invalid('startup');
+  const told = (code: Gap['code'] | null): boolean =>
+    reply.gaps.some((gap) => gap.part === 'startup' && (code === null || gap.code === code));
+  if (unread.size > 0 && !told(null)) return invalid('startup');
+  if (cut.size > 0 && !told('partial')) return invalid('startup');
+  const perSource = new Map<string, Set<string>>();
+  const count = new Map<string, number>();
+  const items: StartupItem[] = [];
+  for (const row of reply.items) {
+    if (unread.has(row.source)) return invalid('startup');
+    const taken = (count.get(row.source) ?? 0) + 1;
+    if (taken > MAX_STARTUP_PER_SOURCE) return invalid('startup');
+    count.set(row.source, taken);
+    if (row.program !== null && row.source.startsWith('folder-')) return invalid('startup');
+    const name = entryName(row.name);
+    if (row.name !== null) {
+      // A name that is told is told once for a source: Windows has no two entries of a name that differs only in case.
+      const seen = perSource.get(row.source) ?? new Set<string>();
+      const key = row.name.toLowerCase();
+      if (seen.has(key)) return invalid('startup');
+      seen.add(key);
+      perSource.set(row.source, seen);
+    }
+    items.push({
+      source: row.source,
+      name,
+      program: row.program === null ? null : programName(row.program),
+      state: row.state,
+    });
+  }
+  return {
+    status: 'ok',
+    data: {
+      at: stamp(reply.takenAt, now),
+      items,
+      cut: [...cut],
+      unread: [...unread],
+      gaps: reply.gaps,
+    },
+  };
+}
+
 const CloseReplySchema = z
   .object({
     verified: z.number().int().min(0).max(1000),
@@ -366,15 +552,18 @@ const CloseReplySchema = z
 
 /**
  * What came of a request to close, from what the script counted. A reply that does not add up is an answer that cannot be told: what was done is not known.
- * Nothing was running as measured: nothing was done. Everything that was asked has ended: closed. A fix by force that Windows refused for all that were left:
- * denied. Anything else that is still running: still running.
+ * Nothing was running as measured: nothing was done. Everything that was asked has ended: closed. A fix by force that Windows refused for all that were left and
+ * of which none had ended: denied. Anything else that is still running: still running, with how many did end when some did (a refusal for what was left is no
+ * refusal of the whole when some ended: that was changed, and "nothing was changed" would be false).
  */
 export function parseClose(data: unknown, mode: 'polite' | 'force'): CloseOutcome {
   const parsed = CloseReplySchema.safeParse(data);
   if (!parsed.success) return { status: 'unknown' };
-  const { verified, remaining, denied } = parsed.data;
+  const { verified, ended, remaining, denied } = parsed.data;
   if (verified === 0) return { status: 'not-running' };
   if (remaining === 0) return { status: 'closed' };
-  if (mode === 'force' && denied > 0 && denied >= remaining) return { status: 'denied' };
-  return { status: 'still-running' };
+  if (mode === 'force' && ended === 0 && denied > 0 && denied >= remaining) {
+    return { status: 'denied' };
+  }
+  return ended > 0 ? { status: 'still-running', ended } : { status: 'still-running' };
 }

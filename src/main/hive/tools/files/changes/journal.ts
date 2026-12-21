@@ -18,7 +18,7 @@ const identity = z.object({
 const batch = z.object({
   id: z.string().max(100),
   at: z.number(),
-  kind: z.literal('organize'),
+  kind: z.enum(['organize', 'rename']),
   root: z.string().max(1000),
   rootReal: z.string().max(1000),
   madeFolders: z.array(z.string().max(1000)).max(2000),
@@ -77,15 +77,26 @@ export interface UndoJournal {
   begin(batch: UndoBatch, origin?: JournalOrigin): Promise<boolean>;
   /** Writes what the batch has come to. */
   save(batch: UndoBatch): Promise<boolean>;
-  /** The newest batch that has something to take back, or null. */
+  /** The newest batch that has something to take back (a file that was moved, or may have been) and is not older than the time that a record is kept, or null. */
   latest(): UndoBatch | null;
+  /** Whether the record of a batch that was begun is kept: it is not for a change of a private session that ended while it was made, whose record was dropped, and nothing can take that back. */
+  kept(batchId: string): boolean;
+  /**
+   * Forgets what is older than the time that a record is kept (and what is more than the most that is kept), and writes that to the disk, so that a record does not wait for the next change to
+   * go. False when it could not be written; what is not written is written the next time.
+   */
+  expire(): Promise<boolean>;
   /** Ends a private session: what it kept in memory is gone. */
   endPrivateSession(): void;
 }
 
-/** Whether a batch has anything left to undo: a batch that was cut off, or one that is done, or one that was taken back in part. */
+/**
+ * Whether a batch has anything left to undo: a file that was moved, or one that may have been (a batch that was cut off), and that is not put back yet. A batch whose every file was refused
+ * by the disk, or left out, has nothing to take back, and does not stand in front of the one before it.
+ */
 const undoable = (candidate: UndoBatch): boolean =>
-  candidate.state !== 'undone' && candidate.moves.some((move) => move.state !== 'skipped');
+  candidate.state !== 'undone' &&
+  candidate.moves.some((move) => move.state === 'moved' || move.state === 'planned');
 
 export function createUndoJournal(deps: UndoJournalDeps): UndoJournal {
   const inMemory = new Map<string, UndoBatch>();
@@ -101,6 +112,8 @@ export function createUndoJournal(deps: UndoJournalDeps): UndoJournal {
 
   const originNow = (): JournalOrigin => ({ private: deps.isPrivate(), ended });
   const copy = (value: UndoBatch): UndoBatch => structuredClone(value);
+  /** Whether what was forgotten is not on the disk yet, because the write failed: the next call writes it, though there is nothing more to forget. */
+  let unsaved = false;
 
   const prune = (file: JournalFile): void => {
     const limit = deps.now() - KEEP_MS;
@@ -120,7 +133,10 @@ export function createUndoJournal(deps: UndoJournalDeps): UndoJournal {
         else file.batches[at] = copy(value);
         prune(file);
       });
-      return await deps.storage.flush();
+      const flushed = await deps.storage.flush();
+      // The file that was written is the whole document: what was forgotten before is on the disk with it.
+      if (flushed) unsaved = false;
+      return flushed;
     } catch {
       return false;
     }
@@ -146,11 +162,31 @@ export function createUndoJournal(deps: UndoJournalDeps): UndoJournal {
       } catch {
         stored = [];
       }
+      // What is older than the time that a record is kept is not offered, whether or not it has been taken off the disk yet.
+      const limit = deps.now() - KEEP_MS;
       for (const candidate of [...stored, ...inMemory.values()]) {
-        if (!undoable(candidate)) continue;
+        if (candidate.at < limit || !undoable(candidate)) continue;
         if (found === null || candidate.at >= found.at) found = candidate;
       }
       return found === null ? null : copy(found);
+    },
+
+    kept: (batchId) => !endedIds.has(batchId),
+
+    async expire() {
+      try {
+        const forgot = { some: false };
+        deps.storage.update((file) => {
+          const before = file.batches.length;
+          prune(file);
+          forgot.some = file.batches.length !== before;
+        });
+        if (!forgot.some && !unsaved) return true;
+        unsaved = !(await deps.storage.flush());
+        return !unsaved;
+      } catch {
+        return false;
+      }
     },
 
     endPrivateSession() {

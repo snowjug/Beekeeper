@@ -124,12 +124,14 @@ export function createDiskFileOps(deps: DiskOpsDeps): FileOpsPort {
       }
     },
 
-    async removeFolderIfEmpty(path) {
+    async removeFolderIfEmpty(path, proceed) {
       // Only what is a plain folder: `rmdir` of a junction takes the junction away.
       const found = await facts(path);
       if (found === null) return 'missing';
       if (found.kind !== 'folder') return 'failed';
       try {
+        // The last word, and the call right after it: what was looked at above was awaited, and a stop or a hold may have come meanwhile.
+        if (proceed !== undefined && !proceed()) return 'held';
         await node.rmdir(path);
         return 'removed';
       } catch (error) {

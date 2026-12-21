@@ -138,6 +138,11 @@ export interface Queen {
   /** What the assistant asks: does she take this request, and start it. */
   port: {
     takes(text: string): boolean;
+    /**
+     * Whether a request that a command is sure of is, all the same, one for the tools of a family (a question of which program uses the memory, which `system-info` answers with a
+     * figure of the whole PC): she is switched on, a model can plan, and a family says yes for that command.
+     */
+    claims(text: string, commandId: string): boolean;
     start(text: string): StartResult;
     /** A task runs, is paused, or waits for the user: what a request to stop is meant for, before anything else that its words could mean. */
     active(): boolean;
@@ -570,6 +575,10 @@ export function createQueen(deps: QueenDeps): Queen {
       takes: (text) =>
         deps.settings().ai.agentEnabled &&
         (wantsAction(text) || families.some((family) => family.takes?.(text) === true)) &&
+        deps.chat.isAvailable(PLAN_OPTIONS),
+      claims: (text, commandId) =>
+        deps.settings().ai.agentEnabled &&
+        families.some((family) => family.claims?.(text, commandId) === true) &&
         deps.chat.isAvailable(PLAN_OPTIONS),
       start: (text) => {
         const result = manager.start(text);

@@ -4,10 +4,12 @@
  * out of their bundles. Payload schemas live in ./schemas.ts and must cover every channel here.
  */
 import type { WindowRole } from '../windows';
+import { CLIPBOARD_INVOKE } from './areas/clipboard.channels';
 import { DICTATION_EVENTS, DICTATION_INVOKE } from './areas/dictation.channels';
 import { DRIVE_EVENTS, DRIVE_INVOKE } from './areas/drive.channels';
 import { GUARDIAN_EVENTS, GUARDIAN_INVOKE } from './areas/guardian.channels';
 import { HIVE_EVENTS, HIVE_INVOKE } from './areas/hive.channels';
+import { LEARNED_EVENTS, LEARNED_INVOKE } from './areas/learned.channels';
 import { MEMORY_EVENTS, MEMORY_INVOKE } from './areas/memory.channels';
 import { SPEECH_EVENTS, SPEECH_INVOKE } from './areas/speech.channels';
 import { STUDIO_EVENTS, STUDIO_INVOKE } from './areas/studio.channels';
@@ -40,7 +42,9 @@ export const INVOKE_CHANNELS = {
   ...HIVE_INVOKE,
   ...DRIVE_INVOKE,
   ...MEMORY_INVOKE,
+  ...LEARNED_INVOKE,
   ...WORKFLOWS_INVOKE,
+  ...CLIPBOARD_INVOKE,
 
   // app
   'app:info': ALL,
@@ -130,6 +134,7 @@ export const EVENT_CHANNELS = {
   ...HIVE_EVENTS,
   ...DRIVE_EVENTS,
   ...MEMORY_EVENTS,
+  ...LEARNED_EVENTS,
   ...WORKFLOWS_EVENTS,
 
   'theme:changed': ALL,

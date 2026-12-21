@@ -131,15 +131,33 @@ describe('appending', () => {
     expect(long.note).not.toMatch(/[\u202e\u200b]/);
   });
 
-  it('keeps the kind of a step as a name is kept: as it is when its shape is plain, and as a label when it is not', () => {
+  it('keeps the kind of a step as it is when Guardian knows it, and as a label when it does not, whatever its shape', () => {
     const { log } = setup();
     expect(log.append({ type: 'decision', kind: 'credential.enter' }).kind).toBe(
       'credential.enter',
     );
     expect(log.append({ type: 'decision', kind: 'input.click' }).kind).toBe('input.click');
-    const odd = log.append({ type: 'decision', kind: 'p&#x61;ssword=hunter2' });
-    expect(odd.kind).toMatch(WITHHELD);
-    expect(JSON.stringify(odd)).not.toContain('hunter2');
+    for (const odd of [
+      'p&#x61;ssword=hunter2',
+      'pin: 4937',
+      'made.up',
+      'input.clickk',
+      'Input.Click',
+    ]) {
+      const entry = log.append({ type: 'decision', kind: odd });
+      expect(entry.kind, odd).toMatch(WITHHELD);
+      expect(entry.kind, odd).toMatch(/^\[a kind of action that Guardian does not know, /);
+      expect(JSON.stringify(entry), odd).not.toContain(odd);
+    }
+  });
+
+  it('is said in SECURITY.md as it is: the kind of a step is kept only if Guardian knows it, and no sentence of it says that a model may name a kind', () => {
+    const security = readFileSync(join(process.cwd(), 'SECURITY.md'), 'utf8').replace(/\s+/g, ' ');
+    expect(security).toContain(
+      'The kind of a step is kept only if it is one that Guardian knows (the list of kinds is closed)',
+    );
+    expect(security).not.toMatch(/kind of a step, which a model may call anything/);
+    expect(security).not.toMatch(/kind of a step[^.]*is kept as a name is/);
   });
 
   it('does not put a secret back together by taking its hidden characters out afterwards', () => {

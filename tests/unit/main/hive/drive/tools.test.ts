@@ -6,8 +6,10 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Picture } from '@shared/cards';
 import type { AuditEntry } from '@shared/guardian/audit';
 import { GuardianSchema, type GuardianSettings } from '@shared/guardian/policy';
+import { hasUnseen } from '@shared/guardian/text';
 import type { DesktopAction, EngineState, ScreenView, Shape, WindowInfo } from '@shared/hive/drive';
 import type { UiWindow } from '@shared/hive/ui';
+import { looksSecret } from '@shared/looksSecret';
 import { allCommands } from '@main/commands';
 import { AuditLog } from '@main/guardian/audit';
 import { Guardian } from '@main/guardian/gate';
@@ -40,6 +42,8 @@ import type { OcrWord } from '@main/capture/ocr';
 import { createFakeLogger, createFakeServices, NOW } from '../../commands/helpers';
 import { FakeApprovals, type AskedPrompt } from '../../guardian/fakeApprovals';
 import { MemoryAuditStorage } from '../../guardian/support';
+import { propertyAsync } from '../../../support/property';
+import { anyText, hiddenText } from '../../../support/unseenText';
 import { FakeDeskDive, FakeLauncher } from './fakeDeskDive';
 import {
   fakeScreenText,
@@ -4225,6 +4229,73 @@ describe('each way of working the screen', () => {
     },
   );
 
+  // c-sec 112841 F2 (P1): "a model can get an approved note or `type_text` to contain invisible joiners that the question removed". The question shows a text with what no reader sees left out,
+  // so a text that has such a character is not typed at all, and a text that has the joiners that writing needs is typed and shown with them in it.
+  it.each([
+    ['a joiner between two hearts', '\u2764\u200d\u2764'],
+    ['a mark between a person and its joiner', '\u{1F469}\u0301\u200d\u{1F468}'],
+    ['a mark between a virama and its joiner', '\u0915\u094d\u0301\u200d\u0937'],
+    ['a zero-width space', 'Hello\u200b there'],
+    ['a right-to-left override', 'Hello \u202ethere'],
+    ['a tag character', 'Hello\u{E0041} there'],
+    ['a byte order mark at its end', 'Hello there\ufeff'],
+  ])(
+    'does not type a text with %s in it, which the question would show without it',
+    async (_name, text) => {
+      const { run, task, desktop, approvals } = await looked();
+      const outcome = await run(task, 'type_text', { text });
+      expect(outcome.status).toBe('refused');
+      expect(outcome.observation).toContain('cannot be seen');
+      expect(desktop.acts).toEqual([]);
+      expect(approvals.asked).toEqual([]);
+    },
+  );
+
+  it.each([
+    ['a family of emoji', 'a gift for the \u{1F468}\u200d\u{1F469}\u200d\u{1F467} family'],
+    ['the heart on fire', '\u2764\ufe0f\u200d\u{1F525}'],
+    ['a Persian word with a half-space', '\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645'],
+    ['a conjunct of Hindi', '\u0915\u094d\u200d\u0937'],
+  ])(
+    'types a text with %s as it was given, and the question shows it with the joiners in it',
+    async (_name, text) => {
+      const { run, task, desktop, approvals } = await looked();
+      const outcome = await run(task, 'type_text', { text });
+      expect(outcome.status).toBe('done');
+      expect(desktop.acts).toEqual([{ type: 'type', text }]);
+      expect(approvals.asked[0]?.prompt.title).toBe(`Type "${text}"`);
+      expect(approvals.asked[0]?.prompt.detail).toContain(text);
+    },
+  );
+
+  // For any text that the alphabet of `support/unseenText` can make: what is typed is the text as it was given, and the question shows it (on one line, as every question does) or the step is refused.
+  propertyAsync(
+    'types the text that it was given, and shows it in the question as it types it, or does not type it',
+    async (random) => {
+      const text = random.chance(0.15) ? hiddenText(random) : anyText(random);
+      const { run, task, desktop, approvals } = await looked();
+      const outcome = await run(task, 'type_text', { text });
+      const refused =
+        Array.from(text).some((character) => {
+          const code = character.codePointAt(0) ?? 0;
+          return (code < 0x20 && code !== 0x0a && code !== 0x09) || (code >= 0x7f && code <= 0x9f);
+        }) ||
+        text.trim() === '' ||
+        looksSecret(text) ||
+        hasUnseen(text);
+      expect(outcome.status, JSON.stringify(text)).toBe(refused ? 'refused' : 'done');
+      if (refused) {
+        expect(desktop.acts).toEqual([]);
+        expect(approvals.asked).toEqual([]);
+        return;
+      }
+      expect(desktop.acts).toEqual([{ type: 'type', text }]);
+      const line = text.replace(/[^\S\v\f\ufeff]+/g, ' ').replace(/^ | $/g, '');
+      expect(approvals.asked[0]?.prompt.detail).toContain(line);
+    },
+    { runs: 60 },
+  );
+
   it('does not join what is typed in pieces: the space that ends a piece is typed', async () => {
     const { run, task, desktop } = await looked(changing());
     await run(task, 'type_text', { text: 'Dear ' });
@@ -4374,13 +4445,15 @@ describe('each way of working the screen', () => {
       },
     );
 
-    it('is refused when invisible characters pad it out: they are in the field, and a reader does not see them', async () => {
+    it('is refused when invisible characters pad it out: they are not typed, and the key is not made whole behind them', async () => {
       const { run, task, desktop } = await looked(changing());
       expect((await run(task, 'type_text', { text: 'sk-' })).status).toBe('done');
-      expect((await run(task, 'type_text', { text: '\u200b'.repeat(200) })).status).toBe('done');
+      const padding = await run(task, 'type_text', { text: '\u200b'.repeat(200) });
+      expect(padding.status).toBe('refused');
+      expect(padding.observation).toContain('cannot be seen');
       const last = await run(task, 'type_text', { text: FILLER });
       expect(last.status).toBe('refused');
-      expect(desktop.acts).toHaveLength(2);
+      expect(desktop.acts).toHaveLength(1);
     });
 
     it('is refused when a piece is put into the text that is there, wherever the cursor is moved to', async () => {

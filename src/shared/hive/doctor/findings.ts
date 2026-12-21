@@ -23,6 +23,19 @@ export const RULES = [
   'net-dns-failing',
   'net-web-failed',
   'net-slow',
+  'net-verdict-differs',
+  'ev-unexpected-shutdown',
+  'ev-bugcheck',
+  'ev-disk-failing',
+  'ev-disk-retries',
+  'ev-hardware-errors',
+  'ev-hardware-corrected',
+  'ev-display-reset',
+  'ev-low-memory',
+  'ev-cpu-limited',
+  'ev-update-failing',
+  'startup-many',
+  'startup-optional',
 ] as const;
 export type RuleId = (typeof RULES)[number];
 

@@ -249,14 +249,32 @@ describe('a check of the internet', () => {
         status: 'ok',
         data: networkOf({
           connectivity: 'local',
-          probes: probesOf({ router: { sent: 4, lost: 0, ms: 150 } }),
+          // The page did not come, so nothing contradicts Windows: a page that came would (c-adv F3).
+          probes: probesOf({
+            router: { sent: 4, lost: 0, ms: 150 },
+            fetch: { result: 'failed', ms: null },
+          }),
         }),
       },
     };
     const diagnosis = await tested(s);
     expect(diagnosis.findings.map((finding) => [finding.rule, finding.severity])).toEqual([
       ['net-no-internet', 'problem'],
+      ['net-web-failed', 'problem'],
       ['net-slow', 'warning'],
+    ]);
+  });
+
+  // c-adv F3 (P1): a page that came is a fact of this moment: the check does not tell an outage that it has just seen contradicted.
+  it('does not tell an outage that a page of Microsoft has just contradicted, and tells that Windows and the test do not agree', async () => {
+    const s = setup();
+    s.state.internetChecks = true;
+    s.world.override = {
+      network: { status: 'ok', data: networkOf({ connectivity: 'local', probes: probesOf() }) },
+    };
+    const diagnosis = await tested(s);
+    expect(diagnosis.findings.map((finding) => [finding.rule, finding.severity])).toEqual([
+      ['net-verdict-differs', 'info'],
     ]);
   });
 

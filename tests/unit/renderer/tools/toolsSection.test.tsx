@@ -24,7 +24,14 @@ describe('Settings > Tools', () => {
     const files = screen.getByRole('switch', { name: 'Look for files and folders' });
     expect(files).toHaveAttribute('aria-checked', 'false');
     expect(screen.getByRole('heading', { name: 'Everyday tools' })).toBeInTheDocument();
-    expect(screen.getByText(/Nothing leaves this PC\./)).toBeInTheDocument();
+    expect(screen.getByText(/Asking in the bar stays on this PC\./)).toBeInTheDocument();
+    // What a task gets is told as it is: the names and paths of what was found go to the model that plans the task, and nothing is promised that is not so.
+    expect(
+      screen.getByText(
+        /the names and paths that it finds are given to the AI model that plans the task/,
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Nothing leaves this PC/)).not.toBeInTheDocument();
     expect(
       screen.getByText(/Everything on this page is off until you turn it on/),
     ).toBeInTheDocument();

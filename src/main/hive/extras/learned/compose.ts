@@ -1,0 +1,112 @@
+/**
+ * What Beekeeper learns, as the application puts it together: the sealed document over its own folder of the user data, the service over it, the recorder of how tasks end and the
+ * channels of the page of the settings. It is off until the user turns "Learn from how I use Beekeeper" on, and nothing is read or written for a user who did not: the files are read
+ * when the page first asks, or when something is first recorded, and a folder is made only when there is something to keep.
+ */
+import { randomBytes } from 'node:crypto';
+import type { LearnedFile, LearnedView } from '@shared/hive/extras/learned';
+import { emptyLearned } from '@shared/hive/extras/learned';
+import type { Logger } from '@shared/logger';
+import type { IpcRouter } from '../../../ipc/router';
+import { createMemoryCipher } from '../../../memory/cipher';
+import { createDiskMemoryFiles } from '../../../memory/diskFiles';
+import type { MemoryFiles } from '../../../memory/ports';
+import type { SecretCipher } from '../../../services/secureKeys';
+import type { TaskViewInfo } from '../../queen/manager';
+import { SealedFile } from '../sealed/file';
+import { SealedStore } from '../sealed/store';
+import { learnedCodec } from './codec';
+import { registerLearnedHandlers } from './handlers';
+import { OutcomeRecorder } from './recorder';
+import { LearnedService, type BrowserMemory } from './service';
+import type { UsageService } from '../usage/ports';
+import { UsageCounters, type NamedFolder } from '../usage/service';
+import type { TaskView } from '@shared/hive/task';
+
+export interface LearnedDeps {
+  /** The folder of what was learned, inside the folder of the user data. */
+  dir: string;
+  /** The cipher of the machine (`safeStorage` of Electron): it seals the key for the user of Windows who is signed in. */
+  secret: SecretCipher;
+  /** The switch "Learn from how I use Beekeeper". */
+  enabled: () => boolean;
+  /** A private session is on. */
+  isPrivate: () => boolean;
+  /** The page of the settings is told that what was learned changed, with the view as it stands. What this does or throws is of no concern to the change. */
+  changed: (view: LearnedView) => void;
+  /** The names of the tools that the Queen's toolbox knows now. */
+  toolNames: () => readonly string[];
+  /** The places where the user keeps their documents, with their names, as Windows says where they are now: a folder is counted only below one of them. */
+  places: () => readonly NamedFolder[];
+  /** The memory's browser, for the preference of a browser (ME-07): none, and none is suggested. */
+  browser?: BrowserMemory;
+  logger: Logger;
+  /** The files that it is kept in, where a test puts its own in place of the folder `dir` of the disk. */
+  files?: MemoryFiles;
+  /** Where the bytes of the nonces and of the key come from, where a test needs to know them. The default cannot be guessed. */
+  random?: (bytes: number) => Uint8Array;
+  now?: () => number;
+}
+
+export interface Learned {
+  service: LearnedService;
+  /** What the commands and the file port count with and put choices in order by. */
+  usage: UsageService;
+  /** Starts to watch the tasks of the Queen: `TaskManager.onChange` is the one that is given. */
+  watch: (source: {
+    onChange: (listener: (view: TaskView, info: TaskViewInfo) => void) => unknown;
+  }) => void;
+  /** The switch or the private session changed (told by whoever changes it): what was begun before is not recorded. */
+  modeChanged: () => void;
+  /** Answers the channels of the page of the settings. */
+  handle: (router: Pick<IpcRouter, 'handle'>) => void;
+  /** Something that was asked for is not over: the end of the program waits for `idle` for a moment. */
+  busy: () => boolean;
+  idle: () => Promise<void>;
+}
+
+export function createLearned(deps: LearnedDeps): Learned {
+  const file = new SealedFile<LearnedFile>({
+    codec: learnedCodec,
+    files: deps.files ?? createDiskMemoryFiles(deps.dir),
+    cipher: createMemoryCipher(deps.secret),
+    random: deps.random ?? ((bytes) => randomBytes(bytes)),
+  });
+  const store: SealedStore<LearnedFile> = new SealedStore({
+    file,
+    empty: emptyLearned,
+    enabled: deps.enabled,
+    isPrivate: deps.isPrivate,
+    changed: () => deps.changed(service.view()),
+    // What the disk would not keep is said in the log, in words that are written here and say nothing of what it was: the program's own bookkeeping runs unasked.
+    failed: () => deps.logger.warn('What was learned could not be written to the disk'),
+  });
+  const service = new LearnedService(store, {
+    ...(deps.now === undefined ? {} : { now: deps.now }),
+    ...(deps.browser === undefined ? {} : { browser: deps.browser }),
+  });
+  const usage = new UsageCounters({
+    store,
+    places: deps.places,
+    logger: deps.logger,
+    ...(deps.now === undefined ? {} : { now: deps.now }),
+  });
+  const recorder = new OutcomeRecorder({
+    record: (outcome, ticket) => service.recordOutcome(outcome, ticket),
+    ticket: () => service.ticket(),
+    toolNames: deps.toolNames,
+    logger: deps.logger,
+    ...(deps.now === undefined ? {} : { now: deps.now }),
+  });
+  return {
+    service,
+    usage,
+    watch: (source) => {
+      source.onChange(recorder.onTask);
+    },
+    modeChanged: () => service.modeChanged(),
+    handle: (router) => registerLearnedHandlers({ router, service }),
+    busy: () => service.busy,
+    idle: () => service.idle(),
+  };
+}

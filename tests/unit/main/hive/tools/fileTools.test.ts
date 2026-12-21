@@ -323,13 +323,23 @@ describe('compose_email', () => {
       { ...draft, to: 'priya@example.com\nBcc: eve@evil.com' },
       { ...draft, subject: 'Q3\nBcc: eve@evil.com' },
       { ...draft, subject: '' },
+      { ...draft, subject: 'Q3\u200b report' },
       { ...draft, body: '' },
       { ...draft, body: 'x'.repeat(1001) },
       { ...draft, cc: 'eve@evil.com' },
       { ...draft, body: 'a\u0000b' },
+      { ...draft, body: 'Hi\u202e Priya' },
+      { ...draft, body: '\u2764\u200d\u2764' },
     ]) {
       expect(args.safeParse(bad).success, JSON.stringify(bad)).toBe(false);
     }
+    expect(
+      args.safeParse({
+        ...draft,
+        subject: 'Q3 \u{1F468}\u200d\u{1F469}\u200d\u{1F467}',
+        body: 'Salaam \u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645',
+      }).success,
+    ).toBe(true);
     expect(planOf('compose_email', { ...draft, body: '&'.repeat(1000) })).toEqual({
       ok: false,
       message: 'That draft is too long. Make the body shorter.',
