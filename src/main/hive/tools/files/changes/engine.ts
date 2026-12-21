@@ -12,7 +12,7 @@ import { win32 } from 'node:path';
 import type { DownloadRule } from '@shared/hive/tools/downloadRules';
 import { applyOrganizePlan, undoBatch, type Applied, type ApplyEnv, type Undone } from './apply';
 import { checkRoot, samePath, type Places } from './guard';
-import type { UndoJournal } from './journal';
+import type { JournalOrigin, UndoJournal } from './journal';
 import type { Strategy } from './organize';
 import { makeOrganizePlan } from './plan';
 import type { FileOpsPort } from './ports';
@@ -51,10 +51,16 @@ export interface AuditNote {
   /** The folder that was sorted, by its name: one of the folders of the user. */
   folder: string;
   by: string;
+  /** The change was asked for in a private session: its words are left out of the log, even when the session is over by the time that the note is written. */
+  private?: boolean;
 }
 
 /** The owner of what the user's own words ask for. */
 export const USER = 'user';
+
+/** What a note says of where its change was asked for: only a private session is said (and a note of any other change is as it was). */
+const fromPrivate = (origin: JournalOrigin): { private?: true } =>
+  origin.private ? { private: true } : {};
 
 /** What a call that was not done says: why, and for `held` what holds changes back, and for `failed` a short account of what the disk said (never a path). */
 interface Refused<Reason extends string> {
@@ -249,10 +255,18 @@ export function createFileChanges(deps: FileChangesDeps): FileChanges {
               reason: checked.refusal === 'unreadable' ? 'moved' : checked.refusal,
             };
           }
-          // No audit, no change: what is about to be done is written to the log of Guardian first, and when it cannot be written nothing is moved.
+          // No audit, no change: what is about to be done is written to the log of Guardian first, and when it cannot be written nothing is moved. The notes carry where the change was
+          // asked for (a private session leaves no word in the log, even when it is over by the time that a note is written).
           const folder = win32.basename(plan.root);
           if (
-            !note({ what: 'organize', phase: 'begin', files: plan.moves.length, folder, by: owner })
+            !note({
+              what: 'organize',
+              phase: 'begin',
+              files: plan.moves.length,
+              folder,
+              by: owner,
+              ...fromPrivate(origin),
+            })
           ) {
             return { ok: false, reason: 'no-record' };
           }
@@ -264,7 +278,14 @@ export function createFileChanges(deps: FileChangesDeps): FileChanges {
             return { ok: true, ...applied };
           } finally {
             // Whatever came of it, the log says that it is over, and how many files it moved.
-            note({ what: 'organize', phase: 'end', files: moved, folder, by: owner });
+            note({
+              what: 'organize',
+              phase: 'end',
+              files: moved,
+              folder,
+              by: owner,
+              ...fromPrivate(origin),
+            });
           }
         } catch (error) {
           return { ok: false, reason: 'failed', message: message(error) };
@@ -273,6 +294,8 @@ export function createFileChanges(deps: FileChangesDeps): FileChanges {
     },
 
     undo(batchId, signal) {
+      // Where the putting back was asked for, taken as it is asked for: the notes of the audit log carry it (a private session leaves no word in the log, even when it is over by then).
+      const origin = deps.journal.origin();
       return alone(async (): Promise<UndoOutcome> => {
         const held = deps.hold();
         if (held !== null) return { ok: false, reason: 'held', held };
@@ -294,7 +317,16 @@ export function createFileChanges(deps: FileChangesDeps): FileChanges {
             };
           }
           const folder = win32.basename(batch.root);
-          if (!note({ what: 'undo', phase: 'begin', files: countMoved(batch), folder, by: USER })) {
+          if (
+            !note({
+              what: 'undo',
+              phase: 'begin',
+              files: countMoved(batch),
+              folder,
+              by: USER,
+              ...fromPrivate(origin),
+            })
+          ) {
             return { ok: false, reason: 'no-record' };
           }
           let restored = 0;
@@ -303,7 +335,14 @@ export function createFileChanges(deps: FileChangesDeps): FileChanges {
             restored = undone.restored;
             return { ok: true, ...undone };
           } finally {
-            note({ what: 'undo', phase: 'end', files: restored, folder, by: USER });
+            note({
+              what: 'undo',
+              phase: 'end',
+              files: restored,
+              folder,
+              by: USER,
+              ...fromPrivate(origin),
+            });
           }
         } catch (error) {
           return { ok: false, reason: 'failed', message: message(error) };

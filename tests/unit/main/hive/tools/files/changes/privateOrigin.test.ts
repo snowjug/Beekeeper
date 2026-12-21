@@ -1,6 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import type { AuditRecord } from '@shared/guardian/audit';
 import { SettingsSchema } from '@shared/settings';
 import { createHiveTools } from '@main/hive/tools/compose';
+import { fileChangesAudit } from '@main/hive/tools/files/changes/auditNotes';
 import { createUndoJournal } from '@main/hive/tools/files/changes/journal';
 import type { UndoBatch } from '@main/hive/tools/files/changes/types';
 import {
@@ -113,17 +115,17 @@ describe('a change that was admitted in a private session', () => {
   });
 });
 
-describe('a sorting that is under way when the private session that it was asked in ends', () => {
-  async function planFor(world: ChangesWorld) {
-    const result = await world.changes.plan(
-      { folder: 'downloads', strategy: 'kind' },
-      'user',
-      world.signal,
-    );
-    if (!result.ok) throw new Error(`no plan: ${result.reason}`);
-    return result.plan;
-  }
+async function planFor(world: ChangesWorld) {
+  const result = await world.changes.plan(
+    { folder: 'downloads', strategy: 'kind' },
+    'user',
+    world.signal,
+  );
+  if (!result.ok) throw new Error(`no plan: ${result.reason}`);
+  return result.plan;
+}
 
+describe('a sorting that is under way when the private session that it was asked in ends', () => {
   it('moves nothing and writes nothing when the session ends while the files are looked at, before the record is begun', async () => {
     const world = changesWorld();
     const source = `${DOWNLOADS}\\private-report.pdf`;
@@ -220,5 +222,122 @@ describe('a sorting that is under way when the private session that it was asked
     expect(JSON.stringify(held.state.file)).not.toContain('private-report');
     expect(changes.lastChange()).toBeNull();
     expect(ops.has(source)).toBe(true);
+  });
+});
+
+describe('what the audit log is told of a change that was asked for in a private session that ends', () => {
+  /** The engine over a disk in memory whose notes go to the adapter of the audit log, as the app puts them together, and a list of what the adapter writes. */
+  function audited() {
+    const records: AuditRecord[] = [];
+    const session = { world: null as ChangesWorld | null };
+    const audit = fileChangesAudit({
+      append: (record) => {
+        records.push(record);
+      },
+      isPrivate: () => session.world?.privateSession.on === true,
+      logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+    });
+    const world = changesWorld({ audit });
+    session.world = world;
+    return { world, records };
+  }
+
+  const REDACTED = [
+    { type: 'system', actor: 'user', kind: 'file.move' },
+    { type: 'result', actor: 'user', kind: 'file.move', outcome: 'ok' },
+  ];
+
+  it('writes no word of the sorting when the session ends while the folder is looked at, in the note that begins it or in the one that ends it', async () => {
+    const { world, records } = audited();
+    world.ops.file(`${DOWNLOADS}\\private-report.pdf`, KB, NOW - DAY);
+    world.privateSession.on = true;
+    const plan = await planFor(world);
+    world.ops.onCall = (call, path) => {
+      if (call === 'realpath' && path === DOWNLOADS) {
+        world.ops.onCall = null;
+        world.privateSession.on = false;
+        world.journal.endPrivateSession();
+      }
+    };
+    expect(await world.changes.apply(plan.id, 'user', world.signal)).toEqual({
+      ok: false,
+      reason: 'no-record',
+    });
+    expect(records).toEqual(REDACTED);
+    expect(JSON.stringify(records)).not.toMatch(/Downloads|Sorting|Moved|\d+ files?/);
+  });
+
+  it('writes no word of the putting back when the session ends while the folder is looked at', async () => {
+    const { world, records } = audited();
+    world.ops.file(`${DOWNLOADS}\\private-report.pdf`, KB, NOW - DAY);
+    world.privateSession.on = true;
+    const plan = await planFor(world);
+    await world.changes.apply(plan.id, 'user', world.signal);
+    const last = world.changes.lastChange();
+    if (last === null) throw new Error('no change to take back');
+    records.length = 0;
+    world.ops.onCall = (call, path) => {
+      if (call === 'realpath' && path === DOWNLOADS) {
+        world.ops.onCall = null;
+        world.privateSession.on = false;
+        world.journal.endPrivateSession();
+      }
+    };
+    await world.changes.undo(last.id, world.signal);
+    expect(records).toEqual(REDACTED);
+    expect(JSON.stringify(records)).not.toMatch(/Downloads|Putting|Put back|\d+ files?/);
+  });
+
+  it('writes the words of a sorting that was asked for outside a private session, as it always did', async () => {
+    const { world, records } = audited();
+    world.ops.file(`${DOWNLOADS}\\report.pdf`, KB, NOW - DAY);
+    const plan = await planFor(world);
+    expect(await world.changes.apply(plan.id, 'user', world.signal)).toMatchObject({ ok: true });
+    expect(records.map((record) => record.note)).toEqual([
+      'Sorting up to 1 file in Downloads',
+      'Moved 1 file in Downloads',
+    ]);
+  });
+
+  it('leaves out the words of a note that says that it comes from a private session, whatever the mode is now', () => {
+    const records: AuditRecord[] = [];
+    const audit = fileChangesAudit({
+      append: (record) => {
+        records.push(record);
+      },
+      isPrivate: () => false,
+      logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+    });
+    audit({
+      what: 'organize',
+      phase: 'begin',
+      files: 3,
+      folder: 'Downloads',
+      by: 'user',
+      private: true,
+    });
+    audit({
+      what: 'organize',
+      phase: 'end',
+      files: 0,
+      folder: 'Downloads',
+      by: 'user',
+      private: true,
+    });
+    expect(records).toEqual(REDACTED);
+  });
+
+  it('writes no word when a private session begins while the folder is looked at', async () => {
+    const { world, records } = audited();
+    world.ops.file(`${DOWNLOADS}\\report.pdf`, KB, NOW - DAY);
+    const plan = await planFor(world);
+    world.ops.onCall = (call, path) => {
+      if (call === 'realpath' && path === DOWNLOADS) {
+        world.ops.onCall = null;
+        world.privateSession.on = true;
+      }
+    };
+    await world.changes.apply(plan.id, 'user', world.signal);
+    expect(records).toEqual(REDACTED);
   });
 });

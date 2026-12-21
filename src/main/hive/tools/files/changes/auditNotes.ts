@@ -41,7 +41,9 @@ export function fileChangesAudit(deps: FileChangesAuditDeps): (note: AuditNote) 
       ...(note.phase === 'end' ? { outcome: 'ok' as const } : {}),
     };
     try {
-      deps.append(deps.isPrivate() ? base : { ...base, note: wordsOf(note) });
+      deps.append(
+        deps.isPrivate() || note.private === true ? base : { ...base, note: wordsOf(note) },
+      );
       return true;
     } catch (error) {
       deps.logger.error('The audit log could not be written', failureForLog(error));
