@@ -127,6 +127,43 @@ describe('open-app, for the browser of the user: what it opens', () => {
     expect(harness.ui.openExternal).not.toHaveBeenCalled();
   });
 
+  // c-sec 032628 F3 (P0) and c-cor 032508 F2: the speech of a launch that failed ("Sorry, I couldn't open Microsoft Edge.") named the browser that the memory says, and what is
+  // spoken may go to a voice in the cloud. The card is for the user and keeps the name; what is spoken says "your browser". A browser that the user named is spoken as it was.
+  it.each([
+    ['an error that names the program', new Error('Microsoft Edge could not be started.')],
+    ['an error that says nothing', new Error('')],
+  ])(
+    'speaks "your browser", and not its name, when the launch of the browser that the memory says fails with %s',
+    async (_what, failure) => {
+      const harness = createHarness({
+        memory: remembers({ state: 'known', browser: 'Edge' }),
+        system: {
+          findApps: () => Promise.resolve([hit('Microsoft Edge')]),
+          launchApp: () => Promise.reject(failure),
+        },
+      });
+      const result = await runCommand(openAppCommand, { query: 'browser' }, harness);
+      expect(harness.system.launchApp).toHaveBeenCalledOnce();
+      expect(result.failed).toBe(true);
+      expect(result.speech).toBe("Sorry, I couldn't open your browser.");
+      expect(result.speech).not.toContain('Edge');
+      expect(statusOf(result.cards).title).toBe("I couldn't open Microsoft Edge");
+    },
+  );
+
+  it('speaks the name of an app that the user named when its launch fails, as it did', async () => {
+    const harness = createHarness({
+      memory: remembers({ state: 'known', browser: 'Edge' }),
+      system: {
+        findApps: () => Promise.resolve([hit('Microsoft Edge')]),
+        launchApp: () => Promise.reject(new Error('')),
+      },
+    });
+    const result = await runCommand(openAppCommand, { query: 'edge' }, harness);
+    expect(result.failed).toBe(true);
+    expect(result.speech).toBe("Sorry, I couldn't open Microsoft Edge.");
+  });
+
   // c-wire 024704 F1 (P0): what is said aloud may go to a voice in the cloud, and the browser that the memory says is the memory's to give only when the user allows that.
   // The cards, which are for the user, say which browser; the words that are spoken never do, in any answer that comes of the memory.
   it.each([

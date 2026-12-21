@@ -178,7 +178,11 @@ function world(
     const frame = { url: 'beekeeper://app/x/index.html' };
     return call({ sender: { role, mainFrame: frame }, senderFrame: frame }, input);
   };
-  const launchApp = vi.fn(() => Promise.resolve());
+  // What `launchApp` does: it starts the app, and fails with this error when a test sets one.
+  const launch: { error: Error | null } = { error: null };
+  const launchApp = vi.fn(() =>
+    launch.error === null ? Promise.resolve() : Promise.reject(launch.error),
+  );
   const base = createFakeServices(allCommands, {
     system: createFakeSystem({
       findApps: (query, limit) =>
@@ -218,6 +222,7 @@ function world(
     secret,
     memory,
     launchApp,
+    launch,
     history,
     services,
     stop,
@@ -982,6 +987,18 @@ describe('the memory as the application puts it together: the browser of the use
       expect(answer.speech).not.toMatch(/edge/i);
     },
   );
+
+  // c-sec 032628 F3 (P0): the same for a browser that is there and cannot be started: the card says which, and the words that are spoken do not.
+  it('says the browser that was taught on the card and not in the words that are spoken, when it cannot be started', async () => {
+    const { say, state, launch } = world({ findApps: [EDGE] });
+    state.enabled = true;
+    await say('remember that I prefer Edge');
+    launch.error = new Error('Microsoft Edge could not be started.');
+    const answer = await say('open my browser');
+    expect(titleOf(answer)).toBe("I couldn't open Microsoft Edge");
+    expect(answer.speech).toBe("Sorry, I couldn't open your browser.");
+    expect(answer.speech).not.toMatch(/edge/i);
+  });
 
   // c-win 232603 F1: Opera and Opera GX are two apps, each with its own shortcut: the one that was taught is the one that is opened, through the ranking
   // of the apps as the application does it, and the other one is not what makes it ask which was meant.

@@ -381,7 +381,9 @@ async function launch(
   try {
     await ctx.services.system.launchApp(match.app, ctx.signal);
   } catch (error) {
-    return failureResult(ctx, `open ${name}`, error);
+    const failed = failureResult(ctx, `open ${name}`, error);
+    // The card is for the user and names the program; what is spoken may go to a voice in the cloud, and says "your browser" when the app is the browser that the memory says.
+    return remembered ? { ...failed, speech: "Sorry, I couldn't open your browser." } : failed;
   }
   return {
     cards: [statusCard(ctx, { tone: 'success', icon: 'app', title: `Opening ${name}` })],
