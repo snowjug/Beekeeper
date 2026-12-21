@@ -236,6 +236,15 @@ function appView(
   };
 }
 
+/** The apps that are suggested and that the user has not decided: not for words that they keep an app for, and not an app that they said no to for them. What the page suggests, and what is pointed out in the bar (ME-14). */
+export function undecidedApps(parts: Counted, prefs: readonly PrefState[]): AppSuggestion[] {
+  const stored = new Map(prefs.map((pref) => [prefIdOf(pref), pref]));
+  return appSuggestions(parts).filter((one) => {
+    const earlier = stored.get(`app:${one.subject}`);
+    return !(earlier?.kind === 'app' && (earlier.state === 'on' || sameApp(earlier.app, one.app)));
+  });
+}
+
 /**
  * What the page is shown: what is suggested first, then what the user kept, then what they said no to, each in the same order whatever the order of what was counted was, and no more than a
  * window shows. A preference that the user kept is shown whether or not what it was derived from is still counted.
@@ -247,11 +256,7 @@ export function prefsViewOf(
 ): PrefView[] {
   const stored = new Map(prefs.map((pref) => [prefIdOf(pref), pref]));
   const suggested: PrefView[] = [];
-  for (const one of deriving.suggest === false ? [] : appSuggestions(parts)) {
-    const earlier = stored.get(`app:${one.subject}`);
-    if (earlier?.kind === 'app' && (earlier.state === 'on' || sameApp(earlier.app, one.app))) {
-      continue;
-    }
+  for (const one of deriving.suggest === false ? [] : undecidedApps(parts, prefs)) {
     suggested.push(appView(parts, one.subject, 'suggested', one.app));
   }
   const declined = stored.get('browser');

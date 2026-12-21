@@ -5,8 +5,8 @@ import { APP_KINDS, FOLDER_ROOTS, USAGE_LIMITS } from '../../hive/extras/usage';
 
 const out = <T>() => z.custom<T>();
 
-/** What a request to forget names: the outcomes of tasks, the counters of the apps and the folders, what the user decided, the log of the tidying, or everything that was learned. */
-export const LEARNED_PARTS = ['outcomes', 'usage', 'prefs', 'log', 'all'] as const;
+/** What a request to forget names: the outcomes of tasks, the counters of the apps and the folders, what the user decided, the log of the tidying, what is kept of the pointing out in the bar, or everything that was learned. */
+export const LEARNED_PARTS = ['outcomes', 'usage', 'prefs', 'log', 'suggestions', 'all'] as const;
 
 /** What a request to forget one thing names: an app by its kind and key, or a folder by its place and the names on its path. */
 const ForgottenItemSchema = z.discriminatedUnion('part', [

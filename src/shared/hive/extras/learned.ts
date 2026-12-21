@@ -16,6 +16,12 @@ import {
 } from './prefs';
 import { stampSchema } from './stamps';
 import {
+  noSuggestions,
+  suggestionsViewOf,
+  SuggestionsSchema,
+  type SuggestionsView,
+} from './suggest';
+import {
   canonicalKinds,
   foldInto,
   LogEntrySchema,
@@ -117,6 +123,8 @@ export const LearnedFileSchema = z
     log: z.array(LogEntrySchema).max(TIDY.log).default([]),
     /** When what was learned was last tidied, by the clock of the PC. */
     consolidatedAt: stampSchema.nullable().default(null),
+    /** When Beekeeper pointed out that it noticed something, and what the user said of it (ME-14): no word of anything that was noticed. A document that was written before has none. */
+    suggestions: SuggestionsSchema.default(noSuggestions),
   })
   .strict()
   .refine(
@@ -150,6 +158,7 @@ export function emptyLearned(): LearnedFile {
     prefs: [],
     log: [],
     consolidatedAt: null,
+    suggestions: noSuggestions(),
   };
 }
 
@@ -284,6 +293,8 @@ export interface LearnedView {
   tidy: { at: number | null; log: LogEntry[] };
   /** An older copy of the file could not be removed yet (another program has it open): it holds what was forgotten or tidied away, encrypted with the key that is still in place. */
   leftover: boolean;
+  /** What is kept of the pointing out in the bar (ME-14): whether anything is, whether it is for ever, and when it comes again if it waits. */
+  suggestions: SuggestionsView;
 }
 
 /** What there is to say of a browser when nothing is known of it: none is suggested. */
@@ -296,6 +307,7 @@ export function learnedViewOf(
   },
   file: LearnedFile,
   deriving: Deriving = NO_BROWSER,
+  now: number = Date.now(),
 ): LearnedView {
   return {
     ...view,
@@ -305,6 +317,7 @@ export function learnedViewOf(
     outcomes: outcomesViewOf(file),
     usage: usageViewOf(usageOf(file)),
     prefs: prefsViewOf(usageOf(file), file.prefs, deriving),
+    suggestions: suggestionsViewOf(file.suggestions, now),
   };
 }
 
