@@ -27,6 +27,21 @@ export function AgentCard() {
           ) : undefined
         }
       />
+      {ai.agentEnabled || ai.agentTeamEnabled ? (
+        <ToggleRow
+          label="Let bees help"
+          description="The Queen may hand one part of a task at a time to another bee: the Worker Bee does things on this PC, the Scout Bee looks things up, the Memory Bee tells what you asked Beekeeper to remember, the Doctor Bee finds out what is wrong with a slow PC (when the PC doctor is on). Each bee has only the tools of its job, and the task card shows which bee took each step. Off, the Queen does every step herself."
+          checked={ai.agentTeamEnabled}
+          onChange={(on) => setAi('agentTeamEnabled', on)}
+          below={
+            ai.agentTeamEnabled && !ai.agentEnabled ? (
+              <InlineNotice tone="warning">
+                The bees only help with a task that Beekeeper plans: switch on “Plan tasks” too.
+              </InlineNotice>
+            ) : undefined
+          }
+        />
+      ) : null}
       <SettingRow
         label="Most steps in a task"
         description="A task stops with a message when it needs more steps than this."

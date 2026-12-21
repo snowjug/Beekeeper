@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
@@ -109,6 +109,7 @@ import { createLazyFileFlagsPort } from './system/fileFlags';
 import { createLazyHandlerPort } from './system/handlers';
 import { createInputRelease } from './system/inputRelease';
 import { createLazyNoReplaceMove } from './system/noReplaceMove';
+import { flushWhenTheSessionEnds } from './system/sessionEnd';
 import { createLazyWindowProbe } from './system/windowProbe';
 import { readTaskbarTheme, TrayController } from './tray';
 import { TrayStateMachine } from './trayState';
@@ -118,6 +119,8 @@ import { WakeWordController } from './wake/controller';
 import { AssistantController, displayUnderCursor } from './windows/assistantController';
 import { EdgeGlowController } from './windows/edgeGlow';
 import { WindowManager } from './windows/manager';
+import { createWorkflows } from './workflows/compose';
+import { createElectronConfirm } from './workflows/electronConfirm';
 import { WindowOpeners } from './windows/openers';
 
 const STARTED_AT = Date.now();
@@ -358,6 +361,25 @@ export function bootstrap(mainDir: string): AppContext {
   // (a list that was shown, "forget that", a block that was given to a planner): every start and every end of it is told to the memory.
   privateSession.onChange(() => memory.modeChanged());
 
+  // The workflows (steps that the user kept from a task, which run only when they confirm every step in a window of Windows): off until the user turns them on, kept in a folder of their own. They are made in
+  // stages, because the service needs the Queen: what she is given is made here, the service is made over her below, and the channels are answered last. A private session begins and ends, and a switch turns,
+  // without anything else seeing it between two looks, so every start and end of one and every change of a switch is told to them (below, and in `settings.onChange`).
+  const workflows = createWorkflows({
+    dir: join(paths.userData, 'workflows'),
+    enabled: () => settings.get().workflows.enabled,
+    history: () => settings.get().workflows.history,
+    isPrivate: () => privateSession.isOn(),
+    changed: (view) => windows.send('settings', 'workflows:changed', view),
+    confirm: createElectronConfirm((owner) => windows.get(owner)),
+    newId: randomUUID,
+    newToken: () => randomBytes(32).toString('base64url'),
+    now: Date.now,
+    logger,
+  });
+  privateSession.onChange(() => workflows.modeChanged());
+  // Esc and "stop" close the window in which a workflow is being confirmed, as they stop everything else.
+  stop.register({ id: STOP_OPERATIONS.workflows, cancel: () => workflows.stopped() });
+
   const chat = createChatRunner({
     registry: createRegistry({
       settings: () => settings.get(),
@@ -471,8 +493,8 @@ export function bootstrap(mainDir: string): AppContext {
         },
       active: () => queen?.port.active() ?? false,
     },
-    // A question that waits for a click, a restart that counts down and an action that runs are what a stop ends: "forget that" is their stop too.
-    stoppable: () => confirmations.activeCount() > 0,
+    // A question that waits for a click, a restart that counts down, an action that runs and the window in which a workflow is confirmed are what a stop ends: "forget that" is their stop too.
+    stoppable: () => confirmations.activeCount() > 0 || workflows.confirming(),
     emitStream: (event) => windows.send('assistant', 'assistant:stream', event),
     isPrivate: () => privateSession.isOn(),
     memory: memory.assistant,
@@ -828,16 +850,20 @@ export function bootstrap(mainDir: string): AppContext {
     // holds nothing that matches, gives none), and only to a model on this PC: the chat runner gives them to a provider in the cloud only when
     // it is told that it may.
     memory: (request) => memory.forPlanner(request),
+    // What a task did is kept for a draft of a workflow only while workflows are on, and a run of a workflow starts through her one slot and is put in the history.
+    workflows: workflows.forQueen,
     isPrivate: () => privateSession.isOn(),
     logger,
     newId: randomUUID,
   });
+  workflows.attach(queen);
   registerHiveHandlers({ router, manager: queen.manager });
   // What the doctor offered to a task is let go when the task ends, whichever way it ends.
   queen.manager.onChange((view) => {
     if (isTaskFinished(view.state)) doctor.service.forget(taskScope(view.id));
   });
   memory.handle(router);
+  workflows.handle(router);
   presentTasks({
     manager: queen.manager,
     send: (view) => windows.send('assistant', 'hive:task', view),
@@ -887,6 +913,13 @@ export function bootstrap(mainDir: string): AppContext {
     if (!previous.guardian.readOnly && next.guardian.readOnly) confirmations.cancelChanges();
     // The switch of the memory turned: told to it as well as seen by it, so that off and on again between two looks is not missed.
     if (next.memory.enabled !== previous.memory.enabled) memory.modeChanged();
+    // The same for the workflows, which also have a switch of the history that a run is kept by.
+    if (
+      next.workflows.enabled !== previous.workflows.enabled ||
+      next.workflows.history !== previous.workflows.history
+    ) {
+      workflows.modeChanged();
+    }
     // Switched off: the screen engine is not left running.
     if (previous.ai.driveEnabled && !next.ai.driveEnabled) screenEngine.release();
     // The PC doctor is switched off: what it is doing ends, and nothing that it offered can be taken up after.
@@ -894,6 +927,8 @@ export function bootstrap(mainDir: string): AppContext {
     if (next.general.startWithWindows !== previous.general.startWithWindows) {
       applyLoginItem(next.general.startWithWindows);
     }
+    // The shortcuts are what the settings say: when their file was locked at the start the defaults were registered, and the file that can be read again (this is told when it is) says others.
+    hotkeys.reconcile();
     windows.broadcast('settings:changed', settingsView());
     tray.refresh();
     if (JSON.stringify(next.voice) !== JSON.stringify(previous.voice)) {
@@ -964,6 +999,23 @@ export function bootstrap(mainDir: string): AppContext {
   });
   // The quit that was held once for the program of the screen is not held again.
   let leaving = false;
+  // What the stores still hold back (a write that waits for its debounce, one that waits to be tried again) is written out at the end of the program, and when Windows ends the session (shutdown, restart, log off:
+  // Electron sends no `before-quit` then, and each window is told by `session-end`). They write only what is held back, so that more than once does no harm.
+  const flushStores = (): void => {
+    settings.flushSync();
+    historyStore.flushSync();
+    notesStore.flushSync();
+    timersStore.flushSync();
+    usageStore.flushSync();
+  };
+  flushWhenTheSessionEnds({
+    windows: () => BrowserWindow.getAllWindows(),
+    onWindowCreated: (listener) => {
+      app.on('browser-window-created', (_event, window) => listener(window));
+    },
+    flush: flushStores,
+    logger,
+  });
   app.on('before-quit', (event) => {
     if (leaving) return;
     leaving = true;
@@ -980,11 +1032,7 @@ export function bootstrap(mainDir: string): AppContext {
     circleService.end();
     void ocr.dispose();
     void features?.dispose();
-    settings.flushSync();
-    historyStore.flushSync();
-    notesStore.flushSync();
-    timersStore.flushSync();
-    usageStore.flushSync();
+    flushStores();
     for (const win of BrowserWindow.getAllWindows()) win.removeAllListeners('close');
     tray.destroy();
   });

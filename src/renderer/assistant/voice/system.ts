@@ -674,6 +674,9 @@ export function createVoiceSystem({ bridge, submit, answer, barge }: VoiceSystem
     } catch {
       stop = null;
     }
+    // A stop, or a capture of its own, that came while the words were being classified withdrew them: what was said to a capture that is over is no one's, and is neither sent nor given to the question (an old
+    // answer would advance a task, and an old stop would cancel newer work).
+    if (loop.epoch !== epoch) return;
     if (stop === false) await reply(epoch, text, to);
     else await send(epoch, stop === true ? STOP_REQUEST : text);
   };

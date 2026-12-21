@@ -51,7 +51,7 @@ try {
       continue
     }
     $start = Get-StartMs $process
-    $same = ($null -ne $start) -and ([math]::Abs($start - $want[1]) -le 1) -and ($process.ProcessName -eq $want[2])
+    $same = (Test-SameMoment $start $want[1]) -and ($process.ProcessName -eq $want[2])
     if ($same) {
       $verified.Add($process)
     } else {

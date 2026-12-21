@@ -52,6 +52,8 @@ function Get-GapCode {
     if ($type -eq 'System.UnauthorizedAccessException') { return 'denied' }
     if ($type -eq 'System.ComponentModel.Win32Exception' -and $current.NativeErrorCode -eq 5) { return 'denied' }
     if ($type -eq 'System.TimeoutException') { return 'timeout' }
+    # A PC that does not have what is asked (there is no registry or no COM where this runs) is not a PC that refused.
+    if ($type -eq 'System.PlatformNotSupportedException' -or $type -eq 'System.NotSupportedException') { return 'unsupported' }
     if ($type -eq 'System.Management.ManagementException') {
       $word = Get-WmiGapCode ([string]$current.ErrorCode)
       if ($word -ne 'failed') { return $word }
@@ -110,6 +112,15 @@ function Get-StartMs {
   }
 }
 
+# Whether a process began at the moment that it was measured at, in epoch milliseconds. A moment that was read twice may differ by one millisecond (Windows says it to
+# the tenth of a microsecond and it is rounded down: the same moment, written twice, is the same to within one), and a process that began at another moment than that
+# is another process, whatever its id. A moment that is not known (Get-StartMs gave null) is no moment that was measured.
+function Test-SameMoment {
+  param($Start, $Measured)
+  if ($null -eq $Start -or $null -eq $Measured) { return $false }
+  return [math]::Abs([long]$Start - [long]$Measured) -le 1
+}
+
 # Text that came as hexadecimal digits (a name: so that nothing in it is read as a part of the command line), two digits for each byte of its UTF-8. Null when it is
 # not that.
 function ConvertFrom-HexText {
@@ -124,4 +135,94 @@ function ConvertFrom-HexText {
   } catch {
     return $null
   }
+}
+
+# ---- The network (doctor-network) -------------------------------------------------------------------------------------------------------------------------------------
+# What these say is a word of a closed list: the name of an adapter, the name of a network, an address, the name of a server and the text of a proxy setting are read
+# to be told apart and are never printed.
+
+# What kind of connection a network adapter makes, from the name of its type (System.Net.NetworkInformation.NetworkInterfaceType) and its description: "wifi", "ethernet",
+# "other" (a mobile modem), or $null for what is no real adapter of this PC (a loopback, a tunnel, a virtual switch, a Bluetooth link, a link of a VPN).
+function Get-AdapterKind {
+  param([string]$Type, [string]$Description)
+  if ([System.Text.RegularExpressions.Regex]::IsMatch($Description, 'virtual|vmware|virtualbox|hyper-v|vethernet|tap-windows|\btap\b|tunnel|wintun|wireguard|vpn|bluetooth|loopback|npcap|pseudo|miniport|teredo|isatap|6to4|docker|wsl', 'IgnoreCase')) { return $null }
+  if ($Type -eq 'Wireless80211') { return 'wifi' }
+  if ($Type -eq 'Ethernet' -or $Type -eq 'GigabitEthernet' -or $Type -eq 'FastEthernetT' -or $Type -eq 'FastEthernetFx' -or $Type -eq 'Ethernet3Megabit') { return 'ethernet' }
+  if ($Type -eq 'Wwanpp' -or $Type -eq 'Wwanpp2' -or $Type -eq 'Wman') { return 'other' }
+  return $null
+}
+
+# Whether an adapter has an address that a network gave it ("assigned"), only one that it made up for itself because no network gave it one ("self": 169.254.x.x), or none.
+# An address of the link alone (fe80::), of the loopback, or one that is all zeros is no address of a network.
+function Get-AddressState {
+  param($Addresses)
+  $self = $false
+  foreach ($address in $Addresses) {
+    $bytes = $address.GetAddressBytes()
+    if ($bytes.Length -eq 4) {
+      if ($bytes[0] -eq 0 -or $bytes[0] -eq 127) { continue }
+      if ($bytes[0] -eq 169 -and $bytes[1] -eq 254) { $self = $true; continue }
+      return 'assigned'
+    }
+    if ($bytes.Length -eq 16) {
+      if ($address.IsIPv6LinkLocal -or $address.IsIPv6SiteLocal -or $address.IsIPv6Multicast -or [System.Net.IPAddress]::IsLoopback($address) -or $address.Equals([System.Net.IPAddress]::IPv6Any)) { continue }
+      return 'assigned'
+    }
+  }
+  if ($self) { return 'self' }
+  return 'none'
+}
+
+# Whether an adapter has a way out of its own network: one of its gateways is an address that is not all zeros.
+function Test-HasGateway {
+  param($Gateways)
+  foreach ($gateway in $Gateways) {
+    foreach ($byte in $gateway.GetAddressBytes()) {
+      if ($byte -ne 0) { return $true }
+    }
+  }
+  return $false
+}
+
+# The servers that a public service runs for anyone: they say "public" and not "other". The list is short on purpose; a server that is not on it is "other".
+$script:PublicDnsServers = @(
+  '8.8.8.8', '8.8.4.4', '1.1.1.1', '1.0.0.1', '9.9.9.9', '149.112.112.112', '208.67.222.222', '208.67.220.220', '94.140.14.14', '94.140.15.15',
+  '2001:4860:4860::8888', '2001:4860:4860::8844', '2606:4700:4700::1111', '2606:4700:4700::1001', '2620:fe::fe', '2620:fe::9'
+)
+
+# Whose name servers an adapter uses: "router" (one of them is one of its own gateways: the usual), "public", "other" or "none". Windows puts the site-local servers
+# (fec0:0:0:ffff::1) on an adapter that has none of its own: they are no servers.
+function Get-DnsKind {
+  param($Servers, $Gateways)
+  $count = 0
+  $public = $false
+  foreach ($server in $Servers) {
+    if ($server.AddressFamily -eq 'InterNetworkV6' -and $server.IsIPv6SiteLocal) { continue }
+    $count++
+    foreach ($gateway in $Gateways) {
+      if ($server.Equals($gateway)) { return 'router' }
+    }
+    if ($script:PublicDnsServers -contains $server.ToString()) { $public = $true }
+  }
+  if ($count -eq 0) { return 'none' }
+  if ($public) { return 'public' }
+  return 'other'
+}
+
+# What Windows says that a connection reaches, from the flags of INetworkListManager.GetConnectivity (NLM_CONNECTIVITY): "internet" (IPv4 0x40, IPv6 0x400), "local" (the
+# subnet or the local network of either: 0x10, 0x20, 0x100, 0x200) or "none" (not connected, or connected with no traffic).
+function ConvertTo-ConnectivityWord {
+  param([int]$Flags)
+  if (($Flags -band 0x440) -ne 0) { return 'internet' }
+  if (($Flags -band 0x330) -ne 0) { return 'local' }
+  return 'none'
+}
+
+# Whether the programs of this user go through a proxy, from the values of the Internet Settings of the user: "manual" (a proxy server that was set by hand, and is on),
+# "script" (an address of a script of configuration is set), or "none". What the server is called is not read into the answer.
+function ConvertTo-ProxyWord {
+  param($Enabled, $Server, $ConfigUrl)
+  if ($null -ne $Enabled -and [long]$Enabled -ne 0 -and $Server -is [string] -and $Server.Trim().Length -gt 0) { return 'manual' }
+  if ($ConfigUrl -is [string] -and $ConfigUrl.Trim().Length -gt 0) { return 'script' }
+  return 'none'
 }

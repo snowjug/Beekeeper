@@ -41,6 +41,77 @@ const programsReply = {
 
 const signal = (): AbortSignal => new AbortController().signal;
 
+const networkReply = {
+  takenAt: NOW,
+  adapters: [
+    { kind: 'wifi', up: true, speed: 300, address: 'assigned', gateway: true, dns: 'router' },
+    { kind: 'ethernet', up: false, speed: null, address: 'none', gateway: false, dns: 'none' },
+  ],
+  connectivity: 'local',
+  proxy: 'none',
+  gaps: [],
+};
+
+describe('the reader of the network', () => {
+  it('runs its helper with nothing to look at, tells what it says, and holds it to a time', async () => {
+    const { runner, calls } = fakeRunner(() => networkReply);
+    const reading = await createCollectors({ runner, now: () => NOW, selfPid: 777 }).network(
+      signal(),
+    );
+    expect(reading).toMatchObject({
+      status: 'ok',
+      data: {
+        connectivity: 'local',
+        adapters: [
+          { kind: 'wifi', up: true, speedMbps: 300 },
+          { kind: 'ethernet', up: false },
+        ],
+      },
+    });
+    expect(calls.map((call) => [call.script, call.args])).toEqual([['doctor-network', {}]]);
+    expect(calls[0]?.options.timeoutMs).toBeGreaterThan(5000);
+  });
+
+  it.each([
+    ['unsupported', 'unsupported'],
+    ['timeout', 'timeout'],
+    ['not-found', 'unavailable'],
+    ['failed', 'failed'],
+  ] as const)(
+    'tells a helper that failed with %s as a gap of the network: %s',
+    async (code, gap) => {
+      const { runner } = fakeRunner(() => {
+        throw new SystemError(code, 'The "doctor-network" helper failed: \\\\PC\\share');
+      });
+      expect(
+        await createCollectors({ runner, now: () => NOW, selfPid: 1 }).network(signal()),
+      ).toEqual({ status: 'gap', gap: { part: 'network', code: gap } });
+    },
+  );
+
+  it('tells a reply that names an adapter as invalid, and never says what it said', async () => {
+    const { runner } = fakeRunner(() => ({
+      ...networkReply,
+      adapters: [{ ...networkReply.adapters[0], name: 'Intel(R) Wi-Fi 6 AX201' }],
+    }));
+    const reading = await createCollectors({ runner, now: () => NOW, selfPid: 1 }).network(
+      signal(),
+    );
+    expect(reading).toEqual({ status: 'gap', gap: { part: 'network', code: 'invalid' } });
+    expect(JSON.stringify(reading)).not.toContain('Intel');
+  });
+
+  it('is stopped before it begins when the work was stopped, and runs nothing', async () => {
+    const { runner, calls } = fakeRunner(() => networkReply);
+    const stopped = new AbortController();
+    stopped.abort(new Error('stop'));
+    expect(
+      await createCollectors({ runner, now: () => NOW, selfPid: 1 }).network(stopped.signal),
+    ).toEqual({ status: 'gap', gap: { part: 'network', code: 'stopped' } });
+    expect(calls).toEqual([]);
+  });
+});
+
 describe('the readers', () => {
   it('run the helper of each reading, for a short sample, and leave out the program that started it', async () => {
     const { runner, calls } = fakeRunner(({ script }) =>
@@ -180,6 +251,7 @@ describe('the fix', () => {
     ['a program that is Beekeeper, whatever the case', request({ name: 'BEEKEEPER' })],
     ['a process of this program', request({ members: [{ pid: 43, startedAt: 5 }] })],
     ['a force of the shell', request({ name: 'explorer', mode: 'force' })],
+    ['the shell, asked politely', request({ name: 'Explorer', mode: 'polite' })],
     ['no process', request({ members: [] })],
     [
       'more processes than a reading holds',
@@ -205,7 +277,7 @@ describe('the fix', () => {
     expect(logger.warn).toHaveBeenCalled();
   });
 
-  it('may ask the shell to close politely: only ending it by force is refused', async () => {
+  it('does not ask the shell to close either, though the commands may: what the doctor found by a figure is not what the user said', async () => {
     const { runner, calls } = fakeRunner(() => ({
       verified: 1,
       ended: 1,
@@ -214,10 +286,12 @@ describe('the fix', () => {
       gone: 0,
     }));
     const ports = createFixPorts({ runner, policy, logger: createFakeLogger() });
-    expect(
-      await ports.closePrograms(request({ name: 'explorer', mode: 'polite' }), signal()),
-    ).toEqual({ status: 'closed' });
-    expect(calls).toHaveLength(1);
+    for (const mode of ['polite', 'force'] as const) {
+      expect(await ports.closePrograms(request({ name: 'explorer', mode }), signal())).toEqual({
+        status: 'denied',
+      });
+    }
+    expect(calls).toEqual([]);
   });
 
   it('is told as nothing done where PowerShell cannot run, and as not known for any other failure, so that the doctor says so', async () => {
@@ -256,8 +330,9 @@ describe('the rules for what may be done to a program', () => {
     }
   });
 
-  it('let the shell be asked to close but never ended by force', () => {
-    expect(policy.protectedName('explorer')).toBe(false);
+  it('keep the desktop shell out of what is offered at all, and never let it be ended by force', () => {
+    expect(policy.protectedName('explorer')).toBe(true);
+    expect(policy.protectedName('Explorer')).toBe(true);
     expect(policy.noForce('Explorer')).toBe(true);
     expect(policy.noForce('chrome')).toBe(false);
   });

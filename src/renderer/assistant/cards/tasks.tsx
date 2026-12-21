@@ -4,10 +4,13 @@ import {
   isTaskFinished,
   MAX_AMENDMENT_CHARS,
   MAX_ANSWER_CHARS,
+  type AgentState,
+  type AgentView,
   type StepState,
   type TaskState,
   type TaskView,
 } from '@shared/hive/task';
+import type { WorkflowSaveTaskRefusal } from '@shared/hive/workflowPage';
 import { Button } from '@renderer/components/Button';
 import { Icon, type IconName } from '@renderer/components/Icon';
 import { useController } from '../context';
@@ -58,15 +61,75 @@ export function elapsedText(from: number, at: number): string {
   return `+${Math.floor(seconds / 60)}m ${String(seconds % 60).padStart(2, '0')}s`;
 }
 
+/** The bee that took a step, by its name, when the step was not the Queen's own. */
+function beeOf(task: TaskView, agent: string | undefined): AgentView | undefined {
+  return agent === undefined ? undefined : task.agents?.find((bee) => bee.id === agent);
+}
+
 /** The one line that says what is going on right now. */
 export function statusLine(task: TaskView): string {
   if (isTaskFinished(task.state)) return '';
-  const running = task.steps.find((step) => step.state === 'running');
+  // The newest step that runs: while a bee takes a part, the Queen's line that handed it over runs as well, and it is the bee's step that is going on.
+  const running = task.steps.findLast((step) => step.state === 'running');
   if (task.question !== undefined) return 'Waiting for your answer';
   if (task.state === 'paused') {
     return running === undefined ? 'Paused. Nothing is running.' : 'Pausing after this step...';
   }
-  return running === undefined ? 'Thinking...' : running.summary;
+  if (running === undefined) return 'Thinking...';
+  // A step that a bee takes says which bee takes it.
+  const bee = beeOf(task, running.agent);
+  return bee === undefined ? running.summary : `${bee.name}: ${running.summary}`;
+}
+
+/** What the state of a bee is called, for people who do not see its mark. */
+const AGENT_WORDS: Record<AgentState, string> = {
+  working: 'Working',
+  done: 'Done',
+  failed: 'Did not finish',
+  stopped: 'Stopped',
+};
+
+function BeeMark({ state }: { state: AgentState }) {
+  if (state === 'working') {
+    return (
+      <span aria-hidden className="flex h-4 w-4 items-center justify-center">
+        <span className="h-2 w-2 animate-pulse rounded-full bg-accent" />
+      </span>
+    );
+  }
+  const { icon, tone } =
+    state === 'done'
+      ? ({ icon: 'check', tone: 'text-success' } as const)
+      : state === 'failed'
+        ? ({ icon: 'warning', tone: 'text-danger' } as const)
+        : ({ icon: 'stop', tone: 'text-fg-muted' } as const);
+  return (
+    <span aria-hidden className={`flex h-4 w-4 items-center justify-center ${tone}`}>
+      <Icon name={icon} size={13} />
+    </span>
+  );
+}
+
+/** The bees that took a part of the task, in the order that they were asked, and where each stands: fixed words and numbers, never what a bee was asked or said. */
+function Bees({ task }: { task: TaskView }) {
+  if (task.agents === undefined || task.agents.length === 0) return null;
+  return (
+    <ul aria-label="Bees" className="mt-2 flex flex-wrap gap-1.5">
+      {task.agents.map((bee) => (
+        <li
+          key={bee.id}
+          className="inline-flex items-center gap-1.5 rounded-control bg-raised px-2.5 py-1 text-[12.5px] text-fg"
+        >
+          <BeeMark state={bee.state} />
+          <span className="font-medium">{bee.name}</span>
+          <span className="sr-only">: {AGENT_WORDS[bee.state]}, </span>
+          <span className="text-fg-muted tabular-nums">
+            {bee.steps} {bee.steps === 1 ? 'step' : 'steps'}
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
 }
 
 function StepMark({ state }: { state: StepState }) {
@@ -102,23 +165,31 @@ function Timeline({ task }: { task: TaskView }) {
       </button>
       {open ? (
         <ol aria-label="Steps" className="mt-1.5 space-y-1.5">
-          {task.steps.map((step) => (
-            <li key={step.id} className="flex items-start gap-2 text-[13px] text-fg">
-              <StepMark state={step.state} />
-              <span className="min-w-0 flex-1 break-words" data-selectable="true">
-                <span className="sr-only">{STEP_WORDS[step.state]}: </span>
-                {step.summary}
-                {step.detail === undefined ? null : (
-                  <span className="mt-0.5 block text-[12px] text-fg-muted [overflow-wrap:anywhere]">
-                    {step.detail}
-                  </span>
-                )}
-              </span>
-              <span className="shrink-0 text-[12px] text-fg-faint tabular-nums">
-                {elapsedText(task.startedAt, step.at)}
-              </span>
-            </li>
-          ))}
+          {task.steps.map((step) => {
+            const bee = beeOf(task, step.agent);
+            return (
+              <li key={step.id} className="flex items-start gap-2 text-[13px] text-fg">
+                <StepMark state={step.state} />
+                <span className="min-w-0 flex-1 break-words" data-selectable="true">
+                  <span className="sr-only">{STEP_WORDS[step.state]}: </span>
+                  {bee === undefined ? null : (
+                    <span className="mr-1.5 rounded-control bg-raised px-1.5 py-0.5 text-[11.5px] font-medium text-fg-muted">
+                      {bee.name}
+                    </span>
+                  )}
+                  {step.summary}
+                  {step.detail === undefined ? null : (
+                    <span className="mt-0.5 block text-[12px] text-fg-muted [overflow-wrap:anywhere]">
+                      {step.detail}
+                    </span>
+                  )}
+                </span>
+                <span className="shrink-0 text-[12px] text-fg-faint tabular-nums">
+                  {elapsedText(task.startedAt, step.at)}
+                </span>
+              </li>
+            );
+          })}
         </ol>
       ) : null}
     </div>
@@ -203,6 +274,95 @@ function Question({
         {listening ? 'Done speaking' : 'Answer by voice'}
       </Button>
     </form>
+  );
+}
+
+/**
+ * What the card says of a task that was not kept as a workflow, for each answer of the closed list. Nothing is said when the user did not go on in the window of Windows: they pressed Cancel and know it.
+ * None of it repeats a word that the task or a failure wrote.
+ */
+export const KEEP_WORDS: Readonly<Record<WorkflowSaveTaskRefusal, string | null>> = {
+  off: 'Workflows are off, so the task was not kept. Turn them on in Settings > Workflows.',
+  private: 'A private session is on, so the task was not kept.',
+  busy: 'A window that asks you something is open already, so the task was not kept.',
+  'no-task': 'This task can no longer be kept as a workflow.',
+  nothing: 'Nothing that this task did can be in a workflow.',
+  'not-runnable': 'This task would not run as a workflow, so it was not kept.',
+  'too-long': 'This workflow is too long to confirm in the windows of Windows, so it was not kept.',
+  declined: null,
+  changed: 'What you were asked about is not what is there any more, so the task was not kept.',
+  full: 'You have as many workflows as Beekeeper keeps. Delete one in Settings > Workflows first.',
+  unreadable: 'The file of your workflows cannot be read right now, so the task was not kept.',
+  failed: 'The task could not be written to your disk, so it was not kept.',
+  unknown: 'It is not known whether the task was kept. Look in Settings > Workflows.',
+  unavailable: 'Something went wrong, so the task was not kept.',
+};
+
+/**
+ * Keeps a task that went well as a workflow. The card only names itself: the main process makes the draft from what it kept of the task, shows every step in a window of Windows and keeps it only when the
+ * user confirms there, so this card says that the window is waiting, and afterwards whether it was kept. It has the button only for a task that the main process says can be kept (`saveable`).
+ */
+function KeepAsWorkflow({ taskId }: { taskId: string }) {
+  const controller = useController();
+  const [waiting, setWaiting] = useState(false);
+  const [kept, setKept] = useState(false);
+  const [said, setSaid] = useState<string | null>(null);
+  const [back, setBack] = useState(false);
+  const button = useRef<HTMLButtonElement>(null);
+
+  // The window of Windows had the focus while it was open: it goes back to the button once the card has drawn it enabled again (a disabled button cannot take it).
+  useEffect(() => {
+    if (!back) return;
+    const target = button.current;
+    if (target !== null && !target.disabled) target.focus();
+    setBack(false);
+  }, [back]);
+
+  const keep = async (): Promise<void> => {
+    setWaiting(true);
+    setSaid(null);
+    try {
+      const answer = await controller.keepTask(taskId);
+      if (answer.ok) setKept(true);
+      else setSaid(KEEP_WORDS[answer.reason]);
+    } finally {
+      setWaiting(false);
+      setBack(true);
+    }
+  };
+
+  return (
+    <div className="mt-2.5 flex flex-col gap-1.5">
+      {kept ? null : (
+        <div className="flex">
+          <Button
+            ref={button}
+            size="sm"
+            variant="ghost"
+            icon="bolt"
+            disabled={waiting}
+            onClick={() => void keep()}
+          >
+            Keep as a workflow
+          </Button>
+        </div>
+      )}
+      {waiting ? (
+        <p role="status" className="text-[12px] text-fg-muted">
+          Waiting for you in the window of Windows that shows the steps.
+        </p>
+      ) : null}
+      {kept ? (
+        <p role="status" className="text-[12.5px] text-fg-muted">
+          Kept as a workflow. You find it in Settings &gt; Workflows.
+        </p>
+      ) : null}
+      {said === null || waiting ? null : (
+        <p role="status" className="text-[12.5px] text-fg-muted">
+          {said}
+        </p>
+      )}
+    </div>
   );
 }
 
@@ -307,6 +467,7 @@ export function TaskCardView({ card, index }: { card: TaskCard; index: number })
           {status}
         </p>
       )}
+      <Bees task={task} />
       {task.said === undefined || task.said.length === 0 || finished ? null : (
         // What the Queen said with her calls: text from a model, shown as text. The bar announces the newest of it.
         <div className="mt-2 space-y-1.5 border-l-2 border-accent/60 pl-3">
@@ -358,6 +519,7 @@ export function TaskCardView({ card, index }: { card: TaskCard; index: number })
           <ChangeRequest taskId={task.id} />
         </div>
       )}
+      {finished && task.saveable === true ? <KeepAsWorkflow taskId={task.id} /> : null}
       {task.model === undefined ? null : (
         <p className="mt-2 text-[12px] text-fg-faint [overflow-wrap:anywhere]">
           Planned by {task.model}

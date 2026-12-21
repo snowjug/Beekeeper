@@ -2527,6 +2527,61 @@ describe('what a task that succeeded did, kept for the draft of a workflow', () 
       expect(manager.recordOf(id)).toBeNull();
     });
 
+    // Critique of the design of P6-F, v2.1 decision 4: saving a task is a button on its card, and the card says that there is a record to make the draft from.
+    describe('the card of a task says that it can be kept as a workflow', () => {
+      it('only when a record of it is kept: a task of the Queen that went well, admitted while workflows were on, not private, and not before it ends', async () => {
+        const { manager, heldAt, id, views } = await finished();
+        expect(manager.current()?.saveable).toBeUndefined();
+        heldAt(0).release();
+        await manager.idle();
+        expect(manager.list()[0]).toMatchObject({ id, state: 'succeeded', saveable: true });
+        expect(views.filter((view) => view.saveable === true)).toHaveLength(1);
+        expect(views.at(-1)).toMatchObject({ id, state: 'succeeded', saveable: true });
+        expect(manager.recordOf(id)).not.toBeNull();
+      });
+
+      it.each([
+        ['admitted while workflows were off', { capture: false }],
+        ['in a manager that is not told about workflows', { capture: 'unwired' }],
+      ] as const)('does not for a task %s', async (_what, options) => {
+        const { manager, heldAt, views } = await finished(options);
+        heldAt(0).release();
+        await manager.idle();
+        expect(manager.list()[0]).toMatchObject({ state: 'succeeded' });
+        expect(manager.list()[0]?.saveable).toBeUndefined();
+        expect(views.some((view) => view.saveable !== undefined)).toBe(false);
+      });
+
+      it('does not for a task that did not go well, nor for one that was stopped, nor for one of a private session', async () => {
+        const failing = setup({
+          turns: [[call('open_app', {}, 'a'), done]],
+          runTool: () => Promise.reject(new Error('it broke')),
+        });
+        failing.begin('open word');
+        await failing.manager.idle();
+        expect(failing.manager.list()[0]).toMatchObject({ state: 'failed' });
+        expect(failing.manager.list()[0]?.saveable).toBeUndefined();
+        expect(failing.views.some((view) => view.saveable !== undefined)).toBe(false);
+
+        const stopping = setup({ turns: TURNS });
+        const stopped = stopping.begin('open word');
+        await tick();
+        stopping.manager.control(stopped, 'cancel');
+        stopping.heldAt(0).release();
+        await stopping.manager.idle();
+        expect(stopping.manager.list()[0]).toMatchObject({ state: 'cancelled' });
+        expect(stopping.views.some((view) => view.saveable !== undefined)).toBe(false);
+
+        const hidden = setup({ turns: TURNS, isPrivate: true });
+        hidden.begin('open word');
+        await tick();
+        hidden.heldAt(0).release();
+        await hidden.manager.idle();
+        expect(hidden.manager.list()).toEqual([]);
+        expect(hidden.views.some((view) => view.saveable !== undefined)).toBe(false);
+      });
+    });
+
     it('keeps what a task that began after the change keeps, as before', async () => {
       const { manager, begin, heldAt } = setup({ turns: TURNS });
       manager.captureChanged();

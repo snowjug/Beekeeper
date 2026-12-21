@@ -190,7 +190,7 @@ const CAPABILITY_QUESTIONS: Readonly<Record<Capability, string>> = {
   clipboard: 'Let Beekeeper read your clipboard for this task?',
   files: 'Let Beekeeper read files for this task?',
   diagnostics:
-    'Let Beekeeper look at the programs, startup items, services and error log of this PC for this task, and tell the AI model that plans it what it finds?',
+    'Let Beekeeper look at what runs on this PC for this task, and tell the AI model that plans it what it finds?',
 };
 
 const CAPABILITY_NOTES: Readonly<Record<Capability, string>> = {
@@ -304,7 +304,8 @@ function promptFor(action: ActionRequest, decision: Decision, agent?: string): A
   // that is risky on its own) is a question about the step, which says that the permission goes with it.
   if (decision.capability !== undefined && decision.code === 'capability-ask') {
     return {
-      title: singleLine(who(CAPABILITY_QUESTIONS[decision.capability]), 140),
+      // The question about a permission is words of ours and is never cut: only the name of the bee is put in front of it.
+      title: who(CAPABILITY_QUESTIONS[decision.capability]),
       detail: singleLine(`${action.summary} ${decision.message}`, DETAIL_CHARS),
       confirmLabel: 'Allow',
       danger: false,
@@ -321,7 +322,8 @@ function promptFor(action: ActionRequest, decision: Decision, agent?: string): A
     ...(action.detail === undefined ? [] : [singleLineEnds(action.detail, room)]),
   ].join(' ');
   return {
-    title: singleLine(who(action.summary), 140),
+    // The words of the step are cut to the room of a title, and the name of the bee is put in front of what is left: it never takes room from them.
+    title: who(singleLine(action.summary, 140)),
     detail: singleLine(detail, DETAIL_CHARS),
     confirmLabel: 'Allow',
     danger: decision.risk === 'high' || decision.risk === 'critical',

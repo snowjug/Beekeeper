@@ -19,6 +19,7 @@ describe('settingsOf', () => {
   it('names each setting that a patch holds by its section and its key', () => {
     expect(settingsOf(patchOf('memory', 'enabled', true))).toEqual(['memory.enabled']);
     expect(settingsOf(patchOf('guardian', 'readOnly', true))).toEqual(['guardian.readOnly']);
+    expect(settingsOf(patchOf('workflows', 'enabled', true))).toEqual(['workflows.enabled']);
   });
 
   it('names every key of every section that the patch holds, and nothing that it does not', () => {
@@ -79,6 +80,20 @@ describe('applyPatch', () => {
     const cloud = applyPatch(on, patchOf('memory', 'useWithCloud', true));
     expect(cloud.memory).toEqual({ enabled: true, useWithCloud: true });
     expect(view.memory).toEqual({ enabled: false, useWithCloud: false });
+  });
+});
+
+describe('applyPatch, for the switches of the workflows', () => {
+  it('applies one switch at a time, and sends nothing for what is already so', () => {
+    const view = makeView();
+    expect(view.workflows).toEqual({ enabled: false, history: false, offers: false });
+    const on = applyPatch(view, patchOf('workflows', 'enabled', true));
+    expect(on.workflows).toEqual({ enabled: true, history: false, offers: false });
+    const history = applyPatch(on, patchOf('workflows', 'history', true));
+    expect(history.workflows).toEqual({ enabled: true, history: true, offers: false });
+    expect(view.workflows.enabled).toBe(false);
+    expect(isNoopPatch(on, patchOf('workflows', 'enabled', true))).toBe(true);
+    expect(isNoopPatch(view, patchOf('workflows', 'enabled', true))).toBe(false);
   });
 });
 

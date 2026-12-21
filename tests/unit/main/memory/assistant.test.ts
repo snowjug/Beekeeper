@@ -13,6 +13,7 @@ import {
 import { MemoryAssistant } from '../../../../src/main/memory/assistant';
 import type { MemoryGuard, MemoryStorePort } from '../../../../src/main/memory/ports';
 import { parseMemoryRequest, type MemoryRequest } from '../../../../src/main/memory/grammar';
+import { propertyAsync } from '../../support/property';
 
 /**
  * A store that keeps its memories in a list, and that any call may be made to refuse. It has no `edit`: the assistant is given a store
@@ -1730,5 +1731,212 @@ describe('MemoryAssistant: "forget that" after an answer that is about no memory
     const forgotten = await say('forget that');
     expect(statusOf(forgotten?.cards ?? []).title).toBe('Forgotten');
     expect(texts(store)).toEqual([]);
+  });
+});
+
+// c-adv 142029 F1 (P0), the third of one kind (c-adv 072510 F1, c-cor 083709 F1): a forget by a number that was refused (no number on the list, or no list) said so and left "that" about the memory that
+// was kept last, and "forget that" then forgot it, though the user had never spoken of it. "That" is about what the last answer named, and nothing else: this is made for every answer in one place, and not
+// where each of them is made, so that no answer, today's or one that is added, can leave "that" as an earlier one made it.
+describe('MemoryAssistant: "forget that" is about what the last answer named (c-adv 142029 F1)', () => {
+  const texts = (store: { items: MemoryItem[] }): string[] => store.items.map((item) => item.text);
+
+  it.each([false, true])(
+    'a forget by a number that is not there leaves "that" about nothing, whether a list was shown before the memory was kept (%s)',
+    async (listShown) => {
+      const { store, say } = setup();
+      await say('remember that my dog is Bo');
+      if (listShown) await say('what do you remember');
+      await say('remember that my cat is Mo');
+      const failed = await say('forget number 2');
+      expect(failed?.cards[0]).toMatchObject({
+        title: listShown ? 'There is no number 2' : 'Which one?',
+      });
+      expect(await say('forget that')).toBeNull();
+      expect(texts(store)).toEqual(['my dog is Bo', 'my cat is Mo']);
+      expect(store.calls.filter((call) => call.startsWith('forget '))).toEqual([]);
+    },
+  );
+
+  it('keeps the numbers of the list that was shown good after a number that is not on it: the corrected number forgets what the list showed', async () => {
+    const { store, say } = setup();
+    store.add('my dog is Bo');
+    await say('what do you remember');
+    await say('remember that my cat is Mo');
+    expect(statusOf((await say('forget number 7'))?.cards ?? []).title).toBe(
+      'There is no number 7',
+    );
+    expect(statusOf((await say('forget number 1'))?.cards ?? []).title).toBe('Forgotten');
+    expect(texts(store)).toEqual(['my cat is Mo']);
+  });
+
+  it.each([
+    ['a number', 'forget number 1'],
+    ['the button of a card', 'forget memory memory-0001 version 1'],
+  ])(
+    'a forget by %s that read-only mode refused leaves "that" about nothing once it is over',
+    async (_how, words) => {
+      const { store, readOnly, say } = setup();
+      await say('remember that my dog is Bo');
+      await say('what do you remember');
+      await say('remember that my cat is Mo');
+      readOnly.on = true;
+      expect(statusOf((await say(words))?.cards ?? []).title).toBe('Read-only mode is on');
+      readOnly.on = false;
+      expect(await say('forget that')).toBeNull();
+      expect(texts(store)).toEqual(['my dog is Bo', 'my cat is Mo']);
+    },
+  );
+
+  it('keeps what "that" meant when the request that was refused was stopped: its answer was never shown', async () => {
+    const { store, say } = setup();
+    await say('remember that my dog is Bo');
+    await say('remember that my cat is Mo');
+    const stopped = new AbortController();
+    stopped.abort();
+    await say('forget number 3', AT, stopped.signal);
+    expect(statusOf((await say('forget that'))?.cards ?? []).title).toBe('Forgotten');
+    expect(texts(store)).toEqual(['my dog is Bo']);
+  });
+
+  it('does not tell the stop that a change has begun for an answer that changes nothing', async () => {
+    const { assistant } = setup();
+    let began = 0;
+    for (const words of ['remember that', 'forget everything', 'forget number 4']) {
+      const request = parseMemoryRequest(words);
+      if (request === null) throw new Error(`not a request to the memory: ${words}`);
+      await assistant.answer(request, AT, undefined, () => {
+        began += 1;
+      });
+    }
+    expect(began).toBe(0);
+  });
+
+  // The rules of "that", written again as a model and held to every order of requests: what was kept last, or the list that was shown after it, and nothing that a refused or an
+  // unrelated answer came between; the numbers are those of the list that was shown last, until something is forgotten.
+  describe('over any order of requests', () => {
+    propertyAsync(
+      'forgets with "that" or by a number exactly what the model says, and never anything else',
+      async (random) => {
+        const { store, readOnly, say } = setup();
+        let counter = 0;
+        let kept = 0;
+        const model = {
+          listed: null as { ids: string[]; order: number } | null,
+          touched: null as { ids: string[]; order: number } | null,
+        };
+        const expectedIds = new Set<string>();
+        const operations = random.int(6, 40);
+        for (let step = 0; step < operations; step += 1) {
+          const operation = random.pick([
+            'remember',
+            'remember',
+            'show',
+            'show',
+            'number',
+            'number',
+            'that',
+            'that',
+            'refused',
+            'all',
+            'exact',
+            'readOnly',
+          ] as const);
+          const label = `step ${step}: ${operation}`;
+          switch (operation) {
+            case 'remember': {
+              kept += 1;
+              const said = await say(`remember that I keep thing ${kept}`);
+              if (readOnly.on) {
+                counter += 1;
+                model.touched = { ids: [], order: counter };
+                expect(statusOf(said?.cards ?? []).title, label).toBe('Read-only mode is on');
+              } else {
+                const item = store.items.at(-1);
+                if (item === undefined) throw new Error(`${label}: nothing was kept`);
+                expectedIds.add(item.id);
+                counter += 1;
+                model.touched = { ids: [item.id], order: counter };
+              }
+              break;
+            }
+            case 'show': {
+              await say('what do you remember');
+              const newest = [...store.items].reverse().slice(0, 10);
+              if (newest.length === 0) {
+                model.listed = null;
+                model.touched = null;
+              } else {
+                counter += 1;
+                model.listed = { ids: newest.map((item) => item.id), order: counter };
+              }
+              break;
+            }
+            case 'number': {
+              const number = random.int(0, 12);
+              await say(`forget number ${number}`);
+              const chosen = readOnly.on ? undefined : model.listed?.ids[number - 1];
+              if (chosen !== undefined) {
+                expectedIds.delete(chosen);
+                model.listed = null;
+                model.touched = null;
+              } else {
+                counter += 1;
+                model.touched = { ids: [], order: counter };
+              }
+              break;
+            }
+            case 'that': {
+              const list = model.listed;
+              const one = model.touched;
+              const shown = list !== null && (one === null || list.order > one.order) ? list : one;
+              const answer = await say('forget that');
+              if (shown === null || shown.ids.length === 0) {
+                expect(answer, label).toBeNull();
+              } else if (readOnly.on || shown.ids.length > 1) {
+                expect(answer, label).not.toBeNull();
+              } else {
+                expect(statusOf(answer?.cards ?? []).title, label).toBe('Forgotten');
+                expectedIds.delete(shown.ids[0] ?? '');
+                model.listed = null;
+                model.touched = null;
+              }
+              break;
+            }
+            case 'refused': {
+              await say('remember that');
+              counter += 1;
+              model.touched = { ids: [], order: counter };
+              break;
+            }
+            case 'all': {
+              await say('forget everything');
+              counter += 1;
+              model.touched = { ids: [], order: counter };
+              break;
+            }
+            case 'exact': {
+              const id = random.chance(0.7)
+                ? random.pick(['memory-0001', ...expectedIds])
+                : 'memory-9999';
+              const item = store.items.find((one) => one.id === id);
+              await say(`forget memory ${id} version 1`);
+              if (readOnly.on) {
+                counter += 1;
+                model.touched = { ids: [], order: counter };
+              } else {
+                if (item !== undefined) expectedIds.delete(id);
+                model.listed = null;
+                model.touched = null;
+              }
+              break;
+            }
+            case 'readOnly':
+              readOnly.on = !readOnly.on;
+              break;
+          }
+          expect(store.items.map((item) => item.id).sort(), label).toEqual([...expectedIds].sort());
+        }
+      },
+    );
   });
 });

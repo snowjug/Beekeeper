@@ -11,6 +11,7 @@ import { AiSection } from './sections/AiSection';
 import { CaptureSection } from './sections/CaptureSection';
 import { CircleSection } from './sections/CircleSection';
 import { DictationSection } from './sections/DictationSection';
+import { DoctorSection } from './sections/DoctorSection';
 import { GeneralSection } from './sections/GeneralSection';
 import { GuardianSection } from './sections/GuardianSection';
 import { HotkeysSection } from './sections/HotkeysSection';
@@ -18,6 +19,7 @@ import { MemorySection } from './sections/MemorySection';
 import { PrivacySection } from './sections/PrivacySection';
 import { UpdatesSection } from './sections/UpdatesSection';
 import { VoiceSection } from './sections/VoiceSection';
+import { WorkflowsSection } from './sections/WorkflowsSection';
 import { SideNav } from './SideNav';
 import { TitleStrip } from './TitleStrip';
 import { SettingsSkeleton } from './ui/Skeleton';
@@ -32,7 +34,9 @@ const SECTION_VIEWS: Record<SettingsPage, ComponentType> = {
   tools: ToolsSection,
   ai: AiSection,
   memory: MemorySection,
+  workflows: WorkflowsSection,
   privacy: PrivacySection,
+  doctor: DoctorSection,
   guardian: GuardianSection,
   updates: UpdatesSection,
   about: AboutSection,

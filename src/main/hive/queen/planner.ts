@@ -7,6 +7,8 @@
 import type { ProviderInfo } from '@shared/ai/providers';
 import type { Picture } from '@shared/cards';
 import { failureForLog } from '@shared/failure';
+import type { AgentId } from '@shared/hive/agents/roles';
+import type { AgentState } from '@shared/hive/task';
 import type { Logger } from '@shared/logger';
 import type { ChatMessage, ChatPart, ChatRequest, FinishReason, ToolCall } from '../../ai/chat';
 import { describeFailure } from '../../ai/errors';
@@ -70,8 +72,12 @@ export type PlanEvent =
    */
   | { type: 'memories'; label: string; local: boolean }
   | { type: 'message'; text: string }
-  | { type: 'step-started'; id: string; tool: string }
-  | { type: 'step-finished'; id: string; tool: string; outcome: StepOutcome }
+  /** `agent` is the bee that took the step (`AgentView.id`): the planner of the Queen says none, and the runtime of the bees says which when it passes a bee's steps on. */
+  | { type: 'step-started'; id: string; tool: string; agent?: string }
+  | { type: 'step-finished'; id: string; tool: string; outcome: StepOutcome; agent?: string }
+  /** A bee was handed a part of the task (told by the runtime of the bees, never by the planner). */
+  | { type: 'agent-started'; id: string; role: AgentId; name: string }
+  | { type: 'agent-finished'; id: string; state: AgentState }
   | { type: 'amended'; text: string };
 
 export interface PlanResult {
@@ -101,6 +107,11 @@ export interface PlanInput {
   /** The system message: see `plannerPrompt`. */
   system: string;
   instruction: string;
+  /**
+   * A second message of the user's turn, for a bee that was handed a part of the request: the note of the planner that says which part it is. It comes after the
+   * request itself, which is the user's own words and governs.
+   */
+  briefing?: string;
   budget?: PlanBudget;
   /** Which kind of model to ask. Default: one made for careful thinking. */
   options?: RunOptions;
@@ -268,6 +279,7 @@ export async function runPlan(
   const messages: ChatMessage[] = [
     { role: 'system', content: input.system },
     { role: 'user', content: input.instruction },
+    ...(input.briefing === undefined ? [] : [{ role: 'user' as const, content: input.briefing }]),
   ];
   const seenIds = new Set<string>();
   const failedCalls = new Map<string, { count: number; outcome: StepOutcome }>();
@@ -393,6 +405,8 @@ export async function runPlan(
     emit({ type: 'thinking' });
     // Asked for again every turn: what was forgotten or switched off since the last one is not given again.
     const memories = await memoriesFor(input, deps.logger);
+    // What any model of the request was given is behind what every model of it is told from then on (an answer, a note, a result that was handed on).
+    const behind = derived ?? task.tree.memoryBlock ?? undefined;
     let turn: Turn;
     try {
       turn = await collectTurn(
@@ -404,7 +418,7 @@ export async function runPlan(
           tools: deps.toolbox.definitions({ taskId: task.taskId }),
           toolChoice: 'auto',
           ...(memories === undefined ? {} : { memory: memories }),
-          ...(derived === undefined ? {} : { memoryDerived: derived }),
+          ...(behind === undefined ? {} : { memoryDerived: behind }),
         },
         task.signal,
         options,
@@ -431,7 +445,10 @@ export async function runPlan(
     }
     // What the model said, if it was given the memories, is in the conversation from the next request on: even a turn that is not taken as
     // an answer (it was cut off, or the user changed the request meanwhile) may have asked something that carries them.
-    if (turn.fromMemories) derived ??= memories;
+    if (turn.fromMemories && memories !== undefined) {
+      derived ??= memories;
+      task.tree.giveMemory(memories);
+    }
     // A model that went on to the end though the user cancelled (a stream that is cleaned up on its own time does not
     // stop at the signal) did not finish anything: what it brought is not an answer to take as done.
     if (task.signal.aborted) return stopped();

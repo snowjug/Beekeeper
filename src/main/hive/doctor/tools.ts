@@ -14,6 +14,7 @@ import {
   describeRefusal,
 } from '@shared/hive/doctor/describe';
 import { FIX_KINDS, FIX_SPECS } from '@shared/hive/doctor/fixes';
+import { wantsDoctor } from '@shared/hive/doctor/intent';
 import type { ApplyRefusal, ProposalStatus } from '@shared/hive/doctor/fixes';
 import { statusCard } from '../../commands/lib/status';
 import type { AnyCommandModule, RunContext } from '../../commands/types';
@@ -24,6 +25,7 @@ import type { DoctorService } from './service';
 
 export const CHECK_TOOL = 'check_pc';
 export const APPLY_TOOL = 'apply_fix';
+export const NETWORK_TOOL = 'check_network';
 
 /** The ids that an offer is given: "f" and a number. What a model may send is no more than that. */
 const FIX_ID = /^f\d{1,4}$/;
@@ -36,6 +38,8 @@ export interface DoctorToolsDeps {
 
 /** What `plan` leaves for the module: which task's offers, and, for a fix, the offer that was put to the user. */
 const CheckSlots = z.object({ scope: z.string().min(1) }).strict();
+/** The check of the network is given nothing to look at: it looks at this PC's own connection and at nothing else. */
+const NetworkSlots = z.object({}).strict();
 const ApplySlots = z
   .object({
     scope: z.string().min(1),
@@ -87,6 +91,26 @@ export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
         },
         // The findings, the fixes and the evidence under them: more than the usual short stretch.
         observationChars: 4000,
+      };
+    },
+  });
+
+  const checkNetwork = defineTool({
+    name: NETWORK_TOOL,
+    description:
+      'Check why the internet, the Wi-Fi or the network of this PC does not work, is slow or keeps dropping. It reads whether a network adapter (Wi-Fi, Ethernet) is connected and has an address from the network, what Windows itself says that the PC reaches (the internet, or only the local network), and whether a proxy is set. It tells what looks wrong, with the evidence under each finding (ids such as net.adapters) and what the user can do about it (restart the router, turn Wi-Fi off and on). It sends nothing over the network and changes nothing, and it cannot fix the network: tell the user what it says to do, and check again after they have tried it. The user is asked before it looks.',
+    args: z.object({}).strict(),
+    plan: (_args, ctx) => {
+      if (ctx.taskId === undefined) {
+        return { ok: false, message: 'The PC doctor can only be used inside a task.' };
+      }
+      if (!enabled()) return { ok: false, message: describeNoCheck('off') };
+      return {
+        ok: true,
+        command: 'doctor-network',
+        slots: {},
+        gate: { kind: 'system.inspect', summary: "Check this PC's network connection" },
+        observationChars: 3000,
       };
     },
   });
@@ -153,6 +177,18 @@ export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
       const said = describeDiagnosis(result.diagnosis);
       return { cards: [words(ctx, said.text)], speech: said.speech, stepNote: said.note };
     }),
+    hidden(
+      'doctor-network',
+      703,
+      'Check the network',
+      async (slots, ctx): Promise<CommandResult> => {
+        NetworkSlots.parse(slots);
+        const result = await service.diagnoseNetwork(ctx.signal);
+        if (!result.ok) return notDone(ctx, describeNoCheck(result.reason));
+        const said = describeDiagnosis(result.diagnosis, 'network');
+        return { cards: [words(ctx, said.text)], speech: said.speech, stepNote: said.note };
+      },
+    ),
     hidden('doctor-apply', 702, 'Apply a fix', async (slots, ctx): Promise<CommandResult> => {
       const asked = ApplySlots.parse(slots);
       // What was put to the user is the offer that is carried out: the same kind, done to the same program.
@@ -185,8 +221,10 @@ export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
 
   return {
     id: 'doctor',
-    tools: [checkPc, applyFix] as HiveTool[],
+    tools: [checkPc, applyFix, checkNetwork] as HiveTool[],
     modules,
+    // A complaint about the PC is no order, and the router of the Queen would not take it as one: with the doctor on, it is a request for these tools.
+    takes: (text) => enabled() && wantsDoctor(text),
     visible: (tool, scope) => {
       if (!enabled()) return false;
       if (tool.name !== APPLY_TOOL) return true;

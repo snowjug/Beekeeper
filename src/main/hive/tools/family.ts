@@ -19,4 +19,10 @@ export interface ToolFamily {
    * model calls it. Without it every tool of the family is offered.
    */
   readonly visible?: (tool: HiveTool, scope: ToolScope) => boolean;
+  /**
+   * Whether a request is one that the tools of this family are for, though it does not start with a verb of action (a complaint, a question about the PC): the router of the Queen asks
+   * it besides her own list, so that such a request is taken as a task. Asked at every request, and so a switch in Settings takes effect at once: a family whose tools are not offered
+   * says no. Without it the family takes nothing that the list of the Queen does not.
+   */
+  readonly takes?: (text: string) => boolean;
 }

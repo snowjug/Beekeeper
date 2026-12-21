@@ -1,0 +1,354 @@
+/**
+ * The helpers that the scripts of the doctor share (`resources/scripts/_doctor.ps1`), asked the same questions by a PowerShell that is given to the function and held to the same answers: the
+ * unit tests run it with PowerShell 7 (the one on the machine of a builder), and `tests/windows/doctor.windows.test.ts` runs the very same cases with Windows PowerShell 5.1, which is what the app uses
+ * (its way of rounding, of writing a number on a PC of another language, and of telling an exception are what these cases are about). The driver is ASCII, as every script is.
+ */
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { expect } from 'vitest';
+
+const SCRIPTS = join(process.cwd(), 'resources', 'scripts');
+const quoted = (path: string): string => `'${path.replace(/'/g, "''")}'`;
+
+const CASES = [
+  '$out = [ordered]@{}',
+  '$out.intNull = ConvertTo-JsonInt $null',
+  '$out.int = ConvertTo-JsonInt 123456789012',
+  '$out.intRounded = ConvertTo-JsonInt 1.6',
+  '$out.dbl = ConvertTo-JsonDouble 1234.5678',
+  '$out.dblWhole = ConvertTo-JsonDouble 12',
+  '$out.dblSmall = ConvertTo-JsonDouble 0.004',
+  '$out.dblNull = ConvertTo-JsonDouble $null',
+  '$out.dblNaN = ConvertTo-JsonDouble ([double]::NaN)',
+  '$out.dblInf = ConvertTo-JsonDouble ([double]::PositiveInfinity)',
+  '$out.boolNull = ConvertTo-JsonNullableBool $null',
+  '$out.boolTrue = ConvertTo-JsonNullableBool $true',
+  '$out.boolFalse = ConvertTo-JsonNullableBool $false',
+  // A PC whose language writes a decimal comma must still write JSON.
+  "try { [System.Threading.Thread]::CurrentThread.CurrentCulture = [System.Globalization.CultureInfo]::GetCultureInfo('de-DE') } catch { }",
+  '$out.dblGerman = ConvertTo-JsonDouble 1234.5',
+  '$out.intGerman = ConvertTo-JsonInt 1234567',
+  '$out.gapDenied = Get-GapCode ([System.UnauthorizedAccessException]::new("x"))',
+  '$out.gapWin32Denied = Get-GapCode ([System.ComponentModel.Win32Exception]::new(5))',
+  '$out.gapWin32Other = Get-GapCode ([System.ComponentModel.Win32Exception]::new(2))',
+  '$out.gapTimeout = Get-GapCode ([System.TimeoutException]::new("x"))',
+  '$out.gapWrapped = Get-GapCode ([System.InvalidOperationException]::new("outer", [System.UnauthorizedAccessException]::new("inner")))',
+  '$out.gapPlain = Get-GapCode ([System.Exception]::new("C:\\Users\\ana\\secret"))',
+  '$out.gapNothing = Get-GapCode $null',
+  "$out.gapWmiDenied = Get-WmiGapCode 'AccessDenied'",
+  "$out.gapWmiMissing = Get-WmiGapCode 'InvalidClass'",
+  "$out.gapWmiProvider = Get-WmiGapCode 'ProviderLoadFailure'",
+  "$out.gapWmiOther = Get-WmiGapCode 'Failed'",
+  "$out.gapWmiNothing = Get-WmiGapCode ''",
+  '$gaps = New-Gaps',
+  '$out.gapsType = $gaps.GetType().Name',
+  '$out.gapsEmpty = ConvertTo-GapsJson $gaps',
+  "Add-Gap $gaps 'cpu' 'denied'",
+  "Add-Gap $gaps 'programs' 'timeout'",
+  '$out.gaps = ConvertTo-GapsJson $gaps',
+  "$out.hexChrome = ConvertFrom-HexText '6368726f6d65'",
+  "$out.hexUnicode = @((ConvertFrom-HexText '4bc3a47365').ToCharArray() | ForEach-Object { [int]$_ })",
+  "$out.hexEmpty = ConvertFrom-HexText ''",
+  "$out.hexOdd = ConvertFrom-HexText 'abc'",
+  "$out.hexNotHex = ConvertFrom-HexText 'zz'",
+  "$out.hexUpper = ConvertFrom-HexText 'AB'",
+  "$out.hexBadUtf8 = ConvertFrom-HexText 'ff'",
+  "$out.hexDash = ConvertFrom-HexText (([System.Text.Encoding]::UTF8.GetBytes('-rf') | ForEach-Object { $_.ToString('x2') }) -join '')",
+  '$out.nowMs = Get-NowMs',
+  '$out.startMs = Get-StartMs ([System.Diagnostics.Process]::GetCurrentProcess())',
+  '$out.startNone = Get-StartMs $null',
+  '$out.sameExact = Test-SameMoment 1766318400000 1766318400000',
+  '$out.sameOneAfter = Test-SameMoment 1766318400001 1766318400000',
+  '$out.sameOneBefore = Test-SameMoment 1766318399999 1766318400000',
+  '$out.sameTwoAfter = Test-SameMoment 1766318400002 1766318400000',
+  '$out.sameTwoBefore = Test-SameMoment 1766318399998 1766318400000',
+  '$out.sameNoStart = Test-SameMoment $null 1766318400000',
+  '$out.sameNoMeasure = Test-SameMoment 1766318400000 $null',
+  // The network: what an adapter is, from the name of its type and its description; what its addresses, gateways and name servers come to; what Windows' flags and the
+  // settings of the proxy come to. The addresses are made here, so that the case does not depend on the machine that it runs on.
+  "$out.kindWifi = Get-AdapterKind 'Wireless80211' 'Intel(R) Wi-Fi 6 AX201 160MHz'",
+  "$out.kindEthernet = Get-AdapterKind 'Ethernet' 'Realtek PCIe GbE Family Controller'",
+  "$out.kindGigabit = Get-AdapterKind 'GigabitEthernet' 'Intel(R) Ethernet Connection'",
+  "$out.kindMobile = Get-AdapterKind 'Wwanpp' 'Mobile Broadband Adapter'",
+  "$out.kindLoopback = Get-AdapterKind 'Loopback' 'Software Loopback Interface 1'",
+  "$out.kindTunnel = Get-AdapterKind 'Tunnel' 'Microsoft ISATAP Adapter'",
+  "$out.kindHyperV = Get-AdapterKind 'Ethernet' 'Hyper-V Virtual Ethernet Adapter'",
+  "$out.kindVmware = Get-AdapterKind 'Ethernet' 'VMware Virtual Ethernet Adapter for VMnet8'",
+  "$out.kindTap = Get-AdapterKind 'Ethernet' 'TAP-Windows Adapter V9'",
+  "$out.kindWifiDirect = Get-AdapterKind 'Wireless80211' 'Microsoft Wi-Fi Direct Virtual Adapter'",
+  "$out.kindBluetooth = Get-AdapterKind 'Ethernet' 'Bluetooth Device (Personal Area Network)'",
+  "$out.kindPpp = Get-AdapterKind 'Ppp' 'WAN Miniport (PPPOE)'",
+  "$out.kindNothing = Get-AdapterKind '' ''",
+  "$out.addrAssigned = Get-AddressState @([System.Net.IPAddress]::Parse('192.168.1.20'))",
+  "$out.addrSelf = Get-AddressState @([System.Net.IPAddress]::Parse('169.254.12.9'))",
+  '$out.addrNone = Get-AddressState @()',
+  "$out.addrLinkLocalV6 = Get-AddressState @([System.Net.IPAddress]::Parse('fe80::1'))",
+  "$out.addrGlobalV6 = Get-AddressState @([System.Net.IPAddress]::Parse('2001:db8::5'))",
+  "$out.addrSelfAndV6 = Get-AddressState @([System.Net.IPAddress]::Parse('169.254.12.9'), [System.Net.IPAddress]::Parse('2001:db8::5'))",
+  "$out.addrZero = Get-AddressState @([System.Net.IPAddress]::Parse('0.0.0.0'), [System.Net.IPAddress]::IPv6Any)",
+  "$out.addrLoopback = Get-AddressState @([System.Net.IPAddress]::Parse('127.0.0.1'), [System.Net.IPAddress]::IPv6Loopback)",
+  "$out.gatewayYes = Test-HasGateway @([System.Net.IPAddress]::Parse('192.168.1.1'))",
+  "$out.gatewayZero = Test-HasGateway @([System.Net.IPAddress]::Parse('0.0.0.0'), [System.Net.IPAddress]::IPv6Any)",
+  '$out.gatewayNone = Test-HasGateway @()',
+  "$out.dnsRouter = Get-DnsKind @([System.Net.IPAddress]::Parse('192.168.1.1')) @([System.Net.IPAddress]::Parse('192.168.1.1'))",
+  "$out.dnsRouterAmongOthers = Get-DnsKind @([System.Net.IPAddress]::Parse('8.8.8.8'), [System.Net.IPAddress]::Parse('192.168.1.1')) @([System.Net.IPAddress]::Parse('192.168.1.1'))",
+  "$out.dnsPublic = Get-DnsKind @([System.Net.IPAddress]::Parse('1.1.1.1'), [System.Net.IPAddress]::Parse('1.0.0.1')) @([System.Net.IPAddress]::Parse('192.168.1.1'))",
+  "$out.dnsPublicV6 = Get-DnsKind @([System.Net.IPAddress]::Parse('2001:4860:4860::8888')) @()",
+  "$out.dnsOther = Get-DnsKind @([System.Net.IPAddress]::Parse('10.0.0.53')) @([System.Net.IPAddress]::Parse('10.0.0.1'))",
+  "$out.dnsNone = Get-DnsKind @() @([System.Net.IPAddress]::Parse('10.0.0.1'))",
+  "$out.dnsSiteLocalOnly = Get-DnsKind @([System.Net.IPAddress]::Parse('fec0:0:0:ffff::1')) @()",
+  '$out.verdictInternet = ConvertTo-ConnectivityWord 0x40',
+  '$out.verdictInternetV6 = ConvertTo-ConnectivityWord 0x400',
+  '$out.verdictBoth = ConvertTo-ConnectivityWord 0x460',
+  '$out.verdictLocal = ConvertTo-ConnectivityWord 0x20',
+  '$out.verdictSubnet = ConvertTo-ConnectivityWord 0x10',
+  '$out.verdictLocalV6 = ConvertTo-ConnectivityWord 0x200',
+  '$out.verdictNone = ConvertTo-ConnectivityWord 0',
+  '$out.verdictNoTraffic = ConvertTo-ConnectivityWord 3',
+  "$out.proxyManual = ConvertTo-ProxyWord 1 'proxy.example:8080' $null",
+  "$out.proxyOffWithServer = ConvertTo-ProxyWord 0 'proxy.example:8080' $null",
+  "$out.proxyScript = ConvertTo-ProxyWord 0 $null 'http://wpad.example/wpad.dat'",
+  '$out.proxyNone = ConvertTo-ProxyWord $null $null $null',
+  "$out.proxyEmptyServer = ConvertTo-ProxyWord 1 '' $null",
+  "$out.proxyBlankScript = ConvertTo-ProxyWord $null $null '  '",
+  '$out.gapNotSupported = Get-GapCode ([System.PlatformNotSupportedException]::new("x"))',
+  '[Console]::Out.Write(($out | ConvertTo-Json -Compress))',
+];
+
+export interface HelperRunOptions {
+  /** `pwsh`, or `powershell.exe`. */
+  executable: string;
+  /** What goes before `-File`. */
+  flags: readonly string[];
+  /** The environment that keeps the shell inside a folder of its own. */
+  env?: (folder: string) => NodeJS.ProcessEnv;
+}
+
+/** Runs every case in one PowerShell, and answers what it reported for each. Throws when it could not be run. */
+export function runHelperCases(options: HelperRunOptions): Record<string, unknown> {
+  const folder = mkdtempSync(join(tmpdir(), 'beekeeper-doctor-helpers-'));
+  try {
+    const driver = join(folder, 'driver.ps1');
+    writeFileSync(
+      driver,
+      [
+        `. ${quoted(join(SCRIPTS, '_common.ps1'))}`,
+        `. ${quoted(join(SCRIPTS, '_doctor.ps1'))}`,
+        ...CASES,
+      ].join('\r\n'),
+      'utf8',
+    );
+    const done = spawnSync(options.executable, [...options.flags, '-File', driver], {
+      encoding: 'utf8',
+      timeout: 120_000,
+      maxBuffer: 16 * 1024 * 1024,
+      env: { ...process.env, ...options.env?.(folder) },
+    });
+    if (done.status !== 0) {
+      const why = done.error === undefined ? '' : `${done.error.message} `;
+      throw new Error(
+        `PowerShell ended with ${String(done.status)}: ${why}${done.stderr}${done.stdout}`,
+      );
+    }
+    const line =
+      done.stdout
+        .split(/\r?\n/)
+        .filter((text) => text.startsWith('{'))
+        .at(-1) ?? '';
+    return JSON.parse(line) as Record<string, unknown>;
+  } finally {
+    rmSync(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  }
+}
+
+/** What the helpers must have said, one statement for each thing that matters about them. */
+export const HELPER_EXPECTATIONS: ReadonlyArray<{
+  name: string;
+  check: (out: Record<string, unknown>, now: number) => void;
+}> = [
+  {
+    name: 'write numbers as JSON does, whatever the language of the PC, and no number that JSON does not have',
+    check: (out) => {
+      expect(out['intNull']).toBe('null');
+      expect(out['int']).toBe('123456789012');
+      expect(out['intRounded']).toBe('2');
+      expect(out['dbl']).toBe('1234.57');
+      expect(out['dblWhole']).toBe('12');
+      expect(out['dblSmall']).toBe('0');
+      expect(out['dblNull']).toBe('null');
+      expect(out['dblNaN']).toBe('null');
+      expect(out['dblInf']).toBe('null');
+      expect(out['dblGerman']).toBe('1234.5');
+      expect(out['intGerman']).toBe('1234567');
+    },
+  },
+  {
+    name: 'say true, false or null, and a thing that could not be told is not false',
+    check: (out) => {
+      expect([out['boolNull'], out['boolTrue'], out['boolFalse']]).toEqual([
+        'null',
+        'true',
+        'false',
+      ]);
+    },
+  },
+  {
+    name: 'say why something could not be read in one word, however the exception is wrapped, and never in the text of it',
+    check: (out) => {
+      expect([
+        out['gapDenied'],
+        out['gapWin32Denied'],
+        out['gapWin32Other'],
+        out['gapTimeout'],
+        out['gapWrapped'],
+        out['gapPlain'],
+        out['gapNothing'],
+      ]).toEqual(['denied', 'denied', 'failed', 'timeout', 'denied', 'failed', 'failed']);
+      expect([
+        out['gapWmiDenied'],
+        out['gapWmiMissing'],
+        out['gapWmiProvider'],
+        out['gapWmiOther'],
+        out['gapWmiNothing'],
+      ]).toEqual(['denied', 'unavailable', 'unavailable', 'failed', 'failed']);
+    },
+  },
+  {
+    name: 'keep the gaps as a list, and write them as the doctor reads them',
+    check: (out) => {
+      expect(out['gapsType']).toMatch(/^List/);
+      expect(out['gapsEmpty']).toBe('[]');
+      expect(JSON.parse(out['gaps'] as string)).toEqual([
+        { part: 'cpu', code: 'denied' },
+        { part: 'programs', code: 'timeout' },
+      ]);
+    },
+  },
+  {
+    name: 'read a name that came as hexadecimal, as the UTF-8 that it was, and nothing that is not that',
+    check: (out) => {
+      expect(out['hexChrome']).toBe('chrome');
+      expect(out['hexUnicode']).toEqual([75, 228, 115, 101]);
+      expect(out['hexDash']).toBe('-rf');
+      for (const key of ['hexEmpty', 'hexOdd', 'hexNotHex', 'hexUpper', 'hexBadUtf8']) {
+        expect(out[key], key).toBeNull();
+      }
+    },
+  },
+  {
+    name: 'tell the moment now, and when a process began, as the same kind of number, and none when it cannot be told',
+    check: (out, now) => {
+      expect(Math.abs((out['nowMs'] as number) - now)).toBeLessThan(120_000);
+      const began = out['startMs'] as number;
+      expect(began).toBeGreaterThan(now - 600_000);
+      expect(began).toBeLessThanOrEqual(now);
+      expect(out['startNone']).toBeNull();
+    },
+  },
+  {
+    name: 'take a moment that was read again to be the same moment to within a millisecond, and no more, and none that is not known',
+    check: (out) => {
+      expect([out['sameExact'], out['sameOneAfter'], out['sameOneBefore']]).toEqual([
+        true,
+        true,
+        true,
+      ]);
+      expect([
+        out['sameTwoAfter'],
+        out['sameTwoBefore'],
+        out['sameNoStart'],
+        out['sameNoMeasure'],
+      ]).toEqual([false, false, false, false]);
+    },
+  },
+  {
+    name: 'tell an adapter that is a real one of this PC by what it is, and what is no adapter of the PC (a loopback, a tunnel, a virtual switch, a link of a VPN, Bluetooth) as none',
+    check: (out) => {
+      expect([out['kindWifi'], out['kindEthernet'], out['kindGigabit'], out['kindMobile']]).toEqual(
+        ['wifi', 'ethernet', 'ethernet', 'other'],
+      );
+      for (const key of [
+        'kindLoopback',
+        'kindTunnel',
+        'kindHyperV',
+        'kindVmware',
+        'kindTap',
+        'kindWifiDirect',
+        'kindBluetooth',
+        'kindPpp',
+        'kindNothing',
+      ]) {
+        expect(out[key], key).toBeNull();
+      }
+    },
+  },
+  {
+    name: 'tell an address that a network gave from one that the adapter made up for itself, and from none, and an address that is only of the link, the loopback or zeros is none',
+    check: (out) => {
+      expect([out['addrAssigned'], out['addrGlobalV6'], out['addrSelfAndV6']]).toEqual([
+        'assigned',
+        'assigned',
+        'assigned',
+      ]);
+      expect(out['addrSelf']).toBe('self');
+      for (const key of ['addrNone', 'addrLinkLocalV6', 'addrZero', 'addrLoopback']) {
+        expect(out[key], key).toBe('none');
+      }
+    },
+  },
+  {
+    name: 'tell a way out from none: a gateway of zeros is none',
+    check: (out) => {
+      expect(out['gatewayYes']).toBe(true);
+      expect([out['gatewayZero'], out['gatewayNone']]).toEqual([false, false]);
+    },
+  },
+  {
+    name: 'tell whose name servers an adapter uses: the router, a public service, another, or none (a site-local server that Windows puts on an adapter that has none is no server)',
+    check: (out) => {
+      expect([out['dnsRouter'], out['dnsRouterAmongOthers']]).toEqual(['router', 'router']);
+      expect([out['dnsPublic'], out['dnsPublicV6']]).toEqual(['public', 'public']);
+      expect(out['dnsOther']).toBe('other');
+      expect([out['dnsNone'], out['dnsSiteLocalOnly']]).toEqual(['none', 'none']);
+    },
+  },
+  {
+    name: 'say what Windows says that the PC reaches from its flags: the internet over either version, the local network, or none (connected with no traffic is none)',
+    check: (out) => {
+      expect([out['verdictInternet'], out['verdictInternetV6'], out['verdictBoth']]).toEqual([
+        'internet',
+        'internet',
+        'internet',
+      ]);
+      expect([out['verdictLocal'], out['verdictSubnet'], out['verdictLocalV6']]).toEqual([
+        'local',
+        'local',
+        'local',
+      ]);
+      expect([out['verdictNone'], out['verdictNoTraffic']]).toEqual(['none', 'none']);
+    },
+  },
+  {
+    name: 'say whether a proxy is set from the settings of the user: by hand only when it is on and has a server, by a script when an address of one is set, else none',
+    check: (out) => {
+      expect(out['proxyManual']).toBe('manual');
+      expect(out['proxyScript']).toBe('script');
+      for (const key of [
+        'proxyOffWithServer',
+        'proxyNone',
+        'proxyEmptyServer',
+        'proxyBlankScript',
+      ]) {
+        expect(out[key], key).toBe('none');
+      }
+    },
+  },
+  {
+    name: 'say that a PC that does not have what is asked (no registry, no COM) is a PC that does not offer it, and not one that refused',
+    check: (out) => {
+      expect(out['gapNotSupported']).toBe('unsupported');
+    },
+  },
+];

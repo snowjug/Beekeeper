@@ -224,6 +224,16 @@ describe('a request that needs no tool', () => {
     const { start } = setup([[done]]);
     expect(await start()).toMatchObject({ state: 'succeeded', answer: 'Done.' });
   });
+
+  it('tells a bee the note of the planner as a second message of the user, after the request, and nothing is added when there is none', async () => {
+    const { start, requests } = setup([[text('The weather is mild.'), done]]);
+    await start({ briefing: 'The planner’s note: find the weather in Paris.' });
+    expect(requests[0]?.messages).toEqual([
+      { role: 'system', content: 'SYSTEM' },
+      { role: 'user', content: 'do it' },
+      { role: 'user', content: 'The planner’s note: find the weather in Paris.' },
+    ]);
+  });
 });
 
 describe('a request that takes tools', () => {
@@ -811,6 +821,26 @@ describe('a task that fails', () => {
 });
 
 describe('a task the user changes while it runs', () => {
+  it('forgets what the user said no to when it is changed: a no was said to the request as it was', async () => {
+    const pending = [['Use the other address'], [] as string[]];
+    const { start, task } = setup([[text('Done.'), done]]);
+    task.tree.decline('send the file to sam', 'root/worker-1');
+    expect(task.tree.declinedByOther('send the file to sam', 'root')).toBe(true);
+
+    await start({}, control({ amendments: () => pending.shift() ?? [] }));
+
+    expect(task.tree.declinedByOther('send the file to sam', 'root')).toBe(false);
+  });
+
+  it('keeps what the user said no to when nothing was changed', async () => {
+    const { start, task } = setup([[text('Done.'), done]]);
+    task.tree.decline('send the file to sam', 'root/worker-1');
+
+    await start();
+
+    expect(task.tree.declinedByOther('send the file to sam', 'root')).toBe(true);
+  });
+
   it('tells the model before its next turn, as a message of the user, and shows it in the timeline', async () => {
     const pending = [['also buy milk'], [] as string[]];
     const { start, requests, events } = setup([

@@ -5575,6 +5575,62 @@ describe('the voice system: the answer to the question of a task', () => {
     );
   });
 
+  // c-cor 112245 F1 [P1]: the words of a capture are asked about (`assistant:readsAsStop`) before they are sent or given to the question, and a stop, or a capture of its own, that comes meanwhile withdraws them:
+  // what was said to a capture that is over is no one's, and not an answer that advances a task or a request that cancels newer work.
+  describe.each([
+    ['says that they are a stop', () => Promise.resolve(true)],
+    ['says that they are no stop', () => Promise.resolve(false)],
+    ['cannot say', () => Promise.reject(new Error('not answered'))],
+  ] as const)('when the main process %s after the capture was over', (_what, outcome) => {
+    const classifying = async (): Promise<{
+      bed: Bed;
+      mic: FakeMic;
+      finish: () => Promise<void>;
+    }> => {
+      let release: () => void = () => undefined;
+      const held = new Promise<void>((resolve) => (release = resolve));
+      const bed = await boot({
+        handlers: { 'assistant:readsAsStop': () => held.then(outcome) },
+      });
+      const mic = await answerByVoice(bed);
+      await say(bed, mic, 0, 'priya at example dot com');
+      expect(bed.fake.inputsOf('assistant:readsAsStop')).toHaveLength(1);
+      return {
+        bed,
+        mic,
+        finish: async () => {
+          release();
+          await settle();
+        },
+      };
+    };
+
+    it('does not send the words or give them to the question when the user stopped listening meanwhile', async () => {
+      const { bed, finish } = await classifying();
+      bed.hooks.stopListening(false);
+      await finish();
+      expect(bed.answer).not.toHaveBeenCalled();
+      expect(bed.submit).not.toHaveBeenCalled();
+    });
+
+    it('does not send the words or give them to the question when another capture began meanwhile', async () => {
+      const { bed, finish } = await classifying();
+      const next = bed.hooks.startListening('hotkey');
+      await settle();
+      bed.open(bed.opens.length - 1);
+      await next;
+      await finish();
+      expect(bed.answer).not.toHaveBeenCalled();
+      expect(bed.submit).not.toHaveBeenCalled();
+    });
+
+    it('still sends them, or gives them to the question, when nothing came between', async () => {
+      const { bed, finish } = await classifying();
+      await finish();
+      expect(bed.answer.mock.calls.length + bed.submit.mock.calls.length).toBe(1);
+    });
+  });
+
   it('sends a stop word as a request, as it always did, when no question is open', async () => {
     const bed = await boot();
     const mic = await bed.listen();

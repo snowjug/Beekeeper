@@ -4,6 +4,7 @@ import type { Logger } from '@shared/logger';
 import { canInvoke, INVOKE_CHANNELS, type InvokeChannel } from '@shared/ipc/channels';
 import type { InvokeOutput, InvokeParsed } from '@shared/ipc/schemas';
 import type { WindowRole } from '@shared/windows';
+import { closedMessageFor } from './closedErrors';
 import { refusedChange } from './settingsChange';
 import { answerFor } from './settingsViewFor';
 import { validateInvoke } from './validate';
@@ -52,7 +53,7 @@ export class IpcRouter {
       const validation = validateInvoke(channel, raw);
       if (!validation.ok) {
         this.deps.logger.warn(`Invalid request for ${channel}`, `from ${role}`);
-        throw new Error(validation.message);
+        throw new Error(closedMessageFor(channel) ?? validation.message);
       }
 
       // A window changes only the settings that its page changes, whatever it sent.
@@ -73,7 +74,10 @@ export class IpcRouter {
         );
       } catch (error) {
         this.deps.logger.error(`IPC handler failed: ${channel}`, failureForLog(error));
-        throw new Error(error instanceof Error ? error.message : 'Unexpected error');
+        throw new Error(
+          closedMessageFor(channel) ??
+            (error instanceof Error ? error.message : 'Unexpected error'),
+        );
       }
     });
   }

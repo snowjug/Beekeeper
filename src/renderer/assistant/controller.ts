@@ -15,6 +15,7 @@ import type {
   TimerCard,
 } from '@shared/cards';
 import { isTaskFinished, taskCardOf, type TaskControl, type TaskView } from '@shared/hive/task';
+import type { WorkflowSaveTaskAnswer } from '@shared/hive/workflowPage';
 import { spokenAnswer } from '@shared/speech/text';
 import { showToast } from '@renderer/components/Toast';
 import { describeCard, useAssistantStore } from './store';
@@ -685,6 +686,18 @@ export class AssistantController {
       .then((ack) => ack.ok)
       .catch(() => false);
     if (!ok) showToast({ title: 'That task is not running any more', tone: 'warning' });
+  }
+
+  /**
+   * Asks the main process to keep the task of a card as a workflow. Only the card is named: the main process makes the draft from what it kept of the task and asks the user in a window of Windows, and
+   * the answer says whether it was kept, never what the draft holds. A request that fails is an answer that something went wrong.
+   */
+  async keepTask(taskId: string): Promise<WorkflowSaveTaskAnswer> {
+    try {
+      return await this.bridge.invoke('workflows:saveTask', { taskId });
+    } catch {
+      return { ok: false, reason: 'unavailable' };
+    }
   }
 
   /** Adds to the request of a task that runs. True when the task took it. */

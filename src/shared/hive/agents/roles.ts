@@ -3,8 +3,8 @@
  * risk of a step, the permissions it may use, whether it may use the internet, and its own budget. Guardian holds a bee to these limits for every step that it asks, and
  * not only to the tools that it was shown (see `AgentLimits`), and the limits only ever narrow what the user's own settings and the policy allow.
  *
- * Roles are added with the tools that they need: the Vision Bee comes with the screen, the Doctor Bee with HiveDoctor, the Developer Bee and the Guardian Bee with their own
- * rows. What is here is what can work with the tools that exist.
+ * Roles are added with the tools that they need: the Vision Bee comes with the screen, the Developer Bee and the Guardian Bee with their own rows. What is here is what can work with
+ * the tools that exist.
  */
 import { riskRank, type Capability, type Risk } from '../../guardian/actions';
 import type { AgentLimits } from '../../guardian/agent';
@@ -12,7 +12,7 @@ import type { AnswerMode } from '../../ai/settings';
 import { KITS, kindsOfKits, type ToolKit } from './kits';
 
 /** The roles that the Queen may hand a step to, by the id that she names (and that the audit log and the timeline carry). */
-export const ROLE_IDS = ['worker', 'scout', 'memory'] as const;
+export const ROLE_IDS = ['worker', 'scout', 'memory', 'doctor'] as const;
 export type RoleId = (typeof ROLE_IDS)[number];
 
 /** What a step on the timeline is tagged with when it was not the Queen's: the id of the bee that took it. A step with no tag is the Queen's. */
@@ -90,8 +90,23 @@ const MEMORY: AgentRole = {
   budget: { maxSteps: 2, maxToolCalls: 0, maxMillis: 60_000 },
 };
 
+const DOCTOR: AgentRole = {
+  id: 'doctor',
+  name: 'Doctor Bee',
+  purpose:
+    'Finds out why this PC runs slowly or badly: looks at how busy it is and which programs use the most, and says what is wrong, with the evidence and the fixes that could be offered. Changes nothing.',
+  prompt:
+    'You are the Doctor Bee. You find out what is wrong with this PC with check_pc, and tell the planner what it found: what looks wrong, the evidence (the ids that it gives, such as mem.used) and the fixes that it offered, by their ids (f1, f2). You change nothing and you never carry out a fix: the planner puts it to the user. Say so plainly when the PC looks fine or could not be looked at.',
+  kits: ['doctor'],
+  ceiling: 'observe',
+  capabilities: ['diagnostics'],
+  network: false,
+  mode: 'fast',
+  budget: { maxSteps: 3, maxToolCalls: 2, maxMillis: 3 * 60_000 },
+};
+
 /** Every bee that the Queen may hand a step to, in the order that they are offered. */
-export const BUILTIN_ROLES: readonly AgentRole[] = Object.freeze([WORKER, SCOUT, MEMORY]);
+export const BUILTIN_ROLES: readonly AgentRole[] = Object.freeze([WORKER, SCOUT, MEMORY, DOCTOR]);
 
 export function roleOf(id: string): AgentRole | undefined {
   return BUILTIN_ROLES.find((role) => role.id === id);

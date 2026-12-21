@@ -6,6 +6,7 @@
  */
 import { z } from 'zod';
 import type { TaskCard } from '../cards';
+import type { AgentId } from './agents/roles';
 
 export const TASK_STATES = ['running', 'paused', 'succeeded', 'failed', 'cancelled'] as const;
 export type TaskState = (typeof TASK_STATES)[number];
@@ -25,6 +26,28 @@ export const STEP_STATES = [
 ] as const;
 export type StepState = (typeof STEP_STATES)[number];
 
+/** Where a bee stands in a task: it works, or it is over (it finished its part, could not, or was stopped). */
+export const AGENT_STATES = ['working', 'done', 'failed', 'stopped'] as const;
+export type AgentState = (typeof AGENT_STATES)[number];
+
+/**
+ * One bee that took a part of a task, as the task card shows it: who it is, how it stands and how much it has done. Fixed words of ours, numbers and times: nothing of what
+ * it was asked, what it said or what it read.
+ */
+export interface AgentView {
+  /** The role and the number of the bee of that role in this task ("scout-1"). The steps of the timeline that it took carry it (`TimelineStep.agent`). */
+  id: string;
+  role: AgentId;
+  /** What it is called ("Scout Bee"). */
+  name: string;
+  state: AgentState;
+  /** Epoch milliseconds. */
+  startedAt: number;
+  endedAt?: number;
+  /** How many steps (tool calls) it has taken, the one that is under way included. */
+  steps: number;
+}
+
 /** One line of the timeline. */
 export interface TimelineStep {
   id: string;
@@ -35,6 +58,8 @@ export interface TimelineStep {
   state: StepState;
   /** Epoch milliseconds when it started. */
   at: number;
+  /** The bee that took the step (`AgentView.id`), when it was not the Queen's own. */
+  agent?: string;
   /**
    * One line of plain text about what came of the step, for a mark, a wait or a step that did not work: which control
    * was marked, what changed, or why not. At most `MAX_STEP_DETAIL_CHARS`.
@@ -49,6 +74,8 @@ export interface TaskView {
   instruction: string;
   state: TaskState;
   steps: TimelineStep[];
+  /** The bees that took a part of the task, in the order that they were asked: none when the Queen did it all herself. */
+  agents?: AgentView[];
   /** What the Queen says at the end (or why it could not). */
   answer?: string;
   /**
@@ -71,6 +98,11 @@ export interface TaskView {
   questionId?: number;
   /** The task has looked at the screen and is working it: the card says so for as long as the task goes on. */
   usingScreen?: boolean;
+  /**
+   * The task can be kept as a workflow: workflows were on when it was admitted, it went well, and it is not private. The card then has a button for it, which asks the main process (the card
+   * is named, and nothing else is sent): the draft is made there and the user is asked in a window of Windows. It says that a record of the task is kept, not that a draft can be made.
+   */
+  saveable?: true;
   startedAt: number;
   endedAt?: number;
 }

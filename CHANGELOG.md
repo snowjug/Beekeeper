@@ -249,6 +249,20 @@ All notable changes to Beekeeper are documented here. The format follows
   see. A memory that sets something (`my browser is Edge`) says so under its words, and when the new words no longer say it the page says that the
   memory is no longer used for that. The buttons are off in a private session. Built and tested against a simulated page: the look, an input
   method and a screen reader are for Windows, see ME-10 and UX-12 in `docs/WINDOWS-VERIFICATION.md`.
+- **Workflows: steps that you keep from a task, and that run only when you confirm them (Settings > Workflows, off until you turn it on).** When a task
+  goes well, the button **Keep as a workflow** on its card keeps the steps of it that can be in a workflow (opening an app or a site, a search, the volume
+  and the brightness, a timer, a note, a sum and a few more: nothing that works the screen, closes or removes something, or sends a word that a model
+  wrote), after a window of Windows has shown each of them with the name that the workflow will have and how many steps of the task were left out. The
+  page has a **Run** button for each workflow (with fields for what its parameters ask), and pressing it opens a window of Windows that shows every step as
+  its tool says it, in as many pages as it takes and without cutting any of it (a workflow that would take more than twelve pages is not run), with
+  **Cancel** as the button that Enter, Esc and the close box press: only the button that does the thing, in the last page, starts it. What the workflow
+  wrote (its name, a note, an address) is shown on lines that begin with `| `, so that it cannot be mistaken for what Beekeeper says. One such window is
+  open at a time for the whole app; Esc, `stop`, a private session or turning the workflows off closes it, and a workflow that was changed or deleted
+  meanwhile is not run: what was shown is compared with what is there in the same instant in which the run begins. Every step then goes through Guardian
+  as any other step does, under the ceiling of the workflow, and the audit log says only the id of the workflow and "Workflow step 3: set_volume". A
+  history of the runs (which workflow, when, how long, how each step went, and no word of what a step said) is kept only if you turn it on, and none of it
+  is kept or run in a private session. Nothing runs by itself. The window itself, its size and its default button are for Windows to show: see LE-03 in
+  `docs/WINDOWS-VERIFICATION.md`.
 - **Look for files and folders in plain words (Settings > Tools, off until you turn it on).** Say or type "find PDFs about taxes from last month in my
   downloads", "find large videos", "find files named budget" or "where are my tax documents": Beekeeper reads the words by rules (no model, no network:
   the name, a kind of file such as photos, spreadsheets or PDFs, when it changed, how big it is, and which of your Documents, Desktop, Downloads and
@@ -276,7 +290,27 @@ All notable changes to Beekeeper are documented here. The format follows
   the clipboard and the files: **Never**, **Ask for each task** (the default: one question at the start of a task, remembered for that task only)
   or **Always**. The question says that what is found is told to the AI model that plans the task. The plain figures that "system info" and
   "battery" give need none. The audit log records a change of it like the others.
-  or **Always**. The plain figures that "system info" and "battery" give need none. The audit log records a change of it like the others.
+- **The PC doctor (Settings > Doctor, off until you turn it on).** When you say that your PC is slow (a complaint or a question is no order, so the planner would not take it; while
+  the doctor is on it does, and with the doctor off it is answered in words as before), a task can check it (after Guardian has asked, once, for what
+  runs on this PC) with two tools of the planner. It reads how busy the processors are, the memory in use, the room on your drives, how long it has been since a
+  restart and which programs use the most (what each holds in memory, as Task Manager shows it under Memory, and its share of the processors), and says what looks
+  wrong with the figures that it stands on: memory almost full, the processor busy, a drive almost full, a PC that was not restarted for weeks. Each finding names
+  its evidence (`mem.used`, `prog.chrome`, `disk.c`). Where closing a program would help it offers to, and the question that you answer is made from what was
+  measured (the program, what it would do, what it may cost) and not from anything that a model wrote: a model can only take an offer up by its number. The program
+  is asked to close the way its own window does; when it does not, ending it by force is a second question of its own. After a fix the PC is given a moment and
+  measured again, and the answer says whether the figures moved, or that it cannot tell; a fix that did not work or was cut off is said so, and is not tried again.
+  Windows itself, its security, the desktop and Beekeeper are never offered and never closed. Built and tested against fakes and, for the helper scripts, a real
+  PowerShell 7 that is not Windows (the closing script was run against real processes, and leaves alone any process that is not the one that was measured); none of
+  it has run on Windows: see DO-06, DO-12, DO-13 and DO-14 in `docs/WINDOWS-VERIFICATION.md`.
+- **The PC doctor checks the network too.** When you say that the internet is slow, the Wi-Fi is down or it keeps dropping (`my internet is slow`, `my wifi isn't working`, `no
+internet`, `is my internet working`), a task can check how the PC is connected, with a third tool of the planner (after the same question, once, for what runs on this PC). It
+  reads which of the real network adapters (Wi-Fi, Ethernet, a mobile modem: not a virtual switch, a tunnel or a Bluetooth link) are up and how fast, whether the network gave
+  each an address, whether it has a way out (a gateway) and a name server, what Windows itself says that the PC reaches (the internet, or only the local network) and whether a
+  proxy is set; and says what looks wrong with the evidence it stands on (`net.adapters`, `net.verdict`, `net.proxy`): not connected, no address from the network, connected but
+  not to the internet, no name server, a proxy that may be in the way, a slow Wi-Fi link or cable. It sends nothing over the network, changes nothing of it and offers no fix (it can
+  not change a network without administrator rights); the finding says in plain words what you can do (restart the router, turn Wi-Fi off and on, sign in to a public Wi-Fi, switch the
+  proxy off in Settings). It never says the name of an adapter or of a network, an address, the name of a server or the text of a proxy setting. Built and tested against fakes and a
+  real PowerShell 7 that is not Windows; none of it has run on Windows: see DO-03 in `docs/WINDOWS-VERIFICATION.md`.
 - **Changes you can undo (Settings > Guardian), and a question that says whether a step can be undone (GU-18).** When a task changes the volume, the brightness,
   a note or a timer, the question says "You can undo this afterwards in Settings > Guardian." (only when Beekeeper could read what the step changes before you
   were asked), and Settings > Guardian > **Changes you can undo** lists the change in plain words ("The volume was changed from 65% to 40%") with an **Undo**
@@ -286,6 +320,22 @@ All notable changes to Beekeeper are documented here. The format follows
   of a model can. The list is kept in memory only (it is gone when Beekeeper ends, and what a private session changed is forgotten when it ends) and a change is
   good for an hour (a day for notes and timers). Moved files have the same register and no adapter yet: the organiser of files that comes with HiveTools will use
   it. Unit-tested with fakes and, for the effects, against a small simulated world; never run on Windows (see GU-18 in `docs/WINDOWS-VERIFICATION.md`).
+- **Bees: the Queen can hand a part of a task to the Worker Bee, the Scout Bee or the Memory Bee (AG-01, AG-02, AG-03, AG-05, AG-09, AG-13, AG-15).** Settings > AI > Tasks with
+  several steps has a new switch, **Let bees help** (off). With it on, the Queen may hand one part of a task at a time (six at most) to a bee and answers for the whole task
+  herself: the **Worker Bee** does things on this PC with the commands (apps, volume, brightness, timers, alarms, reminders, notes, files, mail drafts) up to a medium risk, the
+  **Scout Bee** looks up the weather, words, sums, units and the time and changes nothing, and the **Memory Bee** tells what the memories that you asked Beekeeper to keep say
+  about its part (it has no tool, and is not asked when none fits). Each bee has only the tools of its job, and Guardian holds it to its job for every step, in code and not by what
+  it was shown (a refusal is written to the audit log before anyone is asked); the question names the bee ("Worker Bee: Set an alarm ..."), the bees ask you one at a time, and
+  what you said no to is not asked again of another bee. What a bee reads taints the whole task, as it does the Queen's, a private session stays private for all of them, Esc
+  stops them with the task, a pause and a change of the request reach them, and what they spend comes from the task's own steps and time. The task card lists the bees, with where
+  each stands and how many steps it took, and tags each step with the bee that took it, as it happens. A task that handed a part over cannot be saved as a workflow. Unit-tested
+  end to end with a scripted model and fakes (a task split between three bees), never run on Windows (see AG-09 in `docs/WINDOWS-VERIFICATION.md`).
+- **The Doctor Bee (AG-06).** With **Let bees help** and the PC doctor both on, the Queen may hand "why is my PC slow?" to a fourth bee, the **Doctor Bee**. It has one tool, the PC
+  doctor's check (the same look at what runs on the PC, asked of you first as "Doctor Bee: Let Beekeeper look at ..."), and says what it found, with the evidence and the
+  fixes that were offered by their ids. It changes nothing: a fix is put to you by the Queen, who is shown the offers that the bee's check made (they belong to the request),
+  with the question that is made from the offer as before. The bee is not offered while the doctor is off. The tools of the PC (the search for files) are now the Worker
+  Bee's too, while their own switch is on. What the bees of a task changed is part of what the task changed for its undo. Unit-tested end to end with a scripted model and a fake
+  PC, never run on Windows (see AG-09 in `docs/WINDOWS-VERIFICATION.md`).
 
 ### Changed
 
@@ -311,9 +361,10 @@ All notable changes to Beekeeper are documented here. The format follows
   hidden or look-alike characters, accents and `\u` escapes in the name. Not read, and said in SECURITY.md: the anchor, the tag or the header of a block that stands before the value of a name whose
   value has to be six characters (`api_key: |` and the lines below it). Nothing is kept through this test, so what it misses is not in a log: that is the job of the plain-words rule above.
 - **"Forget that" after an answer about nothing forgets nothing.** With one memory kept, "what do you remember", then "remember that" with nothing after it (or words that the memory
-  refused, or a secret), then "forget that" forgot the memory of the list. After an answer that is about no memory (words that were not understood or refused, read-only mode, a
-  private session, a memory that is off or cannot be read, "forget everything", which is answered by where to do it) "that" is nothing, and the numbers of the list that was shown
-  are still its numbers ("forget number 1"); asking what you remember again makes the list "that" again.
+  refused, or a secret), then "forget that" forgot the memory of the list. After an answer that is about no memory (words that were not understood or refused, a number that is not on the
+  list or that has no list, a forget that read-only mode refused, a private session, a memory that is off or cannot be read, "forget everything", which is answered by where to do it)
+  "that" is nothing, and the numbers of the list that was shown are still its numbers ("forget number 1"); asking what you remember again makes the list "that" again. This is made
+  for every answer in one place, so that an answer added later cannot leave "that" as an earlier one made it, and an answer that changes nothing no longer tells Esc that a change has begun.
 - **Circle to Search says when another model took over.** When a model in the cloud answers a circled picture because the model on this PC failed, the overlay says so, in the words
   of the bar and before the answer, with the two models by their names and the reason. It still does not say which model answered when none took over, and never shows a model name, an address or a key.
 - The log no longer repeats what a request was about. A command that failed used to write the name, the address, the
@@ -1112,8 +1163,8 @@ All notable changes to Beekeeper are documented here. The format follows
   of Windows is one), and one whose quote does not close within them goes to the end of its first line, as one never closed always did.
 - **A private key block whose end was cut off is redacted whatever its armour holds.** A text is cut to a length before it is kept (the
   instruction of a task to 2,000 characters), and the body of a PGP key stayed after `Version: GnuPG v2.0.22 (GNU/Linux)` or a
-  comment with an address or a date. A block that is begun and not ended is now taken as far as 12,000 characters, so ordinary words
-  after a `BEGIN` line that never ends go with it.
+  comment with an address or a date. A block that is begun and not ended is taken to the end of the text, whatever its length, so ordinary words
+  after a `BEGIN` line that never ends go with it (it was first taken as far as 12,000 characters: see "A secret that is longer than what was read of it is redacted whole").
 - **A credential whose name is written with `\u` escapes is redacted.** JSON may write any letter of a name as `\uXXXX`
   (`{"\u0070assword":"..."}` is the name `password` to what reads it), and the value stayed in the log. The text is read once more
   with its escapes written as the characters that they stand for, up to three levels of a string in a string, and that reading is
@@ -1181,7 +1232,7 @@ All notable changes to Beekeeper are documented here. The format follows
 - **A spoken "stop" said to the question of a task stops the task.** With **Answer by voice** open, "stop", "cancel", "never mind"
   and the other words that end a request were given to the task as its answer (`The user answered: "stop"`) and stopped nothing:
   the emergency stop never ran. They are the stop of the user now: they go where every spoken stop goes, the task is cancelled, and
-  the question stays on its card. What says more than the stop words (`stop at the second one`, `close the window`) or something
+  its card stays, headed Stopped, with the question withdrawn from it. What says more than the stop words (`stop at the second one`, `close the window`) or something
   else (`Chrome`) is still the answer. A stop that the recognizer hears wrongly is an answer, and so are the stop words of other
   languages than English.
 - **"Forget that" stops a task that you told to stop, or a restart that counts down, also when Beekeeper has just shown what it remembers.**
