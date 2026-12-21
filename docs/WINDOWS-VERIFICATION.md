@@ -1248,6 +1248,26 @@ with about ten memories (`remember that plant 1 is a fern`, `remember that plant
    (`remember that <b>x</b> is bold`) are shown as typed.
 5. Write down what the page lacks that you looked for (a search box, groups, an export): none of those is built.
 
+## The Hive: specialized agents
+
+### AG-09: The Queen hands parts of a task to bees (with AG-01, AG-02, AG-03, AG-05, AG-13 and AG-15)
+
+Set-up: Settings > AI > Tasks with several steps: **Plan tasks** on with a model that can use tools, then **Let bees help** on. Settings > Memory on, with one memory saved
+(`remember that I like tea for breakfast`). Guardian on its default level "Ask every time".
+
+1. Ask `check the weather in Paris, tell me what I like for breakfast and set an alarm for 7:30 tomorrow`. The card of the task lists the bees as the Queen asks them, in
+   order: Scout Bee, Memory Bee, Worker Bee, each with a mark (a pulsing dot while it works, a tick when it is done) and its number of steps. Press **Show steps**: each step
+   that a bee took is tagged with its name, the Queen's own lines are not, and a line "Handing a part to a bee..." comes before each part.
+2. The question for the alarm begins with the name of the bee ("Worker Bee: Set an alarm for ..."), and the card carries the warning that the memories were given to a model
+   (every step of the task that changes something asks from then on). Allow it: the alarm is set (ask `list my alarms`). The answer of the card is the Queen's own, and
+   says what the bees found.
+3. Ask the same again and press **Cancel** (or Esc twice) while a bee works: the card says "Stopped", the mark of the bee says stopped and nothing more is asked of any model.
+4. Ask it again, press **Pause** while a bee works: the bee holds before its next step, **Resume** lets it go on. Press **Change the request** and type `make it 8:00`: the
+   bee takes it in before its next step, and the Queen after it.
+5. Switch **Let bees help** off in Settings and ask the same: the Queen does every step herself and no bee is on the card.
+6. Open Settings > Guardian > Audit log (Refresh): the steps of the bees are written under the names `scout`, `worker` and `memory`, each task ending in `/scout-1`, `/memory-1`,
+   `/worker-1`; none holds what you asked, what the Queen wrote to a bee or what a bee found.
+7. Start a private session in the bar (the lock) and ask the same: the audit log holds no word of it, and the card is not kept when the task ends.
 ## HiveDoctor
 
 The checks below need what the Queen needs: a language model that can use tools (Settings > AI > **Plan tasks** on, a model with "Can use tools" switched on) and Guardian on its

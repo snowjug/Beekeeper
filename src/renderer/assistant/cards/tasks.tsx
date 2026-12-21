@@ -4,6 +4,8 @@ import {
   isTaskFinished,
   MAX_AMENDMENT_CHARS,
   MAX_ANSWER_CHARS,
+  type AgentState,
+  type AgentView,
   type StepState,
   type TaskState,
   type TaskView,
@@ -58,15 +60,75 @@ export function elapsedText(from: number, at: number): string {
   return `+${Math.floor(seconds / 60)}m ${String(seconds % 60).padStart(2, '0')}s`;
 }
 
+/** The bee that took a step, by its name, when the step was not the Queen's own. */
+function beeOf(task: TaskView, agent: string | undefined): AgentView | undefined {
+  return agent === undefined ? undefined : task.agents?.find((bee) => bee.id === agent);
+}
+
 /** The one line that says what is going on right now. */
 export function statusLine(task: TaskView): string {
   if (isTaskFinished(task.state)) return '';
-  const running = task.steps.find((step) => step.state === 'running');
+  // The newest step that runs: while a bee takes a part, the Queen's line that handed it over runs as well, and it is the bee's step that is going on.
+  const running = task.steps.findLast((step) => step.state === 'running');
   if (task.question !== undefined) return 'Waiting for your answer';
   if (task.state === 'paused') {
     return running === undefined ? 'Paused. Nothing is running.' : 'Pausing after this step...';
   }
-  return running === undefined ? 'Thinking...' : running.summary;
+  if (running === undefined) return 'Thinking...';
+  // A step that a bee takes says which bee takes it.
+  const bee = beeOf(task, running.agent);
+  return bee === undefined ? running.summary : `${bee.name}: ${running.summary}`;
+}
+
+/** What the state of a bee is called, for people who do not see its mark. */
+const AGENT_WORDS: Record<AgentState, string> = {
+  working: 'Working',
+  done: 'Done',
+  failed: 'Did not finish',
+  stopped: 'Stopped',
+};
+
+function BeeMark({ state }: { state: AgentState }) {
+  if (state === 'working') {
+    return (
+      <span aria-hidden className="flex h-4 w-4 items-center justify-center">
+        <span className="h-2 w-2 animate-pulse rounded-full bg-accent" />
+      </span>
+    );
+  }
+  const { icon, tone } =
+    state === 'done'
+      ? ({ icon: 'check', tone: 'text-success' } as const)
+      : state === 'failed'
+        ? ({ icon: 'warning', tone: 'text-danger' } as const)
+        : ({ icon: 'stop', tone: 'text-fg-muted' } as const);
+  return (
+    <span aria-hidden className={`flex h-4 w-4 items-center justify-center ${tone}`}>
+      <Icon name={icon} size={13} />
+    </span>
+  );
+}
+
+/** The bees that took a part of the task, in the order that they were asked, and where each stands: fixed words and numbers, never what a bee was asked or said. */
+function Bees({ task }: { task: TaskView }) {
+  if (task.agents === undefined || task.agents.length === 0) return null;
+  return (
+    <ul aria-label="Bees" className="mt-2 flex flex-wrap gap-1.5">
+      {task.agents.map((bee) => (
+        <li
+          key={bee.id}
+          className="inline-flex items-center gap-1.5 rounded-control bg-raised px-2.5 py-1 text-[12.5px] text-fg"
+        >
+          <BeeMark state={bee.state} />
+          <span className="font-medium">{bee.name}</span>
+          <span className="sr-only">: {AGENT_WORDS[bee.state]}, </span>
+          <span className="text-fg-muted tabular-nums">
+            {bee.steps} {bee.steps === 1 ? 'step' : 'steps'}
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
 }
 
 function StepMark({ state }: { state: StepState }) {
@@ -102,23 +164,31 @@ function Timeline({ task }: { task: TaskView }) {
       </button>
       {open ? (
         <ol aria-label="Steps" className="mt-1.5 space-y-1.5">
-          {task.steps.map((step) => (
-            <li key={step.id} className="flex items-start gap-2 text-[13px] text-fg">
-              <StepMark state={step.state} />
-              <span className="min-w-0 flex-1 break-words" data-selectable="true">
-                <span className="sr-only">{STEP_WORDS[step.state]}: </span>
-                {step.summary}
-                {step.detail === undefined ? null : (
-                  <span className="mt-0.5 block text-[12px] text-fg-muted [overflow-wrap:anywhere]">
-                    {step.detail}
-                  </span>
-                )}
-              </span>
-              <span className="shrink-0 text-[12px] text-fg-faint tabular-nums">
-                {elapsedText(task.startedAt, step.at)}
-              </span>
-            </li>
-          ))}
+          {task.steps.map((step) => {
+            const bee = beeOf(task, step.agent);
+            return (
+              <li key={step.id} className="flex items-start gap-2 text-[13px] text-fg">
+                <StepMark state={step.state} />
+                <span className="min-w-0 flex-1 break-words" data-selectable="true">
+                  <span className="sr-only">{STEP_WORDS[step.state]}: </span>
+                  {bee === undefined ? null : (
+                    <span className="mr-1.5 rounded-control bg-raised px-1.5 py-0.5 text-[11.5px] font-medium text-fg-muted">
+                      {bee.name}
+                    </span>
+                  )}
+                  {step.summary}
+                  {step.detail === undefined ? null : (
+                    <span className="mt-0.5 block text-[12px] text-fg-muted [overflow-wrap:anywhere]">
+                      {step.detail}
+                    </span>
+                  )}
+                </span>
+                <span className="shrink-0 text-[12px] text-fg-faint tabular-nums">
+                  {elapsedText(task.startedAt, step.at)}
+                </span>
+              </li>
+            );
+          })}
         </ol>
       ) : null}
     </div>
@@ -307,6 +377,7 @@ export function TaskCardView({ card, index }: { card: TaskCard; index: number })
           {status}
         </p>
       )}
+      <Bees task={task} />
       {task.said === undefined || task.said.length === 0 || finished ? null : (
         // What the Queen said with her calls: text from a model, shown as text. The bar announces the newest of it.
         <div className="mt-2 space-y-1.5 border-l-2 border-accent/60 pl-3">

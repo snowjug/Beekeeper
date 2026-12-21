@@ -9,6 +9,7 @@ import { isGuideOnly, isOffLimits } from '@shared/guardian/policy';
 import type { EngineState } from '@shared/hive/drive';
 import { wantsAction } from '@shared/hive/intent';
 import { isTaskFinished } from '@shared/hive/task';
+import { BUILTIN_ROLES, toolNamesOf } from '@shared/hive/agents/roles';
 import type { Workflow } from '@shared/hive/workflow';
 import type { RunInput } from '@shared/hive/workflowHistory';
 import type { Logger } from '@shared/logger';
@@ -21,6 +22,8 @@ import type { DesktopPort, EngineStart, ScreenTextPort } from '../drive/ports';
 import type { WindowProbe } from '../drive/windows';
 import type { WindowReader } from '../ui/reader';
 import { sleep } from '../drive/sleep';
+import { DELEGATE, delegateTool } from '../agents/delegate';
+import { AgentRuntime } from '../agents/runtime';
 import { IdleRelease } from '../drive/idle';
 import { TakeoverWatch } from '../drive/takeover';
 import { createDriveTools } from '../drive/tools';
@@ -265,18 +268,33 @@ export function createQueen(deps: QueenDeps): Queen {
       family.tools.map((tool): [string, ToolFamily] => [tool.name, family]),
     ),
   );
+  // The bees that she may hand a part of a task to: every role that has tools to work with (or none to need: the Memory Bee, and only where there is a memory to read).
+  const beeTools = [...COMMAND_TOOLS, ...fileTools.tools];
+  const beeRoles = BUILTIN_ROLES.filter((role) => {
+    if (role.id === 'memory') return deps.memory !== undefined;
+    const names = toolNamesOf(role);
+    return names.length === 0 || names.some((name) => beeTools.some((tool) => tool.name === name));
+  });
+  const team = beeRoles.length === 0 ? null : delegateTool(beeRoles);
+  // She hands parts over only while she plans tasks and the user let the bees help: asked at every look-up, so that the switch takes effect on the very next call.
+  const teamOn = (): boolean => {
+    const { ai } = deps.settings();
+    return ai.agentEnabled && ai.agentTeamEnabled;
+  };
   const toolbox = new Toolbox(
     [
       ...COMMAND_TOOLS,
       ...fileTools.tools,
       ...(screen?.tools ?? []),
       askUserTool,
+      ...(team === null ? [] : [team]),
       ...families.flatMap((family) => family.tools),
     ],
     {
       // The tools for the screen are the way out when no other tool can do a step: they are not even shown until
       // the task has asked for them (use_screen) and the user allowed it.
       visible: (tool, scope) => {
+        if (tool.name === DELEGATE) return teamOn();
         const family = familyOfTool.get(tool.name);
         if (family !== undefined) return family.visible?.(tool, scope) ?? true;
         if (screen === null || !screenTools.has(tool.name)) return true;
@@ -303,20 +321,44 @@ export function createQueen(deps: QueenDeps): Queen {
     ids.add(module.id);
   }
 
-  const runTool = createToolRunner({
-    toolbox,
-    modules,
-    services: deps.services,
-    settings: deps.commandSettings,
-    // Read-only mode is held at each call of a step that changes something, and is asked of the same settings as the gate.
-    readOnly: () => deps.settings().guardian.readOnly,
-    turns: deps.turns,
-    logger: deps.logger,
-    newId: deps.newId,
-    now: clock,
-    ...(deps.handlers === undefined ? {} : { handlers: deps.handlers }),
-    ...(deps.rollback === undefined ? {} : { rollback: deps.rollback }),
-  });
+  const runnerFor = (bag: Toolbox) =>
+    createToolRunner({
+      toolbox: bag,
+      modules,
+      services: deps.services,
+      settings: deps.commandSettings,
+      // Read-only mode is held at each call of a step that changes something, and is asked of the same settings as the gate.
+      readOnly: () => deps.settings().guardian.readOnly,
+      turns: deps.turns,
+      logger: deps.logger,
+      newId: deps.newId,
+      now: clock,
+      ...(deps.handlers === undefined ? {} : { handlers: deps.handlers }),
+      ...(deps.rollback === undefined ? {} : { rollback: deps.rollback }),
+    });
+  const runTool = runnerFor(toolbox);
+
+  // A bee has the tools of its role and a runner of its own over them: the executor holds the toolbox that it was made with, so a bee that was only shown fewer tools could still call the
+  // others. The tools of a bee are the commands and the file tools that its kits name; what the families of others bring, and the screen, are in no bee's kit.
+  const agents =
+    team === null
+      ? undefined
+      : new AgentRuntime({
+          gate: deps.guardian,
+          model: deps.chat,
+          kit: (role) => {
+            const names = new Set(toolNamesOf(role));
+            const tools = beeTools.filter((tool) => names.has(tool.name));
+            if (names.size > 0 && tools.length === 0) return null;
+            const bag = new Toolbox(tools);
+            return { toolbox: bag, runTool: runnerFor(bag) };
+          },
+          roles: () => beeRoles,
+          enabled: teamOn,
+          newId: deps.newId,
+          now: clock,
+          logger: deps.logger,
+        });
 
   const manager = new TaskManager({
     gate: deps.guardian,
@@ -337,12 +379,14 @@ export function createQueen(deps: QueenDeps): Queen {
         screen: screenAllowed(),
         guide: guided(),
         reading: screenTools.has('read_window'),
+        team: teamOn() ? beeRoles : [],
       });
     },
     budget: () => budgetFromSettings(deps.settings().ai),
     now: () => clock().getTime(),
     isPrivate: deps.isPrivate,
     ...(deps.memory === undefined ? {} : { memory: deps.memory }),
+    ...(agents === undefined ? {} : { agents }),
     ...(deps.workflows === undefined
       ? {}
       : {

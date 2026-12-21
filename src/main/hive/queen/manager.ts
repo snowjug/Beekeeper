@@ -25,6 +25,8 @@ import type { RunInput } from '@shared/hive/workflowHistory';
 import type { Logger } from '@shared/logger';
 import type { ToolCall } from '../../ai/chat';
 import type { GuardTask, TaskInfo } from '../../guardian/gate';
+import { DELEGATE } from '../agents/delegate';
+import type { AgentRuntime } from '../agents/runtime';
 import { ASK_USER, createAskUser } from '../tools/askUser';
 import type { StepOutcome } from '../tools/executor';
 import { observationOf } from '../tools/observation';
@@ -37,6 +39,7 @@ import {
   type PlanBudget,
   type PlanControl,
   type PlanEvent,
+  type PlanInput,
   type PlanResult,
   type PlannerDeps,
 } from './planner';
@@ -161,6 +164,11 @@ export interface TaskManagerDeps {
     digestOf: (workflow: Workflow) => string;
     recording?: () => ((run: RunInput) => void) | null;
   };
+  /**
+   * The runtime of the bees, when the Queen may hand parts of a task to them: it makes the handler of `delegate` for each task of the Queen (see `AgentRuntime.forRun`). Without it the
+   * Queen has no `delegate` of her own to answer, and no task has a bee.
+   */
+  agents?: Pick<AgentRuntime, 'forRun'>;
 }
 
 export type StartResult =
@@ -187,6 +195,8 @@ interface Run {
   /** Who waits at a pause, and is told whether to go on. */
   waiters: Array<(proceed: boolean) => void>;
   amendments: string[];
+  /** Every change that the user made to the request, in order, whoever has read it: the bees read it from where they began (the planner of the Queen reads `amendments`, which she empties). */
+  amendLog: string[];
   amended: number;
   /** What the user has said to the task, in the order that they said it: the request, the changes of it and the answers to its questions. The memories are asked for with all of it. */
   said: string[];
@@ -203,6 +213,10 @@ interface Run {
   questions: number;
   /** Guardian waits for the user to answer one of its questions (a step to allow). */
   waiting: boolean;
+  /** Guardian waits for the user to answer a question of a bee: the time of it is no more the task's own than the time of her own questions. */
+  childWaiting: boolean;
+  /** How many tool calls the Queen herself has made (a call that handed a part over is one), which is what the bees' tool calls are counted with: the user's cap is for the whole task. */
+  queenCalls: number;
   /** The user took over the screen while the task worked it: the engine is paused until the task is resumed. */
   takenOver: boolean;
   /**
@@ -229,6 +243,7 @@ function snapshot(view: TaskView): TaskView {
   return {
     ...view,
     steps: view.steps.map((step) => ({ ...step })),
+    ...(view.agents === undefined ? {} : { agents: view.agents.map((agent) => ({ ...agent })) }),
     ...(view.said === undefined ? {} : { said: [...view.said] }),
   };
 }
@@ -288,7 +303,7 @@ export class TaskManager {
     const run = this.active;
     if (run === null) return this.lastEnded;
     return taskStatusOf(run.view, {
-      waitingForApproval: run.waiting,
+      waitingForApproval: run.waiting || run.childWaiting,
       heldForTakeover: run.takenOver,
     });
   }
@@ -365,6 +380,7 @@ export class TaskManager {
       isPrivate: this.deps.isPrivate(),
       waiters: [],
       amendments: [],
+      amendLog: [],
       amended: 0,
       said: [],
       calls: [],
@@ -372,6 +388,8 @@ export class TaskManager {
       question: null,
       questions: 0,
       waiting: false,
+      childWaiting: false,
+      queenCalls: 0,
       takenOver: false,
       memoriesGiven: null,
       readOrders: false,
@@ -523,6 +541,7 @@ export class TaskManager {
     this.hearInPrivate(run);
     run.amended += 1;
     run.amendments.push(change);
+    run.amendLog.push(change);
     run.said.push(change);
     run.view.steps.push({
       id: `${run.view.id}:change:${run.amended}`,
@@ -611,6 +630,11 @@ export class TaskManager {
   private async execute(run: Run, instruction: string): Promise<void> {
     let result: PlanResult;
     const memory = this.deps.memory;
+    const agents = this.deps.agents;
+    const control = this.controlFor(run);
+    const budget = this.deps.budget();
+    const remember: PlanInput['memory'] =
+      memory === undefined ? undefined : () => memory(run.said.join('\n'));
     run.said.push(instruction);
     try {
       result = await runPlan(
@@ -628,16 +652,44 @@ export class TaskManager {
             return outcome;
           },
           logger: this.deps.logger,
-          own: { [ASK_USER]: createAskUser(this.questionsFor(run)) },
+          own: {
+            [ASK_USER]: createAskUser(this.questionsFor(run)),
+            // The Queen hands a part of the task to a bee through a tool that she answers herself, as she asks the user: it is there for a task only when the runtime of the bees is.
+            ...(agents === undefined
+              ? {}
+              : {
+                  [DELEGATE]: agents.forRun({
+                    task: run.task,
+                    request: () => this.requestOf(run),
+                    control,
+                    budget,
+                    spent: () => run.queenCalls,
+                    emit: (event) => this.apply(run, event),
+                    amendmentsFrom: () => this.amendmentsFrom(run),
+                    ...(remember === undefined ? {} : { memory: remember }),
+                    onOrders: () => {
+                      run.readOrders = true;
+                    },
+                    onWaiting: (waiting) => {
+                      run.childWaiting = waiting;
+                      this.tick(run);
+                    },
+                    // What a bee did is not in the record of the calls that the Queen made: a task that handed a part over cannot be saved as a workflow, which would leave it out.
+                    onDelegated: () => {
+                      run.captures = false;
+                    },
+                  }),
+                }),
+          },
         },
         run.task,
         {
           system: this.deps.prompt(),
           instruction,
-          budget: this.deps.budget(),
-          ...(memory === undefined ? {} : { memory: () => memory(run.said.join('\n')) }),
+          budget,
+          ...(remember === undefined ? {} : { memory: remember }),
         },
-        this.controlFor(run),
+        control,
         (event) => this.apply(run, event),
       );
     } catch (error) {
@@ -645,6 +697,25 @@ export class TaskManager {
       result = { state: 'failed', answer: BROKEN, steps: 0, toolCalls: 0 };
     }
     this.endRun(run, result);
+  }
+
+  /**
+   * What the user said to the task, as a bee is told it: the request first, as they said it, and what they said after it (a change of it, an answer to a question) one to a line. It is
+   * their own words, so it is no more than what is said to the planner of the Queen.
+   */
+  private requestOf(run: Run): string {
+    const [first = '', ...after] = run.said;
+    return [first, ...after.map((said) => `The user then said: ${said}`)].join('\n');
+  }
+
+  /** What the user changes in the request, as one bee reads it: from the moment that the bee began, whoever else has read it. */
+  private amendmentsFrom(run: Run): () => string[] {
+    let seen = run.amendLog.length;
+    return () => {
+      const fresh = run.amendLog.slice(seen);
+      seen = run.amendLog.length;
+      return fresh;
+    };
   }
 
   /** What a run of a workflow is to hand its record to when it is over, or null when nothing is kept of it. Asked once, and never a failure. */
@@ -818,15 +889,23 @@ export class TaskManager {
         view.notice = event.text;
         break;
       case 'step-started': {
+        // A step of the Queen's own that is a tool call (not the check of the result, which is no call) is counted against the cap of the task, with those of her bees.
+        if (event.agent === undefined && event.tool !== 'check') run.queenCalls += 1;
         const words = inWords(event.tool);
         const step: TimelineStep = {
           id: event.id,
           tool: words,
-          summary: `${words.charAt(0).toUpperCase()}${words.slice(1)}\u2026`,
+          summary:
+            event.tool === DELEGATE
+              ? 'Handing a part to a bee\u2026'
+              : `${words.charAt(0).toUpperCase()}${words.slice(1)}\u2026`,
           state: 'running',
           at: this.deps.now(),
+          ...(event.agent === undefined ? {} : { agent: event.agent }),
         };
         view.steps.push(step);
+        const bee = view.agents?.find((candidate) => candidate.id === event.agent);
+        if (bee !== undefined) bee.steps += 1;
         break;
       }
       case 'step-finished': {
@@ -836,6 +915,28 @@ export class TaskManager {
           step.summary = event.outcome.summary;
           const detail = detailOf(event.tool, event.outcome);
           if (detail !== undefined) step.detail = detail;
+        }
+        break;
+      }
+      case 'agent-started':
+        // A bee that was handed a part: who it is, in words of ours, and that it works. What it was asked and what it says are not here.
+        view.agents = [
+          ...(view.agents ?? []),
+          {
+            id: event.id,
+            role: event.role,
+            name: event.name,
+            state: 'working',
+            startedAt: this.deps.now(),
+            steps: 0,
+          },
+        ];
+        break;
+      case 'agent-finished': {
+        const bee = view.agents?.find((candidate) => candidate.id === event.id);
+        if (bee !== undefined) {
+          bee.state = event.state;
+          bee.endedAt = this.deps.now();
         }
         break;
       }
@@ -858,6 +959,13 @@ export class TaskManager {
     delete view.said;
     for (const step of view.steps) {
       if (step.state === 'running') step.state = 'stopped';
+    }
+    // A bee that was still at work when the task ended did not finish: it was stopped with the rest.
+    for (const bee of view.agents ?? []) {
+      if (bee.state === 'working') {
+        bee.state = 'stopped';
+        bee.endedAt = view.endedAt;
+      }
     }
     this.tick(run);
     this.active = null;
@@ -889,9 +997,10 @@ export class TaskManager {
     });
   }
 
-  /** The clock runs only while the task works: not at a pause, and not while it waits for the user. */
+  /** The clock runs only while the task works: not at a pause, and not while it waits for the user (for her own question, or for a bee's). */
   private tick(run: Run): void {
-    const counting = run.view.state === 'running' && run.question === null && !run.waiting;
+    const counting =
+      run.view.state === 'running' && run.question === null && !run.waiting && !run.childWaiting;
     const now = this.deps.now();
     if (counting && run.since === null) {
       run.since = now;
