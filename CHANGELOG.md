@@ -288,9 +288,10 @@ All notable changes to Beekeeper are documented here. The format follows
   hidden or look-alike characters, accents and `\u` escapes in the name. Not read, and said in SECURITY.md: the anchor, the tag or the header of a block that stands before the value of a name whose
   value has to be six characters (`api_key: |` and the lines below it). Nothing is kept through this test, so what it misses is not in a log: that is the job of the plain-words rule above.
 - **"Forget that" after an answer about nothing forgets nothing.** With one memory kept, "what do you remember", then "remember that" with nothing after it (or words that the memory
-  refused, or a secret), then "forget that" forgot the memory of the list. After an answer that is about no memory (words that were not understood or refused, read-only mode, a
-  private session, a memory that is off or cannot be read, "forget everything", which is answered by where to do it) "that" is nothing, and the numbers of the list that was shown
-  are still its numbers ("forget number 1"); asking what you remember again makes the list "that" again.
+  refused, or a secret), then "forget that" forgot the memory of the list. After an answer that is about no memory (words that were not understood or refused, a number that is not on the
+  list or that has no list, a forget that read-only mode refused, a private session, a memory that is off or cannot be read, "forget everything", which is answered by where to do it)
+  "that" is nothing, and the numbers of the list that was shown are still its numbers ("forget number 1"); asking what you remember again makes the list "that" again. This is made
+  for every answer in one place, so that an answer added later cannot leave "that" as an earlier one made it, and an answer that changes nothing no longer tells Esc that a change has begun.
 - **Circle to Search says when another model took over.** When a model in the cloud answers a circled picture because the model on this PC failed, the overlay says so, in the words
   of the bar and before the answer, with the two models by their names and the reason. It still does not say which model answered when none took over, and never shows a model name, an address or a key.
 - The log no longer repeats what a request was about. A command that failed used to write the name, the address, the

@@ -1215,7 +1215,9 @@ Set-up: Memory on, `remember that my cat is called Mo` and `remember that my dog
 7. A number is a number of the list that you were shown. Say `remember that my cat is called Mo` and `remember that my dog is called Bo`,
    `what do you remember` (Bo is 1 and Mo is 2), then `remember that my rabbit is called Pip`, and then `forget number 1`: the card says
    "Forgotten" and the list that you ask for next has Pip and Mo; Bo is gone, and Pip, which you never saw numbered, is still there.
-   Then say `remember that my hamster is called Ted` and `forget that`: Ted is forgotten, and not something older.
+   Then say `remember that my hamster is called Ted` and `forget that`: Ted is forgotten, and not something older. After that, with Pip and Mo left, say `what do you remember`, then
+   `remember that my parrot is called Kiwi` and `forget number 9`: the card says that there is no number 9 (the list has two). Say `forget that`: nothing is forgotten (Kiwi, Pip and Mo are
+   still there), and `forget number 1` still forgets the first of the list that you were shown.
 8. **Forget all** in Settings forgets the list that it shows. With the page open, say `remember that my fish is called Finn` in the bar:
    the list in Settings gains it at once, and **Forget all** asks about one more thing than before. A request whose list is not the one
    that was confirmed (the memory changed between the question and the answer) is refused with "The memory changed while you were
