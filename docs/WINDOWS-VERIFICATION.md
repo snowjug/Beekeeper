@@ -2190,6 +2190,7 @@ also checked by `npm run verify:windows`, in a folder of its own, and that was n
 8. A `settings.json` that was written by hand: quit Beekeeper, put into the `tools` section a rule with the folder `a/b` (or a rule with no kinds and no words, or twenty-one rules), and start it: Settings > Tools has its defaults again (every switch off, no rules) and the other sections (theme, Guardian) are as they were. Write down whether
    anything was said about it, and put the file right again.
 9. The history and the audit log: `organize my downloads` is in History with the first line of its answer ("Sort Downloads by your rules, then by kind of file") and no file name or folder of a rule; the audit entries are the ones of TO-06 (no file name, no name of a rule's folder).
+
 ### TO-04: Smart clipboard history
 
 Set-up: the packaged app on a Windows 11 PC with **Remember what I copy** switched on in Settings > Tools (it is off at a fresh install: look first that the page says "The history is off. Nothing is being recorded."
