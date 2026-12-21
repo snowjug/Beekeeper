@@ -907,11 +907,16 @@ architecture is built around "renderers cannot do anything the main process has 
   takes to put each thing back is a strict schema of numbers, ids and paths (never a word of a person), checked when it is recorded and again when it is read.
   The register (`src/main/guardian/rollback.ts`) keeps at most 50 changes in memory, none of them on the disk, and answers the Settings window only: the channels
   `guardian:rollbacks` and `guardian:undo` are for no other window and take nothing but the id of one change; there is no tool of a model for it, so injected text
-  can never put anything back, nor make Beekeeper do it. An undo is a change like any other: refused in read-only mode, held to the places that Guardian protects
+  can never put anything back, nor make Beekeeper do it. An undo is a change like any other: refused in read-only mode (looked at when it is asked for, again when its
+  turn comes, again after the thing was looked at, and at each call that it makes, so that a mode that comes on while the volume is being put back ends it there and says
+  that only part of it may be back), held to the places that Guardian protects
   (both ends of a moved file), written to the audit log before anything is done ("no audit, no action"; nothing is written of what it was about in a private
-  session), run under the emergency stop, one at a time, and once. Before it changes anything it asks the thing whether it is as the step left it (the volume and
+  session), run under the emergency stop from the moment that it is asked for (a stop reaches an undo that waits behind another, and the changes of a task that were
+  not begun yet), one at a time, and once. Before it changes anything it asks the thing whether it is as the step left it (the volume and
   the mute, the brightness, that the note is still the newest, that the timer still runs, and for a moved file that the file at its new place is the same size and
-  has the same time of change, and that the old place is empty) and leaves it alone when it is not. What it says of a failure is fixed words, never the words of the
+  has the same time of change, and that the old place is empty) and leaves it alone when it is not. A note that was deleted is written again only while the notes are
+  not full (a new note would push the oldest one out), and the receipt of a note that a step wrote or deleted is the note that the call of the step returned, and not what
+  is found afterwards (notes that came in while the question waited are not mistaken for it). What it says of a failure is fixed words, never the words of the
   error. The sentence "You can undo this afterwards" is the word of the tool for that one step, made only after it read the state before the step, and never
   because of the kind of step (a timer is set and cancelled by one kind); the sentence "This cannot be undone" comes from a table that has a reason for every kind
   that is never undone (a test fails for a kind that has none). What it does not do: it keeps nothing across a restart; it cannot undo what a program did after a
@@ -920,7 +925,7 @@ architecture is built around "renderers cannot do anything the main process has 
   gate holds them to together, so that nothing is true of one agent and not of the others: text that gave orders, a picture whose words could not be read, or memories
   that were given to a model taint the request and not the agent that read it, so every change of every agent of it asks for a click from then on (also the agents that
   began before, that run beside it and that begin later); what you say in a private session to any part of the request keeps the words of all of it out of the audit
-  log for good; two agents never put a question to you at the same time (each waits for its turn, in the order in which they came, leaves the line when it is stopped,
+  log for good, and so does a request that began in a private session (a bee that is handed a part after the session has ended is private too); two agents never put a question to you at the same time (each waits for its turn, in the order in which they came, leaves the line when it is stopped,
   and is decided again when its turn comes, so that a stop, a change of the settings or a no that another agent was told meanwhile is held against it, and a stop is
   written to the audit log as a question that was cancelled); and a step that you said no to is not asked again of another agent of the request, which is told so and
   is not asked either, until you say something new or say yes to it (an agent that was told no may ask again, as a task always could). What an agent may ask for is held

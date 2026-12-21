@@ -51,7 +51,11 @@ function setup(
   const logger = createFakeLogger();
   let counter = 0;
   const registry = new RollbackRegistry({
-    handlers: () => createUndoHandlers(() => world.services),
+    handlers: () =>
+      createUndoHandlers(
+        () => world.services,
+        () => state.settings.readOnly,
+      ),
     audit: () => audit,
     readOnly: () => state.settings.readOnly,
     protectedPaths: () => [],
@@ -142,6 +146,90 @@ describe('a step of a tool that can be put back', () => {
     expect(entry?.kind).toBe('note-removed');
     expect(await registry.undo(entry?.id ?? '')).toMatchObject({ ok: true });
     expect(world.state.notes.map((note) => note.text)).toEqual(['keep me']);
+  });
+
+  it('puts back the note that the step took away, and not the one that was the newest when it was asked about, when notes came in while the question waited', async () => {
+    const { run, task, call, approvals, registry, world } = setup();
+    world.services.notes.add('original');
+    approvals.onAsk = (asked) => {
+      world.services.notes.add('middle');
+      world.services.notes.add('actually deleted');
+      asked.answer('approved');
+    };
+
+    expect((await run(call('delete_last_note', {}), task)).status).toBe('done');
+    expect(world.state.notes.map((note) => note.text)).toEqual(['middle', 'original']);
+
+    const [entry] = registry.list();
+    expect(await registry.undo(entry?.id ?? '')).toMatchObject({ ok: true });
+    expect(world.state.notes.map((note) => note.text)).toEqual([
+      'actually deleted',
+      'middle',
+      'original',
+    ]);
+  });
+
+  it('keeps a receipt for the note that went when one note came in while the question waited: the question promised that it can be undone', async () => {
+    const { run, task, call, approvals, registry, world } = setup();
+    world.services.notes.add('original');
+    approvals.onAsk = (asked) => {
+      world.services.notes.add('newer');
+      asked.answer('approved');
+    };
+    await run(call('delete_last_note', {}), task);
+    expect(registry.list()).toMatchObject([{ kind: 'note-removed', state: 'ready' }]);
+    const [entry] = registry.list();
+    expect(await registry.undo(entry?.id ?? '')).toMatchObject({ ok: true });
+    expect(world.state.notes.map((note) => note.text)).toEqual(['newer', 'original']);
+  });
+
+  it('leaves no receipt when the notes were all gone by the time the step ran', async () => {
+    const { run, task, call, approvals, registry, world } = setup();
+    world.services.notes.add('original');
+    approvals.onAsk = (asked) => {
+      world.services.notes.clear();
+      asked.answer('approved');
+    };
+    await run(call('delete_last_note', {}), task);
+    expect(registry.list()).toEqual([]);
+  });
+
+  it('leaves no receipt for a step that was not asked about as one that can be undone, though a note came in while the question waited', async () => {
+    const { run, task, call, approvals, registry, world } = setup();
+    approvals.onAsk = (asked) => {
+      world.services.notes.add('came in meanwhile');
+      asked.answer('approved');
+    };
+    expect((await run(call('delete_last_note', {}), task)).status).toBe('done');
+    expect(approvals.asked[0]?.prompt.detail ?? '').not.toContain(UNDO);
+    expect(world.state.notes).toEqual([]);
+    expect(registry.list()).toEqual([]);
+  });
+
+  it('is refused by read-only mode when it came on while the volume was looked at, and nothing is put back', async () => {
+    const { run, task, call, registry, world, state } = setup();
+    await run(call('set_volume', { action: 'set', percent: 20 }), task);
+    const [entry] = registry.list();
+    const setBefore = world.spies.setVolume.mock.calls.length;
+    const readBefore = world.spies.getVolume.mock.calls.length;
+    let release: (value: { percent: number; muted: boolean }) => void = () => undefined;
+    world.spies.getVolume.mockImplementationOnce(
+      () =>
+        new Promise<{ percent: number; muted: boolean }>((resolve) => {
+          release = resolve;
+        }),
+    );
+
+    const pending = registry.undo(entry?.id ?? '');
+    await vi.waitFor(() =>
+      expect(world.spies.getVolume.mock.calls.length).toBeGreaterThan(readBefore),
+    );
+    state.settings = { ...state.settings, readOnly: true };
+    release({ percent: 20, muted: false });
+
+    expect(await pending).toMatchObject({ ok: false, reason: 'read-only' });
+    expect(world.state.volume).toEqual({ percent: 20, muted: false });
+    expect(world.spies.setVolume.mock.calls.length).toBe(setBefore);
   });
 
   it('does not ask about a step that only reads, and keeps nothing of a step that changed nothing', async () => {

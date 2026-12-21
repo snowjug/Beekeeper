@@ -1,13 +1,20 @@
 import { describe, expect, it } from 'vitest';
 import { createUndoHandlers } from '@main/services/undoHandlers';
+import { MAX_NOTES, createNotesService, emptyNotesFile } from '@main/services/notes';
+import { memoryStore } from '../commands/productivity/fakes';
 import { createWorld } from '../../support/undoWorld';
 
 const signal = new AbortController().signal;
 
 function setup() {
   const world = createWorld();
-  const handlers = createUndoHandlers(() => world.services);
-  return { world, handlers };
+  // Read-only mode, as Guardian has it: asked at every call that the handlers make.
+  const mode = { on: false };
+  const handlers = createUndoHandlers(
+    () => world.services,
+    () => mode.on,
+  );
+  return { world, handlers, mode };
 }
 
 describe('putting back the volume', () => {
@@ -21,16 +28,36 @@ describe('putting back the volume', () => {
     expect(await handlers.volume?.verify(data, signal)).toBe('changed');
   });
 
-  it('sets the volume and the mute back, with the signal of the undo', async () => {
+  it('sets the volume and the mute back, and ends what it is doing when the undo is stopped: each call is given a signal that ends with the signal of the undo', async () => {
     const { world, handlers } = setup();
     world.state.volume = { percent: 10, muted: true };
+    const stopped = new AbortController();
+    const given: Array<AbortSignal | undefined> = [];
+    world.spies.setVolume.mockImplementationOnce((percent: number, own?: AbortSignal) => {
+      world.state.volume = { ...world.state.volume, percent };
+      given.push(own);
+      return Promise.resolve({ ...world.state.volume });
+    });
+
     await handlers.volume?.undo(
       { before: { percent: 65, muted: false }, after: { percent: 10, muted: true } },
-      signal,
+      stopped.signal,
     );
     expect(world.state.volume).toEqual({ percent: 65, muted: false });
-    expect(world.spies.setVolume).toHaveBeenCalledWith(65, signal);
-    expect(world.spies.setMuted).toHaveBeenCalledWith(false, signal);
+    expect(world.spies.setMuted).toHaveBeenCalledWith(false, expect.any(AbortSignal));
+
+    // The stop that comes while a call is under way reaches the signal that the call was given.
+    world.spies.setVolume.mockImplementationOnce((percent: number, own?: AbortSignal) => {
+      stopped.abort();
+      given.push(own);
+      world.state.volume = { ...world.state.volume, percent };
+      return Promise.resolve({ ...world.state.volume });
+    });
+    await handlers.volume?.undo(
+      { before: { percent: 30, muted: false }, after: { percent: 65, muted: false } },
+      stopped.signal,
+    );
+    expect(given.map((own) => own?.aborted)).toEqual([false, true]);
   });
 });
 
@@ -88,6 +115,30 @@ describe('putting back a note that was removed', () => {
     await handlers['note-removed']?.undo({ text: 'keep me' }, signal);
     expect(world.state.notes.map((note) => note.text)).toEqual(['keep me']);
   });
+
+  it('writes nothing when the notes are full, as a new note would push the oldest one out: every note that is there stays', async () => {
+    const world = createWorld();
+    const notes = createNotesService({ store: memoryStore(emptyNotesFile) });
+    for (let index = 0; index < MAX_NOTES; index += 1) notes.add(`note ${index}`);
+    const handlers = createUndoHandlers(
+      () => ({ ...world.services, notes }),
+      () => false,
+    );
+
+    await expect(
+      handlers['note-removed']?.undo({ text: 'the one that was removed' }, signal),
+    ).rejects.toThrow('full');
+    expect(notes.list().total).toBe(MAX_NOTES);
+    expect(notes.list('note 0').notes.map((note) => note.text)).toContain('note 0');
+    expect(notes.list('the one that was removed').total).toBe(0);
+
+    // With room for it, it is written again, and no note is lost.
+    notes.deleteLast();
+    await handlers['note-removed']?.undo({ text: 'the one that was removed' }, signal);
+    expect(notes.list().total).toBe(MAX_NOTES);
+    expect(notes.list('the one that was removed').total).toBe(1);
+    expect(notes.list('note 0').notes.map((note) => note.text)).toContain('note 0');
+  });
 });
 
 describe('putting back a timer that was set', () => {
@@ -106,6 +157,73 @@ describe('putting back a timer that was set', () => {
 
 describe('what has no handler here', () => {
   it('leaves the moves of files to whoever moves them', () => {
-    expect(createUndoHandlers(() => setup().world.services)['file-moved']).toBeUndefined();
+    expect(
+      createUndoHandlers(
+        () => setup().world.services,
+        () => false,
+      )['file-moved'],
+    ).toBeUndefined();
+  });
+});
+
+describe('putting back while read-only mode is on, or comes on', () => {
+  it('changes nothing, whatever it puts back, and still looks at how it stands', async () => {
+    const { world, handlers, mode } = setup();
+    const note = world.services.notes.add('mine');
+    const timer = world.services.timers.startTimer({ durationMs: 60_000 });
+    world.state.volume = { percent: 10, muted: true };
+    world.state.brightness = 30;
+    mode.on = true;
+
+    await expect(
+      handlers.volume?.undo(
+        { before: { percent: 65, muted: false }, after: { percent: 10, muted: true } },
+        signal,
+      ),
+    ).rejects.toThrow('Read-only');
+    await expect(handlers.brightness?.undo({ before: 70, after: 30 }, signal)).rejects.toThrow(
+      'Read-only',
+    );
+    await expect(handlers['note-added']?.undo({ noteId: note.id }, signal)).rejects.toThrow(
+      'Read-only',
+    );
+    await expect(handlers['note-removed']?.undo({ text: 'again' }, signal)).rejects.toThrow(
+      'Read-only',
+    );
+    await expect(handlers['timer-started']?.undo({ timerId: timer.id }, signal)).rejects.toThrow(
+      'Read-only',
+    );
+
+    expect(world.state.volume).toEqual({ percent: 10, muted: true });
+    expect(world.state.brightness).toBe(30);
+    expect(world.state.notes.map((entry) => entry.text)).toEqual(['mine']);
+    expect(world.state.timers).toHaveLength(1);
+    // Looking changes nothing, so it goes on.
+    expect(
+      await handlers.volume?.verify(
+        { before: { percent: 65, muted: false }, after: { percent: 10, muted: true } },
+        signal,
+      ),
+    ).toBe('as-left');
+  });
+
+  it('does not set the mute when the mode came on after the volume was set: that is part of the way, and the rest is left', async () => {
+    const { world, handlers, mode } = setup();
+    world.state.volume = { percent: 10, muted: true };
+    world.spies.setVolume.mockImplementationOnce((percent: number) => {
+      world.state.volume = { ...world.state.volume, percent };
+      mode.on = true;
+      return Promise.resolve({ ...world.state.volume });
+    });
+
+    await expect(
+      handlers.volume?.undo(
+        { before: { percent: 65, muted: false }, after: { percent: 10, muted: true } },
+        signal,
+      ),
+    ).rejects.toThrow('Read-only');
+
+    expect(world.spies.setMuted).not.toHaveBeenCalled();
+    expect(world.state.volume).toEqual({ percent: 65, muted: true });
   });
 });

@@ -697,10 +697,12 @@ export function bootstrap(mainDir: string): AppContext {
   declineWhenBarHides({ assistant, confirmations });
   // What an agent changed and can be put back (GU-18): kept in memory, put back only when the user asks in Settings > Guardian, held to read-only mode and to the protected
   // places, written to the audit log, and forgotten with a private session. The effects that it can put back are those of the commands (the volume, the brightness, notes, timers).
+  // Read-only mode is asked at every call that an undo makes (and before it begins), so a mode that comes on while the volume is being put back ends it there.
+  const readOnlyNow = (): boolean => settings.get().guardian.readOnly;
   const rollback = new RollbackRegistry({
-    handlers: () => createUndoHandlers(() => services),
+    handlers: () => createUndoHandlers(() => services, readOnlyNow),
     audit: () => guardianCore.audit(),
-    readOnly: () => settings.get().guardian.readOnly,
+    readOnly: readOnlyNow,
     protectedPaths: () => protectedRoots,
     isPrivate: () => privateSession.isOn(),
     stop,

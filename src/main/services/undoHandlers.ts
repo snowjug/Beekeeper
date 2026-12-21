@@ -2,13 +2,29 @@
  * What puts back the changes that the register of what can be undone keeps (see `RollbackRegistry`), for the effects that the commands have: the volume, the
  * brightness, a note that was added or removed, a timer that was set. They go through the same services as the commands, and each one first looks at whether the
  * thing is as the step left it. The effects on files have no handler here: they are put back by whoever moves the files.
+ *
+ * Every call that changes something is held to read-only mode as it is made, as it is for the commands (`guardForReadOnly`): the register looks at the mode before it
+ * begins, but an undo takes a while (the volume is read and set by a helper of Windows, in two calls), and the mode can come on in that time.
  */
+import { guardForReadOnly } from '../assistant/readOnlyServices';
 import type { UndoHandlers } from '../guardian/rollback';
 import type { CommandServices } from '../commands/types';
+import { MAX_NOTES } from './notes';
 
-export type UndoServices = Pick<CommandServices, 'system' | 'notes' | 'timers'>;
+/** A change that is made at once, as the register asks for it (a promise): one that is refused (read-only mode) or that fails rejects, and nothing is thrown before it has returned. */
+function atOnce(change: () => void): Promise<void> {
+  return new Promise<void>((resolve) => {
+    change();
+    resolve();
+  });
+}
 
-export function createUndoHandlers(services: () => UndoServices): UndoHandlers {
+export function createUndoHandlers(
+  services: () => CommandServices,
+  isReadOnly: () => boolean,
+): UndoHandlers {
+  const held = (): CommandServices => guardForReadOnly(services(), isReadOnly);
+
   return {
     volume: {
       verify: async ({ after }) => {
@@ -18,7 +34,7 @@ export function createUndoHandlers(services: () => UndoServices): UndoHandlers {
           : 'changed';
       },
       undo: async ({ before }, signal) => {
-        const { system } = services();
+        const { system } = held();
         await system.setVolume(before.percent, signal);
         await system.setMuted(before.muted, signal);
       },
@@ -31,7 +47,7 @@ export function createUndoHandlers(services: () => UndoServices): UndoHandlers {
         return Math.round(now) === after ? 'as-left' : 'changed';
       },
       undo: async ({ before }, signal) => {
-        await services().system.setBrightness(before, signal);
+        await held().system.setBrightness(before, signal);
       },
     },
 
@@ -42,24 +58,27 @@ export function createUndoHandlers(services: () => UndoServices): UndoHandlers {
         if (notes[0]?.id === noteId) return Promise.resolve('as-left');
         return Promise.resolve(notes.some((note) => note.id === noteId) ? 'changed' : 'gone');
       },
-      undo: ({ noteId }) => {
-        const { notes } = services();
-        // Looked at again in the same turn as the note is taken away: nothing can be added between the two.
-        if (notes.list(undefined, 1).notes[0]?.id !== noteId) {
-          return Promise.reject(new Error('The note is not the newest any more.'));
-        }
-        notes.deleteLast();
-        return Promise.resolve();
-      },
+      undo: ({ noteId }) =>
+        atOnce(() => {
+          const { notes } = held();
+          // Looked at again in the same turn as the note is taken away: nothing can be added between the two.
+          if (notes.list(undefined, 1).notes[0]?.id !== noteId) {
+            throw new Error('The note is not the newest any more.');
+          }
+          notes.deleteLast();
+        }),
     },
 
-    // What was written again is a note of its own: nothing that is there now stands in its way.
+    // What was written again is a note of its own: nothing that is there now stands in its way, unless the notes are full. A new note would then push the oldest one out, and that is
+    // a note that nobody asked to put back: the count is looked at in the same turn as the note is written.
     'note-removed': {
       verify: () => Promise.resolve('as-left'),
-      undo: ({ text }) => {
-        services().notes.add(text);
-        return Promise.resolve();
-      },
+      undo: ({ text }) =>
+        atOnce(() => {
+          const { notes } = held();
+          if (notes.list(undefined, 1).total >= MAX_NOTES) throw new Error('The notes are full.');
+          notes.add(text);
+        }),
     },
 
     'timer-started': {
@@ -71,12 +90,10 @@ export function createUndoHandlers(services: () => UndoServices): UndoHandlers {
             ? 'as-left'
             : 'gone',
         ),
-      undo: ({ timerId }) => {
-        if (!services().timers.cancel(timerId)) {
-          return Promise.reject(new Error('The timer could not be cancelled.'));
-        }
-        return Promise.resolve();
-      },
+      undo: ({ timerId }) =>
+        atOnce(() => {
+          if (!held().timers.cancel(timerId)) throw new Error('The timer could not be cancelled.');
+        }),
     },
   };
 }
