@@ -1733,6 +1733,232 @@ describe('redactString, against the header that carries a credential, whatever t
   });
 });
 
+// c-cor 003954 F1 (P0) and c-sec 004618 F1 (P0): the header was read from a scheme followed by a space and a credential that ends at a space, a quote or a backslash. The scheme alone
+// was taken (and `BEARER` no longer saw it) when a line break, a fold or a quote stood between it and its credential, and the credential stopped at a backslash, so that its end stayed in
+// the text: a credential on the line below its scheme, folded as HTTP folds a header, in quotes, or with a backslash in it was written into the audit log.
+describe('redactString, against a credential that is folded, quoted or has a backslash in it (c-cor 003954 F1, c-sec 004618 F1)', () => {
+  const BASIC = Buffer.from('ali:pw').toString('base64');
+  const TWELVE = 'abcdefghijkl';
+
+  it.each([
+    ['a line break', `Authorization: Bearer\n${TWELVE}`, `Authorization: Bearer\n[redacted]`],
+    ['a short credential below', `Authorization: Bearer\nt0k`, `Authorization: Bearer\n[redacted]`],
+    [
+      'a carriage return and a line feed',
+      `Authorization: Bearer\r\n${TWELVE}`,
+      `Authorization: Bearer\r\n[redacted]`,
+    ],
+    [
+      'a fold of HTTP (a line break and a space)',
+      `Authorization: Basic\r\n ${BASIC}`,
+      `Authorization: Basic\r\n [redacted]`,
+    ],
+    ['a fold with a tab', `Authorization: Basic\n\t${BASIC}`, `Authorization: Basic\n\t[redacted]`],
+    [
+      'spaces before the line break',
+      `Authorization: Bearer  \n  t0ken`,
+      `Authorization: Bearer  \n  [redacted]`,
+    ],
+  ])('hides the credential that stands below its scheme: %s', (_what, text, hidden) => {
+    expect(redactString(text)).toBe(hidden);
+    expect(redactString(`Proxy-${text}`)).toBe(`Proxy-${hidden}`);
+    expect(redactString(`authorization=${text.slice('Authorization:'.length)}`)).toBe(
+      `authorization=${hidden.slice('Authorization:'.length)}`,
+    );
+  });
+
+  it.each([
+    [
+      'a fold before the scheme',
+      `Authorization:\r\n Bearer t0ken`,
+      `Authorization:\r\n Bearer [redacted]`,
+    ],
+    [
+      'a fold before a Basic credential',
+      `Authorization:\n\tBasic ${BASIC}`,
+      `Authorization:\n\tBasic [redacted]`,
+    ],
+    [
+      'a fold before a credential that has no scheme',
+      `Authorization:\r\n t0ken`,
+      `Authorization:\r\n [redacted]`,
+    ],
+    [
+      'a fold before the scheme and one after it',
+      `Authorization:\r\n Bearer\r\n t0ken`,
+      `Authorization:\r\n Bearer\r\n [redacted]`,
+    ],
+  ])(
+    'hides the credential of a header whose value begins on the line below: %s',
+    (_what, text, hidden) => {
+      expect(redactString(text)).toBe(hidden);
+    },
+  );
+
+  it.each([
+    ['double quotes', `Authorization: Basic "${BASIC}"`, `Authorization: Basic "[redacted]"`],
+    ['single quotes', `Authorization: Bearer 't0ken'`, `Authorization: Bearer '[redacted]'`],
+    [
+      'quotes and a comma after them',
+      `Authorization: Bearer "t0ken", retry`,
+      `Authorization: Bearer "[redacted]", retry`,
+    ],
+    [
+      'quotes that are escapes',
+      `Authorization: Bearer \\u0022t0ken\\u0022`,
+      `Authorization: Bearer \\u0022[redacted]\\u0022`,
+    ],
+    [
+      'escaped quotes in a JSON text',
+      `{\\"Authorization\\": \\"Basic \\"${BASIC}\\"\\"}`,
+      `{\\"Authorization\\": \\"Basic \\"[redacted]\\"\\"}`,
+    ],
+  ])('hides a credential that is in quotes and keeps the quotes: %s', (_what, text, hidden) => {
+    expect(redactString(text)).toBe(hidden);
+  });
+
+  it('hides the lines that a scheme with parameters is folded over', () => {
+    const folded =
+      'Authorization: Digest username="Mufasa",\r\n realm="x",\r\n response="r3sp0nse"\r\nHost: example.com';
+    expect(redactString(folded)).toBe('Authorization: Digest [redacted]\r\nHost: example.com');
+  });
+
+  it.each([
+    [
+      'a backslash in the middle',
+      'Authorization: Bearer FakePrefix\\PrivateSuffix987654',
+      'Authorization: Bearer [redacted]',
+    ],
+    [
+      'two backslashes in a row',
+      'Authorization: Basic ab\\\\cd',
+      'Authorization: Basic [redacted]',
+    ],
+    ['a backslash at the end', 'Authorization: Bearer t0ken\\', 'Authorization: Bearer [redacted]'],
+    [
+      'no scheme and two backslashes',
+      'Authorization: Fake\\Prefix\\Suffix',
+      'Authorization: [redacted]',
+    ],
+    [
+      'a scheme that is not known, words and a backslash',
+      'Authorization: Foo sec\\ret and more',
+      'Authorization: [redacted]',
+    ],
+  ])('hides all of a credential that is written with %s', (_what, text, hidden) => {
+    expect(redactString(text)).toBe(hidden);
+  });
+
+  it.each([
+    ['a space', 'Bearer\\u0020TOKEN987'],
+    ['a tab', 'Bearer\\u0009TOKEN987'],
+    ['a line break', 'Bearer\\u000aTOKEN987'],
+    ['a space that does not break', 'Basic\\u00a0TOKEN987'],
+    ['a space after a space', 'Bearer \\u0020TOKEN987'],
+  ])(
+    'hides a credential after a scheme that is followed by an escape that is %s',
+    (_what, value) => {
+      for (const text of [
+        `Authorization: ${value}`,
+        `Proxy-Authorization: ${value}`,
+        `{"Authorization":"${value}"}`,
+      ]) {
+        expect(redactString(text), text).not.toContain('TOKEN987');
+      }
+    },
+  );
+
+  it('ends a credential at the escaped quote that closes it, and not at any other backslash', () => {
+    expect(redactString('{\\"Authorization\\":\\"Bearer ab\\cd\\",\\"x\\":1}')).toBe(
+      '{\\"Authorization\\":\\"Bearer [redacted]\\",\\"x\\":1}',
+    );
+    expect(redactString("{\\'Authorization\\':\\'Bearer ab\\cd\\',\\'x\\':1}")).toBe(
+      "{\\'Authorization\\':\\'Bearer [redacted]\\',\\'x\\':1}",
+    );
+  });
+
+  it('is not led to a word by a scheme that has no credential: a blank line after it ends the header', () => {
+    expect(redactString('Authorization: Bearer\n\nSee the docs')).toBe(
+      'Authorization: Bearer\n\nSee the docs',
+    );
+    expect(redactString('Authorization: Basic \n\nSee the docs')).toBe(
+      'Authorization: Basic \n\nSee the docs',
+    );
+    // What `BEARER` hid before (a long token under a blank line) is still hidden.
+    expect(redactString(`Authorization: Bearer\n\n${TWELVE}`)).not.toContain(TWELVE);
+  });
+
+  it('takes a credential that begins with a word of a scheme and no space as a credential with no scheme', () => {
+    expect(redactString('Authorization: Token-abc123')).toBe('Authorization: [redacted]');
+    expect(redactString('Authorization: Bearer_abc123 and more')).toBe('Authorization: [redacted]');
+  });
+
+  it.each([
+    ['a line separator', '\u2028'],
+    ['a paragraph separator', '\u2029'],
+    ['an Ogham space mark', '\u1680'],
+  ])('hides a credential that is set apart from its scheme, or its name, by %s', (_what, space) => {
+    for (const text of [
+      `Authorization: Bearer${space}TOKEN987`,
+      `Authorization: Basic ${space}TOKEN987`,
+      `Authorization:${space}Bearer TOKEN987`,
+      `Proxy-Authorization${space}: Bearer TOKEN987`,
+      `Authorization: Digest${space}username="TOKEN987"`,
+    ]) {
+      expect(redactString(text), JSON.stringify(text)).not.toContain('TOKEN987');
+    }
+  });
+
+  it('hides a credential below its scheme when the line break is a carriage return alone, as it does with a line feed', () => {
+    expect(redactString('Authorization: Bearer\rTOKEN987')).toBe(
+      'Authorization: Bearer\r[redacted]',
+    );
+    expect(redactString('Authorization: Basic \r TOKEN987')).toBe(
+      'Authorization: Basic \r [redacted]',
+    );
+    expect(redactString('Authorization:\r\n Bearer\rTOKEN987')).toBe(
+      'Authorization:\r\n Bearer\r[redacted]',
+    );
+  });
+
+  it('keeps the lines below a scheme with parameters that are no parameters of it, and the line that follows a name with no value', () => {
+    expect(
+      redactString(
+        'headers:\n  Authorization: Digest username="x"\n  Host: example.com\n  Accept: */*',
+      ),
+    ).toBe('headers:\n  Authorization: Digest [redacted]\n  Host: example.com\n  Accept: */*');
+    expect(redactString('Authorization:\nSomething else')).toBe('Authorization:\nSomething else');
+  });
+
+  it('says the same again of what it said before', () => {
+    for (const text of [
+      `Authorization: Bearer\n${TWELVE}`,
+      `Authorization:\r\n Basic ${BASIC}`,
+      `Authorization: Basic "${BASIC}"`,
+      'Authorization: Bearer FakePrefix\\PrivateSuffix987654',
+      'Authorization: Digest username="Mufasa",\r\n response="r3sp0nse"',
+    ]) {
+      const once = redactString(text);
+      expect(redactString(once), text).toBe(once);
+    }
+  });
+
+  it('is not made slow by a very long run of spaces or of folds after the name or after the scheme', () => {
+    for (const text of [
+      `Authorization: Bearer${' '.repeat(100_000)}"`,
+      `Authorization:${'\n '.repeat(50_000)}`,
+      `Authorization: Bearer${'\n '.repeat(50_000)}`,
+      `Authorization: Digest x${'\r\n y'.repeat(50_000)}`,
+      `Authorization: Bearer ${'\\'.repeat(200_000)}`,
+      'Authorization: '.repeat(50_000),
+    ]) {
+      const started = performance.now();
+      redactString(text);
+      expect(performance.now() - started).toBeLessThan(4_000);
+    }
+  });
+});
+
 describe('redactValue', () => {
   it('redacts values under sensitive keys at any depth without mutating the input', () => {
     const input = {

@@ -39,17 +39,28 @@ const BEARER = /\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{12,}/gi;
  * The header that carries a credential: `Authorization: Bearer t0ken`, also `Proxy-Authorization`, in a block of headers, in a command (`curl -H "Authorization: ..."`) or in a
  * JSON text, whether its quotes are escaped or not. The credential is hidden however short it is: a Basic credential is the base64 of `user:password` (eight characters for
  * `ali:pw`) and a token may have five, and `BEARER` would leave both. A scheme that names a token (`Bearer`, `Basic`, `Token`, ...) stays, for it says what kind of credential
- * it was, and the credential after it is hidden up to a space, a quote or the end of the line; a scheme that has parameters (`Digest username="...", response="..."`) stays, and
- * the rest of the line is hidden; any other value, a credential with no scheme or a scheme that is not known, is all of it hidden as far as a quote or the end of the line.
+ * it was, and the credential after it is hidden up to a space or a quote: it may stand on the line below the scheme (a line break, with a space or a tab after it when the header is
+ * folded as HTTP folds one, or with nothing after it when a text was wrapped), it may be in quotes, which stay, and a backslash is a part of it unless it writes an escaped quote.
+ * A header whose value begins on the line below its name (a fold) is read as one that has it on the same line. A scheme that has parameters (`Digest username="...", response="..."`)
+ * stays, and the rest of the line is hidden, and the lines of its parameters that it is folded over; any other value, a credential with no scheme or a scheme that is not known, is
+ * all of it hidden as far as a quote or the end of the line. A scheme of a token that no credential follows (a blank line, or nothing, comes after it) is left to `BEARER`.
  */
 const HEADER_QUOTE = String.raw`["'\\${ESCAPED_DOUBLE}${ESCAPED_SINGLE}]`;
-const NOT_A_QUOTE_OR_SPACE = String.raw`[^\s"'\\${ESCAPED_DOUBLE}${ESCAPED_SINGLE}]`;
-const NOT_A_QUOTE_OR_BREAK = String.raw`[^\r\n"'\\${ESCAPED_DOUBLE}${ESCAPED_SINGLE}]`;
+/** A space of any kind that is no line break (`\s` is every space of Unicode, and the separators of lines and of paragraphs among them), and a line break: CR, LF or both. */
+const HSPACE = String.raw`[^\S\r\n]`;
+const LINE_BREAK = String.raw`(?:\r\n?|\n)`;
+/** A backslash is a part of a credential, and of a value, unless a quote follows it: that is how a quote is written in a text in a text, and it ends the value. */
+const NOT_AN_ESCAPED_QUOTE = String.raw`\\(?!["'${ESCAPED_DOUBLE}${ESCAPED_SINGLE}])`;
+/** One character of a credential: any but a space and a quote, and a backslash that is not the start of an escaped quote. */
+const CREDENTIAL_CHAR = String.raw`(?:[^\s"'\\${ESCAPED_DOUBLE}${ESCAPED_SINGLE}]|${NOT_AN_ESCAPED_QUOTE})`;
+/** One character of what a value that has no scheme goes on with: a space as well, to a quote or the end of the line. */
+const VALUE_CHAR = String.raw`(?:[^\r\n"'\\${ESCAPED_DOUBLE}${ESCAPED_SINGLE}]|${NOT_AN_ESCAPED_QUOTE})`;
+const TOKEN_SCHEMES = 'Bearer|Basic|Token|ApiKey|Api-Key|Bot|NTLM|Negotiate';
 const AUTHORIZATION_HEADER = new RegExp(
-  String.raw`\b(Authorization${HEADER_QUOTE}*[ \t]*[:=][ \t]*${HEADER_QUOTE}*)` +
-    String.raw`(?:(Bearer|Basic|Token|ApiKey|Api-Key|Bot|NTLM|Negotiate)([ \t]+)${NOT_A_QUOTE_OR_SPACE}+` +
-    String.raw`|(Digest|Hawk|OAuth|AWS4-HMAC-SHA256)([ \t]+)[^\r\n]+` +
-    String.raw`|${NOT_A_QUOTE_OR_SPACE}${NOT_A_QUOTE_OR_BREAK}*)`,
+  String.raw`\b(Authorization${HEADER_QUOTE}*${HSPACE}*[:=](?:${HSPACE}*${LINE_BREAK}${HSPACE}+)?${HSPACE}*${HEADER_QUOTE}*)` +
+    String.raw`(?:(${TOKEN_SCHEMES})((?:${HSPACE}+|${HSPACE}*${LINE_BREAK}${HSPACE}*)${HEADER_QUOTE}*)${CREDENTIAL_CHAR}+` +
+    String.raw`|(Digest|Hawk|OAuth|AWS4-HMAC-SHA256)(${HSPACE}+)[^\r\n]+(?:${LINE_BREAK}${HSPACE}+[\w.-]+${HSPACE}*=[^\r\n]*)*` +
+    String.raw`|(?!(?:${TOKEN_SCHEMES})\s)${CREDENTIAL_CHAR}${VALUE_CHAR}*)`,
   'gi',
 );
 

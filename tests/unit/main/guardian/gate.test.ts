@@ -277,6 +277,27 @@ describe('a step the policy allows', () => {
     },
   );
 
+  // c-cor 003954 F1 and c-sec 004618 F1 (P0): a credential that stood below its scheme, folded, in quotes, or with a backslash in it (or an escape for a space before it) was written
+  // into the audit log with the instruction of the task, whole or in part.
+  it.each([
+    ['below its scheme', 'Authorization: Bearer\nabcdefghijkl', 'abcdefghijkl'],
+    ['folded', 'Authorization: Basic\r\n YWxpOnB3', 'YWxpOnB3'],
+    ['in quotes', 'Authorization: Basic "YWxpOnB3"', 'YWxpOnB3'],
+    [
+      'with a backslash in it',
+      'Authorization: Bearer FakePrefix\\PrivateSuffix987654',
+      'PrivateSuffix987654',
+    ],
+    ['after an escape that is a space', 'Authorization: Bearer\\u0020TOKEN987', 'TOKEN987'],
+  ])(
+    'does not write a credential %s of an Authorization header into the audit log from the instruction of a task',
+    (_what, instruction, secret) => {
+      const { guardian, entries } = setup(allowNotepad);
+      guardian.beginTask({ taskId: 't1', actor: 'queen', instruction });
+      expect(JSON.stringify(entries())).not.toContain(secret);
+    },
+  );
+
   // c-adv 191843 F3 and F4 (P0): a private key longer than 12,000 characters, and a value in quotes longer than 100,000, were each hidden as far as
   // what was read and no further, and what came after that point (which the cut of the audit to 200 characters could then bring into view) went
   // into the log. F3 (the armour of a PGP key, whose header has a version in it with dots, and whose end is cut off) was not reproduced on the
