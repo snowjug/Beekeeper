@@ -103,7 +103,7 @@ function Get-NowMs {
 # When a process began, as epoch milliseconds: the same number in every script that names a process, so that what one measured is what another is asked to close.
 # Null when Windows will not say (a process that runs with more rights than this one).
 function Get-StartMs {
-  param([System.Diagnostics.Process]$Process)
+  param($Process)
   try {
     $started = $Process.StartTime.ToUniversalTime()
     return [long][math]::Floor(($started - $script:Epoch).TotalMilliseconds)
@@ -119,6 +119,110 @@ function Test-SameMoment {
   param($Start, $Measured)
   if ($null -eq $Start -or $null -eq $Measured) { return $false }
   return [math]::Abs([long]$Start - [long]$Measured) -le 1
+}
+
+# Whether this is Windows: the code that holds a process by a handle of its own is Windows', and anywhere else the Process object has to do.
+function Test-WindowsHere {
+  return [System.Environment]::OSVersion.Platform -eq [System.PlatformID]::Win32NT
+}
+
+# What it takes to hold a process by a handle of its own. The handle is opened with the least rights that will do (to read who the process is and to wait for it: no right to read its
+# memory, to change it or to end it), so that every process that can be read at all can be held, which a Process object's own Handle (all rights) cannot promise. C# 5 only (Windows
+# PowerShell compiler).
+$script:PinSource = @'
+using System;
+using System.ComponentModel;
+using System.Runtime.InteropServices;
+
+namespace Beekeeper
+{
+    public static class DoctorPin
+    {
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern IntPtr OpenProcess(uint access, bool inheritHandle, uint processId);
+
+        [DllImport("kernel32.dll")]
+        private static extern bool CloseHandle(IntPtr handle);
+
+        private const uint QueryLimitedInformation = 0x1000;
+        private const uint Synchronize = 0x100000;
+
+        // A handle to the process with this id, kept open until Release: Windows gives the id to another program only when no handle to the process that had it is open. Throws what
+        // Windows said (a Win32Exception: access refused for a program that runs with more rights, a wrong parameter for an id that is no process any more) when it cannot be had.
+        public static IntPtr Hold(uint processId)
+        {
+            IntPtr handle = OpenProcess(QueryLimitedInformation | Synchronize, false, processId);
+            if (handle == IntPtr.Zero) { throw new Win32Exception(Marshal.GetLastWin32Error()); }
+            return handle;
+        }
+
+        public static void Release(IntPtr handle)
+        {
+            if (handle != IntPtr.Zero) { CloseHandle(handle); }
+        }
+    }
+}
+'@
+
+# Makes the code that holds a process available (compiled once and cached, as the window helper is). Nothing on a PC that is not Windows.
+function Import-DoctorPin {
+  param([string]$CacheDir = '')
+  if (Test-WindowsHere) {
+    Import-CachedType -Name 'BeekeeperDoctorPin' -Source $script:PinSource -CacheDir $CacheDir
+  }
+}
+
+# The handles that were taken by Get-HeldTarget and are still held: they are let go by Remove-Pins, and by the end of the script whatever happens.
+$script:Pins = [System.Collections.Generic.List[object]]::new()
+
+# A handle that is let go. Not being able to is no matter: it ends with the script.
+function Close-ProcessHandle {
+  param($Handle)
+  if (Test-WindowsHere) {
+    try { [Beekeeper.DoctorPin]::Release($Handle) } catch { }
+  }
+}
+
+function Remove-Pins {
+  foreach ($pin in $script:Pins) { Close-ProcessHandle $pin }
+  $script:Pins.Clear()
+}
+
+# A handle to a process that stays open until it is let go. On Windows it is opened by Import-DoctorPin's code, with the least rights that will do, and a refusal is an exception;
+# anywhere else it is the handle that the Process object keeps, which reads as nothing when it cannot be had (a property whose getter fails may do that): what comes back is checked
+# by the one that asks (see Get-HeldTarget), and no handle is no hold.
+function Get-ProcessHandle {
+  param($Process)
+  if (Test-WindowsHere) { return [Beekeeper.DoctorPin]::Hold([uint32]$Process.Id) }
+  return $Process.Handle
+}
+
+# Takes hold of a process that was found by its id, and says whether it is the one that was measured: "held" (it is, and this script holds it by a handle of its own until Remove-Pins),
+# "denied" (it is, but Windows will not let this script hold it, as one that runs with more rights: nothing may be done to it) or "gone" (it is not: it has ended, or its id belongs
+# to another program now). The handle is opened FIRST and the process is read after it. Windows gives an id to another program only when no handle to the process that had it is open any
+# more, so what is read next is of the one process that the handle is, and what is done to it later (its windows asked to close, the process ended, its end waited for) is done to that
+# one: the id cannot go to another program between the check and the act. A Process object that is only asked for its name or its start opens a handle for the moment of the question and
+# closes it again, and holds nothing between two questions. A handle that was not given (an exception, nothing, or zero) is no hold: the process is read all the same, to tell the one
+# that was measured from another, and is left alone.
+function Get-HeldTarget {
+  param($Process, [long]$Start, [string]$Name)
+  $handle = $null
+  $held = $false
+  try {
+    $handle = Get-ProcessHandle $Process
+    $held = ($null -ne $handle) -and ($handle.ToInt64() -ne 0)
+  } catch {
+    # One that has ended is gone. One that Windows will not open for this script may still be the one that was measured: it is read, and left alone.
+    if ((Get-GapCode $_.Exception) -ne 'denied') { return 'gone' }
+  }
+  $began = Get-StartMs $Process
+  if (-not ((Test-SameMoment $began $Start) -and ($Process.ProcessName -eq $Name))) {
+    if ($held) { Close-ProcessHandle $handle }
+    return 'gone'
+  }
+  if (-not $held) { return 'denied' }
+  $script:Pins.Add($handle)
+  return 'held'
 }
 
 # Text that came as hexadecimal digits (a name: so that nothing in it is read as a part of the command line), two digits for each byte of its UTF-8. Null when it is

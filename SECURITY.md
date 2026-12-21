@@ -555,7 +555,10 @@ architecture is built around "renderers cannot do anything the main process has 
   it can not name a program, a process or a way. An offer belongs to one task, can be taken up once, stays good for half an hour, is void when a newer check is
   made or the doctor is switched off, and only one fix runs at a time in the whole program. The closing script holds each process to what was measured: its id, its
   name (sent as hexadecimal, so that no name can be read as a part of the command line) and the moment that it began; a process that is not that (Windows uses
-  an id again) is left alone, and the script never closes itself. The programs that the commands never close (Windows, its security, Beekeeper) are never offered, and
+  an id again) is left alone, and the script never closes itself. It takes hold of each process by a handle of its own before it reads any of that and keeps it to the
+  end (Windows gives an id to another program only when no handle to the first is open), so that what was checked is what is closed or ended; a process that it cannot
+  hold (one that runs with more rights) is left alone. The helper is also held to read-only mode while it runs: switched on after the last question, it ends the helper as a stop
+  does, and what a helper that was ended in the middle did is told as not known. The programs that the commands never close (Windows, its security, Beekeeper) are never offered, and
   are refused again before the script is started, whoever asks; the desktop shell (File Explorer) is among them, though a command may be told to close it: a program that
   the doctor picked by a figure is not a program that you named. The audit log says what kind of step
   it was in fixed words and never names the program. What was found is kept in memory for the task and forgotten when it ends, when the doctor is switched off and
@@ -570,9 +573,9 @@ architecture is built around "renderers cannot do anything the main process has 
 - **The internet checks ask one address, and only when the user switched them on.** The setting `doctor.internetChecks` is off by default and is a switch of its own on the Doctor page.
   Only with it on does the tool `test_internet` exist (it is asked of the planner's toolbox at every look-up, so the switch takes effect on the very next call, and it ends the checks that
   are under way); the check of the network never makes them, whatever the switch says, and the service judges a reading by none of what it says of the internet when it was not asked for
-  it (a reply that has the findings of the checks when `-Probe 0` was given is no reading). `test_internet` is a look on the internet for Guardian (`info.lookup`, the same kind as the
-  weather and the dictionary: never asked, except that a task that read something that could lead it is asked first, with the address in the question), has no argument, and is the Queen's
-  alone: the Doctor Bee, which may not use the internet, is not given it. The helper asks the router of this PC (a ping, four times: it never leaves the network of the user), the name of
+  it (a reply that has the findings of the checks when `-Probe 0` was given is no reading). `test_internet` is a look at this PC for Guardian (`system.inspect`, the same kind and the same
+  permission as the check of the network, whose findings it includes: "Never" refuses it and "Ask" asks, once for the task; c-adv F1, which found it under `info.lookup`, a gate with no permission to look at the PC), has no argument, and is the Queen's
+  alone: the Doctor Bee, which may not use the internet, is not given it. Nothing of the task goes to the internet (the words that are asked are fixed, and are said in the question), so the internet itself is the user's switch and not a second question. The helper asks the router of this PC (a ping, four times: it never leaves the network of the user), the name of
   `www.msftconnecttest.com` through the resolver of the PC, and, only when the name was found, `GET http://www.msftconnecttest.com/connecttest.txt`: the address is written in the
   script and is no parameter (the functions that make the checks take it as a parameter of their own so that the tests can ask a server of the machine, and only the script calls them,
   with its constants, which a test holds to the one address). The request follows no redirect, sends no credentials, no cookie and no referrer, announces itself as "Beekeeper PC doctor
