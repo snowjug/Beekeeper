@@ -646,4 +646,8 @@ export const EXCLUDED_COMMANDS: Readonly<Record<string, string>> = {
   'settings-and-help': "The user opens Beekeeper's own settings and help; a task has no reason to.",
   screenshot:
     'It takes a picture of the whole screen without looking at which windows are in it, so it could capture a program that is never touched. A task sees the screen only through the screen tools, which keep those programs out of every picture.',
+  'search-files':
+    'Its tool is search_files, which takes the same request as arguments and asks Guardian for its own step, in words that the code writes from the request: the phrases of the bar are for the user.',
+  'found-file':
+    'It opens what the last search showed, by its number, which only means something in the conversation with the user: a task opens a file with open_file, by the path that the search gave it.',
 };

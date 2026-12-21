@@ -249,6 +249,17 @@ All notable changes to Beekeeper are documented here. The format follows
   see. A memory that sets something (`my browser is Edge`) says so under its words, and when the new words no longer say it the page says that the
   memory is no longer used for that. The buttons are off in a private session. Built and tested against a simulated page: the look, an input
   method and a screen reader are for Windows, see ME-10 and UX-12 in `docs/WINDOWS-VERIFICATION.md`.
+- **Look for files and folders in plain words (Settings > Tools, off until you turn it on).** Say or type "find PDFs about taxes from last month in my
+  downloads", "find large videos", "find files named budget" or "where are my tax documents": Beekeeper reads the words by rules (no model, no network:
+  the name, a kind of file such as photos, spreadsheets or PDFs, when it changed, how big it is, and which of your Documents, Desktop, Downloads and
+  Pictures folders), says back what it understood, and lists the files and folders that match, the closest name first. "Open 2" opens the second one
+  (a document, a picture, sound or video: never a program) and "show 3 in explorer" shows it, or a folder, in File Explorer. It reads names, sizes and
+  dates only, builds no index and keeps nothing; the folders are those that tasks may already look in, and a place that Guardian protects, a link, or
+  what Windows keeps out of sight is never listed. A task of the Queen has the same search as the tool `search_files`, which asks Guardian in words that
+  the code writes from the request. Search by what is inside a file is not built. Built and tested with a simulated disk, never run on Windows: see
+  TO-02 in `docs/WINDOWS-VERIFICATION.md`.
+- **A new page, Settings > Tools, for the everyday tools of this PC** (one switch so far, for files; each tool has its own, and every one is off), and a
+  seam in the Queen for families of tools, which lets other parts of Beekeeper add theirs without touching her own list.
 - **A permission for what runs on this PC (Settings > Guardian).** A task that looks at the programs that run, the startup items, the services,
   the network or the error log of this PC (the PC doctor's reads, which come in the next versions) needs its own permission, like the screen,
   the clipboard and the files: **Never**, **Ask for each task** (the default: one question at the start of a task, remembered for that task only)
@@ -395,6 +406,10 @@ All notable changes to Beekeeper are documented here. The format follows
   looked through), after the virama of an Indic script and before a letter of it, and between two letters of the Arabic script (a vowel sign on the first is looked through); anywhere else, two letters of Latin,
   two digits, two ideographs, it is a character that is not seen and the note is refused with `unseen-text`. A test holds every pair of printable characters of ASCII with each joiner between them, and the
   writing that needs them (emoji of several with a skin tone or a flag, Persian, Arabic, Hindi, Sinhala).
+- **The review of a step that opens "my browser" says what that is.** The browser that "my browser" names is the one that Beekeeper remembers for the user when the step runs, and not one that the review can
+  name, so the review now says so after the summary, as it says what the volume is set to. Nothing offers workflows yet: the review is not wired.
+- **A summary of a step that does not fit its line is not cut.** The review of a workflow cut what a tool said of a step to one line of 300 characters, so that a step whose summary was longer was confirmed
+  on a line that left the rest of it off. Such a step is now a step that cannot be said, and is not run; a summary that just fits is shown whole. Nothing offers workflows yet: the review is not wired.
 - **The review of a workflow tells apart what the summary of a step does not.** The summary that a tool gives for the request that it plans is the label of its kind ("Change the volume" for a volume of 0 and of
   100, "Search the web for ..." for either engine, "Set an alarm for ..." for an alarm that rings once and for one that repeats), and the review showed that and nothing more, so that two steps that do different
   things were one step to the user who confirmed them. After the summary the review now tells what the command is given of what the summary leaves out: the action and the level of the volume and of the

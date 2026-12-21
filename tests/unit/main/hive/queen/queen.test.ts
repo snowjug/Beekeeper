@@ -13,6 +13,9 @@ import type { DesktopAction, EngineState, ScreenView } from '@shared/hive/drive'
 import { DESKDIVE_WINDOWS_X64, type EngineSpec } from '@shared/hive/engine';
 import { SettingsSchema, type Settings } from '@shared/settings';
 import { isTaskFinished, type TaskView } from '@shared/hive/task';
+import { parseWorkflow, workflowDigest } from '@shared/hive/workflow';
+import type { RunInput } from '@shared/hive/workflowHistory';
+import { reviewWorkflow } from '@shared/hive/workflowReview';
 import type { ChatRequest } from '@main/ai/chat';
 import type { RunEvent } from '@main/ai/fallback';
 import type { RunOptions } from '@main/ai/chatRunner';
@@ -27,6 +30,7 @@ import { DesktopError, type DesktopPort, type ObserveOptions } from '@main/hive/
 import { screenEngineStop } from '@main/hive/drive/stopping';
 import { createQueen, type QueenDeps } from '@main/hive/queen/queen';
 import { PLAN_OPTIONS } from '@main/hive/queen/planner';
+import { toolboxDescriber } from '@main/hive/workflows/describe';
 import type { FoundFile, HandedOver, HandlerPort, MailDraft } from '@main/hive/tools/ports';
 import type { AppMatch, InstalledApp } from '@main/system/types';
 import {
@@ -91,6 +95,8 @@ function setup(
     stop?: EmergencyStop;
     /** The memories of the user for the instruction of a task, as the app gives them to the Queen. */
     memory?: QueenDeps['memory'];
+    /** The workflows, as the app wires them. */
+    workflows?: QueenDeps['workflows'];
   } = {},
 ) {
   const settings = SettingsSchema.parse({
@@ -167,6 +173,7 @@ function setup(
     ...(options.drive === undefined ? {} : { drive: options.drive }),
     ...(options.handlers === undefined ? {} : { handlers: options.handlers }),
     ...(options.memory === undefined ? {} : { memory: options.memory }),
+    ...(options.workflows === undefined ? {} : { workflows: options.workflows }),
   });
   return {
     queen,
@@ -3131,5 +3138,115 @@ describe('the Queen and read-only mode that begins while a step runs', () => {
 
     expect(launchApp).toHaveBeenCalledTimes(1);
     expect(built.queen.manager.list()[0]?.steps).toMatchObject([{ state: 'done' }]);
+  });
+});
+
+// Phase 6, P6-F: the workflows as `app.ts` wires them into the Queen.
+describe('the workflows, as the Queen is given them', () => {
+  const sha256 = (value: string): string =>
+    createHash('sha256').update(value, 'utf8').digest('hex');
+  const digestOf = (workflow: Parameters<typeof workflowDigest>[0]): string =>
+    workflowDigest(workflow, sha256);
+  const sum = parseWorkflow({
+    format: 'beekeeper-workflow',
+    version: 1,
+    name: 'A sum',
+    steps: [{ id: 'a', tool: 'calculate', args: { expression: '2+2' }, maxRisk: 'observe' }],
+    source: 'written',
+  });
+  if (!sum.ok) throw new Error('the workflow of the test is not one');
+  const workflow = sum.workflow;
+  const TASK = [
+    [call('calculate', { expression: '2+2' }, 'a'), done],
+    [text('It is 4.'), done],
+  ] as const;
+
+  /** The run that the user approved: the review is made over the tools that the Queen has, as the app makes it. */
+  function approvedRun(queen: ReturnType<typeof setup>['queen']) {
+    return {
+      workflowId: 'w1',
+      workflow,
+      digest: digestOf(workflow),
+      values: {},
+      review: reviewWorkflow(
+        workflow,
+        {},
+        toolboxDescriber({ toolbox: queen.toolbox, now: () => NOW }),
+      ),
+      semantics: 1,
+    };
+  }
+
+  it('gives the tools that she has to the review of a workflow, which says what each step would do as the tool plans it', () => {
+    const { queen } = setup();
+    const review = approvedRun(queen).review;
+    expect(review.runnable).toBe(true);
+    expect(review.steps[0]).toMatchObject({ said: 'Calculate 2+2', risk: 'observe' });
+  });
+
+  it('keeps what a task did for the draft of a workflow only while the switch is on, as it is when the task is admitted', async () => {
+    const enabled = { on: true };
+    const { queen } = setup({
+      turns: [...TASK, ...TASK],
+      workflows: { enabled: () => enabled.on, digestOf },
+    });
+    const first = queen.port.start('calculate 2+2');
+    if (!first.ok) throw new Error('the task did not start');
+    await queen.manager.idle();
+    expect(queen.manager.recordOf(first.view.id)).toMatchObject({
+      instruction: 'calculate 2+2',
+      calls: [{ tool: 'calculate', status: 'done' }],
+    });
+    enabled.on = false;
+    const second = queen.port.start('calculate 2+2 again');
+    if (!second.ok) throw new Error('the task did not start');
+    await queen.manager.idle();
+    expect(queen.manager.recordOf(second.view.id)).toBeNull();
+  });
+
+  it('runs a workflow that was approved through the one slot, and hands the history its record when the run is over', async () => {
+    const recorded: RunInput[] = [];
+    let asked = 0;
+    const { queen } = setup({
+      workflows: {
+        enabled: () => true,
+        digestOf,
+        recording: () => {
+          asked += 1;
+          return (run) => {
+            recorded.push(run);
+          };
+        },
+      },
+    });
+    const started = queen.manager.startWorkflow(approvedRun(queen));
+    expect(started.ok).toBe(true);
+    expect(queen.port.active()).toBe(true);
+    expect(queen.manager.startWorkflow(approvedRun(queen))).toMatchObject({
+      ok: false,
+      reason: 'busy',
+    });
+    await queen.manager.idle();
+    expect(asked).toBe(1);
+    expect(queen.manager.list()[0]).toMatchObject({ state: 'succeeded', instruction: 'A sum' });
+    expect(recorded).toHaveLength(1);
+    expect(recorded[0]).toMatchObject({
+      workflowId: 'w1',
+      digest: digestOf(workflow),
+      ending: 'done',
+      steps: [{ stepId: 'a', result: 'done' }],
+    });
+  });
+
+  it('keeps nothing and runs nothing when the workflows are not wired', async () => {
+    const { queen } = setup({ turns: [...TASK] });
+    expect(queen.manager.startWorkflow(approvedRun(queen))).toMatchObject({
+      ok: false,
+      reason: 'unavailable',
+    });
+    const started = queen.port.start('calculate 2+2');
+    if (!started.ok) throw new Error('the task did not start');
+    await queen.manager.idle();
+    expect(queen.manager.recordOf(started.view.id)).toBeNull();
   });
 });

@@ -1,0 +1,187 @@
+import { describe, expect, it } from 'vitest';
+import { GuardianSchema } from '@shared/guardian/policy';
+import { limitsOf, roleOf, toolNamesOf, BUILTIN_ROLES } from '@shared/hive/agents/roles';
+import { allCommands } from '@main/commands';
+import { AuditLog } from '@main/guardian/audit';
+import { Guardian } from '@main/guardian/gate';
+import { EmergencyStop } from '@main/guardian/stop';
+import { createToolRunner, type StepOutcome } from '@main/hive/tools/executor';
+import { COMMAND_TOOLS } from '@main/hive/tools/commandTools';
+import { createFileTools } from '@main/hive/tools/fileTools';
+import { Toolbox } from '@main/hive/tools/toolbox';
+import { createFakeLogger, createFakeServices, NOW } from '../../commands/helpers';
+import { FakeApprovals } from '../../guardian/fakeApprovals';
+import { MemoryAuditStorage } from '../../guardian/support';
+
+// What a bee may do is what its role says and no more, and what its role says works: every tool that a role is given runs under the limits of the role (the real gate, the real
+// runner and the real commands, over a PC that is only a fake), and with every tool of the Queen in the toolbox the gate alone keeps a bee to its role.
+
+const PATH = 'C:\\Users\\me\\Documents\\plan.txt';
+const LATER = '2026-11-11T07:30:00';
+
+/** Arguments that a model could give each tool of the commands, one step each. */
+const SAMPLES: Readonly<Record<string, unknown>> = {
+  calculate: { expression: '15% of 2400' },
+  convert_units: { value: 5, from: 'km', to: 'mi' },
+  get_time: {},
+  get_weather: { place: 'Paris' },
+  define_word: { word: 'bee' },
+  get_battery: {},
+  get_system_info: {},
+  daily_briefing: {},
+  list_timers: { kind: 'timer' },
+  list_notes: {},
+  find_files: { query: 'plan' },
+  open_app: { name: 'notepad' },
+  open_website: { address: 'https://example.com' },
+  search_web: { query: 'bees' },
+  play_youtube: { query: 'relaxing music' },
+  open_windows_settings: { page: 'display' },
+  open_file: { path: PATH },
+  close_app: { name: 'notepad' },
+  start_timer: { seconds: 60, label: 'tea' },
+  set_alarm: { at: LATER },
+  set_reminder: { text: 'call mum', at: LATER },
+  cancel_timers: { kind: 'timer', which: 'all' },
+  add_note: { text: 'milk' },
+  delete_last_note: {},
+  clear_notes: {},
+  set_volume: { action: 'set', percent: 40 },
+  set_brightness: { action: 'set', percent: 60 },
+  set_dark_mode: { mode: 'dark' },
+  lock_pc: {},
+  power: { action: 'sleep' },
+  empty_recycle_bin: {},
+  compose_email: { to: 'mum@example.com', subject: 'Hello', body: 'Hi mum' },
+};
+
+function world() {
+  const audit = new AuditLog({ storage: new MemoryAuditStorage(), now: () => NOW.getTime() });
+  const approvals = new FakeApprovals();
+  approvals.autoAnswer = 'approved';
+  const guardian = new Guardian({
+    settings: () => GuardianSchema.parse({ autonomy: 'ask', fileAccess: 'allow' }),
+    audit,
+    stop: new EmergencyStop(),
+    approvals,
+    privateMode: () => false,
+    protectedPaths: () => [],
+    newNonce: () => 'abcdef123456',
+  });
+  const files = createFileTools({
+    files: {
+      roots: () => ['C:\\Users\\me\\Documents'],
+      find: () => Promise.resolve([]),
+      open: () => Promise.resolve(true),
+    },
+    mail: { compose: () => Promise.resolve(true) },
+  });
+  const tools = [...COMMAND_TOOLS, ...files.tools];
+  const services = createFakeServices(allCommands);
+  let counter = 0;
+  const runnerFor = (toolbox: Toolbox) =>
+    createToolRunner({
+      toolbox,
+      modules: [...allCommands, ...files.modules],
+      services: () => services,
+      settings: () => ({
+        units: 'metric',
+        weatherLocation: { mode: 'auto', city: '' },
+        aiConfigured: false,
+      }),
+      readOnly: () => false,
+      turns: () => [],
+      logger: createFakeLogger(),
+      newId: () => `id-${(counter += 1)}`,
+      now: () => NOW,
+    });
+  const asRole = (id: string) => {
+    const role = roleOf(id);
+    if (role === undefined) throw new Error(`no role ${id}`);
+    const task = guardian.beginTask({
+      taskId: `root/${id}-1`,
+      actor: id,
+      agent: limitsOf(role),
+    });
+    return { role, task };
+  };
+  const call = (name: string) => ({
+    id: `call-${name}`,
+    name,
+    arguments: JSON.stringify(SAMPLES[name] ?? {}),
+  });
+  return { guardian, approvals, tools, runnerFor, asRole, call, audit };
+}
+
+describe('the tools that a bee is given', () => {
+  const toolful = BUILTIN_ROLES.filter((role) => toolNamesOf(role).length > 0);
+
+  it.each(toolful.map((role) => [role.id] as const))(
+    'all work under the limits of the %s: none is refused for being beyond them, and each does its step',
+    async (id) => {
+      const { tools, runnerFor, asRole, call } = world();
+      const { role, task } = asRole(id);
+      const names = toolNamesOf(role);
+      // The toolbox of the bee is the tools of its role and no others.
+      const toolbox = new Toolbox(tools.filter((tool) => names.includes(tool.name)));
+      expect([...toolbox.names()].sort()).toEqual([...names].sort());
+      const run = runnerFor(toolbox);
+
+      const outcomes: Record<string, StepOutcome['status']> = {};
+      for (const name of names) outcomes[name] = (await run(call(name), task)).status;
+
+      // A step that ran and did not work (the fake PC has no Notepad, the fake dictionary knows no word) was let through: it is not one that was refused.
+      const ran = Object.entries(outcomes).filter(
+        ([, status]) => status === 'done' || status === 'failed',
+      );
+      expect(Object.fromEntries(ran)).toEqual(outcomes);
+      expect(Object.keys(outcomes).sort()).toEqual([...names].sort());
+      expect(Object.values(outcomes).filter((status) => status === 'done').length).toBeGreaterThan(
+        names.length - 3,
+      );
+    },
+  );
+
+  it('have a sample for each tool of each of their roles, so that this test covers every one', () => {
+    for (const role of toolful) {
+      for (const name of toolNamesOf(role)) expect(SAMPLES, name).toHaveProperty(name);
+    }
+  });
+});
+
+describe('the limits of a bee, with every tool of the Queen in its toolbox', () => {
+  // The list of kinds is the first line of defence and the ceiling the second: a role whose tools are cut by kit asks for no kind that is above its ceiling, so the first is
+  // what refuses (the ceiling is for a bee that is given any kind, and is tried in `agentLimits.test.ts`).
+  it.each([
+    ['worker', 'close_app'],
+    ['worker', 'clear_notes'],
+    ['worker', 'lock_pc'],
+    ['worker', 'get_weather'],
+    ['scout', 'open_app'],
+    ['scout', 'add_note'],
+    ['scout', 'set_volume'],
+    ['scout', 'find_files'],
+    ['scout', 'get_battery'],
+    ['memory', 'calculate'],
+    ['memory', 'get_weather'],
+  ] as const)('keep the %s from %s alone: not allowed, and nobody is asked', async (id, tool) => {
+    const { tools, runnerFor, asRole, call, approvals, audit } = world();
+    const { task } = asRole(id);
+    const run = runnerFor(new Toolbox(tools));
+
+    const outcome = await run(call(tool), task);
+
+    expect(outcome.status).toBe('denied');
+    expect(approvals.asked).toHaveLength(0);
+    expect(JSON.stringify(audit.recent(20))).toContain('not-for-this-agent');
+  });
+
+  it('let the Queen, who has no limits but the policy’s, do each of those steps', async () => {
+    const { tools, runnerFor, guardian, call } = world();
+    const run = runnerFor(new Toolbox(tools));
+    const queen = guardian.beginTask({ taskId: 'root', actor: 'queen' });
+    for (const tool of ['close_app', 'clear_notes', 'lock_pc', 'get_weather', 'find_files']) {
+      expect((await run(call(tool), queen)).status, tool).toBe('done');
+    }
+  });
+});

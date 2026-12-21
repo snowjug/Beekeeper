@@ -797,6 +797,25 @@ architecture is built around "renderers cannot do anything the main process has 
   main process and not in the window, so a window cannot lift any of them: it can only say yes to what was asked. A
   system dialog for every irreversible step would put even that yes out of the reach of a window, at the cost of a
   dialog for each of them; Beekeeper does not do that now, and says so here.
+- **Everyday tools (HiveTools): the search for files and folders.** It is off until you turn it on (Settings > Tools); the
+  switch is read again by the one service that the bar and the Queen both end in (the bar's "find ..." and the tool
+  `search_files`), so no way in can forget to ask, and so is Settings > Guardian > Your files: "never" is never, for the bar as
+  well as for a task. A request in plain words is read by rules, with no model (`parseFileQuery`: name words, kinds, a time, a
+  size, one of the folders), and is told back in words that the code writes from it; for a task, the question that Guardian
+  asks says that and not the words that a model sent, and the audit log gets "Look for files and folders" and not what was
+  looked for. The search is the walk of the file port that every file step uses (only your document folders, never a place
+  that Guardian protects, never a link, never what Windows keeps out of sight, at most five folders deep, 20,000 entries and
+  300 matches), with the same stop at every await; it reads names, sizes and dates and opens no file. Folders are listed as
+  well as files, and a folder is shown in File Explorer and never opened. "Show in Explorer" is checked by the port as "open"
+  is (the folder, the links, the places that Guardian protects, the hidden attribute, again, whatever it was told), and not
+  done once the task was stopped. What was found is shown as text and never as markup: every name and path is in a code span
+  (a name that reads as a link, a picture, a heading or `www.example.com` shows as the name, which a test holds to the library that
+  draws the cards), with what cannot be seen taken out of it. "open 2" and "show 3 in explorer" mean the numbers of the answer
+  right before them, for ten minutes, and the paths are taken from the list that the bar itself kept in memory, never from a
+  window: the bar does not hand a path to the main process. They are not claimed when the words are those of a task of the screen
+  ("show me where the File menu is"), nor of a search of the web ("search for pictures of cats"). The history keeps what was
+  asked and the first line of the answer ("Found 3 matches. PDF files named "taxes", in Downloads."), never a name of a file.
+  Read-only mode lets the search through (it changes nothing) and refuses "open N". Nothing here has been run on Windows.
 - **Updates** come from GitHub Releases over HTTPS through `electron-updater` (and are disabled for the
   portable build). Releases are **not code signed**, so Windows SmartScreen shows a warning on first
   run ("More info" > "Run anyway"). Verify downloads against the release page.
@@ -814,6 +833,21 @@ architecture is built around "renderers cannot do anything the main process has 
   because of the kind of step (a timer is set and cancelled by one kind); the sentence "This cannot be undone" comes from a table that has a reason for every kind
   that is never undone (a test fails for a kind that has none). What it does not do: it keeps nothing across a restart; it cannot undo what a program did after a
   click or a key; it does not put back the theme (Beekeeper cannot read it), a deleted file or a sent message.
+- **A request that several agents carry out is one request to Guardian (AG-13).** The tasks of one request share a `TaskTree` (`src/main/guardian/tree.ts`) that the
+  gate holds them to together, so that nothing is true of one agent and not of the others: text that gave orders, a picture whose words could not be read, or memories
+  that were given to a model taint the request and not the agent that read it, so every change of every agent of it asks for a click from then on (also the agents that
+  began before, that run beside it and that begin later); what you say in a private session to any part of the request keeps the words of all of it out of the audit
+  log for good; two agents never put a question to you at the same time (each waits for its turn, in the order in which they came, leaves the line when it is stopped,
+  and is decided again when its turn comes, so that a stop, a change of the settings or a no that another agent was told meanwhile is held against it, and a stop is
+  written to the audit log as a question that was cancelled); and a step that you said no to is not asked again of another agent of the request, which is told so and
+  is not asked either, until you say something new or say yes to it (an agent that was told no may ask again, as a task always could). What an agent may ask for is held
+  by the gate for every step that it asks, and not by the tools that it was shown (`AgentLimits`, `src/shared/guardian/agent.ts`): the kinds of step on its list, the
+  permissions that it may use (a paste needs the clipboard as a look at it does), a network only when it has one and a ceiling for the risk. A step beyond them is
+  refused and written to the audit log before anyone is asked and before anything runs (`not-for-this-agent`, `above-the-agent-ceiling`); a refusal that the policy gives
+  keeps its own reason; and what the limits let through is decided by the policy exactly as for the Queen. The limits are made by the main process and copied and frozen
+  when the task of the agent begins (a model or a window cannot widen them), they combine only by narrowing (the lower ceiling, the kinds that both allow, the
+  permissions that both have), and the permissions that you gave to a task are copied to the tasks that it hands steps to and never shared. A question of an agent says
+  which one asks, in words of Beekeeper's own (the name of its role), and not in words that a model wrote.
 
 ## Dependencies
 

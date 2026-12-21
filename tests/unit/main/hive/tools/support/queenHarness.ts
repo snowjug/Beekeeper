@@ -40,6 +40,8 @@ export const done: RunEvent = { type: 'done', reason: 'stop' };
 export interface QueenHarnessOptions {
   /** Parts of the settings, as `SettingsSchema.parse` takes them. The Queen is on unless it says otherwise. */
   settings?: Record<string, unknown>;
+  /** The settings as one object that the test keeps hold of and changes while the Queen runs (a switch turned off in the middle of a task). Instead of `settings`. */
+  settingsValue?: Settings;
   /** What the model answers, one array of events for each time that it is asked. */
   turns?: readonly (readonly RunEvent[])[];
   families?: QueenDeps['families'];
@@ -56,10 +58,12 @@ export interface QueenHarnessOptions {
 
 export function buildQueen(options: QueenHarnessOptions = {}) {
   const base = options.settings ?? {};
-  const settings: Settings = SettingsSchema.parse({
-    ...base,
-    ai: { agentEnabled: true, ...(base['ai'] as object | undefined) },
-  });
+  const settings: Settings =
+    options.settingsValue ??
+    SettingsSchema.parse({
+      ...base,
+      ai: { agentEnabled: true, ...(base['ai'] as object | undefined) },
+    });
   const stop = new EmergencyStop();
   const approvals = new FakeApprovals();
   approvals.autoAnswer = options.autoAnswer === undefined ? 'approved' : options.autoAnswer;

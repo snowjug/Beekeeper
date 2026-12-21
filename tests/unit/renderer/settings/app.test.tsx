@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 import { App } from '@renderer/settings/App';
 import { SettingsController } from '@renderer/settings/controller';
+import { SECTIONS } from '@renderer/settings/lib/nav';
 import { createSettingsStore } from '@renderer/settings/store';
 import {
   clearToasts,
@@ -43,7 +44,8 @@ describe('Settings window', () => {
     renderWithController(<App />, controller);
 
     expect(screen.getByRole('status', { name: 'Loading settings' })).toBeInTheDocument();
-    expect(screen.getAllByRole('tab')).toHaveLength(13);
+    // One tab for each page that the settings have (the pages are counted in nav.test.ts): a page that is added must not need this line changed.
+    expect(screen.getAllByRole('tab')).toHaveLength(SECTIONS.length);
     expect(screen.queryByRole('heading', { level: 1 })).toBeNull();
 
     open();
