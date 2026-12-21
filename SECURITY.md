@@ -108,7 +108,8 @@ architecture is built around "renderers cannot do anything the main process has 
   task did can be kept as a workflow, with the button **Keep as a workflow** on the card of a task of the Queen that went well (the main process kept a record
   of the task only if workflows were on when it began; a change of the switch or of the private session while it ran lets that record go), and run with **Run**
   in Settings > Workflows. Each of them is a native message box of the operating system that the main process opens (Electron `dialog.showMessageBox`, over the
-  window that asked, so that it cannot be clicked past), with Cancel as the default button, as the button that Esc presses and as the close box: the answer is yes
+  window that asked, so that it cannot be clicked past: the settings window for `workflows:run`, the assistant window for `workflows:saveTask`; `workflows:view`, which only lists, opens
+  nothing, and each of the three channels is open to one window alone), with Cancel as the default button, as the button that Esc presses and as the close box: the answer is yes
   only for the other button, in every page of a series, and a yes that arrives after the window was closed by a stop, a private session, the switch or a change
   of the workflow is a no (`Confirmer`: one question is open at a time for the whole app, and a second one is answered `busy` with nothing shown; the signal of
   the window closes it). The text of the window is made in the main process from a review of the one frozen copy of the workflow (`reviewWorkflow`: what each
@@ -825,7 +826,8 @@ architecture is built around "renderers cannot do anything the main process has 
   1,500 characters, and control characters are removed before they are sent.
 - **What a taken-over assistant window could do, and what it could not.** The assistant window is where you type and
   click, so it holds that much authority over the IPC: it can send a request and answer a question that the main
-  process asked, as you can, and a confirmation card is a click in that window and not a dialog of Windows. Beekeeper
+  process asked, as you can, and a confirmation card is a click in that window and not a dialog of Windows (the one exception is a workflow, which is run or kept
+  only on a yes in a message box of Windows that a page cannot press: see the paragraph about workflows, above). Beekeeper
   does not claim that such a window cannot be taken over; it makes that hard and limits what it would bring. No text
   of a model, a page, a file or a screen reaches a window as code (markdown is shown without raw HTML, nothing is put in
   as HTML, and the policy allows scripts of the app only), every message is validated in the main process, a question
@@ -833,7 +835,7 @@ architecture is built around "renderers cannot do anything the main process has 
   programs that are never touched, the places that are protected, read-only mode, the level, the stop) is decided in the
   main process and not in the window, so a window cannot lift any of them: it can only say yes to what was asked. A
   system dialog for every irreversible step would put even that yes out of the reach of a window, at the cost of a
-  dialog for each of them; Beekeeper does not do that now, and says so here.
+  dialog for each of them; Beekeeper does that for workflows and for nothing else yet, and says so here.
 - **Everyday tools (HiveTools): the search for files and folders.** It is off until you turn it on (Settings > Tools); the
   switch is read again by the one service that the bar and the Queen both end in (the bar's "find ..." and the tool
   `search_files`), so no way in can forget to ask, and so is Settings > Guardian > Your files: "never" is never, for the bar as
