@@ -389,7 +389,7 @@ describe('Memory page: the switch that lets a cloud model use the memories', () 
     expect(h.inputsOf('settings:update')).toEqual([{ memory: { useWithCloud: true } }]);
     await waitFor(() => expect(toggle).toHaveAttribute('aria-checked', 'true'));
     expect(switchNamed(SWITCH)).toHaveAttribute('aria-checked', 'false');
-    expect(h.main.view.memory).toEqual({ enabled: false, useWithCloud: true, learn: false });
+    expect(h.main.view.memory).toEqual({ enabled: false, useWithCloud: true, learn: false, suggestions: false });
 
     await user.click(toggle);
 

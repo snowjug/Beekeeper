@@ -18,6 +18,8 @@ import { SealedStore } from '../sealed/store';
 import { learnedCodec } from './codec';
 import { DailyTidy, SYSTEM_TIMERS, type Timers } from './daily';
 import { registerLearnedHandlers } from './handlers';
+import { registerSuggestHandlers } from '../suggest/handlers';
+import { SuggestService, type SuggestDeps } from '../suggest/service';
 import { OutcomeRecorder } from './recorder';
 import { LearnedService, type BrowserMemory } from './service';
 import type { UsageService } from '../usage/ports';
@@ -44,6 +46,8 @@ export interface LearnedDeps {
   places: () => readonly NamedFolder[];
   /** The memory's browser, for the preference of a browser (ME-07): none, and none is suggested. */
   browser?: BrowserMemory;
+  /** What the pointing out in the bar that Beekeeper noticed something about how apps are opened (ME-14) needs of the rest of the program: its switch, read-only mode, whether a task runs, and the page to open. */
+  suggestions: Omit<SuggestDeps, 'learned'>;
   logger: Logger;
   /** The files that it is kept in, where a test puts its own in place of the folder `dir` of the disk. */
   files?: MemoryFiles;
@@ -56,6 +60,8 @@ export interface LearnedDeps {
 
 export interface Learned {
   service: LearnedService;
+  /** The pointing out in the bar (ME-14): the bar asks it, and nothing else does. */
+  suggest: SuggestService;
   /** What the commands and the file port count with and put choices in order by. */
   usage: UsageService;
   /** Starts to watch the tasks of the Queen: `TaskManager.onChange` is the one that is given. */
@@ -68,7 +74,7 @@ export interface Learned {
   start: () => void;
   /** Ends it, for the end of the program. */
   stop: () => void;
-  /** Answers the channels of the page of the settings. */
+  /** Answers the channels of the page of the settings and those of the bar. */
   handle: (router: Pick<IpcRouter, 'handle'>) => void;
   /** Something that was asked for is not over: the end of the program waits for `idle` for a moment. */
   busy: () => boolean;
@@ -95,6 +101,7 @@ export function createLearned(deps: LearnedDeps): Learned {
     ...(deps.now === undefined ? {} : { now: deps.now }),
     ...(deps.browser === undefined ? {} : { browser: deps.browser }),
   });
+  const suggest = new SuggestService({ learned: service, ...deps.suggestions });
   const usage = new UsageCounters({
     store,
     places: deps.places,
@@ -117,6 +124,7 @@ export function createLearned(deps: LearnedDeps): Learned {
   });
   return {
     service,
+    suggest,
     usage,
     watch: (source) => {
       source.onChange(recorder.onTask);
@@ -127,7 +135,10 @@ export function createLearned(deps: LearnedDeps): Learned {
     },
     start: () => daily.start(),
     stop: () => daily.stop(),
-    handle: (router) => registerLearnedHandlers({ router, service }),
+    handle: (router) => {
+      registerLearnedHandlers({ router, service });
+      registerSuggestHandlers({ router, service: suggest });
+    },
     busy: () => service.busy,
     idle: () => service.idle(),
   };

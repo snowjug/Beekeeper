@@ -5,7 +5,15 @@
 import type { LearnedFile, Outcome } from '@shared/hive/extras/learned';
 import { emptyLearned } from '@shared/hive/extras/learned';
 import type { Rollup } from '@shared/hive/extras/tidy';
-import type { AppUse, Choice, FolderUse } from '@shared/hive/extras/usage';
+import {
+  noUsage,
+  withAppOpened,
+  withChoice,
+  type AppUse,
+  type Choice,
+  type FolderUse,
+  type UsageParts,
+} from '@shared/hive/extras/usage';
 
 export const HOUR = 3_600_000;
 export const DAY = 24 * HOUR;
@@ -95,4 +103,33 @@ export function mixed(): LearnedFile {
       },
     ],
   };
+}
+
+export const CODE = {
+  key: 'visual studio code',
+  name: 'Visual Studio Code',
+  kind: 'shortcut',
+} as const;
+export const BLOCKS = { key: 'code blocks', name: 'Code Blocks', kind: 'shortcut' } as const;
+
+/** Counters in which the words were answered `times` times with this app (opened, and picked, each time): ME-07 suggests the app from three. */
+export function answeredWords(
+  times: number,
+  words = 'code',
+  app: { key: string; name: string; kind: string } = CODE,
+): UsageParts {
+  let parts = noUsage();
+  for (let n = 0; n < times; n += 1) {
+    const opened = withAppOpened(parts, app, NOW + n);
+    if (opened === null) throw new Error('not counted');
+    const chosen = withChoice(opened, words, app, NOW + n);
+    if (chosen === null) throw new Error('not counted');
+    parts = chosen;
+  }
+  return parts;
+}
+
+/** A document in which one app is suggested for some words and nothing is decided or was said of suggestions. */
+export function noticed(): LearnedFile {
+  return { ...emptyLearned(), ...answeredWords(3) };
 }
