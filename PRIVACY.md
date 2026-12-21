@@ -88,14 +88,16 @@ of a short list of known events happened, such as a shutdown without warning, a 
 driver, a shortage of memory or a failed update, and when the last was, but never the text of a record, a path or the name of a program, and not the Application log or the Security log)
 and, when you say that the PC takes long to start or ask what starts with Windows, which programs start when you sign in (the entries of the startup lists of the registry, of your account and
 of all accounts, and the files of the two Startup folders: the name of each, the program that its command starts when that is certain, as a file name, and whether Windows has it on or off,
-but never the command itself, a path or an argument, and not the scheduled tasks, the services, the apps of the Microsoft Store or the entries of other accounts),
+but never the command itself, a path or an argument, and not the scheduled tasks, the services, the apps of the Microsoft Store or the entries of other accounts; to tell whether an entry is
+still the one that was looked at, when you agree to turn it off, it also keeps for that one entry, in memory and until the offer ends, a hash of its command, the name of its value and how it was
+approved, none of which is shown, said or sent anywhere, and the command itself is never kept),
 with small helper scripts that run
 on this PC and print numbers and fixed words; it opens no file (it only lists the names of the files in the two Startup folders), and reads no window, no web
 page and nothing that you type, and it does not use the network: the check of the connection reads what Windows already knows and sends nothing to anyone. The one exception is a switch of its own, off until you turn it on (Settings > Doctor > "Let the check test the internet too"): then, when you say that the internet does not work, the check also asks your router to answer, looks up the name `www.msftconnecttest.com` (the address that Windows itself asks to tell whether it is online) and fetches one tiny page from it, which is all that is sent (see the table below); it asks no other address, and sends nothing of yours. What it finds goes to the language model that plans the task, like what any other step of a
 task reads: to a model on this PC it stays here, and to a model in the cloud it goes with the task to the provider that you chose under AI and to no other
 service (the question says so before you answer it). The name of a program reaches the model only when it is a plain name, and a model can take up a fix
-only by the number that the check gave it: it cannot name a program or a process, so nothing that a model writes decides what is closed. Closing a program
-always asks for your click. What was found is kept for the task, and forgotten when it ends, when you switch the doctor off, and half an hour after it was found (the name of
+only by the number that the check gave it: it cannot name a program or a process, so nothing that a model writes decides what is closed or turned off. Closing a program or turning off a startup entry
+always asks for your click. Turning off an entry changes one value of your own account (the switch that Task Manager keeps for it) and nothing else, and nothing is deleted. What was found is kept for the task, and forgotten when it ends, when you switch the doctor off, and half an hour after it was found (the name of
 a program and its process ids are let go with it). What the answer of the task says of it is a part of the answer, which stays in memory with the finished task as any answer does
 (the last ten tasks, none in a private session, until Beekeeper ends).
 

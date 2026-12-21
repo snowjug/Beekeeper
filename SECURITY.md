@@ -692,10 +692,11 @@ architecture is built around "renderers cannot do anything the main process has 
   whoever may write to the System log, so what it says is evidence of what Windows recorded and never proof of what is wrong now, and the words say so. It takes only the days and the number
   of records (two numbers, in a range), cannot be pointed at another log, and is the same step kind (`system.inspect`) and permission as the other looks of the doctor, the Queen's alone
   (`check_events` is in `QUEEN_ONLY_TOOLS`), with nothing sent and nothing changed.
-- **The check of what starts with Windows reads five fixed places, tells no command, and is advice only.** `resources/scripts/doctor-startup.ps1` reads the Run keys of the registry (of the
+- **The check of what starts with Windows reads five fixed places and tells no command; the one change that it can make is the switch of one entry of the user's own list.**
+  `resources/scripts/doctor-startup.ps1` reads the Run keys of the registry (of the
   account, of all accounts, and of all accounts for 32-bit programs: the 64-bit view of the machine's keys is asked for by name) and lists the names of the files of the two Startup folders,
   and the key of approvals (`Explorer\StartupApproved\...`) that Task Manager keeps for each, to tell whether an entry is on (the first byte of its value: 2 and 6 on, 3 and 7 off, anything
-  else not known, never taken for on or off). The places are a table in `_doctor.ps1`, held to the closed list of the doctor (`STARTUP_SOURCES`) and to the exact keys by tests; the script
+  else, or a value that is not bytes, not known, never taken for on or off). The places are a table in `_doctor.ps1`, held to the closed list of the doctor (`STARTUP_SOURCES`) and to the exact keys by tests; the script
   takes one number (how many entries of a source to tell, 1 to 40) and nothing that names a key, a folder or a program, and it opens each key for reading only (a test holds the code
   free of every call that writes, deletes or starts something). It never prints a command, a path or an argument, and no text of an error: of an entry it prints its name (when it is
   at most 64 characters, and the doctor tells it only when it is a plain name of at most 60), the program that its command starts, only when that is certain (a path in quotes, or with no blank, that ends in
@@ -705,10 +706,27 @@ architecture is built around "renderers cannot do anything the main process has 
   reading. A source that could not be read is named and never taken for one that is empty, and one with more entries than are read is named as cut (and told "only part of it could be
   read"). The doctor suggests turning off only a program of a small table of consumer programs that the user opens by hand (`src/shared/hive/doctor/startup.ts`: Spotify, Steam, Epic Games
   Launcher, Skype, Zoom, uTorrent, Telegram, Viber), by the program that the entry starts and never by what the entry is called, so a name that an entry gives itself decides nothing; a program
-  that is not in the table is counted and never suggested. The check offers no fix and changes nothing (no write to the registry, none to a folder): the user is told where the switch is (Task Manager,
-  Settings > Apps > Startup). It does not read the scheduled tasks, the services, the apps of the Microsoft Store, the entries that a policy sets or the entries of other accounts, and says so at
+  that is not in the table is counted and never suggested. It does not read the scheduled tasks, the services, the apps of the Microsoft Store, the entries that a policy sets or the entries of other accounts, and says so at
   the end of what it tells. It is the same step kind (`system.inspect`) and permission as the other looks of the doctor, takes no argument from a model, and is the Queen's alone
   (`check_startup` is in `QUEEN_ONLY_TOOLS`), with nothing sent.
+- **Turning a startup entry off is one write of one value, held to the entry that was looked at, and what it promises is narrowed.** The offer exists only for an entry of the user's own list
+  (the Run key of the account) that is on and starts a program of the table, and for no other: the entries of all accounts and the Startup folders are listed and never changed (they would need
+  more rights than the user has, and a shortcut cannot be read for what it starts). The reading gives the entry a private identity (the name of its value in hex, the kind of the value, the
+  SHA-256 of its command as it is written, which has no hash for a command that is not UTF-8, and how the entry was approved), which is kept in the offer, frozen, and is never shown, said, put in
+  evidence or sent to a model: a model, the page or an entry can only choose among the offers that code made, by their ids. Guardian is asked as for a setting of Windows (`system.setting`:
+  high risk, always asked, the rules of the user for the program hold, read-only mode refuses it, Esc ends it), with fixed words for the audit log. `resources/scripts/doctor-startup-off.ps1`
+  takes one text, the identity, matched against a strict shape before anything is read (a bad shape reads and writes nothing); it reads the value again and refuses (`changed`) when it is not there,
+  when its name is not the name that was looked at letter for letter, when it is of another kind, when its command has another hash or none, or when its approval is not as it was (another state,
+  another length, or another kind of value, which is never written over); an entry that is off already is left as it is. It then makes **one write**: the twelve bytes that Task Manager writes
+  (03, the flags as they were, the moment) as the value of that name in `HKCU\...\Explorer\StartupApproved\Run`, the one key that it opens for writing (and makes when an account has none).
+  It never writes under `HKLM`, never deletes a value or a key, never touches the Run value and starts nothing (tests hold the code free of every such call and of every way to name a key).
+  It reads the key back and says `turned-off` only when it reads as off; a refusal by Windows to write is `denied` (nothing was written); any other failure after the write began, and a read-back
+  that fails, is `unknown`, which the words tell as "I do not know whether the entry was turned off" and never as "nothing was changed". **What this does not promise:** the registry has no lock
+  and no transaction, so the entry is looked at again and then written, which are two steps of one script, and an entry that is replaced between them (by software that runs as the same user, which
+  could do anything to the Run key) would be turned off though it is not the one that was looked at; the switch is reversible in Task Manager and in Settings > Apps > Startup, and the words of
+  the result say where. It does not promise that the program will not start (another entry, a scheduled task or a shortcut may start it, and the words say so), nor that the next sign-in will be
+  faster (nothing is measured). It is not in the register of what can be undone (GU-18): Windows turns the entry on again in the two places that the words name, and a second place that remembers
+  would be a second thing that can be wrong.
 - **The screen engine is a program from outside, so it is pinned, checked and kept on a short leash.** Working the
   screen is done by DeskDive (open source, MIT or Apache-2.0), which you download once from its own GitHub release. The
   version and two SHA-256 sums (of the archive and of the program inside it) are part of Beekeeper: a download that

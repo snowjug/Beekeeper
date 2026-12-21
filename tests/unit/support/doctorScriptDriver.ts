@@ -114,6 +114,8 @@ const CASES = [
   "$out.proxyEmptyServer = ConvertTo-ProxyWord 1 '' $null",
   "$out.proxyBlankScript = ConvertTo-ProxyWord $null $null '  '",
   '$out.gapNotSupported = Get-GapCode ([System.PlatformNotSupportedException]::new("x"))',
+  // A key that the account may not open is a refusal by security and not one of access: both are "Windows did not allow it".
+  '$out.gapSecurity = Get-GapCode ([System.Security.SecurityException]::new("x"))',
   // The internet checks: how the answers of a router are summed up (the middle one, and what was lost), which gateway is asked, and a name that is looked up (one of this machine,
   // and one that is too long to be a name, which fails before anything is asked of anyone).
   '$out.pingSome = Get-PingSummary @(3, 4, $null, 5)',
@@ -269,6 +271,28 @@ const CASES = [
   "$states.text = ConvertTo-ApprovalState 'text'",
   '$states.number = ConvertTo-ApprovalState 2',
   '$out.states = $states',
+  // What a change to an entry of the own list is held to (DO-08): the fingerprint of a command is the SHA-256 of its strict UTF-8 (a lone surrogate has none: the lax encoder turns it into the
+  // replacement character, and two commands would be one), the approval as it was is "none" or its twelve bytes (and nothing for an approval that is not on, or not bytes), and what is
+  // written to turn an entry off is the twelve bytes that Task Manager writes.
+  "$out.fpAbc = Get-CommandFingerprint 'abc'",
+  "$out.fpEmpty = Get-CommandFingerprint ''",
+  "$out.fpLone = $null -eq (Get-CommandFingerprint ('a' + [string][char]0xD800))",
+  "$out.fpReplacement = [bool]((Get-CommandFingerprint ('a' + [string][char]0xFFFD)) -cmatch '^[0-9a-f]{64}$')",
+  "$out.priorNone = Get-ApprovalPrior @{} 'x'",
+  "$out.priorTwo = Get-ApprovalPrior @{ x = ([byte[]](2,10,11,12,0,0,0,0,0,0,0,0)) } 'X'",
+  "$out.priorSix = Get-ApprovalPrior @{ x = ([byte[]](6,0,0,0,0,0,0,0,0,0,0,0)) } 'x'",
+  "$out.priorOff = $null -eq (Get-ApprovalPrior @{ x = ([byte[]](3,0,0,0,0,0,0,0,0,0,0,0)) } 'x')",
+  "$out.priorUnknown = $null -eq (Get-ApprovalPrior @{ x = ([byte[]](4,0,0,0,0,0,0,0,0,0,0,0)) } 'x')",
+  "$out.priorShort = $null -eq (Get-ApprovalPrior @{ x = ([byte[]](2,0,0,0)) } 'x')",
+  "$out.priorMarker = $null -eq (Get-ApprovalPrior @{ x = 'DWord' } 'x')",
+  "$out.priorNull = $null -eq (Get-ApprovalPrior @{ x = $null } 'x')",
+  "$off = New-ApprovalOff 'none'",
+  '$out.offType = $off.GetType().Name',
+  '$out.offLength = $off.Length',
+  '$out.offHead = (ConvertTo-HexBytes $off).Substring(0, 8)',
+  '$out.offUnixMs = [long]([System.BitConverter]::ToInt64($off, 4) / 10000) - 11644473600000',
+  "$kept = New-ApprovalOff '020a0b0c0000000000000000'",
+  '$out.offKept = (ConvertTo-HexBytes $kept).Substring(0, 8)',
   "$folder = Join-Path ([System.IO.Path]::GetTempPath()) ('bk-startup-' + [guid]::NewGuid().ToString('N'))",
   '[void][System.IO.Directory]::CreateDirectory($folder)',
   "foreach ($n in @('b.lnk', 'A.url', 'c.exe', 'Z.lnk', 'desktop.ini', 'Desktop.INI')) { [System.IO.File]::WriteAllText([System.IO.Path]::Combine($folder, $n), 'x') }",
@@ -738,6 +762,43 @@ export const HELPER_EXPECTATIONS: ReadonlyArray<{
         text: 'unknown',
         number: 'unknown',
       });
+    },
+  },
+  {
+    name: 'make the fingerprint of a command from its strict UTF-8: a command that is not UTF-8 has none, and no two commands are one (a lone surrogate and the replacement character are not alike)',
+    check: (out) => {
+      expect(out['fpAbc']).toBe('ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad');
+      expect(out['fpEmpty']).toBe(
+        'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
+      );
+      expect(out['fpLone']).toBe(true);
+      expect(out['fpReplacement']).toBe(true);
+    },
+  },
+  {
+    name: 'say how an entry was approved only when it is on: "none" or its twelve bytes, whatever the case of its name, and nothing for one that is off, not known, of another length, or not bytes',
+    check: (out) => {
+      expect(out['priorNone']).toBe('none');
+      expect(out['priorTwo']).toBe('020a0b0c0000000000000000');
+      expect(out['priorSix']).toBe('060000000000000000000000');
+      for (const key of ['priorOff', 'priorUnknown', 'priorShort', 'priorMarker', 'priorNull']) {
+        expect(out[key], key).toBe(true);
+      }
+    },
+  },
+  {
+    name: 'write the twelve bytes that Task Manager writes to turn an entry off: 03, the flags of the approval as it was, and the moment, as the time of Windows',
+    check: (out, now) => {
+      expect([out['offType'], out['offLength']]).toEqual(['Byte[]', 12]);
+      expect(out['offHead']).toBe('03000000');
+      expect(out['offKept']).toBe('030a0b0c');
+      expect(Math.abs(Number(out['offUnixMs']) - now)).toBeLessThan(120_000);
+    },
+  },
+  {
+    name: 'say that Windows did not allow it for a refusal by security as well as for one of access',
+    check: (out) => {
+      expect(out['gapSecurity']).toBe('denied');
     },
   },
   {

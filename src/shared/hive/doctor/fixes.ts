@@ -6,7 +6,7 @@
 import type { ActionKind } from '../../guardian/actions';
 import type { MetricKey } from './readings';
 
-export const FIX_KINDS = ['close-app', 'force-close-app'] as const;
+export const FIX_KINDS = ['close-app', 'force-close-app', 'disable-startup'] as const;
 export type FixKind = (typeof FIX_KINDS)[number];
 
 export interface FixSpec {
@@ -33,6 +33,14 @@ export const FIX_SPECS = {
     audit: 'Force a program to close that the PC doctor found using a lot of the PC',
     reversible: false,
   },
+  // A setting of Windows that Task Manager and Settings have too (the switch of Startup apps), kept in the user's own key: Guardian rates it high and always asks. It is not put in the
+  // register of what can be undone: Windows turns it back on by itself, in the two places that the words of the result name.
+  'disable-startup': {
+    label: 'Turn off a startup entry',
+    gate: 'system.setting',
+    audit: 'Turn off a program that starts with Windows, in the startup list of the user',
+    reversible: false,
+  },
 } as const satisfies Record<FixKind, FixSpec>;
 
 /** The processes of one program, each named by its id and the time that it began: an id is used again by Windows for another process. */
@@ -42,8 +50,31 @@ export interface ProgramTarget {
   members: ReadonlyArray<{ readonly pid: number; readonly startedAt: number }>;
 }
 
+/**
+ * An entry of the user's own startup list (the Run key of the account), as it was measured: what it is called in the words of the doctor (the table's, never what the entry calls
+ * itself), the program of the table that it starts, and the private identity that the change is held to. The identity is the literal name of the value (UTF-8, in hex, so that no name can
+ * be read as a part of a path or of a command line), the kind of the value, the SHA-256 of the command as it is written (not expanded) and the approval as it was (`none`, or its twelve
+ * bytes in hex). It is never shown, said or put in evidence: it is the key to the one entry that was looked at, and the change is refused when that entry is not what it was.
+ */
+export interface StartupTarget {
+  kind: 'startup';
+  /** What the user knows the program as: the label of the table ("Spotify"). */
+  name: string;
+  /** The image name of the program, in lower case and without ".exe" (the table's key): what the rules for apps of Guardian are asked about. */
+  program: string;
+  source: 'run-user';
+  hexName: string;
+  valueKind: 'string' | 'expand';
+  fingerprint: string;
+  prior: string;
+}
+
 /** What a fix is done to. A union, so that the kinds that come with later slices are a case that the compiler asks for. */
-export type FixTarget = ProgramTarget;
+export type FixTarget = ProgramTarget | StartupTarget;
+
+/** The program that a fix is about, as the rules for apps of Guardian name programs (the image name in lower case): the user's own rules ("never touch this program") hold for every kind of fix. */
+export const guardedProgram = (target: FixTarget): string =>
+  target.kind === 'programs' ? target.name.toLowerCase() : target.program;
 
 /** The change that a fix is expected to make, and the one that it must not make: what the check afterwards holds it to. */
 export interface SymptomPlan {
@@ -92,7 +123,8 @@ export type ProposalStatus = (typeof PROPOSAL_STATUSES)[number];
 /**
  * Why a fix was not carried out. `off`: the doctor is switched off. `unknown`, `expired`, `not-offered` (it was taken up before, or voided), `busy` (another fix
  * is under way): about the offer. `not-allowed`: the last word before the change was no (read-only mode was switched on while the user was asked), or could not be
- * had. `denied`: Windows did not let it. `stopped`: a stop came before anything was done.
+ * had. `denied`: Windows did not let it. `changed`: the entry that was to be turned off is not what was looked at any more (it is gone, or it says another command), and nothing
+ * was done. `stopped`: a stop came before anything was done.
  */
 export const APPLY_REFUSALS = [
   'off',
@@ -102,6 +134,7 @@ export const APPLY_REFUSALS = [
   'busy',
   'not-allowed',
   'denied',
+  'changed',
   'stopped',
 ] as const;
 export type ApplyRefusal = (typeof APPLY_REFUSALS)[number];

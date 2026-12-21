@@ -6,7 +6,8 @@
  * decided by code when the offer was made, and the question that the user answers is made from that offer and not from anything that a model said. `check_network`
  * reads what Windows knows of the connection and sends nothing; `test_internet` asks a Microsoft address and is there only while the user has the internet checks on;
  * `check_events` reads the counts and times of a fixed list of events of the System log of Windows, and nothing that a record says; `check_startup` reads which programs start when the user signs
- * in (the names, never a command) and whether Windows has them on, and advises only.
+ * in (the names, never a command) and whether Windows has them on, advises, and offers to turn off the entries of the user's own list that start a program of a closed table (a fix that
+ * `apply_fix` takes up by its id, like any other: the user is asked, and what is told after is what was verified).
  */
 import { z } from 'zod';
 import type { CommandResult, TextCard } from '@shared/cards';
@@ -19,7 +20,7 @@ import {
   describeNotTested,
   describeRefusal,
 } from '@shared/hive/doctor/describe';
-import { FIX_KINDS, FIX_SPECS } from '@shared/hive/doctor/fixes';
+import { FIX_KINDS, FIX_SPECS, guardedProgram } from '@shared/hive/doctor/fixes';
 import { asksWhatUses, wantsDoctor } from '@shared/hive/doctor/intent';
 import type { ApplyRefusal, ProposalStatus } from '@shared/hive/doctor/fixes';
 import { INTERNET_CHECK_HOST } from '@shared/hive/doctor/readings';
@@ -50,10 +51,9 @@ export interface DoctorToolsDeps {
 
 /** What `plan` leaves for the module: which task's offers, and, for a fix, the offer that was put to the user. */
 const CheckSlots = z.object({ scope: z.string().min(1) }).strict();
-/** The check of the network is given nothing to look at: it looks at this PC's own connection and at nothing else. The checks of the system log and of the startup entries are given nothing either: the places, the days and what is read are fixed. */
+/** The check of the network is given nothing to look at: it looks at this PC's own connection and at nothing else. The check of the system log is given nothing either: the places, the days and what is read are fixed. */
 const NetworkSlots = z.object({}).strict();
 const EventsSlots = z.object({}).strict();
-const StartupSlots = z.object({}).strict();
 const ApplySlots = z
   .object({
     scope: z.string().min(1),
@@ -182,7 +182,7 @@ export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
   const checkStartup = defineTool({
     name: STARTUP_TOOL,
     description:
-      'Look at which programs start when the user signs in to Windows, and say which of them the user may turn off if they do not need them. It reads the startup lists of this account and of all accounts and the two Startup folders: only the name of each entry, which program it starts when that is certain, and whether Windows has it turned on, never the command that it runs. Use it when the user says that the PC takes long to start or to boot, asks what starts with Windows, or asks about the startup programs or apps. It reads nothing else that starts with Windows (not scheduled tasks, services or Store apps). It sends nothing over the network and changes nothing, and it cannot turn an entry off: tell the user what it says, including that Task Manager (the Startup apps tab) and Settings > Apps > Startup have the switch. The user is asked before it looks.',
+      'Look at which programs start when the user signs in to Windows, and say which of them the user may turn off if they do not need them. It reads the startup lists of this account and of all accounts and the two Startup folders: only the name of each entry, which program it starts when that is certain, and whether Windows has it turned on, never the command that it runs. Use it when the user says that the PC takes long to start or to boot, asks what starts with Windows, or asks about the startup programs or apps. It reads nothing else that starts with Windows (not scheduled tasks, services or Store apps). The check itself sends nothing over the network and changes nothing. For a program of a short list of ones that are only a convenience (a music player, a game launcher, a chat or video-call app) that starts from the startup list of this account, it offers a fix that apply_fix carries out by its id (f1, f2 and so on): it turns that startup entry off, the way Task Manager does, deletes nothing, and the user can turn it back on. For everything else it cannot turn anything off: tell the user what it says, including that Task Manager (the Startup apps tab) and Settings > Apps > Startup have the switch. The user is asked before it looks.',
     args: z.object({}).strict(),
     plan: (_args, ctx) => {
       if (ctx.taskId === undefined) {
@@ -192,9 +192,11 @@ export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
       return {
         ok: true,
         command: 'doctor-startup',
-        slots: {},
+        slots: { scope: taskScope(ctx.taskId) },
         gate: { kind: 'system.inspect', summary: 'Check what starts with Windows on this PC' },
-        observationChars: 3500,
+        // The findings and the evidence, and up to eight fixes with what each will do: more than the usual short stretch, and all of it (a test holds the longest answer to this), so that what
+        // was not read is said at the end.
+        observationChars: 9000,
       };
     },
   });
@@ -202,9 +204,9 @@ export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
   const applyFix = defineTool({
     name: APPLY_TOOL,
     description:
-      'Carry out one fix that check_pc offered, by its id (f1, f2 and so on). Only ids from the last check_pc work: never make one up, and never name a program. The user is always asked first. It then measures the PC again and says whether it helped. Tell the user what it says and nothing more: if it says that it did not help, or did not work, say so. If the user says no, do not try again.',
+      'Carry out one fix that check_pc or check_startup offered, by its id (f1, f2 and so on). Only ids from the last check work: never make one up, and never name a program or a startup entry. The user is always asked first. A fix from check_pc then measures the PC again and says whether it helped. Turning off a startup entry cannot be measured now (what it changes is the next sign-in), so it says only that the entry is turned off, and that another way of starting may still start the program. Tell the user what it says and nothing more: if it says that it did not help, or did not work, say so. If the user says no, do not try again.',
     args: z
-      .object({ fix: z.string().regex(FIX_ID, 'Use an id that check_pc gave, such as f1.') })
+      .object({ fix: z.string().regex(FIX_ID, 'Use an id that a check gave, such as f1.') })
       .strict(),
     plan: ({ fix }, ctx) => {
       if (ctx.taskId === undefined) {
@@ -231,7 +233,8 @@ export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
           summary: proposal.title,
           audit: spec.audit,
           detail: proposal.preview.join(' '),
-          target: { programs: [proposal.target.name.toLowerCase()] },
+          // The program as the rules for apps name it: a rule of the user for it ("never touch it") holds for the change of its startup entry as for closing it.
+          target: { programs: [guardedProgram(proposal.target)] },
         },
       };
     },
@@ -306,8 +309,8 @@ export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
       706,
       'Check what starts with Windows',
       async (slots, ctx): Promise<CommandResult> => {
-        StartupSlots.parse(slots);
-        const result = await service.diagnoseStartup(ctx.signal);
+        const { scope } = CheckSlots.parse(slots);
+        const result = await service.diagnoseStartup(scope, ctx.signal);
         if (!result.ok) return notDone(ctx, describeNoCheck(result.reason));
         const said = describeDiagnosis(result.diagnosis, 'startup');
         // What it did not read is said at its end, so that nobody tells the user that nothing else starts with Windows on a part of the places that Windows has.

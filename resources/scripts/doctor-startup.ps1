@@ -16,6 +16,10 @@ param(
 # known: it is never told as empty), a source with more entries than it reads is named as cut, and one word of a closed list (see Get-GapCode) says why. It sends nothing to anyone and
 # changes nothing: what Windows keeps of an entry is read and never written.
 #
+# For an entry of the user's own list that is on and whose program is told it also prints a private identity ("pin": the name in hex, the kind of the value, a fingerprint of the command
+# and the approval as it was: see New-StartupPin in _doctor.ps1), which the doctor keeps in an offer and never says: it is what a change to that entry is held to (doctor-startup-off.ps1).
+# The fingerprint is a hash, so the command is still not printed.
+#
 # The places are held to src/shared/hive/doctor/readings.ts (STARTUP_SOURCES) by a test: a source that is here and not there (or the other way round) fails it.
 
 # The longest that all the sources together may take: a source that is not reached by then is told as one that could not be read, and not waited for.
@@ -87,7 +91,13 @@ try {
         if ($null -ne $name) { $nameJson = ConvertTo-JsonString $name }
         $programJson = 'null'
         if ($null -ne $program) { $programJson = ConvertTo-JsonString $program }
-        $items.Add('{"source":"' + [string]$source.Id + '","name":' + $nameJson + ',"program":' + $programJson + ',"state":"' + $state + '"}')
+        # The identity that a change to this entry would be held to: only for an entry of the user's own list that is on and whose program is told (see New-StartupPin).
+        $pinJson = 'null'
+        if ($source.Id -eq 'run-user' -and $null -ne $program -and $state -eq 'on') {
+          $made = New-StartupPin $raw ([string]$entry.Command) ([string]$entry.Kind) $approvals
+          if ($null -ne $made) { $pinJson = $made }
+        }
+        $items.Add('{"source":"' + [string]$source.Id + '","name":' + $nameJson + ',"program":' + $programJson + ',"state":"' + $state + '","pin":' + $pinJson + '}')
       }
     }
   }
