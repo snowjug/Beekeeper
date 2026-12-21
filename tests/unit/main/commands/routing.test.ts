@@ -214,6 +214,20 @@ const PHRASES: Record<string, readonly string[]> = {
     'look for folders called projects',
   ],
   'found-file': [],
+  // Sorting the files of a folder, and taking it back. Both ask with a card first, which is tried in tests/unit/main/commands/tools/organizeFiles.test.ts; a bare "undo" only means this right after a sorting.
+  'organize-files': [
+    'organize my downloads',
+    'sort my downloads by month',
+    'tidy up my desktop',
+    'clean up my documents folder',
+    'organize my pictures by type and month',
+  ],
+  'undo-file-changes': [
+    'undo the file sorting',
+    'undo the last file changes',
+    'put my files back',
+    'undo organizing my downloads',
+  ],
   repeat: ['repeat that', 'say that again', 'what did you say'],
   'task-status': ['what are you doing', "how's it going", 'status', 'are you done'],
 };

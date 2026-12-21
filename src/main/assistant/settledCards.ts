@@ -23,6 +23,8 @@ export function replacementForSettled(
   const agent = event.action === 'agent-action';
   switch (event.status) {
     case 'executed':
+      // An action that says what it did (the files that were moved) is what the card becomes; any other is only "Done".
+      if (event.card !== undefined) return event.card;
       return agent ? status('neutral', 'check', 'Allowed') : status('success', 'check', 'Done');
     case 'expired':
       return status(

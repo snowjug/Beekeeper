@@ -57,4 +57,21 @@ describe('Settings > Tools', () => {
     );
     h.stop();
   });
+
+  it('has a switch of its own for changing files, off in a fresh install, that does not turn the one for looking on', async () => {
+    const user = userEvent.setup();
+    const { h } = await mount();
+    const changes = screen.getByRole('switch', { name: 'Organize files and folders' });
+    expect(changes).toHaveAttribute('aria-checked', 'false');
+    expect(screen.getByText(/never replaces, copies or deletes one/)).toBeInTheDocument();
+    await user.click(changes);
+    expect(h.inputsOf('settings:update')).toEqual([{ tools: { fileChanges: true } }]);
+    expect(h.main.view.tools.fileChanges).toBe(true);
+    expect(h.main.view.tools.files).toBe(false);
+    expect(screen.getByRole('switch', { name: 'Look for files and folders' })).toHaveAttribute(
+      'aria-checked',
+      'false',
+    );
+    h.stop();
+  });
 });

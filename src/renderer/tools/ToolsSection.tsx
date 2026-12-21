@@ -23,6 +23,15 @@ export function ToolsSection() {
           checked={tools.files}
           onChange={(on) => setTools('files', on)}
         />
+        <ToggleRow
+          label="Organize files and folders"
+          description={
+            'Sort the files of a folder into folders of it, for example your Downloads ("organize my downloads"), and put the last change back ("undo"). ' +
+            'It always shows what it would do and waits for your yes. It only moves files inside that folder, one by one, and never replaces, copies or deletes one.'
+          }
+          checked={tools.fileChanges}
+          onChange={(on) => setTools('fileChanges', on)}
+        />
       </SettingsGroup>
     </SectionPage>
   );

@@ -67,6 +67,10 @@ import { auditGuardianSettings } from './guardian/settingsAudit';
 import { STOP_OPERATIONS } from './guardian/stopReport';
 import { createDiskFileSystem } from './hive/files/disk';
 import { createFilePort, createMailPort } from './hive/files/port';
+import { createDiskFileOps } from './hive/tools/files/changes/disk';
+import { fileChangesAudit } from './hive/tools/files/changes/auditNotes';
+import { emptyJournal, parseJournalFile } from './hive/tools/files/changes/journal';
+import type { JournalFile } from './hive/tools/files/changes/types';
 import { createDoctor } from './doctor';
 import { taskScope } from './hive/doctor/proposals';
 import { DeskDiveEngine } from './hive/drive/engine';
@@ -101,8 +105,10 @@ import { createSystemApi } from './system';
 import { programsOf } from './system/appPrograms';
 import { createLazyAttributesPort } from './system/attributes';
 import { createLazyDrivePort } from './system/drives';
+import { createLazyFileFlagsPort } from './system/fileFlags';
 import { createLazyHandlerPort } from './system/handlers';
 import { createInputRelease } from './system/inputRelease';
+import { createLazyNoReplaceMove } from './system/noReplaceMove';
 import { createLazyWindowProbe } from './system/windowProbe';
 import { readTaskbarTheme, TrayController } from './tray';
 import { TrayStateMachine } from './trayState';
@@ -732,15 +738,12 @@ export function bootstrap(mainDir: string): AppContext {
   registerDriveHandlers({ router, engines, release: () => screenEngine.terminate() });
   engines.onChange(() => windows.send('settings', 'drive:status', engines.status()));
   // The files of the user, for the tools of the Queen and for the everyday tools alike: one port, so that the same rules bind both.
+  // Windows says which files and folders it keeps out of sight (the hidden attribute), which Node does not, and which drives are of this PC (a drive that is mapped to a share
+  // looks like any other to a path): a link on the way to a drive that is not known to be one is not followed.
+  const drives = createLazyDrivePort();
+  const diskFs = createDiskFileSystem(createLazyAttributesPort(), undefined, undefined, drives);
   const filePort = createFilePort({
-    // Windows says which files and folders it keeps out of sight (the hidden attribute), which Node does not, and which drives are of this PC
-    // (a drive that is mapped to a share looks like any other to a path): a link on the way to a drive that is not known to be one is not followed.
-    fs: createDiskFileSystem(
-      createLazyAttributesPort(),
-      undefined,
-      undefined,
-      createLazyDrivePort(),
-    ),
+    fs: diskFs,
     roots: userFolders,
     protectedPaths: () => protectedRoots,
     openPath: async (path) => (await shell.openPath(path)) === '',
@@ -748,8 +751,39 @@ export function bootstrap(mainDir: string): AppContext {
     revealPath: (path) => shell.showItemInFolder(path),
   });
   // The everyday tools of this PC: each has its switch in Settings > Tools and is off until the user turns it on. The commands of the bar get their
-  // services, and the Queen her family of tools.
-  const hiveTools = createHiveTools({ files: filePort, settings: () => settings.get() });
+  // services, and the Queen her family of tools. What changes the files of the user (sorting a folder) writes down first what it will do, so that it can be put back: the record
+  // is a document of the user data folder (kept in memory in a private session), and no file is replaced, copied or deleted by it.
+  const fileChanges = new JsonStore<JournalFile>({
+    filePath: join(paths.userData, 'file-changes.json'),
+    defaults: emptyJournal,
+    parse: parseJournalFile,
+    logger,
+  });
+  const hiveTools = createHiveTools({
+    files: filePort,
+    settings: () => settings.get(),
+    changes: {
+      ops: createDiskFileOps({
+        fs: diskFs,
+        flags: createLazyFileFlagsPort(),
+        move: createLazyNoReplaceMove(),
+        drives,
+      }),
+      protectedPaths: () => protectedRoots,
+      storage: fileChanges,
+      isPrivate: () => privateSession.isOn(),
+      // The log of Guardian gets the kind of change, the number of files and the name of the folder, never the name of a file, and no words at all in a private session.
+      audit: fileChangesAudit({
+        append: (record) => guardianCore.audit().append(record),
+        isPrivate: () => privateSession.isOn(),
+        logger,
+      }),
+      newId: randomUUID,
+    },
+  });
+  privateSession.onChange((on) => {
+    if (!on) hiveTools.endPrivateSession();
+  });
   services.tools = hiveTools.services;
   queen = createQueen({
     guardian,
