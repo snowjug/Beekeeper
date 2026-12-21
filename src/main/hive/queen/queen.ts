@@ -483,7 +483,9 @@ export function createQueen(deps: QueenDeps): Queen {
       // She is off until the user turns her on, and she needs a model that can call tools: without one the
       // request keeps going the way it always did (a streamed answer, or a web search).
       takes: (text) =>
-        deps.settings().ai.agentEnabled && wantsAction(text) && deps.chat.isAvailable(PLAN_OPTIONS),
+        deps.settings().ai.agentEnabled &&
+        (wantsAction(text) || families.some((family) => family.takes?.(text) === true)) &&
+        deps.chat.isAvailable(PLAN_OPTIONS),
       start: (text) => {
         const result = manager.start(text);
         if (result.ok) rememberEngineState(result.view.id);

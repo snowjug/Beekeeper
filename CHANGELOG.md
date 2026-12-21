@@ -265,7 +265,8 @@ All notable changes to Beekeeper are documented here. The format follows
   the clipboard and the files: **Never**, **Ask for each task** (the default: one question at the start of a task, remembered for that task only)
   or **Always**. The question says that what is found is told to the AI model that plans the task. The plain figures that "system info" and
   "battery" give need none. The audit log records a change of it like the others.
-- **The PC doctor (Settings > Doctor, off until you turn it on).** When you say that your PC is slow, a task can check it (after Guardian has asked, once, for what
+- **The PC doctor (Settings > Doctor, off until you turn it on).** When you say that your PC is slow (a complaint or a question is no order, so the planner would not take it; while
+  the doctor is on it does, and with the doctor off it is answered in words as before), a task can check it (after Guardian has asked, once, for what
   runs on this PC) with two tools of the planner. It reads how busy the processors are, the memory in use, the room on your drives, how long it has been since a
   restart and which programs use the most (what each holds in memory, as Task Manager shows it under Memory, and its share of the processors), and says what looks
   wrong with the figures that it stands on: memory almost full, the processor busy, a drive almost full, a PC that was not restarted for weeks. Each finding names
