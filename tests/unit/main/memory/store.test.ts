@@ -1182,6 +1182,21 @@ describe('MemoryStore: editing a typed memory', () => {
     expect(preferredBrowser(store.view())).toEqual({ state: 'known', browser: 'Edge' });
   });
 
+  // c-cor 014445 F5, the code review of the phase 5 delta: the words of an edit end as a sentence ends, and what they state is read as it is when it is said to remember; the
+  // words that are kept are the words that were written.
+  it.each(['my browser is Chrome.', 'My browser is Chrome!', 'my browser is Chrome...'])(
+    'reads the browser that the new words state when they end as a sentence does, and keeps the words as they were written: %j',
+    async (said) => {
+      const { store, id, file } = await withBrowser();
+      expect(await store.edit(id, 1, said)).toMatchObject({
+        ok: true,
+        item: { key: BROWSER_KEY, value: 'Chrome', text: said },
+      });
+      expect(preferredBrowser(store.view())).toEqual({ state: 'known', browser: 'Chrome' });
+      expect(file.stored?.[0]).toMatchObject({ key: BROWSER_KEY, value: 'Chrome', text: said });
+    },
+  );
+
   it.each([
     ['words that say something else', 'my cat is Mo'],
     ['a negation', 'I do not prefer Edge'],

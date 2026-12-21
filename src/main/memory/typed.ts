@@ -61,9 +61,18 @@ export interface TypedMemory {
   value: string;
 }
 
-/** What a thing that was said is as a typed memory, or null: it is kept as words and no code reads it. */
+/**
+ * What a thing that was said is as a typed memory, or null: it is kept as words and no code reads it. The end of a sentence (a full stop, an exclamation mark, dots, a
+ * blank; the character of an ellipsis is read as its three dots) is no part of what is stated: what is said to remember has it cut off before it gets here
+ * (`parseRemember`), and the words of an edit come as they were written, so that "my browser is Chrome." is the statement that "my browser is Chrome" is. A question
+ * mark is not cut: "my browser is Chrome?" states nothing.
+ */
 export function typedMemoryOf(said: string): TypedMemory | null {
-  const plain = asRead(said).replace(/\s+/g, ' ').trim().toLowerCase();
+  const plain = asRead(said)
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase()
+    .replace(/[\s.!]+$/, '');
   for (const statement of STATEMENTS) {
     const named = statement.exec(plain)?.[1];
     const browser = named === undefined ? null : canonicalBrowser(named);

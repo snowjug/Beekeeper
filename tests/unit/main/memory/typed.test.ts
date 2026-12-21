@@ -44,6 +44,33 @@ describe('typedMemoryOf: what is an explicit statement of the browser', () => {
     });
   });
 
+  // c-cor 014445 F5, the code review of the phase 5 delta: what is said to remember has its full stop, its exclamation mark and its dots cut off before it is read
+  // (`parseRemember`), and the words of an edit from the page of the settings come as the user wrote them: a statement is one with the end that a sentence has.
+  it.each([
+    ['my browser is Chrome.', 'Chrome'],
+    ['My browser is Chrome.', 'Chrome'],
+    ['I prefer Edge!', 'Edge'],
+    ['I prefer Edge...', 'Edge'],
+    ['I prefer Edge\u2026', 'Edge'],
+    ['use Firefox as my browser. ', 'Firefox'],
+    ['Edge is my browser .', 'Edge'],
+    ['my browser is Opera GX!!', 'Opera GX'],
+  ])('takes %j, with the end of a sentence, as the browser %j', (said, browser) => {
+    expect(typedMemoryOf(said)).toEqual({ key: 'default_browser', value: browser });
+  });
+
+  it.each([
+    'my browser is Chrome?',
+    'my browser is Chrome. I like it',
+    'my browser is Chrome.. but not at work',
+    'my browser is. Chrome',
+    '.',
+    '...',
+    '.my browser is Chrome',
+  ])('gives no browser for %j: the end of a sentence is no statement that is not one', (said) => {
+    expect(typedMemoryOf(said)).toBeNull();
+  });
+
   it.each([
     'I do not like Chrome',
     "I don't prefer Edge",
