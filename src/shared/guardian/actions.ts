@@ -9,7 +9,7 @@ export const RISKS = ['observe', 'low', 'medium', 'high', 'critical', 'forbidden
 export type Risk = (typeof RISKS)[number];
 
 /** What an agent may look at. Each one has its own switch in Settings > Guardian. */
-export const CAPABILITIES = ['screen', 'clipboard', 'files'] as const;
+export const CAPABILITIES = ['screen', 'clipboard', 'files', 'diagnostics'] as const;
 export type Capability = (typeof CAPABILITIES)[number];
 
 export interface ActionSpec {
@@ -49,6 +49,14 @@ export const ACTION_CATALOG = {
     scope: 'system',
   },
   'system.info': { risk: 'observe', label: 'Read system information', scope: 'system' },
+  // What is running and set up on this PC (programs, startup items, services, the network, the error log): more than the
+  // figures of `system.info`, so it has a permission of its own, like the screen, the clipboard and the files.
+  'system.inspect': {
+    risk: 'observe',
+    capability: 'diagnostics',
+    label: 'Look at what runs on this PC',
+    scope: 'system',
+  },
   'info.query': {
     risk: 'observe',
     label:

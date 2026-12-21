@@ -39,6 +39,15 @@ describe('the action catalogue', () => {
     expect(specOf('clipboard.paste')).toMatchObject({ risk: 'medium', capability: 'clipboard' });
   });
 
+  it('keeps what runs on the PC apart from its plain figures: one needs a permission and the other asks nothing', () => {
+    expect(specOf('system.inspect')).toMatchObject({
+      risk: 'observe',
+      capability: 'diagnostics',
+      scope: 'system',
+    });
+    expect(specOf('system.info').capability).toBeUndefined();
+  });
+
   it('keeps the dangerous kinds at the top of the scale', () => {
     expect(specOf('power.shutdown').risk).toBe('critical');
     expect(specOf('trash.empty').risk).toBe('critical');

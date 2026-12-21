@@ -116,7 +116,7 @@ describe('Guardian page: read-only and what agents may look at', () => {
     h.stop();
   });
 
-  it('starts with the clipboard off and the screen and files on request, and changes one at a time', async () => {
+  it('starts with the clipboard off and the screen, the files and what runs on the PC on request, and changes one at a time', async () => {
     const user = userEvent.setup();
     const h = await startController({ section: 'guardian' });
     renderWithController(<GuardianSection />, h.controller);
@@ -124,16 +124,20 @@ describe('Guardian page: read-only and what agents may look at', () => {
     const screenSelect = screen.getByRole('combobox', { name: 'Your screen: what agents may do' });
     const clipboard = screen.getByRole('combobox', { name: 'Your clipboard: what agents may do' });
     const files = screen.getByRole('combobox', { name: 'Your files: what agents may do' });
+    const pc = screen.getByRole('combobox', { name: 'What runs on this PC: what agents may do' });
     expect(screenSelect).toHaveValue('ask');
     expect(clipboard).toHaveValue('deny');
     expect(files).toHaveValue('ask');
+    expect(pc).toHaveValue('ask');
 
     await user.selectOptions(clipboard, 'ask');
     await user.selectOptions(files, 'allow');
+    await user.selectOptions(pc, 'deny');
 
     expect(h.inputsOf('settings:update')).toEqual([
       { guardian: { clipboardAccess: 'ask' } },
       { guardian: { fileAccess: 'allow' } },
+      { guardian: { diagnosticsAccess: 'deny' } },
     ]);
     h.stop();
   });

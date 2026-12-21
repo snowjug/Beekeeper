@@ -249,6 +249,10 @@ All notable changes to Beekeeper are documented here. The format follows
   see. A memory that sets something (`my browser is Edge`) says so under its words, and when the new words no longer say it the page says that the
   memory is no longer used for that. The buttons are off in a private session. Built and tested against a simulated page: the look, an input
   method and a screen reader are for Windows, see ME-10 and UX-12 in `docs/WINDOWS-VERIFICATION.md`.
+- **A permission for what runs on this PC (Settings > Guardian).** A task that looks at the programs that run, the startup items, the services,
+  the network or the error log of this PC (the PC doctor's reads, which come in the next versions) needs its own permission, like the screen,
+  the clipboard and the files: **Never**, **Ask for each task** (the default: one question at the start of a task, remembered for that task only)
+  or **Always**. The plain figures that "system info" and "battery" give need none. The audit log records a change of it like the others.
 
 ### Changed
 

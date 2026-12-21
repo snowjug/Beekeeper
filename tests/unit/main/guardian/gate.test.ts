@@ -1663,6 +1663,51 @@ describe('permission to look', () => {
     expect(approvals.asked).toHaveLength(0);
   });
 
+  describe('for what runs on the PC', () => {
+    const inspect: GateRequest = {
+      kind: 'system.inspect',
+      summary: 'Check this PC: the programs that run, the startup items and the error log',
+    };
+
+    it('is asked once per task, in words that say what is looked at, and is not the permission for the screen', async () => {
+      const { guardian, approvals, summary } = setup();
+      approvals.autoAnswer = 'approved';
+      const task = guardian.beginTask({ taskId: 'a', actor: 'queen' });
+      expect(await task.authorize(inspect)).toMatchObject({
+        status: 'allowed',
+        approvedBy: 'user',
+      });
+      expect(approvals.asked[0]?.prompt.title).toBe(
+        'Let Beekeeper look at the programs, startup items, services and error log of this PC for this task?',
+      );
+      expect(approvals.asked[0]?.prompt.danger).toBe(false);
+      expect(await task.authorize(inspect)).toMatchObject({
+        status: 'allowed',
+        approvedBy: 'policy',
+        decision: { code: 'granted' },
+      });
+      expect(approvals.asked).toHaveLength(1);
+      // The permission for the PC is not one for the screen.
+      await task.authorize(look);
+      expect(approvals.asked).toHaveLength(2);
+      expect(summary()).toContain('decision system.inspect ask capability-ask');
+    });
+
+    it('is never asked when it is switched off, and not at all when it is always allowed', async () => {
+      const off = setup({ diagnosticsAccess: 'deny' });
+      expect(
+        await off.guardian.beginTask({ taskId: 'a', actor: 'queen' }).authorize(inspect),
+      ).toMatchObject({ status: 'denied', decision: { code: 'capability-off' } });
+      expect(off.approvals.asked).toHaveLength(0);
+
+      const on = setup({ diagnosticsAccess: 'allow' });
+      expect(
+        await on.guardian.beginTask({ taskId: 'a', actor: 'queen' }).authorize(inspect),
+      ).toMatchObject({ status: 'allowed', approvedBy: 'policy' });
+      expect(on.approvals.asked).toHaveLength(0);
+    });
+  });
+
   describe('for a step that uses the clipboard, a paste', () => {
     const paste: GateRequest = {
       kind: 'clipboard.paste',

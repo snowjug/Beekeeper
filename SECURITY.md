@@ -501,6 +501,11 @@ architecture is built around "renderers cannot do anything the main process has 
   changed or argued with by a model. A task ends by itself after a number of steps and minutes you can lower (24 steps
   and 10 minutes at first), a call you said no to is not asked again for as long as you do not change the request (when you
   do, the new request may need it, so it may be asked once more), and only one task runs at a time.
+- **What runs on this PC has a permission of its own.** The look of a task at the programs that run, the startup items, the
+  services, the network and the error log (the PC doctor, which comes in the next versions) is the step kind `system.inspect`, which
+  needs the permission **What runs on this PC** (Settings > Guardian: never, ask for each task, always; it asks by default) and is
+  asked of the gate like any other look. The plain figures of "system info" and "battery" (`system.info`) need none. A change of the
+  permission is written to the audit log with the others.
 - **The screen engine is a program from outside, so it is pinned, checked and kept on a short leash.** Working the
   screen is done by DeskDive (open source, MIT or Apache-2.0), which you download once from its own GitHub release. The
   version and two SHA-256 sums (of the archive and of the program inside it) are part of Beekeeper: a download that
