@@ -149,6 +149,28 @@ const ANSWER = 0;
 /** The alternative that a choice is of: one that is not numbered is the first. */
 const alternativeOf = (choice: Choice): number => choice.index ?? ANSWER;
 
+/** One piece of a tool call, as a choice holds it. */
+type ToolCallPiece = NonNullable<NonNullable<Choice['delta']>['tool_calls']>[number];
+
+/** What pieces of calls wrote in words: their names and their arguments, each piece for what it says. */
+function writtenByCalls(calls: readonly ToolCallPiece[]): number {
+  let written = 0;
+  for (const call of calls) {
+    written += (call.function?.name?.length ?? 0) + (call.function?.arguments?.length ?? 0);
+  }
+  return written;
+}
+
+/** All that a choice wrote in words: what it said, what it refused with, and the names and the arguments of its calls. */
+function writtenInChoice(choice: Choice): number {
+  const delta = choice.delta;
+  return (
+    (delta?.content?.length ?? 0) +
+    (delta?.refusal?.length ?? 0) +
+    writtenByCalls(delta?.tool_calls ?? [])
+  );
+}
+
 /**
  * One piece of a tool call, as far as it can be read: each field on its own, so that one that is broken (an index that is no
  * number, arguments that are no text) takes none of the others with it. What cannot be read at all is a piece that says nothing.
@@ -286,10 +308,13 @@ class Assembler {
   /** A choice of the answer was read, and a choice of another alternative was: an answer that is only the second is none. */
   private answered = false;
   private others = false;
+  /** The answer went past the limit of the stream: `count` threw, and what the frame went on to write is counted (see `holdBackRest`). */
+  private crossed = false;
   /**
    * What the answer wrote in words and never handed over, which was written and billed all the same: its refusal, what came
    * after it, what could be read in a frame that was lost or that told of an error, what came for a call that had been handed
-   * over, everything that the other alternatives wrote, and the piece that crossed the limit of the stream.
+   * over, everything that the other alternatives wrote, and what the frame that crossed the limit of the stream wrote from the
+   * piece that crossed it on.
    */
   private heldBackChars = 0;
 
@@ -384,25 +409,37 @@ class Assembler {
       throw new AiError('server', failureMessage('server', this.label));
     }
 
-    for (const choice of choices.list) {
-      // Only the answer is put together and handed over, and only it says when the answer ends: the other alternatives are
-      // counted, and no more of them is looked at.
-      if (alternativeOf(choice) !== ANSWER) {
-        this.discard(choice);
-        continue;
-      }
-      this.answered = true;
-      const delta = choice.delta;
-      if (delta?.content) {
-        this.count(delta.content.length, delta.content.length);
-        yield { type: 'text', delta: delta.content };
-      }
-      for (const call of delta?.tool_calls ?? []) this.addToolCall(call);
-      if (choice.finish_reason) {
-        this.finish = finishReasonOf(choice.finish_reason, this.calls.size > 0);
-        // A call that was cut off is not complete, whatever it looks like (no arguments are `{}`): only an answer
-        // that ended in its calls has calls to hand over.
-        if (this.finish !== 'length') yield* this.flushCalls();
+    for (const [position, choice] of choices.list.entries()) {
+      // The calls of this choice that the stream had not got to when it crossed its limit in it: see `holdBackRest`.
+      let calls: readonly ToolCallPiece[] = [];
+      let taken = 0;
+      try {
+        // Only the answer is put together and handed over, and only it says when the answer ends: the other alternatives are
+        // counted, and no more of them is looked at.
+        if (alternativeOf(choice) !== ANSWER) {
+          this.discard(choice);
+          continue;
+        }
+        this.answered = true;
+        const delta = choice.delta;
+        calls = delta?.tool_calls ?? [];
+        if (delta?.content) {
+          this.count(delta.content.length, delta.content.length);
+          yield { type: 'text', delta: delta.content };
+        }
+        for (const call of calls) {
+          taken += 1;
+          this.addToolCall(call);
+        }
+        if (choice.finish_reason) {
+          this.finish = finishReasonOf(choice.finish_reason, this.calls.size > 0);
+          // A call that was cut off is not complete, whatever it looks like (no arguments are `{}`): only an answer
+          // that ended in its calls has calls to hand over.
+          if (this.finish !== 'length') yield* this.flushCalls();
+        }
+      } catch (error) {
+        if (this.crossed) this.holdBackRest(choices.list, position, calls.slice(taken));
+        throw error;
       }
     }
   }
@@ -420,16 +457,44 @@ class Assembler {
 
   /** Counts what choices wrote, and hands none of it over: not a word, not a refusal, not a call. */
   private account(choices: readonly Choice[]): void {
-    for (const choice of choices) {
-      if (alternativeOf(choice) !== ANSWER) {
-        this.discard(choice);
-        continue;
+    for (const [position, choice] of choices.entries()) {
+      // The calls of this choice that the stream had not got to when it crossed its limit in it: see `holdBackRest`.
+      let calls: readonly ToolCallPiece[] = [];
+      let taken = 0;
+      try {
+        if (alternativeOf(choice) !== ANSWER) {
+          this.discard(choice);
+          continue;
+        }
+        calls = choice.delta?.tool_calls ?? [];
+        const written = (choice.delta?.content?.length ?? 0) + (choice.delta?.refusal?.length ?? 0);
+        this.heldBackChars += written;
+        this.count(written);
+        for (const call of calls) {
+          taken += 1;
+          this.addToolCall(call);
+        }
+      } catch (error) {
+        if (this.crossed) this.holdBackRest(choices, position, calls.slice(taken));
+        throw error;
       }
-      const written = (choice.delta?.content?.length ?? 0) + (choice.delta?.refusal?.length ?? 0);
-      this.heldBackChars += written;
-      this.count(written);
-      for (const call of choice.delta?.tool_calls ?? []) this.addToolCall(call);
     }
+  }
+
+  /**
+   * The stream went past its limit in the middle of a frame: what the frame goes on to write after the piece that crossed it (the
+   * calls that come after that piece in its choice, and the choices that come after that choice) was written and billed all the same,
+   * and is counted with what is withheld, once, and handed over to no one. The piece that crossed was counted when it did, and
+   * what came before it was taken up. A frame is no longer than a million characters, so this counts no more than that.
+   */
+  private holdBackRest(
+    choices: readonly Choice[],
+    position: number,
+    calls: readonly ToolCallPiece[],
+  ): void {
+    let rest = writtenByCalls(calls);
+    for (const choice of choices.slice(position + 1)) rest += writtenInChoice(choice);
+    this.heldBackChars += rest;
   }
 
   /**
@@ -441,13 +506,10 @@ class Assembler {
    */
   private discard(choice: Choice): void {
     this.others = true;
-    const delta = choice.delta;
-    let held = (delta?.content?.length ?? 0) + (delta?.refusal?.length ?? 0);
+    const held = writtenInChoice(choice);
     let room = held;
-    for (const call of delta?.tool_calls ?? []) {
-      const said = (call.function?.name?.length ?? 0) + (call.function?.arguments?.length ?? 0);
-      held += said;
-      room += said + (call.id?.length ?? 0) + CALL_COST_CHARS;
+    for (const call of choice.delta?.tool_calls ?? []) {
+      room += (call.id?.length ?? 0) + CALL_COST_CHARS;
     }
     this.heldBackChars += held;
     this.count(room);
@@ -471,9 +533,9 @@ class Assembler {
   /**
    * Says how much the model wrote that was never handed over: calls that were cut off, what came for a call that had been
    * handed over, the words and the calls of an answer that was declined (its refusal, and what came after it, included), of a
-   * frame that was lost or that told of an error, and of the alternatives that are not the answer, and the piece that crossed
-   * the limit of the stream. It was produced and billed all the same. Nothing is said when there is nothing to say, except for a
-   * refusal, which is a request that was answered.
+   * frame that was lost or that told of an error, and of the alternatives that are not the answer, and what the frame that
+   * crossed the limit of the stream wrote from the piece that crossed it on. It was produced and billed all the same. Nothing is
+   * said when there is nothing to say, except for a refusal, which is a request that was answered.
    */
   *withhold(): Generator<ChatEvent> {
     if (this.settled) return;
@@ -488,12 +550,14 @@ class Assembler {
   /**
    * Counts what the answer wrote towards its bound. What crosses the bound was written, and billed, all the same, and is handed over
    * to no one (not said, not put on a call, not run: the answer is refused there), so `written` of it, the words or the pieces of a
-   * call that were not taken, is counted with what is withheld before it is refused. The rest is only what holding a call costs.
+   * call that were not taken, is counted with what is withheld before it is refused, and what the same frame goes on to write is
+   * counted by whoever was taking it up (see `holdBackRest`). The rest is only what holding a call costs.
    */
   private count(characters: number, written = 0): void {
     this.characters += characters;
     if (this.characters > MAX_STREAM_CHARS) {
       this.heldBackChars += written;
+      this.crossed = true;
       throw new AiError('server', failureMessage('server', this.label));
     }
   }

@@ -1366,6 +1366,189 @@ describe('an answer that goes on past the limit of a stream', () => {
     expect(failure).toBeUndefined();
     expect(withheldOf(seen)).toEqual([]);
   });
+
+  // c-cor 234612 F2 [P1]: a frame is counted whole. The piece that crossed the limit was counted and the frame refused there, so what the same
+  // frame wrote after that piece (the calls that come after the words of the same delta, the next call, the next alternative) was in no figure of
+  // the spending, and a request that the provider did not give a count for was let by with less than the model wrote. All of it was written, and
+  // billed, and is counted with what is withheld once, and handed over to no one. A frame is no longer than a million characters, so the frames
+  // here are of 750,000 and less. The words that come before the frame cost $3.00 (1,500,000 characters) and a limit of $4.30 lets them by.
+  describe('and the frame that crosses it holds more than the piece that crosses', () => {
+    const call = (index: number, name: string, args: string) => ({
+      index,
+      id: `c${index}`,
+      function: { name, arguments: args },
+    });
+    const alternatives = (
+      ...choices: Array<{ index: number; delta: Record<string, unknown> }>
+    ) => ({
+      choices,
+    });
+    const said = (seen: readonly RunEvent[]) =>
+      seen.flatMap((event) => (event.type === 'text' ? [event.delta.length] : []));
+
+    it.each([
+      [
+        'the arguments of a call, when the words of the same piece cross it',
+        [
+          frame({
+            content: 'a'.repeat(600_000),
+            tool_calls: [call(0, 'save', 'x'.repeat(200_000))],
+          }),
+        ],
+        // The words that crossed, and the name and the arguments of the call that came after them.
+        600_000 + 4 + 200_000,
+        1_500_000,
+        575_001,
+      ],
+      [
+        'the words of the next alternative, when the words of the first cross it',
+        [
+          alternatives(
+            { index: 0, delta: { content: 'a'.repeat(600_000) } },
+            { index: 1, delta: { content: 'b'.repeat(300_000) } },
+          ),
+        ],
+        600_000 + 300_000,
+        1_500_000,
+        600_000,
+      ],
+      [
+        'the next call of the same piece, when the arguments of the first call cross it',
+        [
+          frame({
+            content: 'a'.repeat(300_000),
+            tool_calls: [
+              call(0, 'save', 'x'.repeat(300_000)),
+              call(1, 'open_app', 'y'.repeat(100_000)),
+            ],
+          }),
+        ],
+        // The 300,000 of the first call that crossed, its name, and the name and the arguments of the second call.
+        300_000 + 4 + 8 + 100_000,
+        1_800_000,
+        550_003,
+      ],
+      [
+        'the words of the next alternative, when the arguments of a call cross it',
+        [
+          alternatives(
+            { index: 0, delta: { tool_calls: [call(0, 'save', 'x'.repeat(600_000))] } },
+            { index: 1, delta: { content: 'b'.repeat(100_000) } },
+          ),
+        ],
+        600_000 + 4 + 100_000,
+        1_500_000,
+        550_001,
+      ],
+      [
+        'the next alternative and its calls, when an alternative that is not the answer crosses it',
+        [
+          alternatives(
+            { index: 1, delta: { content: 'b'.repeat(600_000) } },
+            {
+              index: 0,
+              delta: {
+                content: 'a'.repeat(100_000),
+                tool_calls: [call(0, 'save', 'x'.repeat(50_000))],
+              },
+            },
+          ),
+        ],
+        600_000 + 100_000 + 4 + 50_000,
+        1_500_000,
+        562_501,
+      ],
+    ])(
+      'counts all that the frame wrote when %s, once, and hands none of it over',
+      async (_where, crossing, held, handedOver, tokens) => {
+        const { meter, seen, failure } = await ran(
+          [...texts(500_000, 500_000, 500_000), ...crossing],
+          4.3,
+        );
+        expect(failure).toMatchObject({ kind: 'server', billable: true });
+        expect(callsOf(seen)).toEqual([]);
+        // Only the words that came before the frame, and what of the frame came before the piece that crossed, were said.
+        expect(said(seen).reduce((sum, size) => sum + size, 0)).toBe(handedOver);
+        expect(withheldOf(seen)).toEqual([{ type: 'withheld', characters: held }]);
+        expect(meter.summary().total).toMatchObject({ requests: 1, outputTokens: tokens });
+        expect(() => meter.assertAllowed(CLOUD)).toThrow(/monthly spending limit/i);
+      },
+    );
+
+    // What an answer that was refused goes on to write is counted up to the same bound, and a frame of it that crosses the bound is counted whole.
+    it('counts all that a frame wrote after a refusal when it crosses the limit, the calls that come after its words as well', async () => {
+      const { meter, seen, failure } = await ran(
+        [
+          frame({ refusal: 'No' }),
+          ...texts(500_000, 500_000, 500_000),
+          frame({
+            content: 'a'.repeat(600_000),
+            tool_calls: [call(0, 'save', 'x'.repeat(200_000))],
+          }),
+        ],
+        4.3,
+      );
+      expect(failure).toMatchObject({ kind: 'content-filter', billable: true });
+      expect(seen.some((event) => event.type === 'text' || event.type === 'tool-call')).toBe(false);
+      // The refusal, the three pieces of words, the words of the frame that crossed and the name and the arguments of its call.
+      expect(withheldOf(seen)).toEqual([
+        { type: 'withheld', characters: 2 + 1_500_000 + 600_000 + 4 + 200_000 },
+      ]);
+      expect(meter.summary().total).toMatchObject({ requests: 1, outputTokens: 575_002 });
+      expect(() => meter.assertAllowed(CLOUD)).toThrow(/monthly spending limit/i);
+    });
+
+    it('counts the call that comes after the one that crosses the limit in a frame after a refusal, and the one that crosses once', async () => {
+      const { meter, seen, failure } = await ran(
+        [
+          frame({ refusal: 'No' }),
+          ...texts(500_000, 500_000, 500_000),
+          frame({
+            content: 'a'.repeat(300_000),
+            tool_calls: [
+              call(0, 'save', 'x'.repeat(300_000)),
+              call(1, 'open_app', 'y'.repeat(100_000)),
+            ],
+          }),
+        ],
+        4.3,
+      );
+      expect(failure).toMatchObject({ kind: 'content-filter', billable: true });
+      expect(callsOf(seen)).toEqual([]);
+      // The refusal, the three pieces of words and the words of the frame; the call that crossed (its 300,000 and its name) and the next call
+      // (its name and its 100,000).
+      expect(withheldOf(seen)).toEqual([
+        { type: 'withheld', characters: 2 + 1_500_000 + 300_000 + 300_000 + 4 + 8 + 100_000 },
+      ]);
+      expect(meter.summary().total).toMatchObject({ requests: 1, outputTokens: 550_004 });
+      expect(() => meter.assertAllowed(CLOUD)).toThrow(/monthly spending limit/i);
+    });
+
+    // A frame that tells of an error is counted for what it wrote beside the error, and when that is what crosses the limit, as the others are.
+    it('counts all that a frame wrote beside an error when it crosses the limit, the calls that come after its words as well', async () => {
+      const failed = {
+        error: { message: 'The server is overloaded', code: 'server_error' },
+        choices: [
+          {
+            index: 0,
+            delta: {
+              content: 'a'.repeat(600_000),
+              tool_calls: [call(0, 'save', 'x'.repeat(200_000))],
+            },
+          },
+        ],
+      };
+      const { meter, seen, failure } = await ran(
+        [...texts(500_000, 500_000, 500_000), failed],
+        4.3,
+      );
+      expect(failure).toMatchObject({ kind: 'server', billable: true });
+      expect(callsOf(seen)).toEqual([]);
+      expect(withheldOf(seen)).toEqual([{ type: 'withheld', characters: 600_000 + 4 + 200_000 }]);
+      expect(meter.summary().total).toMatchObject({ requests: 1, outputTokens: 575_001 });
+      expect(() => meter.assertAllowed(CLOUD)).toThrow(/monthly spending limit/i);
+    });
+  });
 });
 
 describe('a count the provider gives only in part, or wrongly', () => {
