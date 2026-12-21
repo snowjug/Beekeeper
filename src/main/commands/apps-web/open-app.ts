@@ -178,7 +178,11 @@ const MISS: Readonly<Record<'off' | 'unavailable' | 'unknown', string>> = {
     'I do not know your browser yet. Say "remember that my browser is Edge", and I will open it next time.',
 };
 
-/** A request for "my browser": the one that the memory says, by its name; or, when it says none, what is true, and the Windows default. */
+/**
+ * A request for "my browser": the one that the memory says, by its name; or, when it says none, what is true, and the Windows default. The cards say which browser it
+ * is, and they are for the user. What is spoken does not: it may go to a voice in the cloud, and the memories go to the cloud only when the user allows that, so it
+ * says "your browser" (and "more than one" for two), in every answer that comes of the memory.
+ */
 async function openBrowser(slots: OpenAppSlots, ctx: RunContext): Promise<CommandResult> {
   // A step that was checked first was checked for the name that it was given, and "my browser" is no app that could be: the step is not
   // run for another name than the one that was checked, and nothing is opened for it. The memory is not asked again: what is said is what it
@@ -232,7 +236,12 @@ function whichBrowser(ctx: RunContext, browsers: readonly string[]): CommandResu
       text: `open ${name.toLowerCase()}`,
     })),
   });
-  return { cards: [card], speech: `Which browser? I remember ${names}.`, pin: true, failed: true };
+  return {
+    cards: [card],
+    speech: 'Which browser? I remember more than one.',
+    pin: true,
+    failed: true,
+  };
 }
 
 /** "Chrome", "Chrome and Edge", "Brave, Chrome and Edge". */
@@ -299,13 +308,13 @@ async function openNamed(
       if (expectOpaque !== undefined && expectOpaque !== (decision.match.app.opaque === true)) {
         return notTheOneChecked(ctx);
       }
-      return launch(ctx, decision.match);
+      return launch(ctx, decision.match, remembered);
     case 'site':
       // An app that was checked is no web page: the page of the same name is for the browser, which was not asked about.
       if (typeof expect === 'string') return notTheOneChecked(ctx);
       return openSite(ctx, decision.site);
     case 'choose':
-      return askWhich(ctx, query, decision.choices);
+      return askWhich(ctx, query, decision.choices, remembered);
     case 'none':
       if (lookupError !== undefined) {
         return failureResult(ctx, 'look through your apps', lookupError);
@@ -363,7 +372,11 @@ function isClearWinner(best: AppMatch, runnerUp: AppMatch | undefined): boolean 
   return best.score - runnerUp.score >= LEAD_MARGIN - 1e-9;
 }
 
-async function launch(ctx: RunContext, match: AppMatch): Promise<CommandResult> {
+async function launch(
+  ctx: RunContext,
+  match: AppMatch,
+  remembered = false,
+): Promise<CommandResult> {
   const { name } = match.app;
   try {
     await ctx.services.system.launchApp(match.app, ctx.signal);
@@ -372,7 +385,7 @@ async function launch(ctx: RunContext, match: AppMatch): Promise<CommandResult> 
   }
   return {
     cards: [statusCard(ctx, { tone: 'success', icon: 'app', title: `Opening ${name}` })],
-    speech: `Opening ${name}.`,
+    speech: remembered ? 'Opening your browser.' : `Opening ${name}.`,
     autoCloseMs: 1500,
   };
 }
@@ -400,7 +413,12 @@ async function openSite(ctx: RunContext, site: KnownSite): Promise<CommandResult
   };
 }
 
-function askWhich(ctx: RunContext, query: string, choices: readonly AppMatch[]): CommandResult {
+function askWhich(
+  ctx: RunContext,
+  query: string,
+  choices: readonly AppMatch[],
+  remembered = false,
+): CommandResult {
   const [only] = choices;
   const single = choices.length === 1 && only !== undefined;
   const title = single ? `Did you mean ${only.app.name}?` : 'Which one did you mean?';
@@ -415,7 +433,13 @@ function askWhich(ctx: RunContext, query: string, choices: readonly AppMatch[]):
       text: `open ${app.key}`,
     })),
   });
-  return { cards: [card], speech: title, pin: true, failed: true };
+  // The question names an app; when the app is the browser that the memory says, the card does, and what is spoken does not.
+  return {
+    cards: [card],
+    speech: remembered ? 'Which one did you mean?' : title,
+    pin: true,
+    failed: true,
+  };
 }
 
 function notFound(ctx: RunContext, query: string): CommandResult {
@@ -438,5 +462,5 @@ function browserNotInstalled(ctx: RunContext, browser: string): CommandResult {
     detail:
       'You told me that it is your browser, and it does not look installed on this PC. To change it, say "what do you remember" and forget that one, and then tell me another: "remember that my browser is Edge".',
   });
-  return { cards: [card], speech: `I couldn't find ${browser}, your browser.`, failed: true };
+  return { cards: [card], speech: "I couldn't find your browser.", failed: true };
 }

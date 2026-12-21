@@ -85,7 +85,9 @@ describe('open-app, for the browser of the user: what it opens', () => {
     expect(harness.system.launchApp).toHaveBeenCalledOnce();
     expect(harness.ui.openExternal).not.toHaveBeenCalled();
     expect(statusOf(result.cards).title).toBe('Opening Microsoft Edge');
-    expect(result.speech).toBe('Opening Microsoft Edge.');
+    // What is said aloud may go to a voice in the cloud, and the browser that the memory says is the memory's to give only when the user allows that: it is on the
+    // card, which is for the user, and not in the words that are spoken (c-wire 024704 F1).
+    expect(result.speech).toBe('Opening your browser.');
     expect(result.failed).toBeUndefined();
   });
 
@@ -120,9 +122,51 @@ describe('open-app, for the browser of the user: what it opens', () => {
       'You told me that it is your browser, and it does not look installed on this PC. To change it, say "what do you remember" and forget that one, and then tell me another: "remember that my browser is Edge".',
     );
     expect(result.failed).toBe(true);
-    expect(result.speech).toBe("I couldn't find Opera, your browser.");
+    expect(result.speech).toBe("I couldn't find your browser.");
     expect(harness.system.launchApp).not.toHaveBeenCalled();
     expect(harness.ui.openExternal).not.toHaveBeenCalled();
+  });
+
+  // c-wire 024704 F1 (P0): what is said aloud may go to a voice in the cloud, and the browser that the memory says is the memory's to give only when the user allows that.
+  // The cards, which are for the user, say which browser; the words that are spoken never do, in any answer that comes of the memory.
+  it.each([
+    [
+      'one app that comes close to it',
+      [hit('Opera', 0.7)],
+      'Did you mean Opera?',
+      'Which one did you mean?',
+    ],
+    [
+      'more than one app that comes close to it',
+      [hit('Opera', 0.8), hit('Opera Browser', 0.79)],
+      'Which one did you mean?',
+      'Which one did you mean?',
+    ],
+  ])(
+    'asks which one is meant, aloud, without naming the browser that the memory says, when %s',
+    async (_what, apps, title, spoken) => {
+      const harness = createHarness({
+        memory: remembers({ state: 'known', browser: 'Opera' }),
+        system: { findApps: () => Promise.resolve(apps) },
+      });
+      const result = await runCommand(openAppCommand, { query: 'browser' }, harness);
+      expect(statusOf(result.cards).title).toBe(title);
+      expect(result.speech).toBe(spoken);
+      expect(result.failed).toBe(true);
+      expect(harness.system.launchApp).not.toHaveBeenCalled();
+    },
+  );
+
+  it('speaks an app that the user named as it always did: no memory is in it', async () => {
+    const harness = createHarness({
+      memory: remembers({ state: 'known', browser: 'Edge' }),
+      system: {
+        findApps: () => Promise.resolve([hit('Notepad')]),
+        launchApp: () => Promise.resolve(),
+      },
+    });
+    const result = await runCommand(openAppCommand, { query: 'notepad' }, harness);
+    expect(result.speech).toBe('Opening Notepad.');
   });
 
   it('asks which, with a button for each, when two browsers are remembered: none is taken', async () => {
@@ -138,7 +182,7 @@ describe('open-app, for the browser of the user: what it opens', () => {
       { type: 'command', label: 'Open Chrome', text: 'open chrome' },
       { type: 'command', label: 'Open Edge', text: 'open edge' },
     ]);
-    expect(result.speech).toBe('Which browser? I remember Chrome and Edge.');
+    expect(result.speech).toBe('Which browser? I remember more than one.');
     expect(result.failed).toBe(true);
     expect(result.pin).toBe(true);
     expect(harness.system.findApps).not.toHaveBeenCalled();
@@ -196,20 +240,22 @@ describe('open-app, for the browser of the user: what it opens', () => {
     expect(statusOf(result.cards).tone).toBe('error');
   });
 
-  it('keeps what the user said out of what is spoken: only the names of browsers that are known are', async () => {
+  it('keeps what the user said and the browsers that the memory keeps out of what is spoken: the card says which, and the words that are spoken say only that there are more than one', async () => {
     const harness = createHarness({
       memory: remembers({ state: 'conflict', browsers: ['Edge', 'Brave'] }),
     });
     const result = await runCommand(openAppCommand, { query: 'browser' }, harness);
-    expect(result.speech).toBe('Which browser? I remember Edge and Brave.');
+    expect(result.speech).toBe('Which browser? I remember more than one.');
+    expect(statusOf(result.cards).detail).toContain('Edge and Brave');
   });
 
-  it('names three browsers with commas and one "and", with a button for each', async () => {
+  it('names three browsers with commas and one "and", with a button for each, on the card', async () => {
     const harness = createHarness({
       memory: remembers({ state: 'conflict', browsers: ['Brave', 'Chrome', 'Edge'] }),
     });
     const result = await runCommand(openAppCommand, { query: 'default browser' }, harness);
-    expect(result.speech).toBe('Which browser? I remember Brave, Chrome and Edge.');
+    expect(result.speech).toBe('Which browser? I remember more than one.');
+    expect(statusOf(result.cards).detail).toContain('Brave, Chrome and Edge');
     expect(statusOf(result.cards).actions?.map((action) => action.label)).toEqual([
       'Open Brave',
       'Open Chrome',
@@ -375,7 +421,7 @@ describe('open-app, for the browser of the user, in a step that was checked when
       browsers: ['Chrome', 'Edge'],
     });
     expect(result.failed).toBe(true);
-    expect(result.speech).toBe('Which browser? I remember Chrome and Edge.');
+    expect(result.speech).toBe('Which browser? I remember more than one.');
     const card = statusOf(result.cards);
     expect(card.title).toBe('Which browser?');
     expect(card.actions?.map((action) => action.label)).toEqual(['Open Chrome', 'Open Edge']);

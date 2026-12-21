@@ -941,6 +941,24 @@ describe('the memory as the application puts it together: the browser of the use
     expect(launchApp).toHaveBeenCalledOnce();
   });
 
+  // c-wire 024704 F1 (P0): from the memory, through the command, to the words that are spoken, which may go to a voice in the cloud: the card says which browser it is, and
+  // is for the user; what is spoken does not, whether the browser was opened or is not installed.
+  it.each([
+    ['is opened', [EDGE], 'Opening Microsoft Edge', 'Opening your browser.'],
+    ['is not installed', [], "I couldn't find Edge", "I couldn't find your browser."],
+  ])(
+    'says the browser that was taught on the card and not in the words that are spoken, when it %s',
+    async (_what, apps, title, spoken) => {
+      const { say, state } = world({ findApps: apps });
+      state.enabled = true;
+      await say('remember that I prefer Edge');
+      const answer = await say('open my browser');
+      expect(titleOf(answer)).toBe(title);
+      expect(answer.speech).toBe(spoken);
+      expect(answer.speech).not.toMatch(/edge/i);
+    },
+  );
+
   // c-win 232603 F1: Opera and Opera GX are two apps, each with its own shortcut: the one that was taught is the one that is opened, through the ranking
   // of the apps as the application does it, and the other one is not what makes it ask which was meant.
   it.each([
