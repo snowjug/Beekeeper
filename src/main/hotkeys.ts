@@ -39,12 +39,15 @@ interface Entry {
  */
 export class HotkeyManager {
   private readonly entries = new Map<HotkeyId, Entry>();
+  /** The shortcuts were registered from the settings once, and have not been let go of since: `reconcile` has something to reconcile. */
+  private started = false;
 
   constructor(private readonly deps: HotkeyManagerDeps) {}
 
   /** Registers both hotkeys from settings and reports the outcome. */
   registerAll(): HotkeyStatus {
     const configured = this.deps.settings.get().hotkeys;
+    this.started = true;
     for (const id of IDS) this.apply(id, configured[id]);
     return this.status();
   }
@@ -67,6 +70,21 @@ export class HotkeyManager {
   refresh(): HotkeyStatus {
     this.release();
     return this.registerAll();
+  }
+
+  /**
+   * Makes what is registered what the settings say, for each shortcut that differs, and leaves alone the ones that are as they say (a change that `set` made is registered already): the settings could not be read when the shortcuts
+   * were registered at the start (a program had their file open), so that the defaults were, and they are read now. Nothing is done before the shortcuts were registered once, or after they were let go of for good.
+   */
+  reconcile(): HotkeyStatus {
+    if (!this.started) return this.status();
+    const configured = this.deps.settings.get().hotkeys;
+    for (const id of IDS) {
+      if (this.entries.get(id)?.accelerator === configured[id]) continue;
+      this.unregister(id);
+      this.apply(id, configured[id]);
+    }
+    return this.status();
   }
 
   set(id: HotkeyId, requested: string): HotkeySetResult {
@@ -121,6 +139,7 @@ export class HotkeyManager {
   }
 
   dispose(): void {
+    this.started = false;
     this.release();
   }
 

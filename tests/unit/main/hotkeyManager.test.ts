@@ -299,4 +299,76 @@ describe('HotkeyManager', () => {
     manager.dispose();
     expect(shortcuts.callbacks.size).toBe(0);
   });
+
+  // c-cor 112245 F3 [P1]: the settings were locked at the start, so that the defaults were registered; once the file could be read the settings said other combinations, and nothing registered them until a resume, an
+  // unlock or a start. What is registered is what the settings say, for each shortcut that differs.
+  describe('reconcile', () => {
+    it('registers what the settings say once they can be read, and lets go of the default that was registered: the saved shortcut is the one that works', () => {
+      const { manager, stored, trigger } = setup();
+      manager.registerAll();
+      stored.capture = 'Ctrl+Alt+K';
+
+      const status = manager.reconcile();
+
+      expect(status.capture).toEqual({ accelerator: 'Ctrl+Alt+K', registered: true });
+      expect(shortcuts.callbacks.has('Alt+Shift+S')).toBe(false);
+      shortcuts.callbacks.get('Control+Alt+K')?.();
+      expect(trigger).toHaveBeenCalledWith('capture');
+      // The others are as they were.
+      expect(status.assistant).toEqual({ accelerator: 'Ctrl+Shift+Space', registered: true });
+      expect(shortcuts.callbacks.has('Control+Shift+Space')).toBe(true);
+      expect(shortcuts.callbacks.has('Alt+Shift+C')).toBe(true);
+    });
+
+    it('leaves alone what is as the settings say: nothing is let go of and nothing is registered again', () => {
+      const { manager } = setup();
+      manager.registerAll();
+      shortcuts.register.mockClear();
+      shortcuts.unregister.mockClear();
+
+      manager.reconcile();
+
+      expect(shortcuts.register).not.toHaveBeenCalled();
+      expect(shortcuts.unregister).not.toHaveBeenCalled();
+    });
+
+    it('is not asked to do anything for a change that `set` made: it is registered already', () => {
+      const { manager } = setup();
+      manager.registerAll();
+      expect(manager.set('capture', 'Ctrl+Alt+K').ok).toBe(true);
+      shortcuts.register.mockClear();
+      shortcuts.unregister.mockClear();
+
+      manager.reconcile();
+
+      expect(shortcuts.register).not.toHaveBeenCalled();
+      expect(shortcuts.unregister).not.toHaveBeenCalled();
+    });
+
+    it('does nothing before the shortcuts were registered, and after they were let go of for good', () => {
+      const { manager, stored } = setup();
+      stored.capture = 'Ctrl+Alt+K';
+      manager.reconcile();
+      expect(shortcuts.register).not.toHaveBeenCalled();
+
+      manager.registerAll();
+      manager.dispose();
+      shortcuts.register.mockClear();
+      manager.reconcile();
+      expect(shortcuts.register).not.toHaveBeenCalled();
+      expect(shortcuts.callbacks.size).toBe(0);
+    });
+
+    it('says that a shortcut is in use by another application when the one that the settings say is, and does not keep the default that was registered', () => {
+      const { manager, stored } = setup();
+      manager.registerAll();
+      shortcuts.taken.add('Control+Alt+K');
+      stored.capture = 'Ctrl+Alt+K';
+
+      const status = manager.reconcile();
+
+      expect(status.capture).toMatchObject({ accelerator: 'Ctrl+Alt+K', registered: false });
+      expect(shortcuts.callbacks.has('Alt+Shift+S')).toBe(false);
+    });
+  });
 });

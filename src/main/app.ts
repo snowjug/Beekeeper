@@ -892,6 +892,8 @@ export function bootstrap(mainDir: string): AppContext {
     if (next.general.startWithWindows !== previous.general.startWithWindows) {
       applyLoginItem(next.general.startWithWindows);
     }
+    // The shortcuts are what the settings say: when their file was locked at the start the defaults were registered, and the file that can be read again (this is told when it is) says others.
+    hotkeys.reconcile();
     windows.broadcast('settings:changed', settingsView());
     tray.refresh();
     if (JSON.stringify(next.voice) !== JSON.stringify(previous.voice)) {
