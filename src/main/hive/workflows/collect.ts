@@ -25,10 +25,16 @@ import type { StepStatus } from '../tools/executor';
 
 export interface RecordedCall {
   readonly tool: string;
-  /** The text of the arguments, as the model sent it. */
+  /** The text of the arguments, as the model sent it; `OVERSIZED_ARGUMENTS` when there were more than a workflow could hold. */
   readonly arguments: string;
   readonly status: StepStatus;
 }
+
+/**
+ * What is recorded as the arguments of a call that had more than a workflow could hold: a text that is no JSON, so that the collector leaves the call out as one that could not be read. It is not the empty
+ * text, which is a call with no arguments (`{}`, what a tool that takes none is sent): `{"focus":"date"}` and 50,000 spaces is a call that is not that, and was kept as one (c-cor 093351 F1).
+ */
+export const OVERSIZED_ARGUMENTS = 'the arguments were too long to keep';
 
 export interface TaskRecord {
   /** What the user asked. */

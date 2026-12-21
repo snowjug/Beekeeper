@@ -32,7 +32,7 @@ import type { StepOutcome } from '../tools/executor';
 import { observationOf } from '../tools/observation';
 import type { UserQuestions } from '../tools/ports';
 import type { ApprovedRun } from '../workflows/approvals';
-import type { RecordedCall, TaskRecord } from '../workflows/collect';
+import { OVERSIZED_ARGUMENTS, type RecordedCall, type TaskRecord } from '../workflows/collect';
 import { runWorkflow, type RunSummary } from '../workflows/runner';
 import {
   runPlan,
@@ -51,7 +51,7 @@ const DEFAULT_KEEP = 10;
 const SHOWN_CHARS = 80;
 /**
  * The most characters of the arguments of a call that are kept for the draft of a workflow. A step of a workflow holds at most twenty texts of 2,000 characters, so a call with more is not one that
- * a workflow could hold: it is kept with no arguments, and the collector says that it could not be read, and the memory that a task takes is bounded (ten tasks of forty calls).
+ * a workflow could hold: it is kept with arguments that are no JSON (`OVERSIZED_ARGUMENTS`), and the collector says that it could not be read, and the memory that a task takes is bounded (ten tasks of forty calls).
  */
 const MAX_RECORDED_ARGUMENT_CHARS = 50_000;
 
@@ -1002,7 +1002,8 @@ export class TaskManager {
   private recordCall(run: Run, call: ToolCall, outcome: StepOutcome): void {
     run.calls.push({
       tool: call.name,
-      arguments: call.arguments.length > MAX_RECORDED_ARGUMENT_CHARS ? '' : call.arguments,
+      arguments:
+        call.arguments.length > MAX_RECORDED_ARGUMENT_CHARS ? OVERSIZED_ARGUMENTS : call.arguments,
       status: outcome.status,
     });
   }
