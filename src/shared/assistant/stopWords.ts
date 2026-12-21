@@ -40,7 +40,7 @@ export const HINDI_STOP_WORDS = {
  */
 export const HINDI_STOP_COMPANIONS = {
   FILLER:
-    '!!कृपया !प्लीज़ !ज़रा !जरा !जी !अच्छा !हेलो !हैलो !हाय !अरे !सुनो !सुनिए !सुनिये !बीकीपर ' +
+    '!!कृपया !प्लीज़ !प्लीज !ज़रा !जरा !जी !अच्छा !हेलो !हैलो !हाय !अरे !सुनो !सुनिए !सुनिये !बीकीपर ' +
     '!!तो !!ही !!भी !!ना !ज़रा_सा !जरा_सा !please !pls !plz !zara !!अ !!एन !!a !!an !!the ' +
     '!ji !accha !acha !toh !hi !hello !hey !okay !ok !beekeeper !bee_keeper !!द !!दि !!yaar !!yar ' +
     '!!bhai !!bhaiya !!bro !!boss !!arre !!arey !!oye !!यार !!भाई !!भैया !!ओए',

@@ -146,6 +146,16 @@ export const HINDI_STOPS: readonly string[] = [
   'रुको ज़रा',
   'ज़रा सा रुको',
   'रुको प्लीज़',
+  // c-sec 070956 F3 (P0): the polite stops of the report, in its order and with its words (a filler before the stop, a light verb after "बस"), and the filler as a recogniser writes it
+  // without the dot under the ज.
+  'प्लीज़ रुको',
+  'प्लीज रुको',
+  'रुको प्लीज',
+  'बस कीजिए',
+  'बस कीजिये',
+  'बस कीजिएगा',
+  'प्लीज़ बस कीजिए',
+  'बस कीजिए प्लीज़',
   'रुको ना',
   'रुक जाइए',
   'रोक दीजिए',

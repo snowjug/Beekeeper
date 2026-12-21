@@ -5438,6 +5438,7 @@ describe('the voice system: the answer to the question of a task', () => {
   // c-sec 181040 F1 [P0]: and it goes as the word "stop", not as the words that were said: some of them are a request of the memory as
   // well ("forget that", when a list was shown), which took them in place of the stop.
   // c-cor 063705 F1 [P0]: and a stop in Hindi or Hinglish with a polite word beside it ("रुको जी": `जी` is a filler that every rule of the commands ignores) is the stop as well, and not the answer.
+  // c-sec 070956 F3 [P0]: the same for the words of that report ("प्लीज़ रुको", "बस कीजिए": a filler before the stop, a light verb after "बस") and for the filler as a recogniser writes it ("प्लीज").
   it.each([
     'stop',
     'Stop.',
@@ -5450,6 +5451,9 @@ describe('the voice system: the answer to the question of a task', () => {
     'please forget about it',
     'रुको',
     'रुको जी',
+    'प्लीज़ रुको',
+    'प्लीज रुको',
+    'बस कीजिए',
     'रुक जाइए',
     'अरे यार रुको',
     'ruko ji',
