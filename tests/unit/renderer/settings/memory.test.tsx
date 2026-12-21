@@ -237,7 +237,7 @@ describe('Memory page: the switch that turns the memory on', () => {
 
     expect(
       screen.getByText(
-        'Memory is off. Beekeeper neither reads nor writes it, and this page does not read it either.',
+        'Memory is off. The assistant neither reads nor writes it, and this page does not read it either.',
       ),
     ).toBeInTheDocument();
     expect(heading()).toBeInTheDocument();
@@ -267,7 +267,7 @@ describe('Memory page: the switch that turns the memory on', () => {
 
     await waitFor(() => expect(screen.queryByText('my cat is Mo')).toBeNull());
     expect(
-      screen.getByText(/Memory is off\. Beekeeper neither reads nor writes it, and/),
+      screen.getByText(/Memory is off\. The assistant neither reads nor writes it, and/),
     ).toBeInTheDocument();
     h.emit('memory:changed', view({ items: [CAT, TEA] }));
     expect(screen.queryByText('I take tea without sugar')).toBeNull();
@@ -285,7 +285,7 @@ describe('Memory page: the switch that turns the memory on', () => {
     expect(h.inputsOf('memory:view')).toHaveLength(1);
     expect(
       screen.getByText(
-        'Memory is off. Beekeeper neither reads nor writes it. This is what it kept before.',
+        'Memory is off. The assistant neither reads nor writes it. This is what it kept before, and you can still change or forget it here.',
       ),
     ).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Show what is kept' })).toBeNull();
@@ -295,6 +295,26 @@ describe('Memory page: the switch that turns the memory on', () => {
 
     expect(h.inputsOf('memory:forget')).toEqual([{ id: 'mem-cat-0001', version: 7 }]);
     await waitFor(() => expect(screen.queryByText('my cat is Mo')).toBeNull());
+    expect(h.inputsOf('settings:update')).toEqual([]);
+    h.stop();
+  });
+
+  it('lets what is kept be changed while it is off, as the page says, and the switch stays off (c-wire 080029 F1)', async () => {
+    const user = userEvent.setup();
+    const h = await mount({ on: false, handlers: holding([CAT, TEA]).handlers });
+    await user.click(screen.getByRole('button', { name: 'Show what is kept' }));
+    expect(await screen.findByText('my cat is Mo')).toBeInTheDocument();
+
+    await user.click(editButton('my cat is Mo'));
+    await user.clear(field());
+    await user.type(field(), 'my cat is Mo, the old one');
+    await user.click(saveButton());
+
+    await waitFor(() => expect(screen.queryByRole('textbox')).toBeNull());
+    expect(h.inputsOf('memory:edit')).toEqual([
+      { id: 'mem-cat-0001', version: 7, text: 'my cat is Mo, the old one' },
+    ]);
+    expect(switchNamed(SWITCH)).toHaveAttribute('aria-checked', 'false');
     expect(h.inputsOf('settings:update')).toEqual([]);
     h.stop();
   });

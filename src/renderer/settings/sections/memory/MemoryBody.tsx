@@ -397,7 +397,8 @@ export function MemoryBody({ off, focusOnMount }: { off: boolean; focusOnMount: 
     <>
       {off ? (
         <InlineNotice icon="info">
-          Memory is off. Beekeeper neither reads nor writes it. This is what it kept before.
+          Memory is off. The assistant neither reads nor writes it. This is what it kept before, and
+          you can still change or forget it here.
         </InlineNotice>
       ) : null}
       {inPrivateSession ? (

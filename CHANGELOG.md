@@ -339,6 +339,11 @@ All notable changes to Beekeeper are documented here. The format follows
   a change of the memory that is being made or waits behind another: what was said to the memory then was made after it, and `forget that` deleted the memory that
   the change had just kept or listed. While one of them is under way a request that is no more than a stop goes to the `stop` command, as with the others;
   `forget number 2` and the button of a card are still the memory's.
+- **SECURITY.md, PRIVACY.md and the page of the memory say what the page of the settings may do: it edits as well as forgets, also while the memory is off.** `memory:edit` was wired to the
+  Edit button of each memory, and SECURITY.md went on saying that the page had four channels, that nothing is written until the switch is on and that only the words in the bar and the
+  buttons of its cards write; the page said "Beekeeper neither reads nor writes it" beside an Edit button that worked. They now say that the page lists, edits and forgets what was kept
+  before, as you ask, with the switch off and with read-only mode on (a private session refuses it), that the assistant has no edit, and that the page says "The assistant neither reads
+  nor writes it". A test holds that every channel of the memory is named in SECURITY.md, and a check of ME-10 on Windows (step 12) tries the page with the switch off and read-only mode on.
 - **A stop said in Hindi or Hinglish as the answer to a question of a task is a stop.** `रुको`, `बस करो`, `चुप हो जाओ`, `chup ho jao`, `ruko` and
   `रहने दो`, said after **Answer by voice**, were taken for the answer (the task was told `The user answered: "रुको"`) and nothing stopped, though
   the commands run the same words as a stop. The bar and the commands now read one list of those words, and a stop is one of them with, beside it, the

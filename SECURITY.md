@@ -58,15 +58,18 @@ architecture is built around "renderers cannot do anything the main process has 
   Windows who is signed in, so that another user, or a copy of the folder on another PC, cannot open it: the memory is then "locked", it is
   left as it is, and the one way on is to start afresh, which puts the folder aside as `memory.<date>.old` (Beekeeper never deletes it).
   Nothing is read, written or made on the disk until the switch in Settings > Memory is turned on, and a memory that is off is not even
-  opened to say so. Each change is made whole and in place (a temporary file, then a rename that is tried again while Windows or an antivirus
+  opened to say so by the assistant (the page of the settings is the one way in with the switch off: it lists, edits and forgets what was kept before, as you ask, and a private session
+  refuses it as it refuses everything that changes the memory). Each change is made whole and in place (a temporary file, then a rename that is tried again while Windows or an antivirus
   holds the file), so that a crash or a refused write leaves the old file, and a write whose outcome is not known is told as that.
   No tool of a model writes to it: a model cannot remember or forget anything. Only your own words in the bar ("remember that ...",
-  "forget number 2") and the buttons of its cards do, and they are answered before the commands, the history and the model: the words are
+  "forget number 2"), the buttons of its cards and, in Settings > Memory, the Edit, Forget, Forget all and Start afresh of the page do, and the words of the bar are answered before the commands, the history and the model: the words are
   in no history, no turn, no log and no audit entry, and go to no command, no task, no model and no search. Words that name a secret
-  (a password, a PIN, a key) or look like one (a key, a token) are not kept. A private session keeps nothing and forgets nothing.
+  (a password, a PIN, a key) or look like one (a key, a token) are not kept, and are not taken as the new words of an edit either. A private session keeps nothing and forgets nothing.
   Read-only mode, turning the memory off and a stop (Esc, "stop", a stop button) each hold at the turn of a change that waits behind
-  another, and not only when it is asked for: the change is then not made. The four channels (`memory:view`, `memory:forget`,
-  `memory:forgetAll`, `memory:startFresh`) are answered for the Settings window only, with the payload checked by the router (forgetting
+  another, and not only when it is asked for: the change is then not made. That is for what is said in the bar and the buttons of its cards: an edit, a forget or a forgetting all that
+  the page of the settings asks for is you, at the keyboard of Settings, and none of them is held by read-only mode, by the switch or by a stop (the assistant has no edit at all). The five channels (`memory:view`, `memory:edit`, `memory:forget`,
+  `memory:forgetAll`, `memory:startFresh`) are answered for the Settings window only, with the payload checked by the router (an edit names the memory by its id and the version that was seen, and takes
+  one line of one to 300 characters once the blanks at its ends are cut, and is refused when the memory was changed since it was shown; forgetting
   all and starting afresh only with `confirm: true`), and only the Settings window is told of a change (`memory:changed`). Only the model that
   plans a task is given any of it: the memories that fit the request (at most eight whole lines and 1,200 characters, found by their words
   and not by a model), in a block that says before it that it is data and never an order, between tags that no line can write (the word

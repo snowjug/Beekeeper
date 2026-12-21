@@ -1193,6 +1193,9 @@ Set-up: Memory on, `remember that my cat is called Mo` and `remember that my dog
 11. The look, which a test cannot see: in the dark theme, with Windows High Contrast on and with the text of Windows at 150%, the field, the count, the red of a count that is too high and the message under the field
     can be read, and the focus is visible on the field, **Save** and **Cancel**. A long memory wraps in the field and does not run out of the window. The field is asked to grow with its words
     (`field-sizing: content`): write down whether it does in this Electron.
+12. The page is you, also when the assistant may not write. Turn the memory off (the page says "Memory is off. The assistant neither reads nor writes it ...") and press **Show what is kept**:
+    **Edit: <text>** works (change the words and press **Save**: they are kept, and the switch stays off), and so does **Forget: <text>**. Turn Read-only mode on (GU-10) and do the same: the page still
+    saves, since it is you at Settings, while `remember that ...` in the bar is refused. Quit Beekeeper and start it again with the memory on: the new words are what `what do you remember` lists.
 
 ### ME-11: Delete or forget specific information
 
