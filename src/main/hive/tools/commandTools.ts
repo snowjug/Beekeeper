@@ -654,4 +654,6 @@ export const EXCLUDED_COMMANDS: Readonly<Record<string, string>> = {
     'It makes a plan from the words of the user, shows it and moves the files after a click of the user on a card of the bar. A task sorts files with its own tools, which keep the plan, show it and ask Guardian about the moves.',
   'undo-file-changes':
     'It puts back the last change of files, which only the user asks for, with a click on a card of the bar: no tool of a model undoes a change.',
+  'clipboard-history':
+    'It lists what the user copied and puts an item back by its number, which only means something in the conversation with the user, and what was copied is private text that no model is shown (no tool reads the history yet).',
 };

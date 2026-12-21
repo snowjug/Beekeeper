@@ -9,6 +9,7 @@ import type { UsageSummary } from '../ai/usage';
 import type { Card } from '../cards';
 import { SettingsPatchSchema, type SettingsView } from '../settings';
 import type { WindowRole } from '../windows';
+import { clipboardInvokeSchemas } from './areas/clipboard.contract';
 import { dictationEventSchemas, dictationInvokeSchemas } from './areas/dictation.contract';
 import { driveEventSchemas, driveInvokeSchemas } from './areas/drive.contract';
 import { guardianEventSchemas, guardianInvokeSchemas } from './areas/guardian.contract';
@@ -108,6 +109,7 @@ export const invokeSchemas = {
   ...driveInvokeSchemas,
   ...memoryInvokeSchemas,
   ...workflowsInvokeSchemas,
+  ...clipboardInvokeSchemas,
   'app:info': { input: z.void(), output: out<AppInfo>() },
   'app:log': {
     input: z.object({

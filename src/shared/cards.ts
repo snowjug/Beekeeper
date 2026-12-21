@@ -66,6 +66,16 @@ export interface CardBase {
   createdAt: number;
   /** Plain text used by the Copy button and by the "copy that" command. */
   copyText?: string;
+  /**
+   * What a screen reader is told when this card appears, in place of the words of the card: a card that shows what the user copied is not read out the moment it is there (the bar may be on
+   * a screen that others can hear or see). The words are still in the card, to be read when the user goes to it.
+   */
+  announce?: string;
+  /**
+   * The card shows what the user keeps private (what they copied): it is never the answer that "copy that" copies or "repeat that" says aloud, nor does the answer of a request that has one
+   * have any text for them to take. What was the last answer is let go when such a request is answered.
+   */
+  sensitive?: boolean;
   /** http(s) URL used by the "Open in browser" button. */
   openUrl?: string;
   actions?: CardAction[];
@@ -240,6 +250,8 @@ export type ConfirmAction =
   | 'force-close'
   /** Files of the user's folders are moved (sorted, or put back where they were); the card says how many. */
   | 'file-changes'
+  /** What the clipboard history kept is forgotten (all of it, the files too); the card says how many items. */
+  | 'clipboard-history'
   /** A step that an agent wants to take; Guardian asks before it runs. */
   | 'agent-action';
 

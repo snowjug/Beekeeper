@@ -38,6 +38,19 @@ const POWER_KINDS: Readonly<Record<string, ActionKind>> = {
   shutdown: 'power.shutdown',
 };
 
+/**
+ * The history of the clipboard: looking at it reads; putting an item back on the clipboard and pinning one change what is on the clipboard or what is kept. Deleting what Beekeeper kept is no step on the
+ * PC (the Forget buttons of the memory work in every mode as well), so what the user asked to be forgotten can always be.
+ */
+const CLIPBOARD_HISTORY_KINDS: Readonly<Record<string, CommandKind>> = {
+  list: 'clipboard.read',
+  recopy: 'clipboard.write',
+  pin: 'clipboard.write',
+  unpin: 'clipboard.write',
+  delete: 'none',
+  clear: 'none',
+};
+
 /** One entry for every command there is; a test fails for a command that has none. */
 const KINDS: Readonly<Record<string, (slots: Slots) => CommandKind>> = {
   'open-app': fixed('app.open'),
@@ -83,6 +96,9 @@ const KINDS: Readonly<Record<string, (slots: Slots) => CommandKind>> = {
   'undo-file-changes': fixed('file.move'),
 
   'copy-that': fixed('clipboard.write'),
+  // An action that is not one of the known ways is treated as the worst of them.
+  'clipboard-history': (slots) =>
+    CLIPBOARD_HISTORY_KINDS[String(slots['action'])] ?? 'clipboard.write',
   dictate: fixed('input.type'),
   'circle-to-search': fixed('screen.capture'),
   // The user must always be able to stop everything, ask for help and turn the switch off again.

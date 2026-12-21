@@ -1,0 +1,377 @@
+import { describe, expect, it, vi } from 'vitest';
+import { POLL_MS } from '@main/hive/tools/clipboard/history';
+import { beekeeper, chrome, historyWorld, HOUR, notepad, SELF_PID } from './support';
+
+describe('the clipboard history is off until the user turns it on', () => {
+  it('starts no timer, records nothing and says that it is off', async () => {
+    const world = historyWorld({ policy: { enabled: false } });
+    await world.copyAndPoll('something that was copied');
+    expect(world.timer.started).toBe(0);
+    expect(world.clipboard.reads).toBe(0);
+    expect(world.history.unavailable()).toBe('off');
+    expect(world.history.list()).toEqual({ ok: false, reason: 'off' });
+    expect(world.history.status()).toMatchObject({ enabled: false, recording: false, count: 0 });
+  });
+
+  it('is on only while the setting says so: a change is taken at the very next look', async () => {
+    const world = historyWorld();
+    await world.baseline();
+    await world.copyAndPoll('first copy');
+    world.policy.enabled = false;
+    await world.copyAndPoll('second copy, after the switch went off');
+    expect(world.clipboard.reads).toBe(1);
+  });
+});
+
+describe('when it is switched on', () => {
+  it('looks at the clipboard at the interval of the poll, and starts one timer only', () => {
+    const world = historyWorld();
+    world.history.refresh();
+    world.history.refresh();
+    expect(world.timer.started).toBe(1);
+    expect(world.timer.interval).toBe(POLL_MS);
+    expect(world.timer.running).toBe(true);
+  });
+
+  it('does not record what was on the clipboard when it was switched on: only the copies that come after', async () => {
+    const world = historyWorld();
+    world.clipboard.copy('copied long before the switch');
+    await world.baseline();
+    expect(world.texts()).toEqual([]);
+    expect(world.clipboard.reads).toBe(0);
+    await world.copyAndPoll('copied after');
+    expect(world.texts()).toEqual(['copied after']);
+  });
+
+  it('keeps a copy with the program that it came from and the time, newest first, and not the same text twice', async () => {
+    const world = historyWorld();
+    await world.baseline();
+    await world.copyAndPoll('one', notepad);
+    world.clock.now += 1_000;
+    await world.copyAndPoll('two', chrome);
+    world.clock.now += 1_000;
+    await world.copyAndPoll('one', chrome);
+    const listing = world.history.list();
+    expect(listing.ok && listing.value.entries.map((entry) => [entry.preview, entry.app])).toEqual([
+      ['one', 'chrome'],
+      ['two', 'chrome'],
+    ]);
+  });
+
+  it('does not look at a clipboard that has not changed', async () => {
+    const world = historyWorld();
+    await world.baseline();
+    await world.copyAndPoll('once');
+    await world.history.poll();
+    await world.history.poll();
+    expect(world.clipboard.reads).toBe(1);
+  });
+
+  it('lets one look finish before the next begins', async () => {
+    const world = historyWorld();
+    await world.baseline();
+    let release: () => void = () => undefined;
+    world.clipboard.gate = new Promise((resolve) => {
+      release = resolve;
+    });
+    world.clipboard.copy('slow copy');
+    const first = world.history.poll();
+    const second = world.history.poll();
+    release();
+    await Promise.all([first, second]);
+    expect(world.clipboard.reads).toBe(1);
+    expect(world.texts()).toEqual(['slow copy']);
+  });
+});
+
+describe('what is not kept', () => {
+  it.each([
+    ['a key that looks like a secret', `sk-${'abcdefgh'.repeat(3)}`],
+    ['a password with its name', 'password: hunter2hunter2'],
+    ['an empty copy', ''],
+    ['a copy of blanks', '  \n\t '],
+  ])('does not keep %s', async (_name, text) => {
+    const world = historyWorld();
+    await world.baseline();
+    await world.copyAndPoll(text);
+    expect(world.texts()).toEqual([]);
+  });
+
+  it('does not keep a text that is longer than what is kept, and does not cut it', async () => {
+    const world = historyWorld();
+    await world.baseline();
+    await world.copyAndPoll('x'.repeat(20_001));
+    expect(world.texts()).toEqual([]);
+    await world.copyAndPoll('x'.repeat(20_000));
+    const listing = world.history.list();
+    expect(listing.ok && listing.value.entries[0]?.chars).toBe(20_000);
+  });
+
+  it('never reads the text of a copy that a format of the clipboard says is not to be recorded', async () => {
+    const world = historyWorld();
+    await world.baseline();
+    await world.copyAndPoll('a password that a manager copied', notepad, true);
+    expect(world.clipboard.reads).toBe(0);
+    expect(world.texts()).toEqual([]);
+  });
+
+  it('takes a format that cannot be told for a format that is there', async () => {
+    const world = historyWorld();
+    await world.baseline();
+    await world.copyAndPoll('maybe a secret', notepad, null);
+    expect(world.clipboard.reads).toBe(0);
+    expect(world.texts()).toEqual([]);
+  });
+
+  it.each([
+    ['an owner that cannot be told', null],
+    ['a program that cannot be told', { pid: 9, app: null }],
+    ['a password manager', { pid: 9, app: 'KeePassXC.exe' }],
+    ['a shell', { pid: 9, app: 'powershell.exe' }],
+  ])('never reads the text of a copy of %s', async (_name, owner) => {
+    const world = historyWorld();
+    await world.baseline();
+    await world.copyAndPoll('private text', owner);
+    expect(world.clipboard.reads).toBe(0);
+    expect(world.texts()).toEqual([]);
+  });
+
+  it('does not keep a copy made while a password manager is in front, whoever owns the clipboard', async () => {
+    const world = historyWorld();
+    await world.baseline();
+    world.foreground.current = { pid: 300, app: '1Password.exe' };
+    await world.copyAndPoll('from the vault', notepad);
+    expect(world.texts()).toEqual([]);
+    expect(world.clipboard.reads).toBe(0);
+  });
+
+  it('does not keep a copy of a program that the rules of the user keep away', async () => {
+    const world = historyWorld({
+      policy: { rules: [{ app: 'chrome', access: 'never' }] },
+    });
+    await world.baseline();
+    await world.copyAndPoll('from the browser', chrome);
+    expect(world.texts()).toEqual([]);
+    await world.copyAndPoll('from the editor', notepad);
+    expect(world.texts()).toEqual(['from the editor']);
+  });
+
+  it('does not keep a copy that Beekeeper made itself', async () => {
+    const world = historyWorld();
+    await world.baseline();
+    await world.copyAndPoll('what the dictation pasted', beekeeper);
+    expect(world.texts()).toEqual([]);
+    expect(world.clipboard.reads).toBe(0);
+    expect(beekeeper.pid).toBe(SELF_PID);
+  });
+
+  it('does not keep a clipboard of which Windows says nothing', async () => {
+    const world = historyWorld();
+    await world.baseline();
+    world.clipboard.content = 'text';
+    world.clipboard.number = 0;
+    await world.history.poll();
+    world.clipboard.number = null;
+    await world.history.poll();
+    expect(world.clipboard.reads).toBe(0);
+    expect(world.texts()).toEqual([]);
+  });
+
+  it('keeps nothing of what it did not keep: the next copy is kept as if nothing had happened', async () => {
+    const world = historyWorld();
+    await world.baseline();
+    await world.copyAndPoll('password: hunter2hunter2');
+    await world.copyAndPoll('a plain note');
+    expect(world.texts()).toEqual(['a plain note']);
+  });
+});
+
+describe('a copy that changes while it is read', () => {
+  it('is not read at all when the switch goes off while the window in front is being asked about', async () => {
+    const world = historyWorld();
+    await world.baseline();
+    let release: () => void = () => undefined;
+    world.foregroundGate.current = new Promise((resolve) => {
+      release = resolve;
+    });
+    world.clipboard.copy('copied just before the switch');
+    const look = world.history.poll();
+    world.policy.enabled = false;
+    world.history.refresh();
+    release();
+    await look;
+    expect(world.clipboard.reads).toBe(0);
+  });
+
+  it('does not record what was copied in a private session that began while what was kept on the disk was being read', async () => {
+    const world = historyWorld({ storage: true, policy: { keepOnDisk: true }, start: false });
+    if (world.storage === undefined) throw new Error('A world with a storage was asked for.');
+    let release: () => void = () => undefined;
+    world.storage.gate = new Promise((resolve) => {
+      release = resolve;
+    });
+    world.history.refresh();
+    const look = world.history.poll();
+    world.flags.private = true;
+    world.history.refresh();
+    release();
+    await look;
+    world.flags.private = false;
+    world.history.refresh();
+    world.clipboard.copy('copied in the session');
+    await world.history.poll();
+    expect(world.clipboard.reads).toBe(0);
+  });
+
+  it('does not stop the look that follows when something that it asked fails', async () => {
+    const world = historyWorld();
+    await world.baseline();
+    world.clipboard.sequence = () => {
+      throw new Error('user32 is not there');
+    };
+    await expect(world.history.poll()).resolves.toBeUndefined();
+    world.clipboard.sequence = (): number | null => world.clipboard.number;
+    await world.copyAndPoll('after the failure');
+    expect(world.texts()).toEqual(['after the failure']);
+  });
+
+  it('is not recorded as the copy that it was a moment ago: the owner and the text may be of two copies', async () => {
+    const world = historyWorld();
+    await world.baseline();
+    world.clipboard.copy('first', notepad);
+    world.clipboard.duringRead = () => {
+      world.clipboard.duringRead = null;
+      world.clipboard.copy('second', chrome);
+    };
+    await world.history.poll();
+    expect(world.texts()).toEqual([]);
+    // The look that follows finds the new copy, whole.
+    await world.history.poll();
+    expect(world.texts()).toEqual(['second']);
+  });
+
+  it('is looked at again when the clipboard cannot be read, a few times, and then let go', async () => {
+    const world = historyWorld();
+    await world.baseline();
+    world.clipboard.copy('blocked at first');
+    world.clipboard.failures = 2;
+    await world.history.poll();
+    await world.history.poll();
+    expect(world.texts()).toEqual([]);
+    await world.history.poll();
+    expect(world.texts()).toEqual(['blocked at first']);
+
+    world.clipboard.copy('blocked for good');
+    world.clipboard.failures = 10;
+    await world.history.poll();
+    await world.history.poll();
+    await world.history.poll();
+    const reads = world.clipboard.reads;
+    await world.history.poll();
+    expect(world.clipboard.reads).toBe(reads);
+    expect(world.texts()).toEqual(['blocked at first']);
+  });
+});
+
+describe('a private session', () => {
+  it('stops the timer and shows nothing, and says so', async () => {
+    const world = historyWorld();
+    await world.baseline();
+    await world.copyAndPoll('before the session');
+    world.flags.private = true;
+    world.history.refresh();
+    expect(world.timer.running).toBe(false);
+    expect(world.history.list()).toEqual({ ok: false, reason: 'private' });
+    expect(world.history.unavailable()).toBe('private');
+    expect(world.history.status()).toMatchObject({ recording: false, paused: true });
+  });
+
+  it('never records what was copied in it, not even by the look that comes after it ends', async () => {
+    const world = historyWorld();
+    await world.baseline();
+    world.flags.private = true;
+    world.history.refresh();
+    await world.copyAndPoll('copied in private');
+    world.flags.private = false;
+    world.history.refresh();
+    await world.history.poll();
+    await world.history.poll();
+    expect(world.texts()).toEqual([]);
+    expect(world.clipboard.reads).toBe(0);
+    expect(world.timer.running).toBe(true);
+    await world.copyAndPoll('copied after the session');
+    expect(world.texts()).toEqual(['copied after the session']);
+  });
+
+  it('drops a read that was begun before it', async () => {
+    const world = historyWorld();
+    await world.baseline();
+    let release: () => void = () => undefined;
+    world.clipboard.gate = new Promise((resolve) => {
+      release = resolve;
+    });
+    world.clipboard.copy('being read when the session begins');
+    const look = world.history.poll();
+    await vi.waitFor(() => expect(world.clipboard.reads).toBe(1));
+    world.flags.private = true;
+    world.history.refresh();
+    release();
+    await look;
+    world.flags.private = false;
+    world.history.refresh();
+    expect(world.texts()).toEqual([]);
+  });
+});
+
+describe('switching it off', () => {
+  it('forgets what was kept, stops the timer and begins again from where the clipboard stands', async () => {
+    const world = historyWorld();
+    await world.baseline();
+    await world.copyAndPoll('kept for now');
+    world.policy.enabled = false;
+    world.history.refresh();
+    expect(world.timer.running).toBe(false);
+    expect(world.history.status().count).toBe(0);
+    world.policy.enabled = true;
+    world.history.refresh();
+    expect(world.texts()).toEqual([]);
+    await world.baseline();
+    expect(world.texts()).toEqual([]);
+  });
+
+  it('drops a read that was begun before it', async () => {
+    const world = historyWorld();
+    await world.baseline();
+    let release: () => void = () => undefined;
+    world.clipboard.gate = new Promise((resolve) => {
+      release = resolve;
+    });
+    world.clipboard.copy('being read when the switch goes off');
+    const look = world.history.poll();
+    await vi.waitFor(() => expect(world.clipboard.reads).toBe(1));
+    world.policy.enabled = false;
+    world.history.refresh();
+    release();
+    await look;
+    world.policy.enabled = true;
+    world.history.refresh();
+    expect(world.texts()).toEqual([]);
+  });
+});
+
+describe('what is kept is kept for a short time', () => {
+  it('drops what was copied more than a day ago, at every look, and a pinned item after a week', async () => {
+    const world = historyWorld();
+    await world.baseline();
+    await world.copyAndPoll('old copy');
+    await world.copyAndPoll('pinned copy');
+    const listed = world.history.list();
+    expect(listed.ok).toBe(true);
+    expect(world.history.pin({ number: 1 }, true).ok).toBe(true);
+    world.clock.now += 25 * HOUR;
+    expect(world.texts()).toEqual(['pinned copy']);
+    world.clock.now += 7 * 24 * HOUR;
+    expect(world.texts()).toEqual([]);
+    expect(world.history.status().count).toBe(0);
+  });
+});
