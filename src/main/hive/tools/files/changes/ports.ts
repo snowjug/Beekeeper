@@ -16,8 +16,14 @@ export interface FileOpsPort {
   realpath(path: string): Promise<string | null>;
   /** Makes a folder whose parent is there. `there` when it was a folder already. */
   makeFolder(path: string): Promise<'made' | 'there' | 'failed'>;
-  /** Takes a folder away when nothing is in it. */
-  removeFolderIfEmpty(path: string): Promise<'removed' | 'not-empty' | 'missing' | 'failed'>;
+  /**
+   * Takes a folder away when nothing is in it. `proceed` is the last word: it is asked right before the call, after what the adapter looked at was awaited, and when it says no nothing is
+   * taken away and the answer is `held`.
+   */
+  removeFolderIfEmpty(
+    path: string,
+    proceed?: () => boolean,
+  ): Promise<'removed' | 'not-empty' | 'missing' | 'held' | 'failed'>;
   /**
    * Puts the file at the new place, on the same volume, under the new name. Nothing at the new place is ever replaced (`exists`), and a move that would have to copy is not made
    * (`failed`): the file is at the old place or the new one, never at both and never cut in two. `proceed` is the last word: it is asked once more as the last thing before the file is

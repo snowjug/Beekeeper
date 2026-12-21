@@ -8,6 +8,7 @@ import { FakeOps } from './fakeOps';
 export class Relinked extends FakeOps {
   private readonly asLink = new Set<string>();
   private readonly leads = new Map<string, string>();
+  private readonly rebased = new Map<string, string>();
 
   /** The folder is a link to `target` now. */
   junction(path: string, target: string): this {
@@ -22,13 +23,27 @@ export class Relinked extends FakeOps {
     return this;
   }
 
+  /** The folder, and everything in it, is really somewhere else: a folder that is reached through a link, as a Downloads folder that was moved to another drive is. */
+  rebase(path: string, real: string): this {
+    this.rebased.set(this.key(path), real);
+    return this;
+  }
+
   override async facts(path: string): Promise<FileFacts | null> {
     const found = await super.facts(path);
     return found !== null && this.asLink.has(this.key(path)) ? { ...found, kind: 'other' } : found;
   }
 
   override realpath(path: string): Promise<string | null> {
-    const real = this.leads.get(this.key(path));
-    return real === undefined ? super.realpath(path) : Promise.resolve(real);
+    const key = this.key(path);
+    let real = this.leads.get(key);
+    for (const [base, target] of this.rebased) {
+      if (real === undefined && (key === base || key.startsWith(`${base}\\`))) {
+        real = `${target}${path.slice(base.length)}`;
+      }
+    }
+    if (real === undefined) return super.realpath(path);
+    this.onCall?.('realpath', path);
+    return Promise.resolve(real);
   }
 }
