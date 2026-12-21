@@ -161,7 +161,7 @@ describe('consolidate: the tidying of what was learned', () => {
     const copy = structuredClone(before);
     const run = consolidate(before, NOW);
     expect(run.changed).toBe(true);
-    expect(run.did).toEqual({ folded: 1, apps: 1, picks: 1, folders: 1, months: 0 });
+    expect(run.did).toEqual({ folded: 1, apps: 1, picks: 2, folders: 1, months: 0 });
     expect(run.file.outcomes.map((one) => one.id)).toEqual(['task-000001']);
     expect(run.file.rollups).toEqual([
       {
@@ -182,12 +182,32 @@ describe('consolidate: the tidying of what was learned', () => {
     expect(run.file.log).toEqual([
       { at: NOW, action: 'folded', count: 1 },
       { at: NOW, action: 'expired-apps', count: 1 },
-      { at: NOW, action: 'expired-picks', count: 1 },
+      { at: NOW, action: 'expired-picks', count: 2 },
       { at: NOW, action: 'expired-folders', count: 1 },
     ]);
     expect(run.file.consolidatedAt).toBe(NOW);
     expect(LearnedFileSchema.safeParse(run.file).success).toBe(true);
     expect(before).toEqual(copy);
+  });
+
+  it('counts, and lists, the picks that go with an app that is forgotten, though no pick of a kept app is old (c-cor F7)', () => {
+    const file: LearnedFile = {
+      ...emptyLearned(),
+      outcomes: [outcome(1)],
+      apps: [app('notes', REF - DAY), app('old editor', REF - 91 * DAY)],
+      choices: [
+        pick('notes', 'notes', REF - 2 * DAY),
+        pick('code', 'old editor', REF - 91 * DAY),
+        pick('edit', 'old editor', REF - 91 * DAY),
+      ],
+    };
+    const run = consolidate(file, NOW);
+    expect(run.did).toEqual({ ...NOTHING, apps: 1, picks: 2 });
+    expect(run.file.choices.map((one) => one.query)).toEqual(['notes']);
+    expect(run.file.log).toEqual([
+      { at: NOW, action: 'expired-apps', count: 1 },
+      { at: NOW, action: 'expired-picks', count: 2 },
+    ]);
   });
 
   it('finds nothing more to do the second time, and writes nothing at all when it is asked again within a minute', () => {
@@ -252,7 +272,7 @@ describe('consolidate: the tidying of what was learned', () => {
       const file = mixed();
       file.apps = [...file.apps, app('future', NOW + 400 * DAY)];
       const run = consolidate(file, NOW);
-      expect(run.did).toEqual({ folded: 1, apps: 1, picks: 1, folders: 1, months: 0 });
+      expect(run.did).toEqual({ folded: 1, apps: 1, picks: 2, folders: 1, months: 0 });
       expect(run.file.apps.map((one) => one.key)).toEqual(['notes', 'future']);
     });
 
@@ -269,7 +289,7 @@ describe('consolidate: the tidying of what was learned', () => {
 
     it('takes a record of today for the newest, whatever the clock says to be later than it', () => {
       const run = consolidate(mixed(), NOW + 200 * DAY);
-      expect(run.did).toEqual({ folded: 1, apps: 1, picks: 1, folders: 1, months: 0 });
+      expect(run.did).toEqual({ folded: 1, apps: 1, picks: 2, folders: 1, months: 0 });
     });
   });
 

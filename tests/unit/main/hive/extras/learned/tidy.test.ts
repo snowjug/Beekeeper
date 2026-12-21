@@ -8,7 +8,7 @@ import { MemoryWriteError } from '@main/memory/ports';
 import { app, DAY, HOUR, mixed, NOTHING, NOW, outcome } from '../../../../support/learnedFixtures';
 import { Draws, FakeCipher, FakeFiles, flush, gate } from '../support/fakes';
 
-const DONE = { folded: 1, apps: 1, picks: 1, folders: 1, months: 0 };
+const DONE = { folded: 1, apps: 1, picks: 2, folders: 1, months: 0 };
 
 function storeOver(files: FakeFiles, mode: { enabled: boolean; isPrivate: boolean }) {
   return new SealedStore<LearnedFile>({
@@ -54,7 +54,7 @@ describe('LearnedService.tidy: what was learned is tidied', () => {
     expect(kept.log.map((line) => [line.action, line.count])).toEqual([
       ['folded', 1],
       ['expired-apps', 1],
-      ['expired-picks', 1],
+      ['expired-picks', 2],
       ['expired-folders', 1],
     ]);
     // What the file holds is what was kept: another store over the same files reads the same.

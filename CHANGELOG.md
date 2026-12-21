@@ -543,6 +543,23 @@ with windows`, `what are my startup programs`), a sixth tool, `check_startup`, r
 
 ### Fixed
 
+- **What you do in the lists of Settings > Memory is not lost from sight, and the box of apps stays inside its card (ME-05, ME-07).** Every request ended by putting the focus on the heading of the whole section, which scrolled the
+  page to the top and left the result at the end of a long page, and a keyboard user lost their place. The focus goes back to the line that you acted on (or to the heading of its list when the line is gone), the page stays
+  where it is, and what was done is said in that line, or under that heading, as well as in the status of the page that a screen reader hears. The box that chooses an app no longer grows as wide as the widest name
+  (an app name may be 80 letters) and pushes out of the window at the smallest width. A refusal of a decision says "nothing was kept", not "nothing was forgotten" or "nothing was tidied".
+- **An app that you kept for some words is not opened when two programs are that app (ME-07).** Two shortcuts of one name were not told apart by what was kept, and the first of them was opened without asking; Beekeeper asks
+  which one, as it does without a kept app.
+- **An answer that names no app is not counted as the choice for the question before it (ME-05, ME-07).** "Open my clock" after a question that offered "the clock" and "a clock" opened one of them and counted it as what you
+  picked for the words of the question; three of those could have suggested an app for the wrong words. It is a request of its own now.
+- **A browser whose shortcut says "Browser" is a browser to the rule that suggests yours (ME-07).** "Opera Browser" and "Opera GX Browser" were not counted as browsers, so that a less used Edge or Chrome could be suggested.
+  The words that you say are kept with an app when they are its name's words in the way that its key was made of them ("notepad++" is "notepad plus plus", "c#" is "c sharp", "node.js" is "node js").
+- **What the tidying says it forgets is what it forgets (ME-13).** The question before "Tidy up now", the page and the list say that apps, folders and picks used more than 90 days before the latest thing that was counted are
+  forgotten (the rule counts from the latest record, and not from the clock of the PC), where they said "not used for 90 days". The picks that go with an app that is forgotten are counted and listed, and so are the
+  months of totals that go when many tasks are folded into the totals at once.
+- **Everything that you decided about a suggestion is listed in Settings > Memory (ME-07).** Only thirty rows were shown, suggestions first, so that a preference that you kept (an app that opens without asking), or a no, could be put out of
+  sight by suggestions, could not be changed or forgotten from the page, and the button that forgets what you decided was off. Only what is suggested is cut to a window now; every decision of yours is shown.
+- **"Stop using it" and "Not this" are about the app that the sentence names (ME-07).** They took the app that the box beside them showed, so that with another app chosen in the box they said no to that app, took away what was kept and
+  suggested the kept app again. Only "Use it" and "Change" take the app of the box now, and the words that are said afterwards say what was done ("Stopped. Beekeeper asks which app you mean ...").
 - **Nothing is counted while a private task has not ended (ME-05).** A task that began in a private session stays private when the session is over, and a task that waits for a question goes on with its next step
   then: the folder of a file that it opened was counted, and shown in Settings > Memory and kept across restarts. The counters now give no ticket while a private task has not ended (the listener of the tasks says so), so
   what the task, or the bar, opens until it ends is not counted.

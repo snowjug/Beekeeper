@@ -211,8 +211,20 @@ export function withAppOpened(
  */
 export function wordsOfName(words: string, name: string): boolean {
   const named = name.toLowerCase().split(/\s+/);
-  const said = words.split(' ').filter((word) => word !== '');
+  const said = inKeyWords(words)
+    .split(' ')
+    .filter((word) => word !== '');
   return said.length > 0 && said.every((word) => named.some((part) => part.startsWith(word)));
+}
+
+/** The words as the key of an app is made of the name of the app (the apps are indexed so): "notepad++" is "notepad plus plus", "c#" is "c sharp", and any other sign between words is a blank ("node.js" is "node js"). */
+function inKeyWords(words: string): string {
+  return words
+    .toLowerCase()
+    .replace(/\+\+/g, ' plus plus ')
+    .replace(/#/g, ' sharp ')
+    .replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ')
+    .trim();
 }
 
 /** The counters with this choice made once more, or null when the words or the app are not ones that may be kept, or the words are not words of the name of the app. */

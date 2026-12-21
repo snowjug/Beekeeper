@@ -249,8 +249,43 @@ describe('withChoice: only words that the name of the app has are kept (R3)', ()
     expect(withChoice(noUsage(), said, CODE, NOW)).toBeNull();
   });
 
+  it.each([
+    ['notepad++', 'notepad plus plus', 'notepad++'],
+    ['notepad ++', 'notepad plus plus', 'notepad ++'],
+    ['c#', 'c sharp', 'c#'],
+    ['c# editor', 'c sharp editor', 'c# editor'],
+    ['node.js', 'node js', 'node.js'],
+    ['vs-code', 'vs code', 'vs-code'],
+    ['notepad', 'notepad plus plus', 'notepad'],
+    ['notepad+', 'notepad plus plus', 'notepad+'],
+    ['plus', 'notepad plus plus', 'plus'],
+  ])(
+    'keeps %s for an app whose key is %s, as the key was made of the name that the signs were said in (c-win F3)',
+    (said, key, words) => {
+      const kept = withChoice(noUsage(), said, { key, kind: 'shortcut' }, NOW);
+      expect(kept?.choices).toMatchObject([{ query: words, key }]);
+    },
+  );
+
+  it.each([
+    ['notepad++ pro', 'notepad plus plus'],
+    ['c#sharp++', 'c sharp'],
+    ['payroll++', 'notepad plus plus'],
+    // The signs are words of the name that the key was made of: "notepad++" is not "notepad", nor "c#" the first word of "code".
+    ['notepad++', 'notepad'],
+    ['c#', 'code'],
+    ['+', 'notepad plus plus'],
+    ['-', 'notepad'],
+  ])(
+    'does not keep %s for an app whose key is %s: the signs are no words, and a word that the key has not is still none',
+    (said, key) => {
+      expect(withChoice(noUsage(), said, { key, kind: 'shortcut' }, NOW)).toBeNull();
+    },
+  );
+
   it('compares the words with the words of the name as the name is written: in any case, and apart by any blank', () => {
     expect(wordsOfName('code', 'Visual Studio Code')).toBe(true);
+    expect(wordsOfName('Studio CODE', 'visual studio code')).toBe(true);
     expect(wordsOfName('studio code', 'visual  studio\tcode')).toBe(true);
     expect(wordsOfName('', 'visual studio code')).toBe(false);
     expect(wordsOfName('code', '')).toBe(false);

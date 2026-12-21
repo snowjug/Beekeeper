@@ -156,7 +156,7 @@ describe('Settings > Memory: what Beekeeper learns', () => {
     await mount({ on: false });
     expect(
       screen.getByText(
-        /Once a day it folds the records of old tasks into totals for their month and forgets the counts of apps and folders that you did not use for 90 days, and it lists what it did\./,
+        /Once a day it folds the records of old tasks into totals for their month and forgets the counts of apps and folders that you used more than 90 days before the latest thing that it counted, and it lists what it did\./,
       ),
     ).toBeInTheDocument();
   });
@@ -767,7 +767,14 @@ describe('Settings > Memory: what Beekeeper counts of the apps and the folders',
     held.main.answer = { ok: false, reason: 'not-found' };
     const h = await mount({ handlers: held.handlers });
     await user.click(await screen.findByRole('button', { name: 'Forget the count of notes' }));
-    expect(await screen.findByText('That is not there any more.')).toBeInTheDocument();
+    expect(await screen.findByRole('status', { name: 'What was done' })).toHaveTextContent(
+      'That is not there any more.',
+    );
+    // It is said under the heading of the list that the user acted in, where the focus is put, and not only at the end of the page (c-ui F2).
+    const apps = screen.getByRole('heading', { name: 'Apps that you open' });
+    expect(apps.nextElementSibling).toHaveTextContent('That is not there any more.');
+    await waitFor(() => expect(apps).toHaveFocus());
+    expect(screen.getByRole('heading', { name: 'What Beekeeper learned' })).not.toHaveFocus();
     expect(h.inputsOf('learned:view').length).toBeGreaterThanOrEqual(2);
     h.stop();
   });
@@ -783,9 +790,9 @@ describe('Settings > Memory: what Beekeeper counts of the apps and the folders',
     };
     const h = await mount({ handlers });
     await user.click(await screen.findByRole('button', { name: 'Forget the count of notes' }));
-    expect(
-      await screen.findByText('Beekeeper could not ask for that just now. Nothing was changed.'),
-    ).toBeInTheDocument();
+    expect(await screen.findByRole('status', { name: 'What was done' })).toHaveTextContent(
+      'Beekeeper could not ask for that just now. Nothing was changed.',
+    );
     expect(screen.getByRole('button', { name: 'Forget the count of notes' })).toBeEnabled();
     h.stop();
   });

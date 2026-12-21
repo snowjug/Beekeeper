@@ -68,7 +68,7 @@ export function TidyUp({ tidy, now, off, disabled, onTidy, onClear }: TidyUpProp
         <InlineConfirm
           label="Tidy up now"
           icon="refresh"
-          question={`Tidy up now? Tasks that ended more than ${FOLD_DAYS} days before your latest one are folded into totals, and apps, folders and picks that you did not use for ${EXPIRE_DAYS} days are forgotten. This cannot be undone.`}
+          question={`Tidy up now? Tasks that ended more than ${FOLD_DAYS} days before your latest one are folded into totals, and apps, folders and picks that you used more than ${EXPIRE_DAYS} days before the latest thing that Beekeeper counted are forgotten. This cannot be undone.`}
           confirmLabel="Tidy up"
           disabled={disabled || off}
           onConfirm={() => say(onTidy)}

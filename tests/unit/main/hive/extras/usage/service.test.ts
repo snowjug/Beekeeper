@@ -402,6 +402,21 @@ describe('UsageCounters: the app that the user said to open for some words (ME-0
     expect(counters.preferred('code', [app('Visual Studio Code', 'uwp')])).toBeNull();
   });
 
+  it('gives none when two programs among the choices are the app that is kept (they share its key and kind): there is no telling which one was kept, and the question is asked (c-cor F2)', async () => {
+    const { counters, store } = setup();
+    await kept(store, [on()]);
+    const twin: AppMatch = {
+      app: { ...app('Visual Studio Code').app, target: 'C:\\Other\\Visual Studio Code.lnk' },
+      score: 0.8,
+    };
+    expect(counters.preferred('code', [...offered, twin])).toBeNull();
+    expect(counters.preferred('code', [twin, ...offered])).toBeNull();
+    // The same name of another kind is another app, and does not make the one that is kept two.
+    expect(counters.preferred('code', [app('Visual Studio Code', 'uwp'), offered[2]!])).toBe(
+      offered[2],
+    );
+  });
+
   it('gives none while learning is off or a private session is on (nothing that was learned is used there), and when what was learned cannot be had', async () => {
     const { counters, store, mode, files } = setup();
     await kept(store, [on()]);

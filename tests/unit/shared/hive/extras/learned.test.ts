@@ -307,6 +307,51 @@ describe('withOutcome: a task is kept once, the newest first, and only so many',
     expect(LearnedFileSchema.safeParse(file).success).toBe(true);
   });
 
+  it('lists the month whose totals are dropped when a task is folded into totals that are 24 months already, and says nothing when no month goes (c-cor F6)', () => {
+    const months = Array.from({ length: TIDY.months }, (_, n) => ({
+      month: `${2024 + Math.floor(n / 12)}-${String((n % 12) + 1).padStart(2, '0')}`,
+      succeeded: 1,
+      failed: 0,
+      cancelled: 0,
+      kinds: [],
+    })) satisfies Rollup[];
+    const recent = Date.UTC(2026, 11, 20);
+    const outcomes = Array.from({ length: LEARNED_LIMITS.outcomes }, (_, n) =>
+      outcome(n, { at: n === LEARNED_LIMITS.outcomes - 1 ? Date.UTC(2019, 2, 10) : recent - n }),
+    );
+    const full: LearnedFile = { ...emptyLearned(), rollups: months, outcomes };
+
+    const next = withOutcome(full, outcome(999, { at: recent + 5 })) as LearnedFile;
+    expect(next.outcomes).toHaveLength(LEARNED_LIMITS.outcomes);
+    expect(next.rollups).toHaveLength(TIDY.months);
+    expect(next.rollups.some((one) => one.month === '2019-03')).toBe(false);
+    expect(next.log).toEqual([{ at: recent + 5, action: 'expired-months', count: 1 }]);
+    expect(LearnedFileSchema.safeParse(next).success).toBe(true);
+
+    // The log keeps no more lines than it keeps: the newest line is first, and the oldest goes.
+    const logged = Array.from({ length: TIDY.log }, (_, n) => ({
+      at: n + 1,
+      action: 'folded' as const,
+      count: 1,
+    }));
+    const crowded = withOutcome(
+      { ...full, log: logged },
+      outcome(997, { at: recent + 7 }),
+    ) as LearnedFile;
+    expect(crowded.log).toHaveLength(TIDY.log);
+    expect(crowded.log[0]).toEqual({ at: recent + 7, action: 'expired-months', count: 1 });
+    expect(crowded.log.at(-1)).toEqual(logged[TIDY.log - 2]);
+
+    // A task that goes into a month that is kept already drops no month, and leaves the log as it was.
+    const recentOldest: LearnedFile = {
+      ...full,
+      outcomes: outcomes.map((one) => ({ ...one, at: Date.UTC(2025, 11, 15) })),
+    };
+    const kept = withOutcome(recentOldest, outcome(998, { at: recent })) as LearnedFile;
+    expect(kept.log).toEqual([]);
+    expect(kept.rollups).toHaveLength(TIDY.months);
+  });
+
   property(
     'keeps a file that is valid, unique and newest first, whatever is added in whatever order',
     (random: Random) => {

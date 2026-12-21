@@ -255,10 +255,10 @@ describe('open-app: a press of a button of the question is the answer to it', ()
     ).toEqual({ query: 'clock', from: 'time', pick: 'the clock' });
   });
 
-  it('names the words but no app when two of the keys that were offered come to the words that were said and none is what was said', () => {
+  it('is a request of its own, and no answer to the question, when two of the keys that were offered come to the words that were said and none is what was said: it is not counted as a choice for the words of the question (c-cor F5)', () => {
     expect(
       slotsFor('open my clock', after({ query: 'time', keys: ['the clock', 'a clock'] })),
-    ).toEqual({ query: 'clock', from: 'time' });
+    ).toEqual({ query: 'clock' });
   });
 
   it.each([
@@ -348,6 +348,19 @@ describe('open-app: the answer to a question is the app that its button named', 
       expect.objectContaining({ key: 'visual studio' }),
       'code',
     );
+  });
+
+  it('counts the app that an ambiguous request opens, with no words: it is no answer to the question, so it is not a choice for the words of the question (c-cor F5)', async () => {
+    const { usage, appOpened } = fakeUsage();
+    const asked = [hit('The Clock', 0.8), hit('A Clock', 0.79)];
+    const turn = asking(asked, 'time');
+    const slots = slotsFor('open my clock', { now: NOW, turns: [turn] });
+    expect(slots).toEqual({ query: 'clock' });
+    const h = harness([hit('Clock', 1)], usage);
+    h.ctx.turns = [turn];
+    const result = await openAppCommand.run(slots as OpenAppSlots, h.ctx);
+    expect(result.cards[0]).toMatchObject({ title: 'Opening Clock' });
+    expect(appOpened).toHaveBeenCalledWith(7, expect.objectContaining({ key: 'clock' }), undefined);
   });
 
   it('opens the app whose key begins with an article, and not the one that has the words as its name', async () => {
