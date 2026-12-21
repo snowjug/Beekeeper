@@ -29,29 +29,31 @@ export function withFolderCounting(
   const folderOf = (path: string, shownAs: 'file' | 'folder'): string =>
     shownAs === 'folder' ? path : win32.dirname(path);
 
+  // Every method hands on everything that it is given (`...args`), so that a parameter that the port takes after those that are known here (the last word of the caller, `beforeHandoff`) can
+  // never be dropped by this stand-in: it would take the check that comes just before the file is handed to Windows with it (c-win F1, c-wire F1, P0).
   return {
     ...port,
     // A lookup by name finds files only.
-    find: async (query, limit, signal) => {
-      const found = await port.find(query, limit, signal);
+    find: async (...args) => {
+      const found = await port.find(...args);
       remember(found);
       return found;
     },
-    search: async (query, limit, signal) => {
-      const result = await port.search(query, limit, signal);
+    search: async (...args) => {
+      const result = await port.search(...args);
       remember(result.found);
       return result;
     },
-    open: async (path, signal, beforeHandoff) => {
+    open: async (...args) => {
       const ticket = usage.begin();
-      const opened = await port.open(path, signal, beforeHandoff);
-      if (opened) usage.folderUsed(ticket, folderOf(path, 'file'));
+      const opened = await port.open(...args);
+      if (opened) usage.folderUsed(ticket, folderOf(args[0], 'file'));
       return opened;
     },
-    reveal: async (path, signal) => {
+    reveal: async (...args) => {
       const ticket = usage.begin();
-      const shown = await port.reveal(path, signal);
-      if (shown) usage.folderUsed(ticket, folderOf(path, kinds.get(path) ?? 'file'));
+      const shown = await port.reveal(...args);
+      if (shown) usage.folderUsed(ticket, folderOf(args[0], kinds.get(args[0]) ?? 'file'));
       return shown;
     },
   };
