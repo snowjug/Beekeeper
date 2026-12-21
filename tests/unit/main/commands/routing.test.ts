@@ -227,6 +227,16 @@ const PHRASES: Record<string, readonly string[]> = {
     'undo the last file changes',
     'put my files back',
     'undo organizing my downloads',
+    'undo the renaming',
+    'put the old names back',
+  ],
+  // Renaming many files at once: the words that go into a name are in double quotes. What is not understood is said by the command itself, which is tried in tests/unit/main/commands/tools/renameFiles.test.ts.
+  'rename-files': [
+    'rename the photos in my pictures folder: replace "IMG" with "Holiday"',
+    'rename my files in downloads to lowercase',
+    'add "2026-" to the start of the names of my files in documents',
+    'rename all the pdfs in documents by adding "_final" at the end',
+    'bulk rename my files in downloads: replace spaces with underscores',
   ],
   repeat: ['repeat that', 'say that again', 'what did you say'],
   'task-status': ['what are you doing', "how's it going", 'status', 'are you done'],

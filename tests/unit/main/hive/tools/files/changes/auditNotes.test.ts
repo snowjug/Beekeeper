@@ -65,6 +65,19 @@ describe('what the audit log is told of a change of files', () => {
     expect(wordsOf({ ...end, files: 0 })).toBe('Moved 0 files in Downloads');
   });
 
+  it('has words for renaming files, in numbers and the name of the folder, and no name of a file', () => {
+    expect(wordsOf({ ...begin, what: 'rename' })).toBe('Renaming up to 37 files in Downloads');
+    expect(wordsOf({ ...end, what: 'rename', files: 1 })).toBe('Renamed 1 file in Downloads');
+    const { audit, records } = setup();
+    audit({ ...begin, what: 'rename' });
+    audit({ ...end, what: 'rename' });
+    expect(records.map((record) => record.kind)).toEqual(['file.move', 'file.move']);
+    expect(records.map((record) => record.note)).toEqual([
+      'Renaming up to 37 files in Downloads',
+      'Renamed 35 files in Downloads',
+    ]);
+  });
+
   it('says that a task asked, for the one that is not the user', () => {
     const { audit, records } = setup();
     audit({ ...begin, by: 'task:t1' });
