@@ -75,6 +75,7 @@ export const SETTINGS_PAGES = [
   'circle',
   'capture',
   'dictation',
+  'tools',
   'ai',
   'memory',
   'privacy',

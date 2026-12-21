@@ -59,6 +59,13 @@ export const SECTIONS: readonly SectionMeta[] = [
     icon: 'mic',
   },
   {
+    id: 'tools',
+    label: 'Tools',
+    title: 'Everyday tools',
+    description: 'What the everyday tools of this PC may do. Each one is off until you turn it on.',
+    icon: 'app',
+  },
+  {
     id: 'ai',
     label: 'AI',
     title: 'AI (optional)',

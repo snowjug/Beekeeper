@@ -93,6 +93,15 @@ keep it away from the server, and nothing of it goes to a model beyond the names
 PC never leaves it, and a path that is not inside one of your document folders, as they are named, is not looked at at all
 (so a share of another server is never contacted by looking). Settings > Guardian > Your files turns the looking off.
 
+The everyday tools (Settings > Tools) are each off until you turn them on. Looking for files and folders reads the names, sizes and
+dates of what is in your Documents, Desktop, Downloads and Pictures folders when you ask for it, on this PC, and keeps nothing: it makes
+no index and saves no list. What it found is in the cards on the screen and, so that "open 2" can mean the second one, in memory with
+the last five exchanges of the conversation: it is forgotten when Beekeeper quits and when a private session ends. The history (when you keep
+it) holds what you asked and the first line of the answer ("Found 3 matches. PDF files named "taxes", in Downloads."), never the name of
+a file. When a task of the Queen uses it, the names and paths that it found go to the model
+that plans the task, as the result of any other step does (to a model on this PC, or to the one in the cloud that you chose under AI,
+which "Keep questions on this PC" rules out). Opening a file or showing it in File Explorer is done by Windows.
+
 A model you add in Settings > AI starts turned off. Beekeeper only sends a question to an address you typed yourself, over
 https; plain http is accepted only for an address on this PC (for example a local Ollama or LM Studio). Keys for these models
 are encrypted with Windows DPAPI in `secrets.json`, like the other keys, and are never written to the settings file. A key

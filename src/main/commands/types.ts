@@ -15,6 +15,7 @@ import type {
   WeatherCard,
 } from '@shared/cards';
 import type { TaskStatus } from '@shared/hive/task';
+import type { ToolsServices } from '../hive/tools/services';
 import type { BrowserPreference } from '../memory/typed';
 import type { SystemApi } from '../system/types';
 
@@ -277,6 +278,11 @@ export interface CommandServices {
    * write to it). Absent where there is no memory: a command then knows nothing of the browser of the user.
    */
   memory?: MemoryService;
+  /**
+   * The everyday tools of this PC (files, and the others that come): each has a switch in Settings > Tools and its service looks at it. Absent where
+   * there are none: a command that needs one says that it is off.
+   */
+  tools?: ToolsServices;
   /** Registered commands, used by the gallery ("what can you do"). */
   listCommands(): readonly AnyCommandModule[];
 }

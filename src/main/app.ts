@@ -70,6 +70,7 @@ import { holdQuitForEngine, screenEngineStop } from './hive/drive/stopping';
 import { registerHiveHandlers } from './hive/handlers';
 import { presentTasks } from './hive/presenter';
 import { createQueen, type Queen } from './hive/queen/queen';
+import { createHiveTools } from './hive/tools/compose';
 import { createWindowReader } from './hive/ui/reader';
 import { registerAiHandlers, registerCircleHandlers } from './ipc/circleHandlers';
 import { registerCoreHandlers } from './ipc/handlers';
@@ -696,24 +697,33 @@ export function bootstrap(mainDir: string): AppContext {
   stop.register(screenEngineStop(screenEngine, logger));
   registerDriveHandlers({ router, engines, release: () => screenEngine.terminate() });
   engines.onChange(() => windows.send('settings', 'drive:status', engines.status()));
+  // The files of the user, for the tools of the Queen and for the everyday tools alike: one port, so that the same rules bind both.
+  const filePort = createFilePort({
+    // Windows says which files and folders it keeps out of sight (the hidden attribute), which Node does not, and which drives are of this PC
+    // (a drive that is mapped to a share looks like any other to a path): a link on the way to a drive that is not known to be one is not followed.
+    fs: createDiskFileSystem(
+      createLazyAttributesPort(),
+      undefined,
+      undefined,
+      createLazyDrivePort(),
+    ),
+    roots: userFolders,
+    protectedPaths: () => protectedRoots,
+    openPath: async (path) => (await shell.openPath(path)) === '',
+    // File Explorer, with the file or the folder selected.
+    revealPath: (path) => shell.showItemInFolder(path),
+  });
+  // The everyday tools of this PC: each has its switch in Settings > Tools and is off until the user turns it on. The commands of the bar get their
+  // services, and the Queen her family of tools.
+  const hiveTools = createHiveTools({ files: filePort, settings: () => settings.get() });
+  services.tools = hiveTools.services;
   queen = createQueen({
     guardian,
     chat,
     settings: () => settings.get(),
-    files: createFilePort({
-      // Windows says which files and folders it keeps out of sight (the hidden attribute), which Node does not, and which drives are of this PC
-      // (a drive that is mapped to a share looks like any other to a path): a link on the way to a drive that is not known to be one is not followed.
-      fs: createDiskFileSystem(
-        createLazyAttributesPort(),
-        undefined,
-        undefined,
-        createLazyDrivePort(),
-      ),
-      roots: userFolders,
-      protectedPaths: () => protectedRoots,
-      openPath: async (path) => (await shell.openPath(path)) === '',
-    }),
+    files: filePort,
     mail: createMailPort({ openExternal: (url) => shell.openExternal(url) }),
+    families: [hiveTools.family],
     // A web address, a file or a mail draft that a task opens is opened by the program the user chose for it, and the
     // rules for apps are held to that program: Windows is asked which one it is before Guardian is.
     handlers,

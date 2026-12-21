@@ -76,6 +76,8 @@ export function buildGallery(commands: readonly AnyCommandModule[]): GalleryCard
   return GROUP_ORDER.flatMap(([group, title]) => {
     const members = commands
       .filter((command) => command.group === group)
+      // A command that answers what another one showed has nothing to say that stands alone: it is not in the list.
+      .filter((command) => command.examples.length > 0)
       .sort((a, b) => a.number - b.number)
       .map((command) => ({
         title: command.title,

@@ -14,6 +14,7 @@ import {
   FILE_KIND_NAMES,
   type FileKindName,
 } from './fileKinds';
+import { stripHidden } from '../../guardian/text';
 
 export interface FileQuery {
   /** The words that the name must hold, all of them (lower case, at most `MAX_WORDS`). */
@@ -35,6 +36,68 @@ export interface FileQuery {
   root?: string;
 }
 
+/** What a request may be given besides its words: each is optional, and each replaces (or adds to) what the words came to. */
+export interface FileFilters {
+  kind?: FileKindName;
+  /** The name of a folder to look in: `downloads`. */
+  folder?: string;
+  /** A day, as `2026-11-02`: a file changed on that day or later. */
+  changedAfter?: string;
+  /** A day, as `2026-11-02`: a file changed before that day began. */
+  changedBefore?: string;
+  largerThanMB?: number;
+  smallerThanMB?: number;
+  only?: 'files' | 'folders';
+}
+
+/** The start of a day written `2026-11-02`, in the time zone of the PC, or undefined for what is no day of the calendar. */
+function startOfWrittenDay(text: string | undefined): number | undefined {
+  const parts = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text ?? '');
+  if (parts === null) return undefined;
+  const [year, month, date] = [Number(parts[1]), Number(parts[2]), Number(parts[3])];
+  const day = new Date(year, month - 1, date);
+  // A day that the calendar does not have (the 31st of February) rolls over into another: it is no day.
+  return day.getFullYear() === year && day.getMonth() === month - 1 && day.getDate() === date
+    ? day.getTime()
+    : undefined;
+}
+
+/** A request with filters applied to it, as a request of its own: the one that it was given is left as it was. */
+export function refineFileQuery(query: FileQuery, filters: FileFilters): FileQuery {
+  const refined: FileQuery = {
+    ...query,
+    words: [...query.words],
+    kinds: [...query.kinds],
+    extensions: [...query.extensions],
+  };
+  if (filters.kind !== undefined) {
+    if (!refined.kinds.includes(filters.kind)) refined.kinds.push(filters.kind);
+    for (const extension of extensionsOfKind(filters.kind)) {
+      if (!refined.extensions.includes(extension)) refined.extensions.push(extension);
+    }
+  }
+  if (filters.folder !== undefined) refined.root = filters.folder;
+  const after = startOfWrittenDay(filters.changedAfter);
+  if (after !== undefined) refined.modifiedAfter = after;
+  const before = startOfWrittenDay(filters.changedBefore);
+  if (before !== undefined) refined.modifiedBefore = before;
+  if (filters.largerThanMB !== undefined) refined.minBytes = Math.round(filters.largerThanMB * MB);
+  if (filters.smallerThanMB !== undefined) {
+    refined.maxBytes = Math.round(filters.smallerThanMB * MB);
+  }
+  if (filters.only !== undefined) refined.include = filters.only;
+  // A kind, an extension or a size is a thing that only a file has.
+  if (
+    refined.extensions.length > 0 ||
+    refined.minBytes !== undefined ||
+    refined.maxBytes !== undefined
+  ) {
+    refined.include = 'files';
+  }
+  return refined;
+}
+
+/** What a request may come to at most: no more words than this, none longer than this. */
 export const MAX_WORDS = 8;
 export const MAX_WORD_CHARS = 40;
 const MAX_INPUT_CHARS = 400;
@@ -500,7 +563,7 @@ const ROOT =
 /** What the words of a request come to. Never throws, whatever it is given. */
 export function parseFileQuery(raw: string, now: Date): FileQuery {
   const query = emptyFileQuery();
-  let text = ` ${raw.normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim().slice(0, MAX_INPUT_CHARS)} `;
+  let text = ` ${stripHidden(raw).normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim().slice(0, MAX_INPUT_CHARS)} `;
 
   text = sizes(query)(text);
   text = times(query, now)(text);
@@ -581,10 +644,27 @@ export interface FileEntry {
   modifiedAt: number;
 }
 
+/** Names that have nothing to fold: printable ASCII is only put in lower case. */
+const PRINTABLE_ASCII = /^[ -~]*$/;
+
+/**
+ * A text as names and requests are compared: in lower case, composed in one way, and without the accents of Latin letters, so that "cafe" finds
+ * "Café" and a name that a disk keeps in pieces (an e, and the accent after it) is found by the letter that is typed. Letters of other scripts keep
+ * their marks: "й" is not "и", and another vowel sign of Hindi is another word.
+ */
+export function foldName(text: string): string {
+  const lower = text.toLowerCase();
+  if (PRINTABLE_ASCII.test(lower)) return lower;
+  return lower
+    .normalize('NFD')
+    .replace(/(\p{Script=Latin})\p{M}+/gu, '$1')
+    .normalize('NFKC');
+}
+
 /** Whether a name has every word of the request and, when the request names extensions, one of them. */
 export function matchesName(query: FileQuery, name: string): boolean {
-  const lower = name.toLowerCase();
-  if (!query.words.every((word) => lower.includes(word))) return false;
+  const folded = foldName(name);
+  if (!query.words.every((word) => folded.includes(foldName(word)))) return false;
   if (query.extensions.length === 0) return true;
   const extension = extensionOfFileName(name);
   return extension !== null && query.extensions.includes(extension);
@@ -625,15 +705,16 @@ export function matchesFileQuery(query: FileQuery, entry: FileEntry): boolean {
 /** How well a name answers the words of a request: the whole name, then its beginning, then each word that stands as a word of its own. */
 export function rankName(query: Pick<FileQuery, 'words'>, name: string): number {
   if (query.words.length === 0) return 0;
-  const lower = name.toLowerCase();
+  const lower = foldName(name);
+  const words = query.words.map(foldName);
   const stem =
     lower.includes('.') && extensionOfFileName(name) !== null
       ? lower.slice(0, lower.lastIndexOf('.'))
       : lower;
   let score = 0;
-  if (stem.replace(/[\s._-]+/g, ' ').trim() === query.words.join(' ')) score += 4;
-  if (lower.startsWith(query.words[0] ?? '')) score += 2;
-  for (const word of query.words) {
+  if (stem.replace(/[\s._-]+/g, ' ').trim() === words.join(' ')) score += 4;
+  if (lower.startsWith(words[0] ?? '')) score += 2;
+  for (const word of words) {
     const at = lower.indexOf(word);
     if (at === 0 || (at > 0 && !/[\p{L}\p{N}]/u.test(lower[at - 1] ?? ''))) score += 1;
   }
