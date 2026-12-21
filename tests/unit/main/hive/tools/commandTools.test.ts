@@ -779,6 +779,14 @@ describe('a step that sends words to a service on the internet, or keeps them', 
     expect(gate.audit ?? gate.summary).toBe('Save a note');
   });
 
+  // p5 delta code review, #10 (P1): the text of a note is all of what the step does, and the question must show it whole or the step is not asked about (see the gate).
+  it('says that the text of a note is the whole of what the step does, and no other tool of the commands says it', () => {
+    expect(gateOf('add_note', { text: 'my sister lives at 5 Elm Road' }).detailIsWhole).toBe(true);
+    expect(gateOf('list_notes', {}).detailIsWhole).toBeUndefined();
+    expect(gateOf('delete_last_note', {}).detailIsWhole).toBeUndefined();
+    expect(gateOf('get_weather', { place: '5 Elm Road' }).detailIsWhole).toBeUndefined();
+  });
+
   it('marks as a look-up on the internet only the kind that is one, and no sum, unit or time', () => {
     const kinds = Object.entries(ACTION_CATALOG)
       .filter(([, spec]) => 'network' in spec && spec.network === true)

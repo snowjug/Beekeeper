@@ -21,12 +21,13 @@ const MIN_AHEAD_MS = 5_000;
 function request(
   kind: ActionKind,
   summary: string,
-  extra: { detail?: string; audit?: string; target?: ActionTarget } = {},
+  extra: { detail?: string; detailIsWhole?: true; audit?: string; target?: ActionTarget } = {},
 ): GateRequest {
   return {
     kind,
     summary,
     ...(extra.detail === undefined ? {} : { detail: extra.detail }),
+    ...(extra.detailIsWhole === undefined ? {} : { detailIsWhole: extra.detailIsWhole }),
     ...(extra.audit === undefined ? {} : { audit: extra.audit }),
     ...(extra.target === undefined ? {} : { target: extra.target }),
   };
@@ -430,7 +431,12 @@ const addNote = defineTool({
     'Save a note for the user, a few lines of text at most, so that they can find it later.',
   args: z.object({ text: paragraph(1000) }).strict(),
   plan: ({ text }) =>
-    plan('notes', { action: 'add', text }, request('note.write', 'Save a note', { detail: text })),
+    plan(
+      'notes',
+      { action: 'add', text },
+      // The text of the note is all of what the step does: the question shows it whole, or does not ask (the gate).
+      request('note.write', 'Save a note', { detail: text, detailIsWhole: true }),
+    ),
 });
 
 const listNotes = defineTool({

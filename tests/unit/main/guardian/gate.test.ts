@@ -633,6 +633,85 @@ describe('a step that needs the human', () => {
     expect(prompt?.detail).not.toContain('\u0000');
   });
 
+  // p5 delta code review, #10 (P1): the question cut the middle of a long text to fit under what Guardian itself says (600 characters in all), and a note of 980 characters with an address in the middle was saved
+  // when the user clicked Allow on a question that did not show it. A step that says that its detail is the whole of what it does (a note) is not asked about when the question cannot show it whole: it is not done.
+  describe('a step whose detail is all of what it does', () => {
+    const note = (text: string): GateRequest => ({
+      kind: 'note.write',
+      summary: 'Save a note',
+      detail: text,
+      detailIsWhole: true,
+    });
+
+    /** How many characters of detail the question has room for, as the question that is asked says it (what Guardian says takes the rest of the 600). */
+    async function roomOf(): Promise<number> {
+      const { guardian, approvals } = setup();
+      approvals.autoAnswer = 'declined';
+      const task = guardian.beginTask({ taskId: 'probe', actor: 'queen' });
+      await task.authorize(note('x'));
+      const detail = approvals.asked[0]?.prompt.detail ?? '';
+      return 600 - (Array.from(detail).length - 2) - 1;
+    }
+
+    it('is asked about with the whole of the text when it fits, up to the last character of the room', async () => {
+      const room = await roomOf();
+      expect(room).toBeGreaterThan(100);
+      const { guardian, approvals } = setup();
+      approvals.autoAnswer = 'declined';
+      const task = guardian.beginTask({ taskId: 't', actor: 'queen' });
+      const text = `${'a'.repeat(room - 1)}b`;
+      await task.authorize(note(text));
+      expect(approvals.asked).toHaveLength(1);
+      expect(approvals.asked[0]?.prompt.detail).toContain(text);
+      expect(approvals.asked[0]?.prompt.detail).not.toContain('\u2026');
+    });
+
+    it('is not asked about, and is not done, when the text is one character more than the room: the middle is never hidden', async () => {
+      const room = await roomOf();
+      const { guardian, approvals, summary } = setup();
+      const task = guardian.beginTask({ taskId: 't', actor: 'queen' });
+      const execute = vi.fn(() => Promise.resolve('saved'));
+      const result = await task.run(note('a'.repeat(room + 1)), execute);
+      expect(result).toMatchObject({ status: 'denied', decision: { code: 'too-long-to-show' } });
+      expect(approvals.asked).toHaveLength(0);
+      expect(execute).not.toHaveBeenCalled();
+      // The audit log says that it was refused and why (after the question that it would have asked), and what the note said is not in it.
+      const lines = summary();
+      expect(lines).toHaveLength(3);
+      expect(lines.at(-1)).toBe('decision note.write deny too-long-to-show');
+    });
+
+    it('is not asked about when a long note hides an address in its middle, as it did', async () => {
+      const { guardian, approvals, entries } = setup();
+      const task = guardian.beginTask({ taskId: 't', actor: 'queen' });
+      const text = `${'My notes for the day. '.repeat(20)}The key is under the mat at 5 Elm Road. ${'More notes. '.repeat(30)}`;
+      expect(Array.from(text).length).toBeGreaterThan(700);
+      const result = await task.authorize(note(text));
+      expect(result).toMatchObject({ status: 'denied', decision: { code: 'too-long-to-show' } });
+      expect(approvals.asked).toHaveLength(0);
+      expect(JSON.stringify(entries())).not.toContain('Elm Road');
+    });
+
+    it('tells the model why in the words of the refusal, so that it can write a shorter one', async () => {
+      const { guardian } = setup();
+      const task = guardian.beginTask({ taskId: 't', actor: 'queen' });
+      const result = await task.authorize(note('a'.repeat(900)));
+      expect(result).toMatchObject({
+        status: 'denied',
+        decision: { message: expect.stringContaining('shorter') as string },
+      });
+    });
+
+    it('is a step like any other when it does not say so: a long detail is cut in the middle, as it was, and the question is asked', async () => {
+      const { guardian, approvals } = setup();
+      approvals.autoAnswer = 'declined';
+      const task = guardian.beginTask({ taskId: 't', actor: 'queen' });
+      await task.authorize({ kind: 'note.write', summary: 'Save a note', detail: 'a'.repeat(900) });
+      expect(approvals.asked).toHaveLength(1);
+      expect(approvals.asked[0]?.prompt.detail).toContain('\u2026');
+    });
+  });
+
   it('checks again after the answer: a hard no that came meanwhile still wins', async () => {
     const { guardian, approvals, change, summary } = setup();
     approvals.onAsk = (asked) => {

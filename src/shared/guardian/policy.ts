@@ -278,6 +278,11 @@ const requestShape = {
    */
   audit: z.string().trim().min(1).max(120).optional(),
   detail: z.string().max(2000).optional(),
+  /**
+   * Set by a tool whose `detail` is the whole of what the step does (the text of a note): the question must show it whole, and a step whose detail it cannot show whole
+   * is not asked about and is not done (`too-long-to-show`). A detail that is only more about the step (a place that a look-up sends, a command line) is cut to fit.
+   */
+  detailIsWhole: z.literal(true).optional(),
   target: ActionTargetSchema.optional(),
 };
 
@@ -329,6 +334,8 @@ export const DECISION_MESSAGES = {
   'password-field': 'Beekeeper never types into a password field.',
   'own-window': 'Beekeeper never works its own windows: the bar, a question or the settings.',
   'invalid-request': 'The request was malformed, so it was dropped.',
+  'too-long-to-show':
+    'This step carries more text than a question can show whole, so Beekeeper did not ask and did not do it. Say it again with a shorter text.',
   'audit-failed': 'The audit log could not be written, so Beekeeper did not act.',
 } as const;
 

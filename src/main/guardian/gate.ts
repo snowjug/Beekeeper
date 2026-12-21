@@ -18,7 +18,7 @@ import {
   type DecisionCode,
   type GuardianSettings,
 } from '@shared/guardian/policy';
-import { singleLine, singleLineEnds } from '@shared/guardian/text';
+import { singleLine, singleLineCut, singleLineEnds } from '@shared/guardian/text';
 import { silentLogger, type Logger } from '@shared/logger';
 import type { AuditSink } from './audit';
 import { decide } from './policy';
@@ -42,6 +42,8 @@ export interface GateRequest {
    */
   audit?: string;
   detail?: string;
+  /** The detail is the whole of what the step does (the text of a note): see `GateRequestSchema`. */
+  detailIsWhole?: true;
   target?: ActionTarget;
 }
 
@@ -211,6 +213,30 @@ function saidEverything(asked: Decision, now: Decision): boolean {
   );
 }
 
+/** What Guardian itself says in a question: it comes first and whole. */
+function saysOf(decision: Decision): string {
+  return [
+    decision.message,
+    ...decision.warnings,
+    ...(decision.capability === undefined ? [] : [CAPABILITY_NOTES[decision.capability]]),
+  ].join(' ');
+}
+
+/** How many characters of what the tool says of the step the question has room for: what is left of the question under what Guardian itself says. */
+function roomFor(decision: Decision): number {
+  return DETAIL_CHARS - Array.from(saysOf(decision)).length - 1;
+}
+
+/**
+ * Whether the question shows all of what the step does, when the tool says that its detail is that (the text of a note): a text that the question cuts (to fit under what
+ * Guardian itself says) is a text that the user is not shown whole, and the cut is in the middle. A permission question shows no detail at all, and a step that is not
+ * about one text is not asked about here.
+ */
+function showsWhole(action: ActionRequest, decision: Decision): boolean {
+  if (action.detail === undefined || action.detailIsWhole !== true) return true;
+  return !singleLineCut(action.detail, roomFor(decision)).cut;
+}
+
 function promptFor(action: ActionRequest, decision: Decision): ApprovalPrompt {
   // A look that needs a permission is a question about the permission. A step that needs one and asks anyway (a paste
   // that is risky on its own) is a question about the step, which says that the permission goes with it.
@@ -224,12 +250,8 @@ function promptFor(action: ActionRequest, decision: Decision): ApprovalPrompt {
   }
   // What Guardian itself says comes first and whole. What the tool says of the step takes the room that is left, and a
   // text that is longer than that is cut in the middle: its end is what a long text can hide a request in.
-  const says = [
-    decision.message,
-    ...decision.warnings,
-    ...(decision.capability === undefined ? [] : [CAPABILITY_NOTES[decision.capability]]),
-  ].join(' ');
-  const room = DETAIL_CHARS - Array.from(says).length - 1;
+  const says = saysOf(decision);
+  const room = roomFor(decision);
   const detail = [
     says,
     ...(action.detail === undefined ? [] : [singleLineEnds(action.detail, room)]),
@@ -494,6 +516,21 @@ class Task implements GuardTask {
   }
 
   private async askOnce(action: ActionRequest, decision: Decision): Promise<GateOutcome> {
+    // The question must show all of what the step does when the tool says that this is its detail: a text that it cannot show whole is not asked about, and is not done.
+    // A permission question shows no detail and is no question about the text, so it is asked as it was.
+    if (decision.code !== 'capability-ask' && !showsWhole(action, decision)) {
+      const refusal = synthetic('too-long-to-show', decision.risk);
+      const audited = this.record({
+        type: 'decision',
+        kind: action.kind,
+        verdict: 'deny',
+        code: refusal.code,
+        risk: refusal.risk,
+        summary: action.audit ?? action.summary,
+      });
+      if (!audited) return { status: 'denied', decision: synthetic('audit-failed', decision.risk) };
+      return { status: 'denied', decision: refusal };
+    }
     const handle = this.deps.approvals.ask(promptFor(action, decision));
     const aborted = whenAborted(this.signal);
     this.notifyWaiting(true);
