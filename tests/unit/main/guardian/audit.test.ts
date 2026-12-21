@@ -112,13 +112,16 @@ describe('appending', () => {
     expect(plain.detail).toBe('Open Notepad');
   });
 
-  it('redacts secrets in what the program wrote itself (its note), drops hidden characters from it and shortens long text', () => {
+  it('keeps what the program wrote itself (its note) unless it looks like a secret, and then as a label, drops hidden characters from it and shortens long text', () => {
     const { log } = setup();
     const entry = log.append({
       type: 'decision',
       note: 'Bearer abcdefghijklmnopqrstuvwxyz0123456789',
     });
-    expect(entry.note).toBe('Bearer [redacted]');
+    expect(entry.note).toMatch(WITHHELD);
+    expect(entry.note).not.toContain('abcdefghijklmnop');
+    const plain = log.append({ type: 'decision', note: 'autonomy ask -> auto; read-only on' });
+    expect(plain.note).toBe('autonomy ask -> auto; read-only on');
     const long = log.append({
       type: 'decision',
       note: `${'x'.repeat(200)}\u202e\u200b${'y'.repeat(400)}`,
@@ -126,6 +129,17 @@ describe('appending', () => {
     expect(long.note).toHaveLength(300);
     expect(long.note?.endsWith('\u2026')).toBe(true);
     expect(long.note).not.toMatch(/[\u202e\u200b]/);
+  });
+
+  it('keeps the kind of a step as a name is kept: as it is when its shape is plain, and as a label when it is not', () => {
+    const { log } = setup();
+    expect(log.append({ type: 'decision', kind: 'credential.enter' }).kind).toBe(
+      'credential.enter',
+    );
+    expect(log.append({ type: 'decision', kind: 'input.click' }).kind).toBe('input.click');
+    const odd = log.append({ type: 'decision', kind: 'p&#x61;ssword=hunter2' });
+    expect(odd.kind).toMatch(WITHHELD);
+    expect(JSON.stringify(odd)).not.toContain('hunter2');
   });
 
   it('does not put a secret back together by taking its hidden characters out afterwards', () => {
@@ -139,10 +153,8 @@ describe('appending', () => {
       for (const field of ['summary', 'detail', 'note'] as const) {
         const { log, storage } = setup();
         const entry = log.append({ type: 'decision', [field]: sample });
-        // The words of a person are kept as a label; what the program wrote itself is read for a secret.
-        if (field === 'note')
-          expect(entry[field], `${field} ${JSON.stringify(sample)}`).toContain('[redacted]');
-        else expect(entry[field], `${field} ${JSON.stringify(sample)}`).toMatch(WITHHELD);
+        // The words of a person are kept as a label, and so is what the program wrote itself when it looks like a secret.
+        expect(entry[field], `${field} ${JSON.stringify(sample)}`).toMatch(WITHHELD);
         const onDisk = [...storage.files.values()].join('');
         expect(onDisk).not.toMatch(/NotARealCredential|AbCdEfGh|IjKlMnOpQr/);
       }

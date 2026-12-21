@@ -3,7 +3,7 @@
  * settings writes when it edits a memory (`MemoryStore.edit`) and for the text of a record (`forTheRecord`), so that the same words are refused by all of them.
  */
 import { namesSecret } from '../hive/ui';
-import { redactString } from '../redact';
+import { looksSecret } from '../looksSecret';
 import { asMatched } from './text';
 
 /**
@@ -18,7 +18,5 @@ const CREDENTIAL_KEY =
  * of a token, an account key, a value that sits beside the name of a credential).
  */
 export function holdsSecret(words: string): boolean {
-  return (
-    namesSecret(words) || CREDENTIAL_KEY.test(asMatched(words)) || redactString(words) !== words
-  );
+  return namesSecret(words) || CREDENTIAL_KEY.test(asMatched(words)) || looksSecret(words);
 }

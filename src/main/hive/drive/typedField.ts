@@ -20,7 +20,7 @@
  * that is declined, denied or never done leaves no trace.
  */
 import { asMatched, asRead } from '@shared/guardian/text';
-import { redactString } from '@shared/redact';
+import { looksSecret } from '@shared/looksSecret';
 
 /** What one step does to the field. */
 export type FieldEdit =
@@ -57,8 +57,6 @@ const MAX_CHARACTER_UNITS = 8;
 const PLAIN = /^[\x20-\x7e]$/;
 const LETTER = /^[a-z]$/;
 const DIGIT = /^[0-9]$/;
-
-const looksSecret = (text: string): boolean => redactString(text) !== text;
 
 /**
  * Text without what could stand between the pieces of a secret and be deleted: spaces, dots, every sign but - _ = :. The

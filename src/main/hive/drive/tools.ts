@@ -32,7 +32,7 @@ import {
   type Shape,
   type WindowInfo,
 } from '@shared/hive/drive';
-import { redactString } from '@shared/redact';
+import { looksSecret } from '@shared/looksSecret';
 import { statusCard } from '../../commands/lib/status';
 import type { AnyCommandModule, RunContext } from '../../commands/types';
 import type { GateRequest } from '../../guardian/gate';
@@ -1468,16 +1468,16 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
     description: `Type text where the keyboard focus is (click the field first). It is typed exactly as given, spaces and line breaks too (a line break presses Enter). At most ${MAX_TYPED_CHARS} characters. Never type a password, a key or any other secret: the user does that.`,
     args: z.object({ text: literal(MAX_TYPED_CHARS) }).strict(),
     step: ({ text }) =>
-      redactString(text) === text
-        ? {
+      looksSecret(text)
+        ? 'That text looks like a password or a key. Never type secrets: the user types them.'
+        : {
             action: { type: 'type', text },
             kind: 'input.type',
             summary: `Type "${shorten(text)}"${keyWords(text)}`,
             detail: text,
             edit: { kind: 'type', text },
             done: 'Typed it.',
-          }
-        : 'That text looks like a password or a key. Never type secrets: the user types them.',
+          },
   });
 
   const pressKeys = actionTool({

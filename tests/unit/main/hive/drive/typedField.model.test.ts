@@ -7,7 +7,7 @@
  * been about, found one case at a time.
  */
 import { describe } from 'vitest';
-import { redactString } from '@shared/redact';
+import { looksSecret } from '@shared/looksSecret';
 import { editOfChord, TypedField, type FieldEdit } from '@main/hive/drive/typedField';
 import { property, type Random } from '../../../support/property';
 
@@ -371,8 +371,6 @@ function operation(random: Random): Operation {
     happens: effect,
   };
 }
-
-const looksSecret = (text: string): boolean => redactString(text) !== text;
 
 describe('a step that makes the text of a box look like a key is refused or asked about, whatever came before', () => {
   property(

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { namesSecret } from '@shared/hive/ui';
 import { isMemoryText } from '@shared/memory/types';
-import { redactString } from '@shared/redact';
+import { looksSecret } from '@shared/looksSecret';
 import { forgetExactWords, parseMemoryRequest } from '../../../../src/main/memory/grammar';
 
 describe('parseMemoryRequest: remembering', () => {
@@ -467,7 +467,7 @@ describe('parseMemoryRequest: whatever is said', () => {
           if (parsed.type === 'remember') {
             expect(isMemoryText(parsed.text, 10_000)).toBe(true);
             expect(namesSecret(parsed.text)).toBe(false);
-            expect(redactString(parsed.text)).toBe(parsed.text);
+            expect(looksSecret(parsed.text)).toBe(false);
             expect(parsed.text).not.toMatch(/[;?]/);
           } else if (parsed.type === 'not-understood') {
             // A refusal holds no part of what was said.

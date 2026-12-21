@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { redactString } from '@shared/redact';
+import { looksSecret } from '@shared/looksSecret';
 import {
   editOfChord,
   MAX_FIELD_CHARS,
@@ -752,9 +752,7 @@ describe('a selection in a field', () => {
     expect(field.check(next)).toBeNull();
     expect(field.untracked(next)).toBe(true);
     // The field as it is: the colon is gone, and the twelve make it a key. Only the question stands in the way.
-    expect(redactString(`sk-y${'x'.repeat(4)}${'x'.repeat(12)}`)).not.toBe(
-      `sk-y${'x'.repeat(4)}${'x'.repeat(12)}`,
-    );
+    expect(looksSecret(`sk-y${'x'.repeat(4)}${'x'.repeat(12)}`)).toBe(true);
   });
 
   it.each([
@@ -1086,7 +1084,7 @@ describe('a function key', () => {
   it('may put text in that is not followed: what is typed after it asks, though the field was empty when it was pressed', () => {
     // What the field really holds is what makes a key; it is not what is followed.
     const real = `${STAMP}${HEX_28}`;
-    expect(redactString(real)).not.toBe(real);
+    expect(looksSecret(real)).toBe(true);
 
     const field = new TypedField();
     const f5 = editOfChord(['f5']) ?? LOST;
@@ -1173,7 +1171,7 @@ describe('for any steps that can be followed, the field never holds a key that w
         if (field.check(edit) !== null) continue;
         field.apply(edit);
         truth.do(edit);
-        if (redactString(truth.text) !== truth.text) {
+        if (looksSecret(truth.text)) {
           throw new Error(`The field holds a secret: ${JSON.stringify(truth.text)}`);
         }
       }

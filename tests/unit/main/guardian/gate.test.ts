@@ -547,6 +547,29 @@ describe('a step the policy denies', () => {
     });
   });
 
+  it.each([
+    ['a request that names a kind that Guardian does not know', {}, 'unknown-kind'],
+    ['a request that is not a request at all', { summary: '  ' }, 'invalid-request'],
+  ])(
+    'does not write what %s calls its kind into the audit log as it is when it is not plain: the kind is the words of a model',
+    async (_what, change, code) => {
+      const { guardian, entries } = setup(allowNotepad);
+      const task = guardian.beginTask({ taskId: 't', actor: 'queen' });
+      const hostile = 'p&#x61;ssword=hunter2 then more';
+      const result = await task.run(
+        { ...click, ...change, kind: hostile } as unknown as GateRequest,
+        () => Promise.resolve(1),
+      );
+      expect(result).toMatchObject({ status: 'denied', decision: { code } });
+      const last = entries().at(-1);
+      expect(last).toMatchObject({ type: 'decision', code });
+      expect(last?.kind).toMatch(
+        /^\[text with structure, \d+ characters, not shown, [0-9a-f]{8}\]$/,
+      );
+      expect(JSON.stringify(entries())).not.toContain('hunter2');
+    },
+  );
+
   it('does not let a request name its own task or agent', async () => {
     const { guardian } = setup(allowNotepad);
     const task = guardian.beginTask({ taskId: 'mine', actor: 'queen' });

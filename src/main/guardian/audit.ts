@@ -18,8 +18,7 @@ import {
 } from '@shared/guardian/audit';
 import { singleLine } from '@shared/guardian/text';
 import { silentLogger, type Logger } from '@shared/logger';
-import { redactString } from '@shared/redact';
-import { forTheRecord } from './record';
+import { forTheName, forTheProgram, forTheRecord } from './record';
 
 export const GENESIS_HASH = '0'.repeat(64);
 
@@ -233,18 +232,25 @@ export function entryHash(entry: Omit<AuditEntry, 'hash'>): string {
 
 /**
  * The fields that hold the words of a person or of a model (what a task was asked, what a step was about): they are kept as they are when everything about them is plain, and as a label when it is not
- * (see `forTheRecord`), so that no syntax of a secret that nobody thought of can leave it in the log. The other fields are the program's own (an id, a kind, a code, a note that it wrote), and are read
- * for what looks like a secret, as they were.
+ * (see `forTheRecord`), so that no syntax of a secret that nobody thought of can leave it in the log. The kind of a step is a name that a model gives it, and it is kept as a name is (`forTheName`: the kinds
+ * that Guardian knows are plain, and one that it does not know is a decision to refuse it, not words to keep). The other fields are the program's own (an id, an actor, a code, a risk, a note that it wrote),
+ * and are read for what looks like a secret (`forTheProgram`): a label when one does.
  */
 const WORDS_FIELDS: ReadonlySet<string> = new Set(['summary', 'detail']);
+const NAME_FIELDS: ReadonlySet<string> = new Set(['kind']);
+
+/** How the record keeps the text of a field. */
+function keptText(field: string, value: string): string {
+  if (WORDS_FIELDS.has(field)) return forTheRecord(value);
+  return NAME_FIELDS.has(field) ? forTheName(value) : forTheProgram(value);
+}
 
 function cleanRecord(record: AuditRecord): AuditRecord {
   const clean: AuditRecord = { type: record.type };
   const text = (field: keyof typeof TEXT_LIMITS): void => {
     const value = record[field];
     if (typeof value === 'string' && value !== '') {
-      const kept = WORDS_FIELDS.has(field) ? forTheRecord(value) : redactString(value);
-      clean[field] = singleLine(kept, TEXT_LIMITS[field]);
+      clean[field] = singleLine(keptText(field, value), TEXT_LIMITS[field]);
     }
   };
   for (const field of Object.keys(TEXT_LIMITS) as Array<keyof typeof TEXT_LIMITS>) text(field);

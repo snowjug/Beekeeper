@@ -1,6 +1,6 @@
 /**
  * What the audit log and the logs keep of a text that a person or a model wrote. It FAILS CLOSED: a text is kept as it is only when everything about it is plain, and anything else is kept as a short
- * label that says that there was a text, how long it was and which digest it has, and nothing of what it said. The deny-list of `redactString` (names that are followed by a value, in the dozens of
+ * label that says that there was a text, how long it was and which digest it has, and nothing of what it said. A deny-list (names that are followed by a value, in the dozens of
  * ways that a value can be written) is a guess at what a secret looks like, and every syntax that it did not think of left the secret in the log; this does not look for secrets. It lets through
  * what cannot be one.
  *
@@ -18,6 +18,7 @@ import { createHmac, randomBytes } from 'node:crypto';
 import { failureForLog } from '@shared/failure';
 import { holdsSecret } from '@shared/guardian/secret';
 import { hasUnseen } from '@shared/guardian/text';
+import { looksSecret } from '@shared/looksSecret';
 
 /** The most characters of a text that are kept as they are: one short line. */
 export const MAX_KEPT_CHARS = 200;
@@ -271,6 +272,14 @@ function labelFor(why: Withheld, text: string): string {
 export function forTheRecord(text: string): string {
   const why = withheldBecause(text);
   return why === null ? text : labelFor(why, text);
+}
+
+/**
+ * What the program writes of itself into a field of an entry (an id, a kind, a code, a note) as the record may keep it: as it is, except when it looks like a secret (`looksSecret`), and then a label. These are fixed
+ * words, and what a person typed into them has been through `forTheRecord` or `forTheName` where it came in: this is a second line, which says yes or no to what a secret looks like, and the log does not rely on it.
+ */
+export function forTheProgram(text: string): string {
+  return looksSecret(text) ? labelFor('secret', text) : text;
 }
 
 /**
