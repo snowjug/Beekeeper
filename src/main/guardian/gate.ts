@@ -42,6 +42,7 @@ import {
 } from './review';
 import type { EmergencyStop, StopScope, StopSource } from './stop';
 import { TaskTree } from './tree';
+import { describeHidden } from './mask';
 import {
   describeScan,
   taints,
@@ -477,12 +478,22 @@ class Task implements GuardTask {
     options: { source: UntrustedSource; label?: string; maxChars?: number },
   ): WrappedContent {
     const nonce = (this.deps.newNonce ?? randomNonce)();
-    const wrapped = wrapUntrusted(content, { ...options, nonce });
+    const wrapped = wrapUntrusted(content, {
+      ...options,
+      nonce,
+      hide: this.deps.settings().hideSecrets,
+    });
     if (wrapped.scan.findings.length > 0) {
       this.record({
         type: 'taint',
         risk: wrapped.scan.severity,
         note: describeScan(wrapped.scan, options.source),
+      });
+    }
+    if (wrapped.hidden !== undefined) {
+      this.record({
+        type: 'system',
+        note: `${options.source}: ${describeHidden(wrapped.hidden.kinds)} from the model`,
       });
     }
     if (taints(wrapped.scan)) this.markTainted();

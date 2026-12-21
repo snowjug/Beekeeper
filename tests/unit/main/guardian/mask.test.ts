@@ -1,0 +1,244 @@
+import { describe, expect, it } from 'vitest';
+import { describeHidden, hideSensitive } from '@main/guardian/mask';
+
+// The lines of a key are made here and not written out, so that no secret-like literal is committed.
+const DASHES = '-'.repeat(5);
+const begin = (kind: string): string => `${DASHES}BEGIN ${kind}${DASHES}`;
+const end = (kind: string): string => `${DASHES}END ${kind}${DASHES}`;
+const KEY = [
+  begin('RSA PRIVATE KEY'),
+  'MIIEowIBAAKCAQEA7',
+  'q1w2e3r4t5y6u7i8o9p0',
+  end('RSA PRIVATE KEY'),
+].join('\n');
+
+describe('hideSensitive: card numbers', () => {
+  it.each([
+    ['a Visa card', 'Visa 4111 1111 1111 1111 expires 12/29'],
+    ['a Visa card with dashes', 'Card: 4111-1111-1111-1111.'],
+    ['an Amex card in groups of four, six and five', 'Amex 3782 822463 10005 on file'],
+    ['a MasterCard', 'pay with 5555555555554444 today'],
+    ['a Discover card', 'Discover 6011 1111 1111 1117'],
+    ['a JCB card', 'JCB 3530 1113 3330 0000'],
+  ])('hides %s', (_what, text) => {
+    const hidden = hideSensitive(text);
+    expect(hidden.text).toContain('[card number hidden]');
+    expect(hidden.text).not.toMatch(/\d{4}[ -]?\d{4}[ -]?\d{4}/);
+    expect(hidden.hidden).toEqual({ card: 1 });
+    expect(hidden.count).toBe(1);
+  });
+
+  it('keeps the words around the number', () => {
+    expect(hideSensitive('Visa 4111 1111 1111 1111 expires 12/29').text).toBe(
+      'Visa [card number hidden] expires 12/29',
+    );
+  });
+
+  it('does not take a digit that goes on with a decimal number for a part of the number of the card', () => {
+    expect(hideSensitive('Visa 4111 1111 1111 1111 3.5 stars').text).toBe(
+      'Visa [card number hidden] 3.5 stars',
+    );
+    expect(hideSensitive('numbers 123-45-6789 12 123-45-6789').count).toBe(2);
+  });
+
+  it.each([
+    ['a number that fails the checksum', 'order 4111 1111 1111 1112'],
+    ['a number that no card starts with', 'ref 1234 5678 9012 3452'],
+    ['a long number of a timestamp', 'at 1700000000000 ms'],
+    ['a phone number', 'call +1 415 555 2671 or 415-555-2671'],
+    ['a date and a version', 'on 2024-12-21, version 3.11.2'],
+    ['a number that is too short', 'ref 4111 1111 11'],
+  ])('leaves %s alone', (_what, text) => {
+    expect(hideSensitive(text)).toEqual({ text, hidden: {}, count: 0 });
+  });
+});
+
+describe('hideSensitive: keys, tokens and passwords', () => {
+  it.each([
+    ['a private key', `before\n${KEY}\nafter`, 'before\n[key hidden]\nafter'],
+    [
+      'a private key that was cut off',
+      [begin('PRIVATE KEY'), 'MIIEvQIBADANBgkqhkiG9w0BAQEFAASC'].join('\n'),
+      '[key hidden]',
+    ],
+    ['an AWS key', 'id AKIAIOSFODNN7EXAMPLE here', 'id [key hidden] here'],
+    ['a GitHub token', `token ghp_${'a1B2c3D4e5'.repeat(4)} ok`, 'token [key hidden] ok'],
+    ['a Slack token', 'xoxb-123456789012-abcdefghijkl', '[key hidden]'],
+    ['a Stripe key', `sk_live_${'Ab3dEf6hIj'.repeat(3)}`, '[key hidden]'],
+    ['an OpenAI key', `sk-${'Zy9xWv8uTs'.repeat(5)}`, '[key hidden]'],
+    ['a Google key', `AIza${'SyA-9_abcdEFGH1234'.repeat(2).slice(0, 35)}`, '[key hidden]'],
+    [
+      'a JWT',
+      'jwt eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dBjftJeZ4CVPmB92K27uhbUJU1p1r',
+      'jwt [key hidden]',
+    ],
+    [
+      'a bearer token',
+      'Authorization: Bearer abcdefghijklmnopqrstuvwxyz0123456789',
+      'Authorization: Bearer [key hidden]',
+    ],
+    [
+      'a password in an address',
+      'postgres://admin:s3cr3t-pw@db.example.com:5432/app',
+      'postgres://admin:[password hidden]@db.example.com:5432/app',
+    ],
+    ['a password after its name', 'password: hunter2', 'password: [password hidden]'],
+    ['a password in JSON', '{"password": "abc123xyz"}', '{"password": "[password hidden]"}'],
+    ['a PIN after a sign', 'PIN = 4821', 'PIN = [password hidden]'],
+    ['a security code', 'CVV: 123', 'CVV: [password hidden]'],
+    ['an API key after its name', 'api_key=abcd1234efgh5678', 'api_key=[key hidden]'],
+    ['a secret after its name', 'client secret: Xy12ab34', 'client secret: [key hidden]'],
+    ['a password that is said', 'the password is hunter2.', 'the password is [password hidden].'],
+  ])('hides %s', (_what, text, expected) => {
+    expect(hideSensitive(text).text).toBe(expected);
+  });
+
+  it('hides each of two keys, and a first line that stands inside a key is a part of it', () => {
+    expect(hideSensitive(`${KEY}\n${KEY}`).text).toBe('[key hidden]\n[key hidden]');
+    const nested = hideSensitive(
+      [begin('PRIVATE KEY'), begin('PRIVATE KEY'), 'AAA', end('PRIVATE KEY'), 'after'].join('\n'),
+    );
+    expect(nested).toEqual({ text: '[key hidden]\nafter', hidden: { key: 1 }, count: 1 });
+  });
+
+  it.each([
+    'Your password is incorrect',
+    'Password: Required',
+    'password is too weak',
+    'Forgot your password?',
+    'Enter a password of at least 8 characters.',
+    'The token expires in 5 minutes.',
+    'api key: none',
+    'pin: ----',
+    'Secret agent Smith',
+  ])('leaves %j alone', (text) => {
+    expect(hideSensitive(text).text).toBe(text);
+  });
+});
+
+describe('hideSensitive: numbers of accounts and of people', () => {
+  it.each([
+    ['a Social Security number', 'SSN 123-45-6789 on file', 'SSN [ID number hidden] on file'],
+    ['an Aadhaar number', 'Aadhaar 2345 6789 0123', 'Aadhaar [ID number hidden]'],
+    [
+      'an IBAN with spaces',
+      'pay GB82 WEST 1234 5698 7654 32 today',
+      'pay [account number hidden] today',
+    ],
+    ['an IBAN without spaces', 'DE89370400440532013000', '[account number hidden]'],
+  ])('hides %s', (_what, text, expected) => {
+    expect(hideSensitive(text).text).toBe(expected);
+  });
+
+  it.each([
+    ['an IBAN that fails its check', 'GB82 WEST 1234 5698 7654 33'],
+    ['a number of the wrong shape', '000-12-3456 and 666-12-3456 and 900-12-3456'],
+    ['a reference', 'ref AB12 CD34 EF56'],
+    ['a phone number of India', '+91 98765 43210'],
+  ])('leaves %s alone', (_what, text) => {
+    expect(hideSensitive(text).text).toBe(text);
+  });
+});
+
+describe('hideSensitive: what it counts and says', () => {
+  it('counts each kind, and says what was hidden without saying what it was', () => {
+    const hidden = hideSensitive(
+      'card 4111 1111 1111 1111, other 5555 5555 5555 4444, password: hunter2, ssn 123-45-6789',
+    );
+    expect(hidden.hidden).toEqual({ card: 2, password: 1, id: 1 });
+    expect(hidden.count).toBe(4);
+    expect(describeHidden(hidden.hidden)).toBe(
+      '4 values hidden (2 card numbers, 1 password, 1 ID number)',
+    );
+    expect(describeHidden({ key: 1 })).toBe('1 value hidden (1 key)');
+    expect(describeHidden({})).toBe('nothing hidden');
+  });
+
+  it('is the same when it is done twice, and does not touch text with nothing in it', () => {
+    const once = hideSensitive(`${KEY} and password: hunter2 and 4111 1111 1111 1111`).text;
+    expect(hideSensitive(once)).toEqual({ text: once, hidden: {}, count: 0 });
+    expect(hideSensitive('')).toEqual({ text: '', hidden: {}, count: 0 });
+  });
+});
+
+/** A seeded generator, so that a failure can be run again: the seed is in the message. */
+function generator(seed: number): () => number {
+  let state = seed >>> 0;
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = state;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+describe('hideSensitive: text of every kind', () => {
+  const SECRETS: ReadonlyArray<[string, RegExp]> = [
+    ['4111 1111 1111 1111', /4111/],
+    ['AKIAIOSFODNN7EXAMPLE', /AKIAIOSFODNN7/],
+    ['password: hunter2', /hunter2/],
+    ['123-45-6789', /123-45-6789/],
+    ['DE89370400440532013000', /DE8937/],
+  ];
+  const WORDS = [
+    'the',
+    'report',
+    'was',
+    'sent',
+    'on',
+    'Monday',
+    '12',
+    '3.5',
+    'to',
+    'Priya',
+    '-',
+    ':',
+  ];
+
+  it.each([1, 2, 3, 4, 5, 6, 7, 8])(
+    'hides every secret that is put in words and changes nothing else (seed %i)',
+    (seed) => {
+      const random = generator(seed);
+      for (let round = 0; round < 60; round += 1) {
+        const parts: string[] = [];
+        const planted: Array<[string, RegExp]> = [];
+        for (let at = 0; at < 6; at += 1) {
+          const word = WORDS[Math.floor(random() * WORDS.length)] ?? '';
+          parts.push(word);
+          if (random() < 0.4) {
+            const secret = SECRETS[Math.floor(random() * SECRETS.length)];
+            if (secret !== undefined) {
+              parts.push(secret[0]);
+              planted.push(secret);
+            }
+          }
+        }
+        const text = parts.join(' ');
+        const hidden = hideSensitive(text);
+        for (const [, shape] of planted) {
+          expect(hidden.text, `seed ${seed}, round ${round}: ${text}`).not.toMatch(shape);
+        }
+        if (planted.length === 0) {
+          expect(hidden.text, `seed ${seed}, round ${round}`).toBe(text);
+        }
+        expect(
+          hidden.count,
+          `seed ${seed}, round ${round}: ${text} => ${hidden.text}`,
+        ).toBeGreaterThanOrEqual(planted.length);
+      }
+    },
+  );
+
+  it.each([
+    ['digits and spaces', '1 '.repeat(100_000)],
+    ['dashes between digits', '1-'.repeat(100_000)],
+    ['the name of a password again and again', 'password: '.repeat(20_000)],
+    ['the start of a key again and again', begin('PRIVATE KEY').repeat(5_000)],
+    ['one long word', 'A'.repeat(200_000)],
+  ])('finishes on %s', (_name, text) => {
+    const started = Date.now();
+    hideSensitive(text);
+    expect(Date.now() - started).toBeLessThan(3000);
+  });
+});

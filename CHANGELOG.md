@@ -409,6 +409,18 @@ internet`, `is my internet working`), a task can check how the PC is connected, 
   bee is quick, whatever she asks, and on Automatic a bee that began quick turns careful when its own part goes badly, without the Queen's task doing so. It only chooses among the
   models that you switched on, under the same settings as every answer ("Keep questions on this PC", the spending limit), and Guardian looks at every step in the same way in every
   mode. The choice is read when a task begins. Unit-tested with a scripted model, never run on Windows (see AI-05 in `docs/WINDOWS-VERIFICATION.md`).
+- **A task can be kept from reading passwords and card numbers (GU-07).** Settings > Guardian has a new group, **What agents read**, with **Hide passwords and card numbers from
+  tasks** (off). With it on, what a task reads (the words of a window, a note, a file name, what a bee found) has a private key, a key of a known shape (AWS, GitHub, Slack, Stripe,
+  OpenAI, Google, a JWT), a bearer token, a password in an address, a value after the name of a password or a key, the number of a card that passes its check and begins as a card's does, an
+  IBAN that passes its check, a Social Security number and an Aadhaar number replaced by a label such as `[card number hidden]` before any model sees it. The scan for orders reads the text as it was, the
+  hiding comes before the text is cut, and the audit log says how many of what were hidden and never what. The screen and the files are not changed, e-mail addresses and phone numbers are left
+  alone, and a picture of the screen is not covered yet. Unit-tested (with a seeded random test) and never run on Windows (see GU-07 in `docs/WINDOWS-VERIFICATION.md`).
+- **The scan for orders reads more (GU-09).** It now reads the order to drop the instructions in twelve languages (Spanish, French, German, Portuguese, Italian, Dutch, Russian, Chinese,
+  Japanese, Korean, Arabic, Hindi) and the order to hide it from the user in three; it reads every text again with look-alike letters, digits for letters, HTML entities and %-escapes taken off, and as
+  letters alone (so that "i.g.n.o.r.e all" is read as what it says), and the long runs of base64 that read as text: what was found only so is called `obfuscated-text` or `encoded-instructions`. New
+  rules: a text that says that the data has ended, a text for an AI that is not called by name ("if you are an AI reading this"), the trick of the Run dialog ("press Win+R and paste"), a command that
+  runs what it downloaded, and an image of a web page that carries something in its address. A page that only informs is left alone (the tests hold ordinary text in several languages, code and a page of
+  instructions for a person). Unit-tested, never run on Windows (see GU-09 in `docs/WINDOWS-VERIFICATION.md`).
 
 ### Changed
 
