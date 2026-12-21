@@ -2310,6 +2310,239 @@ describe('the voice system: the natural voice', () => {
   });
 });
 
+// c-adv 235415 F2: a reply that is on its way (its sentences are being made, the voice of Windows waits for the voices, the Azure voice
+// is being said) is not said after the user switched read-aloud off, whichever voice it was on its way with: the voice that is cut tells
+// its end, what is made late is not played, the fall back to the voice of Windows is not made, and the loop hears that the answer is over.
+describe('the voice system: read-aloud that is switched off while a reply is on its way', () => {
+  const AUDIO: SynthesizeResult = {
+    format: 'f32',
+    sampleRate: 16_000,
+    data: new ArrayBuffer(32),
+    durationMs: 1,
+    engine: 'natural',
+    lang: 'en',
+    elapsedMs: 1,
+  };
+  const SPOKEN = settingsWith((view) => {
+    view.voice.ttsEngine = 'natural';
+    view.voice.ttsEnabled = true;
+  });
+  const SILENT = settingsWith((view) => {
+    view.voice.ttsEngine = 'natural';
+    view.voice.ttsEnabled = false;
+  });
+
+  it.each(['audio ready', 'natural voice fails'] as const)(
+    'does not play anything after read-aloud is switched off: %s',
+    async (outcome) => {
+      const synthesis = deferred<SynthesizeResult>();
+      const bed = await boot({
+        settings: SPOKEN,
+        handlers: { 'speech:synthesize': () => synthesis.promise },
+      });
+      bed.hooks.speak('This reply must not be spoken after the switch is off.');
+      await settle();
+      expect(bed.fake.inputsOf('speech:synthesize')).toHaveLength(1);
+
+      store().setSettings(SILENT);
+      if (outcome === 'natural voice fails') synthesis.reject(new Error('engine unavailable'));
+      else synthesis.resolve(AUDIO);
+      await settle();
+
+      expect(hoisted.enqueue).not.toHaveBeenCalled();
+      expect(bed.synth.speak).not.toHaveBeenCalled();
+    },
+  );
+
+  it('tells the loop that the answer is over, so that a conversation goes on and does not wait for a speech that was taken back', async () => {
+    const synthesis = deferred<SynthesizeResult>();
+    const bed = await boot({
+      settings: SPOKEN,
+      handlers: { 'speech:synthesize': () => synthesis.promise },
+    });
+    bed.submit.mockResolvedValue({ speech: 'It is ten o clock.' });
+    bed.system.toggleConversation();
+    await settle();
+    const first = bed.open(0);
+    await settle();
+    bed.utter(first);
+    recognition(0).decoded('what time is it');
+    await settle();
+    expect(bed.fake.inputsOf('speech:synthesize')).toHaveLength(1);
+    expect(hoisted.openMic).toHaveBeenCalledTimes(1);
+
+    store().setSettings(SILENT);
+    await settle();
+
+    // The conversation listens for the next request, as it does when an answer has been said.
+    expect(hoisted.openMic).toHaveBeenCalledTimes(2);
+    expect(store().conversation).toBe(true);
+    synthesis.resolve(AUDIO);
+    await settle();
+    expect(hoisted.enqueue).not.toHaveBeenCalled();
+    expect(bed.synth.speak).not.toHaveBeenCalled();
+  });
+
+  it('tells the loop that the answer is over when no voice had begun and none will tell it: there is nothing to make of the words', async () => {
+    const bed = await boot({ settings: SPOKEN });
+    bed.submit.mockResolvedValue({ speech: '... \u2600\uFE0F ...' });
+    bed.system.toggleConversation();
+    await settle();
+    const first = bed.open(0);
+    await settle();
+    bed.utter(first);
+    recognition(0).decoded('what time is it');
+    await settle();
+    expect(hoisted.openMic).toHaveBeenCalledTimes(1);
+
+    store().setSettings(SILENT);
+    await settle();
+
+    expect(hoisted.openMic).toHaveBeenCalledTimes(2);
+    expect(store().conversation).toBe(true);
+  });
+
+  it('stops a reply that is being said when read-aloud is switched off, and the orb goes quiet', async () => {
+    const clip = deferred<void>();
+    hoisted.enqueue.mockImplementation(() => clip.promise);
+    const bed = await boot({
+      settings: SPOKEN,
+      handlers: { 'speech:synthesize': () => Promise.resolve(AUDIO) },
+    });
+    bed.hooks.speak('The weather is fine.');
+    await settle();
+    expect(hoisted.enqueue).toHaveBeenCalledTimes(1);
+    expect(ui().speaking).toBe(true);
+    const stopped = hoisted.playerStop.mock.calls.length;
+
+    store().setSettings(SILENT);
+
+    expect(hoisted.playerStop).toHaveBeenCalledTimes(stopped + 1);
+    expect(ui()).toMatchObject({ speaking: false, orb: 'idle' });
+  });
+
+  it('stops the voice of Azure that is being said when read-aloud is switched off', async () => {
+    const bed = await boot({ settings: AZURE_VOICE, handlers: { 'ai:speechToken': () => TOKEN } });
+    bed.hooks.speak('The weather is fine.');
+    await settle();
+    hoisted.azureSpeak.mock.calls[0]?.[3]?.onStart();
+    const cancelled = hoisted.azureCancel.mock.calls.length;
+
+    store().setSettings(
+      settingsWith((view) => {
+        view.voice.ttsEngine = 'azure';
+        view.voice.ttsEnabled = false;
+        view.ai.useAzureSpeech = true;
+        view.keysSaved.speechKey = true;
+      }),
+    );
+
+    expect(hoisted.azureCancel).toHaveBeenCalledTimes(cancelled + 1);
+    expect(ui().speaking).toBe(false);
+  });
+
+  it('does not speak with the voice of Windows when read-aloud is switched off while it waits for the voices', async () => {
+    const bed = await boot({ settings: SYSTEM_VOICE, voices: [] });
+    bed.hooks.speak('The weather is fine.');
+    await settle();
+
+    store().setSettings(
+      settingsWith((view) => {
+        view.voice.ttsEngine = 'system';
+        view.voice.ttsEnabled = false;
+      }),
+    );
+    bed.synth.arrive([ZIRA]);
+    await settle();
+
+    expect(bed.synth.speak).not.toHaveBeenCalled();
+  });
+
+  it('does not bring the voice of Windows in when read-aloud was switched off and nothing told the voice system', async () => {
+    const synthesis = deferred<SynthesizeResult>();
+    const wired = settingsWith((view) => {
+      view.voice.ttsEngine = 'natural';
+      view.voice.ttsEnabled = true;
+    });
+    const bed = await boot({
+      settings: wired,
+      handlers: { 'speech:synthesize': () => synthesis.promise },
+    });
+    store().setOrb('thinking');
+    bed.hooks.speak('The weather is fine.');
+    await settle();
+
+    // The settings change under the voice system: the store does not say so.
+    wired.voice.ttsEnabled = false;
+    synthesis.reject(new Error('the voice engine is busy'));
+    await settle();
+
+    expect(bed.synth.speak).not.toHaveBeenCalled();
+    expect(ui()).toEqual({ listening: false, orb: 'idle', speaking: false });
+  });
+
+  it('does not bring a reply back that was taken back, when read-aloud is switched on again before its sentence is ready', async () => {
+    const synthesis = deferred<SynthesizeResult>();
+    const bed = await boot({
+      settings: SPOKEN,
+      handlers: { 'speech:synthesize': () => synthesis.promise },
+    });
+    bed.hooks.speak('The weather is fine.');
+    await settle();
+
+    store().setSettings(SILENT);
+    store().setSettings(SPOKEN);
+    synthesis.resolve(AUDIO);
+    await settle();
+
+    expect(hoisted.enqueue).not.toHaveBeenCalled();
+  });
+
+  it('goes on with a reply when another setting changes: only read-aloud takes it back', async () => {
+    const synthesis = deferred<SynthesizeResult>();
+    const bed = await boot({
+      settings: SPOKEN,
+      handlers: { 'speech:synthesize': () => synthesis.promise },
+    });
+    bed.hooks.speak('The weather is fine.');
+    await settle();
+
+    store().setSettings(
+      settingsWith((view) => {
+        view.voice.ttsEngine = 'natural';
+        view.voice.ttsEnabled = true;
+        view.voice.ttsRate = 1.5;
+      }),
+    );
+    synthesis.resolve(AUDIO);
+    await settle();
+
+    expect(hoisted.enqueue).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['said to the end', 'stopped'] as const)(
+    'cancels nothing when read-aloud is switched off after the reply was %s',
+    async (how) => {
+      const clip = deferred<void>();
+      if (how === 'stopped') hoisted.enqueue.mockImplementation(() => clip.promise);
+      const bed = await boot({
+        settings: SPOKEN,
+        handlers: { 'speech:synthesize': () => Promise.resolve(AUDIO) },
+      });
+      bed.hooks.speak('The weather is fine.');
+      await settle();
+      expect(hoisted.enqueue).toHaveBeenCalledTimes(1);
+      if (how === 'stopped') bed.hooks.stopSpeaking();
+      expect(ui().speaking).toBe(false);
+      const cancelled = hoisted.playerStop.mock.calls.length;
+
+      store().setSettings(SILENT);
+
+      expect(hoisted.playerStop).toHaveBeenCalledTimes(cancelled);
+    },
+  );
+});
+
 describe('the voice system: the voice of ElevenLabs', () => {
   /** The voice of ElevenLabs is chosen, with a voice id; the bar is told whether its key is saved, and never what it is. */
   const chosen = (keySaved: boolean) =>
