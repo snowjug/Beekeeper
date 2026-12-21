@@ -18,12 +18,13 @@ const NOT_SAVED =
   'Beekeeper could not save that setting to your disk. It is changed for now, and it may go back when Beekeeper is started again. Try again in a moment.';
 
 /**
- * Whether a change is of what restricts what Beekeeper may keep or do: the memory, Guardian, the privacy settings and "keep questions on
- * this PC". A change of these that does not reach the disk is a protection that comes back off, or a memory that comes back on.
+ * Whether a change is of what restricts what Beekeeper may keep or do: the memory, the workflows, Guardian, the privacy settings and "keep questions on
+ * this PC". A change of these that does not reach the disk is a protection that comes back off, or a memory or a workflow that comes back on.
  */
 function restricts(patch: SettingsPatch): boolean {
   return (
     patch.memory !== undefined ||
+    patch.workflows !== undefined ||
     patch.guardian !== undefined ||
     patch.privacy !== undefined ||
     patch.ai?.localOnly !== undefined

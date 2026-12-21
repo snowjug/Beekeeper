@@ -174,6 +174,16 @@ export const MemorySchema = z.object({
   useWithCloud: z.boolean().default(false),
 });
 
+/**
+ * The workflows of Beekeeper (steps that you saved, which run when you click Run), all of which are off until you turn them on. `history` keeps what each run came to
+ * (the outcome of each step and how long it took, never a word of the workflow), and `offers` lets a schedule that you made offer a workflow in the bar: it never runs one.
+ */
+export const WorkflowsSchema = z.object({
+  enabled: z.boolean().default(false),
+  history: z.boolean().default(false),
+  offers: z.boolean().default(false),
+});
+
 export const SettingsSchema = z.object({
   general: GeneralSchema.prefault({}),
   voice: VoiceSchema.prefault({}),
@@ -187,6 +197,7 @@ export const SettingsSchema = z.object({
   updates: UpdatesSchema.prefault({}),
   onboarding: OnboardingSchema.prefault({}),
   memory: MemorySchema.prefault({}),
+  workflows: WorkflowsSchema.prefault({}),
 });
 
 export type Settings = z.infer<typeof SettingsSchema>;
@@ -205,6 +216,7 @@ export const SETTINGS_SECTIONS = [
   'updates',
   'onboarding',
   'memory',
+  'workflows',
 ] as const satisfies readonly SettingsSection[];
 
 export const DEFAULT_SETTINGS: Settings = SettingsSchema.parse({});
@@ -237,6 +249,7 @@ export const SettingsPatchSchema = z
     updates: patchOf(UpdatesSchema).optional(),
     onboarding: patchOf(OnboardingSchema).optional(),
     memory: patchOf(MemorySchema).optional(),
+    workflows: patchOf(WorkflowsSchema).optional(),
   })
   .strict() as unknown as z.ZodType<SettingsPatch, SettingsPatch>;
 

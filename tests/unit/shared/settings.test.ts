@@ -3,6 +3,7 @@ import {
   applySettingsPatch,
   DEFAULT_SETTINGS,
   parseStoredSettings,
+  SETTINGS_SECTIONS,
   SettingsPatchSchema,
   SettingsSchema,
 } from '@shared/settings';
@@ -29,6 +30,10 @@ describe('defaults', () => {
 
   it('are a complete, valid settings object', () => {
     expect(SettingsSchema.safeParse(DEFAULT_SETTINGS).success).toBe(true);
+  });
+
+  it('are listed section by section, so that the checks that go over every section (what a window is given, what can be changed) leave none out', () => {
+    expect([...SETTINGS_SECTIONS].sort()).toEqual(Object.keys(SettingsSchema.shape).sort());
   });
 });
 
@@ -103,6 +108,48 @@ describe('the switch that lets a cloud model use the memories', () => {
       enabled: false,
       useWithCloud: true,
     });
+  });
+});
+
+describe('the switches of the workflows', () => {
+  const OFF = { enabled: false, history: false, offers: false };
+
+  it('are all off by default, and in a settings file that was written before there were any', () => {
+    expect(DEFAULT_SETTINGS.workflows).toEqual(OFF);
+    expect(parseStoredSettings({ general: { theme: 'dark' } }).workflows).toEqual(OFF);
+  });
+
+  it('are kept as they were written, each on its own, and are off when what was written is not a switch', () => {
+    expect(parseStoredSettings({ workflows: { enabled: true, history: true } }).workflows).toEqual({
+      enabled: true,
+      history: true,
+      offers: false,
+    });
+    expect(parseStoredSettings({ workflows: { offers: true } }).workflows).toEqual({
+      enabled: false,
+      history: false,
+      offers: true,
+    });
+    expect(
+      parseStoredSettings({ workflows: { enabled: 'yes', history: 1, offers: null } }).workflows,
+    ).toEqual(OFF);
+  });
+
+  it('are set by a patch that names one, which leaves the others as they are, and are refused a value that is no switch', () => {
+    const on = { ...DEFAULT_SETTINGS, workflows: { enabled: true, history: true, offers: true } };
+    const patch = SettingsPatchSchema.parse({ workflows: { history: false } });
+    expect(patch).toEqual({ workflows: { history: false } });
+    expect(applySettingsPatch(on, patch).workflows).toEqual({
+      enabled: true,
+      history: false,
+      offers: true,
+    });
+    expect(applySettingsPatch(DEFAULT_SETTINGS, patch)).toEqual(DEFAULT_SETTINGS);
+    for (const bad of [{ enabled: 1 }, { history: 'yes' }, { offers: null }]) {
+      expect(SettingsPatchSchema.safeParse({ workflows: bad }).success, JSON.stringify(bad)).toBe(
+        false,
+      );
+    }
   });
 });
 

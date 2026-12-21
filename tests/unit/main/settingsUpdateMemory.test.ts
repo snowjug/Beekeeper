@@ -170,6 +170,7 @@ describe('settings:update, over the real store of the settings', () => {
     ['Guardian', { guardian: { readOnly: true } }],
     ['the privacy settings', { privacy: { saveHistory: false } }],
     ['keeping questions on this PC', { ai: { localOnly: true } }],
+    ['the workflows', { workflows: { enabled: true } }],
   ])(
     'holds a change of %s to the same: it is written before the page is told, or the page is told that it was not',
     async (_name, patch) => {
