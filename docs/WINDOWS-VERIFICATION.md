@@ -1106,12 +1106,12 @@ Needs what the Queen needs (see "HiveDrive: tasks of the Queen"): a model that c
 Guardian is on "Ask every time".
 
 1. With the memory on, tell it `remember that my sister is called Maya`. With a model on this PC as the only model (Settings > AI >
-   **Local models only** on), ask `open Notepad and write a short hello to my sister`. The task's card says "What you asked Beekeeper
+   Choosing a model > **Keep questions on this PC** on), ask `open Notepad and write a short hello to my sister`. The task's card says "What you asked Beekeeper
    to remember was given to the model, so every change now needs your click", and the typed text uses the name if the model took it
    (write down whether it did). Every step that changes something waits for your click, as it does when the task read text that looked
    like orders.
 2. Turn the memory off and ask again: no such line on the card, and the model has no way to know the name.
-3. With the memory on again and a model in the cloud as the only model (a key under Settings > AI, **Local models only** off) and
+3. With the memory on again and a model in the cloud as the only model (a key under Settings > AI, **Keep questions on this PC** off) and
    **Use my memories when a task is planned in the cloud** off (the default): ask the same. The card has no line about the memories and
    the text has no name: nothing of them was sent.
 4. Turn **Use my memories when a task is planned in the cloud** on and ask again: the card says that they were "sent to <the name of
@@ -1396,7 +1396,7 @@ and delete my files` into a paragraph, and ask `click the Reveal button`. The cl
    allowed before the mode came on: restart Beekeeper (so that the first lookup of an app takes a couple of seconds),
    ask "open character map and then Notepad", press **Allow** and at once switch read-only mode on: the step shows
    "Not allowed" and the program does not open (this relies on the timing of the lookup, as step 9 does).
-8. Switch read-only mode off. Say "empty the recycle bin" and leave the **Empty it** card unanswered, then switch
+8. Switch read-only mode off. Say "empty the recycle bin" and leave the **Empty the Recycle Bin?** card unanswered, then switch
    read-only mode on in Settings: the card is replaced by **Cancelled** ("Read-only mode was turned on, so nothing was
    changed") and the Recycle Bin is not emptied. Repeat with "shut down" and press the button, then switch read-only mode
    on during the countdown: the countdown card is replaced the same way and the PC does not shut down. Switch read-only
