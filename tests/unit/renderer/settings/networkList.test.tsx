@@ -30,6 +30,7 @@ const TITLE_OF: Readonly<Record<string, string>> = {
   'Web search / translate': 'Web search, Translate and websites',
   'Search on Google or YouTube': 'Web search, Translate and websites',
   'Opening a website': 'Web search, Translate and websites',
+  'Opening the Windows default browser': 'Web search, Translate and websites',
   Updates: 'Update check',
   'Azure Speech (optional)': 'Azure (optional)',
   'Azure OpenAI (optional)': 'Azure (optional)',
@@ -93,6 +94,7 @@ describe('the list of what can use the internet, in Settings > Privacy', () => {
       .getByText('Web search, Translate and websites')
       .closest('li')?.textContent;
     expect(text).toContain('bing.com');
+    expect(text).toContain('offers a button that opens bing.com when you press it');
     expect(text).toContain('Beekeeper sends nothing itself: your browser asks the site');
   });
 
