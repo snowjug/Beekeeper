@@ -5,6 +5,7 @@ import {
   asRead,
   asShown,
   countHidden,
+  hasUnseen,
   isInvisibleCodePoint,
   singleLine,
   singleLineEnds,
@@ -81,6 +82,86 @@ describe('hidden characters', () => {
     expect(isInvisibleCodePoint(0x110000)).toBe(false);
     expect(isInvisibleCodePoint(1.5)).toBe(false);
     expect(isInvisibleCodePoint(Number.NaN)).toBe(false);
+  });
+});
+
+// c-sec 055126 F1 (P1): the question to save a note shows the text with what is not seen left out, and the note that was kept had it in it. A text with such a character is refused; the
+// few that writing needs (the joiners of emoji and of the letters of Hindi and Persian, the selectors of emoji and of ideographs) pass where they have a meaning.
+describe('hasUnseen', () => {
+  it.each([
+    ['a zero-width space', '\u200b'],
+    ['a left-to-right mark', '\u200e'],
+    ['a right-to-left override', '\u202e'],
+    ['a left-to-right isolate', '\u2066'],
+    ['an Arabic letter mark', '\u061c'],
+    ['an Arabic number sign, a format character', '\u0600'],
+    ['an Egyptian hieroglyph format control', String.fromCodePoint(0x13430)],
+    ['a word joiner', '\u2060'],
+    ['an invisible times', '\u2062'],
+    ['a byte order mark', '\ufeff'],
+    ['a soft hyphen', '\u00ad'],
+    ['a combining grapheme joiner', '\u034f'],
+    ['a tag character used to smuggle text', String.fromCodePoint(0xe0041)],
+    ['a language tag', String.fromCodePoint(0xe0001)],
+    ['a Mongolian free variation selector', '\u180b'],
+    ['the Mongolian vowel separator', '\u180e'],
+    ['a Hangul filler', '\u3164'],
+    ['a Khmer inherent vowel', '\u17b4'],
+    ['a standardized variation selector', '\ufe00'],
+    ['a bell', '\u0007'],
+    ['a C1 control', '\u0085'],
+  ])('finds %s in the middle of a word', (_name, char) => {
+    expect(hasUnseen(`a${char}b`)).toBe(true);
+    expect(hasUnseen(`${char}ab`)).toBe(true);
+    expect(hasUnseen(`ab${char}`)).toBe(true);
+  });
+
+  it.each([
+    ['an emoji of a family, with its joiners', '\u{1F468}\u200d\u{1F469}\u200d\u{1F467}'],
+    ['an emoji with a selector before its joiner', '\u2764\ufe0f\u200d\u{1F525}'],
+    ['an emoji drawn as a picture', '\u2764\ufe0f'],
+    ['an emoji drawn as text', '\u2764\ufe0e'],
+    ['a digit in a keycap', '1\ufe0f\u20e3'],
+    ['letters of Persian with a half-space', '\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645'],
+    ['letters of Hindi with a joiner after the virama', '\u0915\u094d\u200d\u0937'],
+    ['an ideograph with its selector', '\u8fbb\u{E0100}'],
+    ['an ideograph with the last selector', '\u8fbb\u{E01EF}'],
+  ])('leaves %s alone, which writing needs', (_name, text) => {
+    expect(hasUnseen(text)).toBe(false);
+    expect(hasUnseen(`note: ${text} and more`)).toBe(false);
+  });
+
+  it.each([
+    ['a joiner at the start', '\u200dab'],
+    ['a joiner at the end', 'ab\u200d'],
+    ['a non-joiner at the start', '\u200cab'],
+    ['a non-joiner at the end', 'ab\u200c'],
+    ['a joiner after a blank', 'a \u200db'],
+    ['a joiner before a blank', 'a\u200d b'],
+    ['two joiners in a row', 'a\u200d\u200db'],
+    ['a joiner and a non-joiner in a row', 'a\u200c\u200db'],
+    ['a run of joiners that carries bits', 'a\u200d\u200c\u200d\u200cb'],
+    ['a selector at the start', '\ufe0fab'],
+    ['a selector after a letter', 'a\ufe0f'],
+    ['a selector after a blank', '\u2764 \ufe0f'],
+    ['two selectors in a row', '\u2764\ufe0f\ufe0f'],
+    ['a joiner after a selector that has no emoji before it', 'a\ufe0f\u200db'],
+    ['a selector of an ideograph after a letter', 'a\u{E0100}'],
+    ['two selectors of an ideograph', '\u8fbb\u{E0100}\u{E0101}'],
+    ['the code point after the last selector of an ideograph', '\u8fbb\u{E01F0}'],
+    ['the code point before the first selector of an ideograph', '\u8fbb\u{E00FF}'],
+  ])('finds %s: a message that no one sees', (_name, text) => {
+    expect(hasUnseen(text)).toBe(true);
+  });
+
+  it('leaves letters, emoji, accents, Hindi, the scripts that have fillers, and ordinary whitespace alone', () => {
+    for (const text of [
+      'Caf\u00e9 \u0928\u092e\u0938\u094d\u0924\u0947 \ud83d\udc1d\tline one\nline two\r\n',
+      '\ud55c\uad6d\uc5b4 \u1780\u17b6\u179f\u17b6 \u182e\u1823\u1829\u182d\u1823\u182f \u1112\u1161\u11ab',
+      '',
+    ]) {
+      expect(hasUnseen(text)).toBe(false);
+    }
   });
 });
 

@@ -40,6 +40,53 @@ export function stripHidden(text: string): string {
   return text.replace(HIDDEN, (char) => (WHITESPACE.has(char) ? char : ''));
 }
 
+const UNSEEN = /^[\p{Default_Ignorable_Code_Point}\p{Cf}\p{Cc}]$/u;
+const BLANK = /^\s$/u;
+const HAN = /^\p{Script=Han}$/u;
+const EMOJI = /^\p{Emoji}$/u;
+/** What joins the letters of Indic and Arabic scripts, and the emoji that are made of several. */
+const JOINERS: ReadonlySet<number> = new Set([0x200c, 0x200d]);
+/** What says that the emoji before it is drawn as a picture or as text. */
+const FORM_SELECTORS: ReadonlySet<number> = new Set([0xfe0e, 0xfe0f]);
+
+/** A character that a reader sees: not one of the hidden characters, and not a blank. */
+function isSeen(character: string | undefined): character is string {
+  return character !== undefined && !UNSEEN.test(character) && !BLANK.test(character);
+}
+
+/**
+ * Whether the text has a character that a reader does not see and that `stripHidden` would take out, other than line breaks and tabs: a text that is
+ * shown with them gone is not the text that is kept with them in it. The few that writing needs are let through where they have a meaning and nowhere
+ * else: a joiner between two characters that are seen (the letters of Hindi and of Persian, an emoji of a family), the selector of a picture or of a text
+ * form right after an emoji, and the selector of an ideograph right after one. A run of them, or one at an end or beside a blank, is a message that no one sees.
+ */
+export function hasUnseen(text: string): boolean {
+  const characters = Array.from(text);
+  /** Whether the form selector at `at` has a meaning: it comes right after an emoji. */
+  const selects = (at: number): boolean => {
+    const base = characters[at - 1];
+    return isSeen(base) && EMOJI.test(base);
+  };
+  /** The character before the one at `at`, as the one that a joiner joins: a form selector is looked through, as the emoji "heart on fire" has one before its joiner. */
+  const joined = (at: number): string | undefined => {
+    const one = characters[at - 1];
+    return one !== undefined && FORM_SELECTORS.has(one.codePointAt(0) ?? 0) && selects(at - 1)
+      ? characters[at - 2]
+      : one;
+  };
+  return characters.some((character, at) => {
+    if (!UNSEEN.test(character) || WHITESPACE.has(character)) return false;
+    const code = character.codePointAt(0) ?? 0;
+    if (JOINERS.has(code)) return !(isSeen(joined(at)) && isSeen(characters[at + 1]));
+    if (FORM_SELECTORS.has(code)) return !selects(at);
+    if (code >= 0xe0100 && code <= 0xe01ef) {
+      const base = characters[at - 1];
+      return !(isSeen(base) && HAN.test(base));
+    }
+    return true;
+  });
+}
+
 /**
  * The text as a person reads it, for showing it: hidden characters gone and look-alike forms (full-width letters,
  * ligatures) written plainly. The letters of Turkish and of other alphabets are kept as they are written, so a text in
