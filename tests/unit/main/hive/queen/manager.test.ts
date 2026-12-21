@@ -2200,3 +2200,201 @@ describe('the detail of a step', () => {
     expect(step?.detail).toBeUndefined();
   });
 });
+
+// Phase 6, P6-D2: what a task that succeeded did and was told, kept for the draft of a workflow (`collectWorkflow`), for as long as the task is in the list of finished tasks, and never for a private one.
+describe('what a task that succeeded did, kept for the draft of a workflow', () => {
+  const OPEN = '{"value":"word"}';
+
+  it('is the request, what the user said to the task after it, and the tools that it asked for in order, with the arguments as the model wrote them and how each went', async () => {
+    const { manager, begin, heldAt } = setup({
+      turns: [
+        [call('open_app', { value: 'word' }, 'a'), done],
+        [call('ask_user', { question: 'Which file?' }, 'q'), done],
+        [call('set_volume', { value: '30' }, 'b'), done],
+        [text('Done.'), done],
+      ],
+    });
+    const id = begin('open word and turn it down');
+    await tick();
+    heldAt(0).release();
+    await tick();
+    expect(manager.answer(id, 1, '  the   report ')).toBe(true);
+    await tick();
+    expect(manager.amend(id, 'and make it 40')).toBe(true);
+    heldAt(1).release({ status: 'failed' });
+    await manager.idle();
+
+    expect(manager.list()[0]).toMatchObject({ id, state: 'succeeded' });
+    expect(manager.recordOf(id)).toEqual({
+      instruction: 'open word and turn it down',
+      words: ['the report', 'and make it 40'],
+      calls: [
+        { tool: 'open_app', arguments: OPEN, status: 'done' },
+        { tool: 'set_volume', arguments: '{"value":"30"}', status: 'failed' },
+      ],
+    });
+  });
+
+  it('is a copy: what is done to it is not done to what the manager keeps', async () => {
+    const { manager, begin, heldAt } = setup({
+      turns: [
+        [call('open_app', { value: 'word' }, 'a'), done],
+        [text('Done.'), done],
+      ],
+    });
+    const id = begin('open word');
+    await tick();
+    heldAt(0).release();
+    await manager.idle();
+
+    const taken = manager.recordOf(id) as {
+      instruction: string;
+      words: string[];
+      calls: Array<{ tool: string; arguments: string; status: string }>;
+    } | null;
+    expect(taken).not.toBeNull();
+    taken?.words.push('changed');
+    taken?.calls.push({ tool: 'x', arguments: '', status: 'done' });
+    const first = taken?.calls[0];
+    if (first !== undefined) first.arguments = 'changed';
+
+    expect(manager.recordOf(id)).toEqual({
+      instruction: 'open word',
+      words: [],
+      calls: [{ tool: 'open_app', arguments: OPEN, status: 'done' }],
+    });
+  });
+
+  it('is none for a task that is not known, for one that is running and for one that did not succeed', async () => {
+    const failing = setup({
+      turns: [[call('open_app', {}, 'a'), done]],
+      runTool: () => Promise.reject(new Error('it broke')),
+    });
+    const failed = failing.begin('open word');
+    await failing.manager.idle();
+    expect(failing.manager.list()[0]).toMatchObject({ id: failed, state: 'failed' });
+    expect(failing.manager.recordOf(failed)).toBeNull();
+
+    const cancelling = setup({ turns: [[call('open_app', {}, 'a'), done], hangs] });
+    const cancelled = cancelling.begin('open word');
+    await tick();
+    cancelling.heldAt(0).release();
+    await tick();
+    expect(cancelling.manager.recordOf(cancelled)).toBeNull();
+    cancelling.manager.control(cancelled, 'cancel');
+    await cancelling.manager.idle();
+    expect(cancelling.manager.list()[0]).toMatchObject({ id: cancelled, state: 'cancelled' });
+    expect(cancelling.manager.recordOf(cancelled)).toBeNull();
+    expect(cancelling.manager.recordOf('no-such-task')).toBeNull();
+  });
+
+  it('keeps only the tools that the task asked for and that were run: a step that the model planned and that never reached the gate is not one of them', async () => {
+    const { manager, begin, heldAt } = setup({
+      turns: [
+        [
+          call('open_app', { value: 'draft to Priya' }, 'first'),
+          call('open_app', { value: 'draft to Priya, again' }, 'stale'),
+          done,
+        ],
+        [text('Sent to Sam.'), done],
+      ],
+    });
+    const id = begin('mail the report to Priya');
+    await tick();
+    expect(manager.amend(id, 'send it to Sam instead')).toBe(true);
+    heldAt(0).release();
+    await manager.idle();
+
+    expect(manager.recordOf(id)?.calls).toEqual([
+      { tool: 'open_app', arguments: '{"value":"draft to Priya"}', status: 'done' },
+    ]);
+    expect(manager.recordOf(id)?.words).toEqual(['send it to Sam instead']);
+  });
+
+  it('keeps the arguments of a call up to the most that a workflow could hold, and none of one that has more, which it says by an empty text, with the tool and how it went', async () => {
+    const overhead = JSON.stringify({ value: '' }).length;
+    const fits = 'x'.repeat(50_000 - overhead);
+    const { manager, begin } = setup({
+      turns: [
+        [
+          call('open_app', { value: fits }, 'a'),
+          call('set_volume', { value: `${fits}y` }, 'b'),
+          done,
+        ],
+        [text('Done.'), done],
+      ],
+      runTool: (toolCall) => Promise.resolve(outcome({ tool: toolCall.name })),
+    });
+    const id = begin('open word');
+    await manager.idle();
+
+    const calls = manager.recordOf(id)?.calls ?? [];
+    expect(calls.map((one) => [one.tool, one.arguments.length, one.status])).toEqual([
+      ['open_app', 50_000, 'done'],
+      ['set_volume', 0, 'done'],
+    ]);
+  });
+
+  it('goes with the task from the list of finished tasks: the newest tasks are kept, and what the older ones did is gone with them', async () => {
+    const { manager, begin } = setup({
+      keep: 2,
+      turns: [
+        [call('open_app', { value: 'one' }, 'a'), done],
+        [text('One.'), done],
+        [call('open_app', { value: 'two' }, 'b'), done],
+        [text('Two.'), done],
+        [call('open_app', { value: 'three' }, 'c'), done],
+        [text('Three.'), done],
+      ],
+      runTool: (toolCall) => Promise.resolve(outcome({ tool: toolCall.name })),
+    });
+    const ids: string[] = [];
+    for (const words of ['one', 'two', 'three']) {
+      ids.push(begin(words));
+      await manager.idle();
+    }
+    expect(manager.list().map((view) => view.id)).toEqual([ids[2], ids[1]]);
+    expect(manager.recordOf(ids[0] ?? '')).toBeNull();
+    expect(manager.recordOf(ids[1] ?? '')?.instruction).toBe('two');
+    expect(manager.recordOf(ids[2] ?? '')?.instruction).toBe('three');
+  });
+
+  it('is none while a private session is on, whatever the task was, and is there again when the session is over: the arguments hold more than the card shows', async () => {
+    const { manager, begin, heldAt, session } = setup({
+      turns: [
+        [call('open_app', { value: 'word' }, 'a'), done],
+        [text('Done.'), done],
+      ],
+    });
+    const id = begin('open word');
+    await tick();
+    heldAt(0).release();
+    await manager.idle();
+
+    session.on = true;
+    expect(manager.recordOf(id)).toBeNull();
+    session.on = false;
+    expect(manager.recordOf(id)?.calls).toEqual([
+      { tool: 'open_app', arguments: OPEN, status: 'done' },
+    ]);
+  });
+
+  it('is none for a task that was told something in a private session, though it began in public: such a task is not kept', async () => {
+    const { manager, begin, heldAt, session } = setup({
+      turns: [
+        [call('open_app', { value: 'word' }, 'a'), done],
+        [text('Done.'), done],
+      ],
+    });
+    const id = begin('open word');
+    await tick();
+    session.on = true;
+    expect(manager.amend(id, 'and be quick')).toBe(true);
+    session.on = false;
+    heldAt(0).release();
+    await manager.idle();
+
+    expect(manager.list()).toEqual([]);
+    expect(manager.recordOf(id)).toBeNull();
+  });
+});

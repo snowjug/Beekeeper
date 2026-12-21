@@ -22,12 +22,14 @@ import { failureForLog } from '@shared/failure';
 import { singleLine } from '@shared/guardian/text';
 import type { Workflow } from '@shared/hive/workflow';
 import type { Logger } from '@shared/logger';
+import type { ToolCall } from '../../ai/chat';
 import type { GuardTask, TaskInfo } from '../../guardian/gate';
 import { ASK_USER, createAskUser } from '../tools/askUser';
 import type { StepOutcome } from '../tools/executor';
 import { observationOf } from '../tools/observation';
 import type { UserQuestions } from '../tools/ports';
 import type { ApprovedRun } from '../workflows/approvals';
+import type { RecordedCall, TaskRecord } from '../workflows/collect';
 import { runWorkflow } from '../workflows/runner';
 import {
   runPlan,
@@ -43,6 +45,11 @@ import { watchForOrders } from './watch';
 const MAX_AMENDMENTS = 20;
 const DEFAULT_KEEP = 10;
 const SHOWN_CHARS = 80;
+/**
+ * The most characters of the arguments of a call that are kept for the draft of a workflow. A step of a workflow holds at most twenty texts of 2,000 characters, so a call with more is not one that
+ * a workflow could hold: it is kept with no arguments, and the collector says that it could not be read, and the memory that a task takes is bounded (ten tasks of forty calls).
+ */
+const MAX_RECORDED_ARGUMENT_CHARS = 50_000;
 
 const BUSY = 'I am working on a task already. Wait for it to end, or cancel it first.';
 const EMPTY = 'Say what you want done.';
@@ -170,6 +177,8 @@ interface Run {
   amended: number;
   /** What the user has said to the task, in the order that they said it: the request, the changes of it and the answers to its questions. The memories are asked for with all of it. */
   said: string[];
+  /** The tools that the task asked for, in order, with the arguments as the model wrote them and how each went: what a workflow is drafted from when the task has succeeded and was not private. */
+  calls: RecordedCall[];
   /** Settles the open question, when there is one. */
   question: ((answer: string | null) => void) | null;
   /** The number that the last question of the task was given: the next one is one more. */
@@ -238,6 +247,8 @@ function detailOf(tool: string, outcome: StepOutcome): string | undefined {
 export class TaskManager {
   private active: Run | null = null;
   private readonly finished: TaskView[] = [];
+  /** What the finished tasks that may be saved as a workflow did and were told, by task id: it goes with the task from the list. */
+  private readonly records = new Map<string, TaskRecord>();
   /** How the task that ended last ended: none after a task of a private session, which is not kept. */
   private lastEnded: TaskStatus | null = null;
   private readonly listeners = new Set<(view: TaskView, info: TaskViewInfo) => void>();
@@ -337,6 +348,7 @@ export class TaskManager {
       amendments: [],
       amended: 0,
       said: [],
+      calls: [],
       question: null,
       questions: 0,
       waiting: false,
@@ -526,6 +538,21 @@ export class TaskManager {
     return this.running;
   }
 
+  /**
+   * What a task that is over did and was told, for the draft of a workflow (`collectWorkflow`): the request, what the user said to it after, and the tools that it asked for as the text of their
+   * arguments, in order. Only for a task of the Queen that succeeded and is still in the list of finished tasks, and for as long as that keeps it; none of a task that was private, nor of any
+   * while a private session is on (the arguments hold more than the card shows), nor of a run of a workflow. What is given is a copy.
+   */
+  recordOf(taskId: string): TaskRecord | null {
+    const record = this.records.get(taskId);
+    if (record === undefined || this.deps.isPrivate()) return null;
+    return {
+      instruction: record.instruction,
+      words: [...record.words],
+      calls: record.calls.map((call) => ({ ...call })),
+    };
+  }
+
   /** Cancels the task that runs, for the quit of the app, and waits for it to end. */
   async shutdown(): Promise<void> {
     this.active?.task.cancel('shutdown');
@@ -545,14 +572,17 @@ export class TaskManager {
       result = await runPlan(
         {
           ...this.deps.planner,
-          // What the tools read from outside is told to the card: see `Run.readOrders`.
-          runTool: (call, task) =>
-            this.deps.planner.runTool(
+          // What the tools read from outside is told to the card: see `Run.readOrders`. What the tools were asked is kept for the draft of a workflow: see `Run.calls`.
+          runTool: async (call, task) => {
+            const outcome = await this.deps.planner.runTool(
               call,
               watchForOrders(task, () => {
                 run.readOrders = true;
               }),
-            ),
+            );
+            this.recordCall(run, call, outcome);
+            return outcome;
+          },
           logger: this.deps.logger,
           own: { [ASK_USER]: createAskUser(this.questionsFor(run)) },
         },
@@ -732,9 +762,24 @@ export class TaskManager {
     this.lastEnded = run.isPrivate ? null : taskStatusOf(view);
     if (!run.isPrivate) {
       this.finished.unshift(snapshot(view));
-      this.finished.splice(this.deps.keep ?? DEFAULT_KEEP);
+      if (run.kind === 'queen' && result.state === 'succeeded') {
+        const [instruction = view.instruction, ...words] = run.said;
+        this.records.set(view.id, { instruction, words, calls: [...run.calls] });
+      }
+      for (const dropped of this.finished.splice(this.deps.keep ?? DEFAULT_KEEP)) {
+        this.records.delete(dropped.id);
+      }
     }
     this.emit(run);
+  }
+
+  /** What the tool that a task asked for was given and how it went, for `Run.calls`: the arguments as the model wrote them, none when they are more than a workflow could hold. */
+  private recordCall(run: Run, call: ToolCall, outcome: StepOutcome): void {
+    run.calls.push({
+      tool: call.name,
+      arguments: call.arguments.length > MAX_RECORDED_ARGUMENT_CHARS ? '' : call.arguments,
+      status: outcome.status,
+    });
   }
 
   /** The clock runs only while the task works: not at a pause, and not while it waits for the user. */
