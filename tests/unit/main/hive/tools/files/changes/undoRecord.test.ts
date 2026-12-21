@@ -1,8 +1,19 @@
-import { describe, expect, it } from 'vitest';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { describe, expect, it, vi } from 'vitest';
+import { EVERY_FILE } from '@shared/hive/tools/fileRename';
 import { SettingsSchema } from '@shared/settings';
 import { createHiveTools, EXPIRE_EVERY_MS } from '@main/hive/tools/compose';
-import { KEEP_MS, MAX_BATCHES } from '@main/hive/tools/files/changes/journal';
-import type { RecordedMove, UndoBatch } from '@main/hive/tools/files/changes/types';
+import {
+  createUndoJournal,
+  emptyJournal,
+  KEEP_MS,
+  MAX_BATCHES,
+  parseJournalFile,
+} from '@main/hive/tools/files/changes/journal';
+import type { JournalFile, RecordedMove, UndoBatch } from '@main/hive/tools/files/changes/types';
+import { JsonStore } from '@main/services/jsonStore';
 import {
   changesDeps,
   changesWorld,
@@ -57,6 +68,11 @@ const moveOf = (
   to: string,
   state: RecordedMove['state'] = 'moved',
 ): RecordedMove => ({ from, to, was: { id, sizeBytes: KB, modifiedAt: NOW - DAY }, state });
+
+/** The moves of a change that has something to take back. */
+const oneMove = (): RecordedMove[] => [
+  moveOf('x', `${DOWNLOADS}\\a.pdf`, `${DOWNLOADS}\\Documents\\a.pdf`),
+];
 
 describe('the change that undo is for', () => {
   it('is the last change that moved a file, and not one that the disk refused file by file', async () => {
@@ -155,14 +171,33 @@ describe('how long the record of a change is kept', () => {
     const flushes = world.storage.state.flushes;
     expect(await world.journal.expire()).toBe(true);
     expect(world.storage.state.flushes).toBe(flushes + 1);
+    // A record that cannot be given to the store is not a reason to throw.
+    world.storage.state.file.batches.push(written(oneMove(), { id: 'old', at: NOW }));
     world.storage.state.throwOnUpdate = true;
     expect(await world.journal.expire()).toBe(false);
+  });
+
+  it('does not let tries that moved nothing use up the places of the changes that were made', async () => {
+    const world = changesWorld();
+    world.ops.file(`${DOWNLOADS}\\a.pdf`, KB, NOW - DAY);
+    await sort(world);
+    const last = world.changes.lastChange();
+    world.ops.file(`${DOWNLOADS}\\busy.png`, KB, NOW - DAY);
+    world.ops.held.add(world.ops.key(`${DOWNLOADS}\\busy.png`));
+    for (let attempt = 0; attempt < MAX_BATCHES + 2; attempt += 1) {
+      world.clock.now += 1000;
+      expect(await sort(world)).toMatchObject({ moved: 0, failed: 1 });
+    }
+    expect(world.changes.lastChange()).toEqual(last);
+    // The tries are kept, counted apart (what they say of their folders), and do not push the change that was made out.
+    expect(world.storage.state.file.batches).toHaveLength(1 + MAX_BATCHES);
+    expect(world.storage.state.file.batches[0]?.id).toBe(last?.id);
   });
 
   it('keeps the last twenty changes at most when it clears away the old ones', async () => {
     const world = changesWorld();
     const stored = Array.from({ length: MAX_BATCHES + 5 }, (_, index) =>
-      written([], { id: `b${String(index)}`, at: NOW - index * 1000 }),
+      written(oneMove(), { id: `b${String(index)}`, at: NOW - index * 1000 }),
     );
     world.storage.state.file = { version: 1, batches: stored };
     expect(await world.journal.expire()).toBe(true);
@@ -351,7 +386,7 @@ describe('a record that is behind the disk', () => {
     expect(asked).not.toContain(`${DOWNLOADS}\\CON`);
   });
 
-  it('does not count a move that was written down and never made when its file is nowhere, and lets go of it', async () => {
+  it('counts a move that was written down, whose file is nowhere, as one that stayed, and lets go of it', async () => {
     const world = changesWorld();
     const there = world.ops.file(`${DOWNLOADS}\\Documents\\b.pdf`, KB, NOW - DAY);
     await world.journal.begin(
@@ -360,8 +395,76 @@ describe('a record that is behind the disk', () => {
         moveOf('nowhere', `${DOWNLOADS}\\a.pdf`, `${DOWNLOADS}\\Documents\\a.pdf`, 'planned'),
       ]),
     );
-    expect(await undoLast(world)).toEqual({ ok: true, restored: 1, left: 0, stoppedBy: null });
+    // It may have been made and the file taken away since: that the files are where they were is not said.
+    expect(await undoLast(world)).toEqual({ ok: true, restored: 1, left: 1, stoppedBy: null });
     expect(world.changes.lastChange()).toBeNull();
+  });
+
+  it('counts a move that was written down, whose file was edited where it was put, as one that stayed', async () => {
+    const world = changesWorld();
+    const id = world.ops.file(`${DOWNLOADS}\\Documents\\a.pdf`, 5 * KB, NOW);
+    await world.journal.begin(
+      written([moveOf(id, `${DOWNLOADS}\\a.pdf`, `${DOWNLOADS}\\Documents\\a.pdf`, 'planned')]),
+    );
+    expect(await undoLast(world)).toEqual({ ok: true, restored: 0, left: 1, stoppedBy: null });
+    expect(world.ops.pathOf(id)).toBe(`${DOWNLOADS}\\Documents\\a.pdf`);
+    expect(world.changes.lastChange()).toBeNull();
+  });
+
+  it('knows a file that was put back and edited, though the folder that it was sorted into is gone', async () => {
+    const world = changesWorld();
+    const id = world.ops.file(`${DOWNLOADS}\\a.pdf`, 5 * KB, NOW);
+    await world.journal.begin(
+      written([moveOf(id, `${DOWNLOADS}\\a.pdf`, `${DOWNLOADS}\\Documents\\a.pdf`)]),
+    );
+    expect(await undoLast(world)).toEqual({ ok: true, restored: 0, left: 0, stoppedBy: null });
+    expect(world.changes.lastChange()).toBeNull();
+  });
+
+  it('lets go of nothing when what is there cannot be read for a moment, and puts the file back when it can', async () => {
+    const world = changesWorld();
+    const id = world.ops.file(`${DOWNLOADS}\\a.pdf`, KB, NOW - DAY);
+    await sort(world);
+    world.ops.unknown.add(world.ops.key(`${DOWNLOADS}\\Documents\\a.pdf`));
+    expect(await undoLast(world)).toMatchObject({ ok: true, restored: 0, left: 1 });
+    expect(world.changes.lastChange()).toMatchObject({ files: 1 });
+    world.ops.unknown.clear();
+    expect(await undoLast(world)).toMatchObject({ ok: true, restored: 1, left: 0 });
+    expect(world.ops.pathOf(id)).toBe(`${DOWNLOADS}\\a.pdf`);
+    expect(world.changes.lastChange()).toBeNull();
+  });
+
+  it('lets go of nothing when the old place cannot be read for a moment, and knows the file there when it can', async () => {
+    const world = changesWorld();
+    const id = world.ops.file(`${DOWNLOADS}\\a.pdf`, KB, NOW - DAY);
+    world.ops.folder(`${DOWNLOADS}\\Documents`);
+    await world.journal.begin(
+      written([moveOf(id, `${DOWNLOADS}\\a.pdf`, `${DOWNLOADS}\\Documents\\a.pdf`)]),
+    );
+    world.ops.unknown.add(world.ops.key(`${DOWNLOADS}\\a.pdf`));
+    expect(await undoLast(world)).toMatchObject({ ok: true, restored: 0, left: 1 });
+    expect(world.changes.lastChange()).not.toBeNull();
+    world.ops.unknown.clear();
+    expect(await undoLast(world)).toEqual({ ok: true, restored: 0, left: 0, stoppedBy: null });
+    expect(world.changes.lastChange()).toBeNull();
+  });
+
+  it('keeps a renaming that only changed letters when the folder cannot be listed for a moment, and puts the letters back when it can', async () => {
+    const world = changesWorld();
+    const id = world.ops.file(`${DOWNLOADS}\\Report.PDF`, KB, NOW - DAY);
+    const planned = await world.changes.planRename(
+      { folder: 'downloads', selection: EVERY_FILE, steps: [{ op: 'case', to: 'lower' }] },
+      'user',
+      world.signal,
+    );
+    if (!planned.ok) throw new Error(`no plan: ${planned.reason}`);
+    await world.changes.apply(planned.plan.id, 'user', world.signal);
+    world.ops.unreadable.add(world.ops.key(DOWNLOADS));
+    expect(await undoLast(world)).toMatchObject({ ok: true, restored: 0, left: 1 });
+    world.ops.unreadable.clear();
+    expect(world.ops.pathOf(id)).toBe(`${DOWNLOADS}\\report.pdf`);
+    expect(await undoLast(world)).toMatchObject({ ok: true, restored: 1 });
+    expect(world.ops.pathOf(id)).toBe(`${DOWNLOADS}\\Report.PDF`);
   });
 
   it('writes in the record what came of each move: put back or found put back, or never made', async () => {
@@ -499,15 +602,15 @@ describe('clearing away the old records while the program runs', () => {
       id: 'old',
       at: NOW - 31 * DAY,
     });
-    const recent = written([], { id: 'recent', at: NOW - DAY });
+    const recent = written(oneMove(), { id: 'recent', at: NOW - DAY });
     const { held, hive } = composed([old, recent]);
     expect(held.state.file.batches.map((batch) => batch.id)).toEqual(['recent']);
     expect(held.state.flushes).toBe(1);
-    expect(hive.services.changes?.lastChange()).toBeNull();
+    expect(hive.services.changes?.lastChange()).toMatchObject({ id: 'recent', files: 1 });
   });
 
   it('writes nothing as the program begins when there is nothing that is old', () => {
-    const { held } = composed([written([], { id: 'recent', at: NOW - DAY })]);
+    const { held } = composed([written(oneMove(), { id: 'recent', at: NOW - DAY })]);
     expect(held.state.flushes).toBe(0);
   });
 
@@ -539,5 +642,53 @@ describe('clearing away the old records while the program runs', () => {
     expect(timers[0]?.stopped).toBe(false);
     hive.dispose();
     expect(timers[0]?.stopped).toBe(true);
+  });
+});
+
+describe('the record on the disk, when there is nothing to clear away', () => {
+  /** The record as the program keeps it, in a file of its own in a folder that is taken away after. */
+  async function onDisk(run: (store: JsonStore<JournalFile>, path: string) => Promise<void>) {
+    const folder = mkdtempSync(join(tmpdir(), 'bk-journal-'));
+    const path = join(folder, 'file-changes.json');
+    const store = new JsonStore<JournalFile>({
+      filePath: path,
+      defaults: emptyJournal,
+      parse: parseJournalFile,
+    });
+    try {
+      await run(store, path);
+    } finally {
+      await store.flush();
+      rmSync(folder, { recursive: true, force: true });
+    }
+  }
+
+  it('is not made by the clearing at the start when no change was ever made', async () => {
+    await onDisk(async (store, path) => {
+      const update = vi.spyOn(store, 'update');
+      const journal = createUndoJournal({ storage: store, isPrivate: () => false, now: () => NOW });
+      expect(await journal.expire()).toBe(true);
+      await store.flush();
+      expect(update).not.toHaveBeenCalled();
+      expect(existsSync(path)).toBe(false);
+    });
+  });
+
+  it('is not given to the store again when nothing in it is old or of no use, and is when something is', async () => {
+    await onDisk(async (store) => {
+      const journal = createUndoJournal({ storage: store, isPrivate: () => false, now: () => NOW });
+      await journal.begin(written(oneMove(), { id: 'recent', at: NOW - DAY }));
+      const update = vi.spyOn(store, 'update');
+      expect(await journal.expire()).toBe(true);
+      expect(update).not.toHaveBeenCalled();
+      const later = createUndoJournal({
+        storage: store,
+        isPrivate: () => false,
+        now: () => NOW + 31 * DAY,
+      });
+      expect(await later.expire()).toBe(true);
+      expect(update).toHaveBeenCalledTimes(1);
+      expect(store.get().batches).toEqual([]);
+    });
   });
 });
