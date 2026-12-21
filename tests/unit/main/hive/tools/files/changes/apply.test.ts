@@ -253,15 +253,16 @@ describe('doing what a plan says', () => {
     };
     const result = await applied(world, plan.id, stop.signal);
     expect(result).toMatchObject({ ok: true, moved: 2, stoppedBy: 'stop' });
-    // Each folder that nothing was put in is taken away again, and the ones that have a file are kept.
+    // Nothing on the disk is changed once the stop has come, the folders that nothing was put in included: the record names them, and the undo takes them away.
     const folders = world.ops
       .paths()
       .filter(
         (path) =>
           path.split('\\').length === DOWNLOADS.split('\\').length + 1 && !path.includes('.'),
       );
-    expect(folders.length).toBe(2);
-    expect(world.ops.log.filter((line) => line.startsWith('rmdir ')).length).toBe(4);
+    expect(folders.length).toBe(6);
+    expect(world.ops.log.filter((line) => line.startsWith('rmdir '))).toEqual([]);
+    expect(world.storage.state.file.batches[0]?.madeFolders).toHaveLength(6);
   });
 
   it('does nothing when it is stopped before it begins, and keeps the plan', async () => {

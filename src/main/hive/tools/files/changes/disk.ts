@@ -17,9 +17,13 @@ export interface DiskFlags {
   flags(path: string): Promise<{ hidden: boolean; placeholder: boolean } | null>;
 }
 
-/** The move that never replaces and never copies. `not-found` is that the old place is gone or a folder on the way is. Never rejects. */
+/** The move that never replaces and never copies. `not-found` is that the old place is gone or a folder on the way is; `held` is that the last word (`proceed`) said no and nothing was done. Never rejects. */
 export interface DiskMove {
-  move(from: string, to: string): Promise<'moved' | 'exists' | 'not-found' | 'busy' | 'failed'>;
+  move(
+    from: string,
+    to: string,
+    proceed?: () => boolean,
+  ): Promise<'moved' | 'exists' | 'not-found' | 'busy' | 'held' | 'failed'>;
 }
 
 /** The calls of Node's file system that the engine makes, so that a test can say what they answer. */
@@ -135,8 +139,8 @@ export function createDiskFileOps(deps: DiskOpsDeps): FileOpsPort {
       }
     },
 
-    async move(from, to): Promise<MoveResult> {
-      const result = await deps.move.move(from, to);
+    async move(from, to, proceed): Promise<MoveResult> {
+      const result = await deps.move.move(from, to, proceed);
       if (result !== 'not-found') return result;
       // The old place is gone, or a folder on the way is: it is told by looking.
       return (await facts(from)) === null ? 'missing' : 'failed';

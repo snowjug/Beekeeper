@@ -225,6 +225,9 @@ export function createFileChanges(deps: FileChangesDeps): FileChanges {
     },
 
     apply(planId, owner, signal) {
+      // Where the change comes from, taken as it is asked for and before anything is awaited: a private session that ends during the looks that come first does not leave its files in a record
+      // that is written.
+      const origin = deps.journal.origin();
       return alone(async (): Promise<ApplyOutcome> => {
         // Asked before the plan is claimed, so that a plan is not lost to a reason that goes away (read-only mode that is turned off, a stop that was a moment ago).
         const held = deps.hold();
@@ -253,7 +256,7 @@ export function createFileChanges(deps: FileChangesDeps): FileChanges {
           }
           let moved = 0;
           try {
-            const applied = await applyOrganizePlan(applyEnv, plan, checked.real, signal);
+            const applied = await applyOrganizePlan(applyEnv, plan, checked.real, signal, origin);
             if (typeof applied === 'string') return { ok: false, reason: applied };
             moved = applied.moved;
             return { ok: true, ...applied };
