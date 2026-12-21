@@ -1,17 +1,22 @@
 import { describe, expect, it } from 'vitest';
 import { GuardianSchema } from '@shared/guardian/policy';
 import { limitsOf, roleOf, toolNamesOf, BUILTIN_ROLES } from '@shared/hive/agents/roles';
+import { SettingsSchema } from '@shared/settings';
 import { allCommands } from '@main/commands';
 import { AuditLog } from '@main/guardian/audit';
 import { Guardian } from '@main/guardian/gate';
 import { EmergencyStop } from '@main/guardian/stop';
+import { createDoctorTools } from '@main/hive/doctor/tools';
 import { createToolRunner, type StepOutcome } from '@main/hive/tools/executor';
 import { COMMAND_TOOLS } from '@main/hive/tools/commandTools';
+import { createHiveTools } from '@main/hive/tools/compose';
 import { createFileTools } from '@main/hive/tools/fileTools';
 import { Toolbox } from '@main/hive/tools/toolbox';
 import { createFakeLogger, createFakeServices, NOW } from '../../commands/helpers';
 import { FakeApprovals } from '../../guardian/fakeApprovals';
 import { MemoryAuditStorage } from '../../guardian/support';
+import { setup as doctorSetup } from '../doctor/support';
+import { fakeSearchPort } from '../tools/support/fakeSearchPort';
 
 // What a bee may do is what its role says and no more, and what its role says works: every tool that a role is given runs under the limits of the role (the real gate, the real
 // runner and the real commands, over a PC that is only a fake), and with every tool of the Queen in the toolbox the gate alone keeps a bee to its role.
@@ -53,6 +58,10 @@ const SAMPLES: Readonly<Record<string, unknown>> = {
   power: { action: 'sleep' },
   empty_recycle_bin: {},
   compose_email: { to: 'mum@example.com', subject: 'Hello', body: 'Hi mum' },
+  // What the families of the app bring: the tools of this PC and the PC doctor.
+  search_files: { query: 'plan' },
+  check_pc: {},
+  apply_fix: { fix: 'f1' },
 };
 
 function world() {
@@ -76,13 +85,20 @@ function world() {
     },
     mail: { compose: () => Promise.resolve(true) },
   });
-  const tools = [...COMMAND_TOOLS, ...files.tools];
+  // The families that the app hands to the Queen, over a PC that is a fake.
+  const pc = doctorSetup();
+  const doctor = createDoctorTools({ service: pc.service, enabled: () => true });
+  const hive = createHiveTools({
+    files: fakeSearchPort().port,
+    settings: () => SettingsSchema.parse({ tools: { files: true } }),
+  });
+  const tools = [...COMMAND_TOOLS, ...files.tools, ...doctor.tools, ...hive.family.tools];
   const services = createFakeServices(allCommands);
   let counter = 0;
   const runnerFor = (toolbox: Toolbox) =>
     createToolRunner({
       toolbox,
-      modules: [...allCommands, ...files.modules],
+      modules: [...allCommands, ...files.modules, ...doctor.modules, ...hive.family.modules],
       services: () => services,
       settings: () => ({
         units: 'metric',
@@ -110,7 +126,7 @@ function world() {
     name,
     arguments: JSON.stringify(SAMPLES[name] ?? {}),
   });
-  return { guardian, approvals, tools, runnerFor, asRole, call, audit };
+  return { guardian, approvals, tools, runnerFor, asRole, call, audit, pc };
 }
 
 describe('the tools that a bee is given', () => {
@@ -161,7 +177,14 @@ describe('the limits of a bee, with every tool of the Queen in its toolbox', () 
     ['scout', 'add_note'],
     ['scout', 'set_volume'],
     ['scout', 'find_files'],
+    ['scout', 'search_files'],
+    ['scout', 'check_pc'],
     ['scout', 'get_battery'],
+    ['worker', 'check_pc'],
+    ['doctor', 'close_app'],
+    ['doctor', 'get_system_info'],
+    ['doctor', 'get_weather'],
+    ['memory', 'check_pc'],
     ['memory', 'calculate'],
     ['memory', 'get_weather'],
   ] as const)('keep the %s from %s alone: not allowed, and nobody is asked', async (id, tool) => {
@@ -183,5 +206,25 @@ describe('the limits of a bee, with every tool of the Queen in its toolbox', () 
     for (const tool of ['close_app', 'clear_notes', 'lock_pc', 'get_weather', 'find_files']) {
       expect((await run(call(tool), queen)).status, tool).toBe('done');
     }
+  });
+
+  it('keep the Doctor Bee from the fix that it found even if the tool were in its hands: the offer is the request’s and the gate is the bee’s limits, so nobody is asked and nothing is closed', async () => {
+    const { tools, runnerFor, guardian, asRole, call, approvals, audit, pc } = world();
+    const run = runnerFor(new Toolbox(tools));
+    const queen = guardian.beginTask({ taskId: 'root', actor: 'queen' });
+    expect((await run(call('check_pc'), queen)).status).toBe('done');
+    expect(approvals.asked).toHaveLength(1);
+
+    const { task } = asRole('doctor');
+    const outcome = await run(call('apply_fix'), task);
+
+    expect(outcome.status).toBe('denied');
+    expect(approvals.asked).toHaveLength(1);
+    expect(pc.world.closes).toEqual([]);
+    expect(JSON.stringify(audit.recent(20))).toContain('not-for-this-agent');
+    // The offer stood all the while: the Queen, asked about it, takes it up.
+    expect((await run(call('apply_fix'), queen)).status).toBe('done');
+    expect(approvals.asked).toHaveLength(2);
+    expect(pc.world.closes).toHaveLength(1);
   });
 });

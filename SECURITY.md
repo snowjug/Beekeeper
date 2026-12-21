@@ -890,6 +890,16 @@ architecture is built around "renderers cannot do anything the main process has 
   What a bee was asked and said is never on the card (it shows the name of the bee, where it stands and a count of steps) nor in the audit log. What it does not do: a bee
   does not work the screen yet (no screen tool is in any bee's kit), the bees do not run beside each other, and a bee's answer is data for the Queen to weigh and not proof
   that the thing was done.
+- **The tools of the families reach a bee only through its kits, and the one fix of the PC doctor is the Queen's (AG-06).** The PC doctor and the tools of this PC are families of
+  tools that other parts of the app hand to the Queen. A tool is in a bee's hands only when a kit names it (`src/shared/hive/agents/kits.ts`: deny by default, and a test fails
+  for a tool that is in no kit, not the planner's own and not listed as the Queen's alone), and the switch of its family is asked at every look-up, in the bee's toolbox as in
+  the Queen's, so a bee cannot call what was switched off. The **Doctor Bee** has one tool, the doctor's check, which asks for the one permission that it needs ("What runs on
+  this PC", asked in the bee's name) and is held to the kind of step "look at what runs on this PC", at the lowest risk and with no internet; the fix, which closes programs
+  (a high risk, a critical one when forced), is the Queen's alone (`QUEEN_ONLY_TOOLS`), and the gate would refuse it to the bee even if the tool were in its hands (tested). The
+  offers of the doctor belong to the request (`taskScope` takes the first task of it), so that what the bee found is what the Queen may put to you, in a question made from the
+  offer as before and not from any word of a model; each reading replaces the offers of the earlier one, and they are let go when the request ends. What the bees of a task
+  changed is part of what the task changed for the register of what can be put back (`undoTask` and `forgetTask` take a task and the tasks of its bees, and not another task
+  whose id only begins alike).
 
 ## Dependencies
 

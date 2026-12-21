@@ -310,6 +310,12 @@ All notable changes to Beekeeper are documented here. The format follows
   stops them with the task, a pause and a change of the request reach them, and what they spend comes from the task's own steps and time. The task card lists the bees, with where
   each stands and how many steps it took, and tags each step with the bee that took it, as it happens. A task that handed a part over cannot be saved as a workflow. Unit-tested
   end to end with a scripted model and fakes (a task split between three bees), never run on Windows (see AG-09 in `docs/WINDOWS-VERIFICATION.md`).
+- **The Doctor Bee (AG-06).** With **Let bees help** and the PC doctor both on, the Queen may hand "why is my PC slow?" to a fourth bee, the **Doctor Bee**. It has one tool, the PC
+  doctor's check (the same look at what runs on the PC, asked of you first as "Doctor Bee: Let Beekeeper look at ..."), and says what it found, with the evidence and the
+  fixes that were offered by their ids. It changes nothing: a fix is put to you by the Queen, who is shown the offers that the bee's check made (they belong to the request),
+  with the question that is made from the offer as before. The bee is not offered while the doctor is off. The tools of the PC (the search for files) are now the Worker
+  Bee's too, while their own switch is on. What the bees of a task changed is part of what the task changed for its undo. Unit-tested end to end with a scripted model and a fake
+  PC, never run on Windows (see AG-09 in `docs/WINDOWS-VERIFICATION.md`).
 
 ### Changed
 

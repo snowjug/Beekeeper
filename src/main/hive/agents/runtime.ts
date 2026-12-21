@@ -25,6 +25,7 @@ import type { ToolCall } from '../../ai/chat';
 import type { RunOptions } from '../../ai/chatRunner';
 import type { GuardTask, TaskInfo } from '../../guardian/gate';
 import { StopError, type StopSource } from '../../guardian/stop';
+import { childTaskId } from '../../guardian/tree';
 import {
   runPlan,
   type PlanBudget,
@@ -267,7 +268,7 @@ export class AgentRuntime {
   ): Promise<StepOutcome> {
     const { role, id } = part;
     const child = this.deps.gate.beginTask({
-      taskId: `${run.task.taskId}/${id}`,
+      taskId: childTaskId(run.task.taskId, id),
       actor: role.id,
       instruction: `A part of the task, handed to the ${role.name}`,
       tree: run.task.tree,

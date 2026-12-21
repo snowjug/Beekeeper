@@ -1,12 +1,23 @@
 import { describe, expect, it } from 'vitest';
-import { PLANNER_TOOLS, TOOL_KITS, KITS, kitOfTool } from '@shared/hive/agents/kits';
+import { SettingsSchema } from '@shared/settings';
+import {
+  KITS,
+  PLANNER_TOOLS,
+  QUEEN_ONLY_TOOLS,
+  TOOL_KITS,
+  kitOfTool,
+} from '@shared/hive/agents/kits';
+import { createDoctorTools } from '@main/hive/doctor/tools';
+import type { DoctorService } from '@main/hive/doctor/service';
 import { createDriveTools, type DriveToolsDeps } from '@main/hive/drive/tools';
 import { askUserTool } from '@main/hive/tools/askUser';
 import { COMMAND_TOOLS } from '@main/hive/tools/commandTools';
 import { createFileTools } from '@main/hive/tools/fileTools';
+import { createHiveTools } from '@main/hive/tools/compose';
+import type { FileSearchPort } from '@main/hive/tools/ports';
 
-// Deny by default: a bee is given a tool only when a kit has it. A tool that the Queen has and that nobody put in a kit (or in the planner's own) fails here, so that whoever adds
-// a tool says which bees may use it.
+// Deny by default: a bee is given a tool only when a kit has it. A tool that the Queen has and that nobody put in a kit (or in the planner's own, or the Queen's alone) fails here, so
+// that whoever adds a tool says which bees may use it.
 
 /** Only what it takes to make the tools: none of the ports is called. */
 function everyTool(): string[] {
@@ -21,13 +32,29 @@ function everyTool(): string[] {
     ui: { reader: {} as NonNullable<DriveToolsDeps['ui']>['reader'] },
     sleep: () => Promise.resolve(),
   });
-  return [...COMMAND_TOOLS, ...files.tools, ...drive.tools, askUserTool].map((tool) => tool.name);
+  // The families that the app hands to the Queen: what the tools of this PC and the PC doctor bring.
+  const doctor = createDoctorTools({ service: {} as DoctorService, enabled: () => true });
+  const tools = createHiveTools({
+    files: {} as FileSearchPort,
+    settings: () => SettingsSchema.parse({}),
+  });
+  return [
+    ...COMMAND_TOOLS,
+    ...files.tools,
+    ...drive.tools,
+    askUserTool,
+    ...doctor.tools,
+    ...tools.family.tools,
+  ].map((tool) => tool.name);
 }
 
 describe('the tools of the Queen and the kits of the bees', () => {
-  it('have every tool in a kit or in the planner’s own, so that no tool is open to a bee that nobody thought of', () => {
+  it('have every tool in a kit, in the planner’s own or in the Queen’s alone, so that no tool is open to a bee that nobody thought of', () => {
     const unclassed = everyTool().filter(
-      (name) => kitOfTool(name) === null && !PLANNER_TOOLS.includes(name),
+      (name) =>
+        kitOfTool(name) === null &&
+        !PLANNER_TOOLS.includes(name) &&
+        !QUEEN_ONLY_TOOLS.includes(name),
     );
     expect(unclassed).toEqual([]);
   });
@@ -37,10 +64,18 @@ describe('the tools of the Queen and the kits of the bees', () => {
     for (const kit of TOOL_KITS) {
       for (const tool of KITS[kit].tools) expect(real.has(tool), `${kit}: ${tool}`).toBe(true);
     }
+    for (const tool of QUEEN_ONLY_TOOLS) expect(real.has(tool), tool).toBe(true);
   });
 
-  it('leave the planner’s own tools to the planner: no kit has ask_user, and no tool of the commands is called delegate', () => {
-    for (const own of PLANNER_TOOLS) expect(kitOfTool(own)).toBeNull();
+  it('leave the planner’s own tools to the planner, and the Queen’s alone to her: no kit has either', () => {
+    for (const own of [...PLANNER_TOOLS, ...QUEEN_ONLY_TOOLS]) expect(kitOfTool(own)).toBeNull();
     expect(everyTool().filter((name) => name === 'delegate')).toEqual([]);
+    expect(PLANNER_TOOLS.filter((name) => QUEEN_ONLY_TOOLS.includes(name))).toEqual([]);
+  });
+
+  it('keep the fix of the PC doctor out of every kit: the bee that finds a fault looks, and the Queen puts the fix to the user', () => {
+    expect(kitOfTool('check_pc')).toBe('doctor');
+    expect(kitOfTool('apply_fix')).toBeNull();
+    expect(QUEEN_ONLY_TOOLS).toContain('apply_fix');
   });
 });
