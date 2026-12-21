@@ -193,10 +193,13 @@ describe('WorkflowStore: what it holds', () => {
   it('shows what the file holds, in the order that it was kept, as summaries, and a copy of them', () => {
     const { store, file } = setup();
     file.stored = [
-      recordOf(
-        2,
-        workflowOf(2, (draft) => (draft['source'] = 'imported')),
-      ),
+      {
+        ...recordOf(
+          2,
+          workflowOf(2, (draft) => (draft['source'] = 'imported')),
+        ),
+        updatedAt: NOW + 20,
+      },
       recordOf(1),
     ];
     const view = store.view();
@@ -211,7 +214,7 @@ describe('WorkflowStore: what it holds', () => {
         stepCount: 1,
         paramCount: 0,
         createdAt: NOW + 2,
-        updatedAt: NOW + 2,
+        updatedAt: NOW + 20,
       },
       {
         id: idOf(1),
@@ -1463,6 +1466,23 @@ describe('WorkflowStore: the generation', () => {
     // What is not told of is seen as before, against what was seen last.
     mode.isPrivate = false;
     expect(store.generation).toBe(start + 2);
+  });
+
+  it('counts a change of the mode that any look saw, and not only the look at the generation: a look that comes between a change and its undoing is the one that sees it', async () => {
+    const looks: Array<[string, (store: WorkflowStore) => unknown]> = [
+      ['view', (store) => store.view()],
+      ['list', (store) => store.list()],
+      ['get', (store) => store.get(idOf(1))],
+      ['a change of the list', (store) => store.delete(idOf(9))],
+    ];
+    for (const [what, look] of looks) {
+      const { store, mode } = setup();
+      const start = store.generation;
+      mode.isPrivate = true;
+      await look(store);
+      mode.isPrivate = false;
+      expect(store.generation, what).toBe(start + 2);
+    }
   });
 });
 

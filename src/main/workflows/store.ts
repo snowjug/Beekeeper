@@ -228,7 +228,6 @@ export class WorkflowStore {
     });
     const next = [...open.records, record];
     if (storedFileSize(next) > WORKFLOW_STORE_LIMITS.fileBytes) return { outcome: 'full' };
-    this.used.add(id);
     const written = await this.write(next, asked);
     return written === 'written' ? { outcome: 'saved', id, digest } : { outcome: written };
   }

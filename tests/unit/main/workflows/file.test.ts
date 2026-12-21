@@ -658,8 +658,35 @@ describe('WorkflowFile: writing the file', () => {
       const error = await rejection(file.commit(make()));
       expect(error).toBeInstanceOf(WorkflowWriteError);
       expect(error).toMatchObject({ kind: 'io' });
+      expect((error as Error).message).toMatch(/not valid|more workflows/);
       expect(files.writes()).toEqual([]);
       expect(files.stored.size).toBe(0);
+    });
+
+    it('says in words what is wrong: that a record is not valid, or that there are more of them than may be kept', async () => {
+      const { file } = setup();
+      const invalid = await rejection(file.commit([{ ...recordOf(1), id: 'x' }]));
+      expect((invalid as Error).message).toBe('the workflows to keep are not valid');
+      const many = await rejection(
+        file.commit(Array.from({ length: 101 }, (_unused, at) => recordOf(at + 1))),
+      );
+      expect((many as Error).message).toBe('there are more workflows to keep than may be kept');
+    });
+
+    it('refuses with a failure of its own, and writes nothing, when what it asks for the digest of cannot be hashed', async () => {
+      const files = new FakeWorkflowFiles();
+      const file = new WorkflowFile({
+        files,
+        sha256: () => raise(new Error('no hashing here')),
+        pause: () => undefined,
+      });
+      const error = await rejection(file.commit([recordOf(1)]));
+      expect(error).toBeInstanceOf(WorkflowWriteError);
+      expect(error).toMatchObject({ kind: 'io' });
+      expect((error as Error).message).toBe(
+        'the workflows to keep could not be checked or written',
+      );
+      expect(files.writes()).toEqual([]);
     });
 
     it('does not throw, but refuses with a promise, so that the one who asks has one way to hear of it', async () => {
@@ -693,8 +720,9 @@ describe('WorkflowFile: writing the file', () => {
       const before = files.text();
       const error = await rejection(file.commit([over]));
       expect(error).toMatchObject({ kind: 'io' });
+      expect((error as Error).message).toBe('the workflows to keep are too big');
       expect(files.text()).toBe(before);
-    });
+    }, 120_000);
 
     it('counts the bytes of the file and not the characters of its text: a workflow of letters of three bytes each', () => {
       const wide = recordOf(

@@ -26,7 +26,8 @@ const INACCESSIBLE = new Set(['EPERM', 'EBUSY', 'EACCES', 'EAGAIN', 'EMFILE', 'E
 /** The tries at the first look, with waits of 50, 100, 150 and 200 ms between them: half a second, as a store of settings waits for a file at the start. */
 const FIRST_LOOK_TRIES = 5;
 const WAIT_MS = 50;
-const RECORD_FIELDS = ['id', 'createdAt', 'updatedAt', 'workflow'] as const;
+/** How many fields a record has: `id`, `createdAt`, `updatedAt` and `workflow`. One that has another number is not one; one that has the number and lacks a field fails the check of that field. */
+const RECORD_FIELDS = 4;
 const encoder = new TextEncoder();
 
 const noop = (): void => undefined;
@@ -67,15 +68,10 @@ export function storedFileSize(records: readonly StoredWorkflow[]): number {
   return encoder.encode(storedFileText(records)).length;
 }
 
-/** A record of the file as a stored workflow, or null: it has these fields and no others, an id that the store could have made, times that are whole and not before 1970, and a workflow that is read again as every workflow is. */
+/** A record of the file as a stored workflow, or null: it has these four fields and no others, an id that the store could have made, times that are whole and not before 1970, and a workflow that is read again as every workflow is. */
 function readRecord(raw: unknown, sha256: Sha256): StoredWorkflow | null {
   if (!isObject(raw)) return null;
-  if (
-    Object.keys(raw).length !== RECORD_FIELDS.length ||
-    !RECORD_FIELDS.every((key) => Object.hasOwn(raw, key))
-  ) {
-    return null;
-  }
+  if (Object.keys(raw).length !== RECORD_FIELDS) return null;
   const { id, createdAt, updatedAt, workflow } = raw;
   if (!isWorkflowId(id) || !isTime(createdAt) || !isTime(updatedAt)) return null;
   const read = parseWorkflow(workflow);
@@ -123,7 +119,7 @@ function decode(bytes: Uint8Array, sha256: Sha256): WorkflowLoad {
  * aside then, and never by a read). A write goes to a temporary file and is put in place whole (see `WorkflowFiles`); the file asks the one who changes the list again right before.
  */
 export class WorkflowFile implements WorkflowFileApi {
-  /** Whether the last look found the file absent or ready, or a write put it in place: it may be written over. Null when that is not known (no look yet, a write left it in doubt). */
+  /** Whether the last look found the file absent or ready: it may be written over. Null when that is not known (no look yet, a write left it in doubt, the file was put aside). */
   private writable: boolean | null = null;
   /** The first look has been made: the tries that wait for a program that has the file open are for it, and a look after it makes one try. */
   private looked = false;
@@ -187,10 +183,10 @@ export class WorkflowFile implements WorkflowFileApi {
 
   /** The bytes to write for these records: they are what the file reads back, and not more than the file may hold. */
   private encode(records: readonly StoredWorkflow[]): Uint8Array {
-    const unfit = (): WorkflowWriteError =>
-      new WorkflowWriteError('io', 'the workflows to keep are not valid');
     try {
-      if (records.length > WORKFLOW_STORE_LIMITS.workflows) throw unfit();
+      if (records.length > WORKFLOW_STORE_LIMITS.workflows) {
+        throw new WorkflowWriteError('io', 'there are more workflows to keep than may be kept');
+      }
       const ids = new Set<string>();
       for (const record of records) {
         if (
@@ -200,7 +196,7 @@ export class WorkflowFile implements WorkflowFileApi {
           !isTime(record.updatedAt) ||
           record.digest !== workflowDigest(record.workflow, this.deps.sha256)
         ) {
-          throw unfit();
+          throw new WorkflowWriteError('io', 'the workflows to keep are not valid');
         }
         ids.add(record.id);
       }
@@ -211,7 +207,7 @@ export class WorkflowFile implements WorkflowFileApi {
       return bytes;
     } catch (error) {
       if (error instanceof WorkflowWriteError) throw error;
-      throw new WorkflowWriteError('io', 'the workflows to keep could not be written as text');
+      throw new WorkflowWriteError('io', 'the workflows to keep could not be checked or written');
     }
   }
 
@@ -244,6 +240,5 @@ export class WorkflowFile implements WorkflowFileApi {
       }
       throw new WorkflowWriteError('io', `${NAME} could not be written`);
     }
-    this.writable = true;
   }
 }

@@ -742,6 +742,51 @@ describe('createDiskWorkflowFiles', () => {
     });
   });
 
+  describe('what it uses when it is not told what to use', () => {
+    it('flushes what the platform that it runs on flushes', async () => {
+      const fs = new FakeFs();
+      const files = createDiskWorkflowFiles(DIR, { fs });
+      await files.write('workflows.json', utf8('x'));
+      expect(fs.log.at(-1)).toBe(
+        process.platform === 'win32' ? 'syncFile workflows.json' : 'syncFolder .',
+      );
+    });
+
+    it('names the temporary files with random bytes, so that two writes at once do not clash', async () => {
+      const fs = new FakeFs();
+      const files = createDiskWorkflowFiles(DIR, { fs });
+      await Promise.all([
+        files.write('workflows.json', utf8('one')),
+        files.write('workflows.json', utf8('two')),
+      ]);
+      const names = fs.log
+        .filter((line) => line.startsWith('open '))
+        .map((line) => line.split(' ')[1]);
+      expect(new Set(names).size).toBe(2);
+      expect(fs.names()).toEqual(['workflows.json']);
+    });
+
+    it('puts the time of the day in the name of a file that is put aside', () => {
+      const fs = new FakeFs();
+      fs.seed('workflows.json', 'x');
+      createDiskWorkflowFiles(DIR, { fs }).moveAside('workflows.json');
+      expect(fs.names()).toHaveLength(1);
+      expect(fs.names()[0]).toMatch(
+        /^workflows\.json\.20\d\d-\d\d-\d\dT\d\d-\d\d-\d\d-\d{3}Z\.old$/,
+      );
+    });
+
+    it('waits for real between the tries of a rename that Windows refuses', async () => {
+      const fs = new FakeFs();
+      fs.fail('rename', errno('EBUSY'), { times: 2 });
+      const files = createDiskWorkflowFiles(DIR, { fs, platform: 'linux' });
+      const before = Date.now();
+      await files.write('workflows.json', utf8('x'));
+      expect(Date.now() - before).toBeGreaterThanOrEqual(55);
+      expect(fs.content('workflows.json')).toBe('x');
+    });
+  });
+
   describe('pauseSync', () => {
     it('holds the process for the time that it is given, at least', () => {
       const before = Date.now();
@@ -806,6 +851,16 @@ describe('createDiskWorkflowFiles', () => {
       const dir = join(scratch, 'workflows');
       mkdirSync(join(dir, 'workflows.json'), { recursive: true });
       expect(() => createDiskWorkflowFiles(dir).read('workflows.json')).toThrow();
+    });
+
+    it('removes its temporary file with the real file system when it cannot put the file in place: a folder has the name of the file', async () => {
+      const dir = join(scratch, 'workflows');
+      mkdirSync(join(dir, 'workflows.json'), { recursive: true });
+      const files = createDiskWorkflowFiles(dir, { sleep: () => Promise.resolve() });
+      expect(await rejection(files.write('workflows.json', utf8('x')))).toMatchObject({
+        kind: 'io',
+      });
+      expect(readdirSync(dir)).toEqual(['workflows.json']);
     });
 
     it('flushes a file that it put in place, as it does on Windows, with the real file system: the file is opened to be flushed and closed, and holds what was written', async () => {
