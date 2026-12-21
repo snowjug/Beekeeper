@@ -16,6 +16,7 @@ import { hiveEventSchemas, hiveInvokeSchemas } from './areas/hive.contract';
 import { memoryEventSchemas, memoryInvokeSchemas } from './areas/memory.contract';
 import { speechEventSchemas, speechInvokeSchemas } from './areas/speech.contract';
 import { studioEventSchemas, studioInvokeSchemas } from './areas/studio.contract';
+import { workflowsEventSchemas, workflowsInvokeSchemas } from './areas/workflows.contract';
 import { EVENT_CHANNELS, INVOKE_CHANNELS, type EventChannel, type InvokeChannel } from './channels';
 import type {
   AiTestResult,
@@ -103,6 +104,7 @@ export const invokeSchemas = {
   ...hiveInvokeSchemas,
   ...driveInvokeSchemas,
   ...memoryInvokeSchemas,
+  ...workflowsInvokeSchemas,
   'app:info': { input: z.void(), output: out<AppInfo>() },
   'app:log': {
     input: z.object({
@@ -271,6 +273,7 @@ export const eventSchemas = {
   ...hiveEventSchemas,
   ...driveEventSchemas,
   ...memoryEventSchemas,
+  ...workflowsEventSchemas,
   'theme:changed': out<{ theme: 'light' | 'dark' }>(),
   'settings:changed': out<SettingsView>(),
   'settings:navigate': out<{ section: (typeof SETTINGS_PAGES)[number] }>(),
