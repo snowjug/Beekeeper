@@ -64,22 +64,28 @@ const SWITCH = 'Remember what I ask Beekeeper to remember';
 const CLOUD = 'Use my memories when a task is planned in the cloud';
 const NOT_SAVED =
   'Beekeeper could not save that setting to your disk. It is changed for now, and it may go back when Beekeeper is started again. Try again in a moment.';
+/** What is said after "Forgotten, but" when the answer says that an older copy of the memory file could not be removed yet. */
+const OLDER_COPY =
+  'an older copy is still on this PC. Another program has an older version of the memory file open, so Beekeeper could not remove it yet. It is encrypted, and Beekeeper tries again at every change and when it starts.';
 
 /** A main process that holds the memory and forgets on request, so that the page and the main process agree as they do for real. */
 function holding(items: MemoryItem[], overrides: Partial<MemoryView> = {}) {
-  const main = { view: view({ items, ...overrides }) };
+  const main = { view: view({ items, ...overrides }), leftover: false };
+  // What a request that took something out of the memory answers: that an older copy of the file could not be removed yet, when a test says so.
+  const done = (): { ok: true; leftover?: true } =>
+    main.leftover ? { ok: true, leftover: true } : { ok: true };
   const handlers: Handlers = {
     // The snapshot is of what is held now: a test that changes the list changes it.
     'memory:view': () => ({ ...main.view, snapshot: snapshotOf(main.view.items) }),
     'memory:forget': ({ id }) => {
       main.view = { ...main.view, items: main.view.items.filter((one) => one.id !== id) };
-      return { ok: true };
+      return done();
     },
     // As the main process does: it forgets all of the list that the page confirmed, and of no other.
     'memory:forgetAll': ({ snapshot }) => {
       if (snapshot !== snapshotOf(main.view.items)) return { ok: false, reason: 'stale' };
       main.view = { ...main.view, items: [] };
-      return { ok: true };
+      return done();
     },
     'memory:startFresh': () => {
       main.view = view({ state: 'absent' });
@@ -774,6 +780,55 @@ describe('Memory page: forgetting one memory', () => {
     h.stop();
   });
 
+  // p5 delta review P1: the answer says that an older copy of the file is still on the disk, and the user is told, as the bar tells them.
+  it('says that an older copy of the memory file is still on this PC, as a warning in place of "Forgotten.", when the answer says so, and the row is gone and the focus moved as for any forget', async () => {
+    const user = userEvent.setup();
+    const held = holding([TEA, CAT, BUS]);
+    held.main.leftover = true;
+    const h = await mount({ handlers: held.handlers });
+    await screen.findByText('my cat is Mo');
+
+    await user.click(forgetButton('my cat is Mo'));
+
+    const warning = await screen.findByText(`Forgotten, but ${OLDER_COPY}`);
+    expect(warning.closest('[role="status"]')).not.toBeNull();
+    expect(warning).not.toHaveTextContent('my cat');
+    expect(screen.queryByText('Forgotten.')).toBeNull();
+    expect(screen.queryByText('my cat is Mo')).toBeNull();
+    await waitFor(() => expect(rowOf('my bus is the 42')).toHaveFocus());
+    expect(h.inputsOf('memory:forget')).toEqual([{ id: 'mem-cat-0001', version: 7 }]);
+    h.stop();
+  });
+
+  it('says only "Forgotten." when the answer does not say that an older copy stands, and nothing of one', async () => {
+    const user = userEvent.setup();
+    const h = await mount({ handlers: holding([TEA, CAT]).handlers });
+    await screen.findByText('my cat is Mo');
+
+    await user.click(forgetButton('my cat is Mo'));
+
+    expect(await screen.findByText('Forgotten.')).toBeInTheDocument();
+    expect(screen.queryByText(/older copy/)).toBeNull();
+    h.stop();
+  });
+
+  it('takes the warning away when the next memory is forgotten, and says "Forgotten." if no older copy stands then', async () => {
+    const user = userEvent.setup();
+    const held = holding([TEA, CAT, BUS]);
+    held.main.leftover = true;
+    const h = await mount({ handlers: held.handlers });
+    await screen.findByText('my cat is Mo');
+    await user.click(forgetButton('my cat is Mo'));
+    await screen.findByText(`Forgotten, but ${OLDER_COPY}`);
+
+    held.main.leftover = false;
+    await user.click(forgetButton('my bus is the 42'));
+
+    expect(await screen.findByText('Forgotten.')).toBeInTheDocument();
+    expect(screen.queryByText(/older copy/)).toBeNull();
+    h.stop();
+  });
+
   /** The refusals that have a sentence of their own; each of the others that the memory can give has the one that says only that it was not done. */
   const OWN_WORDS = new Map<MemoryRefusal, string>([
     ['stale', 'That changed in the meantime. The list is up to date now.'],
@@ -1057,6 +1112,28 @@ describe('Memory page: forgetting all of it', () => {
     expect(screen.getByText('Everything was forgotten.').closest('[role="status"]')).not.toBeNull();
     await waitFor(() => expect(heading()).toHaveFocus());
     expect(screen.getByRole('button', { name: 'Forget all' })).toBeDisabled();
+    expect(screen.queryByText(/older copy/)).toBeNull();
+    h.stop();
+  });
+
+  it('says that an older copy of the memory file is still on this PC, as a warning in place of "Everything was forgotten.", when the answer says so, and the list is empty and the focus on the heading as for any forget all', async () => {
+    const user = userEvent.setup();
+    const held = holding([CAT, TEA, BUS]);
+    held.main.leftover = true;
+    const h = await mount({ handlers: held.handlers });
+    await screen.findByText('my cat is Mo');
+
+    await user.click(screen.getByRole('button', { name: 'Forget all' }));
+    await user.click(confirmButton(3));
+
+    const warning = await screen.findByText(`Everything was forgotten, but ${OLDER_COPY}`);
+    expect(warning.closest('[role="status"]')).not.toBeNull();
+    expect(screen.queryByText('Everything was forgotten.')).toBeNull();
+    expect(await screen.findByText(/Nothing yet\./)).toBeInTheDocument();
+    await waitFor(() => expect(heading()).toHaveFocus());
+    expect(h.inputsOf('memory:forgetAll')).toEqual([
+      { confirm: true, snapshot: snapshotOf([CAT, TEA, BUS]) },
+    ]);
     h.stop();
   });
 

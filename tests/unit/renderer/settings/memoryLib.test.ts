@@ -6,6 +6,7 @@ import {
   forgetRefusal,
   howLongAgo,
   isoOf,
+  leftoverWarning,
   newestFirst,
   startFreshRefusal,
 } from '@renderer/settings/lib/memory';
@@ -136,5 +137,25 @@ describe('the words of a question that was withdrawn', () => {
   it('does not say that anything was forgotten, or was not: no request was made, and a change that the user made themselves can be the cause', () => {
     expect(FORGET_ALL_WITHDRAWN).not.toMatch(/forgotten/);
     expect(forgetAllRefusal('stale')).toContain('nothing was forgotten');
+  });
+});
+
+describe('the words of a change that left an older copy of the memory file on the PC', () => {
+  const COPY =
+    'an older copy is still on this PC. Another program has an older version of the memory file open, so Beekeeper could not remove it yet. It is encrypted, and Beekeeper tries again at every change and when it starts.';
+
+  it.each([
+    ['Forgotten', `Forgotten, but ${COPY}`],
+    ['Everything was forgotten', `Everything was forgotten, but ${COPY}`],
+  ] as const)('says that %s, and then what stands, in the words of the bar', (done, words) => {
+    expect(leftoverWarning(done)).toBe(words);
+  });
+
+  it('says that the change was made, and does not say that anything failed', () => {
+    for (const done of ['Forgotten', 'Everything was forgotten'] as const) {
+      const words = leftoverWarning(done);
+      expect(words.startsWith(`${done}, but an older copy`)).toBe(true);
+      expect(words).not.toMatch(/fail|could not (forget|save)|not forgotten|not saved/i);
+    }
   });
 });

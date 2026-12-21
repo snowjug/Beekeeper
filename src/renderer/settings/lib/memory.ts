@@ -84,6 +84,15 @@ export const FORGET_ALL_WITHDRAWN =
   'The memory changed while you were deciding, so the question was closed. The list is up to date now: forget all again if you still want to.';
 
 /**
+ * What the page says in place of "Forgotten." or "Everything was forgotten." when the answer says that an older copy of the memory file could not be removed yet
+ * (`leftover`): the words of the bar. It says that the change was made, and that it is an older copy (sealed, and another program has it open) that stands, which is tried
+ * again at every change and at every start; it does not say that the memory itself still holds what was forgotten.
+ */
+export function leftoverWarning(done: 'Forgotten' | 'Everything was forgotten'): string {
+  return `${done}, but an older copy is still on this PC. Another program has an older version of the memory file open, so Beekeeper could not remove it yet. It is encrypted, and Beekeeper tries again at every change and when it starts.`;
+}
+
+/**
  * What the page tells the user when a request to start with a new, empty memory was not done. The reasons that it is never refused
  * with, and any that is added to the memory later, have one sentence, which says only that it was not done.
  */

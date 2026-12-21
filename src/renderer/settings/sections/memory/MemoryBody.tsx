@@ -9,6 +9,7 @@ import {
   FORGET_ALL_WITHDRAWN,
   forgetAllRefusal,
   forgetRefusal,
+  leftoverWarning,
   newestFirst,
   startFreshRefusal,
 } from '../../lib/memory';
@@ -112,8 +113,9 @@ export function MemoryBody({ off, focusOnMount }: { off: boolean; focusOnMount: 
         id: item.id,
         version: item.version,
       });
-      if (result.ok) announce('Forgotten.');
-      else setProblem(forgetRefusal(result.reason));
+      if (!result.ok) setProblem(forgetRefusal(result.reason));
+      else if (result.leftover === true) setProblem(leftoverWarning('Forgotten'));
+      else announce('Forgotten.');
     } catch (error) {
       controller.report('memory:forget', error);
       setProblem(forgetRefusal('unknown-outcome'));
@@ -133,8 +135,9 @@ export function MemoryBody({ off, focusOnMount }: { off: boolean; focusOnMount: 
         confirm: true,
         snapshot,
       });
-      if (result.ok) announce('Everything was forgotten.');
-      else setProblem(forgetAllRefusal(result.reason));
+      if (!result.ok) setProblem(forgetAllRefusal(result.reason));
+      else if (result.leftover === true) setProblem(leftoverWarning('Everything was forgotten'));
+      else announce('Everything was forgotten.');
     } catch (error) {
       controller.report('memory:forgetAll', error);
       setProblem(forgetRefusal('unknown-outcome'));
