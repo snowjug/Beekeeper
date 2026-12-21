@@ -32,14 +32,14 @@ The IDs (`DR-01`, `VI-04` ...) are stable: use them in issues, commits and pull 
 
 <!-- snapshot:start -->
 
-**179 requirements** in 11 pillars: **41** shipped, **75** built, **25** with a foundation, **38** planned.
+**179 requirements** in 11 pillars: **41** shipped, **76** built, **25** with a foundation, **37** planned.
 
 | Pillar                       | ✅ Shipped | 🧪 Built | 🟡 Foundation | 🔜 Planned |   Total |
 | :--------------------------- | ---------: | -------: | ------------: | ---------: | ------: |
 | HiveDrive                    |          0 |       15 |             0 |          0 |      15 |
 | HiveVision                   |          4 |        7 |             2 |          0 |      13 |
 | HiveLive                     |          9 |        3 |             2 |          0 |      14 |
-| HiveMemory                   |          0 |        9 |             2 |          3 |      14 |
+| HiveMemory                   |          0 |       10 |             2 |          2 |      14 |
 | HiveLearn                    |          0 |        0 |             1 |         15 |      16 |
 | HiveDoctor                   |          0 |        6 |             6 |          5 |      17 |
 | HiveTools                    |          4 |        5 |             3 |          7 |      19 |
@@ -47,7 +47,7 @@ The IDs (`DR-01`, `VI-04` ...) are stable: use them in issues, commits and pull 
 | HiveGuardian                 |          6 |        7 |             5 |          0 |      18 |
 | AI model flexibility         |          3 |        8 |             0 |          0 |      11 |
 | Desktop experience and UI/UX |         15 |        4 |             2 |          4 |      25 |
-| **All pillars**              |     **41** |   **75** |        **25** |     **38** | **179** |
+| **All pillars**              |     **41** |   **76** |        **25** |     **37** | **179** |
 
 <!-- snapshot:end -->
 
@@ -130,7 +130,7 @@ Real-time AI-powered desktop control, built on the open-source [DeskDive](https:
 | ME-10 | User-editable memories                                      |   🧪   | Built: each memory in Settings > Memory has an Edit button, and the new words are checked as a new memory is (a password, a PIN or a key is refused, with a reason that never repeats the words); a memory that set something says when an edit means it no longer does. Unit-tested, never run on Windows ([check](WINDOWS-VERIFICATION.md#me-10-user-editable-memories)).                                                                                                                                                                                                        |
 | ME-11 | Delete or forget specific information                       |   🧪   | Built: "forget number 2", "forget that" (with one memory shown; asks which when there are several), the Forget button of a card and, in Settings > Memory, Forget one and Forget all (asking first) replace the file at once and tell the outcome in words; "forget everything" by voice is refused and sent to Settings. Settings > Privacy still clears history and notes. Unit-tested, never run on Windows ([check](WINDOWS-VERIFICATION.md#me-11-delete-or-forget-specific-information)).                                                                                     |
 | ME-12 | Temporary conversations without memory retention            |   🧪   | Built: in a private session nothing is remembered or forgotten (the page and the assistant say so) and what was kept before can still be read; the history switch is unchanged. Unit-tested, never run on Windows ([check](WINDOWS-VERIFICATION.md#me-12-temporary-conversations-without-memory-retention)).                                                                                                                                                                                                                                                                       |
-| ME-13 | Automatic memory consolidation                              |   🔜   | Merge, summarize and expire memories in the background.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| ME-13 | Automatic memory consolidation                              |   🧪   | Built, on a narrower reading than "memories": what Beekeeper learned is tidied once a day while learning is on, and when you press Tidy up now. Old tasks are folded into totals per month, apps, folders and picks not used for 90 days go, and the page lists what was done. A memory that you asked it to keep is never expired, merged or edited by Beekeeper; memories with nearly the same words are pointed out. Unit-tested, never run on Windows ([check](WINDOWS-VERIFICATION.md#me-13-automatic-memory-consolidation)).                                                 |
 | ME-14 | Personalized recommendations based on previous interactions |   🔜   | Depends on ME-01 to ME-08.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 
 ### 5. HiveLearn: self-learning automation

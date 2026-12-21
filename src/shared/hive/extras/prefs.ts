@@ -14,6 +14,7 @@
  * and by nothing else.
  */
 import { z } from 'zod';
+import { stampOf, stampSchema } from './stamps';
 import {
   APP_KINDS,
   cleanName,
@@ -49,7 +50,7 @@ const words = z
 /** The name that a browser is kept by in the memory: a few letters, digits and blanks. */
 const BROWSER_NAME = /^[A-Za-z][A-Za-z0-9 ]{0,29}$/;
 const browserName = z.string().regex(BROWSER_NAME);
-const at = z.number().int().min(0);
+const at = stampSchema;
 
 const AppRefSchema = z
   .object({
@@ -321,7 +322,7 @@ export function withAppDecision(
     subject,
     state,
     app: { key, name: shown, kind },
-    at: Math.max(0, Math.round(now)),
+    at: stampOf(now),
   });
 }
 
@@ -332,7 +333,7 @@ export function withBrowserDeclined(
   now: number,
 ): PrefState[] | 'full' | null {
   if (!BROWSER_NAME.test(value) || !Number.isFinite(now)) return null;
-  return put(prefs, { kind: 'browser', state: 'off', value, at: Math.max(0, Math.round(now)) });
+  return put(prefs, { kind: 'browser', state: 'off', value, at: stampOf(now) });
 }
 
 /** The decisions without the one that `id` names (`app:code`, `browser`); null when there is none. */

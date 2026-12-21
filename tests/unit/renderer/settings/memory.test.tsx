@@ -1804,7 +1804,8 @@ function slowEdit(held: ReturnType<typeof holding>, wait: Promise<void>): Handle
 /** The row of the words, once the form is gone: while it is open its field holds them as text too, and a look that is too early finds the field. */
 async function rowSaying(text: string): Promise<HTMLElement> {
   await waitFor(() => expect(screen.queryByRole('textbox')).toBeNull());
-  return screen.getByText(text);
+  // In the list, and not where two memories that use nearly the same words are pointed out under it.
+  return within(screen.getByRole('list', { name: 'What Beekeeper remembers' })).getByText(text);
 }
 
 /** The page over a memory of three, with the form of the memory of `text` open. */

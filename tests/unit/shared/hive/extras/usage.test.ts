@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { emptyLearned, LearnedFileSchema } from '@shared/hive/extras/learned';
+import { STAMP_MAX } from '@shared/hive/extras/stamps';
 import {
   appIdOf,
   cleanName,
@@ -89,6 +90,47 @@ describe('cleanQuery: the words that the user said when they chose an app', () =
     ['nothing', ''],
   ])('refuses %s', (_why, raw) => {
     expect(cleanQuery(raw)).toBeNull();
+  });
+});
+
+describe('a clock that is wrong does not make what was used older (ME-13)', () => {
+  const BEFORE = NOW - 400 * 86_400_000;
+
+  it('keeps the time of the last use of an app, a pick and a folder when the clock went back, and counts the use all the same', () => {
+    const app = opened(opened(noUsage()), CODE, BEFORE);
+    expect(app.apps[0]).toMatchObject({ count: 2, first: NOW, last: NOW });
+    const said = withChoice(
+      withChoice(noUsage(), 'code', CODE, NOW) as UsageParts,
+      'code',
+      CODE,
+      BEFORE,
+    );
+    expect(said?.choices[0]).toMatchObject({ count: 2, last: NOW });
+    const place = { root: 'documents', parts: ['Clients'] };
+    const folder = withFolderUsed(
+      withFolderUsed(noUsage(), place, NOW) as UsageParts,
+      place,
+      BEFORE,
+    );
+    expect(folder?.folders[0]).toMatchObject({ count: 2, last: NOW });
+  });
+
+  it('holds a time that is later than the year 9999 to the last moment of it, so that what is kept is what the file can be read with', () => {
+    const late = NOW * 1_000_000;
+    const parts = withFolderUsed(
+      withChoice(
+        withAppOpened(noUsage(), CODE, late) as UsageParts,
+        'code',
+        CODE,
+        late,
+      ) as UsageParts,
+      { root: 'documents', parts: ['Clients'] },
+      late,
+    ) as UsageParts;
+    expect(parts.apps[0]?.last).toBe(STAMP_MAX);
+    expect(parts.choices[0]?.last).toBe(STAMP_MAX);
+    expect(parts.folders[0]?.last).toBe(STAMP_MAX);
+    expect(LearnedFileSchema.safeParse({ ...emptyLearned(), ...parts }).success).toBe(true);
   });
 });
 

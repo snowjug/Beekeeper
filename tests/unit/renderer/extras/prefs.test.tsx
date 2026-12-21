@@ -147,7 +147,7 @@ describe('Settings > Memory: what Beekeeper noticed of how the user likes things
         { op: 'use', subject: 'code', key: 'visual studio code', kind: 'shortcut' },
       ]),
     );
-    expect(await screen.findByRole('status')).toHaveTextContent(
+    expect(await screen.findByRole('status', { name: 'What was done' })).toHaveTextContent(
       'Kept. Beekeeper opens that app without asking when you say those words.',
     );
     expect(await within(await list()).findByText(/without asking/)).toHaveTextContent(
@@ -260,7 +260,7 @@ describe('Settings > Memory: what Beekeeper noticed of how the user likes things
     await waitFor(() =>
       expect(h.inputsOf('learned:prefer')).toEqual([{ op: 'rememberBrowser', value: 'Edge' }]),
     );
-    expect(await screen.findByRole('status')).toHaveTextContent(
+    expect(await screen.findByRole('status', { name: 'What was done' })).toHaveTextContent(
       'Remembered as your browser. It is in the list of memories above.',
     );
     expect(await screen.findByText(/Nothing has been noticed yet/)).toBeInTheDocument();

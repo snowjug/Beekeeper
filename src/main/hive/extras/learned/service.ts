@@ -13,6 +13,7 @@ import {
   type LearnedResult,
   type LearnedView,
   type Outcome,
+  type TidyResult,
 } from '@shared/hive/extras/learned';
 import {
   browserSuggestion,
@@ -21,6 +22,13 @@ import {
   withBrowserDeclined,
   withoutPref,
 } from '@shared/hive/extras/prefs';
+import {
+  consolidate,
+  logWithout,
+  NOTHING_DONE,
+  tidyDue,
+  type TidyDone,
+} from '@shared/hive/extras/tidy';
 import { noUsage, withoutApp, withoutFolder } from '@shared/hive/extras/usage';
 import type { SealedRefusal, SealedResult, SealedStore } from '../sealed/store';
 
@@ -28,6 +36,8 @@ import type { SealedRefusal, SealedResult, SealedStore } from '../sealed/store';
 function refusalOf(reason: SealedRefusal): LearnedRefusal {
   switch (reason) {
     case 'private':
+    case 'off':
+    case 'stale':
     case 'not-found':
     case 'full':
     case 'locked':
@@ -87,6 +97,9 @@ function refusalOfMemory(reason: string): LearnedRefusal {
 }
 
 export class LearnedService {
+  /** The tidying that is under way: whoever asks for another meanwhile is given this one. */
+  private tidying: Promise<TidyResult> | null = null;
+
   constructor(
     private readonly store: SealedStore<LearnedFile>,
     private readonly deps: LearnedServiceDeps = {},
@@ -116,7 +129,14 @@ export class LearnedService {
     const view = this.store.view();
     const browser = this.deps.browser;
     return learnedViewOf(
-      { state: view.state, enabled: view.enabled, private: view.private, problem: view.problem },
+      {
+        state: view.state,
+        enabled: view.enabled,
+        private: view.private,
+        problem: view.problem,
+        // After the look above, which tries again to remove an older copy.
+        leftover: this.store.leftover(),
+      },
       view.value,
       {
         browserOf: (name) => browser?.browserOf(name) ?? null,
@@ -128,19 +148,31 @@ export class LearnedService {
   }
 
   /**
-   * Forgets the outcomes of tasks, the counters of use, what the user decided of the preferences, or everything. What was begun before it (a task that has not ended, an app that is being
-   * started) is not recorded after it.
+   * Forgets the outcomes of tasks (the totals of the months that were folded with them), the counters of use, what the user decided of the preferences, the log of the tidying, or everything.
+   * What was begun before it (a task that has not ended, an app that is being started) is not recorded after it. What is forgotten leaves no line of the log that says how much of it there
+   * was: the lines of a part go with the part.
    */
-  async forget(what: 'outcomes' | 'usage' | 'prefs' | 'all'): Promise<LearnedResult> {
+  async forget(what: 'outcomes' | 'usage' | 'prefs' | 'log' | 'all'): Promise<LearnedResult> {
     if (what === 'all') return resultOf(await this.store.forgetAll());
     return resultOf(
       await this.store.forgetSome((file) => {
         const next: LearnedFile =
           what === 'outcomes'
-            ? { ...file, outcomes: [] }
+            ? {
+                ...file,
+                outcomes: [],
+                rollups: [],
+                log: logWithout(file.log, ['folded', 'expired-months']),
+              }
             : what === 'prefs'
               ? { ...file, prefs: [] }
-              : { ...file, ...noUsage() };
+              : what === 'log'
+                ? { ...file, log: [] }
+                : {
+                    ...file,
+                    ...noUsage(),
+                    log: logWithout(file.log, ['expired-apps', 'expired-picks', 'expired-folders']),
+                  };
         return JSON.stringify(next) === JSON.stringify(file)
           ? { kind: 'same', result: undefined }
           : { kind: 'write', next, result: undefined };
@@ -237,6 +269,47 @@ export class LearnedService {
       return { ok: false, reason: 'memory-refused' };
     }
     return kept.ok ? { ok: true } : { ok: false, reason: refusalOfMemory(kept.reason) };
+  }
+
+  /**
+   * Whether a day has passed since what was learned was tidied, for the daily look. Nothing is read while learning is off or in a private session, and nothing but the document of what was
+   * learned is read at all: the memory that the user asked Beekeeper to keep is not asked.
+   */
+  tidyDue(): boolean {
+    const mode = this.store.mode();
+    if (!mode.enabled || mode.private) return false;
+    const view = this.store.view();
+    return view.state === 'ready' && tidyDue(view.value, this.now());
+  }
+
+  /**
+   * Tidies what was learned: tasks that ended long ago are folded into the totals of their months, and counters that were not used for a long time are forgotten (`consolidate`). It is the
+   * program's own bookkeeping, as recording is: refused while learning is off and in a private session, and not made when something was forgotten, or the switch or a private session changed,
+   * after it was asked for (it takes the ticket then). The daily one (`scheduled`) asks again whether it is due when its turn comes. Whoever asks while one is under way is given that one.
+   */
+  tidy(options: { scheduled?: boolean } = {}): Promise<TidyResult> {
+    if (this.tidying !== null) return this.tidying;
+    const run = this.tidyNow(options.scheduled === true).finally(() => {
+      this.tidying = null;
+    });
+    this.tidying = run;
+    return run;
+  }
+
+  private async tidyNow(scheduled: boolean): Promise<TidyResult> {
+    const ticket = this.store.epoch;
+    const result = await this.store.record<TidyDone>((file) => {
+      const now = this.now();
+      if (scheduled && !tidyDue(file, now)) return { kind: 'same', result: { ...NOTHING_DONE } };
+      const tidied = consolidate(file, now);
+      return tidied.changed
+        ? { kind: 'write', next: tidied.file, result: tidied.did }
+        : { kind: 'same', result: tidied.did };
+    }, ticket);
+    if (!result.ok) return { ok: false, reason: refusalOf(result.reason) };
+    return result.leftover === true
+      ? { ok: true, did: result.result, leftover: true }
+      : { ok: true, did: result.result };
   }
 
   /** Forgets one app or one folder that is counted, and, as `forget` does, voids what was begun before it. A thing that is not counted any more (it was forgotten somewhere else) is told as `not-found`. */

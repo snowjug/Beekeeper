@@ -1234,6 +1234,28 @@ again after the program is made again, on the real file system of Windows, and l
 8. Search `%APPDATA%\Beekeeper\logs` and `%APPDATA%\Beekeeper\audit` for the words and the name of the app: they are not there. The history of the bar says "Opening ..." as it does for any app.
 9. The manual check that `npm run verify:windows` prints under "Manual checks" for ME-07 (the memory keeps the browser that was suggested, sealed by Windows, and opens it after a restart): do it as its text says.
 
+### ME-13: Automatic memory consolidation
+
+What is built: while **Learn from how I use Beekeeper** (Settings > Memory) is on, Beekeeper tidies what it learned once a day, and when you press **Tidy up now** under **Tidying up** (it asks first): a task that ended more than 30 days
+before the newest thing that it kept is folded into the totals of its month (kept for 24 months), and an app, a folder or a pick last used more than 90 days before it is forgotten. What you decided of the preferences is never
+aged. A list says, in fixed words with a date and a count, what each tidying did, and can be cleared. It is the newest thing kept that sets the age, not the clock of the PC. It uses no model, has a timer only while learning is on,
+does nothing in a private session, and never reads, changes or forgets what you asked Beekeeper to remember (memories that use nearly the same words are only pointed out under the list of memories). `npm run verify:windows` runs
+one check that a document with an old task and an old app is tidied and read again after the program is made again, on the real file system of Windows, and lists the manual check of step 8 under "Manual checks".
+
+1. In Settings > Memory switch the memory and **Learn from how I use Beekeeper** on. Say `remember that I prefer dark mode` and `remember that I prefer dark mode always`. Under the list of memories **Memories with nearly the same words**
+   shows both, the earlier first, with when each was kept, and says that Beekeeper never changes a memory. Forget one of them: the block goes. Nothing was changed or forgotten by itself.
+2. Under **Tidying up** the page says "Not tidied yet." (or when it was). Press **Tidy up now**: the button turns into a question with **Tidy up** and **Cancel**, and the focus is on **Cancel**. Press **Cancel**: nothing is done and the focus
+   is on **Tidy up now** again. Press it again and **Tidy up**: right under the buttons the page says "Nothing needed tidying.", the focus stays on **Tidy up now**, and the page does not scroll to its top. Write down whether the status is
+   announced by your screen reader.
+3. Say `open notepad` and `open calc` (close them), then press **Tidy up now** again: nothing is old, so nothing is forgotten, and the list says nothing (a tidying that does nothing adds no line).
+4. Switch learning off, press **Show what was learned**: the block says "Learning is off, so nothing is tidied." and **Tidy up now** is off. Start a private session (Settings > Guardian): **Tidy up now** and **Clear this list** are off.
+5. Optional, on a PC or a profile whose learned data you do not mind losing, to see a real tidying: with learning on, switch off the automatic time of Windows and set the date 100 days ahead, say `open notepad`, press **Tidy up now**, and
+   look at the list: "Forgot ... app that was not used for 90 days" for the apps that were counted before, and "Folded ... into the totals of their months" for the tasks. Set the date back, switch the automatic time on, and press **Forget
+   what Beekeeper counted** and **Forget how my tasks ended**: the lines about them go with them. (A thing that was used while the clock was ahead stays later than today until the date catches up: this is why the step is optional.)
+6. Press **Clear this list** and confirm: the list is empty, the page says "Cleared the list." under the button, and "Last tidied" is still shown.
+7. Search `%APPDATA%\Beekeeper\logs` and `%APPDATA%\Beekeeper\audit`, and open `%APPDATA%\Beekeeper\learned\memory.bin` in Notepad: no name of an app, of a folder or of a memory, and none of the words of the list ("Folded", "Forgot"), is in them.
+8. The manual check that `npm run verify:windows` prints under "Manual checks" for ME-13 (the daily tidying runs by itself after a restart): do it as its text says.
+
 ### ME-08: Contextual memory retrieval during execution
 
 Needs what typing in a window needs (see "HiveDrive: working the screen" and DR-02), because the task types a greeting in Notepad: a model that can use tools **and** see pictures, **Plan tasks**
