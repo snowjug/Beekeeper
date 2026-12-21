@@ -517,6 +517,88 @@ describe('MemoryFile', () => {
       await other.file.commit([item(1)]);
       expect(other.open().load()).toEqual({ state: 'ready', items: [item(1)] });
     });
+
+    // p5-code-review P1: what a cut-off write left behind holds an older memory, sealed with the key that is still in place: a leftover that could not be removed once (a program
+    // has it open) was given up for the whole run, and what the user forgot stayed on the disk until the next start. It is tried again until it is gone.
+    describe('a leftover that cannot be removed', () => {
+      it('is tried again at the next look and at every write, until it is removed, and then it is not looked for again', async () => {
+        const made = world();
+        made.files.staleError = new Error('in use');
+        made.file.load();
+        expect(made.files.staleCalls).toBe(1);
+        made.file.load();
+        expect(made.files.staleCalls).toBe(2);
+        await made.file.commit([item(1)]);
+        expect(made.files.staleCalls).toBe(3);
+        made.files.staleError = null;
+        await made.file.commit([item(2)]);
+        expect(made.files.staleCalls).toBe(4);
+        made.file.load();
+        await made.file.commit([item(3)]);
+        expect(made.files.staleCalls).toBe(4);
+      });
+
+      it('is removed again before a write puts a file in place, so that what is written is not written beside it', async () => {
+        const made = world();
+        made.files.staleError = new Error('in use');
+        made.file.load();
+        made.files.staleError = null;
+        await made.file.commit([item(1)]);
+        const log = made.files.log;
+        const second = log.indexOf('removeStale', log.indexOf('removeStale') + 1);
+        expect(second).toBeGreaterThan(-1);
+        expect(second).toBeLessThan(log.findIndex((line) => line.startsWith('write ')));
+        expect(made.file.leftover()).toBe(false);
+      });
+
+      it('is looked for again after a write that failed, which may have left a file of its own that it could not remove', async () => {
+        const made = world();
+        await made.file.commit([item(1)]);
+        expect(made.files.staleCalls).toBe(1);
+        made.files.plan('memory.bin', { fail: new Error('disk full') });
+        await rejection(made.file.commit([item(2)]));
+        expect(made.files.staleCalls).toBe(1);
+        await made.file.commit([item(2)]);
+        expect(made.files.staleCalls).toBe(2);
+        await made.file.commit([item(3)]);
+        expect(made.files.staleCalls).toBe(2);
+      });
+
+      it('is told of, while it stands, by leftover(): false before anything was tried, true after a try that failed, false once it is removed', async () => {
+        const made = world();
+        expect(made.file.leftover()).toBe(false);
+        made.files.staleError = new Error('in use');
+        made.file.load();
+        expect(made.file.leftover()).toBe(true);
+        await made.file.commit([item(1)]);
+        expect(made.file.leftover()).toBe(true);
+        made.files.staleError = null;
+        await made.file.commit([item(2)]);
+        expect(made.file.leftover()).toBe(false);
+      });
+
+      it('is looked for in the new folder when the memory is started again', async () => {
+        const made = await committed([item(1)]);
+        made.files.staleError = new Error('in use');
+        made.file.startFresh();
+        made.file.load();
+        expect(made.file.leftover()).toBe(true);
+        made.files.staleError = null;
+        made.file.load();
+        expect(made.file.leftover()).toBe(false);
+      });
+
+      it('is no longer told of once the folder that held it is put aside, and is told of again if the new folder has one', () => {
+        const made = world();
+        made.files.staleError = new Error('in use');
+        made.file.load();
+        expect(made.file.leftover()).toBe(true);
+        made.file.startFresh();
+        expect(made.file.leftover()).toBe(false);
+        made.file.load();
+        expect(made.file.leftover()).toBe(true);
+      });
+    });
   });
 
   describe('a file that is not what it should be', () => {

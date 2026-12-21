@@ -101,13 +101,24 @@ function encode(items: readonly MemoryItem[]): Buffer {
  */
 export class MemoryFile implements MemoryFileApi {
   private known: Known | null = null;
+  /** The folder was last looked through for what a write that was cut off left, and nothing was left or all of it was removed. */
   private cleaned = false;
+  /** What was left could not be removed at the last try. */
+  private stale = false;
   private queue: Promise<void> = Promise.resolve();
 
   constructor(private readonly deps: MemoryFileDeps) {}
 
   load(): MemoryLoad {
     return this.look().load;
+  }
+
+  /**
+   * Whether a temporary file that a write left behind could not be removed at the last try (a program has it open). It holds an older memory, sealed
+   * with the key that is still in place, so what the user forgot may be in it: it is tried again at every look and at every write until it is gone.
+   */
+  leftover(): boolean {
+    return this.stale;
   }
 
   /** The memory is checked when it is asked to be kept, and refused then, so that a memory that waits is not one that can be refused. */
@@ -125,6 +136,9 @@ export class MemoryFile implements MemoryFileApi {
       throw new MemoryWriteError('io', 'the memory could not be put aside');
     }
     this.known = null;
+    // The folder that is there next is another one: what was left in the old one went with it.
+    this.cleaned = false;
+    this.stale = false;
   }
 
   /** Reads both files again, and keeps what they said. It does not throw: whatever goes wrong is what the files are said to be. */
@@ -164,18 +178,24 @@ export class MemoryFile implements MemoryFileApi {
     return { load, key: load.state === 'ready' ? key : null };
   }
 
-  /** A write that was cut off may have left a temporary file: it goes at the first look, before this file writes one of its own. */
+  /**
+   * A write that was cut off may have left a temporary file: it goes at the first look, before this file writes one of its own, and when it could not
+   * be removed (a program has it open, and lets go soon after) it is tried again at the next look and the next write, until it is removed.
+   */
   private removeLeftovers(): void {
     if (this.cleaned) return;
-    this.cleaned = true;
     try {
       this.deps.files.removeStale();
+      this.cleaned = true;
+      this.stale = false;
     } catch {
-      // A leftover does no harm; the next start tries again.
+      // A leftover does no harm to the memory, which is read and written all the same; `leftover()` says that it is still there.
+      this.stale = true;
     }
   }
 
   private async put(plain: Buffer): Promise<void> {
+    this.removeLeftovers();
     const known = this.known ?? this.look();
     if (known.load.state !== 'absent' && known.load.state !== 'ready') {
       throw new MemoryWriteError('io', 'not open');
@@ -221,6 +241,8 @@ export class MemoryFile implements MemoryFileApi {
     try {
       await this.deps.files.write(name, data);
     } catch (error) {
+      // A write that failed may have left a temporary file that it could not remove itself: the next look or write looks through the folder again.
+      this.cleaned = false;
       if (error instanceof MemoryWriteError) {
         if (error.kind === 'unknown-outcome') this.known = null;
         throw error;
