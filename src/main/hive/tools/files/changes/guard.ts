@@ -1,0 +1,101 @@
+/**
+ * What every change of files looks at first: whether the folder is one that may be changed (it is one of the user's, it is not protected, it is where it was when the plan was made and it
+ * is on a drive of this PC), and whether a file is still the file that a plan was made for.
+ */
+import { win32 } from 'node:path';
+import type { FileOpsPort } from './ports';
+import type { FileFacts, Identity } from './types';
+
+const key = (path: string): string =>
+  win32
+    .normalize(path)
+    .replace(/[\\/]+$/, '')
+    .toLowerCase();
+
+/** Whether two paths name the same place: Windows does not tell case, nor a slash from a backslash. */
+export const samePath = (a: string, b: string): boolean => key(a) === key(b);
+
+/** Whether `path` is `folder` or something in it. */
+export function inside(folder: string, path: string): boolean {
+  const base = key(folder);
+  const target = key(path);
+  return target === base || target.startsWith(`${base}\\`);
+}
+
+export interface Places {
+  /** The folders that the user keeps their documents in, as they are named. */
+  roots: () => readonly string[];
+  /** The places that Guardian protects. */
+  protectedPaths: () => readonly string[];
+}
+
+/** Whether a path is in a place that Guardian protects, by the name that it has and by where the protected places really are (a link can give one a second name). */
+async function isProtected(ops: FileOpsPort, places: Places, path: string): Promise<boolean> {
+  const named = places.protectedPaths().filter((place) => win32.isAbsolute(place));
+  if (named.some((place) => inside(place, path))) return true;
+  for (const place of named) {
+    const real = await ops.realpath(place);
+    if (real !== null && inside(real, path)) return true;
+  }
+  return false;
+}
+
+export type RootRefusal = 'protected' | 'not-local' | 'unreadable' | 'moved';
+
+/**
+ * Whether a folder of the folder that is changed is still a plain folder of it: each folder from the root inwards to it is a folder and no link (a junction put in the place of a folder
+ * that files were sorted into would lead the engine to another place, one that Guardian protects included), and where it really is lies inside where the root really is, deeper than
+ * the root itself, and not in a place that Guardian protects. `root` and `folder` are as the record has them, `rootReal` is where the root really is.
+ */
+export async function folderStaysInside(
+  ops: FileOpsPort,
+  places: Places,
+  root: string,
+  rootReal: string,
+  folder: string,
+): Promise<boolean> {
+  if (!inside(root, folder) || samePath(root, folder)) return false;
+  let path = root;
+  for (const part of win32.relative(root, folder).split('\\')) {
+    path = win32.join(path, part);
+    const found = await ops.facts(path);
+    if (found === null || found.kind !== 'folder') return false;
+  }
+  const real = await ops.realpath(folder);
+  if (real === null || !inside(rootReal, real) || samePath(real, rootReal)) return false;
+  return !(await isProtected(ops, places, real));
+}
+
+/**
+ * Whether the folder may be changed. `expectedReal` is where it was when the plan was made: a folder that is somewhere else now (a link was put in its place) is `moved`. A folder that
+ * cannot be found is `unreadable`.
+ */
+export async function checkRoot(
+  ops: FileOpsPort,
+  places: Places,
+  root: string,
+  expectedReal: string | null,
+): Promise<{ ok: true; real: string } | { ok: false; refusal: RootRefusal }> {
+  if (await isProtected(ops, places, root)) return { ok: false, refusal: 'protected' };
+  const real = await ops.realpath(root);
+  if (real === null) return { ok: false, refusal: 'unreadable' };
+  if (expectedReal !== null && !samePath(real, expectedReal))
+    return { ok: false, refusal: 'moved' };
+  if (await isProtected(ops, places, real)) return { ok: false, refusal: 'protected' };
+  if (!(await ops.isLocal(real))) return { ok: false, refusal: 'not-local' };
+  return { ok: true, real };
+}
+
+/** Whether the disk still has the file that the plan was made for: the same file, the same size and date, under one name, in sight, and whole on this PC. */
+export function sameFile(facts: FileFacts | null, was: Identity): facts is FileFacts {
+  return (
+    facts !== null &&
+    facts.kind === 'file' &&
+    facts.id === was.id &&
+    facts.sizeBytes === was.sizeBytes &&
+    facts.modifiedAt === was.modifiedAt &&
+    facts.links === 1 &&
+    !facts.hidden &&
+    !facts.placeholder
+  );
+}

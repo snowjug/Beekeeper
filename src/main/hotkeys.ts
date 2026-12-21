@@ -39,12 +39,15 @@ interface Entry {
  */
 export class HotkeyManager {
   private readonly entries = new Map<HotkeyId, Entry>();
+  /** The shortcuts were registered from the settings once, and have not been let go of since: `reconcile` has something to reconcile. */
+  private started = false;
 
   constructor(private readonly deps: HotkeyManagerDeps) {}
 
   /** Registers both hotkeys from settings and reports the outcome. */
   registerAll(): HotkeyStatus {
     const configured = this.deps.settings.get().hotkeys;
+    this.started = true;
     for (const id of IDS) this.apply(id, configured[id]);
     return this.status();
   }
@@ -67,6 +70,20 @@ export class HotkeyManager {
   refresh(): HotkeyStatus {
     this.release();
     return this.registerAll();
+  }
+
+  /**
+   * Makes what is registered what the settings say, for each shortcut that differs, and leaves alone the ones that are as they say (a change that `set` made is registered already): the settings could not be read when the shortcuts
+   * were registered at the start (a program had their file open), so that the defaults were, and they are read now. Nothing is done before the shortcuts were registered once, or after they were let go of for good.
+   */
+  reconcile(): HotkeyStatus {
+    if (!this.started) return this.status();
+    const configured = this.deps.settings.get().hotkeys;
+    const changed = IDS.filter((id) => this.entries.get(id)?.accelerator !== configured[id]);
+    // Every one that differs is let go of before any is registered: of two that the settings swapped, the first would find its combination still held by the second.
+    for (const id of changed) this.unregister(id);
+    for (const id of changed) this.apply(id, configured[id]);
+    return this.status();
   }
 
   set(id: HotkeyId, requested: string): HotkeySetResult {
@@ -100,7 +117,15 @@ export class HotkeyManager {
     const previous = this.entries.get(id);
     this.unregister(id);
     if (this.apply(id, accelerator)) {
-      this.deps.settings.setHotkey(id, accelerator);
+      try {
+        this.deps.settings.setHotkey(id, accelerator);
+      } catch (error) {
+        // The settings refused the change (their file is locked): what is in place is not what is kept. The new combination is let go of and the one that worked is put back, so that what the user is told
+        // (that it failed) is what is so, and the shortcut that they had still works.
+        this.unregister(id);
+        if (previous?.registered) this.apply(id, previous.accelerator);
+        throw error;
+      }
       return { ok: true, accelerator };
     }
 
@@ -113,6 +138,7 @@ export class HotkeyManager {
   }
 
   dispose(): void {
+    this.started = false;
     this.release();
   }
 

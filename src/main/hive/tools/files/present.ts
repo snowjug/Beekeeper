@@ -10,8 +10,11 @@ import { statusCard } from '../../../commands/lib/status';
 import type { RunContext } from '../../../commands/types';
 import type { FoundFile } from '../ports';
 
-/** Why the files tools cannot be used now: the switch of Settings > Tools is off, or the user turned off Guardian's permission to read files. */
-export type FilesRefusal = 'off' | 'denied';
+/**
+ * Why the files tools cannot be used now: the switch of Settings > Tools is off, or the user turned off Guardian's permission to read files. `read-only` is why a file is not handed
+ * to Windows (to open it or to show it) while read-only mode is on: a search is read only, and goes on.
+ */
+export type FilesRefusal = 'off' | 'denied' | 'read-only';
 
 /** What a search came to. */
 export interface SearchOutcome {
@@ -139,18 +142,29 @@ export function searchCards(ctx: RunContext, outcome: SearchOutcome): Card[] {
 
 /** What is said when the files tools cannot be used now, and what to do about it. */
 export function refusalCard(ctx: RunContext, reason: FilesRefusal): Card {
-  return reason === 'off'
-    ? statusCard(ctx, {
+  switch (reason) {
+    case 'off':
+      return statusCard(ctx, {
         tone: 'neutral',
         icon: 'settings',
         title: 'Looking for files is off',
         detail:
           'Turn it on in Settings > Tools. It reads the names of the files and folders in your Documents, Desktop, Downloads and Pictures folders, and nothing leaves this PC.',
-      })
-    : statusCard(ctx, {
+      });
+    case 'denied':
+      return statusCard(ctx, {
         tone: 'warning',
         icon: 'lock',
         title: 'Reading your files is off',
         detail: "You turned off Beekeeper's permission to read files in Settings > Guardian.",
       });
+    case 'read-only':
+      return statusCard(ctx, {
+        tone: 'warning',
+        icon: 'lock',
+        title: 'Read-only mode is on',
+        detail:
+          'Nothing is opened or shown while it is on, so I did not hand the file to Windows. You can turn it off in Settings > Guardian.',
+      });
+  }
 }

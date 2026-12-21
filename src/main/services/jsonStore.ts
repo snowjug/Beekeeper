@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { rename, writeFile } from 'node:fs/promises';
 import { basename, dirname } from 'node:path';
 import { failureForLog } from '@shared/failure';
@@ -24,7 +24,7 @@ export interface JsonStoreOptions<T> {
 }
 
 const RETRYABLE = new Set(['EPERM', 'EBUSY', 'EACCES']);
-/** What says that a file that is there cannot be read now, as against one that is bad: a program has it open, or the user may not read it. */
+/** What a read is tried again for at the start, a moment later: a program has the file open, or the user may not read it. Any other failure but a missing file leaves the file as it is as well, but is not waited for (`read`). */
 const INACCESSIBLE = new Set([...RETRYABLE, 'EAGAIN', 'EMFILE', 'ENFILE']);
 /** The longest wait between two tries of a write that keeps failing. */
 const MAX_RETRY_MS = 60_000;
@@ -287,15 +287,16 @@ export class JsonStore<T> {
    */
   private read(retry: boolean): Loaded<T> {
     const { filePath, defaults, parse } = this.options;
-    if (!existsSync(filePath)) return { state: 'value', value: defaults() };
     let text: string;
     try {
       text = retry ? readWithRetry(filePath) : readFileSync(filePath, 'utf8');
     } catch (error) {
-      const code = (error as NodeJS.ErrnoException).code ?? '';
-      if (code === 'ENOENT') return { state: 'value', value: defaults() };
-      if (INACCESSIBLE.has(code)) return { state: 'locked', error };
-      return { state: 'value', value: this.startedAgain(error) };
+      // The only things that say that a file is not there are `ENOENT` and `ENOTDIR` (a folder on its path is a file: Windows says `ENOENT` for it). Every other failure says that it is there and that it cannot
+      // be read now: a program has it open so that even a look at it is refused (`stat` fails with `EBUSY`, which `existsSync` takes for a file that is not there), the user may not read it, or a disk or a
+      // filter fails with a code that the system has no name for (`UNKNOWN`, `EIO`). It is not known to be bad, so it is left where it is, and it is not put aside, removed or written over, whatever the code is.
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code === 'ENOENT' || code === 'ENOTDIR') return { state: 'value', value: defaults() };
+      return { state: 'locked', error };
     }
     try {
       const raw: unknown = JSON.parse(text);

@@ -650,4 +650,8 @@ export const EXCLUDED_COMMANDS: Readonly<Record<string, string>> = {
     'Its tool is search_files, which takes the same request as arguments and asks Guardian for its own step, in words that the code writes from the request: the phrases of the bar are for the user.',
   'found-file':
     'It opens what the last search showed, by its number, which only means something in the conversation with the user: a task opens a file with open_file, by the path that the search gave it.',
+  'organize-files':
+    'It makes a plan from the words of the user, shows it and moves the files after a click of the user on a card of the bar. A task sorts files with its own tools, which keep the plan, show it and ask Guardian about the moves.',
+  'undo-file-changes':
+    'It puts back the last change of files, which only the user asks for, with a click on a card of the bar: no tool of a model undoes a change.',
 };

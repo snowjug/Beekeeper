@@ -9,6 +9,7 @@ import { toolDefinition, type HiveTool, type ToolPlan } from '@main/hive/tools/t
 import { createFakeServices, NOW, runContext } from '../../../commands/helpers';
 import { buildQueen, call, done, text, type QueenHarnessOptions } from '../support/queenHarness';
 import { DOCUMENTS, DOWNLOADS, fakeSearchPort, TAX_RETURN } from '../support/fakeSearchPort';
+import { changesDeps } from '../support/changesHarness';
 
 function setup(
   over: { enabled?: boolean; access?: 'deny' | 'ask' | 'allow'; roots?: string[] } = {},
@@ -191,7 +192,11 @@ describe('the tools of HiveTools, as the Queen is given them', () => {
 
   it('are not offered while the switch is off, which it is until the user turns it on', () => {
     const settings = settingsWith();
-    const hive = createHiveTools({ files: fakeSearchPort().port, settings: () => settings });
+    const hive = createHiveTools({
+      files: fakeSearchPort().port,
+      settings: () => settings,
+      changes: changesDeps(),
+    });
     const [tool] = hive.family.tools as [HiveTool];
     expect(hive.family.visible?.(tool, {})).toBe(false);
     settings.tools.files = true;
@@ -202,7 +207,11 @@ describe('the tools of HiveTools, as the Queen is given them', () => {
 
   it('offer no tool that has no switch', () => {
     const settings = settingsWith({ files: true });
-    const hive = createHiveTools({ files: fakeSearchPort().port, settings: () => settings });
+    const hive = createHiveTools({
+      files: fakeSearchPort().port,
+      settings: () => settings,
+      changes: changesDeps(),
+    });
     const stranger = { ...(hive.family.tools[0] as HiveTool), name: 'something_else' };
     expect(hive.family.visible?.(stranger, {})).toBe(false);
   });
@@ -210,7 +219,11 @@ describe('the tools of HiveTools, as the Queen is given them', () => {
   it('give the commands a service that looks at the same switch', async () => {
     const settings = settingsWith();
     const fake = fakeSearchPort();
-    const hive = createHiveTools({ files: fake.port, settings: () => settings });
+    const hive = createHiveTools({
+      files: fake.port,
+      settings: () => settings,
+      changes: changesDeps(),
+    });
     const query = parseFileQuery('tax', NOW);
     expect(await hive.services.files.search(query, 5, new AbortController().signal)).toEqual({
       ok: false,
@@ -244,7 +257,11 @@ describe('the search of files in a task of the Queen, with the real gate', () =>
   ) {
     const settings = SettingsSchema.parse({ ai: { agentEnabled: true }, tools, guardian });
     const fake = fakeSearchPort();
-    const hive = createHiveTools({ files: fake.port, settings: () => settings });
+    const hive = createHiveTools({
+      files: fake.port,
+      settings: () => settings,
+      changes: changesDeps(),
+    });
     const built = buildQueen({
       settingsValue: settings,
       families: [hive.family],

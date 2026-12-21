@@ -1,0 +1,88 @@
+import { describe, expect, it, vi } from 'vitest';
+import type { AuditRecord } from '@shared/guardian/audit';
+import { fileChangesAudit, wordsOf } from '@main/hive/tools/files/changes/auditNotes';
+import type { AuditNote } from '@main/hive/tools/files/changes/engine';
+
+const logger = () => ({ debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() });
+
+const begin: AuditNote = {
+  what: 'organize',
+  phase: 'begin',
+  files: 37,
+  folder: 'Downloads',
+  by: 'user',
+};
+const end: AuditNote = { ...begin, phase: 'end', files: 35 };
+
+function setup(over: { isPrivate?: boolean; fails?: boolean } = {}) {
+  const records: AuditRecord[] = [];
+  const log = logger();
+  const audit = fileChangesAudit({
+    append: (record) => {
+      if (over.fails === true) throw new Error('the log is full');
+      records.push(record);
+    },
+    isPrivate: () => over.isPrivate === true,
+    logger: log,
+  });
+  return { audit, records, log };
+}
+
+describe('what the audit log is told of a change of files', () => {
+  it('says what is about to be done before it is, as a step of the system, by the user', () => {
+    const { audit, records } = setup();
+    expect(audit(begin)).toBe(true);
+    expect(records).toEqual([
+      {
+        type: 'system',
+        actor: 'user',
+        kind: 'file.move',
+        note: 'Sorting up to 37 files in Downloads',
+      },
+    ]);
+  });
+
+  it('says how it ended, with the number of files that were moved, as a result', () => {
+    const { audit, records } = setup();
+    expect(audit(end)).toBe(true);
+    expect(records).toEqual([
+      {
+        type: 'result',
+        actor: 'user',
+        kind: 'file.move',
+        outcome: 'ok',
+        note: 'Moved 35 files in Downloads',
+      },
+    ]);
+  });
+
+  it('has words for putting files back, and says "file" for one', () => {
+    expect(wordsOf({ ...begin, what: 'undo', files: 1 })).toBe(
+      'Putting back up to 1 file in Downloads',
+    );
+    expect(wordsOf({ ...end, what: 'undo', files: 1 })).toBe('Put back 1 file in Downloads');
+    expect(wordsOf({ ...end, files: 0 })).toBe('Moved 0 files in Downloads');
+  });
+
+  it('says that a task asked, for the one that is not the user', () => {
+    const { audit, records } = setup();
+    audit({ ...begin, by: 'task:t1' });
+    expect(records[0]).toMatchObject({ actor: 'queen' });
+  });
+
+  it('leaves out every word in a private session, and still says that a change was made and how it ended', () => {
+    const { audit, records } = setup({ isPrivate: true });
+    audit(begin);
+    audit(end);
+    expect(records).toEqual([
+      { type: 'system', actor: 'user', kind: 'file.move' },
+      { type: 'result', actor: 'user', kind: 'file.move', outcome: 'ok' },
+    ]);
+  });
+
+  it('says that it could not be written, and why in the log of the program, when it cannot', () => {
+    const { audit, log } = setup({ fails: true });
+    expect(audit(begin)).toBe(false);
+    expect(log.error).toHaveBeenCalledWith('The audit log could not be written', expect.anything());
+  });
+});

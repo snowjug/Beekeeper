@@ -67,8 +67,13 @@ import { auditGuardianSettings } from './guardian/settingsAudit';
 import { STOP_OPERATIONS } from './guardian/stopReport';
 import { createDiskFileSystem } from './hive/files/disk';
 import { createFilePort, createMailPort } from './hive/files/port';
+import { createDiskFileOps } from './hive/tools/files/changes/disk';
+import { fileChangesAudit } from './hive/tools/files/changes/auditNotes';
+import { emptyJournal, parseJournalFile } from './hive/tools/files/changes/journal';
+import type { JournalFile } from './hive/tools/files/changes/types';
 import { createDoctor } from './doctor';
 import { taskScope } from './hive/doctor/proposals';
+import { createStepReviewer } from './hive/agents/reviewer';
 import { DeskDiveEngine } from './hive/drive/engine';
 import { holdQuitForEngine, screenEngineStop } from './hive/drive/stopping';
 import { registerHiveHandlers } from './hive/handlers';
@@ -101,8 +106,11 @@ import { createSystemApi } from './system';
 import { programsOf } from './system/appPrograms';
 import { createLazyAttributesPort } from './system/attributes';
 import { createLazyDrivePort } from './system/drives';
+import { createLazyFileFlagsPort } from './system/fileFlags';
 import { createLazyHandlerPort } from './system/handlers';
 import { createInputRelease } from './system/inputRelease';
+import { createLazyNoReplaceMove } from './system/noReplaceMove';
+import { flushWhenTheSessionEnds } from './system/sessionEnd';
 import { createLazyWindowProbe } from './system/windowProbe';
 import { readTaskbarTheme, TrayController } from './tray';
 import { TrayStateMachine } from './trayState';
@@ -486,8 +494,8 @@ export function bootstrap(mainDir: string): AppContext {
         },
       active: () => queen?.port.active() ?? false,
     },
-    // A question that waits for a click, a restart that counts down and an action that runs are what a stop ends: "forget that" is their stop too.
-    stoppable: () => confirmations.activeCount() > 0,
+    // A question that waits for a click, a restart that counts down, an action that runs and the window in which a workflow is confirmed are what a stop ends: "forget that" is their stop too.
+    stoppable: () => confirmations.activeCount() > 0 || workflows.confirming(),
     emitStream: (event) => windows.send('assistant', 'assistant:stream', event),
     isPrivate: () => privateSession.isOn(),
     memory: memory.assistant,
@@ -680,15 +688,21 @@ export function bootstrap(mainDir: string): AppContext {
     privateMode: () => privateSession.isOn(),
     protectedPaths: () => protectedRoots,
     programsOf,
+    // The Guardian Bee: a second look at a step before anyone is asked, by a quick language model that can only say no. Off until the user says so (Settings > AI), asked at every step.
+    reviewer: createStepReviewer({ model: chat }),
+    reviewMode: () => settings.get().ai.guardianReview,
+    reviewRequired: () => settings.get().ai.guardianReviewRequired,
     logger,
   });
   declineWhenBarHides({ assistant, confirmations });
   // What an agent changed and can be put back (GU-18): kept in memory, put back only when the user asks in Settings > Guardian, held to read-only mode and to the protected
   // places, written to the audit log, and forgotten with a private session. The effects that it can put back are those of the commands (the volume, the brightness, notes, timers).
+  // Read-only mode is asked at every call that an undo makes (and before it begins), so a mode that comes on while the volume is being put back ends it there.
+  const readOnlyNow = (): boolean => settings.get().guardian.readOnly;
   const rollback = new RollbackRegistry({
-    handlers: () => createUndoHandlers(() => services),
+    handlers: () => createUndoHandlers(() => services, readOnlyNow),
     audit: () => guardianCore.audit(),
-    readOnly: () => settings.get().guardian.readOnly,
+    readOnly: readOnlyNow,
     protectedPaths: () => protectedRoots,
     isPrivate: () => privateSession.isOn(),
     stop,
@@ -754,15 +768,12 @@ export function bootstrap(mainDir: string): AppContext {
   registerDriveHandlers({ router, engines, release: () => screenEngine.terminate() });
   engines.onChange(() => windows.send('settings', 'drive:status', engines.status()));
   // The files of the user, for the tools of the Queen and for the everyday tools alike: one port, so that the same rules bind both.
+  // Windows says which files and folders it keeps out of sight (the hidden attribute), which Node does not, and which drives are of this PC (a drive that is mapped to a share
+  // looks like any other to a path): a link on the way to a drive that is not known to be one is not followed.
+  const drives = createLazyDrivePort();
+  const diskFs = createDiskFileSystem(createLazyAttributesPort(), undefined, undefined, drives);
   const filePort = createFilePort({
-    // Windows says which files and folders it keeps out of sight (the hidden attribute), which Node does not, and which drives are of this PC
-    // (a drive that is mapped to a share looks like any other to a path): a link on the way to a drive that is not known to be one is not followed.
-    fs: createDiskFileSystem(
-      createLazyAttributesPort(),
-      undefined,
-      undefined,
-      createLazyDrivePort(),
-    ),
+    fs: diskFs,
     roots: userFolders,
     protectedPaths: () => protectedRoots,
     openPath: async (path) => (await shell.openPath(path)) === '',
@@ -770,8 +781,39 @@ export function bootstrap(mainDir: string): AppContext {
     revealPath: (path) => shell.showItemInFolder(path),
   });
   // The everyday tools of this PC: each has its switch in Settings > Tools and is off until the user turns it on. The commands of the bar get their
-  // services, and the Queen her family of tools.
-  const hiveTools = createHiveTools({ files: filePort, settings: () => settings.get() });
+  // services, and the Queen her family of tools. What changes the files of the user (sorting a folder) writes down first what it will do, so that it can be put back: the record
+  // is a document of the user data folder (kept in memory in a private session), and no file is replaced, copied or deleted by it.
+  const fileChanges = new JsonStore<JournalFile>({
+    filePath: join(paths.userData, 'file-changes.json'),
+    defaults: emptyJournal,
+    parse: parseJournalFile,
+    logger,
+  });
+  const hiveTools = createHiveTools({
+    files: filePort,
+    settings: () => settings.get(),
+    changes: {
+      ops: createDiskFileOps({
+        fs: diskFs,
+        flags: createLazyFileFlagsPort(),
+        move: createLazyNoReplaceMove(),
+        drives,
+      }),
+      protectedPaths: () => protectedRoots,
+      storage: fileChanges,
+      isPrivate: () => privateSession.isOn(),
+      // The log of Guardian gets the kind of change, the number of files and the name of the folder, never the name of a file, and no words at all in a private session.
+      audit: fileChangesAudit({
+        append: (record) => guardianCore.audit().append(record),
+        isPrivate: () => privateSession.isOn(),
+        logger,
+      }),
+      newId: randomUUID,
+    },
+  });
+  privateSession.onChange((on) => {
+    if (!on) hiveTools.endPrivateSession();
+  });
   services.tools = hiveTools.services;
   queen = createQueen({
     guardian,
@@ -879,12 +921,12 @@ export function bootstrap(mainDir: string): AppContext {
     if (!previous.guardian.readOnly && next.guardian.readOnly) confirmations.cancelChanges();
     // The switch of the memory turned: told to it as well as seen by it, so that off and on again between two looks is not missed.
     if (next.memory.enabled !== previous.memory.enabled) memory.modeChanged();
-    // The same for the workflows, which also have a switch of the history that a run is kept by.
-    if (
-      next.workflows.enabled !== previous.workflows.enabled ||
-      next.workflows.history !== previous.workflows.history
-    ) {
+    // The same for the workflows. The switch that lets them run, or keep a task, closes the window that is open and takes back what waits; the switch of the history of the runs is told to the history alone, for it
+    // changes nothing of what may be run or kept (a task that finished well stays to be kept, and a keep that is being asked about goes on).
+    if (next.workflows.enabled !== previous.workflows.enabled) {
       workflows.modeChanged();
+    } else if (next.workflows.history !== previous.workflows.history) {
+      workflows.historyChanged();
     }
     // Switched off: the screen engine is not left running.
     if (previous.ai.driveEnabled && !next.ai.driveEnabled) screenEngine.release();
@@ -896,6 +938,8 @@ export function bootstrap(mainDir: string): AppContext {
     if (next.general.startWithWindows !== previous.general.startWithWindows) {
       applyLoginItem(next.general.startWithWindows);
     }
+    // The shortcuts are what the settings say: when their file was locked at the start the defaults were registered, and the file that can be read again (this is told when it is) says others.
+    hotkeys.reconcile();
     windows.broadcast('settings:changed', settingsView());
     tray.refresh();
     if (JSON.stringify(next.voice) !== JSON.stringify(previous.voice)) {
@@ -966,6 +1010,23 @@ export function bootstrap(mainDir: string): AppContext {
   });
   // The quit that was held once for the program of the screen is not held again.
   let leaving = false;
+  // What the stores still hold back (a write that waits for its debounce, one that waits to be tried again) is written out at the end of the program, and when Windows ends the session (shutdown, restart, log off:
+  // Electron sends no `before-quit` then, and each window is told by `session-end`). They write only what is held back, so that more than once does no harm.
+  const flushStores = (): void => {
+    settings.flushSync();
+    historyStore.flushSync();
+    notesStore.flushSync();
+    timersStore.flushSync();
+    usageStore.flushSync();
+  };
+  flushWhenTheSessionEnds({
+    windows: () => BrowserWindow.getAllWindows(),
+    onWindowCreated: (listener) => {
+      app.on('browser-window-created', (_event, window) => listener(window));
+    },
+    flush: flushStores,
+    logger,
+  });
   app.on('before-quit', (event) => {
     if (leaving) return;
     leaving = true;
@@ -982,11 +1043,7 @@ export function bootstrap(mainDir: string): AppContext {
     circleService.end();
     void ocr.dispose();
     void features?.dispose();
-    settings.flushSync();
-    historyStore.flushSync();
-    notesStore.flushSync();
-    timersStore.flushSync();
-    usageStore.flushSync();
+    flushStores();
     for (const win of BrowserWindow.getAllWindows()) win.removeAllListeners('close');
     tray.destroy();
   });

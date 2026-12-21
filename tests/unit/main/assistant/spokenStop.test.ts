@@ -8,19 +8,30 @@ import {
   type QueenPort,
 } from '@main/assistant/assistantService';
 import { createUiBridge, type UiBridgeDeps } from '@main/assistant/uiBridge';
+import { SpeechActivity } from '@main/assistant/speechActivity';
+import type { AppContext } from '@main/context';
 import { EmergencyStop, StopError, type StopResult } from '@main/guardian/stop';
 import { STOP_OPERATIONS } from '@main/guardian/stopReport';
+import { registerCoreHandlers } from '@main/ipc/handlers';
+import type { IpcRouter } from '@main/ipc/router';
 import { createMemory } from '@main/memory/compose';
 import type { MemoryFileName, MemoryFiles } from '@main/memory/ports';
+import { commandToolbox } from '@main/hive/tools/toolbox';
 import { ConfirmationServiceImpl } from '@main/services/confirmation';
 import type { SecretCipher } from '@main/services/secureKeys';
 import type { SystemApi } from '@main/system/types';
+import { createWorkflows } from '@main/workflows/compose';
 import { createFakeLogger, createFakeServices, createFakeSystem, NOW } from '../commands/helpers';
+import { FakeWorkflowFiles, sha256, workflowOf } from '../workflows/support';
 
-// The only things of Electron that the bridge of the commands to the application uses.
+// The things of Electron that the bridge of the commands to the application and the handlers of the bar use.
 vi.mock('electron', () => ({
+  app: { getVersion: () => '0.0.0' },
   clipboard: { writeText: () => Promise.resolve() },
+  nativeTheme: { shouldUseDarkColors: false },
+  screen: {},
   shell: { openExternal: () => Promise.resolve() },
+  BrowserWindow: class {},
 }));
 
 /** The files of the memory, kept in a list: the folder of the user data of a PC that is not there. */
@@ -30,12 +41,16 @@ class FakeFiles implements MemoryFiles {
   /** When it is set, a write waits for it before it is made: the file is held, as it is by an antivirus that has it open. */
   held: Promise<void> | null = null;
 
+  /** When it is set, the write that waited fails with it, as one does when the program that holds the file keeps it past the retries. */
+  failure: Error | null = null;
+
   read(name: MemoryFileName): Uint8Array | null {
     return this.bytes.get(name) ?? null;
   }
 
   async write(name: MemoryFileName, data: Uint8Array): Promise<void> {
     if (this.held !== null) await this.held;
+    if (this.failure !== null) throw this.failure;
     this.bytes.set(name, new Uint8Array(data));
   }
 
@@ -65,12 +80,70 @@ interface WorldOptions {
   active?: (() => boolean) | null;
   /** The confirmations of the application (a restart that counts down, a question that waits for a click): the real service, registered with the stop. */
   confirmations?: boolean;
-  /** What is asked, besides the Queen, of whether something that a stop would end is under way. By default the confirmations say it. */
+  /** The workflows of the application over a window of Windows that waits to be pressed: the real composition, registered with the stop, and one the bar asks about. */
+  workflows?: boolean;
+  /** What is asked, besides the Queen, of whether something that a stop would end is under way. By default the confirmations and the window of a workflow say it. */
   stoppable?: () => boolean;
   /** A model is configured, and the answer that it streams is one that does not end by itself: only a stop (or the end of the test) ends it. */
   streams?: boolean;
   /** What the commands run on of the system (the apps that are found, and how fast): a test holds a command by holding what it waits for. */
   system?: Partial<SystemApi>;
+}
+
+type RunHandler = (input: unknown, context: { role: string; sender: { id: number } }) => unknown;
+
+/**
+ * The workflows as the application puts them together, over a window of Windows that stays open until it is closed: only a stop (or the end of the test) closes it, as it does the message box.
+ * `open` asks for the run of a workflow that was kept, and says when its window is open; it returns the answer that the page will get, which comes when the window is closed.
+ */
+function workflowsWorld(logger: ReturnType<typeof createFakeLogger>, newId: () => string) {
+  const handlers = new Map<string, RunHandler>();
+  const workflows = createWorkflows({
+    dir: 'not-used',
+    enabled: () => true,
+    history: () => false,
+    isPrivate: () => false,
+    changed: () => undefined,
+    confirm: {
+      ask: (_page, _owner, signal) =>
+        new Promise<boolean>((resolve) => {
+          signal.addEventListener('abort', () => resolve(false), { once: true });
+        }),
+    },
+    newId,
+    newToken: () => `token-${newId()}-${'x'.repeat(40)}`,
+    now: () => NOW.getTime(),
+    logger,
+    files: new FakeWorkflowFiles(),
+    sha256,
+  });
+  workflows.attach({
+    manager: {
+      startWorkflow: vi.fn(),
+      recordOf: vi.fn(() => null),
+      cancelWorkflow: vi.fn(() => true),
+      captureChanged: vi.fn(),
+      current: vi.fn(() => null),
+    } as never,
+    toolbox: commandToolbox(),
+  });
+  workflows.handle({
+    handle: (channel: string, handler: RunHandler) => {
+      handlers.set(channel, handler);
+    },
+  } as never);
+  const open = async (): Promise<{ answer: Promise<unknown> }> => {
+    const saved = await workflows.store.save(workflowOf(1));
+    if (saved.outcome !== 'saved') throw new Error('The workflow was not kept.');
+    const run = handlers.get('workflows:run');
+    if (run === undefined) throw new Error('The run is not answered.');
+    const answer = Promise.resolve(
+      run({ id: saved.id, values: {} }, { role: 'settings', sender: { id: 1 } }),
+    );
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    return { answer };
+  };
+  return { workflows, open };
 }
 
 /**
@@ -82,6 +155,8 @@ interface WorldOptions {
 function world(options: WorldOptions = {}) {
   const stop = new EmergencyStop();
   const stopped: StopResult[] = [];
+  /** What the user was told in a notice of Windows, where the bar could not show it. */
+  const notices: Array<{ title: string; body: string }> = [];
   stop.onStop((result) => stopped.push(result));
   const sent: Array<{ role: string; channel: string }> = [];
   const logger = createFakeLogger();
@@ -144,9 +219,13 @@ function world(options: WorldOptions = {}) {
           clearTimer: () => undefined,
         })
       : null;
+  const workflows = options.workflows === true ? workflowsWorld(logger, newId) : null;
   const stoppable =
     options.stoppable ??
-    (confirmations === null ? undefined : () => confirmations.activeCount() > 0);
+    (confirmations === null && workflows === null
+      ? undefined
+      : () =>
+          (confirmations?.activeCount() ?? 0) > 0 || workflows?.workflows.confirming() === true);
   const streamer: AnswerStreamer | null =
     options.streams === true
       ? {
@@ -165,6 +244,9 @@ function world(options: WorldOptions = {}) {
     logger,
     streamer,
     emitStream: vi.fn(),
+    notify: (notice) => {
+      notices.push(notice);
+    },
     ...(memory === null ? {} : { memory: memory.assistant }),
     ...(queen === null ? {} : { queen }),
     ...(stoppable === undefined ? {} : { stoppable }),
@@ -172,9 +254,12 @@ function world(options: WorldOptions = {}) {
     newId,
   });
   late.service = service;
-  // As app.ts registers them: the emergency stop reaches the confirmations and the changes of the memory that are waiting.
+  // As app.ts registers them: the emergency stop reaches the confirmations, the window of a workflow and the changes of the memory that are waiting.
   if (confirmations !== null) {
     stop.register({ id: STOP_OPERATIONS.confirmations, cancel: () => confirmations.stopAll() });
+  }
+  if (workflows !== null) {
+    stop.register({ id: STOP_OPERATIONS.workflows, cancel: () => workflows.workflows.stopped() });
   }
   stop.register({ id: STOP_OPERATIONS.memory, cancel: () => service.cancelMemory() });
   if (streamer !== null) {
@@ -185,7 +270,19 @@ function world(options: WorldOptions = {}) {
     state.running = true;
     return stop.begin(id);
   };
-  return { service, stop, stopped, sent, memory, files, confirmations, state, begin };
+  return {
+    service,
+    stop,
+    stopped,
+    sent,
+    memory,
+    files,
+    confirmations,
+    workflows,
+    notices,
+    state,
+    begin,
+  };
 }
 
 // c-docs 163326 F1 [P0]: the bar sends the words of a stop that was said as the answer to a question as a request, so that this is what
@@ -551,6 +648,182 @@ describe('a stop that is also a request of the memory, while a confirmation wait
     await showMemories(w, ['my cat is Mo']);
     return w;
   }
+});
+
+// c-sec 142849 F1 [P1]: "forget that" is a stop and a request of the memory, and the memory is asked first unless something is under way that the stop would end. The window in which a workflow is confirmed is
+// such a thing (Esc and "stop" close it), and it was not on the list: while only it was open, "forget that" forgot the memory that was shown and the window stayed open.
+describe('a stop that is also a request of the memory, while the window of a workflow is open', () => {
+  const workflowsOf = (w: World) => {
+    if (w.workflows === null) throw new Error('no workflows in this world');
+    return w.workflows;
+  };
+  const openWorld = async () => {
+    const w = world({ memory: true, workflows: true });
+    await showMemories(w, ['my cat is Mo']);
+    const run = await workflowsOf(w).open();
+    expect(workflowsOf(w).workflows.confirming()).toBe(true);
+    return { w, run };
+  };
+
+  it.each(['forget that', 'please forget that'])(
+    'closes the window for %j, which the stop does, and the memory that was shown is still kept',
+    async (words) => {
+      const { w, run } = await openWorld();
+
+      const result = await w.service.submit(words, 'voice');
+
+      expect(result).toMatchObject({ cards: [], closeNow: true });
+      expect(w.stopped.map((one) => one.source)).toEqual(['voice']);
+      expect(w.stopped[0]?.cancelled).toEqual({ workflows: 1, memory: 0 });
+      expect(workflowsOf(w).workflows.confirming()).toBe(false);
+      await expect(run.answer).resolves.toMatchObject({ ok: false });
+      expect(kept(w)).toEqual(['my cat is Mo']);
+    },
+  );
+
+  it('is the request of the memory once the window is closed: what was shown is forgotten and nothing is stopped', async () => {
+    const { w, run } = await openWorld();
+    workflowsOf(w).workflows.stopped();
+    await run.answer;
+
+    const result = await w.service.submit('forget that', 'voice');
+
+    expect(result.cards[0]).toMatchObject({ kind: 'status', title: 'Forgotten' });
+    expect(w.stopped).toEqual([]);
+    expect(kept(w)).toEqual([]);
+  });
+
+  it('leaves every other request of the memory to the memory while the window is open', async () => {
+    const { w, run } = await openWorld();
+
+    const result = await w.service.submit('what do you remember', 'voice');
+
+    expect(result.closeNow).toBeUndefined();
+    expect(w.stopped).toEqual([]);
+    expect(workflowsOf(w).workflows.confirming()).toBe(true);
+    workflowsOf(w).workflows.stopped();
+    await run.answer;
+  });
+});
+
+// c-wire 043204 F1 [P1]: a change of the memory whose write has begun is not stopped, and the stop says that it could not end it. The bar that Esc or "stop" closes took the card that said
+// "Remembered" with it, and nothing else told the user: the memory had changed after a stop that looked as if it had worked. c-cor 160533 F2 [P1]: the notice is made when the stop is, before the
+// write is over (it can still fail), so it does not say that the change was made.
+describe('a stop that could not end a change of the memory that had begun', () => {
+  /** A change is in the file, which holds it: the change has begun, and `release` lets the file go. */
+  async function writing() {
+    const w = world({ memory: true });
+    await w.service.submit('remember that my cat is Mo', 'text');
+    let release: () => void = () => undefined;
+    w.files.held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const change = w.service.submit('remember that I like tea', 'voice');
+    await flush();
+    return { ...w, release, change };
+  }
+
+  /** The handlers of the bar as the application registers them, over the real stop and the real assistant of this world. */
+  function bar(w: World) {
+    const handlers = new Map<string, (input: unknown, meta: { role: string }) => unknown>();
+    const router = {
+      handle: (channel: string, handler: (input: unknown, meta: { role: string }) => unknown) => {
+        handlers.set(channel, handler);
+      },
+    } as unknown as IpcRouter;
+    const hide = vi.fn();
+    registerCoreHandlers(router, {
+      logger: createFakeLogger(),
+      models: { onProgress: () => undefined },
+      stop: w.stop,
+      speech: new SpeechActivity(),
+      assistant: { hide },
+      assistantService: w.service,
+    } as unknown as AppContext);
+    return {
+      hide,
+      call: (channel: string, input: unknown) =>
+        handlers.get(channel)?.(input, { role: 'assistant' }),
+    };
+  }
+
+  const TOLD = {
+    title: 'Not everything could be stopped',
+    body: 'A change to your memory had already begun and could not be stopped. Settings > Memory shows whether it was made.',
+  };
+
+  it.each(['stop', 'never mind'])(
+    'tells the user in a notice, when %j closes the bar, that the change that was being written was not stopped',
+    async (words) => {
+      const w = await writing();
+
+      const result = await w.service.submit(words, 'voice');
+
+      expect(result.closeNow).toBe(true);
+      expect(w.stopped[0]).toMatchObject({
+        source: 'voice',
+        cancelled: { memory: 0 },
+        failed: ['memory'],
+      });
+      expect(w.notices).toEqual([TOLD]);
+      w.release();
+      await w.change;
+      expect(kept(w)).toEqual(['I like tea', 'my cat is Mo']);
+    },
+  );
+
+  it('does not tell the user that the change was made when the write then fails: the memory is as it was and the notice said nothing that is not so', async () => {
+    const w = await writing();
+    w.files.failure = new Error('the file is held by another program');
+    const { call } = bar(w);
+
+    call('assistant:close', { reason: 'escape' });
+
+    expect(w.notices).toEqual([TOLD]);
+    w.release();
+    await w.change;
+    expect(kept(w)).toEqual(['my cat is Mo']);
+    expect(w.notices).toEqual([TOLD]);
+  });
+
+  it('tells the user in the same notice when Esc closes the bar', async () => {
+    const w = await writing();
+    const { call, hide } = bar(w);
+
+    call('assistant:close', { reason: 'escape' });
+
+    expect(hide).toHaveBeenCalledWith('escape');
+    expect(w.stopped.map((one) => one.source)).toEqual(['esc']);
+    expect(w.notices).toEqual([TOLD]);
+    w.release();
+    await w.change;
+  });
+
+  it('tells the user in the same notice when the bar is told to stop everything that is pending', async () => {
+    const w = await writing();
+    const { call } = bar(w);
+
+    expect(call('assistant:cancelPending', {})).toEqual({ cancelled: 0 });
+
+    expect(w.notices).toEqual([TOLD]);
+    w.release();
+    await w.change;
+  });
+
+  it('tells nothing of a stop that ended everything it reached, and nothing of a close that is not a stop', async () => {
+    const w = world({ memory: true });
+    const task = w.begin('t1');
+    const { call } = bar(w);
+
+    call('assistant:close', { reason: 'backdrop' });
+    expect(w.stopped).toEqual([]);
+
+    call('assistant:close', { reason: 'escape' });
+    expect(task.signal.aborted).toBe(true);
+    expect(w.stopped[0]?.failed).toEqual([]);
+    expect(await w.service.submit('stop', 'voice')).toMatchObject({ closeNow: true });
+    expect(w.notices).toEqual([]);
+  });
 });
 
 // c-adv 021346 F4 [P1]: the guard of the memory knew the tasks of the Queen and the confirmations, and not an answer that a model is streaming: "forget that", said to

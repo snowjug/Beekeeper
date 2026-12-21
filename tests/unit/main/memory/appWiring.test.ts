@@ -92,9 +92,11 @@ describe('app.ts puts the memory in', () => {
     expect(service?.queen).toContain('active: () => queen?.port.active() ?? false');
   });
 
-  it('tells the assistant whether a confirmation waits, counts down or runs, so that a stop is not given to the memory while one does: a restart that counts down is ended by it', () => {
+  it('tells the assistant whether a confirmation waits, counts down or runs, or a window of the workflows is open, so that a stop is not given to the memory while one does: a restart that counts down is ended by it, and so is the window (c-sec 142849 F1)', () => {
     const [service] = givenTo('AssistantService');
-    expect(service?.stoppable).toBe('() => confirmations.activeCount() > 0');
+    expect(service?.stoppable).toBe(
+      '() => confirmations.activeCount() > 0 || workflows.confirming()',
+    );
   });
 
   it('gives the commands what they may know of it: the browser of the user, and nothing else', () => {

@@ -32,6 +32,21 @@ describe('the card that replaces a settled confirmation', () => {
     });
   });
 
+  it('is what the action says of itself, when it said something, and Done only when it did not', () => {
+    const said = status('success', 'check', 'Moved 3 files into 2 folders');
+    expect(
+      replacementForSettled(
+        { confirmId: 'c1', action: 'file-changes', status: 'executed', card: said },
+        status,
+      ),
+    ).toBe(said);
+    expect(settle({ action: 'file-changes', status: 'executed' })).toMatchObject({ title: 'Done' });
+    // Only an action that ran has anything to say: a failure is told by its message.
+    expect(
+      settle({ action: 'file-changes', status: 'failed', message: 'It did not work.', card: said }),
+    ).toMatchObject({ title: 'That did not work', detail: 'It did not work.' });
+  });
+
   it('says only Allowed for a step of an agent: allowing it is not doing it', () => {
     const card = settle({ action: 'agent-action', status: 'executed' });
     expect(card).toMatchObject({ tone: 'neutral', icon: 'check', title: 'Allowed' });

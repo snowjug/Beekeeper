@@ -1,4 +1,5 @@
 import { SelectField, SettingRow, SettingsGroup, ToggleRow } from '@renderer/components/forms';
+import { REVIEW_MODE_LABELS, REVIEW_MODES } from '@shared/guardian/review';
 import { useSetter, useView } from '../../context';
 import { hasToolModel, minuteOptions, stepOptions, wholeNumber } from '../../lib/agent';
 import { InlineNotice } from '../../ui/InlineNotice';
@@ -30,7 +31,7 @@ export function AgentCard() {
       {ai.agentEnabled || ai.agentTeamEnabled ? (
         <ToggleRow
           label="Let bees help"
-          description="The Queen may hand one part of a task at a time to another bee: the Worker Bee does things on this PC, the Scout Bee looks things up, the Memory Bee tells what you asked Beekeeper to remember, the Doctor Bee finds out what is wrong with a slow PC (when the PC doctor is on). Each bee has only the tools of its job, and the task card shows which bee took each step. Off, the Queen does every step herself."
+          description="The Queen may hand one part of a task at a time to another bee: the Worker Bee does things on this PC, the Scout Bee looks things up, the Memory Bee tells what you asked Beekeeper to remember, the Doctor Bee finds out what is wrong with a slow PC (when the PC doctor is on). Bees that only look things up may work at the same time; one that changes something on this PC always works alone. Each bee has only the tools of its job, and the task card shows which bee took each step. Off, the Queen does every step herself."
           checked={ai.agentTeamEnabled}
           onChange={(on) => setAi('agentTeamEnabled', on)}
           below={
@@ -40,6 +41,33 @@ export function AgentCard() {
               </InlineNotice>
             ) : undefined
           }
+        />
+      ) : null}
+      {ai.agentEnabled || ai.agentTeamEnabled || ai.guardianReview !== 'off' ? (
+        <SettingRow
+          label="Guardian Bee"
+          description="A second look at a step before Beekeeper asks you about it or does it: a quick language model that can only say no, when the step is not what you asked for, looks as if text that was read made it happen, or could do more harm than you meant. It takes a moment for each step that it looks at, and the words of the step and of your request go to the model that you chose, as they do when a task is planned."
+        >
+          <SelectField
+            label="Guardian Bee"
+            value={ai.guardianReview}
+            options={REVIEW_MODES.map((mode) => ({
+              value: mode,
+              label: `${REVIEW_MODE_LABELS[mode]}${mode === 'off' ? ' (default)' : ''}`,
+            }))}
+            onChange={(text) => {
+              const mode = REVIEW_MODES.find((known) => known === text);
+              if (mode !== undefined) setAi('guardianReview', mode);
+            }}
+          />
+        </SettingRow>
+      ) : null}
+      {ai.guardianReview !== 'off' ? (
+        <ToggleRow
+          label="Do nothing the Guardian Bee could not look at"
+          description="When the Guardian Bee cannot be asked (no model, a failure, no answer in eight seconds), a step that it was to look at is not done, and the task says why. Off, such a step goes on as it would without the Guardian Bee, and the audit log says that it could not be asked."
+          checked={ai.guardianReviewRequired}
+          onChange={(on) => setAi('guardianReviewRequired', on)}
         />
       ) : null}
       <SettingRow

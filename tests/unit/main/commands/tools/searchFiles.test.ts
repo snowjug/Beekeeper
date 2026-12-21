@@ -5,6 +5,7 @@ import { allCommands, createCommandEngine } from '@main/commands';
 import { foundFileCommand, searchFilesCommand } from '@main/commands/tools/searchFiles';
 import type { FoundFile } from '@main/hive/tools/ports';
 import type { Attempt, FileToolsService, SearchOutcome } from '@main/hive/tools/files/service';
+import { fakeChanges } from '../../hive/tools/support/fakeChanges';
 import { createFakeServices, matchOf, NOW, parseContext, runContext, turn } from '../helpers';
 
 const engine = createCommandEngine({ modules: allCommands });
@@ -31,6 +32,8 @@ const FOLDER: FoundFile = {
 function fakeFiles(
   options: {
     unavailable?: 'off' | 'denied' | null;
+    /** Read-only mode is on: a search goes on, and nothing is opened or shown. */
+    readOnly?: boolean;
     found?: FoundFile[];
     open?: Attempt<boolean>;
     reveal?: Attempt<boolean>;
@@ -39,6 +42,8 @@ function fakeFiles(
   const refusal = options.unavailable
     ? ({ ok: false, reason: options.unavailable } as const)
     : null;
+  const handoffRefusal =
+    refusal ?? (options.readOnly === true ? ({ ok: false, reason: 'read-only' } as const) : null);
   const search = vi.fn(
     (query: Parameters<FileToolsService['search']>[0], _limit: number, _signal: AbortSignal) => {
       const outcome: SearchOutcome = {
@@ -57,10 +62,12 @@ function fakeFiles(
     },
   );
   const open = vi.fn((_path: string, _signal: AbortSignal) =>
-    Promise.resolve<Attempt<boolean>>(refusal ?? options.open ?? { ok: true, value: true }),
+    Promise.resolve<Attempt<boolean>>(handoffRefusal ?? options.open ?? { ok: true, value: true }),
   );
   const reveal = vi.fn((_path: string, _signal: AbortSignal) =>
-    Promise.resolve<Attempt<boolean>>(refusal ?? options.reveal ?? { ok: true, value: true }),
+    Promise.resolve<Attempt<boolean>>(
+      handoffRefusal ?? options.reveal ?? { ok: true, value: true },
+    ),
   );
   const files: FileToolsService = {
     unavailable: () => options.unavailable ?? null,
@@ -74,7 +81,9 @@ function fakeFiles(
 
 function withFiles(options: Parameters<typeof fakeFiles>[0] = {}) {
   const fake = fakeFiles(options);
-  const services = createFakeServices(allCommands, { tools: { files: fake.files } });
+  const services = createFakeServices(allCommands, {
+    tools: { files: fake.files, changes: fakeChanges().service },
+  });
   return { ...fake, ctx: runContext({ services }) };
 }
 
@@ -387,5 +396,23 @@ describe('what happens to a file that was found', () => {
     // The service was asked, as every call is, and it said no: the program of Windows was not handed anything.
     await expect(open.mock.results[0]?.value).resolves.toEqual({ ok: false, reason: 'off' });
     await expect(reveal.mock.results[0]?.value).resolves.toEqual({ ok: false, reason: 'off' });
+  });
+
+  it('opens and shows nothing while read-only mode is on, and says so, with the list of the search as it was', async () => {
+    const { ctx, search } = withFiles({ readOnly: true });
+    const opened = await foundFileCommand.run(
+      { action: 'open', number: 1, entry: listed[0] ?? null, listed },
+      ctx,
+    );
+    const shown = await foundFileCommand.run(
+      { action: 'reveal', number: 2, entry: listed[1] ?? null, listed },
+      ctx,
+    );
+    expect(opened.cards[0]).toMatchObject({ tone: 'warning', title: 'Read-only mode is on' });
+    expect(shown.cards[0]).toMatchObject({ tone: 'warning', title: 'Read-only mode is on' });
+    // A search goes on, since it changes nothing.
+    const found = await searchFilesCommand.run({ request: 'files named budget' }, ctx);
+    expect(search).toHaveBeenCalledTimes(1);
+    expect(found.cards[0]).toMatchObject({ tone: 'success' });
   });
 });

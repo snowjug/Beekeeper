@@ -241,6 +241,40 @@ describe('the mode', () => {
     expect(history).toHaveBeenCalledTimes(1);
   });
 
+  // c-cor 150024 F1 [P1]: the switch of the history of the runs was told as the switch of the workflows is, which drops the records of the tasks that finished, makes the task that runs unsavable and closes the window of a keep:
+  // turning the history on or off, which changes nothing of what may be run or kept, lost a task that had gone well.
+  it('is told only to the history when the switch of the history changes: the window that is open stays open and its run goes on, nothing of the Queen is touched, and the page is told', async () => {
+    const w = make();
+    attached(w);
+    const saved = await w.workflows.store.save(workflowOf(1));
+    if (saved.outcome !== 'saved') throw new Error('not saved');
+    const store = vi.spyOn(w.workflows.store, 'modeChanged');
+    const history = vi.spyOn(w.workflows.history, 'modeChanged');
+    const run = w.call('workflows:run', { id: saved.id, values: {} }) as Promise<unknown>;
+    await flush();
+    const told = w.views.length;
+
+    w.mode.history = false;
+    w.workflows.historyChanged();
+
+    expect(history).toHaveBeenCalledTimes(1);
+    expect(store).not.toHaveBeenCalled();
+    expect(w.manager.captureChanged).not.toHaveBeenCalled();
+    expect(w.manager.cancelWorkflow).not.toHaveBeenCalled();
+    expect(w.windows.opened[0]?.signal.aborted).toBe(false);
+    expect(w.views.length).toBeGreaterThan(told);
+    w.windows.press(0, true);
+    await expect(run).resolves.toEqual({ ok: true, taskId: 'task-1' });
+    expect(w.manager.startWorkflow).toHaveBeenCalledTimes(1);
+  });
+
+  it('is told to the history before the Queen is made as well, when the switch of the history changes', () => {
+    const w = make();
+    const history = vi.spyOn(w.workflows.history, 'modeChanged');
+    w.workflows.historyChanged();
+    expect(history).toHaveBeenCalledTimes(1);
+  });
+
   it('is a stop that closes the window and says how many it closed', async () => {
     const w = make();
     expect(w.workflows.stopped()).toBe(0);
@@ -253,5 +287,34 @@ describe('the mode', () => {
     expect(w.workflows.stopped()).toBe(1);
     expect(w.windows.opened[0]?.signal.aborted).toBe(true);
     await expect(run).resolves.toMatchObject({ ok: false });
+  });
+
+  // c-sec 142849 F1 [P1]: the assistant gives "forget that" to the memory unless something is under way that the stop would end; the window of a workflow is such a thing, and it said nothing.
+  it('says that a window is open from the moment it is shown until it is answered', async () => {
+    const w = make();
+    expect(w.workflows.confirming()).toBe(false);
+    attached(w);
+    const saved = await w.workflows.store.save(workflowOf(1));
+    if (saved.outcome !== 'saved') throw new Error('not saved');
+    expect(w.workflows.confirming()).toBe(false);
+    const run = w.call('workflows:run', { id: saved.id, values: {} }) as Promise<unknown>;
+    await flush();
+    expect(w.workflows.confirming()).toBe(true);
+    w.windows.press(0, false);
+    await run;
+    expect(w.workflows.confirming()).toBe(false);
+  });
+
+  it('says that no window is open once a stop has closed it', async () => {
+    const w = make();
+    attached(w);
+    const saved = await w.workflows.store.save(workflowOf(1));
+    if (saved.outcome !== 'saved') throw new Error('not saved');
+    const run = w.call('workflows:run', { id: saved.id, values: {} }) as Promise<unknown>;
+    await flush();
+    expect(w.workflows.confirming()).toBe(true);
+    w.workflows.stopped();
+    expect(w.workflows.confirming()).toBe(false);
+    await run;
   });
 });

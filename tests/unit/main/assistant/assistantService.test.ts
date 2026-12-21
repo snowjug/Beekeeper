@@ -1,5 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import type { HistoryEntry } from '@shared/cards';
+import { wantsAction } from '@shared/hive/intent';
 import { taskCardOf, taskStatusOf, type TaskStatus, type TaskView } from '@shared/hive/task';
 import { DEFAULT_SETTINGS, SettingsSchema } from '@shared/settings';
 import { allCommands, createCommandEngine } from '@main/commands';
@@ -13,6 +16,7 @@ import {
   type QueenPort,
 } from '@main/assistant/assistantService';
 import type { MemoryAnswer } from '@main/memory/assistant';
+import type { StopResult } from '@main/guardian/stop';
 import type { MemoryRequest } from '@main/memory/grammar';
 import type { StartResult } from '@main/hive/queen/manager';
 import { builtinApps } from '@main/system/builtinApps';
@@ -1560,4 +1564,115 @@ describe('helpers', () => {
       aiConfigured: true,
     });
   });
+});
+
+// c-wire 043204 F1 [P1]: the bar that Esc or "stop" closes cannot show that a change of the memory was made after all, so the user is told in a notice of Windows.
+describe('AssistantService.tellOfIncompleteStop', () => {
+  const stopResult = (failed: string[]): StopResult => ({
+    source: 'esc',
+    cancelled: {},
+    failed,
+    operations: 2,
+    durationMs: 1,
+  });
+
+  it('says it in a notice when the stop could not end all of what it reached, and says nothing when it could', () => {
+    const notify = vi.fn();
+    const { service } = setup({ notify });
+
+    service.tellOfIncompleteStop(stopResult([]));
+    expect(notify).not.toHaveBeenCalled();
+
+    service.tellOfIncompleteStop(stopResult(['memory']));
+    expect(notify).toHaveBeenCalledTimes(1);
+    expect(notify).toHaveBeenCalledWith({
+      title: 'Not everything could be stopped',
+      body: expect.stringContaining('A change to your memory had already begun') as string,
+    });
+  });
+
+  it('is not stopped by a notice that cannot be shown: the log says so', () => {
+    const { service, logger } = setup({
+      notify: () => {
+        throw new Error('The notification centre is off.');
+      },
+    });
+
+    expect(() => service.tellOfIncompleteStop(stopResult(['task:7f3a']))).not.toThrow();
+    expect(loggedText(logger)).toContain(
+      'A notice of what a stop could not end could not be shown',
+    );
+  });
+});
+
+// The checks of docs/WINDOWS-VERIFICATION.md for the Queen and her bees, the Guardian Bee and the register of what can be undone ask for requests, and a request that one command knows is run by that
+// command at once: no question of Guardian, no step of a task, no line to undo, and nothing for the Guardian Bee to look at (c-wire 161032 F8). These are the requests that the checks use: each is
+// written in the document, is a request of several steps that no command knows, and is handed to the Queen by the assistant as it takes a request in the app.
+describe('the requests that the checks of the Queen ask for', () => {
+  const doc = readFileSync(
+    resolve(__dirname, '..', '..', '..', '..', 'docs', 'WINDOWS-VERIFICATION.md'),
+    'utf8',
+  );
+  const FOR_THE_QUEEN = [
+    'first set the volume to 20, then check the weather in Paris',
+    'first check the weather in Paris, then take a note buy milk',
+    'first delete the latest note, then check the weather in Paris',
+    'first start a timer for 10 minutes, then check the weather in Paris',
+    'first empty the recycle bin, then check the weather in Paris',
+    'first open Notepad, then check the weather in Paris',
+    'first set the volume to 30, then check the weather in Paris',
+    'first set the brightness to 30, then check the weather in Paris',
+    'first calculate 2 plus 2, then tell me the time',
+    'write an e-mail draft to me@example.com that says hello',
+    'summarise this page for me',
+    'first check the weather in Paris, then find out what I like for breakfast, and then set an alarm for 7:30 tomorrow',
+    'first check the weather in Paris, then set a reminder for 8:00 that says what it is',
+    'first find out where my files say that I live, then look up the weather there',
+    'first check the weather in Paris, then check the weather in Rome',
+    'first check the weather in Paris, then set an alarm for 7:30',
+  ];
+  // What one command knows: it is run by that command, which is why no check asks for these where it is about the steps of a task.
+  const FOR_A_COMMAND = ['set the volume to 20', 'what is 2 plus 2', 'take a note buy milk'];
+
+  const view: TaskView = {
+    id: 'task-1',
+    instruction: 'x',
+    state: 'running',
+    steps: [],
+    startedAt: NOW.getTime(),
+  };
+  /** The Queen as the app has her: she takes a request that asks for something to be done. */
+  function queenOf() {
+    const start = vi.fn((_text: string): StartResult => ({ ok: true, view }));
+    return {
+      port: { takes: (text: string) => wantsAction(text), start } satisfies QueenPort,
+      start,
+    };
+  }
+
+  it.each(FOR_THE_QUEEN)(
+    'hands %s to the Queen, and no command runs any part of it',
+    async (request) => {
+      const { port, start } = queenOf();
+      const { service, effects } = setup({ queen: port });
+
+      await service.submit(request, 'text');
+
+      expect(start).toHaveBeenCalledWith(request);
+      expect(effects).toEqual([]);
+      expect(doc).toContain(request);
+    },
+  );
+
+  it.each(FOR_A_COMMAND)(
+    'is run by its command and never reaches the Queen: %s',
+    async (request) => {
+      const { port, start } = queenOf();
+      const { service } = setup({ queen: port });
+
+      await service.submit(request, 'text');
+
+      expect(start).not.toHaveBeenCalled();
+    },
+  );
 });

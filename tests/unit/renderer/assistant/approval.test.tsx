@@ -129,6 +129,25 @@ describe('answering a question of an agent', () => {
     bar.stop();
   });
 
+  it('shows what the action said of itself, in place of "Done", with the button that it carries', async () => {
+    const said: StatusCard = {
+      kind: 'status',
+      id: 'card-9',
+      createdAt: 2,
+      tone: 'success',
+      icon: 'check',
+      title: 'Moved 3 files into 2 folders',
+      actions: [{ type: 'command', label: 'Undo', text: 'undo' }],
+    };
+    const bar = await startBar({ 'assistant:confirm': () => ({ status: 'executed', card: said }) });
+    bar.emit('guardian:approval', { card: { ...SHUTDOWN, action: 'file-changes' } });
+
+    await bar.controller.confirm('confirm-2');
+
+    expect(useAssistantStore.getState().cards).toEqual([said]);
+    bar.stop();
+  });
+
   it('says that it was stopped, with the stop icon and the stop message, when Esc ended the action: not that it did not work', async () => {
     const bar = await startBar({
       'assistant:confirm': () => ({

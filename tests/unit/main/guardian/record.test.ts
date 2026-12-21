@@ -405,4 +405,49 @@ describe('forTheLog: what a line of a log keeps of what it is handed', () => {
     expect(forTheLog(() => 'password=hunter2')).toBe('[a function]');
     expect(forTheLog(Symbol('password=hunter2'))).toBe('[a symbol]');
   });
+
+  // c-adv 142029 F2 [P2]: the label of a value that is not kept turned the value into text first, which an object with no prototype refuses, and the entry of the log line that threw was lost.
+  it.each([
+    ['an object with no prototype', () => ({ token: Object.create(null) as object })],
+    [
+      'JSON with a toString that is not a function',
+      () => JSON.parse('{"token":{"toString":"not callable"}}') as object,
+    ],
+    [
+      'a list that holds an object with no prototype',
+      () => ({ token: [Object.create(null) as object] }),
+    ],
+    [
+      'an object whose own toString throws',
+      () => ({
+        token: {
+          toString: () => {
+            throw new Error('the value was asked for its text');
+          },
+        },
+      }),
+    ],
+    ['a symbol', () => ({ token: Symbol('hunter2hunter2') })],
+    ['a function', () => ({ token: () => 'hunter2hunter2' })],
+  ])(
+    'labels the value of a field that names a secret, and does not throw, for %s',
+    (_what, make) => {
+      const kept = forTheLog(make()) as Record<string, unknown>;
+      expect(kept['token']).toMatch(LABELLED);
+      expect(JSON.stringify(kept)).not.toMatch(/hunter2|not callable|asked for its text/);
+    },
+  );
+
+  it('measures a list that is not kept by its kind and not by the words that it holds, so that two lists of other words are one label', () => {
+    const first = forTheLog({ token: ['alphabravo', 'charlie'] }) as Record<string, unknown>;
+    const second = forTheLog({ token: ['x'] }) as Record<string, unknown>;
+    expect(first['token']).toBe(second['token']);
+    expect(first['token']).toMatch(LABELLED);
+  });
+
+  it('measures a number that is not kept as it is written, so that its length is the length that was shown before', () => {
+    const kept = forTheLog({ pin: 4937, token: 'abcdefgh' }) as Record<string, string>;
+    expect(kept['pin']).toMatch(/, 4 characters, not shown, /);
+    expect(kept['token']).toMatch(/, 8 characters, not shown, /);
+  });
 });

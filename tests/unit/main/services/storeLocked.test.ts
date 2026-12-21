@@ -18,16 +18,26 @@ import { StoreLockedError } from '@shared/storeLocked';
 const fault = vi.hoisted(() => ({
   /** A read of a file whose path ends with this fails, as for a file that a program has open. */
   locked: '',
+  /** A look at a file whose path ends with this fails as well (`existsSync` says that it is not there, and a read fails): a file that a program has open so that even `stat` is refused. */
+  unseen: '',
+  /** What the failing reads are told with. */
+  code: 'EBUSY',
 }));
 
 vi.mock('node:fs', async (original) => {
   const fs = await original<typeof NodeFs>();
+  const refused = (path: unknown, name: string): boolean =>
+    name !== '' && typeof path === 'string' && path.endsWith(name);
   return {
     ...fs,
+    existsSync: (...args: Parameters<typeof fs.existsSync>) =>
+      refused(args[0], fault.unseen) ? false : fs.existsSync(...args),
     readFileSync: (...args: Parameters<typeof fs.readFileSync>) => {
       const [path] = args;
-      if (fault.locked !== '' && typeof path === 'string' && path.endsWith(fault.locked)) {
-        throw Object.assign(new Error('the file is in use by another program'), { code: 'EBUSY' });
+      if (refused(path, fault.locked) || refused(path, fault.unseen)) {
+        throw Object.assign(new Error('the file is in use by another program'), {
+          code: fault.code,
+        });
       }
       return fs.readFileSync(...args);
     },
@@ -42,6 +52,8 @@ const { SecureKeys } = await import('@main/services/secureKeys');
 const { createNotesService, openNotesStore } = await import('@main/services/notes');
 const { HistoryServiceImpl, openHistoryStore } = await import('@main/services/history');
 const { TimersServiceImpl, openTimersStore } = await import('@main/services/timers');
+/** The file system as it is, for looking at what is on the disk while a fault is in place. */
+const real = await vi.importActual<typeof NodeFs>('node:fs');
 
 let dir: string;
 
@@ -51,11 +63,15 @@ beforeEach(() => {
   vi.setSystemTime(new Date(2026, 11, 18, 12));
   dir = mkdtempSync(join(tmpdir(), 'beekeeper-locked-'));
   fault.locked = '';
+  fault.unseen = '';
+  fault.code = 'EBUSY';
 });
 
 afterEach(() => {
   vi.useRealTimers();
   fault.locked = '';
+  fault.unseen = '';
+  fault.code = 'EBUSY';
   rmSync(dir, { recursive: true, force: true });
 });
 
@@ -73,6 +89,7 @@ const lock = (name: string): void => {
 /** The program lets go of the file, and the next look at it is a moment later than the last. */
 const unlock = (): void => {
   fault.locked = '';
+  fault.unseen = '';
   vi.setSystemTime(Date.now() + 300);
 };
 
@@ -235,6 +252,21 @@ describe('the count of what was spent, while its file cannot be read', () => {
     lock('usage.json');
     const meter = meterOver(open(filePath));
     expect(() => meter.assertAllowed(CLOUD)).toThrow(/cannot be read right now/);
+
+    unlock();
+
+    expect(() => meter.assertAllowed(CLOUD)).toThrow(AiError);
+    expect(() => meter.assertAllowed(CLOUD)).not.toThrow(/cannot be read right now/);
+    expect(meter.summary().total.costUsd).toBe(2);
+  });
+
+  // c-win 144533 F1 [P0]: a file that a program has open exclusively is not looked at either, and was taken for one that is not there: what was spent was counted as nothing, and a model in the cloud was let in.
+  it('lets no model in the cloud in when even a look at the file fails, and holds the limit once it can be made: two dollars were spent, and the limit is one', () => {
+    const filePath = spent();
+    fault.unseen = 'usage.json';
+    const meter = meterOver(open(filePath));
+    expect(() => meter.assertAllowed(CLOUD)).toThrow(/cannot be read right now/);
+    expect(() => meter.assertAllowed(LOCAL)).not.toThrow();
 
     unlock();
 
@@ -407,5 +439,125 @@ describe('the keys, while their file cannot be read', () => {
     unlock();
 
     expect(keys.get('openai')).toBe('the-key-that-was-kept');
+  });
+});
+
+// c-win 144533 F1 [P0]: a document was read only when `existsSync` said that its file was there, and for a file that a program has open exclusively even the look at it is refused (the `stat` fails with
+// `EBUSY`, which `existsSync` says is "not there"): the document was empty and not locked, the next write replaced the file that was never read, and the notes, the history, the keys, the spending and
+// the settings were lost. F3 [P1]: a read that failed with a code that was not on the list of locks (`UNKNOWN`, which Node says for a status of a filter that it has no name for, `EIO`) put the file aside or removed
+// it. The only thing that says that a file is not there is `ENOENT`: every other failure says that it is there and cannot be read now, and it is left as it is.
+describe('a file that is there and cannot even be looked at, or whose read fails with a code that nothing names (c-win 144533 F1, F3)', () => {
+  const make = (filePath: string) =>
+    new JsonStore<{ items: string[] }>({
+      filePath,
+      defaults: () => ({ items: [] }),
+      locked: () => ({ items: [] }),
+      debounceMs: 1,
+      logger: quiet(),
+    });
+
+  /** A document of a few things that the user kept, as the store wrote it. */
+  function kept(): { filePath: string; bytes: string } {
+    const filePath = join(dir, 'doc.json');
+    const bytes = `${JSON.stringify({ items: ['kept'] }, null, 2)}\n`;
+    writeFileSync(filePath, bytes);
+    return { filePath, bytes };
+  }
+
+  it.each(['EBUSY', 'UNKNOWN', 'EIO'])(
+    'is a file that cannot be read, and is left as it is, when even a look at it fails with %s: the document is the safe one, a change is refused, and nothing is written over the file',
+    async (code) => {
+      const { filePath, bytes } = kept();
+      fault.unseen = 'doc.json';
+      fault.code = code;
+      const store = make(filePath);
+
+      expect(store.isReady()).toBe(false);
+      expect(store.get()).toEqual({ items: [] });
+      expect(() =>
+        store.update((doc) => {
+          doc.items.push('new');
+        }),
+      ).toThrow(StoreLockedError);
+      expect(() => store.set({ items: ['new'] })).toThrow(StoreLockedError);
+      expect(await store.flush()).toBe(false);
+      store.flushSync();
+
+      expect(real.readFileSync(filePath, 'utf8')).toBe(bytes);
+      expect(real.readdirSync(dir)).toEqual(['doc.json']);
+    },
+  );
+
+  it('is the file’s document, with what it holds, once the look can be made, and a change is then made on it', async () => {
+    const { filePath } = kept();
+    fault.unseen = 'doc.json';
+    const store = make(filePath);
+    expect(store.isReady()).toBe(false);
+
+    unlock();
+
+    expect(store.isReady()).toBe(true);
+    store.update((doc) => {
+      doc.items.push('new');
+    });
+    expect(await store.flush()).toBe(true);
+    expect(JSON.parse(real.readFileSync(filePath, 'utf8'))).toEqual({ items: ['kept', 'new'] });
+  });
+
+  it('keeps the notes that were saved when a look at their file fails, and refuses a new note', async () => {
+    const filePath = join(dir, 'notes.json');
+    const store = openNotesStore(filePath, quiet());
+    createNotesService({ store, newId: () => 'one' }).add('buy milk');
+    expect(await store.flush()).toBe(true);
+    fault.unseen = 'notes.json';
+    const notes = createNotesService({
+      store: openNotesStore(filePath, quiet()),
+      newId: () => 'two',
+    });
+
+    expect(() => notes.add('call mum')).toThrow(StoreLockedError);
+    unlock();
+    notes.add('call mum');
+
+    expect(notes.list().notes.map((note) => note.text)).toEqual(['call mum', 'buy milk']);
+  });
+
+  it.each(['UNKNOWN', 'EIO'])(
+    'does not put aside or remove a file whose later read fails with %s: it stays where it is, the store stays locked, and it is the file’s document once it can be read',
+    (code) => {
+      const { filePath, bytes } = kept();
+      fault.locked = 'doc.json';
+      const store = make(filePath);
+      expect(store.isReady()).toBe(false);
+
+      fault.code = code;
+      vi.setSystemTime(Date.now() + 300);
+      expect(store.isReady()).toBe(false);
+      expect(() => store.update(() => undefined)).toThrow(StoreLockedError);
+      expect(real.readdirSync(dir)).toEqual(['doc.json']);
+      expect(real.readFileSync(filePath, 'utf8')).toBe(bytes);
+
+      unlock();
+      expect(store.isReady()).toBe(true);
+      expect(store.get()).toEqual({ items: ['kept'] });
+    },
+  );
+
+  it('is an empty document, and not a locked one, for a file that is not there', () => {
+    const store = make(join(dir, 'none.json'));
+    expect(store.isReady()).toBe(true);
+    expect(store.get()).toEqual({ items: [] });
+  });
+
+  it('still puts a bad file aside, and starts with the defaults, when it could be read and is not a document', () => {
+    const filePath = join(dir, 'doc.json');
+    writeFileSync(filePath, '{ this is not json');
+    const store = make(filePath);
+
+    expect(store.isReady()).toBe(true);
+    expect(store.get()).toEqual({ items: [] });
+    const left = real.readdirSync(dir);
+    expect(left).toHaveLength(1);
+    expect(left[0]).toMatch(/^doc\.json\.corrupt-\d+$/);
   });
 });

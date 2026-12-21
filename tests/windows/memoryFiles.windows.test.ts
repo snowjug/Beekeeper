@@ -275,7 +275,7 @@ describe.skipIf(!enabled)('the files of the memory, on the real file system of W
     observe(task, `The write failed after ${String(waited)} ms: ${failed.message}.`);
   });
 
-  it('[ME-01] puts the files in place with MoveFileExW and write-through (the move that is on the disk when it returns): it replaces a file and reads it back, waits for a program that has the old file open for half a second, and leaves no temporary file', async ({
+  it('[ME-01] puts the files in place with MoveFileExW and write-through and flushes the folder after it (the move that is on the disk when it returns): it replaces a file and reads it back, waits for a program that has the old file open for half a second, and leaves no temporary file', async ({
     task,
   }) => {
     const dir = join(scratch(), 'memory');
@@ -286,8 +286,9 @@ describe.skipIf(!enabled)('the files of the memory, on the real file system of W
     ).toBeDefined();
     expect(
       typeof (await durableMove?.()),
-      'The move was not given: koffi could not be loaded, or MoveFileExW could not be bound.',
+      'The move was not given: koffi could not be loaded, or MoveFileExW, CreateFileW, FlushFileBuffers or CloseHandle could not be bound.',
     ).toBe('function');
+    // A write that cannot flush the folder that holds the new file fails as "it is not known that it is kept": it is the write that tells whether Windows let the folder be opened for writing and flushed.
     const files = createDiskMemoryFiles(dir, { durableMove });
     const key = someBytes(120, 21);
     const first = someBytes(70_000, 22);

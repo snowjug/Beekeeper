@@ -62,12 +62,19 @@ export interface Workflows {
   /** Answers the channels of the page of the settings and of the button of a card. It needs `attach`. */
   handle: (router: Pick<IpcRouter, 'handle'>) => void;
   /**
-   * The switch of the workflows or of the history, or the private session, changed (told by whoever changes it: every start and end of a private session, and every change of a switch, whichever way it was
+   * The switch of the workflows, or the private session, changed (told by whoever changes it: every start and end of a private session, and every change of the switch, whichever way it was
    * made): the window that is open is closed, what waits is taken back, the run of a workflow that is under way is ended when workflows are not allowed any more, and the page is told.
    */
   modeChanged: () => void;
+  /**
+   * The switch of the history of the runs changed (told by whoever changes it, whichever way it was made): the history is told, so that a run that began under the old switch is not kept, or lost, by the new one, and the page is told.
+   * Whether a workflow may be run or kept did not change, so what waits, the window that is open, the records of the tasks that finished and the task that runs are as they were.
+   */
+  historyChanged: () => void;
   /** A stop was made: the window is closed. How many windows that was, for the report of the stop. */
   stopped: () => number;
+  /** Whether a window of the workflows is open now, which a stop would close: the assistant does not give "forget that" to the memory while one is. It needs no `attach`. */
+  confirming: () => boolean;
 }
 
 const sha256Of: Sha256 = (text) => createHash('sha256').update(text, 'utf8').digest('hex');
@@ -153,6 +160,11 @@ export function createWorkflows(deps: WorkflowsDeps): Workflows {
       else service.modeChanged();
       publish();
     },
+    historyChanged: () => {
+      history.modeChanged();
+      publish();
+    },
     stopped: () => service?.stopped() ?? 0,
+    confirming: () => confirmer.busy,
   };
 }

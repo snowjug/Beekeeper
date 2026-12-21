@@ -1,0 +1,260 @@
+/**
+ * Doing what a plan says, and taking it back. Both are looked at file by file against the disk as it is at that moment, never against what it was when the plan was made, and both
+ * leave a record of what they did that is written even when they are stopped.
+ */
+import { win32 } from 'node:path';
+import { folderStaysInside, inside, sameFile, samePath, type Places } from './guard';
+import type { JournalOrigin, UndoJournal } from './journal';
+import type { FileOpsPort } from './ports';
+import type { FilePlan, RecordedMove, UndoBatch } from './types';
+
+export interface ApplyEnv {
+  ops: FileOpsPort;
+  journal: UndoJournal;
+  now: () => number;
+  newId: () => string;
+  /** Why nothing may be changed now, or null: asked before each move. */
+  hold: () => string | null;
+  /** Written to the journal after this many moves, and at the end. */
+  saveEvery: number;
+}
+
+export interface Applied {
+  batchId: string;
+  moved: number;
+  skipped: number;
+  failed: number;
+  stoppedBy: 'stop' | 'hold' | null;
+  /** The folders that files were put in. */
+  folders: string[];
+}
+
+/**
+ * Applies the plan, whose folder has been looked at already (`rootReal` is where it is). `origin` is where the change was admitted (taken before anything was awaited): a change that came from a
+ * private session that has ended since is not begun. `no-record` when the record could not be written, in which case nothing was moved; `stopped` when a stop came before anything was. It
+ * never throws what a disk throws before the record is written, and writes the record on the way out, whatever happened after.
+ */
+export async function applyOrganizePlan(
+  env: ApplyEnv,
+  plan: FilePlan,
+  rootReal: string,
+  signal: AbortSignal,
+  origin: JournalOrigin,
+): Promise<Applied | 'no-record' | 'stopped'> {
+  const { ops, journal } = env;
+  /** The last word before anything on the disk is changed: no stop, and no reason to hold. It is asked right before each call that changes the disk, never before something that is awaited. */
+  const proceed = (): boolean => !signal.aborted && env.hold() === null;
+  const interruption = (): 'stop' | 'hold' => (signal.aborted ? 'stop' : 'hold');
+
+  // Every move is looked at once more before anything is done: what has changed since the plan was made is left out of the record, so that the record says what will be done.
+  const folderOf = new Map(plan.moves.map((move) => [move.from, move.folder]));
+  const recorded: RecordedMove[] = [];
+  for (const move of plan.moves) {
+    if (signal.aborted) return 'stopped';
+    if (!sameFile(await ops.facts(move.from), move.was)) continue;
+    if ((await ops.facts(move.to)) !== null) continue;
+    recorded.push({ from: move.from, to: move.to, was: move.was, state: 'planned' });
+  }
+
+  const batch: UndoBatch = {
+    id: env.newId(),
+    at: env.now(),
+    kind: plan.kind,
+    root: plan.root,
+    rootReal: plan.rootReal,
+    madeFolders: [],
+    moves: recorded,
+    state: 'applying',
+  };
+  if (!(await journal.begin(batch, origin))) return 'no-record';
+
+  let moved = 0;
+  let failed = 0;
+  let stoppedBy: Applied['stoppedBy'] = null;
+  const filled = new Set<string>();
+  try {
+    // The folders: each is made if it is not there, and is looked at as it is, so that a folder that turned out to be a link takes none of the files.
+    const refused = new Set<string>();
+    folders: for (const folder of plan.folders) {
+      const parts = folder.name.split('\\');
+      for (let depth = 1; depth <= parts.length; depth += 1) {
+        if (!proceed()) {
+          stoppedBy = interruption();
+          break folders;
+        }
+        const path = win32.join(plan.root, ...parts.slice(0, depth));
+        const made = await ops.makeFolder(path);
+        if (made === 'failed') {
+          refused.add(folder.name.toLowerCase());
+          break;
+        }
+        if (made === 'made') batch.madeFolders.push(path);
+        const facts = await ops.facts(path);
+        const real = await ops.realpath(path);
+        if (
+          facts === null ||
+          facts.kind !== 'folder' ||
+          real === null ||
+          !inside(rootReal, real) ||
+          samePath(real, rootReal)
+        ) {
+          refused.add(folder.name.toLowerCase());
+          break;
+        }
+      }
+    }
+    if (batch.madeFolders.length > 0) await journal.save(batch);
+
+    let sinceSave = 0;
+    for (const move of batch.moves) {
+      // A stop or a reason to hold that came while the folders were made ends it here, whatever has become of the reason by now.
+      if (stoppedBy !== null || !proceed()) {
+        stoppedBy ??= interruption();
+        break;
+      }
+      const folder = (folderOf.get(move.from) ?? '').toLowerCase();
+      if (refused.has(folder)) {
+        move.state = 'skipped';
+        continue;
+      }
+      // The file may have changed while the ones before it were moved.
+      if (!sameFile(await ops.facts(move.from), move.was)) {
+        move.state = 'skipped';
+        continue;
+      }
+      const result = await ops.move(move.from, move.to, proceed);
+      if (result === 'held') {
+        stoppedBy = interruption();
+        break;
+      }
+      if (result === 'moved') {
+        move.state = 'moved';
+        moved += 1;
+        filled.add(folder);
+      } else if (result === 'failed' || result === 'busy') {
+        move.state = 'failed';
+        failed += 1;
+      } else {
+        move.state = 'skipped';
+      }
+      sinceSave += 1;
+      if (sinceSave >= env.saveEvery) {
+        sinceSave = 0;
+        await journal.save(batch);
+      }
+    }
+  } finally {
+    // Whatever ended the loop, the record says what was done. A folder that this change made and that nothing was put in is taken away again, unless a stop or a reason to hold has come: nothing
+    // on the disk is changed after that, and the record still names the folder, so that the undo takes it away.
+    for (const path of [...batch.madeFolders].reverse()) {
+      const relative = win32.relative(plan.root, path).toLowerCase();
+      const holdsFiles = [...filled].some(
+        (folder) => folder === relative || folder.startsWith(`${relative}\\`),
+      );
+      if (!holdsFiles && proceed() && (await ops.removeFolderIfEmpty(path)) === 'removed') {
+        batch.madeFolders = batch.madeFolders.filter((made) => made !== path);
+      }
+    }
+    batch.state = 'done';
+    await journal.save(batch);
+  }
+
+  return {
+    batchId: batch.id,
+    moved,
+    skipped: plan.moves.length - moved - failed,
+    failed,
+    stoppedBy,
+    folders: plan.folders
+      .filter((folder) => filled.has(folder.name.toLowerCase()))
+      .map((folder) => folder.name),
+  };
+}
+
+export interface Undone {
+  restored: number;
+  /** Files that were not put back: they are not where the batch put them, or something is at their old place. */
+  left: number;
+  stoppedBy: 'stop' | 'hold' | null;
+}
+
+/**
+ * Puts back what the batch moved, the newest first, each file only if it is still the file that was moved and its old place is free. The record is not trusted more than the disk: a
+ * file goes back only from a folder that is still a plain folder of the folder that was sorted (a junction put in the place of one would lead to another place, and a place that Guardian
+ * protects must stay untouched), and to the folder itself; what the record names anywhere else stays where it is.
+ */
+export async function undoBatch(
+  env: Pick<ApplyEnv, 'ops' | 'journal' | 'hold'> & { places: Places },
+  batch: UndoBatch,
+  signal: AbortSignal,
+): Promise<Undone> {
+  const { ops } = env;
+  /** The last word before anything on the disk is changed: no stop, and no reason to hold. It is asked right before each call that changes the disk, never before something that is awaited. */
+  const proceed = (): boolean => !signal.aborted && env.hold() === null;
+  const interruption = (): 'stop' | 'hold' => (signal.aborted ? 'stop' : 'hold');
+  let restored = 0;
+  let left = 0;
+  let stoppedBy: Undone['stoppedBy'] = null;
+  /** Whether each folder that files are to be taken out of was looked at, and what came of it: once for each folder, however many files are in it. */
+  const folders = new Map<string, boolean>();
+  const stays = async (folder: string): Promise<boolean> => {
+    const key = folder.toLowerCase();
+    let found = folders.get(key);
+    if (found === undefined) {
+      found = await folderStaysInside(ops, env.places, batch.root, batch.rootReal, folder);
+      folders.set(key, found);
+    }
+    return found;
+  };
+  try {
+    for (const move of [...batch.moves].reverse()) {
+      if (move.state !== 'moved' && move.state !== 'planned') continue;
+      if (!proceed()) {
+        stoppedBy = interruption();
+        break;
+      }
+      if (
+        !samePath(win32.dirname(move.from), batch.root) ||
+        !(await stays(win32.dirname(move.to)))
+      ) {
+        left += 1;
+        continue;
+      }
+      const there = await ops.facts(move.to);
+      // A move that the record has as planned may or may not have been made (the PC lost power): the disk says. It is the same file when it has the same identity, whatever was done to
+      // it since.
+      if (there === null || there.kind !== 'file' || there.id !== move.was.id) {
+        if (move.state === 'planned') move.state = 'skipped';
+        else left += 1;
+        continue;
+      }
+      if ((await ops.facts(move.from)) !== null) {
+        left += 1;
+        continue;
+      }
+      const result = await ops.move(move.to, move.from, proceed);
+      if (result === 'held') {
+        stoppedBy = interruption();
+        break;
+      }
+      if (result === 'moved') {
+        move.state = 'undone';
+        restored += 1;
+      } else {
+        left += 1;
+      }
+    }
+    if (stoppedBy === null) {
+      for (const path of [...batch.madeFolders].reverse()) {
+        // Only a folder that is still a plain folder of the folder that was sorted: the record may not make the engine take away a folder anywhere else. And not once a stop or a reason to
+        // hold has come: nothing on the disk is changed after that.
+        if ((await stays(path)) && proceed()) await ops.removeFolderIfEmpty(path);
+      }
+    }
+  } finally {
+    const open = batch.moves.some((move) => move.state === 'moved' || move.state === 'planned');
+    batch.state = open ? 'partly-undone' : 'undone';
+    await env.journal.save(batch);
+  }
+  return { restored, left, stoppedBy };
+}
