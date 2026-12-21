@@ -11,6 +11,9 @@ const START = Date.UTC(2026, 11, 18, 10, 0, 0);
 const PROTECTED = ['C:\\Users\\me\\AppData\\Roaming\\Beekeeper'];
 /** What the audit log keeps of the words of an instruction that are not plain: a label that says that there was a text and how long, and nothing of it (see `forTheRecord`). */
 const WITHHELD = /^\[[^\]]+, \d+ characters?, not shown, [0-9a-f]{8}\]$/;
+/** What the audit log keeps of a kind that Guardian does not know, whatever it says: the label of a kind, and its length and digest. */
+const UNKNOWN_KIND =
+  /^\[a kind of action that Guardian does not know, \d+ characters?, not shown, [0-9a-f]{8}\]$/;
 
 function setup(initial: Partial<GuardianSettings> = {}) {
   const storage = new MemoryAuditStorage();
@@ -524,7 +527,9 @@ describe('a step the policy denies', () => {
       decision: { code: 'unknown-kind' },
     });
     expect(execute).not.toHaveBeenCalled();
-    expect(summary()[1]).toBe('decision shell.run deny unknown-kind');
+    expect(summary()[1]).toMatch(
+      /^decision \[a kind of action that Guardian does not know, 9 characters, not shown, [0-9a-f]{8}\] deny unknown-kind$/,
+    );
   });
 
   it.each([
@@ -551,7 +556,7 @@ describe('a step the policy denies', () => {
     ['a request that names a kind that Guardian does not know', {}, 'unknown-kind'],
     ['a request that is not a request at all', { summary: '  ' }, 'invalid-request'],
   ])(
-    'does not write what %s calls its kind into the audit log as it is when it is not plain: the kind is the words of a model',
+    'does not write what %s calls its kind into the audit log: the kind is the words of a model, and a kind that Guardian does not know is a label whatever its shape',
     async (_what, change, code) => {
       const { guardian, entries } = setup(allowNotepad);
       const task = guardian.beginTask({ taskId: 't', actor: 'queen' });
@@ -563,12 +568,48 @@ describe('a step the policy denies', () => {
       expect(result).toMatchObject({ status: 'denied', decision: { code } });
       const last = entries().at(-1);
       expect(last).toMatchObject({ type: 'decision', code });
-      expect(last?.kind).toMatch(
-        /^\[text with structure, \d+ characters, not shown, [0-9a-f]{8}\]$/,
-      );
+      expect(last?.kind).toMatch(UNKNOWN_KIND);
       expect(JSON.stringify(entries())).not.toContain('hunter2');
     },
   );
+
+  // c-adv 171335 F2 [P0]: a kind that Guardian does not know is refused, and it was written down as it was said when its shape was plain, which `pin: 4937` is: the credential of the request stayed in the
+  // decision and in the file. A kind is one of a closed list, and any other is a label, whatever it says.
+  it.each([
+    ['pin: 4937', '4937'],
+    ['password: orchid', 'orchid'],
+    ['api_key: abcdefgh', 'abcdefgh'],
+    ['my password is orchid', 'orchid'],
+    ['input.click then token: abcdefgh', 'abcdefgh'],
+  ])(
+    'does not persist the credential of a refused request in its kind: %s',
+    async (kind, secret) => {
+      const { guardian, entries, storage } = setup(allowNotepad);
+      const task = guardian.beginTask({ taskId: 't', actor: 'queen' });
+
+      const result = await task.authorize({ kind, summary: 'test' } as unknown as GateRequest);
+      task.end();
+
+      expect(result).toMatchObject({ status: 'denied' });
+      const decision = entries().find((entry) => entry.type === 'decision');
+      expect(decision?.kind).toMatch(UNKNOWN_KIND);
+      expect(decision?.kind).not.toContain(secret);
+      expect(JSON.stringify(entries())).not.toContain(secret);
+      expect([...storage.files.values()].join('')).not.toContain(secret);
+    },
+  );
+
+  it('keeps every kind that Guardian knows as it is in the audit log, and says no more of one that it does not', async () => {
+    const { guardian, entries } = setup(allowNotepad);
+    const task = guardian.beginTask({ taskId: 't', actor: 'queen' });
+    await task.authorize(click);
+    await task.authorize({ kind: 'input.clickk', summary: 'test' } as unknown as GateRequest);
+    const kinds = entries()
+      .filter((entry) => entry.type === 'decision')
+      .map((entry) => entry.kind);
+    expect(kinds[0]).toBe('input.click');
+    expect(kinds[1]).toMatch(UNKNOWN_KIND);
+  });
 
   it('does not let a request name its own task or agent', async () => {
     const { guardian } = setup(allowNotepad);

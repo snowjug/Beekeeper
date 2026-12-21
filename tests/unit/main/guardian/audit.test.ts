@@ -131,15 +131,24 @@ describe('appending', () => {
     expect(long.note).not.toMatch(/[\u202e\u200b]/);
   });
 
-  it('keeps the kind of a step as a name is kept: as it is when its shape is plain, and as a label when it is not', () => {
+  it('keeps the kind of a step as it is when Guardian knows it, and as a label when it does not, whatever its shape', () => {
     const { log } = setup();
     expect(log.append({ type: 'decision', kind: 'credential.enter' }).kind).toBe(
       'credential.enter',
     );
     expect(log.append({ type: 'decision', kind: 'input.click' }).kind).toBe('input.click');
-    const odd = log.append({ type: 'decision', kind: 'p&#x61;ssword=hunter2' });
-    expect(odd.kind).toMatch(WITHHELD);
-    expect(JSON.stringify(odd)).not.toContain('hunter2');
+    for (const odd of [
+      'p&#x61;ssword=hunter2',
+      'pin: 4937',
+      'made.up',
+      'input.clickk',
+      'Input.Click',
+    ]) {
+      const entry = log.append({ type: 'decision', kind: odd });
+      expect(entry.kind, odd).toMatch(WITHHELD);
+      expect(entry.kind, odd).toMatch(/^\[a kind of action that Guardian does not know, /);
+      expect(JSON.stringify(entry), odd).not.toContain(odd);
+    }
   });
 
   it('does not put a secret back together by taking its hidden characters out afterwards', () => {

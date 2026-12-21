@@ -16,6 +16,7 @@
  */
 import { createHmac, randomBytes } from 'node:crypto';
 import { failureForLog, isFailureText } from '@shared/failure';
+import { isActionKind } from '@shared/guardian/actions';
 import { holdsSecret } from '@shared/guardian/secret';
 import { hasUnseen } from '@shared/guardian/text';
 import { looksSecret } from '@shared/looksSecret';
@@ -36,7 +37,7 @@ export const MAX_CAPITALS = 14;
 const MAX_MARKS = 3;
 
 /** Why a text is not kept: one word of a closed list, and never anything of the text. */
-export type Withheld = 'long' | 'lines' | 'hidden' | 'structure' | 'value' | 'secret';
+export type Withheld = 'long' | 'lines' | 'hidden' | 'structure' | 'value' | 'secret' | 'kind';
 
 const WHAT: Readonly<Record<Withheld, string>> = {
   long: 'a long text',
@@ -45,6 +46,7 @@ const WHAT: Readonly<Record<Withheld, string>> = {
   structure: 'text with structure',
   value: 'text with a long or odd word',
   secret: 'text that names a secret',
+  kind: 'a kind of action that Guardian does not know',
 };
 
 /** What a digest is keyed with: a key that lives in this run only, so that a digest tells two texts of one run apart and cannot be guessed at from outside. */
@@ -297,12 +299,22 @@ export function forTheProgram(text: string): string {
 
 /**
  * A name that a person typed into a box that is for names (the program of a rule, the title of a window, what a provider is called), as the record may keep it: as it is when its shape is plain, in every way
- * that `forTheRecord` reads a shape, and a label when it is not. It is not read for words that name a secret: a name is the name of a thing, and the programs that a person protects are named "Password Safe"
- * and "KeePass". What cannot be told of a name that is plain is what cannot be told of any words that are plain (see the top of this file).
+ * that `forTheRecord` reads a shape, and a label when it is not. It is not read for the words that name a secret as a sentence is: a name is the name of a thing, and the programs that a person protects are named
+ * "Password Safe" and "KeePass". But a name that holds such a word and also a digit, a colon or an equals sign is the shape of a word that names a secret and its value ("pin: 4937", "api_key: abcdefgh"), and no
+ * name of a thing is that: it is a label (c-adv 171335 F2). What cannot be told of a name that is plain is what cannot be told of any words that are plain (see the top of this file).
  */
 export function forTheName(text: string): string {
-  const why = shapeProblem(text);
+  const why =
+    shapeProblem(text) ?? (namesASecret(text) && /[\p{Nd}:=]/u.test(text) ? 'secret' : null);
   return why === null ? text : labelFor(why, text);
+}
+
+/**
+ * The kind of an action as the record keeps it. A kind that Guardian knows is a name that the program made (`input.click`) and is kept; any other is a request that was refused, and what it said is a word of
+ * whoever made the request (a model, a page): it is never kept, whatever shape it has, and a label stands for it (c-adv 171335 F2). The kinds are a closed list, so that nothing that is not on it can be written.
+ */
+export function forTheKind(text: string): string {
+  return isActionKind(text) ? text : labelFor('kind', text);
 }
 
 // --- The logs ------------------------------------------------------------------------------------------------------------------------------------------------------
