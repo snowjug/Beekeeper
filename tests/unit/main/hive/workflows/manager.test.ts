@@ -75,6 +75,8 @@ function setup(
     digestOf?: (workflow: Workflow) => string;
     maxMillis?: number;
     recording?: () => ((run: RunInput) => void) | null;
+    /** Whether a task that begins keeps what it did for the draft of a workflow (the switch of the workflows, as the app gives it). */
+    capture?: boolean;
   } = {},
 ) {
   const clock = { now: 5_000_000 };
@@ -123,6 +125,7 @@ function setup(
     memory,
     now: () => clock.now,
     isPrivate: () => session.on,
+    ...(options.capture === undefined ? {} : { capture: () => options.capture === true }),
     ...(options.workflows === false
       ? {}
       : {
@@ -196,14 +199,16 @@ describe('a run of a workflow', () => {
     expect(memory).not.toHaveBeenCalled();
   });
 
-  it('keeps nothing of what it did for the draft of a workflow: a workflow is not drafted from the run of one', async () => {
-    const { manager, heldAt } = setup();
+  it('keeps nothing of what it did for the draft of a workflow, and its card does not offer to keep it as one, even when tasks keep a record: a workflow is not drafted from the run of one', async () => {
+    const { manager, heldAt, views } = setup({ capture: true });
     const started = manager.startWorkflow(approved(workflowOf(['a'])));
     if (!started.ok) throw new Error('the run did not start');
     await tick();
     heldAt(0).release();
     await manager.idle();
     expect(manager.list()[0]).toMatchObject({ id: started.view.id, state: 'succeeded' });
+    expect(manager.list()[0]?.saveable).toBeUndefined();
+    expect(views.some((view) => view.saveable !== undefined)).toBe(false);
     expect(manager.recordOf(started.view.id)).toBeNull();
   });
 

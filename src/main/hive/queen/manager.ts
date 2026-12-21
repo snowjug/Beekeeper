@@ -863,8 +863,10 @@ export class TaskManager {
     this.active = null;
     this.lastEnded = run.isPrivate ? null : taskStatusOf(view);
     if (!run.isPrivate) {
+      const keeps = run.kind === 'queen' && run.captures && result.state === 'succeeded';
+      if (keeps) view.saveable = true;
       this.finished.unshift(snapshot(view));
-      if (run.kind === 'queen' && run.captures && result.state === 'succeeded') {
+      if (keeps) {
         const [instruction = view.instruction, ...words] = run.said;
         this.records.set(view.id, {
           instruction,
