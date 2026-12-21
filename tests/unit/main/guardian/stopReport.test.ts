@@ -68,11 +68,11 @@ describe('what a stop reports', () => {
       expect(incompleteStopNotice(result({ cancelled: { 'task:7f3a': 1 } }))).toBeNull();
     });
 
-    it('says that a change of the memory that had begun was finished, and where to see it, and does not tell the user to stop again', () => {
+    it('says that a change of the memory that had begun was not stopped, and where to see whether it was made, and does not say that it was made or tell the user to stop again', () => {
       const notice = incompleteStopNotice(result({ failed: [STOP_OPERATIONS.memory] }));
       expect(notice).toEqual({
         title: 'Not everything could be stopped',
-        body: 'A change to your memory had already begun, so it was finished. You can see it in Settings > Memory.',
+        body: 'A change to your memory had already begun and could not be stopped. Settings > Memory shows whether it was made.',
       });
     });
 
@@ -88,7 +88,7 @@ describe('what a stop reports', () => {
         result({ failed: ['speech', STOP_OPERATIONS.memory] }),
       )?.body;
       expect(body).toBe(
-        'A change to your memory had already begun, so it was finished. You can see it in Settings > Memory. Something may still be running. Stop it again, and if it stays, restart Beekeeper.',
+        'A change to your memory had already begun and could not be stopped. Settings > Memory shows whether it was made. Something may still be running. Stop it again, and if it stays, restart Beekeeper.',
       );
     });
   });

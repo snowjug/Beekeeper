@@ -531,11 +531,12 @@ All notable changes to Beekeeper are documented here. The format follows
   change of the memory that is already being written is finished whole (a file is never left half written) and is not counted as
   cancelled: the stop says that something that it reached could not be stopped, and the audit log says "could not cancel memory", where it
   said that one thing was cancelled while the memory was kept all the same.
-- **Esc and "stop" say it too, when the bar that they close cannot.** A "remember that" or "forget that" whose write had begun is finished
-  whole, and the bar that Esc or "stop" closes took the card "Remembered" or "Forgotten" with it, so nothing told you that the memory had
+- **Esc and "stop" say it too, when the bar that they close cannot.** A "remember that" or "forget that" whose write had begun is made whole
+  or not made, and the bar that Esc or "stop" closes took the card "Remembered" or "Forgotten" with it, so nothing told you that the memory had
   changed after a stop that looked as if it had worked. When a stop of the bar (Esc, "stop", "never mind", or the bar's own stop of all that is
   pending) could not end all that it reached, Windows now shows a notice, "Not everything could be stopped": for the memory, that the change
-  had already begun and was finished, and where to see it (Settings > Memory); for anything else, that something may still be running, to
+  had already begun and could not be stopped, and where to see whether it was made (Settings > Memory: the notice comes with the stop, before the
+  write is over, and a write can still fail, so it does not say that the change was made); for anything else, that something may still be running, to
   stop it again, and to restart Beekeeper if it stays. The notice holds none of the words that were remembered. **Stop now** in Settings
   keeps its own warning.
 - A task that was given your memories, or that read text that looks like orders, asks before it looks up a place or a word on the

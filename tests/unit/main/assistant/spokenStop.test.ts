@@ -41,12 +41,16 @@ class FakeFiles implements MemoryFiles {
   /** When it is set, a write waits for it before it is made: the file is held, as it is by an antivirus that has it open. */
   held: Promise<void> | null = null;
 
+  /** When it is set, the write that waited fails with it, as one does when the program that holds the file keeps it past the retries. */
+  failure: Error | null = null;
+
   read(name: MemoryFileName): Uint8Array | null {
     return this.bytes.get(name) ?? null;
   }
 
   async write(name: MemoryFileName, data: Uint8Array): Promise<void> {
     if (this.held !== null) await this.held;
+    if (this.failure !== null) throw this.failure;
     this.bytes.set(name, new Uint8Array(data));
   }
 
@@ -702,8 +706,9 @@ describe('a stop that is also a request of the memory, while the window of a wor
   });
 });
 
-// c-wire 043204 F1 [P1]: a change of the memory whose write has begun is finished whole, and the stop says that it could not end it. The bar that Esc or "stop" closes took the card that said
-// "Remembered" with it, and nothing else told the user: the memory had changed after a stop that looked as if it had worked.
+// c-wire 043204 F1 [P1]: a change of the memory whose write has begun is not stopped, and the stop says that it could not end it. The bar that Esc or "stop" closes took the card that said
+// "Remembered" with it, and nothing else told the user: the memory had changed after a stop that looked as if it had worked. c-cor 160533 F2 [P1]: the notice is made when the stop is, before the
+// write is over (it can still fail), so it does not say that the change was made.
 describe('a stop that could not end a change of the memory that had begun', () => {
   /** A change is in the file, which holds it: the change has begun, and `release` lets the file go. */
   async function writing() {
@@ -744,11 +749,11 @@ describe('a stop that could not end a change of the memory that had begun', () =
 
   const TOLD = {
     title: 'Not everything could be stopped',
-    body: expect.stringContaining('A change to your memory had already begun') as string,
+    body: 'A change to your memory had already begun and could not be stopped. Settings > Memory shows whether it was made.',
   };
 
   it.each(['stop', 'never mind'])(
-    'tells the user in a notice, when %j closes the bar, that the change that was being written was made',
+    'tells the user in a notice, when %j closes the bar, that the change that was being written was not stopped',
     async (words) => {
       const w = await writing();
 
@@ -766,6 +771,20 @@ describe('a stop that could not end a change of the memory that had begun', () =
       expect(kept(w)).toEqual(['I like tea', 'my cat is Mo']);
     },
   );
+
+  it('does not tell the user that the change was made when the write then fails: the memory is as it was and the notice said nothing that is not so', async () => {
+    const w = await writing();
+    w.files.failure = new Error('the file is held by another program');
+    const { call } = bar(w);
+
+    call('assistant:close', { reason: 'escape' });
+
+    expect(w.notices).toEqual([TOLD]);
+    w.release();
+    await w.change;
+    expect(kept(w)).toEqual(['my cat is Mo']);
+    expect(w.notices).toEqual([TOLD]);
+  });
 
   it('tells the user in the same notice when Esc closes the bar', async () => {
     const w = await writing();
