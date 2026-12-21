@@ -13,7 +13,16 @@ import { WorkflowFile } from '@main/workflows/file';
 import { WorkflowService } from '@main/workflows/service';
 import type { WorkflowStore } from '@main/workflows/store';
 import { createFakeLogger, loggedText } from '../commands/helpers';
-import { FakeWorkflowFiles, flush, idOf, NOW, PageStore, sha256, workflowOf } from './support';
+import {
+  errno,
+  FakeWorkflowFiles,
+  flush,
+  idOf,
+  NOW,
+  PageStore,
+  sha256,
+  workflowOf,
+} from './support';
 
 // Phase 6, P6-F: the service that runs a workflow and keeps a task as one, on the user's yes in a native window, and follows the mode.
 
@@ -77,6 +86,10 @@ function world(start: { enabled?: boolean; isPrivate?: boolean } = {}) {
     },
     save: (workflow: Parameters<WorkflowStore['save']>[0]) =>
       saving.override === null ? realStore.save(workflow) : saving.override(),
+    delete: (id: string, revision: number) => realStore.delete(id, revision),
+    clear: (revision: number) => realStore.clear(revision),
+    repair: (revision: number) => realStore.repair(revision),
+    startFresh: (revision: number) => realStore.startFresh(revision),
     modeChanged,
   };
   let tokens = 0;
@@ -122,6 +135,7 @@ function world(start: { enabled?: boolean; isPrivate?: boolean } = {}) {
   return {
     service,
     store: realStore,
+    files,
     mode,
     manager,
     started,
@@ -756,5 +770,476 @@ describe('the mode of the workflows', () => {
     w.mode.isPrivate = true;
     w.service.modeChanged();
     expect(w.manager.cancelWorkflow).toHaveBeenCalledTimes(2);
+  });
+});
+
+// Phase 6, P6-D: the four changes that cannot be taken back, asked for by the settings window with the revision of the list that it saw, and made only on a yes in a native window.
+describe('changes that cannot be taken back', () => {
+  /** What the page saw when it looked: the revision of the list. */
+  const seen = (w: ReturnType<typeof world>): number => w.service.view().revision;
+  const DAMAGED = 'this is not the file of the workflows';
+  const ONE_RECORD_THAT_CANNOT_BE_READ = JSON.stringify({ version: 1, records: [{ id: 'nope' }] });
+
+  describe('deleting one workflow', () => {
+    it('asks in a native window over the settings window, with the name of the workflow as data, and deletes that workflow and no other on a yes', async () => {
+      const w = world();
+      const first = await w.keep(1);
+      const second = await w.keep(2);
+
+      const asked = w.service.delete(first, seen(w), 'settings');
+      await flush();
+
+      expect(w.windows.opened).toHaveLength(1);
+      expect(w.windows.opened[0]?.owner).toBe('settings');
+      expect(w.windows.opened[0]?.page).toMatchObject({
+        message: 'Delete this workflow?',
+        ok: 'Delete workflow',
+      });
+      expect(w.windows.opened[0]?.page.detail).toContain('| Workflow 1');
+      expect(w.store.get(first)).not.toBeNull();
+      w.windows.press(0, true);
+      await expect(asked).resolves.toEqual({ ok: true });
+      expect(w.store.get(first)).toBeNull();
+      expect(w.store.get(second)).not.toBeNull();
+      expect(w.confirmer.busy).toBe(false);
+    });
+
+    it('deletes nothing on Cancel, and says that the user declined', async () => {
+      const w = world();
+      const id = await w.keep(1);
+      const asked = w.service.delete(id, seen(w), 'settings');
+      await flush();
+      w.windows.press(0, false);
+      await expect(asked).resolves.toEqual({ ok: false, reason: 'declined' });
+      expect(w.store.get(id)).not.toBeNull();
+    });
+
+    it('does not ask, and deletes nothing, for a list that is not the one that the page saw', async () => {
+      const w = world();
+      const id = await w.keep(1);
+      const old = seen(w);
+      await w.keep(2);
+
+      await expect(w.service.delete(id, old, 'settings')).resolves.toEqual({
+        ok: false,
+        reason: 'changed',
+      });
+      expect(w.windows.opened).toHaveLength(0);
+      expect(w.store.list()).toHaveLength(2);
+    });
+
+    it.each([idOf(99), 'not an id', '', 'x'.repeat(60)])(
+      'says that there is no such workflow, and asks nothing, for %j',
+      async (id) => {
+        const w = world();
+        await w.keep(1);
+        await expect(w.service.delete(id, seen(w), 'settings')).resolves.toEqual({
+          ok: false,
+          reason: 'missing',
+        });
+        expect(w.windows.opened).toHaveLength(0);
+        expect(w.store.list()).toHaveLength(1);
+      },
+    );
+
+    it('deletes nothing, and asks nothing, in a private session, and says so', async () => {
+      const w = world();
+      const id = await w.keep(1);
+      const old = seen(w);
+      w.mode.isPrivate = true;
+      await expect(w.service.delete(id, old, 'settings')).resolves.toEqual({
+        ok: false,
+        reason: 'private',
+      });
+      expect(w.windows.opened).toHaveLength(0);
+      expect(w.store.get(id)).not.toBeNull();
+    });
+
+    it('is busy while a window of the workflows is open, shows nothing more, and the window that is open is not touched', async () => {
+      const w = world();
+      const id = await w.keep(1);
+      const run = w.service.run(id, {}, 'settings');
+      await flush();
+      expect(w.windows.opened).toHaveLength(1);
+
+      await expect(w.service.delete(id, seen(w), 'settings')).resolves.toEqual({
+        ok: false,
+        reason: 'busy',
+      });
+      expect(w.windows.opened).toHaveLength(1);
+      expect(w.windows.opened[0]?.signal.aborted).toBe(false);
+      w.windows.press(0, false);
+      await run;
+    });
+
+    it('is made with the switch off as well: what the user kept is theirs to delete', async () => {
+      const w = world();
+      const id = await w.keep(1);
+      w.mode.enabled = false;
+      const asked = w.service.delete(id, seen(w), 'settings');
+      await flush();
+      w.windows.press(0, true);
+      await expect(asked).resolves.toEqual({ ok: true });
+      expect(w.store.get(id)).toBeNull();
+    });
+
+    it('deletes nothing when the list changed while the window was open, though the user said yes', async () => {
+      const w = world();
+      const id = await w.keep(1);
+      const asked = w.service.delete(id, seen(w), 'settings');
+      await flush();
+      await w.keep(2);
+      w.windows.press(0, true);
+      await expect(asked).resolves.toEqual({ ok: false, reason: 'changed' });
+      expect(w.store.get(id)).not.toBeNull();
+      expect(w.store.list()).toHaveLength(2);
+    });
+
+    it('says that what was shown is not what is there any more, and deletes nothing, when a private session or the switch closed the window', async () => {
+      const w = world();
+      const id = await w.keep(1);
+      const asked = w.service.delete(id, seen(w), 'settings');
+      await flush();
+      w.service.modeChanged();
+      expect(w.windows.opened[0]?.signal.aborted).toBe(true);
+      w.windows.press(0, true);
+      await expect(asked).resolves.toEqual({ ok: false, reason: 'changed' });
+      expect(w.store.get(id)).not.toBeNull();
+    });
+
+    it('says that the user declined, and deletes nothing, when a stop closed the window: Esc or "stop" is the user\'s own no', async () => {
+      const w = world();
+      const id = await w.keep(1);
+      const asked = w.service.delete(id, seen(w), 'settings');
+      await flush();
+      expect(w.service.stopped()).toBe(1);
+      w.windows.press(0, true);
+      await expect(asked).resolves.toEqual({ ok: false, reason: 'declined' });
+      expect(w.store.get(id)).not.toBeNull();
+    });
+
+    it('says that what was shown is not what is there any more, and deletes nothing, when another workflow was deleted while the window was open: the store is not even asked', async () => {
+      const w = world();
+      const id = await w.keep(1);
+      const other = await w.keep(2);
+      const asks = vi.spyOn(w.store, 'delete');
+      const asked = w.service.delete(id, seen(w), 'settings');
+      await flush();
+      await w.store.delete(other);
+      w.windows.press(0, true);
+      await expect(asked).resolves.toEqual({ ok: false, reason: 'changed' });
+      expect(w.store.get(id)).not.toBeNull();
+      expect(w.store.get(other)).toBeNull();
+      // The one call is the test's own, for the other workflow: the service did not ask for this one.
+      expect(asks).toHaveBeenCalledTimes(1);
+    });
+
+    it('never throws, answers unavailable, and logs by the kind of failure, never by its words', async () => {
+      const w = world();
+      const id = await w.keep(1);
+      vi.spyOn(w.store, 'delete').mockRejectedValue(new Error('boom: C:\\Users\\Priya\\notes.txt'));
+      const asked = w.service.delete(id, seen(w), 'settings');
+      await flush();
+      w.windows.press(0, true);
+      await expect(asked).resolves.toEqual({ ok: false, reason: 'unavailable' });
+      expect(loggedText(w.logger)).toContain('could not be made');
+      expect(loggedText(w.logger)).not.toContain('Priya');
+    });
+
+    it.each([
+      ['missing', 'missing'],
+      ['private', 'private'],
+      ['changed', 'changed'],
+      ['unreadable', 'unreadable'],
+      ['needs-repair', 'needs-repair'],
+      ['failed', 'failed'],
+      ['unknown', 'unknown'],
+    ] as const)(
+      'says %s, as %s, when the store says that it did not delete it',
+      async (outcome, reason) => {
+        const w = world();
+        const id = await w.keep(1);
+        vi.spyOn(w.store, 'delete').mockResolvedValue({ outcome });
+        const asked = w.service.delete(id, seen(w), 'settings');
+        await flush();
+        w.windows.press(0, true);
+        await expect(asked).resolves.toEqual({ ok: false, reason });
+      },
+    );
+  });
+
+  describe('deleting all of them', () => {
+    it('asks with how many there are, and deletes them all on a yes', async () => {
+      const w = world();
+      await w.keep(1);
+      await w.keep(2);
+      await w.keep(3);
+
+      const asked = w.service.clear(seen(w), 'settings');
+      await flush();
+
+      expect(w.windows.opened[0]?.owner).toBe('settings');
+      expect(w.windows.opened[0]?.page).toMatchObject({
+        message: 'Delete all your workflows?',
+        ok: 'Delete all',
+      });
+      expect(w.windows.opened[0]?.page.detail).toContain('3 workflows will be deleted');
+      expect(w.store.list()).toHaveLength(3);
+      w.windows.press(0, true);
+      await expect(asked).resolves.toEqual({ ok: true });
+      expect(w.store.list()).toHaveLength(0);
+    });
+
+    it('deletes nothing on Cancel', async () => {
+      const w = world();
+      await w.keep(1);
+      const asked = w.service.clear(seen(w), 'settings');
+      await flush();
+      w.windows.press(0, false);
+      await expect(asked).resolves.toEqual({ ok: false, reason: 'declined' });
+      expect(w.store.list()).toHaveLength(1);
+    });
+
+    it('has nothing to delete, and asks nothing, when none is kept', async () => {
+      const w = world();
+      await expect(w.service.clear(seen(w), 'settings')).resolves.toEqual({
+        ok: false,
+        reason: 'not-needed',
+      });
+      expect(w.windows.opened).toHaveLength(0);
+    });
+
+    it('does not ask, and deletes nothing, for a list that is not the one that the page saw, and not in a private session', async () => {
+      const w = world();
+      await w.keep(1);
+      const old = seen(w);
+      await w.keep(2);
+      await expect(w.service.clear(old, 'settings')).resolves.toEqual({
+        ok: false,
+        reason: 'changed',
+      });
+      w.mode.isPrivate = true;
+      await expect(w.service.clear(seen(w), 'settings')).resolves.toEqual({
+        ok: false,
+        reason: 'private',
+      });
+      expect(w.windows.opened).toHaveLength(0);
+      expect(w.store.list()).toHaveLength(2);
+    });
+
+    it('deletes nothing when a workflow was kept while the window was open: what was confirmed is not the list', async () => {
+      const w = world();
+      await w.keep(1);
+      const asked = w.service.clear(seen(w), 'settings');
+      await flush();
+      await w.keep(2);
+      w.windows.press(0, true);
+      await expect(asked).resolves.toEqual({ ok: false, reason: 'changed' });
+      expect(w.store.list()).toHaveLength(2);
+    });
+
+    it.each([
+      ['private', 'private'],
+      ['changed', 'changed'],
+      ['unreadable', 'unreadable'],
+      ['failed', 'failed'],
+      ['unknown', 'unknown'],
+    ] as const)(
+      'says %s, as %s, when the store says that it did not delete them',
+      async (outcome, reason) => {
+        const w = world();
+        await w.keep(1);
+        vi.spyOn(w.store, 'clear').mockResolvedValue({ outcome });
+        const asked = w.service.clear(seen(w), 'settings');
+        await flush();
+        w.windows.press(0, true);
+        await expect(asked).resolves.toEqual({ ok: false, reason });
+      },
+    );
+  });
+
+  describe('repairing the list', () => {
+    it('asks with how many records could not be read, keeps a copy of the file as it is, and writes the list without them on a yes', async () => {
+      const w = world();
+      w.files.seed('workflows.json', ONE_RECORD_THAT_CANNOT_BE_READ);
+      expect(w.service.view()).toMatchObject({ state: 'ready', dropped: 1 });
+
+      const asked = w.service.repair(seen(w), 'settings');
+      await flush();
+
+      expect(w.windows.opened[0]?.owner).toBe('settings');
+      expect(w.windows.opened[0]?.page).toMatchObject({
+        message: 'Repair the list of workflows?',
+        ok: 'Repair',
+      });
+      expect(w.windows.opened[0]?.page.detail).toContain('1 record in the file');
+      expect(w.files.copies).toHaveLength(0);
+      w.windows.press(0, true);
+      await expect(asked).resolves.toEqual({ ok: true });
+      expect(w.files.copies).toHaveLength(1);
+      expect(new TextDecoder().decode(w.files.copies[0]?.bytes)).toBe(
+        ONE_RECORD_THAT_CANNOT_BE_READ,
+      );
+      expect(w.service.view()).toMatchObject({ state: 'ready', dropped: 0 });
+    });
+
+    it('does nothing on Cancel: the file is as it was and no copy is made', async () => {
+      const w = world();
+      w.files.seed('workflows.json', ONE_RECORD_THAT_CANNOT_BE_READ);
+      const asked = w.service.repair(seen(w), 'settings');
+      await flush();
+      w.windows.press(0, false);
+      await expect(asked).resolves.toEqual({ ok: false, reason: 'declined' });
+      expect(w.files.copies).toHaveLength(0);
+      expect(w.files.text()).toBe(ONE_RECORD_THAT_CANNOT_BE_READ);
+    });
+
+    it('has nothing to repair, and asks nothing, for a list with no record that could not be read', async () => {
+      const w = world();
+      await w.keep(1);
+      await expect(w.service.repair(seen(w), 'settings')).resolves.toEqual({
+        ok: false,
+        reason: 'not-needed',
+      });
+      expect(w.windows.opened).toHaveLength(0);
+    });
+
+    it('cannot repair a file that cannot be read, and asks nothing', async () => {
+      const w = world();
+      w.files.readFails = errno('EBUSY');
+      expect(w.service.view()).toMatchObject({ state: 'locked' });
+      await expect(w.service.repair(seen(w), 'settings')).resolves.toEqual({
+        ok: false,
+        reason: 'unreadable',
+      });
+      expect(w.windows.opened).toHaveLength(0);
+    });
+
+    it('does not ask for a list that is not the one that the page saw, nor in a private session', async () => {
+      const w = world();
+      w.files.seed('workflows.json', ONE_RECORD_THAT_CANNOT_BE_READ);
+      const old = seen(w);
+      w.mode.isPrivate = true;
+      await expect(w.service.repair(old, 'settings')).resolves.toEqual({
+        ok: false,
+        reason: 'private',
+      });
+      w.mode.isPrivate = false;
+      await expect(w.service.repair(old + 1, 'settings')).resolves.toEqual({
+        ok: false,
+        reason: 'changed',
+      });
+      expect(w.windows.opened).toHaveLength(0);
+      expect(w.files.copies).toHaveLength(0);
+    });
+
+    it.each([
+      ['not-needed', 'not-needed'],
+      ['private', 'private'],
+      ['changed', 'changed'],
+      ['unreadable', 'unreadable'],
+      ['failed', 'failed'],
+      ['unknown', 'unknown'],
+    ] as const)(
+      'says %s, as %s, when the store says that it did not repair it',
+      async (outcome, reason) => {
+        const w = world();
+        w.files.seed('workflows.json', ONE_RECORD_THAT_CANNOT_BE_READ);
+        vi.spyOn(w.store, 'repair').mockResolvedValue({ outcome });
+        const asked = w.service.repair(seen(w), 'settings');
+        await flush();
+        w.windows.press(0, true);
+        await expect(asked).resolves.toEqual({ ok: false, reason });
+      },
+    );
+  });
+
+  describe('starting the list again', () => {
+    it('asks, for a damaged file, puts the file aside and never deletes it, and begins an empty list on a yes', async () => {
+      const w = world();
+      w.files.seed('workflows.json', DAMAGED);
+      expect(w.service.view()).toMatchObject({ state: 'damaged', workflows: [] });
+
+      const asked = w.service.startFresh(seen(w), 'settings');
+      await flush();
+
+      expect(w.windows.opened[0]?.owner).toBe('settings');
+      expect(w.windows.opened[0]?.page).toMatchObject({
+        message: 'Start the workflows again?',
+        ok: 'Start again',
+      });
+      expect(w.files.aside).toHaveLength(0);
+      w.windows.press(0, true);
+      await expect(asked).resolves.toEqual({ ok: true });
+      expect(w.files.aside).toHaveLength(1);
+      expect(new TextDecoder().decode(w.files.aside[0]?.bytes)).toBe(DAMAGED);
+      expect(w.service.view()).toMatchObject({ state: 'ready', workflows: [] });
+    });
+
+    it('puts nothing aside on Cancel', async () => {
+      const w = world();
+      w.files.seed('workflows.json', DAMAGED);
+      const asked = w.service.startFresh(seen(w), 'settings');
+      await flush();
+      w.windows.press(0, false);
+      await expect(asked).resolves.toEqual({ ok: false, reason: 'declined' });
+      expect(w.files.aside).toHaveLength(0);
+      expect(w.files.text()).toBe(DAMAGED);
+    });
+
+    it('has nothing to start again, and asks nothing, for a file that is not damaged: a list, a file that cannot be read now', async () => {
+      const w = world();
+      await w.keep(1);
+      await expect(w.service.startFresh(seen(w), 'settings')).resolves.toEqual({
+        ok: false,
+        reason: 'not-needed',
+      });
+      const locked = world();
+      locked.files.readFails = errno('EBUSY');
+      expect(locked.service.view()).toMatchObject({ state: 'locked' });
+      await expect(locked.service.startFresh(seen(locked), 'settings')).resolves.toEqual({
+        ok: false,
+        reason: 'not-needed',
+      });
+      expect(w.windows.opened).toHaveLength(0);
+      expect(locked.windows.opened).toHaveLength(0);
+      expect(w.files.aside).toHaveLength(0);
+    });
+
+    it('does not ask in a private session or for a list that is not the one that the page saw', async () => {
+      const w = world();
+      w.files.seed('workflows.json', DAMAGED);
+      const old = seen(w);
+      w.mode.isPrivate = true;
+      await expect(w.service.startFresh(old, 'settings')).resolves.toEqual({
+        ok: false,
+        reason: 'private',
+      });
+      w.mode.isPrivate = false;
+      await expect(w.service.startFresh(old + 5, 'settings')).resolves.toEqual({
+        ok: false,
+        reason: 'changed',
+      });
+      expect(w.windows.opened).toHaveLength(0);
+      expect(w.files.aside).toHaveLength(0);
+    });
+
+    it.each([
+      ['not-needed', 'not-needed'],
+      ['private', 'private'],
+      ['changed', 'changed'],
+      ['failed', 'failed'],
+    ] as const)(
+      'says %s, as %s, when the store says that it did not start again',
+      async (outcome, reason) => {
+        const w = world();
+        w.files.seed('workflows.json', DAMAGED);
+        vi.spyOn(w.store, 'startFresh').mockResolvedValue({ outcome });
+        const asked = w.service.startFresh(seen(w), 'settings');
+        await flush();
+        w.windows.press(0, true);
+        await expect(asked).resolves.toEqual({ ok: false, reason });
+      },
+    );
   });
 });

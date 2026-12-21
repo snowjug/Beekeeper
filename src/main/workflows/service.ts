@@ -11,19 +11,33 @@
  *   and shown in the same native window, with the name that it will have; the page never receives the draft. Only a yes keeps it.
  * - THE MODE: `modeChanged()` closes the window that is open, takes back the approvals that wait, ends the run of a workflow that is under way when workflows are not allowed any more, and tells the manager
  *   and the store; the stop does the same (and takes back the approvals).
+ * - A CHANGE THAT CANNOT BE TAKEN BACK (delete one workflow, delete all of them, repair the list, start it again): the page names what it saw (the id and the `revision` of its view), the words of the native
+ *   window are made here from what the store holds now (`destructiveConfirmation`: the name of the workflow as data, the number of workflows or of records), and only a yes makes the change, which the store
+ *   makes only if the revision is still its own when its turn comes. Nothing is asked when there is nothing to do or the list is not the one that the page saw; the page is told by the answer, and the list that
+ *   it asks for next is the new one. These are for the settings window, and are made with the switch off as well: what the user kept is theirs to delete.
  *
  * Every answer is of a closed list (`workflowPage.ts`) and none of them repeats a word that a workflow, a page or a failure wrote. A failure is logged by its kind and answers `unavailable`.
  */
 import { failureForLog } from '@shared/failure';
 import { resolveParams, type ParamValues, type Workflow } from '@shared/hive/workflow';
 import type {
+  WorkflowChangeAnswer,
+  WorkflowChangeRefusal,
   WorkflowItem,
   WorkflowRunAnswer,
   WorkflowSaveTaskAnswer,
   WorkflowsView,
 } from '@shared/hive/workflowPage';
 import { reviewWorkflow, type DescribeStep } from '@shared/hive/workflowReview';
-import { isWorkflowId, type SaveOutcome, type WorkflowStoreView } from '@shared/hive/workflowStore';
+import {
+  isWorkflowId,
+  type ClearOutcome,
+  type DeleteOutcome,
+  type RepairOutcome,
+  type SaveOutcome,
+  type StartFreshOutcome,
+  type WorkflowStoreView,
+} from '@shared/hive/workflowStore';
 import type { TaskView } from '@shared/hive/task';
 import type { Logger } from '@shared/logger';
 import type { z } from 'zod';
@@ -31,7 +45,12 @@ import type { TaskRecord } from '../hive/workflows/collect';
 import { collectWorkflow } from '../hive/workflows/collect';
 import type { ApprovedRun, ReviewedRun } from '../hive/workflows/approvals';
 import type { WorkflowStartResult } from '../hive/queen/manager';
-import { runConfirmation, saveConfirmation } from './confirmation';
+import {
+  destructiveConfirmation,
+  runConfirmation,
+  saveConfirmation,
+  type ConfirmPage,
+} from './confirmation';
 import type { ConfirmOwner, Confirmer } from './confirmer';
 import type { StoredWorkflow } from './ports';
 
@@ -41,6 +60,10 @@ export interface WorkflowServiceDeps {
     get(id: string): StoredWorkflow | null;
     readonly generation: number;
     save(workflow: Workflow): Promise<SaveOutcome>;
+    delete(id: string, revision: number): Promise<DeleteOutcome>;
+    clear(revision: number): Promise<ClearOutcome>;
+    repair(revision: number): Promise<RepairOutcome>;
+    startFresh(revision: number): Promise<StartFreshOutcome>;
     modeChanged(): void;
   };
   approvals: {
@@ -65,6 +88,27 @@ export interface WorkflowServiceDeps {
   /** A private session is on. */
   isPrivate: () => boolean;
   logger: Logger;
+}
+
+const refused = (reason: WorkflowChangeRefusal): WorkflowChangeAnswer => ({ ok: false, reason });
+
+/** What the store says of a change that deletes, as the answer to the page: the four that made it are a yes, and the rest are said as they are (each of them is a reason that the page has words for). */
+function answerOf(
+  outcome:
+    | DeleteOutcome['outcome']
+    | ClearOutcome['outcome']
+    | RepairOutcome['outcome']
+    | StartFreshOutcome['outcome'],
+): WorkflowChangeAnswer {
+  switch (outcome) {
+    case 'deleted':
+    case 'cleared':
+    case 'repaired':
+    case 'started':
+      return { ok: true };
+    default:
+      return refused(outcome);
+  }
 }
 
 export class WorkflowService {
@@ -203,6 +247,93 @@ export class WorkflowService {
     } catch (error) {
       this.deps.logger.error('A task could not be kept as a workflow', failureForLog(error));
       return { ok: false, reason: 'unavailable' };
+    }
+  }
+
+  /** Deletes the workflow `id` from the list that the page saw (`revision`), when the user confirms it in a native window. */
+  delete(id: string, revision: number, owner: ConfirmOwner): Promise<WorkflowChangeAnswer> {
+    return this.change(
+      revision,
+      owner,
+      (view) => {
+        const found = isWorkflowId(id) ? view.workflows.find((one) => one.id === id) : undefined;
+        return found === undefined
+          ? 'missing'
+          : destructiveConfirmation({ kind: 'delete', name: found.name });
+      },
+      async () => answerOf((await this.deps.store.delete(id, revision)).outcome),
+    );
+  }
+
+  /** Deletes all the workflows of the list that the page saw (`revision`), when the user confirms it in a native window. A file that has records that could not be read is kept as it is first (the store). */
+  clear(revision: number, owner: ConfirmOwner): Promise<WorkflowChangeAnswer> {
+    return this.change(
+      revision,
+      owner,
+      (view) =>
+        view.workflows.length === 0
+          ? 'not-needed'
+          : destructiveConfirmation({ kind: 'clear', count: view.workflows.length }),
+      async () => answerOf((await this.deps.store.clear(revision)).outcome),
+    );
+  }
+
+  /** For a file that has records that could not be read: keeps the file as it is and writes the workflows that were read, when the user confirms it in a native window. */
+  repair(revision: number, owner: ConfirmOwner): Promise<WorkflowChangeAnswer> {
+    return this.change(
+      revision,
+      owner,
+      (view) => {
+        if (view.state !== 'ready') return 'unreadable';
+        return view.dropped === 0
+          ? 'not-needed'
+          : destructiveConfirmation({ kind: 'repair', dropped: view.dropped });
+      },
+      async () => answerOf((await this.deps.store.repair(revision)).outcome),
+    );
+  }
+
+  /** For a file that is damaged: puts it aside (never deletes it) and begins the list again, when the user confirms it in a native window. */
+  startFresh(revision: number, owner: ConfirmOwner): Promise<WorkflowChangeAnswer> {
+    return this.change(
+      revision,
+      owner,
+      (view) =>
+        view.state === 'damaged' ? destructiveConfirmation({ kind: 'startFresh' }) : 'not-needed',
+      async () => answerOf((await this.deps.store.startFresh(revision)).outcome),
+    );
+  }
+
+  /**
+   * What the four changes that cannot be taken back have in common. Nothing is asked, and nothing is shown, in a private session, while a window of the workflows is open, for a list that is not the one
+   * that the page saw, or when `prepare` says that there is nothing to do; otherwise the window opens with the words that `prepare` made from the list as it is now, and only a yes makes the change
+   * (`make`), which the store makes only if the revision is still its own when its turn comes (a list that changed while the window was open is `changed`, and nothing is deleted). A no that is not
+   * the user's (a stop, a private session, the switch, another change of the list) is `changed`, and the user's own is `declined`.
+   */
+  private async change(
+    revision: number,
+    owner: ConfirmOwner,
+    prepare: (view: WorkflowStoreView) => ConfirmPage | WorkflowChangeRefusal,
+    make: () => Promise<WorkflowChangeAnswer>,
+  ): Promise<WorkflowChangeAnswer> {
+    try {
+      if (this.deps.isPrivate()) return refused('private');
+      if (this.deps.confirmer.busy) return refused('busy');
+      const view = this.deps.store.view();
+      if (view.revision !== revision) return refused('changed');
+      const page = prepare(view);
+      if (typeof page === 'string') return refused(page);
+
+      const generation = this.deps.store.generation;
+      const answer = await this.deps.confirmer.ask([page], owner);
+      if (answer === 'busy') return refused('busy');
+      const same = !this.deps.isPrivate() && this.deps.store.generation === generation;
+      if (answer === 'no') return refused(same ? 'declined' : 'changed');
+      if (!same) return refused('changed');
+      return await make();
+    } catch (error) {
+      this.deps.logger.error('A change of the workflows could not be made', failureForLog(error));
+      return refused('unavailable');
     }
   }
 

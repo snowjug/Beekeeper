@@ -72,3 +72,28 @@ export type WorkflowSaveTaskRefusal = (typeof WORKFLOW_SAVE_TASK_REFUSALS)[numbe
 export type WorkflowSaveTaskAnswer =
   | { readonly ok: true; readonly id: string; readonly kept: 'saved' | 'unchanged' }
   | { readonly ok: false; readonly reason: WorkflowSaveTaskRefusal };
+
+/**
+ * Why a change of the list that cannot be taken back (delete one workflow, delete all of them, repair the list, start it again) was not made: a private session is on (`private`), a window of the
+ * workflows is open (`busy`), there is no such workflow (`missing`), there is nothing to do (`not-needed`: nothing to delete, no record that could not be read, a file that is not damaged), the user did
+ * not confirm it (`declined`), what was confirmed is not what is there any more (`changed`: the list is another, or a stop, a private session or the switch came while the window was open), and what the
+ * store says of a change that it did not make: `needs-repair` (records of the file could not be read, and a delete would lose them), `unreadable`, `failed`, and `unknown` (the write failed after the
+ * file was put in place: it is not known what it holds). Anything that failed in another way is `unavailable`.
+ */
+export const WORKFLOW_CHANGE_REFUSALS = [
+  'private',
+  'busy',
+  'missing',
+  'not-needed',
+  'declined',
+  'changed',
+  'needs-repair',
+  'unreadable',
+  'failed',
+  'unknown',
+  'unavailable',
+] as const;
+export type WorkflowChangeRefusal = (typeof WORKFLOW_CHANGE_REFUSALS)[number];
+
+export type WorkflowChangeAnswer =
+  { readonly ok: true } | { readonly ok: false; readonly reason: WorkflowChangeRefusal };
