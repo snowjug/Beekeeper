@@ -2233,6 +2233,7 @@ describe('what a task that succeeded did, kept for the draft of a workflow', () 
     expect(manager.list()[0]).toMatchObject({ id, state: 'succeeded' });
     expect(manager.recordOf(id)).toEqual({
       instruction: 'open word and turn it down',
+      memoriesGiven: false,
       words: ['the report', 'and make it 40'],
       calls: [
         { tool: 'open_app', arguments: OPEN, status: 'done' },
@@ -2266,6 +2267,7 @@ describe('what a task that succeeded did, kept for the draft of a workflow', () 
 
     expect(manager.recordOf(id)).toEqual({
       instruction: 'open word',
+      memoriesGiven: false,
       words: [],
       calls: [{ tool: 'open_app', arguments: OPEN, status: 'done' }],
     });
@@ -2403,6 +2405,30 @@ describe('what a task that succeeded did, kept for the draft of a workflow', () 
     expect(manager.list()).toEqual([]);
     expect(manager.recordOf(id)).toBeNull();
   });
+
+  // The critique of the design of P6-F, item 8: what a memory says must not reach the file of the workflows: the draft knows whether a model was given the memories of the user in the task.
+  it.each([
+    ['was', true],
+    ['was not', false],
+  ])(
+    'says that a model %s given the memories of the user in the task, for the draft',
+    async (_what, given) => {
+      const memoryEvent: RunEvent = { type: 'memory', included: given, info: MODEL };
+      const { manager, begin, heldAt } = setup({
+        turns: [
+          [memoryEvent, call('open_app', { value: 'word' }, 'a'), done],
+          [text('Done.'), done],
+        ],
+        memory: () => 'my sister is called Maya',
+      });
+      const id = begin('open word');
+      await tick();
+      heldAt(0).release();
+      await manager.idle();
+
+      expect(manager.recordOf(id)?.memoriesGiven).toBe(given);
+    },
+  );
 
   // The critique of the design of P6-F, item 7: what a task did was kept whether workflows were on or not, and a private session that overlapped a task, without a word said to it, did not stop it.
   describe('only while workflows are on, and never across a change of the switch or of the private session', () => {

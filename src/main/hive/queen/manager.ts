@@ -561,6 +561,7 @@ export class TaskManager {
       return null;
     return {
       instruction: record.instruction,
+      memoriesGiven: record.memoriesGiven,
       words: [...record.words],
       calls: record.calls.map((call) => ({ ...call })),
     };
@@ -787,7 +788,12 @@ export class TaskManager {
       this.finished.unshift(snapshot(view));
       if (run.kind === 'queen' && run.captures && result.state === 'succeeded') {
         const [instruction = view.instruction, ...words] = run.said;
-        this.records.set(view.id, { instruction, words, calls: [...run.calls] });
+        this.records.set(view.id, {
+          instruction,
+          memoriesGiven: run.memoriesGiven !== null,
+          words,
+          calls: [...run.calls],
+        });
       }
       for (const dropped of this.finished.splice(this.deps.keep ?? DEFAULT_KEEP)) {
         this.records.delete(dropped.id);

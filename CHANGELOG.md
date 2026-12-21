@@ -370,6 +370,10 @@ All notable changes to Beekeeper are documented here. The format follows
   looked through), after the virama of an Indic script and before a letter of it, and between two letters of the Arabic script (a vowel sign on the first is looked through); anywhere else, two letters of Latin,
   two digits, two ideographs, it is a character that is not seen and the note is refused with `unseen-text`. A test holds every pair of printable characters of ASCII with each joiner between them, and the
   writing that needs them (emoji of several with a skin tone or a flag, Persian, Arabic, Hindi, Sinhala).
+- **A task that a model was given the memories in cannot be saved with what the user did not say, and the words are compared as they were written.** A literal that a model copied from what it read stood
+  as the user's own when it stood in their words in other letters (`REPORT` for `report`), and a task that a model was given the memories in could be saved with a literal that a memory said, in a file that the
+  memory's seal and its forget do not reach. The words are now compared in the letters that they were written in, and a step that has a literal that the user did not say is left out of the draft of such a task
+  (it says that it was left out for the memories); the steps with only the user's own words are kept. Nothing offers workflows yet: the draft is not wired.
 - **What a task did is kept for the draft of a workflow only while workflows are on.** Every task of the Queen kept the tools that it asked for, with the arguments as the model wrote them, for the
   draft of a workflow, whether workflows were on or not (they are off until you turn them on), and a private session that began while a task ran, with no word said to it, did not stop that. A task keeps them
   now only if workflows were on when it was admitted; what was kept is let go, and the task that runs keeps no more, when the switch or the private session changes (also when the change is undone at once: a
