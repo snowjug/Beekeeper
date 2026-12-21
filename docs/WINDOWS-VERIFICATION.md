@@ -1046,7 +1046,7 @@ The question that a task asks (an address, a choice) has an **Answer by voice** 
     with `thank you`, and then, on another question, with `bye`: both are taken as the answer (they were taken for noise, as the
     ends of a video are, when they were short). Write down whether a word that is said over the noise of a fan is kept too.
 16. A stop said to a question is the stop, and no answer. Let a task ask its question and press **Answer by voice**. Say `stop`:
-    the microphone and the glow go off, the card of the task is headed **Task - Stopped**, the bar closes, and the task was not
+    the microphone and the glow go off, the card of the task is headed **Task - Stopped** and the question is no longer on it (it was withdrawn: the task is over, and there is nothing to answer), the bar closes, and the task was not
     told that you answered "stop" (the steps have no line "The user answered"). History has an entry `stop` as a request. Do the
     same with `never mind` and with `cancel`, each on a new question, and with `Hey Beekeeper, stop please`. A stop in Hindi or Hinglish
     is a stop too: on a new question each time say `रुको`, `बस करो`, `चुप हो जाओ`, `रहने दो`, `ruko`, `chup ho jao` and `abhi ruko`, and with a polite or colloquial word beside
@@ -1109,12 +1109,12 @@ removes it.
 ### ME-02: Remember user preferences and habits
 
 This covers what is built: a preference that you teach in words, and the browser as a typed one. Habits that Beekeeper would learn
-by itself are not built. Memory on, and a default browser of Windows that is not Edge.
+by itself are not built. A default browser of Windows that is not Edge, and Memory off as it is after an install (step 2 turns it on).
 
 1. With nothing remembered, and with Memory off (as it is after an install), `open my browser` opens nothing: no browser window appears, and the card says that
    Beekeeper does not know your browser yet and that nothing was opened, with the button **Open the Windows default browser** (the card says that it opens bing.com).
    Press the button: Windows opens its default browser on `https://www.bing.com/`. Write down whether anything opened before you pressed it.
-2. Say or type `remember that my browser is Edge`: the card says "Remembered". `open my browser` opens Edge. Quit and start Beekeeper again,
+2. Turn Memory on (Settings > Memory > **Remember what I ask Beekeeper to remember**: it is off after an install, and while it is off `remember that ...` is answered with "Memory is off"). Say or type `remember that my browser is Edge`: the card says "Remembered". `open my browser` opens Edge. Quit and start Beekeeper again,
    and ask again: Edge opens. (`remember that I prefer Edge` says the same. Without `remember that`, nothing is kept: `I prefer Edge` alone
    is not a request to the memory.)
 3. Say `remember that my browser is Chrome`: the card says "I remember a different browser" and offers **Forget it**; nothing is replaced

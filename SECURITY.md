@@ -269,8 +269,8 @@ architecture is built around "renderers cannot do anything the main process has 
   opens while it listens ends it. The one exception is a stop: a complete request to stop (`stop`, `cancel`, `never mind`, the
   words that the `stop` command takes, read as it reads them: capitals, a full stop, "please" and "Hey Beekeeper" do not matter) is
   the stop of the user and no answer. It is sent as the request `stop` (and not as the words that were said, which the memory could
-  take as well: `forget that`), so that the emergency stop runs and ends the task, and the question
-  stays on its card; what says more than that (`stop at the second one`, `close the window`) is still the answer. A stop that the
+  take as well: `forget that`), so that the emergency stop runs and ends the task: the card of the task stays, headed Stopped, and the question is withdrawn from it (the task is over, so there is no question to answer);
+  what says more than that (`stop at the second one`, `close the window`) is still the answer. A stop that the
   recognizer hears wrongly is an answer. The Hindi and Hinglish stop words (`रुको`, `बस करो`, `chup ho jao`) are a stop too, and so are they with the
   polite and colloquial words that the commands set aside beside them (`रुको जी`, `रुक जाइए`, `अरे यार रुको`). Whether words are a stop is asked of the commands
   and not of a list that the bar keeps beside them (`assistant:readsAsStop`, answered by the assistant service through the Hindi pipeline and the engine that run the stop), so that a
