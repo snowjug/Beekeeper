@@ -488,7 +488,10 @@ on its own line`) and move the mouse while it types. The task stops moving the p
    engine cannot be ended (a security product that blocks `taskkill` for it, if you can arrange that), **Stop now** shows the warning
    "Not everything could be stopped" for ten seconds, with what was cancelled and that something may still be running, and not a plain
    "Stopped"; press it again once `taskkill` is allowed: it ends the program and the toast is a plain "Stopped". The tests make this by a
-   `taskkill` that fails; it has not been seen on Windows.
+   `taskkill` that fails; it has not been seen on Windows. The same stop from the bar says it in a notice of Windows, for the bar closes: say
+   "remember that" and a sentence while another program holds `memory.bin` in `%APPDATA%\Beekeeper\memory` open (so that the write waits), say
+   "stop" or press Esc once the write has begun, and Windows shows "Not everything could be stopped": a change to your memory had already
+   begun, so it was finished. The memory holds the sentence. It has not been seen on Windows either.
 8. A second stop is not undone by the task that comes after the first. Press Escape twice with no task running (the
    program stops). Ask for something that uses the screen, and press Escape twice again while you answer the first
    question, the one about using the screen. The task must end as stopped ("Stopped. Nothing more was done.") and

@@ -46,3 +46,23 @@ export function describeStop(result: StopResult): string {
   }
   return sentences.length === 0 ? 'nothing was running' : sentences.join('; ');
 }
+
+/**
+ * What the user is told when a stop could not wind down all of what it reached, or null when it could. A bar that Esc or "stop" has closed cannot show a card, so it is told in a notice of
+ * Windows. A change of the memory that had begun is finished whole (a file is never left half written) and the user learns that it was made; anything else may be running still.
+ */
+export function incompleteStopNotice(result: StopResult): { title: string; body: string } | null {
+  if (result.failed.length === 0) return null;
+  const sentences: string[] = [];
+  if (result.failed.includes(STOP_OPERATIONS.memory)) {
+    sentences.push(
+      'A change to your memory had already begun, so it was finished. You can see it in Settings > Memory.',
+    );
+  }
+  if (result.failed.some((id) => id !== STOP_OPERATIONS.memory)) {
+    sentences.push(
+      'Something may still be running. Stop it again, and if it stays, restart Beekeeper.',
+    );
+  }
+  return { title: 'Not everything could be stopped', body: sentences.join(' ') };
+}

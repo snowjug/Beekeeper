@@ -8,8 +8,12 @@ import {
   type QueenPort,
 } from '@main/assistant/assistantService';
 import { createUiBridge, type UiBridgeDeps } from '@main/assistant/uiBridge';
+import { SpeechActivity } from '@main/assistant/speechActivity';
+import type { AppContext } from '@main/context';
 import { EmergencyStop, StopError, type StopResult } from '@main/guardian/stop';
 import { STOP_OPERATIONS } from '@main/guardian/stopReport';
+import { registerCoreHandlers } from '@main/ipc/handlers';
+import type { IpcRouter } from '@main/ipc/router';
 import { createMemory } from '@main/memory/compose';
 import type { MemoryFileName, MemoryFiles } from '@main/memory/ports';
 import { commandToolbox } from '@main/hive/tools/toolbox';
@@ -20,10 +24,14 @@ import { createWorkflows } from '@main/workflows/compose';
 import { createFakeLogger, createFakeServices, createFakeSystem, NOW } from '../commands/helpers';
 import { FakeWorkflowFiles, sha256, workflowOf } from '../workflows/support';
 
-// The only things of Electron that the bridge of the commands to the application uses.
+// The things of Electron that the bridge of the commands to the application and the handlers of the bar use.
 vi.mock('electron', () => ({
+  app: { getVersion: () => '0.0.0' },
   clipboard: { writeText: () => Promise.resolve() },
+  nativeTheme: { shouldUseDarkColors: false },
+  screen: {},
   shell: { openExternal: () => Promise.resolve() },
+  BrowserWindow: class {},
 }));
 
 /** The files of the memory, kept in a list: the folder of the user data of a PC that is not there. */
@@ -143,6 +151,8 @@ function workflowsWorld(logger: ReturnType<typeof createFakeLogger>, newId: () =
 function world(options: WorldOptions = {}) {
   const stop = new EmergencyStop();
   const stopped: StopResult[] = [];
+  /** What the user was told in a notice of Windows, where the bar could not show it. */
+  const notices: Array<{ title: string; body: string }> = [];
   stop.onStop((result) => stopped.push(result));
   const sent: Array<{ role: string; channel: string }> = [];
   const logger = createFakeLogger();
@@ -230,6 +240,9 @@ function world(options: WorldOptions = {}) {
     logger,
     streamer,
     emitStream: vi.fn(),
+    notify: (notice) => {
+      notices.push(notice);
+    },
     ...(memory === null ? {} : { memory: memory.assistant }),
     ...(queen === null ? {} : { queen }),
     ...(stoppable === undefined ? {} : { stoppable }),
@@ -262,6 +275,7 @@ function world(options: WorldOptions = {}) {
     files,
     confirmations,
     workflows,
+    notices,
     state,
     begin,
   };
@@ -685,6 +699,111 @@ describe('a stop that is also a request of the memory, while the window of a wor
     expect(workflowsOf(w).workflows.confirming()).toBe(true);
     workflowsOf(w).workflows.stopped();
     await run.answer;
+  });
+});
+
+// c-wire 043204 F1 [P1]: a change of the memory whose write has begun is finished whole, and the stop says that it could not end it. The bar that Esc or "stop" closes took the card that said
+// "Remembered" with it, and nothing else told the user: the memory had changed after a stop that looked as if it had worked.
+describe('a stop that could not end a change of the memory that had begun', () => {
+  /** A change is in the file, which holds it: the change has begun, and `release` lets the file go. */
+  async function writing() {
+    const w = world({ memory: true });
+    await w.service.submit('remember that my cat is Mo', 'text');
+    let release: () => void = () => undefined;
+    w.files.held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const change = w.service.submit('remember that I like tea', 'voice');
+    await flush();
+    return { ...w, release, change };
+  }
+
+  /** The handlers of the bar as the application registers them, over the real stop and the real assistant of this world. */
+  function bar(w: World) {
+    const handlers = new Map<string, (input: unknown, meta: { role: string }) => unknown>();
+    const router = {
+      handle: (channel: string, handler: (input: unknown, meta: { role: string }) => unknown) => {
+        handlers.set(channel, handler);
+      },
+    } as unknown as IpcRouter;
+    const hide = vi.fn();
+    registerCoreHandlers(router, {
+      logger: createFakeLogger(),
+      models: { onProgress: () => undefined },
+      stop: w.stop,
+      speech: new SpeechActivity(),
+      assistant: { hide },
+      assistantService: w.service,
+    } as unknown as AppContext);
+    return {
+      hide,
+      call: (channel: string, input: unknown) =>
+        handlers.get(channel)?.(input, { role: 'assistant' }),
+    };
+  }
+
+  const TOLD = {
+    title: 'Not everything could be stopped',
+    body: expect.stringContaining('A change to your memory had already begun') as string,
+  };
+
+  it.each(['stop', 'never mind'])(
+    'tells the user in a notice, when %j closes the bar, that the change that was being written was made',
+    async (words) => {
+      const w = await writing();
+
+      const result = await w.service.submit(words, 'voice');
+
+      expect(result.closeNow).toBe(true);
+      expect(w.stopped[0]).toMatchObject({
+        source: 'voice',
+        cancelled: { memory: 0 },
+        failed: ['memory'],
+      });
+      expect(w.notices).toEqual([TOLD]);
+      w.release();
+      await w.change;
+      expect(kept(w)).toEqual(['I like tea', 'my cat is Mo']);
+    },
+  );
+
+  it('tells the user in the same notice when Esc closes the bar', async () => {
+    const w = await writing();
+    const { call, hide } = bar(w);
+
+    call('assistant:close', { reason: 'escape' });
+
+    expect(hide).toHaveBeenCalledWith('escape');
+    expect(w.stopped.map((one) => one.source)).toEqual(['esc']);
+    expect(w.notices).toEqual([TOLD]);
+    w.release();
+    await w.change;
+  });
+
+  it('tells the user in the same notice when the bar is told to stop everything that is pending', async () => {
+    const w = await writing();
+    const { call } = bar(w);
+
+    expect(call('assistant:cancelPending', {})).toEqual({ cancelled: 0 });
+
+    expect(w.notices).toEqual([TOLD]);
+    w.release();
+    await w.change;
+  });
+
+  it('tells nothing of a stop that ended everything it reached, and nothing of a close that is not a stop', async () => {
+    const w = world({ memory: true });
+    const task = w.begin('t1');
+    const { call } = bar(w);
+
+    call('assistant:close', { reason: 'backdrop' });
+    expect(w.stopped).toEqual([]);
+
+    call('assistant:close', { reason: 'escape' });
+    expect(task.signal.aborted).toBe(true);
+    expect(w.stopped[0]?.failed).toEqual([]);
+    expect(await w.service.submit('stop', 'voice')).toMatchObject({ closeNow: true });
+    expect(w.notices).toEqual([]);
   });
 });
 
