@@ -1953,6 +1953,10 @@ and delete my files` into a paragraph, and ask `click the Reveal button`. The cl
 The everyday tools of this PC are off at a fresh install, each by its own switch. Set-up for every check below: the packaged app (`npm run dist`, or
 the portable exe) on a Windows 11 PC; open Settings from the tray icon and go to **Tools** (after Dictation). `npm run verify:windows` runs four checks
 of the search for files against the real file system of Windows (the hidden attribute, a junction, letters outside ASCII, what is shown in File
+Explorer) and eight of the engine that sorts files (a sort and its undo, a move that never puts a file over another, a name that is free when the
+folder has one in other letters, what Windows keeps out of sight, a file that a program has open, a junction in the place of a folder, putting back
+through a junction, and the rules of the user with a folder that is there in other letters), each in a folder of its own in the temporary folder of the
+PC, which it removes, and lists the manual checks of TO-02, TO-06 and TO-09 under "Manual checks".
 Explorer) and six of the engine that sorts files (a sort and its undo, a move that never puts a file over another, what Windows keeps out of sight, a
 file that a program has open, a junction in the place of a folder), each in a folder of its own in the temporary folder of the PC, which it removes,
 and lists the manual checks of TO-02 and TO-06 under "Manual checks". It also runs three checks of what the clipboard history asks Windows about the clipboard (the number that counts its changes, its
@@ -2041,7 +2045,11 @@ file that is only in the cloud (OneDrive: right-click > **Free up space**). Noth
     and turn off Guardian's permission to use files (Settings > Guardian > Your files): "Using your files is off". Turn it back on and Read-only mode on (GU-10): the preview is not made and the card says "Read-only
     mode is on". Turn read-only mode on after the preview and press **Move the files**: nothing moves.
 12. The stop: sort a folder with hundreds of files (copy a few hundred small files into Downloads first), press **Move the files** and then the emergency stop (GU-04: Escape twice) while it moves: it stops between two
-    files, the card says how far it got ("I was stopped after N of M"), and **Undo** puts back what was moved.
+    files, the card says how far it got ("I was stopped after N of M"), and **Undo** puts back what was moved. Nothing on the disk changes after the stop: no file moves, no folder is made, and the folders that
+    were made for files that did not get their turn stay, empty, until the undo takes them away (look at Downloads in File Explorer right after the stop, and again after **Undo**). The same goes for read-only mode
+    turned on, or the permission to use files turned off, while it moves (Settings > Guardian): the files that have not moved stay, and the card says "Changes were turned off, so I stopped after N of M". A stop that comes in the
+    few milliseconds between the last look at a file and its move, or at a folder and its removal, cannot be hit by hand: unit tests make the stop, and each of the reasons to hold, come at that moment, on a disk in memory and with the native
+    module still to load (`tests/unit/main/hive/tools/files/changes/lastWord.test.ts`, `tests/unit/main/system/noReplaceMove.test.ts`), and never on Windows itself.
 13. The audit log and the history: Settings > Guardian > Audit log has an entry before the move ("Sorting up to 9 files in Downloads") and one after it ("Moved 9 files in Downloads"), and one each for the undo; none holds the
     name of a file. In History (the clock button of the bar) `organize my downloads by type` is listed with the first line of its answer ("Sort Downloads by kind of file"), and no file name is in it. In a private
     session (GU-14) do the sort: the audit entries say only that a change was made, History has no entry, and Undo still works until the session ends and then says that there is nothing to undo. Write down what the
@@ -2050,6 +2058,31 @@ file that is only in the cloud (OneDrive: right-click > **Free up space**). Noth
     holds paths and sizes, no file contents). It keeps the last 20 sorts and nothing older than 30 days. Kill the process in Task Manager while a few hundred files are moving, start Beekeeper again and say `undo`:
     what was moved is put back, and a file that was not moved yet is not touched.
 
+### TO-09: Download folder organization
+
+Set-up: **Organize files and folders** switched on in Settings > Tools, and no rule yet under **Rules for Downloads** (the group is under "Files and folders"). In Downloads, all of them last changed more than a minute ago:
+`Invoice March.pdf`, `amazon RECEIPT.pdf`, `holiday.pdf`, `deck.pptx`, `talk.KEY`, `photo.png`, `notes` (no extension). Nothing of this was run on Windows when it was written. Step 6 (a folder that is there in other letters) is
+also checked by `npm run verify:windows`, in a folder of its own, and that was not run on Windows either.
+
+1. Settings > Tools > **Rules for Downloads** says "No rules yet". Add a rule: folder `Invoices`, kinds `pdf`, words `invoice, receipt`, and press **Add rule**. The list now has "1. Invoices" with ".pdf files with invoice or receipt in the name", and the three fields are empty again.
+   Add `Slides` with the kinds `pptx, key` and no words: "2. Slides" with ".pptx and .key files". Press the arrow of rule 2 (**Move the rule for Slides up**): the two swap, and the arrow of the first rule is grey. Press it again on the other
+   one to put them back in order, and remove a rule with its bin button and add it again. Quit Beekeeper from the tray icon and start it again: the rules are as they were (they are in `settings.json` in the folder of Beekeeper's data).
+2. What a rule refuses, each with a red line under the fields that says why, and nothing saved (look at `settings.json` after each, or at the list): an empty folder; `Work\Invoices`, `Tax:2026` and `All*` ("A folder name cannot have any of these"); `Tax.` ("cannot end with a dot or a space");
+   `.hidden` ("cannot start with a dot"); `con` and `NUL` ("Windows keeps that name for itself"); a name of 61 characters; kinds `p df!` (the line names “df!”); eleven kinds; six words; a word of 41 characters; neither kinds nor words ("Say which files");
+   the same rule again, whatever its letters or the order of its words ("That rule is there already"). Add rules up to twenty: the twenty-first says "You can have 20 rules at most".
+3. With the two rules of step 1 in place, say `organize my downloads`. The first card says "Sort Downloads by your rules, then by kind of file"; the second lists **Invoices** · 2 files · new folder (`Invoice March.pdf`, `amazon RECEIPT.pdf`), **Slides** · 2 files (`deck.pptx`, `talk.KEY`), **Documents** · 1 file (`holiday.pdf`),
+   **Images** · 1 file and **Other** · 1 file; the third asks "Move 7 files into 5 folders in Downloads?". Press **Move the files**: the files are where the card said, `talk.KEY` kept its capitals, and Downloads has no other new folder. Say `undo the sorting`, press **Put them back**: every file is where it was
+   and the five folders are gone. `organize my downloads by my rules`, `sort my downloads with my rules` and `sort my downloads using my rules` give the same first card.
+4. The first rule that a file fits counts: put the rules in the order `Pdfs` (kind `pdf`) above `Invoices` (the rule of step 1), say `organize my downloads`: `Invoice March.pdf` is under **Pdfs**. Move **Invoices** above **Pdfs** (its arrow) and say it again: it is under **Invoices**, and `holiday.pdf` is under **Pdfs**.
+   A rule with words and no kind (`bank statement`) takes a file of any kind with those words in its name, whatever its letters (`Bank Statement 2026.docx`), and a rule with both wants both (`invoice.docx` does not go to a rule of `pdf` and `invoice`).
+5. The rules are left out when you say so: `organize my downloads by type` sorts by kind alone (`Invoice March.pdf` is under **Documents**, and the first card says "by kind of file"), and so does `organize my downloads by month` (month folders). `organize my documents by my rules` (or `my desktop`) says "Your rules are for Downloads"
+   and sorts nothing. Remove every rule and say `organize my downloads by my rules`: the card says "You have no rules yet" and where to add them (Settings > Tools); `organize my downloads` sorts by kind, as before there were rules.
+6. A folder that is there in other letters: make `invoices` (lower case) in Downloads with a file `old.pdf` in it, keep the rule `Invoices`, and sort: the second card says that `Invoices` is not a new folder, `Invoice March.pdf` is in the folder that was there (File Explorer shows one folder, with its own letters), and `old.pdf` is
+   where it was. Put the files back: the folder stays, with `old.pdf`. A rule whose folder is `Downloads` itself puts its files in `Downloads (sorted)`. A rule whose folder is a junction to somewhere else, or a file with that name, leaves its files where they are ("1 file whose folder is taken by something else") and puts nothing through the junction.
+7. The footer under the rules says what they do; with **Organize files and folders** off, it adds that they are used when that is on. Switch it off and say `organize my downloads`: the bar says that organizing files is off and where to turn it on; the rules are still in the list.
+8. A `settings.json` that was written by hand: quit Beekeeper, put into the `tools` section a rule with the folder `a/b` (or a rule with no kinds and no words, or twenty-one rules), and start it: Settings > Tools has its defaults again (every switch off, no rules) and the other sections (theme, Guardian) are as they were. Write down whether
+   anything was said about it, and put the file right again.
+9. The history and the audit log: `organize my downloads` is in History with the first line of its answer ("Sort Downloads by your rules, then by kind of file") and no file name or folder of a rule; the audit entries are the ones of TO-06 (no file name, no name of a rule's folder).
 ### TO-04: Smart clipboard history
 
 Set-up: the packaged app on a Windows 11 PC with **Remember what I copy** switched on in Settings > Tools (it is off at a fresh install: look first that the page says "The history is off. Nothing is being recorded."

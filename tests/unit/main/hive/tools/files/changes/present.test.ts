@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Card, StatusCard, TextCard } from '@shared/cards';
+import { RULES_GROUP_TITLE } from '@shared/hive/tools/downloadRules';
 import type {
   ApplyOutcome,
   HoldReason,
@@ -402,11 +403,12 @@ describe('what is said when something holds changes back or there is no plan', (
   });
 
   it('says what to do about the rules, when there are none and when they are asked for another folder', () => {
-    expect(
-      status(planRefusalCard(ctx, { ok: false, reason: 'no-rules' }, ['Downloads'])).detail,
-    ).toBe(
-      'Add them in Settings > Tools: a folder, and the kinds of file or the words in a name that go to it.',
+    const none = status(planRefusalCard(ctx, { ok: false, reason: 'no-rules' }, ['Downloads']));
+    expect(none.detail).toBe(
+      'They sort your Downloads folder. Add them in Settings > Tools > Rules for Downloads: a folder, and the kinds of file or the words in a name that go to it.',
     );
+    // The name of the group on the page of the settings, and nothing else, is what the words send the user to.
+    expect(none.detail).toContain(`Settings > Tools > ${RULES_GROUP_TITLE}:`);
     expect(
       status(planRefusalCard(ctx, { ok: false, reason: 'rules-elsewhere' }, ['Downloads'])).detail,
     ).toBe(

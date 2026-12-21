@@ -153,7 +153,8 @@ shown you what it would do and you pressed the button for it. It never replaces,
 leaves the PC. Before the first file is moved it writes down what it is about to do, so that "undo" can put the files back: in the audit log of Guardian
 (the number of files and the name of the folder, never the name of a file, and no words at all in a private session) and in the record in the table above
 (paths, sizes and dates). The history, when you keep it, holds what you asked and the first line of the answer ("Sort Downloads by kind of file"), never the
-name of a file.
+name of a file. The rules that you may write for Downloads (a folder name, and the extensions or words of the files that go to it) are kept in `settings.json` with the
+other settings, on this PC, and are never sent anywhere.
 
 The clipboard history (Settings > Tools > Remember what I copy, off until you turn it on) keeps the text that you copy, for you to find again and put back with a few
 words in the bar ("show my clipboard history", "copy number 2 again"). It is kept in memory, up to 50 items for a day (five pinned items for a week), and is gone when

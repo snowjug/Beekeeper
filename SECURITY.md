@@ -921,22 +921,33 @@ architecture is built around "renderers cannot do anything the main process has 
   Guardian protects (looked at by its name and by where it really is, so that a link cannot give it a second name) and never a drive that is not of this PC. Only the files that are
   directly in the folder (what is in a folder was put there on purpose); never a link, a file that Windows keeps out of sight (the hidden or system attribute, a dot or `~$` at the
   start), a file that is only in the cloud (reading it would download it), one with more than one name, one that is still being downloaded or changed in the last minute, or one
-  whose name Windows would refuse. A folder that files go to is looked at as it is (a link, or a file of that name, takes nothing, and a folder that is not where it should be at the
-  moment of the move is left alone), and its name comes from a table of kinds of file or from a date, never from a word that a person or a model wrote. **Nothing is replaced, copied
+  whose name Windows would refuse. A folder that files go to is looked at as it is, before it is made and again before each file goes into it (a link, or a file of that name, takes nothing; a folder that is not
+  where it should be at the moment of the move is left alone, and so is one that is in a place that Guardian protects, in which no folder is made either), and its name is a kind of file (from a table), a month (from a date), or the name of one of the rules that you wrote yourself (Settings > Tools > Rules for Downloads): one name,
+  checked when it is typed, when it is stored and again when the path is made (no separator, no `..`, no drive, no name of a device, no dot at the start, nothing that Windows would refuse), and never a word of a model or the name of a file. **Nothing is replaced, copied
   or deleted**: a file is moved with Windows' `MoveFileExW` with no flag (Node's `rename` replaces, and is not used), a name that is taken gets " (2)", and a move that would have to
   copy (another volume) is not made. A file is looked at again right before it is moved, and moved only if it is the same file (the volume and the index that the file system gives
   it, and not only its name), with the same size and date; whatever turned up after the plan was made is left alone. The plan is a value that is kept for ten minutes (five at most),
   for the one who asked, and used once; only one change runs at a time. Before the first move, what will be done is written to the audit log ("no audit, no action") and to the record
   that lets it be undone (every move as `planned`, saved as it goes and at the end, so that a change that was cut off by a power failure can still be undone from what the disk says);
   when either cannot be written nothing is moved. The emergency stop, and every reason to hold (the switch turned off, Guardian's permission to use files, read-only mode), end the
-  run between two files, and a hold that goes away does not use up a plan. Undo is only for you (there is no tool of a model for it), is held to the same rules, is written to the
+  run between two files, and a hold that goes away does not use up a plan: they are asked once more right before each call that changes the disk (each folder made, each file moved, each folder taken
+  away), after everything that was awaited, and for a move or a folder taken away inside the call of the disk itself, after what it looked at was awaited (for a move, once the native module is
+  loaded), so that one that comes while the last look at a file or at a folder is made still holds that call back. Once one has come nothing on the disk is changed any more: a folder that the
+  change made and that was left empty stays, the record names it, and the undo takes it away. A folder that a sorting made and that nothing was put in is taken away again, but only when it is
+  still what it was: the whole way from the sorted folder each folder is a folder and no link, and none is in a place that Guardian protects (one that is behind a link that took the place of a folder
+  above it is left, and no folder is made inside one that was made a link a moment before). Undo is only for you (there is no tool of a model for it), is held to the same rules, is written to the
   audit log first, and puts a file back only if it is the file that was moved (by its identity), its old place is empty, and the folder that it is in is still a plain folder of the folder that was
   sorted (each folder from the sorted one inwards is a folder and no link, and where it really is lies inside the sorted folder and in no place that Guardian protects: a junction that took the
-  place of a folder, after the sorting, leads nowhere); what the record names outside the sorted folder is not touched; what it cannot put back stays where it is, and the folders
+  place of a folder, after the sorting, leads nowhere; this is looked at before each file and before each folder is taken away, and what was found for the file before is not kept, since a folder can be
+  moved and replaced between two files); what the record names outside the sorted folder is not touched; what it cannot put back stays where it is, and the folders
   that the change made are taken away only when empty, and only when they are still plain folders of the sorted one. The record is on the disk (`file-changes.json`: paths, sizes, dates and identities, never contents) for the last 20 sorts and 30
-  days, and in a private session in memory only. The audit log gets the number of files and the name of the folder, never the name of a file (and no words in a private session); what the
+  days, and in a private session in memory only; a sorting that was asked for in a private session that ends before its record is begun is not begun (nothing is moved, written or kept). The audit log gets the number of files and the name of the folder, never the name of a file (and no words in a private session); what the
   bar says is written from the plan and the answers of the engine, a name of a file is in a code span and never markup, and what the disk said (an error message) is never shown. What it
   does not do: it does not watch a folder (nothing moves without a preview and a yes), it does not move files between drives, it does not sort the folders that are inside the folder,
+  and it does not read the contents of a file; nor can it make the look at a folder and the move into it one act (a folder that is replaced in the few milliseconds between the two is not caught: the
+  move is by its path). **The rules for Downloads** are at most twenty, each a folder and the extensions or the words that send a file to it; they are settings that only the page
+  of settings writes (a patch is checked by the same schema as the page, and the IPC contract has no new channel), a model has no tool to read or change them, they are used only for the Downloads folder and
+  only for "organize my downloads" (by the rules, or when you say nothing about how and have written some), and a stored rule that is not valid resets the Tools section and no other. Nothing here has been run on Windows.
   and it does not read the contents of a file. Nothing here has been run on Windows.
 - **Everyday tools (HiveTools): the history of the clipboard.** It is off until you turn it on (Settings > Tools > Remember what I copy), and it is the most sensitive thing that Beekeeper keeps, so a copy
   is kept only when every question about it is answered, and a question that cannot be answered says no (`decideCapture`, `src/shared/hive/tools/clipboard/capture.ts`). Where a copy came from is asked

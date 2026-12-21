@@ -187,13 +187,13 @@ export function createFileChanges(deps: FileChangesDeps): FileChanges {
           (candidate) => win32.basename(candidate).toLowerCase() === request.folder.toLowerCase(),
         );
       if (root === undefined) return { ok: false, reason: 'no-such-folder' };
-      // The rules of the user are for the folder of downloads, and there must be some.
+      // The rules of the user are for the folder of downloads, and there must be some: none is the first thing to say, since it holds for any folder that is asked for.
       const rules = request.strategy === 'rules' ? (deps.rules?.() ?? []) : [];
       if (request.strategy === 'rules') {
+        if (rules.length === 0) return { ok: false, reason: 'no-rules' };
         if (request.folder.toLowerCase() !== 'downloads') {
           return { ok: false, reason: 'rules-elsewhere' };
         }
-        if (rules.length === 0) return { ok: false, reason: 'no-rules' };
       }
       try {
         const checked = await checkRoot(ops, deps, root, null);
