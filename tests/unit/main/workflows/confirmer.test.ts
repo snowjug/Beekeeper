@@ -161,6 +161,47 @@ describe('the one window of the workflows', () => {
   });
 });
 
+describe('the one window of the workflows, when the page is to know of it', () => {
+  it('tells that a question opened and that it is over, and says whether an abort closed a window', async () => {
+    const { port, press } = fakePort();
+    const told: boolean[] = [];
+    const confirmer = new Confirmer(port, () => told.push(confirmer.busy));
+    expect(confirmer.abort()).toBe(false);
+    expect(told).toEqual([]);
+    const answer = confirmer.ask([page(1)], 'settings');
+    await settle();
+    expect(told).toEqual([true]);
+    press(0, true);
+    await expect(answer).resolves.toBe('yes');
+    expect(told).toEqual([true, false]);
+    // Busy and an empty series open nothing, and say nothing.
+    const second = confirmer.ask([page(2)], 'settings');
+    await settle();
+    await expect(confirmer.ask([page(3)], 'assistant')).resolves.toBe('busy');
+    await expect(new Confirmer(port, () => told.push(true)).ask([], 'settings')).resolves.toBe(
+      'no',
+    );
+    expect(told).toEqual([true, false, true]);
+    expect(confirmer.abort()).toBe(true);
+    // The window is free, and the page is told so at once.
+    expect(told).toEqual([true, false, true, false]);
+    await expect(second).resolves.toBe('no');
+  });
+
+  it('is not changed by a page that cannot be told', async () => {
+    const { port, press } = fakePort();
+    const confirmer = new Confirmer(port, () => {
+      throw new Error('the page is gone');
+    });
+    const answer = confirmer.ask([page(1)], 'settings');
+    await settle();
+    expect(confirmer.busy).toBe(true);
+    press(0, true);
+    await expect(answer).resolves.toBe('yes');
+    expect(confirmer.busy).toBe(false);
+  });
+});
+
 describe('the native window through Electron', () => {
   const parent = (destroyed = false): BrowserWindow =>
     ({ isDestroyed: () => destroyed }) as unknown as BrowserWindow;

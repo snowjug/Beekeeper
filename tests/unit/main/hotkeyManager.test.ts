@@ -241,6 +241,56 @@ describe('HotkeyManager', () => {
       // Probing registers and releases the candidate again.
       expect(shortcuts.callbacks.has(result.suggestion ?? '')).toBe(false);
     });
+
+    // c-cor 112245 F4 [P1]: the new combination was put in place and the old one let go of before the settings were asked to keep it, and a settings file that is locked refuses: the page said that the change
+    // failed while the old shortcut did not work any more and the new one did, without being kept.
+    it('puts the shortcut that worked back, and lets go of the new one, when the settings refuse to keep the change, and says that it failed', () => {
+      const { manager, setHotkey, stored, trigger } = setup();
+      manager.registerAll();
+      const before = [...shortcuts.callbacks.keys()].sort();
+      setHotkey.mockImplementationOnce(() => {
+        throw new Error('The settings file is locked');
+      });
+      expect(() => manager.set('assistant', 'Ctrl+Alt+K')).toThrow('The settings file is locked');
+      expect([...shortcuts.callbacks.keys()].sort()).toEqual(before);
+      expect(shortcuts.callbacks.has('Control+Alt+K')).toBe(false);
+      expect(manager.status().assistant).toEqual({
+        accelerator: 'Ctrl+Shift+Space',
+        registered: true,
+      });
+      expect(stored.assistant).toBe('Ctrl+Shift+Space');
+      // The one that was put back is the one that works: it triggers its action.
+      shortcuts.callbacks.get('Control+Shift+Space')?.();
+      expect(trigger).toHaveBeenCalledWith('assistant');
+    });
+
+    it('leaves nothing in place for a shortcut that was not registered before, when the settings refuse to keep the new one', () => {
+      shortcuts.taken.add('Control+Shift+Space');
+      const { manager, setHotkey } = setup();
+      manager.registerAll();
+      expect(manager.status().assistant.registered).toBe(false);
+      setHotkey.mockImplementationOnce(() => {
+        throw new Error('The settings file is locked');
+      });
+      expect(() => manager.set('assistant', 'Ctrl+Alt+K')).toThrow('The settings file is locked');
+      expect(shortcuts.callbacks.has('Control+Alt+K')).toBe(false);
+      expect(manager.status().assistant).toMatchObject({
+        accelerator: 'Ctrl+Shift+Space',
+        registered: false,
+      });
+    });
+
+    it('keeps a change that the settings kept', () => {
+      const { manager, stored } = setup();
+      manager.registerAll();
+      expect(manager.set('assistant', 'Ctrl+Alt+K')).toEqual({
+        ok: true,
+        accelerator: 'Ctrl+Alt+K',
+      });
+      expect(stored.assistant).toBe('Ctrl+Alt+K');
+      expect(shortcuts.callbacks.has('Control+Alt+K')).toBe(true);
+      expect(shortcuts.callbacks.has('Control+Shift+Space')).toBe(false);
+    });
   });
 
   it('releases every shortcut on dispose', () => {
@@ -248,5 +298,77 @@ describe('HotkeyManager', () => {
     manager.registerAll();
     manager.dispose();
     expect(shortcuts.callbacks.size).toBe(0);
+  });
+
+  // c-cor 112245 F3 [P1]: the settings were locked at the start, so that the defaults were registered; once the file could be read the settings said other combinations, and nothing registered them until a resume, an
+  // unlock or a start. What is registered is what the settings say, for each shortcut that differs.
+  describe('reconcile', () => {
+    it('registers what the settings say once they can be read, and lets go of the default that was registered: the saved shortcut is the one that works', () => {
+      const { manager, stored, trigger } = setup();
+      manager.registerAll();
+      stored.capture = 'Ctrl+Alt+K';
+
+      const status = manager.reconcile();
+
+      expect(status.capture).toEqual({ accelerator: 'Ctrl+Alt+K', registered: true });
+      expect(shortcuts.callbacks.has('Alt+Shift+S')).toBe(false);
+      shortcuts.callbacks.get('Control+Alt+K')?.();
+      expect(trigger).toHaveBeenCalledWith('capture');
+      // The others are as they were.
+      expect(status.assistant).toEqual({ accelerator: 'Ctrl+Shift+Space', registered: true });
+      expect(shortcuts.callbacks.has('Control+Shift+Space')).toBe(true);
+      expect(shortcuts.callbacks.has('Alt+Shift+C')).toBe(true);
+    });
+
+    it('leaves alone what is as the settings say: nothing is let go of and nothing is registered again', () => {
+      const { manager } = setup();
+      manager.registerAll();
+      shortcuts.register.mockClear();
+      shortcuts.unregister.mockClear();
+
+      manager.reconcile();
+
+      expect(shortcuts.register).not.toHaveBeenCalled();
+      expect(shortcuts.unregister).not.toHaveBeenCalled();
+    });
+
+    it('is not asked to do anything for a change that `set` made: it is registered already', () => {
+      const { manager } = setup();
+      manager.registerAll();
+      expect(manager.set('capture', 'Ctrl+Alt+K').ok).toBe(true);
+      shortcuts.register.mockClear();
+      shortcuts.unregister.mockClear();
+
+      manager.reconcile();
+
+      expect(shortcuts.register).not.toHaveBeenCalled();
+      expect(shortcuts.unregister).not.toHaveBeenCalled();
+    });
+
+    it('does nothing before the shortcuts were registered, and after they were let go of for good', () => {
+      const { manager, stored } = setup();
+      stored.capture = 'Ctrl+Alt+K';
+      manager.reconcile();
+      expect(shortcuts.register).not.toHaveBeenCalled();
+
+      manager.registerAll();
+      manager.dispose();
+      shortcuts.register.mockClear();
+      manager.reconcile();
+      expect(shortcuts.register).not.toHaveBeenCalled();
+      expect(shortcuts.callbacks.size).toBe(0);
+    });
+
+    it('says that a shortcut is in use by another application when the one that the settings say is, and does not keep the default that was registered', () => {
+      const { manager, stored } = setup();
+      manager.registerAll();
+      shortcuts.taken.add('Control+Alt+K');
+      stored.capture = 'Ctrl+Alt+K';
+
+      const status = manager.reconcile();
+
+      expect(status.capture).toMatchObject({ accelerator: 'Ctrl+Alt+K', registered: false });
+      expect(shortcuts.callbacks.has('Alt+Shift+S')).toBe(false);
+    });
   });
 });

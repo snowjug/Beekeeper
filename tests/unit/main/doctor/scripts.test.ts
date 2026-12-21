@@ -16,10 +16,11 @@ import {
   rmSync,
   writeFileSync,
 } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { hostname, networkInterfaces, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { parseHealth, parsePrograms } from '@main/doctor/replies';
+import { MAX_ADAPTERS } from '@shared/hive/doctor/readings';
+import { parseHealth, parseNetwork, parsePrograms } from '@main/doctor/replies';
 import { parseScriptReply } from '@main/system/powershell';
 import { HELPER_EXPECTATIONS, runHelperCases } from '../../support/doctorScriptDriver';
 import { pwsh7Path, unixPrivateEnv } from '../../support/uiTreeDriver';
@@ -30,6 +31,7 @@ const SCRIPTS = join(process.cwd(), 'resources', 'scripts');
 const DOCTOR_SCRIPTS = [
   '_doctor.ps1',
   'doctor-health.ps1',
+  'doctor-network.ps1',
   'doctor-programs.ps1',
   'doctor-close.ps1',
 ];
@@ -56,7 +58,12 @@ describe('the scripts of the doctor, as text', () => {
   });
 
   it('say what they read in numbers and in the words of a closed list, and never print the text of an error', () => {
-    for (const file of ['doctor-health.ps1', 'doctor-programs.ps1', 'doctor-close.ps1']) {
+    for (const file of [
+      'doctor-health.ps1',
+      'doctor-network.ps1',
+      'doctor-programs.ps1',
+      'doctor-close.ps1',
+    ]) {
       const code = readFileSync(join(SCRIPTS, file), 'utf8');
       expect(code, file).not.toMatch(/\$_\.Exception\.Message|\$_\.ToString\(\)|\$Error\[/);
       expect(code, file).toMatch(/Exit-Failure '[a-z-]+' '[A-Z][^']*\.'/);
@@ -75,6 +82,9 @@ describe('the scripts of the doctor, as text', () => {
     expect(paramsOf('doctor-programs.ps1')).toEqual(['SampleMs', 'SkipPid']);
     // The runner adds the folder of what is compiled by itself, to the scripts that compile a helper.
     expect(paramsOf('doctor-close.ps1')).toEqual(['CacheDir', 'Mode', 'Targets', 'WaitMs']);
+    // What the network helper reads is its own business: it is handed nothing to look at, so that no word of a model or of a task can name what it reads.
+    expect(paramsOf('doctor-network.ps1')).toEqual([]);
+    expect(readFileSync(join(SCRIPTS, 'doctor-network.ps1'), 'utf8')).toMatch(/^param\(\)\r?$/m);
   });
 });
 
@@ -498,6 +508,61 @@ function Get-Rows {
         status: 'ok',
         data: { programs: [], gaps: [{ part: 'programs', code: 'denied' }] },
       });
+    }, 120_000);
+  });
+
+  describe('doctor-network.ps1', () => {
+    const ran = (): Ran => pwsh(['-File', join(folder, 'doctor-network.ps1')]);
+
+    it('says how this machine is connected, in the shape that the doctor holds it to, and the parts that need Windows as parts that this PC does not offer', () => {
+      const done = ran();
+      const data = dataOf(done) as { adapters: Array<Record<string, unknown>>; gaps: unknown[] };
+      expect(parseNetwork(data, Date.now())).toMatchObject({ status: 'ok' });
+      // The registry and COM are Windows': here they are said to be parts that this PC does not offer, and are null, and not "fine".
+      expect(data).toMatchObject({ connectivity: null, proxy: null });
+      expect(data.gaps).toEqual([
+        { part: 'connectivity', code: 'unsupported' },
+        { part: 'proxy', code: 'unsupported' },
+      ]);
+      for (const adapter of data.adapters) {
+        expect(Object.keys(adapter).sort()).toEqual([
+          'address',
+          'dns',
+          'gateway',
+          'kind',
+          'speed',
+          'up',
+        ]);
+      }
+    }, 120_000);
+
+    it('says nothing that names the machine: no name of an adapter, no address of any of them, no name of the PC', () => {
+      const text = ran().stdout;
+      const seen: string[] = [hostname()];
+      for (const [name, entries] of Object.entries(networkInterfaces())) {
+        seen.push(name);
+        for (const entry of entries ?? []) seen.push(entry.address, entry.mac);
+      }
+      for (const word of seen.filter((one) => one.length >= 3 && one !== '00:00:00:00:00:00')) {
+        expect(text, word).not.toContain(word);
+      }
+      expect(text).not.toMatch(/\d+\.\d+\.\d+\.\d+/);
+      expect(text).not.toMatch(/[0-9a-f]{2}(?::[0-9a-f]{2}){5}/i);
+    }, 120_000);
+
+    it('lists no more adapters than the machine has, and never its loopback', () => {
+      const data = dataOf(ran()) as { adapters: unknown[] };
+      const real = Object.entries(networkInterfaces()).filter(([, entries]) =>
+        (entries ?? []).some((entry) => !entry.internal),
+      );
+      expect(data.adapters.length).toBeLessThanOrEqual(real.length);
+      expect(data.adapters.length).toBeLessThanOrEqual(MAX_ADAPTERS);
+    }, 120_000);
+
+    it('refuses an argument that it does not have, and reads nothing', () => {
+      const done = pwsh(['-File', join(folder, 'doctor-network.ps1'), '-Host', 'example.com']);
+      expect(done.stdout).not.toContain('"adapters"');
+      expect(done.status).not.toBe(0);
     }, 120_000);
   });
 });

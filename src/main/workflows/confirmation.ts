@@ -152,6 +152,7 @@ function reviewed(
   label: string,
   heading: string,
   ok: string,
+  notes: readonly string[] = [],
 ): Confirmation {
   if (!review.runnable) return { ok: false, reason: 'not-runnable' };
   const count = review.steps.length;
@@ -159,6 +160,7 @@ function reviewed(
     [
       ...plain(said(intro)),
       ...plain([label, ...dataLines(review.name)]),
+      ...plain(notes.flatMap(said)),
       ...plain(copiedNote(review.copiedCount)),
       ...review.steps.flatMap((step) => stepLines(step, count)),
     ],
@@ -178,14 +180,22 @@ export function runConfirmation(review: WorkflowReview): Confirmation {
   );
 }
 
-/** What the user is shown before a task is kept as a workflow: the name that it will have and each step, as the tools say it. Nothing is run, and it runs only when they ask. */
-export function saveConfirmation(review: WorkflowReview): Confirmation {
+/**
+ * What the user is shown before a task is kept as a workflow: the name that it will have and each step, as the tools say it, and how many of the steps of the task are left out (a step that cannot be in a
+ * workflow, or that was not done). Nothing is run, and it runs only when they ask.
+ */
+export function saveConfirmation(review: WorkflowReview, leftOut = 0): Confirmation {
   return reviewed(
     review,
     'These steps of the task will be kept as a workflow. It runs only when you ask, and you are asked again then.',
     'Name:',
     'Save this workflow?',
     'Save workflow',
+    leftOut > 0
+      ? [
+          `${leftOut} ${leftOut === 1 ? 'step of the task cannot be in a workflow, and was' : 'steps of the task cannot be in a workflow, and were'} left out.`,
+        ]
+      : [],
   );
 }
 

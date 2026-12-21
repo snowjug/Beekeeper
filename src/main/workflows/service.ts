@@ -1,0 +1,223 @@
+/**
+ * What the workflows do for the pages and the card, in the main process: list them, run one, keep a task as one, and follow the mode (the switch, a private session, a stop). It is the one place where
+ * the user's consent is asked for and checked; nothing that a page sends is an authority.
+ *
+ * - A RUN: the workflow that the id names is read once, as the one frozen copy (`store.get`), reviewed for the values given (`reviewWorkflow`) and shown to the user in a native window of the operating
+ *   system (`runConfirmation`, over `Confirmer`: one window at a time for the whole app, Cancel is the default, the words of a workflow are on lines of data). Only a yes starts it, and everything after the
+ *   window is ONE synchronous step: the mode, the generation of the store and the digest of the workflow are compared again with what the window showed, and the token of the approval is issued, redeemed and
+ *   handed to the manager (`startWorkflow`, which holds the one slot) before anything else can run. A workflow that was changed or deleted, a private session, the switch turned off or a stop while the window was
+ *   open is `changed`, and nothing is run. A stop cannot undo a call to Windows that a step already made: what a step did stays done, as for any task.
+ * - KEEPING A TASK: only for the task that the manager kept a record of (a task of the Queen that went well, admitted while workflows were on, not private); the draft is made in the main process, reviewed,
+ *   and shown in the same native window, with the name that it will have; the page never receives the draft. Only a yes keeps it.
+ * - THE MODE: `modeChanged()` closes the window that is open, takes back the approvals that wait, ends the run of a workflow that is under way when workflows are not allowed any more, and tells the manager
+ *   and the store; the stop does the same (and takes back the approvals).
+ *
+ * Every answer is of a closed list (`workflowPage.ts`) and none of them repeats a word that a workflow, a page or a failure wrote. A failure is logged by its kind and answers `unavailable`.
+ */
+import { failureForLog } from '@shared/failure';
+import { resolveParams, type ParamValues, type Workflow } from '@shared/hive/workflow';
+import type {
+  WorkflowItem,
+  WorkflowRunAnswer,
+  WorkflowSaveTaskAnswer,
+  WorkflowsView,
+} from '@shared/hive/workflowPage';
+import { reviewWorkflow, type DescribeStep } from '@shared/hive/workflowReview';
+import { isWorkflowId, type SaveOutcome, type WorkflowStoreView } from '@shared/hive/workflowStore';
+import type { TaskView } from '@shared/hive/task';
+import type { Logger } from '@shared/logger';
+import type { z } from 'zod';
+import type { TaskRecord } from '../hive/workflows/collect';
+import { collectWorkflow } from '../hive/workflows/collect';
+import type { ApprovedRun, ReviewedRun } from '../hive/workflows/approvals';
+import type { WorkflowStartResult } from '../hive/queen/manager';
+import { runConfirmation, saveConfirmation } from './confirmation';
+import type { ConfirmOwner, Confirmer } from './confirmer';
+import type { StoredWorkflow } from './ports';
+
+export interface WorkflowServiceDeps {
+  store: {
+    view(): WorkflowStoreView;
+    get(id: string): StoredWorkflow | null;
+    readonly generation: number;
+    save(workflow: Workflow): Promise<SaveOutcome>;
+    modeChanged(): void;
+  };
+  approvals: {
+    issue(reviewed: ReviewedRun): string | null;
+    redeem(token: unknown): ApprovedRun | null;
+    withdraw(): void;
+  };
+  manager: {
+    startWorkflow(approved: ApprovedRun): WorkflowStartResult;
+    recordOf(taskId: string): TaskRecord | null;
+    cancelWorkflow(): boolean;
+    captureChanged(): void;
+    current(): TaskView | null;
+  };
+  /** What a step would do, as the tool's own plan says it (`toolboxDescriber`). */
+  describe: DescribeStep;
+  /** The schema of the arguments of a tool, for the draft of a task (`collectWorkflow`). */
+  schemaOf: (tool: string) => z.ZodType | undefined;
+  confirmer: Confirmer;
+  /** The switch of the settings. */
+  enabled: () => boolean;
+  /** A private session is on. */
+  isPrivate: () => boolean;
+  logger: Logger;
+}
+
+export class WorkflowService {
+  constructor(private readonly deps: WorkflowServiceDeps) {}
+
+  /** Whether workflows may be run or kept now: the switch is on and no private session is. */
+  private allowed(): boolean {
+    return this.deps.enabled() && !this.deps.isPrivate();
+  }
+
+  /** Where the workflows stand and what is kept, for the page: summaries and the parameters of each, never a step. */
+  view(): WorkflowsView {
+    const base = this.deps.store.view();
+    const workflows: WorkflowItem[] = base.workflows.map((summary) => ({
+      ...summary,
+      params: this.deps.store.get(summary.id)?.workflow.params ?? [],
+    }));
+    return { ...base, workflows, confirming: this.deps.confirmer.busy };
+  }
+
+  /**
+   * Runs the workflow `id` for the values given, when the user confirms it in a native window. Answers at once, without a window, when it cannot be run (the switch, a private session, a task or
+   * a window that is open, no such workflow, values that are not the parameters', a workflow that does not run as it stands or is too long to confirm).
+   */
+  async run(
+    id: string,
+    given: Readonly<Record<string, unknown>>,
+    owner: ConfirmOwner,
+  ): Promise<WorkflowRunAnswer> {
+    try {
+      if (!this.deps.enabled()) return { ok: false, reason: 'off' };
+      if (this.deps.isPrivate()) return { ok: false, reason: 'private' };
+      if (this.deps.confirmer.busy || this.deps.manager.current() !== null) {
+        return { ok: false, reason: 'busy' };
+      }
+      const record = isWorkflowId(id) ? this.deps.store.get(id) : null;
+      if (record === null) return { ok: false, reason: 'missing' };
+      const resolved = resolveParams(record.workflow, given);
+      if (!resolved.ok) return { ok: false, reason: 'values' };
+      const review = reviewWorkflow(record.workflow, resolved.values, this.deps.describe);
+      const confirmation = runConfirmation(review);
+      if (!confirmation.ok) return { ok: false, reason: confirmation.reason };
+
+      const generation = this.deps.store.generation;
+      const answer = await this.deps.confirmer.ask(confirmation.pages, owner);
+      if (answer === 'busy') return { ok: false, reason: 'busy' };
+      const same = this.allowed() && this.deps.store.generation === generation;
+      if (answer === 'no') return { ok: false, reason: same ? 'declined' : 'changed' };
+
+      // From here to the start there is nothing to wait for: what was shown is compared with what is there, and the run begins in the same turn.
+      const again = this.deps.store.get(id);
+      if (!same || again === null || again.digest !== record.digest) {
+        return { ok: false, reason: 'changed' };
+      }
+      return this.start(id, again, resolved.values, review);
+    } catch (error) {
+      this.deps.logger.error('A workflow could not be run', failureForLog(error));
+      return { ok: false, reason: 'unavailable' };
+    }
+  }
+
+  private start(
+    id: string,
+    record: StoredWorkflow,
+    values: ParamValues,
+    review: ReturnType<typeof reviewWorkflow>,
+  ): WorkflowRunAnswer {
+    const token = this.deps.approvals.issue({
+      workflowId: id,
+      workflow: record.workflow,
+      digest: record.digest,
+      values,
+      review,
+    });
+    const approved = token === null ? null : this.deps.approvals.redeem(token);
+    if (approved === null) return { ok: false, reason: 'changed' };
+    const started = this.deps.manager.startWorkflow(approved);
+    return started.ok
+      ? { ok: true, taskId: started.view.id }
+      : { ok: false, reason: started.reason };
+  }
+
+  /**
+   * Keeps the task `taskId` as a workflow, when the user confirms the draft in a native window. The task is named by the card that the button is on, and the draft is made here: what it holds is
+   * never handed to a page.
+   */
+  async saveTask(taskId: string): Promise<WorkflowSaveTaskAnswer> {
+    try {
+      if (!this.deps.enabled()) return { ok: false, reason: 'off' };
+      if (this.deps.isPrivate()) return { ok: false, reason: 'private' };
+      if (this.deps.confirmer.busy) return { ok: false, reason: 'busy' };
+      const record = this.deps.manager.recordOf(taskId);
+      if (record === null) return { ok: false, reason: 'no-task' };
+      const collected = collectWorkflow(record, {
+        schemaOf: this.deps.schemaOf,
+        describe: this.deps.describe,
+      });
+      if (!collected.ok) {
+        return { ok: false, reason: collected.reason === 'nothing' ? 'nothing' : 'unavailable' };
+      }
+      const review = reviewWorkflow(collected.workflow, {}, this.deps.describe);
+      const confirmation = saveConfirmation(review, collected.skipped.length);
+      if (!confirmation.ok) return { ok: false, reason: confirmation.reason };
+
+      const generation = this.deps.store.generation;
+      const answer = await this.deps.confirmer.ask(confirmation.pages, 'assistant');
+      if (answer === 'busy') return { ok: false, reason: 'busy' };
+      const same =
+        this.allowed() &&
+        this.deps.store.generation === generation &&
+        this.deps.manager.recordOf(taskId) !== null;
+      if (answer === 'no') return { ok: false, reason: same ? 'declined' : 'changed' };
+      if (!same) return { ok: false, reason: 'changed' };
+
+      const outcome = await this.deps.store.save(collected.workflow);
+      switch (outcome.outcome) {
+        case 'saved':
+        case 'unchanged':
+          return { ok: true, id: outcome.id, kept: outcome.outcome };
+        case 'private':
+          return { ok: false, reason: 'private' };
+        case 'full':
+        case 'unreadable':
+        case 'failed':
+        case 'unknown':
+          return { ok: false, reason: outcome.outcome };
+        case 'invalid':
+          return { ok: false, reason: 'unavailable' };
+      }
+    } catch (error) {
+      this.deps.logger.error('A task could not be kept as a workflow', failureForLog(error));
+      return { ok: false, reason: 'unavailable' };
+    }
+  }
+
+  /**
+   * The mode of the workflows changed (the switch, a private session: on or off) or a stop was made: the window that is open is closed (its answer is a no), the approvals that wait are taken back, a
+   * run of a workflow that is under way is ended when workflows are not allowed any more, and the manager and the store are told.
+   */
+  modeChanged(): void {
+    this.deps.confirmer.abort();
+    this.deps.approvals.withdraw();
+    if (!this.allowed()) this.deps.manager.cancelWorkflow();
+    this.deps.manager.captureChanged();
+    this.deps.store.modeChanged();
+  }
+
+  /**
+   * A stop: the window is closed and what waits for a click is taken back. The run that is under way is stopped by the stop itself. How many windows were closed (none or one), for the report of the stop.
+   */
+  stopped(): number {
+    const closed = this.deps.confirmer.abort();
+    this.deps.approvals.withdraw();
+    return closed ? 1 : 0;
+  }
+}

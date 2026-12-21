@@ -1046,7 +1046,7 @@ The question that a task asks (an address, a choice) has an **Answer by voice** 
     with `thank you`, and then, on another question, with `bye`: both are taken as the answer (they were taken for noise, as the
     ends of a video are, when they were short). Write down whether a word that is said over the noise of a fan is kept too.
 16. A stop said to a question is the stop, and no answer. Let a task ask its question and press **Answer by voice**. Say `stop`:
-    the microphone and the glow go off, the card of the task is headed **Task - Stopped**, the bar closes, and the task was not
+    the microphone and the glow go off, the card of the task is headed **Task - Stopped** and the question is no longer on it (it was withdrawn: the task is over, and there is nothing to answer), the bar closes, and the task was not
     told that you answered "stop" (the steps have no line "The user answered"). History has an entry `stop` as a request. Do the
     same with `never mind` and with `cancel`, each on a new question, and with `Hey Beekeeper, stop please`. A stop in Hindi or Hinglish
     is a stop too: on a new question each time say `रुको`, `बस करो`, `चुप हो जाओ`, `रहने दो`, `ruko`, `chup ho jao` and `abhi ruko`, and with a polite or colloquial word beside
@@ -1109,12 +1109,12 @@ removes it.
 ### ME-02: Remember user preferences and habits
 
 This covers what is built: a preference that you teach in words, and the browser as a typed one. Habits that Beekeeper would learn
-by itself are not built. Memory on, and a default browser of Windows that is not Edge.
+by itself are not built. A default browser of Windows that is not Edge, and Memory off as it is after an install (step 2 turns it on).
 
 1. With nothing remembered, and with Memory off (as it is after an install), `open my browser` opens nothing: no browser window appears, and the card says that
    Beekeeper does not know your browser yet and that nothing was opened, with the button **Open the Windows default browser** (the card says that it opens bing.com).
    Press the button: Windows opens its default browser on `https://www.bing.com/`. Write down whether anything opened before you pressed it.
-2. Say or type `remember that my browser is Edge`: the card says "Remembered". `open my browser` opens Edge. Quit and start Beekeeper again,
+2. Turn Memory on (Settings > Memory > **Remember what I ask Beekeeper to remember**: it is off after an install, and while it is off `remember that ...` is answered with "Memory is off"). Say or type `remember that my browser is Edge`: the card says "Remembered". `open my browser` opens Edge. Quit and start Beekeeper again,
    and ask again: Edge opens. (`remember that I prefer Edge` says the same. Without `remember that`, nothing is kept: `I prefer Edge` alone
    is not a request to the memory.)
 3. Say `remember that my browser is Chrome`: the card says "I remember a different browser" and offers **Forget it**; nothing is replaced
@@ -1215,7 +1215,9 @@ Set-up: Memory on, `remember that my cat is called Mo` and `remember that my dog
 7. A number is a number of the list that you were shown. Say `remember that my cat is called Mo` and `remember that my dog is called Bo`,
    `what do you remember` (Bo is 1 and Mo is 2), then `remember that my rabbit is called Pip`, and then `forget number 1`: the card says
    "Forgotten" and the list that you ask for next has Pip and Mo; Bo is gone, and Pip, which you never saw numbered, is still there.
-   Then say `remember that my hamster is called Ted` and `forget that`: Ted is forgotten, and not something older.
+   Then say `remember that my hamster is called Ted` and `forget that`: Ted is forgotten, and not something older. After that, with Pip and Mo left, say `what do you remember`, then
+   `remember that my parrot is called Kiwi` and `forget number 9`: the card says that there is no number 9 (the list has two). Say `forget that`: nothing is forgotten (Kiwi, Pip and Mo are
+   still there), and `forget number 1` still forgets the first of the list that you were shown.
 8. **Forget all** in Settings forgets the list that it shows. With the page open, say `remember that my fish is called Finn` in the bar:
    the list in Settings gains it at once, and **Forget all** asks about one more thing than before. A request whose list is not the one
    that was confirmed (the memory changed between the question and the answer) is refused with "The memory changed while you were
@@ -1247,6 +1249,45 @@ with about ten memories (`remember that plant 1 is a fern`, `remember that plant
 4. A memory with a very long line, one in Hindi (say `remember that mera naam hai रवि`) and one in Arabic: each is shown whole, wraps anywhere, and takes the direction of its own script. Words that look like markup
    (`remember that <b>x</b> is bold`) are shown as typed.
 5. Write down what the page lacks that you looked for (a search box, groups, an export): none of those is built.
+
+## HiveLearn: workflows
+
+Workflows are off at a fresh install. Set-up for every check below: the packaged app on a Windows 11 PC, with the screen at 100%, and a model for tasks set up (Settings > AI > Tasks with several steps). Open Settings from the
+tray icon and go to **Workflows** (between Memory and Privacy). The files are in `%APPDATA%\Beekeeper\workflows` once there is something to keep. Everything that a workflow shows you to confirm is in a window of Windows that
+Beekeeper opens, and only Windows shows how it looks, how large it is and what its buttons do: that is what these checks are for.
+
+### LE-03: Keep a task as a workflow, and the window that asks
+
+1. Turn on **Keep tasks as workflows, and run them**. Ask for a task that goes well and has two steps that a workflow can have (`open Notepad and set the volume to 30`). When it is done, its card has the button
+   **Keep as a workflow**. (A task that began while the switch was off, one that failed and one that was stopped have no button.)
+2. Press it. A window of Windows opens over the bar, headed with a question mark and **Save this workflow?**, and it says what is kept, the name that it will have after `Name:` on a line that begins with `| `, and each
+   step after `Step 1 of 2:` on lines that begin with `| `. Nothing is cut and no line runs off the window. The button that is lit, that Enter presses, is **Cancel**.
+3. Press Enter: nothing is kept (Settings > Workflows lists none). Do it again and press Esc: nothing is kept. Again, and close the window by its box: nothing is kept. In all three the card says nothing.
+4. Again, and press **Save workflow**: the card says that it was kept (and has no button any more), and Settings > Workflows lists it, with its name, `2 steps`, `kept from a task` and how long ago. Ask for the
+   same task again and keep it: the card says that it was kept, and the list still has one workflow, not two.
+5. Ask for a task that has a step that a workflow cannot have (`open Notepad and then read what is on my screen`: a step that works the screen is not one): the window says that `1 step of the task cannot be in a
+workflow, and was left out.`
+6. Turn the switch off while the window is open (from the Settings window, which the window of Windows blocks: use `stop` by voice, or the tray, instead, and write down which of them closes it): the window closes by itself
+   and nothing is kept.
+
+### LE-05: Run a workflow, and what a long one looks like
+
+1. In Settings > Workflows press **Run: <name>**. A window of Windows opens over the Settings window and blocks it: you cannot press anything in Settings until it is closed. It is headed **Run this workflow?**, says
+   that Guardian checks each step and that Esc stops it, names the workflow after `Workflow:`, and lists every step. **Cancel** is the lit button; Enter, Esc and the close box all cancel, and the page says nothing.
+2. Press **Run workflow**: the bar shows the task (the name of the workflow, the steps as they run) and the steps are done in order. If Guardian asks for a step (a volume change under **ask for risky steps**), the question
+   is the usual one. Nothing of the workflow is run before the button is pressed (watch Notepad: it does not open until then).
+3. While the window is open, ask the bar for another task, and press **Keep as a workflow** on a card: the bar says that a window is open already, and no second window opens. Say `stop`: the window closes by itself and
+   nothing runs.
+4. The size: ask for a task of about ten steps (open ten different apps, and add a note of about 900 characters) and keep it, then press Run. The window comes in pages (**Run this workflow? (page 1 of 2)** and so
+   on) and the one that keeps it too (**Save this workflow? (page 1 of 2)**), each with **Next** as the button that goes on and **Cancel** as the one that is lit; each page fits on the screen with its two buttons
+   visible, at 100%, 150% and 200% scaling of Windows and with the text of Windows at its largest. A page that is taller than the screen is a failure of this check: write down the scaling and how many lines were cut
+   off (the pages are sixteen lines of at most 64 characters, which a window of Windows is expected to hold: if it does not, the limits are in `src/main/workflows/confirmation.ts`). Only the last page has
+   **Run workflow**. A task that would take more than twelve pages is not kept, and the card says that it is too long to confirm.
+5. A name, a note or an address that holds a line break and words that look like a heading (`Step 9 of 9:` or `Run workflow`) is shown on lines that begin with `| `: it is never a line without them.
+6. Begin a private session while the window is open (the lock button in the bar): the window closes and nothing runs. Press **Run** in a private session: the page says that a private session is on and shows no window.
+7. Turn on **Keep a history of the runs**, run a workflow and open `%APPDATA%\Beekeeper\workflows\workflow-history.json`: one run, with the id of the workflow, its digest, times, `"ending":"done"` and a step for each
+   step of it with `"result":"done"`. No name, note, address or answer is in it. Run it again and stop it in the middle: the run is there with `"ending":"stopped"` and the steps after the one that was stopped are `"not-reached"`.
+8. Open `workflows.json` in a text editor: it is plain JSON, with the names and the notes as you wrote them. This is as SECURITY.md says: it is not encrypted.
 
 ## The Hive: specialized agents
 
@@ -1299,15 +1340,17 @@ Guardian on its default level "Ask every time". A quick model must be switched o
 The checks below need what the Queen needs: a language model that can use tools (Settings > AI > **Plan tasks** on, a model with "Can use tools" switched on) and Guardian on its
 default level, "Ask every time". The doctor is off at a fresh install: turn on Settings > **Doctor** > **Let tasks check this PC**. Open Task Manager (Ctrl+Shift+Esc, the
 Processes tab sorted by Memory) to compare its figures with what Beekeeper says. `npm run verify:windows` reads the real PC with the helper scripts under Windows PowerShell 5.1
-(the processors, the memory, the drives, the programs, and the time that each process began) and closes two windows of its own with the closing script, one politely and one by
-force, and checks that a window of a process that began at another moment is left alone; what only a person can look at is below.
+(the processors, the memory, the drives, the programs, the time that each process began, and how the PC is connected to the network) and closes two windows of its own with the closing script, one politely and one by
+force, and checks that a window of a process that began at another moment is left alone; what only a person can look at is below. A complaint or a question about the PC (`my computer
+is slow`, `why is my pc so slow`, `what is using all my memory`) is no order, so the planner would not take it; while the doctor is on it is taken as a task all the same, and the card of
+the task appears. With the doctor off it is answered in words, as before.
 
 ### DO-06: Identify resource-intensive applications
 
 Set-up: open a browser with many tabs, or any program that holds a few gigabytes, and leave Task Manager on the Processes tab.
 
-1. Ask `my computer feels slow, why?`. Guardian asks "Let Beekeeper look at the programs, startup items, services and error log of this PC for this task, and tell the AI model
-   that plans it what it finds?" Press **Allow**. The task shows a step "Check this PC for what slows it down" that ends with a line such as "1 problem: memory is almost full"
+1. Ask `my computer feels slow, why?`. A task starts (its card appears in the bar), and Guardian asks "Let Beekeeper look at what runs on this PC for this task, and tell the AI model that
+   plans it what it finds?" Press **Allow**. The task shows a step "Check this PC for what slows it down" that ends with a line such as "1 problem: memory is almost full"
    (or "nothing looks wrong" when the PC is fine), and the answer names the program that holds the most memory and says how much.
 2. Compare with Task Manager: expand the program there and add up its processes, in the Memory column. The figure is within about 10% (Beekeeper counts the memory that a
    program holds for itself, which is what that column shows, and not the memory that programs share).
@@ -1362,6 +1405,38 @@ Set-up: the set-up of DO-06, and a program that holds a lot of memory (at least 
    "Processor busy went from X% to Y%." with what Task Manager's Performance > CPU showed, within about ten points (the processor moves by itself from one second to the next, so a
    small change is told as no change).
 4. Stop (Esc) after the program was asked to close and before it ended: the step says that the fix may have been done in part, and it is not tried again by itself.
+
+### DO-03: Network connectivity troubleshooting
+
+Set-up: the set-up of the section; a PC with Wi-Fi, and a way to turn it off (the Wi-Fi tile or Airplane mode in the quick settings). The check reads only what Windows already
+knows: Beekeeper sends nothing to anyone for it. A complaint about the internet (`my internet is slow`, `my wifi isn't working`, `no internet`, `is my internet working`) is taken as a
+task, as a complaint about the PC is; `do a speed test` is not (the doctor measures no bandwidth).
+
+1. With the connection fine, ask `is my internet working`. Guardian asks the same question as for the PC ("Let Beekeeper look at what runs on this PC ..."): press **Allow**. The step
+   "Check this PC's network connection" ends with "nothing looks wrong", and the answer says what was looked at: the adapters ("Wi-Fi connected, 866 Mbps"), what Windows says of the
+   connection ("it reaches the internet") and the proxy ("none"). Compare: Settings > Network & internet > Wi-Fi > the properties of the network shows the same **Link speed** (within
+   rounding), and the Wi-Fi icon of the taskbar shows no warning. In a Windows PowerShell, `Get-NetAdapter | Where-Object Status -eq Up` shows the same adapter up.
+2. Turn **Airplane mode** on (or turn Wi-Fi off) and ask `my wifi is not working`, in a new task: "This PC is not connected to a network", with "Wi-Fi is off or not joined to a network: turn
+   it on, check that airplane mode is off ...". Nothing is offered to fix: the doctor changes nothing of the network, and the answer tells you what to do. Turn Wi-Fi on again and say
+   `check again`: it says that nothing looks wrong.
+3. With Wi-Fi off, plug in a network cable that goes to nothing (or leave it out): the same finding names the cable ("The network cable is not connected ..."), and says nothing of Wi-Fi when
+   the PC has no Wi-Fi adapter.
+4. Join a network that has no internet (a phone hotspot with mobile data off, or the router with its internet cable out; the Wi-Fi icon shows "No Internet"). Ask `no internet`: "Connected to
+   the network, but not to the internet", "Windows says that this PC reaches the local network but not the internet ...", and what to try first (restart the router, wait a minute; on a
+   public Wi-Fi, open a web page to sign in). It is what the icon says, and the step does not change a thing.
+5. In Settings > Network & internet > Proxy turn on **Use a proxy server** with an address that does not exist (`127.0.0.1`, port `9`) and ask `my internet is slow`. Where Windows still says that
+   the internet is reached, the answer has no finding but lists "Proxy: set by hand in Windows" among what was looked at; where Windows says that it is not, "A proxy is set" appears as a
+   warning, with the way to switch it off. The address that you typed is in no word of the answer. Switch the proxy off again.
+6. A network that gives no addresses (a router with DHCP off, or in an administrator prompt `ipconfig /release` and ask within a few seconds; then `ipconfig /renew`): "The network did not give
+   this PC an address". This one needs a PC that you may disturb.
+7. Move far from the router (or use a 2.4 GHz network behind walls) until the properties of the Wi-Fi show a link speed under 50 Mbps: "The network link is slow", with the same speed.
+8. On a PC with Hyper-V, WSL, a VPN or a virtual machine program installed, look at the adapters that the answer lists: only Wi-Fi, Ethernet and mobile adapters are there, and the virtual
+   switches, tunnels and Bluetooth links of `Get-NetAdapter -IncludeHidden` are not.
+9. Settings > Guardian > Audit log (Refresh): the entry reads "Check this PC's network connection" and says nothing of what was found. Set **What runs on this PC** to **Never** and ask:
+   "Not allowed", and nothing was read. Switch Settings > Doctor off and ask: the planner has no tool for it and answers in words.
+10. `npm run verify:windows` runs the helper under Windows PowerShell 5.1: no part is left unread, and what it prints holds no name of an adapter, no address and no name of the PC. The small
+    helpers that tell a Wi-Fi adapter from a virtual one, an address that a network gave from one that the adapter made up, and the flags of Windows' own verdict are asked the same cases under
+    5.1 as under PowerShell 7.
 
 ## HiveGuardian
 

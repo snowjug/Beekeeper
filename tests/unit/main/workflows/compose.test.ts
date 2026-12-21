@@ -1,0 +1,286 @@
+import { describe, expect, it, vi } from 'vitest';
+import { workflowDigest } from '@shared/hive/workflow';
+import type { WorkflowsView } from '@shared/hive/workflowPage';
+import { commandToolbox } from '@main/hive/tools/toolbox';
+import type { WorkflowStartResult } from '@main/hive/queen/manager';
+import type { ApprovedRun } from '@main/hive/workflows/approvals';
+import type { ConfirmPage } from '@main/workflows/confirmation';
+import type { ConfirmPort } from '@main/workflows/confirmer';
+import { createWorkflows } from '@main/workflows/compose';
+import { createFakeLogger } from '../commands/helpers';
+import { historyText, inputOf } from './historySupport';
+import { FakeWorkflowFiles, flush, NOW, sha256, workflowOf } from './support';
+
+// Phase 6, P6-F: the workflows as the application puts them together, over the real store, history, approvals, window and service, with fakes only where Windows begins.
+
+type Handler = (input: unknown, context: { role: string; sender: { id: number } }) => unknown;
+
+function fakeWindows() {
+  const opened: Array<{ page: ConfirmPage; signal: AbortSignal }> = [];
+  const presses: Array<(pressed: boolean) => void> = [];
+  const port: ConfirmPort = {
+    ask: (page, _owner, signal) =>
+      new Promise<boolean>((resolve) => {
+        opened.push({ page, signal });
+        presses.push(resolve);
+        signal.addEventListener('abort', () => resolve(false), { once: true });
+      }),
+  };
+  return { port, opened, press: (index: number, pressed: boolean) => presses[index]?.(pressed) };
+}
+
+function make(start: { enabled?: boolean; history?: boolean; isPrivate?: boolean } = {}) {
+  const mode = {
+    enabled: start.enabled ?? true,
+    history: start.history ?? true,
+    isPrivate: start.isPrivate ?? false,
+  };
+  const files = new FakeWorkflowFiles();
+  const views: WorkflowsView[] = [];
+  const windows = fakeWindows();
+  const told = { throws: false };
+  let ids = 0;
+  let tokens = 0;
+  const workflows = createWorkflows({
+    dir: 'not-used',
+    enabled: () => mode.enabled,
+    history: () => mode.history,
+    isPrivate: () => mode.isPrivate,
+    changed: (view) => {
+      views.push(view);
+      if (told.throws) throw new Error('the page is gone');
+    },
+    confirm: windows.port,
+    newId: () => `wf-${String((ids += 1)).padStart(6, '0')}`,
+    newToken: () => `token-${(tokens += 1)}-${'x'.repeat(40)}`,
+    now: () => NOW,
+    logger: createFakeLogger(),
+    files,
+    sha256,
+  });
+  const started: ApprovedRun[] = [];
+  const manager = {
+    startWorkflow: vi.fn((approved: ApprovedRun): WorkflowStartResult => {
+      started.push(approved);
+      return {
+        ok: true,
+        view: { id: 'task-1', instruction: 'x', state: 'running', steps: [], startedAt: NOW },
+      };
+    }),
+    recordOf: vi.fn(() => null),
+    cancelWorkflow: vi.fn(() => true),
+    captureChanged: vi.fn(),
+    current: vi.fn(() => null),
+  };
+  const handlers = new Map<string, Handler>();
+  const router = {
+    handle: (channel: string, handler: Handler) => {
+      handlers.set(channel, handler);
+    },
+  };
+  const call = (channel: string, input?: unknown, role = 'settings'): unknown => {
+    const handler = handlers.get(channel);
+    if (!handler) throw new Error(`no handler for ${channel}`);
+    return handler(input, { role, sender: { id: 1 } });
+  };
+  return { workflows, mode, files, views, windows, told, manager, router, handlers, call, started };
+}
+
+const attached = (world: ReturnType<typeof make>) => {
+  world.workflows.attach({ manager: world.manager as never, toolbox: commandToolbox() });
+  world.workflows.handle(world.router as never);
+};
+
+describe('what the Queen is given', () => {
+  it('is the switch as it is when it is asked, and the digest of a workflow as every other part works it out', () => {
+    const w = make();
+    expect(w.workflows.forQueen.enabled()).toBe(true);
+    w.mode.enabled = false;
+    expect(w.workflows.forQueen.enabled()).toBe(false);
+    const workflow = workflowOf(1);
+    expect(w.workflows.forQueen.digestOf(workflow)).toBe(workflowDigest(workflow, sha256));
+  });
+
+  it('is a way to the history for a run that begins now and is over later: the record is kept when it is handed in', async () => {
+    const w = make();
+    const record = w.workflows.forQueen.recording?.();
+    expect(record).not.toBeNull();
+    record?.(inputOf(1));
+    await flush();
+    expect(w.workflows.history.view().runs).toHaveLength(1);
+    expect(w.workflows.history.view().runs[0]).toMatchObject(inputOf(1));
+    expect(w.files.text('workflow-history.json')).toBe(
+      historyText([w.workflows.history.view().runs[0]]),
+    );
+  });
+
+  it.each([
+    ['the history is off', { history: false }],
+    ['a private session is on', { isPrivate: true }],
+  ] as const)('is nothing for a run when %s, and nothing is written', async (_what, change) => {
+    const w = make(change);
+    expect(w.workflows.forQueen.recording?.()).toBeNull();
+    await flush();
+    expect(w.workflows.history.view().runs).toHaveLength(0);
+    expect(w.files.text('workflow-history.json')).toBeNull();
+  });
+});
+
+describe('the stages', () => {
+  it('answers no channel before the Queen is made, and says so, and answers the three of them after', () => {
+    const w = make();
+    expect(() => w.workflows.handle(w.router as never)).toThrow(/before the Queen was made/);
+    expect(w.handlers.size).toBe(0);
+    attached(w);
+    expect([...w.handlers.keys()].sort()).toEqual([
+      'workflows:run',
+      'workflows:saveTask',
+      'workflows:view',
+    ]);
+  });
+
+  it('keeps the page from being told anything before the Queen is made: there is no view to tell', async () => {
+    const w = make();
+    await w.workflows.store.save(workflowOf(1));
+    w.workflows.modeChanged();
+    expect(w.views).toEqual([]);
+  });
+});
+
+describe('the channels, over the real store and window', () => {
+  it('list what is kept, and run it on the yes of the user in the window, through the manager, with the digest that was shown', async () => {
+    const w = make();
+    attached(w);
+    const saved = await w.workflows.store.save(workflowOf(1));
+    if (saved.outcome !== 'saved') throw new Error('not saved');
+    expect(w.call('workflows:view')).toMatchObject({
+      state: 'ready',
+      workflows: [{ id: saved.id, name: 'Workflow 1', stepCount: 1, params: [] }],
+      confirming: false,
+    });
+    const run = w.call('workflows:run', { id: saved.id, values: {} }) as Promise<unknown>;
+    await flush();
+    expect(w.windows.opened).toHaveLength(1);
+    expect(w.windows.opened[0]?.page.detail).toContain('| Open app-1');
+    expect(w.manager.startWorkflow).not.toHaveBeenCalled();
+    w.windows.press(0, true);
+    await expect(run).resolves.toEqual({ ok: true, taskId: 'task-1' });
+    expect(w.started[0]).toMatchObject({ workflowId: saved.id, digest: saved.digest });
+  });
+
+  it('refuse a run with the switch off, with no window', async () => {
+    const w = make({ enabled: false });
+    attached(w);
+    await expect(
+      w.call('workflows:run', { id: 'wf-000001', values: {} }) as Promise<unknown>,
+    ).resolves.toEqual({ ok: false, reason: 'off' });
+    expect(w.windows.opened).toHaveLength(0);
+  });
+});
+
+describe('what the page is told', () => {
+  it('is the view, when a workflow is kept, when a window opens and when it is closed, and not before', async () => {
+    const w = make();
+    attached(w);
+    await w.workflows.store.save(workflowOf(1));
+    await flush();
+    const afterSave = w.views.length;
+    expect(afterSave).toBeGreaterThan(0);
+    expect(w.views.at(-1)?.workflows).toHaveLength(1);
+    const saved = w.workflows.store.list()[0];
+    const run = w.call('workflows:run', { id: saved?.id, values: {} }) as Promise<unknown>;
+    await flush();
+    expect(w.views.at(-1)?.confirming).toBe(true);
+    w.windows.press(0, false);
+    await run;
+    expect(w.views.at(-1)?.confirming).toBe(false);
+  });
+
+  it('is told again, as the view stands, on every change of the mode, and is not changed by a page that cannot be told', () => {
+    const w = make();
+    attached(w);
+    const before = w.views.length;
+    w.mode.isPrivate = true;
+    w.workflows.modeChanged();
+    expect(w.views.length).toBe(before + 1);
+    expect(w.views.at(-1)).toMatchObject({ private: true });
+    w.told.throws = true;
+    w.mode.isPrivate = false;
+    expect(() => w.workflows.modeChanged()).not.toThrow();
+    expect(w.views.at(-1)).toMatchObject({ private: false });
+  });
+});
+
+describe('the mode', () => {
+  it('is told to the store, the history and the manager at every change, whichever way it was made, and closes the window that is open', async () => {
+    const w = make();
+    attached(w);
+    const saved = await w.workflows.store.save(workflowOf(1));
+    if (saved.outcome !== 'saved') throw new Error('not saved');
+    const store = vi.spyOn(w.workflows.store, 'modeChanged');
+    const history = vi.spyOn(w.workflows.history, 'modeChanged');
+    const run = w.call('workflows:run', { id: saved.id, values: {} }) as Promise<unknown>;
+    await flush();
+    w.mode.enabled = false;
+    w.workflows.modeChanged();
+    expect(w.windows.opened[0]?.signal.aborted).toBe(true);
+    await expect(run).resolves.toEqual({ ok: false, reason: 'changed' });
+    expect(store).toHaveBeenCalledTimes(1);
+    expect(history).toHaveBeenCalledTimes(1);
+    expect(w.manager.captureChanged).toHaveBeenCalledTimes(1);
+    expect(w.manager.cancelWorkflow).toHaveBeenCalledTimes(1);
+    expect(w.manager.startWorkflow).not.toHaveBeenCalled();
+  });
+
+  it('is told to the store and the history before the Queen is made, as well', () => {
+    const w = make();
+    const store = vi.spyOn(w.workflows.store, 'modeChanged');
+    const history = vi.spyOn(w.workflows.history, 'modeChanged');
+    w.workflows.modeChanged();
+    expect(store).toHaveBeenCalledTimes(1);
+    expect(history).toHaveBeenCalledTimes(1);
+  });
+
+  it('is a stop that closes the window and says how many it closed', async () => {
+    const w = make();
+    expect(w.workflows.stopped()).toBe(0);
+    attached(w);
+    expect(w.workflows.stopped()).toBe(0);
+    const saved = await w.workflows.store.save(workflowOf(1));
+    if (saved.outcome !== 'saved') throw new Error('not saved');
+    const run = w.call('workflows:run', { id: saved.id, values: {} }) as Promise<unknown>;
+    await flush();
+    expect(w.workflows.stopped()).toBe(1);
+    expect(w.windows.opened[0]?.signal.aborted).toBe(true);
+    await expect(run).resolves.toMatchObject({ ok: false });
+  });
+
+  // c-sec 142849 F1 [P1]: the assistant gives "forget that" to the memory unless something is under way that the stop would end; the window of a workflow is such a thing, and it said nothing.
+  it('says that a window is open from the moment it is shown until it is answered', async () => {
+    const w = make();
+    expect(w.workflows.confirming()).toBe(false);
+    attached(w);
+    const saved = await w.workflows.store.save(workflowOf(1));
+    if (saved.outcome !== 'saved') throw new Error('not saved');
+    expect(w.workflows.confirming()).toBe(false);
+    const run = w.call('workflows:run', { id: saved.id, values: {} }) as Promise<unknown>;
+    await flush();
+    expect(w.workflows.confirming()).toBe(true);
+    w.windows.press(0, false);
+    await run;
+    expect(w.workflows.confirming()).toBe(false);
+  });
+
+  it('says that no window is open once a stop has closed it', async () => {
+    const w = make();
+    attached(w);
+    const saved = await w.workflows.store.save(workflowOf(1));
+    if (saved.outcome !== 'saved') throw new Error('not saved');
+    const run = w.call('workflows:run', { id: saved.id, values: {} }) as Promise<unknown>;
+    await flush();
+    expect(w.workflows.confirming()).toBe(true);
+    w.workflows.stopped();
+    expect(w.workflows.confirming()).toBe(false);
+    await run;
+  });
+});

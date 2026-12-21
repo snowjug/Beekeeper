@@ -8,6 +8,7 @@ export const STOP_OPERATIONS = {
   speech: 'speech',
   commands: 'commands',
   memory: 'memory',
+  workflows: 'workflows',
   doctor: 'doctor',
 } as const;
 

@@ -99,6 +99,33 @@ architecture is built around "renderers cannot do anything the main process has 
   already kept reads nothing, and it tries that removal too. A change that waits for a program that has the file open is asked again, right before the file is put
   in place, whether a private session is on: one that began meanwhile is not saved over (the file is not replaced, the temporary file is removed, and the answer
   is that this is a private session).
+- **Workflows are off until you turn them on, are confirmed in a window of Windows that no page can press, and are kept as plain text.** The steps that a
+  task did can be kept as a workflow, with the button **Keep as a workflow** on the card of a task of the Queen that went well (the main process kept a record
+  of the task only if workflows were on when it began; a change of the switch or of the private session while it ran lets that record go), and run with **Run**
+  in Settings > Workflows. Each of them is a native message box of the operating system that the main process opens (Electron `dialog.showMessageBox`, over the
+  window that asked, so that it cannot be clicked past), with Cancel as the default button, as the button that Esc presses and as the close box: the answer is yes
+  only for the other button, in every page of a series, and a yes that arrives after the window was closed by a stop, a private session, the switch or a change
+  of the workflow is a no (`Confirmer`: one question is open at a time for the whole app, and a second one is answered `busy` with nothing shown; the signal of
+  the window closes it). The text of the window is made in the main process from a review of the one frozen copy of the workflow (`reviewWorkflow`: what each
+  step does is what the plan of its tool says, never what the workflow says of itself, and a summary that does not fit its line is a step that is not run), and
+  everything that a workflow, a page or a model wrote is on lines that begin with `| ` (nothing hidden, no tab, a line break of the writer on a line of its own,
+  lines of at most 64 characters, broken by character), so that a value cannot forge a heading or the line that asks to run. Nothing is cut: a review is shown over
+  as many pages as it takes (16 lines each), and one that would take more than twelve is not confirmed, and so is not run or kept. After the last page, in the
+  same turn and with nothing to wait for, the mode, the generation of the store and the digest of the workflow are compared with what was shown, and the
+  approval is issued, redeemed and handed to the manager, which holds the one slot (`WorkflowService.run`): a workflow that was deleted or cleared, a private
+  session that began and ended, the switch turned off or a stop while the window was open is not run. Every step passes the same gate as any task's step, under the
+  ceiling of its workflow; the audit log says the id of the workflow and "Workflow step 3: set_volume", and the history of the runs (off until you turn it on, never in
+  a private session) is the id and the digest of the workflow, when the run began, how long it took, how it ended and how each step went, in words of closed lists,
+  and ids, and nothing that a step said or was given. A step is only one of a list of fifteen tools (an app, a site, a search, a video, a page of Windows Settings, the
+  volume, the brightness, dark mode, a timer, an alarm, a reminder, a note, a sum, a conversion and the time), each with the riskiest request that it may make.
+  The settings window, if a page in it were taken over, could list the summaries (the name, what it is for, the number of steps and what each parameter asks for, never a
+  step or a value), turn the switches of the workflows on and off as it can any setting, and ask for a run: the window of Windows still asks, and it holds none of what the page
+  said. It cannot keep a task (the button is the assistant's, and names only the card), read a step, or make a draft. Every channel of the workflows answers a refused
+  payload and a failure with one fixed sentence, never the validator's line or the message of the failure. What is limited: the files (`%APPDATA%\Beekeeper\workflows\`
+  `workflows.json`, up to 100 workflows and 8 MB, and `workflow-history.json`, 200 runs) are plain JSON, validated on load, and are not sealed as the memory is, so a
+  note that holds a secret is a secret in a file that anyone who can read your profile can read; a stop ends the run and closes the window, and cannot undo a call that
+  Windows already took; "my browser" is the browser that Beekeeper remembers when the step runs, and the review says so; and a page that was taken over could send
+  what it reads (the summaries) out through `app:openExternal` or `app:log` as it could any text that it shows.
 - **A document of the program (the settings, the notes, the history, the timers) is never left cut off, and what the user kept is not taken for a bad file.**
   Every write is made whole to a file of its own and put in place by a rename that is tried again while Windows or an antivirus has the old file open. The
   write at the end of the program is a file of its own as well (`<file>.exit.tmp`): a disk that fills up leaves the file that was there, and an older save that is
@@ -242,8 +269,8 @@ architecture is built around "renderers cannot do anything the main process has 
   opens while it listens ends it. The one exception is a stop: a complete request to stop (`stop`, `cancel`, `never mind`, the
   words that the `stop` command takes, read as it reads them: capitals, a full stop, "please" and "Hey Beekeeper" do not matter) is
   the stop of the user and no answer. It is sent as the request `stop` (and not as the words that were said, which the memory could
-  take as well: `forget that`), so that the emergency stop runs and ends the task, and the question
-  stays on its card; what says more than that (`stop at the second one`, `close the window`) is still the answer. A stop that the
+  take as well: `forget that`), so that the emergency stop runs and ends the task: the card of the task stays, headed Stopped, and the question is withdrawn from it (the task is over, so there is no question to answer);
+  what says more than that (`stop at the second one`, `close the window`) is still the answer. A stop that the
   recognizer hears wrongly is an answer. The Hindi and Hinglish stop words (`रुको`, `बस करो`, `chup ho jao`) are a stop too, and so are they with the
   polite and colloquial words that the commands set aside beside them (`रुको जी`, `रुक जाइए`, `अरे यार रुको`). Whether words are a stop is asked of the commands
   and not of a list that the bar keeps beside them (`assistant:readsAsStop`, answered by the assistant service through the Hindi pipeline and the engine that run the stop), so that a
@@ -522,6 +549,13 @@ architecture is built around "renderers cannot do anything the main process has 
   the doctor picked by a figure is not a program that you named. The audit log says what kind of step
   it was in fixed words and never names the program. What was found is kept in memory for the task and forgotten when it ends, when the doctor is switched off and
   when Beekeeper ends.
+- **The check of the network says words and numbers, and sends nothing.** `resources/scripts/doctor-network.ps1` reads what Windows already knows (the network interfaces of
+  .NET, the answer of the network list manager that Windows keeps for its own icon, and the proxy values of the user in the registry) and sends no packet and no request. It takes
+  no argument (it refuses one), and what it prints is a word of a closed list for each thing (the kind of adapter, whether it has an address that a network gave, a way out, whose name
+  servers it uses, what Windows says that it reaches, the kind of proxy) and a speed: the name of an adapter, the name of a network, an address, the name of a server and the text of a
+  proxy setting are read to be told apart and are never printed, and the schema that holds the reply has no field that could carry them (a field that is not named makes the reply
+  no reading). It is the same step kind (`system.inspect`) and the same permission as the rest of the doctor's looks, takes no argument from a model and cannot be pointed at a host.
+  The probes of the internet (a ping, a lookup, a request) are not built; they will be a switch of their own, off by default.
 - **The screen engine is a program from outside, so it is pinned, checked and kept on a short leash.** Working the
   screen is done by DeskDive (open source, MIT or Apache-2.0), which you download once from its own GitHub release. The
   version and two SHA-256 sums (of the archive and of the program inside it) are part of Beekeeper: a download that

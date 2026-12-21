@@ -98,6 +98,11 @@ export interface TaskView {
   questionId?: number;
   /** The task has looked at the screen and is working it: the card says so for as long as the task goes on. */
   usingScreen?: boolean;
+  /**
+   * The task can be kept as a workflow: workflows were on when it was admitted, it went well, and it is not private. The card then has a button for it, which asks the main process (the card
+   * is named, and nothing else is sent): the draft is made there and the user is asked in a window of Windows. It says that a record of the task is kept, not that a draft can be made.
+   */
+  saveable?: true;
   startedAt: number;
   endedAt?: number;
 }
