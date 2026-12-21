@@ -4,7 +4,7 @@
  */
 import { win32 } from 'node:path';
 import { folderStaysInside, inside, sameFile, samePath, type Places } from './guard';
-import type { UndoJournal } from './journal';
+import type { JournalOrigin, UndoJournal } from './journal';
 import type { FileOpsPort } from './ports';
 import type { FilePlan, RecordedMove, UndoBatch } from './types';
 
@@ -30,14 +30,16 @@ export interface Applied {
 }
 
 /**
- * Applies the plan, whose folder has been looked at already (`rootReal` is where it is). `no-record` when the record could not be written, in which case nothing was moved; `stopped` when a
- * stop came before anything was. It never throws what a disk throws before the record is written, and writes the record on the way out, whatever happened after.
+ * Applies the plan, whose folder has been looked at already (`rootReal` is where it is). `origin` is where the change was admitted (taken before anything was awaited): a change that came from a
+ * private session that has ended since is not begun. `no-record` when the record could not be written, in which case nothing was moved; `stopped` when a stop came before anything was. It
+ * never throws what a disk throws before the record is written, and writes the record on the way out, whatever happened after.
  */
 export async function applyOrganizePlan(
   env: ApplyEnv,
   plan: FilePlan,
   rootReal: string,
   signal: AbortSignal,
+  origin: JournalOrigin,
 ): Promise<Applied | 'no-record' | 'stopped'> {
   const { ops, journal } = env;
   /** The last word before anything on the disk is changed: no stop, and no reason to hold. It is asked right before each call that changes the disk, never before something that is awaited. */
@@ -64,7 +66,7 @@ export async function applyOrganizePlan(
     moves: recorded,
     state: 'applying',
   };
-  if (!(await journal.begin(batch))) return 'no-record';
+  if (!(await journal.begin(batch, origin))) return 'no-record';
 
   let moved = 0;
   let failed = 0;
