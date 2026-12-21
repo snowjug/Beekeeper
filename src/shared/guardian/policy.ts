@@ -4,7 +4,7 @@
  * and the gate) and by the settings window (the Guardian page).
  */
 import { z } from 'zod';
-import type { Capability, Risk } from './actions';
+import { RISKS, type Capability, type Risk } from './actions';
 import { asMatched } from './text';
 
 /** From the most cautious to the most independent. The default is "ask". */
@@ -283,6 +283,11 @@ const requestShape = {
    * is not asked about and is not done (`too-long-to-show`). A detail that is only more about the step (a place that a look-up sends, a command line) is cut to fit.
    */
   detailIsWhole: z.literal(true).optional(),
+  /**
+   * The highest risk that the step may be decided at: a step of a workflow runs under the `maxRisk` that the workflow gave it, and a step whose decided risk is above it is
+   * refused (`above-the-ceiling`) and audited before anyone is asked, whatever the policy would have said of it. A refusal that the policy gives for another reason is kept.
+   */
+  ceiling: z.enum(RISKS).optional(),
   target: ActionTargetSchema.optional(),
 };
 
@@ -336,6 +341,8 @@ export const DECISION_MESSAGES = {
   'invalid-request': 'The request was malformed, so it was dropped.',
   'too-long-to-show':
     'This step carries more text than a question can show whole, so Beekeeper did not ask and did not do it. Say it again with a shorter text.',
+  'above-the-ceiling':
+    'This step is riskier than the workflow allows it to be, so Beekeeper did not ask and did not do it.',
   'audit-failed': 'The audit log could not be written, so Beekeeper did not act.',
 } as const;
 

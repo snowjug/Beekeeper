@@ -7,7 +7,7 @@
  */
 import { randomBytes } from 'node:crypto';
 import { failureForLog } from '@shared/failure';
-import type { ActionKind, Capability } from '@shared/guardian/actions';
+import { riskRank, type ActionKind, type Capability, type Risk } from '@shared/guardian/actions';
 import type { AuditRecord } from '@shared/guardian/audit';
 import {
   DECISION_MESSAGES,
@@ -44,6 +44,8 @@ export interface GateRequest {
   detail?: string;
   /** The detail is the whole of what the step does (the text of a note): see `GateRequestSchema`. */
   detailIsWhole?: true;
+  /** The highest risk that the step may be decided at (a step of a workflow): see `GateRequestSchema`. */
+  ceiling?: Risk;
   target?: ActionTarget;
 }
 
@@ -393,7 +395,14 @@ class Task implements GuardTask {
       taskId: this.taskId,
     };
 
-    const decision = this.decide(action);
+    const decided = this.decide(action);
+    // A step of a workflow runs under the ceiling that the workflow gave it: what the policy would allow or ask about, above that risk, is refused here, before anyone is asked.
+    // A refusal that the policy already gives keeps its own reason.
+    const overCeiling =
+      decided.verdict !== 'deny' &&
+      action.ceiling !== undefined &&
+      riskRank(decided.risk) > riskRank(action.ceiling);
+    const decision = overCeiling ? synthetic('above-the-ceiling', decided.risk) : decided;
     const audited = this.record({
       type: 'decision',
       kind: action.kind,

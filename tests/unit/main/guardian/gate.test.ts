@@ -674,6 +674,134 @@ describe('a step that needs the human', () => {
     expect(prompt?.detail).not.toContain('\u0000');
   });
 
+  // Phase 6 (HiveLearn), P6-C1: a step of a workflow runs under the ceiling that the workflow gave it (`maxRisk`). The ceiling is a field of the request that the gate itself holds the decided risk to, so that it
+  // binds every request that the step makes (the questions that a command asks for itself too), is audited like any decision, and is checked before anyone is asked.
+  describe('a step with a ceiling on its risk (a step of a workflow)', () => {
+    const open: GateRequest = {
+      kind: 'app.open',
+      summary: 'Open Notepad',
+      target: { app: 'notepad' },
+    };
+    const close: GateRequest = {
+      kind: 'app.close',
+      summary: 'Close Notepad',
+      target: { app: 'notepad' },
+    };
+
+    it('is refused when its risk is above its ceiling, though the policy would have let it run, and it is not done', async () => {
+      const { guardian, approvals, summary } = setup(allowNotepad);
+      const task = guardian.beginTask({ taskId: 't', actor: 'workflow' });
+      const execute = vi.fn(() => Promise.resolve('opened'));
+      expect(await task.run(open, execute)).toMatchObject({ status: 'done' });
+      const result = await task.run({ ...open, ceiling: 'observe' }, execute);
+      expect(result).toMatchObject({
+        status: 'denied',
+        decision: { verdict: 'deny', code: 'above-the-ceiling', risk: 'low' },
+      });
+      expect(execute).toHaveBeenCalledTimes(1);
+      expect(approvals.asked).toHaveLength(0);
+      expect(summary().slice(-1)).toEqual(['decision app.open deny above-the-ceiling']);
+    });
+
+    it('is refused when its risk is above its ceiling, though the policy would have asked about it, and nobody is asked', async () => {
+      const { guardian, approvals } = setup();
+      const task = guardian.beginTask({ taskId: 't', actor: 'workflow' });
+      const result = await task.authorize({ ...close, ceiling: 'low' });
+      expect(result).toMatchObject({
+        status: 'denied',
+        decision: { code: 'above-the-ceiling', risk: 'high' },
+      });
+      expect(approvals.asked).toHaveLength(0);
+    });
+
+    it.each([
+      ['at its ceiling', 'low'],
+      ['under its ceiling', 'critical'],
+    ] as const)(
+      'is decided as it is without a ceiling when its risk is %s',
+      async (_where, ceiling) => {
+        const { guardian } = setup(allowNotepad);
+        const task = guardian.beginTask({ taskId: 't', actor: 'workflow' });
+        const plain = await task.authorize(open);
+        const bounded = await task.authorize({ ...open, ceiling });
+        expect(plain).toMatchObject({ status: 'allowed', approvedBy: 'policy' });
+        expect(bounded).toEqual(plain);
+      },
+    );
+
+    it('asks as it would have asked, when its risk is at its ceiling', async () => {
+      const { guardian, approvals } = setup();
+      approvals.autoAnswer = 'declined';
+      const task = guardian.beginTask({ taskId: 't', actor: 'workflow' });
+      const result = await task.authorize({ ...close, ceiling: 'high' });
+      expect(result).toMatchObject({ status: 'declined' });
+      expect(approvals.asked).toHaveLength(1);
+    });
+
+    it('keeps the reason that the policy refuses it for: a ceiling does not replace a refusal that was there', async () => {
+      const { guardian } = setup({ autonomy: 'suggest' });
+      const task = guardian.beginTask({ taskId: 't', actor: 'workflow' });
+      const result = await task.authorize({ ...open, ceiling: 'observe' });
+      expect(result).toMatchObject({ status: 'denied', decision: { code: 'suggest-only' } });
+      const protectedFile: GateRequest = {
+        kind: 'file.write',
+        summary: 'Write a file',
+        target: { path: `${PROTECTED[0] ?? ''}\\settings.json` },
+        ceiling: 'observe',
+      };
+      expect(
+        await guardian.beginTask({ taskId: 'u', actor: 'workflow' }).authorize(protectedFile),
+      ).toMatchObject({
+        status: 'denied',
+        decision: { code: 'protected-path' },
+      });
+    });
+
+    it('is audited as any decision is, with the risk that was decided, and the words that the step gives for the log', async () => {
+      const { guardian, entries } = setup(allowNotepad);
+      const task = guardian.beginTask({ taskId: 't', actor: 'workflow' });
+      await task.authorize({ ...open, ceiling: 'observe', audit: 'Workflow step 2: open_app' });
+      const line = entries().at(-1);
+      expect(line).toMatchObject({
+        type: 'decision',
+        kind: 'app.open',
+        verdict: 'deny',
+        code: 'above-the-ceiling',
+        risk: 'low',
+        summary: 'Workflow step 2: open_app',
+        actor: 'workflow',
+      });
+    });
+
+    it('is refused as malformed when the ceiling is not a risk of the scale', async () => {
+      const { guardian } = setup(allowNotepad);
+      const task = guardian.beginTask({ taskId: 't', actor: 'workflow' });
+      for (const ceiling of ['huge', '', 3, null]) {
+        const result = await task.authorize({ ...open, ceiling } as unknown as GateRequest);
+        expect(result).toMatchObject({ status: 'denied', decision: { code: 'invalid-request' } });
+      }
+    });
+
+    it('is not done when the refusal cannot be written down, and the answer is the one of every step that cannot be', async () => {
+      const { guardian, storage } = setup(allowNotepad);
+      const task = guardian.beginTask({ taskId: 't', actor: 'workflow' });
+      storage.failNextAppend = true;
+      const execute = vi.fn(() => Promise.resolve(1));
+      const result = await task.run({ ...open, ceiling: 'observe' }, execute);
+      expect(result).toMatchObject({ status: 'denied', decision: { code: 'audit-failed' } });
+      expect(execute).not.toHaveBeenCalled();
+    });
+
+    it('tells the model or the user why, in words of its own', async () => {
+      const { guardian } = setup(allowNotepad);
+      const task = guardian.beginTask({ taskId: 't', actor: 'workflow' });
+      const result = await task.authorize({ ...open, ceiling: 'observe' });
+      expect(result).toMatchObject({
+        decision: { message: expect.stringContaining('riskier') as string },
+      });
+    });
+  });
+
   // p5 delta code review, #10 (P1): the question cut the middle of a long text to fit under what Guardian itself says (600 characters in all), and a note of 980 characters with an address in the middle was saved
   // when the user clicked Allow on a question that did not show it. A step that says that its detail is the whole of what it does (a note) is not asked about when the question cannot show it whole: it is not done.
   describe('a step whose detail is all of what it does', () => {
