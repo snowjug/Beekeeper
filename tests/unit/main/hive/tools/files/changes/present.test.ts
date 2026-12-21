@@ -113,6 +113,52 @@ describe('the lines that say what a plan would do', () => {
     );
     expect(shownText(long, 60).length).toBeLessThan(long.length);
   });
+
+  it.each([
+    '![](x)',
+    '[Invoices](Tax)',
+    '`ticks`',
+    '``',
+    'www.example.com',
+    '# heading',
+    '1. item',
+    '+ item',
+    '_under_score_',
+    '~~gone~~',
+    '&lt;b&gt;x&lt;b&gt;',
+    '**loud**',
+    '[x](y)'.repeat(20),
+    '',
+  ])('shows the folder %j of a rule as text, in a code span, and not as markup', (name) => {
+    const plan = planOf([{ name, count: 1 }]);
+    expect(planLines(plan)).toBe(
+      `- ${codeSpan(shownText(name, 60))} · 1 file · new folder: ${codeSpan(shownText(`${name.toLowerCase()}-1.dat`, 60))}`,
+    );
+  });
+
+  it('keeps the folders that the engine makes bold: the kinds, the months, and a kind that is named for the sorted folder', () => {
+    const lines = planLines(
+      planOf([
+        { name: 'Documents', count: 3 },
+        { name: '2026-11', count: 2 },
+        { name: 'Downloads (sorted)', count: 1 },
+        { name: 'Zażółć gęślą', count: 1 },
+      ]),
+    ).split('\n');
+    expect(lines.map((line) => line.slice(0, line.indexOf(' ·')))).toEqual([
+      '- **Documents**',
+      '- **2026-11**',
+      '- **Downloads (sorted)**',
+      '- **Zażółć gęślą**',
+    ]);
+  });
+
+  it('cuts the name of a folder that is long, and shows it as text', () => {
+    const name = 'x'.repeat(80);
+    const shown = planLines(planOf([{ name, count: 1 }])).split(' ·')[0];
+    expect(shown).toBe(`- **${shownText(name, 60)}**`);
+    expect(shownText(name, 60).length).toBeLessThan(name.length);
+  });
 });
 
 describe('what is left where it is, in words', () => {

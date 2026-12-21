@@ -10,7 +10,7 @@
  */
 import { win32 } from 'node:path';
 import type { DownloadRule } from '@shared/hive/tools/downloadRules';
-import { applyOrganizePlan, undoBatch, type Applied, type Undone } from './apply';
+import { applyOrganizePlan, undoBatch, type Applied, type ApplyEnv, type Undone } from './apply';
 import { checkRoot, samePath, type Places } from './guard';
 import type { UndoJournal } from './journal';
 import type { Strategy } from './organize';
@@ -158,9 +158,10 @@ export function createFileChanges(deps: FileChangesDeps): FileChanges {
   const message = (error: unknown): string =>
     error instanceof Error ? error.message.slice(0, 160) : 'The disk said no.';
 
-  const applyEnv = {
+  const applyEnv: ApplyEnv = {
     ops,
     journal: deps.journal,
+    places: deps,
     now: deps.now,
     newId: deps.newId,
     hold: deps.hold,
@@ -210,6 +211,7 @@ export function createFileChanges(deps: FileChangesDeps): FileChanges {
             maxMoves: deps.limits?.moves ?? MAX_MOVES,
             maxLooked: deps.limits?.looked ?? MAX_LOOKED,
             rules,
+            places: deps,
           },
           root,
           checked.real,
@@ -297,7 +299,7 @@ export function createFileChanges(deps: FileChangesDeps): FileChanges {
           }
           let restored = 0;
           try {
-            const undone = await undoBatch({ ...applyEnv, places: deps }, batch, signal);
+            const undone = await undoBatch(applyEnv, batch, signal);
             restored = undone.restored;
             return { ok: true, ...undone };
           } finally {
