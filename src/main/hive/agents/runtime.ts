@@ -461,9 +461,16 @@ export class AgentRuntime {
     counted.delegations += 1;
     const number = (counted.counts.get(role.id) ?? 0) + 1;
     counted.counts.set(role.id, number);
-    // What a model wrote is looked at for orders before it is handed on, as everything that a model writes may be: a finding taints the whole request.
-    const note = singleLine(stripHidden(draft.note), MAX_NOTE_CHARS);
-    run.task.observe(note, { source: 'tool', label: 'the planner\u2019s note', maxChars: 0 });
+    // What a model wrote is looked at for orders before it is handed on, as everything that a model writes may be: a finding taints the whole request. The words that are handed on are the
+    // note with its passwords and card numbers hidden, when the user asked for that: they go to another model.
+    const written = singleLine(stripHidden(draft.note), MAX_NOTE_CHARS);
+    const looked = run.task.observe(written, {
+      source: 'tool',
+      label: 'the planner\u2019s note',
+      maxChars: 0,
+    });
+    const note =
+      looked.hidden === undefined ? written : singleLine(looked.hidden.text, MAX_NOTE_CHARS);
     run.onDelegated?.();
     return {
       role,

@@ -230,7 +230,7 @@ never saved; the text is scanned for instructions meant for the assistant like a
 never treated as one.
 
 With **Hide passwords and card numbers from tasks** on (Settings > Guardian > What agents read; off until you switch it on),
-what a task reads (the words of a window, a note, a file name, what another bee found) has its passwords, card numbers,
+what a task reads (the words of a window, a note, a file name, what another bee found), what the planner writes to a bee, and the memories that the planner is given, have their passwords, card numbers,
 keys and ID numbers replaced by a label such as `[card number hidden]` before any model sees it, so that a model in the
 cloud is not given them by the text of a window or a note. It looks only at text: a picture of the screen is not changed,
 and e-mail addresses and phone numbers stay as they are. The audit log says how many values were hidden, never which.

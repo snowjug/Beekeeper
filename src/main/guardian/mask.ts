@@ -1,8 +1,8 @@
 /**
  * Passwords, card numbers, keys and ID numbers in what a task reads (GU-07). Everything that an agent reads and did not get from the user passes through `Task.observe` before a model sees it
- * (screen text, a note, a file name, what a bee answered); when the user switched on "Hide passwords and card numbers from tasks", the values that are found here are replaced by a label
- * that says what they were, and the scan for orders still reads the text as it was. The text on the screen and in the files is not changed, and what the user typed to the assistant is theirs
- * and is not touched.
+ * (screen text, a note, a file name, what a bee answered), and the words that the Queen writes to a bee and the memories that a model is given are held to the same: when the user switched on
+ * "Hide passwords and card numbers from tasks", the values that are found here are replaced by a label that says what they were, and the scan for orders still reads the text as it was. The
+ * text on the screen and in the files is not changed, and what the user typed to the assistant is theirs and is not touched.
  *
  * It finds only what is hardly ever meant for a model: a number that passes the checksum of a card of a known kind, a key of a known shape, a value after the name of a password, an IBAN
  * whose check is right, a number of an ID. It leaves addresses and phone numbers alone (a task needs them: "e-mail Priya"), and it leans towards leaving a value than towards hiding a word.
@@ -40,14 +40,53 @@ interface Range {
   end: number;
 }
 
-/** One pass over the text: the text with one sort of value replaced, calling `hide` for each value that was found. */
-type Pass = (text: string, hide: (kind: HiddenKind) => string) => string;
+type Hide = (kind: HiddenKind) => string;
 
-/** The most characters of the body of a private key that are hidden with its first line, when its last line is not there. */
+/** One pass over the text: the text with one sort of value replaced, calling `hide` for each value that was found. */
+type Pass = (text: string, hide: Hide) => string;
+
+/** The text with what a pattern finds replaced by what `make` says for it, or left as it is where `make` says null. */
+function rewrite(
+  text: string,
+  pattern: RegExp,
+  make: (found: RegExpExecArray) => string | null,
+): string {
+  let out = '';
+  let from = 0;
+  for (const found of text.matchAll(pattern)) {
+    const made = make(found);
+    if (made === null) continue;
+    out += `${text.slice(from, found.index)}${made}`;
+    from = found.index + found[0].length;
+  }
+  return from === 0 ? text : `${out}${text.slice(from)}`;
+}
+
+/** The most characters of the body of a private key that are looked at for its last line. */
 const MAX_KEY_CHARS = 8_000;
 
 const KEY_BEGINS = /-----BEGIN [A-Z0-9 ]{0,30}PRIVATE KEY(?: BLOCK)?-----/g;
 const KEY_BODY = /^[A-Za-z0-9+/=\s]*/;
+
+/** The private keys of a text: from the first line to its own last line (`END` of the same kind), or, where that is missing, to the end of what reads as its body. */
+function hidePrivateKeys(text: string, hide: Hide): string {
+  let out = '';
+  let kept = 0;
+  for (const begin of text.matchAll(KEY_BEGINS)) {
+    if (begin.index < kept) continue;
+    const from = begin.index + begin[0].length;
+    const limit = Math.min(text.length, from + MAX_KEY_CHARS);
+    const footer = begin[0].replace('BEGIN', 'END');
+    const last = text.indexOf(footer, from);
+    const stop =
+      last !== -1 && last < limit
+        ? last + footer.length
+        : from + (KEY_BODY.exec(text.slice(from, limit))?.[0].trimEnd().length ?? 0);
+    out += `${text.slice(kept, begin.index)}${hide('key')}`;
+    kept = stop;
+  }
+  return kept === 0 ? text : `${out}${text.slice(kept)}`;
+}
 
 /** Keys that have a shape of their own. */
 const KNOWN_KEYS: readonly RegExp[] = [
@@ -61,6 +100,13 @@ const KNOWN_KEYS: readonly RegExp[] = [
   /\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g,
 ];
 
+/** The kinds of credential that a header of authorization names before the credential. */
+const SCHEME = /^(?:bearer|basic|token|digest|negotiate)$/i;
+
+/** A header of authorization, whatever its credential: a short one is a credential all the same. */
+const AUTH_HEADER =
+  /\b(proxy-authorization|authorization)(["']?[ \t]*[:=][ \t]*)(?:(bearer|basic|token|digest|negotiate)[ \t]+)?(?!\[)([^\s"',;<>]+)/gi;
+
 const BEARER = /\b(bearer|basic)(\s+)[A-Za-z0-9._~+/=-]{20,}/gi;
 
 /** A password in an address: "postgres://user:secret@host". */
@@ -69,17 +115,28 @@ const ADDRESS_PASSWORD = /\b([a-z][a-z0-9+.-]{1,20}:\/\/[^\s/:@]+):([^\s/@]+)@/g
 const PASSWORD_NAME =
   'password|passwd|pwd|passphrase|passcode|pin(?: code)?|otp|one[- ]time (?:code|password)|cvv2?|cvc2?|security code';
 const KEY_NAME =
-  '(?:api|secret|access|auth|private|client|license|licence|product)[ _-]?(?:key|secret|token)|recovery (?:key|code|phrase)|seed phrase|secret|token';
-/** A name and what follows it after a colon or an equals sign, on the same line (the value must hold a letter or a digit, and is not one of our own labels). */
+  '(?:api|secret|access|auth|private|client|license|licence|product)[ _-]?(?:key|secret|token)|recovery (?:key|code)|secret|token';
+/** What is made of several words, which are one value: the words of a recovery phrase. */
+const PHRASE_NAME =
+  'recovery phrase|seed phrase|secret phrase|backup phrase|wallet phrase|mnemonic(?: phrase)?';
+const IS_A_PASSWORD = new RegExp(`^(?:${PASSWORD_NAME})$`, 'i');
+
+/**
+ * A name and what follows it after a colon or an equals sign, on the same line: the value is in quotes (and may hold spaces, and runs to the closing quote, or to the end of the line when
+ * there is none) or is a word that stops at a space, a quote, a sign of punctuation or the end of a tag, however long it is. A name stands in a longer one ("DB_PASSWORD", "dbPassword",
+ * "X-API-Key"), though not in a word ("spin", "secretary").
+ */
 const AFTER_A_NAME = new RegExp(
-  `\\b(${PASSWORD_NAME}|${KEY_NAME})(["']?[ \\t]*[:=][ \\t]*)(["']?)(?!\\[)(?=[^\\s"',;)}\\]]*[A-Za-z0-9])([^\\s"',;)}\\]]{3,100})`,
+  `(${PASSWORD_NAME}|${KEY_NAME})(["']?[ \\t]*[:=][ \\t]*)(?:(["'])((?:(?!\\3)[^\\n])+)(\\3)?|([^\\s"',;)}\\]<>]{3,}))`,
   'gi',
 );
-/** "the password is hunter2": a value that holds a digit, so that "the password is incorrect" is left as it is. */
-const SAID_PASSWORD = new RegExp(
-  `\\b(${PASSWORD_NAME})((?:[ \\t]+is|'s)[ \\t]+)(?=[^\\s"',;]*\\d)([^\\s"',;]{3,100})`,
+
+/** The name of a phrase and its words: the value goes to the end of the line or of the tag, as the words of it are the value (a phrase in quotes is hidden as it is quoted). */
+const AFTER_A_PHRASE_NAME = new RegExp(
+  `(${PHRASE_NAME})(["']?[ \\t]*[:=][ \\t]*)(?:(["'])((?:(?!\\3)[^\\n])+)(\\3)?|([^\\n<]{3,}))`,
   'gi',
 );
+
 /** What stands where a value does, and is not one. */
 const NOT_A_VALUE = new Set([
   'required',
@@ -101,13 +158,67 @@ const NOT_A_VALUE = new Set([
   'unknown',
 ]);
 
+/** "the password is hunter2", "the pin is \"4821\"": a value that holds a digit, so that "the password is incorrect" is left as it is. */
+const SAID_PASSWORD = new RegExp(
+  `\\b(${PASSWORD_NAME})((?:[ \\t]+is|'s)[ \\t]+)(?:"([^"\\n]+)"|\u201c([^\u201d\\n]+)\u201d|([^\\s"',;<>\u201c]{3,}))`,
+  'gi',
+);
+
+/** Whether a name that was found starts where a name may: not inside a word, though inside a longer name ("DB_PASSWORD") and at a hump of one in camel case ("dbPassword"). */
+function startsAName(text: string, at: number, name: string): boolean {
+  const before = text[at - 1];
+  if (before === undefined || !/[A-Za-z0-9]/.test(before)) return true;
+  return /[a-z0-9]/.test(before) && /[A-Z]/.test(name[0] ?? '');
+}
+
+/** The values that stand after the names that `pattern` finds, hidden to their end: a value that is quoted is hidden with its quotes kept. */
+function hideAfterNamesOf(pattern: RegExp, text: string, hide: Hide): string {
+  return rewrite(text, pattern, (found) => {
+    const [, name = '', sign = '', opener = '', quoted, closer = '', bare] = found;
+    if (!startsAName(text, found.index, name)) return null;
+    const value = quoted ?? bare ?? '';
+    if (
+      !/[A-Za-z0-9]/.test(value) ||
+      value.startsWith('[') ||
+      NOT_A_VALUE.has(value.toLowerCase())
+    ) {
+      return null;
+    }
+    return `${name}${sign}${opener}${hide(IS_A_PASSWORD.test(name) ? 'password' : 'key')}${closer}`;
+  });
+}
+
+const hideAfterNames: Pass = (text, hide) => hideAfterNamesOf(AFTER_A_NAME, text, hide);
+const hideAfterPhraseNames: Pass = (text, hide) =>
+  hideAfterNamesOf(AFTER_A_PHRASE_NAME, text, hide);
+
+function hideSaidPasswords(text: string, hide: Hide): string {
+  return rewrite(text, SAID_PASSWORD, (found) => {
+    const [, name = '', said = '', double, curly, bare] = found;
+    const value = double ?? curly ?? bare ?? '';
+    if (!/\d/.test(value) || value.startsWith('[')) return null;
+    if (double !== undefined) return `${name}${said}"${hide('password')}"`;
+    if (curly !== undefined) return `${name}${said}\u201c${hide('password')}\u201d`;
+    const tail = /[.!?)]+$/.exec(value)?.[0] ?? '';
+    return `${name}${said}${hide('password')}${tail}`;
+  });
+}
+
+function hideAuthorization(text: string, hide: Hide): string {
+  return rewrite(text, AUTH_HEADER, (found) => {
+    const [, name = '', sign = '', scheme, credential = ''] = found;
+    // A kind of credential on its own is a word and not a credential: what is there already hidden is left as it is.
+    if (scheme === undefined && SCHEME.test(credential)) return null;
+    return `${name}${sign}${scheme === undefined ? '' : `${scheme} `}${hide('key')}`;
+  });
+}
+
 /** The kinds of card that there are, by how the number begins: a number that no card begins with is not one. */
 const CARD_START = /^(?:4|5[0-8]|2[2-7]|3\d|6(?:011|4[4-9]|[25])|67)/;
 
 const SSN = /(?<![\d-])(?!000|666|9\d\d)\d{3}-(?!00)\d{2}-(?!0000)\d{4}(?![\d-])/g;
 /** Twelve digits in groups of four, the first not 0 or 1, as the number of an Aadhaar is written. */
 const AADHAAR = /(?<![\d-])(?<!\d[ -])[2-9]\d{3}[ -]\d{4}[ -]\d{4}(?!\d|[ -]\d)/g;
-const IBAN = /\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,3})?\b/g;
 
 function passesLuhn(digits: string): boolean {
   let sum = 0;
@@ -124,18 +235,8 @@ function passesLuhn(digits: string): boolean {
   return sum % 10 === 0;
 }
 
-/** Whether the letters and digits of an IBAN pass the check of the standard (the remainder of the number after division by 97 is 1). */
-function passesIban(compact: string): boolean {
-  if (compact.length < 15 || compact.length > 34) return false;
-  const moved = `${compact.slice(4)}${compact.slice(0, 4)}`;
-  let rest = 0;
-  for (const char of moved) {
-    const code = char.charCodeAt(0);
-    const value = code >= 65 ? String(code - 55) : char;
-    for (const digit of value) rest = (rest * 10 + (digit.charCodeAt(0) - 48)) % 97;
-  }
-  return rest === 1;
-}
+/** The sign that tells the groups of a number apart: a space, a dash, or a space that does not break a line (the narrow one too). */
+const GROUP = '[ \\-\\u00a0\\u202f]';
 
 /**
  * The ways that the number of a card is written, so that the digits of two numbers that stand side by side are never taken for one: groups of four (a tail of up to three more digits for the
@@ -143,19 +244,22 @@ function passesIban(compact: string): boolean {
  * What follows may not be a digit, nor a point or a comma that goes on with one ("3.5").
  */
 const CARD_SHAPES: readonly RegExp[] = [
-  /(?<!\d)\d{4}([ -]?)\d{4}\1\d{4}\1\d{4}\1\d{1,3}(?!\d|[.,]\d)/g,
-  /(?<!\d)\d{4}([ -]?)\d{4}\1\d{4}\1\d{4}(?!\d|[.,]\d)/g,
-  /(?<!\d)3[47]\d{2}([ -]?)\d{6}\1\d{5}(?!\d|[.,]\d)/g,
-  /(?<!\d)3[0689]\d{2}([ -]?)\d{6}\1\d{4}(?!\d|[.,]\d)/g,
-  /(?<!\d)\d{13,19}(?!\d|[.,]\d)/g,
-];
+  `(?<!\\d)\\d{4}(${GROUP}?)\\d{4}\\1\\d{4}\\1\\d{4}\\1\\d{1,3}(?!\\d|[.,]\\d)`,
+  `(?<!\\d)\\d{4}(${GROUP}?)\\d{4}\\1\\d{4}\\1\\d{4}(?!\\d|[.,]\\d)`,
+  `(?<!\\d)3[47]\\d{2}(${GROUP}?)\\d{6}\\1\\d{5}(?!\\d|[.,]\\d)`,
+  `(?<!\\d)3[0689]\\d{2}(${GROUP}?)\\d{6}\\1\\d{4}(?!\\d|[.,]\\d)`,
+  '(?<!\\d)\\d{13,19}(?!\\d|[.,]\\d)',
+].map((source) => new RegExp(source, 'g'));
 
 /** The numbers of cards in a text: a number written as a card's is, passes the check of the digits and begins as a card's does; the longest where one begins inside another. */
 function cardRanges(text: string): Range[] {
   const found: Range[] = [];
   for (const shape of CARD_SHAPES) {
-    for (const candidate of text.matchAll(shape)) {
-      const digits = candidate[0].replace(/[ -]/g, '');
+    shape.lastIndex = 0;
+    for (let candidate = shape.exec(text); candidate !== null; candidate = shape.exec(text)) {
+      // The next try begins one place on, and not where this one ended: a number that stands inside what was rejected (a year before it) is found all the same.
+      shape.lastIndex = candidate.index + 1;
+      const digits = candidate[0].replace(/\D/g, '');
       if (CARD_START.test(digits) && passesLuhn(digits)) {
         found.push({ start: candidate.index, end: candidate.index + candidate[0].length });
       }
@@ -172,40 +276,131 @@ function cardRanges(text: string): Range[] {
   return kept;
 }
 
-function replaceRanges(text: string, ranges: readonly Range[], label: () => string): string {
-  let out = text;
-  for (const range of [...ranges].sort((a, b) => b.start - a.start)) {
-    out = `${out.slice(0, range.start)}${label()}${out.slice(range.end)}`;
+/** How long an IBAN is, by the country that its first two letters name. A name that is not here is not the start of one. */
+const IBAN_LENGTH: Readonly<Record<string, number>> = {
+  AD: 24,
+  AE: 23,
+  AL: 28,
+  AT: 20,
+  AZ: 28,
+  BA: 20,
+  BE: 16,
+  BG: 22,
+  BH: 22,
+  BR: 29,
+  BY: 28,
+  CH: 21,
+  CR: 22,
+  CY: 28,
+  CZ: 24,
+  DE: 22,
+  DK: 18,
+  DO: 28,
+  EE: 20,
+  EG: 29,
+  ES: 24,
+  FI: 18,
+  FO: 18,
+  FR: 27,
+  GB: 22,
+  GE: 22,
+  GI: 23,
+  GL: 18,
+  GR: 27,
+  GT: 28,
+  HR: 21,
+  HU: 28,
+  IE: 22,
+  IL: 23,
+  IQ: 23,
+  IS: 26,
+  IT: 27,
+  JO: 30,
+  KW: 30,
+  KZ: 20,
+  LB: 28,
+  LC: 32,
+  LI: 21,
+  LT: 20,
+  LU: 20,
+  LV: 21,
+  MC: 27,
+  MD: 24,
+  ME: 22,
+  MK: 19,
+  MR: 27,
+  MT: 31,
+  MU: 30,
+  NL: 18,
+  NO: 15,
+  PK: 24,
+  PL: 28,
+  PS: 29,
+  PT: 25,
+  QA: 29,
+  RO: 24,
+  RS: 22,
+  SA: 24,
+  SC: 31,
+  SE: 24,
+  SI: 19,
+  SK: 24,
+  SM: 27,
+  ST: 25,
+  SV: 28,
+  TL: 23,
+  TN: 24,
+  TR: 26,
+  UA: 29,
+  VA: 22,
+  VG: 24,
+  XK: 20,
+};
+
+/** Whether the letters and digits of an IBAN pass the check of the standard (the remainder of the number after division by 97 is 1). */
+function passesIban(compact: string): boolean {
+  const moved = `${compact.slice(4)}${compact.slice(0, 4)}`;
+  let rest = 0;
+  for (const char of moved) {
+    const code = char.charCodeAt(0);
+    const value = code >= 65 ? String(code - 55) : char;
+    for (const digit of value) rest = (rest * 10 + (digit.charCodeAt(0) - 48)) % 97;
   }
-  return out;
+  return rest === 1;
 }
 
-/** The private keys of a text: from the first line to the last, or, where the last is missing, to the end of what reads as its body. */
-function hidePrivateKeys(text: string, hide: (kind: HiddenKind) => string): string {
-  let out = '';
-  let kept = 0;
-  for (const begin of text.matchAll(KEY_BEGINS)) {
-    if (begin.index < kept) continue;
-    const from = begin.index + begin[0].length;
-    const limit = Math.min(text.length, from + MAX_KEY_CHARS);
-    const last = text.indexOf('-----END ', from);
-    let stop: number;
-    if (last !== -1 && last < limit) {
-      const close = text.indexOf('-----', last + '-----END '.length);
-      stop = close === -1 ? limit : Math.min(close + '-----'.length, text.length);
-    } else {
-      stop = from + (KEY_BODY.exec(text.slice(from, limit))?.[0].length ?? 0);
+/** Groups of four after the first four, and what is left; whatever follows an IBAN (a code of a currency, a word) is part of the candidate, and is cut off by the length of the country. */
+const IBAN_CANDIDATE = /\b[A-Z]{2}\d{2}(?:[ \u00a0]?[A-Z0-9]{4}){2,8}(?:[ \u00a0]?[A-Z0-9]{1,3})?/g;
+
+function hideAccounts(text: string, hide: Hide): string {
+  return rewrite(text, IBAN_CANDIDATE, (found) => {
+    const written = found[0];
+    const compact = written.replace(/[ \u00a0]/g, '');
+    const length = IBAN_LENGTH[compact.slice(0, 2)];
+    if (length === undefined || length > compact.length || !passesIban(compact.slice(0, length))) {
+      return null;
     }
-    out += `${text.slice(kept, begin.index)}${hide('key')}`;
-    kept = stop;
-  }
-  return kept === 0 ? text : `${out}${text.slice(kept)}`;
+    // Where the IBAN ends in what was written (the spaces between its groups are not counted), and what follows it is not a part of the same word.
+    let seen = 0;
+    let end = 0;
+    for (const [at, char] of [...written].entries()) {
+      if (char === ' ' || char === '\u00a0') continue;
+      seen += 1;
+      if (seen === length) {
+        end = at + 1;
+        break;
+      }
+    }
+    if (/[A-Za-z0-9]/.test(written[end] ?? '')) return null;
+    return `${hide('account')}${written.slice(end)}`;
+  });
 }
 
 const PASSES: ReadonlyArray<Pass> = [
   hidePrivateKeys,
   (text, hide) =>
     KNOWN_KEYS.reduce((now, pattern) => now.replace(pattern, () => hide('key')), text),
+  hideAuthorization,
   (text, hide) =>
     text.replace(
       BEARER,
@@ -213,23 +408,18 @@ const PASSES: ReadonlyArray<Pass> = [
     ),
   (text, hide) =>
     text.replace(ADDRESS_PASSWORD, (_whole, start: string) => `${start}:${hide('password')}@`),
-  (text, hide) =>
-    text.replace(
-      AFTER_A_NAME,
-      (whole, name: string, sign: string, quote: string, value: string) => {
-        if (NOT_A_VALUE.has(value.toLowerCase())) return whole;
-        const kind = new RegExp(`^(?:${PASSWORD_NAME})$`, 'i').test(name) ? 'password' : 'key';
-        return `${name}${sign}${quote}${hide(kind)}`;
-      },
-    ),
-  (text, hide) =>
-    text.replace(SAID_PASSWORD, (_whole, name: string, said: string, value: string) => {
-      const tail = /[.!?)]+$/.exec(value)?.[0] ?? '';
-      return `${name}${said}${hide('password')}${tail}`;
-    }),
-  (text, hide) => replaceRanges(text, cardRanges(text), () => hide('card')),
-  (text, hide) =>
-    text.replace(IBAN, (whole) => (passesIban(whole.replace(/ /g, '')) ? hide('account') : whole)),
+  hideAfterNames,
+  hideAfterPhraseNames,
+  hideSaidPasswords,
+  (text, hide) => {
+    const ranges = cardRanges(text);
+    let out = text;
+    for (const range of [...ranges].sort((a, b) => b.start - a.start)) {
+      out = `${out.slice(0, range.start)}${hide('card')}${out.slice(range.end)}`;
+    }
+    return out;
+  },
+  hideAccounts,
   (text, hide) => text.replace(SSN, () => hide('id')).replace(AADHAAR, () => hide('id')),
 ];
 
@@ -237,7 +427,7 @@ const PASSES: ReadonlyArray<Pass> = [
 export function hideSensitive(text: string): Hidden {
   const hidden: Partial<Record<HiddenKind, number>> = {};
   let count = 0;
-  const hide = (kind: HiddenKind): string => {
+  const hide: Hide = (kind) => {
     hidden[kind] = (hidden[kind] ?? 0) + 1;
     count += 1;
     return LABELS[kind];

@@ -636,6 +636,55 @@ describe('the Queen’s run is told of a part', () => {
   });
 });
 
+// GU-07: what the planner writes to a bee is handed to another model, and with the switch on it has its passwords and card numbers hidden, as what the planner reads does.
+describe('the note that the planner hands to a bee, when the user asked for passwords and card numbers to be hidden', () => {
+  const NOTE = 'Find the weather. The password: hunter2 and the card 4111 1111 1111 1111.';
+
+  it('is given to the bee with them hidden, and the audit log says so without saying what', async () => {
+    const w = agentWorld({
+      guardian: { hideSecrets: true },
+      turns: [says('Paris is 18 degrees.')],
+    });
+
+    await w.delegate(w.ask('scout', NOTE), w.root.signal);
+
+    const briefing = textOf(w.requests[0]?.messages[2]);
+    expect(briefing).toContain(
+      'The password: [password hidden] and the card [card number hidden].',
+    );
+    expect(briefing).not.toContain('hunter2');
+    expect(briefing).not.toContain('4111');
+    const notes = w.audit
+      .recent(50)
+      .map((entry) => entry.note)
+      .filter((note) => note?.includes('hidden'));
+    expect(notes).toEqual(['tool: 2 values hidden (1 card number, 1 password) from the model']);
+  });
+
+  it('is given as it was while the switch is off', async () => {
+    const w = agentWorld({ turns: [says('Paris is 18 degrees.')] });
+
+    await w.delegate(w.ask('scout', NOTE), w.root.signal);
+
+    const briefing = textOf(w.requests[0]?.messages[2]);
+    expect(briefing).toContain('hunter2');
+    expect(briefing).toContain('4111 1111 1111 1111');
+  });
+
+  it('stays within its length when the labels make it longer than what it hid', async () => {
+    const w = agentWorld({ guardian: { hideSecrets: true }, turns: [says('Done.')] });
+    const note = 'SSN 123-45-6789 '.repeat(37).trim();
+    expect(note.length).toBeLessThan(600);
+
+    await w.delegate(w.ask('scout', note), w.root.signal);
+
+    const briefing = textOf(w.requests[0]?.messages[2]);
+    const labels = briefing.split('[ID number hidden]').length - 1;
+    expect(labels).toBeGreaterThan(20);
+    expect(labels).toBeLessThanOrEqual(26);
+  });
+});
+
 describe('how a bee thinks (AI-05)', () => {
   const part = (mode?: string, id = 'delegate-mode') => ({
     id,

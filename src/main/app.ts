@@ -354,6 +354,7 @@ export function bootstrap(mainDir: string): AppContext {
     enabled: () => settings.get().memory.enabled,
     readOnly: () => settings.get().guardian.readOnly,
     isPrivate: () => privateSession.isOn(),
+    hideSecrets: () => settings.get().guardian.hideSecrets,
     changed: (view) => windows.send('settings', 'memory:changed', view),
     newId: randomUUID,
     now: Date.now,
