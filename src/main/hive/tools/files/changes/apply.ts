@@ -3,7 +3,7 @@
  * leave a record of what they did that is written even when they are stopped.
  */
 import { win32 } from 'node:path';
-import { inside, sameFile, samePath } from './guard';
+import { folderStaysInside, inside, sameFile, samePath, type Places } from './guard';
 import type { UndoJournal } from './journal';
 import type { FileOpsPort } from './ports';
 import type { FilePlan, RecordedMove, UndoBatch } from './types';
@@ -168,9 +168,13 @@ export interface Undone {
   stoppedBy: 'stop' | 'hold' | null;
 }
 
-/** Puts back what the batch moved, the newest first, each file only if it is still the file that was moved and its old place is free. */
+/**
+ * Puts back what the batch moved, the newest first, each file only if it is still the file that was moved and its old place is free. The record is not trusted more than the disk: a
+ * file goes back only from a folder that is still a plain folder of the folder that was sorted (a junction put in the place of one would lead to another place, and a place that Guardian
+ * protects must stay untouched), and to the folder itself; what the record names anywhere else stays where it is.
+ */
 export async function undoBatch(
-  env: Pick<ApplyEnv, 'ops' | 'journal' | 'hold'>,
+  env: Pick<ApplyEnv, 'ops' | 'journal' | 'hold'> & { places: Places },
   batch: UndoBatch,
   signal: AbortSignal,
 ): Promise<Undone> {
@@ -178,6 +182,17 @@ export async function undoBatch(
   let restored = 0;
   let left = 0;
   let stoppedBy: Undone['stoppedBy'] = null;
+  /** Whether each folder that files are to be taken out of was looked at, and what came of it: once for each folder, however many files are in it. */
+  const folders = new Map<string, boolean>();
+  const stays = async (folder: string): Promise<boolean> => {
+    const key = folder.toLowerCase();
+    let found = folders.get(key);
+    if (found === undefined) {
+      found = await folderStaysInside(ops, env.places, batch.root, batch.rootReal, folder);
+      folders.set(key, found);
+    }
+    return found;
+  };
   try {
     for (const move of [...batch.moves].reverse()) {
       if (move.state !== 'moved' && move.state !== 'planned') continue;
@@ -188,6 +203,13 @@ export async function undoBatch(
       if (env.hold() !== null) {
         stoppedBy = 'hold';
         break;
+      }
+      if (
+        !samePath(win32.dirname(move.from), batch.root) ||
+        !(await stays(win32.dirname(move.to)))
+      ) {
+        left += 1;
+        continue;
       }
       const there = await ops.facts(move.to);
       // A move that the record has as planned may or may not have been made (the PC lost power): the disk says. It is the same file when it has the same identity, whatever was done to
@@ -209,7 +231,10 @@ export async function undoBatch(
       }
     }
     if (stoppedBy === null) {
-      for (const path of [...batch.madeFolders].reverse()) await ops.removeFolderIfEmpty(path);
+      for (const path of [...batch.madeFolders].reverse()) {
+        // Only a folder that is still a plain folder of the folder that was sorted: the record may not make the engine take away a folder anywhere else.
+        if (await stays(path)) await ops.removeFolderIfEmpty(path);
+      }
     }
   } finally {
     const open = batch.moves.some((move) => move.state === 'moved' || move.state === 'planned');

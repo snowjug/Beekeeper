@@ -95,6 +95,7 @@ export function createHiveTools(deps: HiveToolsDeps): HiveTools {
     files: deps.files,
     enabled: () => deps.settings().tools.files,
     fileAccess: () => deps.settings().guardian.fileAccess,
+    readOnly: () => deps.settings().guardian.readOnly,
   });
   const fileTools = createFileSearchTools(files);
   const changes = deps.changes === undefined ? undefined : createChanges(deps, deps.changes);

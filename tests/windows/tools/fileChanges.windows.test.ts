@@ -2,16 +2,18 @@
  * The engine that changes the files of the user (`createFileChanges` over `createDiskFileOps`, with the attributes of a file as Windows says them and the move that never replaces) on the
  * real file system of Windows, which the unit tests can only make a fake say: that a file is put in a folder and taken back, that a move never puts a file over another (two names
  * that differ in the case are one name), that a file that Windows keeps out of sight is left alone, that a file that a program has open is left and counted as left, and that a junction
- * in the place of a folder takes none of the files. Every check works in a folder of its own in the temporary folder of the PC, which it removes. What needs a person (a file that is
+ * in the place of a folder takes none of the files (when sorting, and when putting back: a folder that was sorted into and was then replaced by a junction is no place to take files from). Every check works in a folder of its own in the temporary folder of the PC, which it removes. What needs a person (a file that is
  * in the cloud only, and the words in the bar) is a manual check below. Switched on by `npm run verify:windows`.
  */
 import { execFileSync, spawn } from 'node:child_process';
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
   realpathSync,
+  renameSync,
   rmSync,
   symlinkSync,
   utimesSync,
@@ -93,7 +95,7 @@ describe.skipIf(!enabled)(
     }
 
     /** The engine over the folder, with a record that lives as long as it does. */
-    function engineOver(root: string): FileChanges {
+    function engineOver(root: string, protectedPaths: readonly string[] = []): FileChanges {
       let document = emptyJournal();
       const storage: JournalStorage = {
         get: () => document,
@@ -108,7 +110,7 @@ describe.skipIf(!enabled)(
       return createFileChanges({
         ops: diskOps(),
         roots: () => [root],
-        protectedPaths: () => [],
+        protectedPaths: () => protectedPaths,
         plans: createPlanStore({ now: () => Date.now() }),
         journal: createUndoJournal({ storage, isPrivate: () => false, now: () => Date.now() }),
         now: () => Date.now(),
@@ -347,6 +349,35 @@ describe.skipIf(!enabled)(
       expect(applied).toMatchObject({ ok: true, moved: 0 });
       expect(readdirSync(elsewhere), 'nothing is put through the junction').toEqual([]);
       expect(readFileSync(join(root, 'second.jpg'), 'utf8')).toBe('text');
+    });
+
+    it('[TO-06] puts back nothing through a junction that took the place of a folder that was sorted into, whether it leads to a place that is protected or not', async () => {
+      const { top, root } = scratch();
+      const protectedDir = join(top, 'Protected');
+      const elsewhere = join(top, 'Elsewhere');
+      mkdirSync(protectedDir);
+      mkdirSync(elsewhere);
+      write(join(root, 'report.pdf'), 'pdf bytes');
+      write(join(root, 'photo.jpg'), 'jpg bytes');
+      write(join(root, 'song.mp3'), 'mp3 bytes');
+      const changes = engineOver(root, [protectedDir]);
+      const plan = await planFor(changes, 'kind');
+      expect(await changes.apply(plan.id, USER, signal)).toMatchObject({ ok: true, moved: 3 });
+
+      // After the sorting the folder of the pdf is moved into a place that is protected, and the old place is made a junction to it; the folder of the photo is moved elsewhere, and
+      // the old place is a junction to that.
+      renameSync(join(root, 'Documents'), join(protectedDir, 'Documents'));
+      symlinkSync(join(protectedDir, 'Documents'), join(root, 'Documents'), 'junction');
+      renameSync(join(root, 'Images'), join(elsewhere, 'Images'));
+      symlinkSync(join(elsewhere, 'Images'), join(root, 'Images'), 'junction');
+
+      expect(await undoLast(changes)).toMatchObject({ ok: true, restored: 1, left: 2 });
+      expect(readFileSync(join(protectedDir, 'Documents', 'report.pdf'), 'utf8')).toBe('pdf bytes');
+      expect(readFileSync(join(elsewhere, 'Images', 'photo.jpg'), 'utf8')).toBe('jpg bytes');
+      expect(existsSync(join(root, 'report.pdf'))).toBe(false);
+      expect(existsSync(join(root, 'photo.jpg'))).toBe(false);
+      // What is in a folder that is what it was is put back.
+      expect(readFileSync(join(root, 'song.mp3'), 'utf8')).toBe('mp3 bytes');
     });
 
     manualCheck(

@@ -866,7 +866,9 @@ architecture is built around "renderers cannot do anything the main process has 
   window: the bar does not hand a path to the main process. They are not claimed when the words are those of a task of the screen
   ("show me where the File menu is"), nor of a search of the web ("search for pictures of cats"). The history keeps what was
   asked and the first line of the answer ("Found 3 matches. PDF files named "taxes", in Downloads."), never a name of a file.
-  Read-only mode lets the search through (it changes nothing) and refuses "open N". Nothing here has been run on Windows.
+  Read-only mode lets the search through (it changes nothing) and refuses "open N" and "show N in explorer". The switch, the permission to read files and read-only mode are asked again as the
+  last thing before a file is handed to Windows (to open it or to show it), after everything that was awaited on the disk, so that turning one of them while the file is being looked at still
+  holds it back: the port asks the last word of the service as it asks the one of the Queen's `open_file`. Nothing here has been run on Windows.
 - **Everyday tools (HiveTools): sorting the files of a folder.** It is off until you turn on its own switch (Settings > Tools > Organize files and folders; the switch of the search
   does not turn it on). One engine (`src/main/hive/tools/files/changes/engine.ts`) makes the plan, applies it and undoes it, and everything that moves a file goes through it
   (the bar's "organize my downloads" today; the tools of a task will), so that no way in can leave a rule out. Only the folders that you keep your documents in, never a place that
@@ -882,8 +884,10 @@ architecture is built around "renderers cannot do anything the main process has 
   that lets it be undone (every move as `planned`, saved as it goes and at the end, so that a change that was cut off by a power failure can still be undone from what the disk says);
   when either cannot be written nothing is moved. The emergency stop, and every reason to hold (the switch turned off, Guardian's permission to use files, read-only mode), end the
   run between two files, and a hold that goes away does not use up a plan. Undo is only for you (there is no tool of a model for it), is held to the same rules, is written to the
-  audit log first, and puts a file back only if it is the file that was moved (by its identity) and its old place is empty; what it cannot put back stays where it is, and the folders
-  that the change made are taken away only when empty. The record is on the disk (`file-changes.json`: paths, sizes, dates and identities, never contents) for the last 20 sorts and 30
+  audit log first, and puts a file back only if it is the file that was moved (by its identity), its old place is empty, and the folder that it is in is still a plain folder of the folder that was
+  sorted (each folder from the sorted one inwards is a folder and no link, and where it really is lies inside the sorted folder and in no place that Guardian protects: a junction that took the
+  place of a folder, after the sorting, leads nowhere); what the record names outside the sorted folder is not touched; what it cannot put back stays where it is, and the folders
+  that the change made are taken away only when empty, and only when they are still plain folders of the sorted one. The record is on the disk (`file-changes.json`: paths, sizes, dates and identities, never contents) for the last 20 sorts and 30
   days, and in a private session in memory only. The audit log gets the number of files and the name of the folder, never the name of a file (and no words in a private session); what the
   bar says is written from the plan and the answers of the engine, a name of a file is in a code span and never markup, and what the disk said (an error message) is never shown. What it
   does not do: it does not watch a folder (nothing moves without a preview and a yes), it does not move files between drives, it does not sort the folders that are inside the folder,

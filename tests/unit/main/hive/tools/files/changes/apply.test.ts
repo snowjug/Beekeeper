@@ -509,6 +509,33 @@ describe('doing what a plan says', () => {
     expect(world.changes.lastChange()).toMatchObject({ files: 7, root: DOWNLOADS });
   });
 
+  it('writes nothing to the disk when the private session ends while the files are being moved, and keeps no record of what was moved', async () => {
+    const world = changesWorld();
+    messyDownloads(world.ops);
+    world.privateSession.on = true;
+    const plan = await planFor(world);
+    let moves = 0;
+    world.ops.afterMove = () => {
+      moves += 1;
+      // The user ends the private session in the middle of the sorting.
+      if (moves === 3) {
+        world.journal.endPrivateSession();
+        world.privateSession.on = false;
+      }
+    };
+    expect(await applied(world, plan.id)).toMatchObject({ ok: true, moved: 7 });
+    // The names of the files are in no file on the disk, nothing was flushed, and there is nothing that could put them back.
+    expect(world.storage.state.file.batches).toEqual([]);
+    expect(JSON.stringify(world.storage.state.file)).not.toContain('report');
+    expect(world.storage.state.flushes).toBe(0);
+    expect(world.changes.lastChange()).toBeNull();
+    // The next sorting is written to the disk as usual.
+    world.ops.file(`${DOWNLOADS}\\later.pdf`, KB, NOW - DAY);
+    const next = await planFor(world);
+    expect(await applied(world, next.id)).toMatchObject({ ok: true, moved: 1 });
+    expect(world.storage.state.file.batches).toHaveLength(1);
+  });
+
   it('leaves out a file that changed while the ones before it were being moved', async () => {
     const world = changesWorld();
     const { ops } = world;

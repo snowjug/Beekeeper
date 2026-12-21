@@ -79,6 +79,11 @@ export function createUndoJournal(deps: UndoJournalDeps): UndoJournal {
   const inMemory = new Map<string, UndoBatch>();
   /** The batches that were begun in a private session, whatever came after. */
   const privateIds = new Set<string>();
+  /**
+   * The batches of private sessions that have ended. A change that was under way when its session ended goes on to say what it comes to, and what it says is nobody's record: it is
+   * dropped, and is never written to the disk (where the names of the files that a private session moved would stay) nor kept in memory for an undo that nobody was promised.
+   */
+  const endedIds = new Set<string>();
 
   const copy = (value: UndoBatch): UndoBatch => structuredClone(value);
 
@@ -88,6 +93,7 @@ export function createUndoJournal(deps: UndoJournalDeps): UndoJournal {
   };
 
   const write = async (value: UndoBatch): Promise<boolean> => {
+    if (endedIds.has(value.id)) return true;
     if (privateIds.has(value.id)) {
       inMemory.set(value.id, copy(value));
       return true;
@@ -129,6 +135,7 @@ export function createUndoJournal(deps: UndoJournalDeps): UndoJournal {
     },
 
     endPrivateSession() {
+      for (const id of privateIds) endedIds.add(id);
       inMemory.clear();
       privateIds.clear();
     },
