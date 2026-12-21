@@ -468,17 +468,23 @@ function lineEndFrom(text: string, at: number): number {
 }
 
 /**
- * Where the name that has its word at `wordAt` begins in its line, in characters: the column that the value of a name in YAML is indented
- * from (the lines of the value are deeper than the name is). The name is the run of the characters that a name is made of, so a word in the
- * middle of a name (`client_secret`) is as deep as the name is, and a name after a dash of a list (`- password: x`) is as deep as it stands
- * after the dash.
+ * Where the key that holds a name begins in its line, in characters: the column that the value of a name in YAML is indented from (the lines of the value are deeper than the key is).
+ * A key stands at the head of its line, after the dashes of the lists that it is in (`- password: x` is as deep as it stands after the dash), whatever it is made of: a plain key may
+ * have blanks in it (`database password: |`), and a key in quotes begins with its quote (`"password": |`), so the column is not that of the word that names the credential, which
+ * stands deeper in the key than the key does. A name that is not in a key at all (a command, a sentence) has the column of its line the same: that takes in more of the lines below it
+ * than its own column would, and never fewer.
  */
 function keyColumn(text: string, wordAt: number): number {
-  let name = wordAt;
-  while (name > 0 && /[A-Za-z0-9_.-]/.test(text[name - 1] ?? '')) name -= 1;
-  let line = name;
+  let line = wordAt;
   while (line > 0 && text[line - 1] !== '\n' && text[line - 1] !== '\r') line -= 1;
-  return name - line;
+  let at = line;
+  while (at < wordAt) {
+    const char = text[at] ?? '';
+    const dash = char === '-' && BLANK.test(text[at + 1] ?? '');
+    if (!dash && !BLANK.test(char)) break;
+    at += 1;
+  }
+  return at - line;
 }
 
 /**

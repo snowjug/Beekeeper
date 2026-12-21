@@ -344,7 +344,8 @@ describe('a step the policy allows', () => {
   );
 
   // c-adv 044757 F1, F2 and F3 (P0): the body of a block scalar of YAML under a password, a quoted value of more than twenty lines, and a PIN, were written into the audit log
-  // with the instruction of the task. c-cor 063705 F2 (P0): and the same when the node has an anchor or a tag before its scalar.
+  // with the instruction of the task. c-cor 063705 F2 (P0): and the same when the node has an anchor or a tag before its scalar. c-sec 070956 F1 (P0): and when the key is in quotes
+  // or has several words.
   it.each([
     ...['|', '|-', '|+', '>', '>-', '>+'].map((style) => [
       `the body of the block that \`${style}\` opens under a password`,
@@ -365,6 +366,21 @@ describe('a step the policy allows', () => {
       'a scalar below the tag of a name',
       'Type this configuration:\napi_key: !!str\n  FakeSecretTail987',
       'FakeSecretTail987',
+    ],
+    [
+      'the body of a block under a key in quotes, one blank in',
+      'Type this configuration:\n"password": |\n FakeSecretPartA\n FakeSecretPartB',
+      'FakeSecretPart',
+    ],
+    [
+      'the body of a block under a key in single quotes, one blank in',
+      "Type this configuration:\n'password': |\n FakeSecretPartA\n FakeSecretPartB",
+      'FakeSecretPart',
+    ],
+    [
+      'the body of a block under a key of several words',
+      'Type this configuration:\ndatabase password: |\n  FakeSecretPartA\n  FakeSecretPartB',
+      'FakeSecretPart',
     ],
     [
       'a value in quotes that closes twenty-two lines on',

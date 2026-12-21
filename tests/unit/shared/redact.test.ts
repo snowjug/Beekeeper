@@ -2682,6 +2682,119 @@ describe('redactString, against a value of YAML that goes on over the lines belo
   });
 });
 
+// c-sec 070956 F1 (P0): the lines of the value of a key are the ones that are deeper than the key, and the key was taken to begin at the word that names the secret and not at its first
+// character: a key in quotes (`"password": |`) began after its quote and a key of several words (`database password: |`) after its first, so that a body that stood one blank in, or two, was
+// not deeper than that and was left in the text, and the audit log wrote it with the instruction of the task.
+describe('redactString, against the column of the key of YAML (c-sec 070956 F1)', () => {
+  it.each([
+    ['a key in double quotes', '"password": |\n FakeSecretBody987654', '"password=[redacted]'],
+    ['a key in single quotes', "'password': |\n FakeSecretBody987654", "'password=[redacted]"],
+    [
+      'a key in quotes whose name is not a password',
+      '"api_key": >-\n FakeSecretBody987654',
+      '"api_key=[redacted]',
+    ],
+    [
+      'a key in quotes with a plain value that goes on',
+      '"password": hunter2\n FakeSecretTail987',
+      '"password=[redacted]',
+    ],
+    [
+      'a key in quotes, a body over more than one line',
+      '"password": |\n FakeSecretPartA\n   FakeSecretPartB\n FakeSecretPartC',
+      '"password=[redacted]',
+    ],
+    ['a key of two words', 'my password: |\n  FakeSecretBody987654', 'my password=[redacted]'],
+    [
+      'a key of three words',
+      'the database password: |\n  FakeSecretBody987654',
+      'the database password=[redacted]',
+    ],
+    [
+      'a key of words with a plain value that goes on',
+      'database password: hunter2\n  FakeSecretTail987',
+      'database password=[redacted]',
+    ],
+    [
+      'a key of words in quotes',
+      '"my password": |\n FakeSecretBody987654',
+      '"my password=[redacted]',
+    ],
+    [
+      'a key in quotes in a list',
+      '- "password": |\n   FakeSecretBody987654',
+      '- "password=[redacted]',
+    ],
+    [
+      'a key in quotes in a list in a list',
+      '- - "password": |\n     FakeSecretBody987654',
+      '- - "password=[redacted]',
+    ],
+    [
+      'a key in quotes below the key that holds it',
+      'db:\n  "password": |\n   FakeSecretBody987654',
+      'db:\n  "password=[redacted]',
+    ],
+    [
+      'a key in quotes, with a line break of Windows',
+      '"password": |\r\n FakeSecretBody987654\r\nnext: kept',
+      '"password=[redacted]\r\nnext: kept',
+    ],
+    [
+      'a name that begins with a dash that is no mark of a list',
+      '-password: |\n FakeSecretBody987654',
+      '-password=[redacted]',
+    ],
+  ])('hides the lines of the value under %s', (_what, text, expected) => {
+    expect(redactString(text)).toBe(expected);
+  });
+
+  it.each([
+    [
+      'a key in quotes',
+      '"password": |\n FakeSecretBody987654\n"next": kept\n deeper: kept',
+      '"password=[redacted]\n"next": kept\n deeper: kept',
+    ],
+    [
+      'a key of words',
+      'my password: |\n  FakeSecretBody987654\nnext: kept',
+      'my password=[redacted]\nnext: kept',
+    ],
+    [
+      'a key in quotes in a list, and its sibling',
+      '- "password": |\n   FakeSecretBody987654\n  "user": bob',
+      '- "password=[redacted]\n  "user": bob',
+    ],
+    [
+      'a key in quotes that has a value of its own line',
+      '  "password": hunter2\n "user": bob',
+      '  "password=[redacted]\n "user": bob',
+    ],
+    [
+      'a key in quotes after a line that ends with a line break',
+      'x: y\n  "password": |\n   FakeSecretBody987654\n  "user": bob',
+      'x: y\n  "password=[redacted]\n  "user": bob',
+    ],
+    [
+      'a key in quotes after a line that ends with a carriage return alone',
+      'x: y\r  "password": |\r   FakeSecretBody987654\r  "user": bob',
+      'x: y\r  "password=[redacted]\r  "user": bob',
+    ],
+  ])(
+    'ends the value at the first line that is not deeper than the key: %s',
+    (_what, text, expected) => {
+      expect(redactString(text)).toBe(expected);
+    },
+  );
+
+  it('keeps what is not the value of a name that has no secret, however the key is written', () => {
+    expect(redactString('"user": |\n FakeBody987654\n"next": kept')).toBe(
+      '"user": |\n FakeBody987654\n"next": kept',
+    );
+    expect(redactString('my notes: |\n  FakeBody987654')).toBe('my notes: |\n  FakeBody987654');
+  });
+});
+
 // c-adv 044757 F3 (P0): `pin` was no word of a name in the redaction of a string or of a value, though the classifier of the boxes of a window knows it (`SECRET_NAME`),
 // and a value that is short and not in quotes was not hidden unless the name was a password's: `Type pin=4937 to sign in` went into the audit log whole.
 describe('redactString and redactValue, against the words that name a secret that is short (c-adv 044757 F3)', () => {
