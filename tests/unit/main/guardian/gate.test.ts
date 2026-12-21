@@ -399,6 +399,22 @@ describe('a step the policy allows', () => {
       'Type this configuration:\napi_key: &cred\n# a note\n  "FakeSecretTail 987"',
       'FakeSecretTail',
     ],
+    // c-sec 082655 F2 (P0): a comment at the left margin between the header of a block and its body.
+    [
+      'the body of a block below a comment at the left margin, under a password',
+      'Type this configuration:\npassword: |\n# note\n  FakeSecretBody987654',
+      'FakeSecretBody987654',
+    ],
+    [
+      'the body of a block below a comment at the left margin, under a key',
+      'Type this configuration:\napi_key: |\n# note\n  FakeSecretBody987654',
+      'FakeSecretBody987654',
+    ],
+    [
+      'the body of a block below a comment at the left margin, after an anchor',
+      'Type this configuration:\npassword: &cred |+\n# note\n  FakeSecretBody987654',
+      'FakeSecretBody987654',
+    ],
     [
       'a value in quotes that closes twenty-two lines on',
       `Type this configuration:\npassword: "first\n${'  x\n'.repeat(21)}  FakeSecretTail"`,

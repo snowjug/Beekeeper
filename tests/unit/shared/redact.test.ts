@@ -2946,6 +2946,132 @@ describe('redactString, against a comment between the key of YAML and its value 
   });
 });
 
+// c-sec 082655 F2 (P0): a comment of a line of its own between the header of a block scalar and its body, at the left margin: the line that is not deeper than the key ended the lines of the body, and the body was left (and for a name
+// whose value has to be six characters, `api_key: |` had no value at all, so that nothing was hidden). A comment that is not deeper than the key is no part of the body and no end of it; one that is deeper is a line of the body, which
+// may begin with a hash as a secret may.
+describe('redactString, against a comment between the header of a block scalar of YAML and its body (c-sec 082655 F2)', () => {
+  const BODY = '  FakeSecretBodyA\n  FakeSecretBodyB';
+  const HEADERS = ['|', '|-', '|+', '>', '>-', '|2', '|  # a comment'];
+  const PROPERTIES = ['', '&cred ', '!!str ', '&cred !!str '];
+  const NAMES = ['password', 'api_key'];
+
+  it.each(
+    NAMES.flatMap((name) =>
+      PROPERTIES.flatMap((properties) =>
+        HEADERS.map((header) => [name, properties, header] as const),
+      ),
+    ),
+  )(
+    'hides the body of `%s: %s%s` below a comment at the left margin',
+    (name, properties, header) => {
+      const head = `${name}: ${properties}${header}`;
+      for (const text of [
+        `${head}\n# a note\n${BODY}`,
+        `Type this:\n${head}\n# a note\n${BODY}\nnext: kept`,
+      ]) {
+        const hidden = redactString(text);
+        expect(hidden).not.toContain('FakeSecret');
+        expect(hidden).toContain(`${name}=[redacted]`);
+      }
+      expect(
+        redactString(`Type this:\n${head}\n# a note\n${BODY}\nnext: kept`).endsWith('\nnext: kept'),
+      ).toBe(true);
+    },
+  );
+
+  it.each([
+    [
+      'the string of the report, for a password',
+      'password: |\n# note\n  FakeSecretBody987654',
+      'password=[redacted]',
+    ],
+    [
+      'the string of the report, for a key',
+      'api_key: |\n# note\n  FakeSecretBody987654',
+      'api_key=[redacted]',
+    ],
+    [
+      'several comments and an empty line',
+      'password: |\n# a\n\n# b\n  FakeSecretBody987654',
+      'password=[redacted]',
+    ],
+    [
+      'a line break of Windows',
+      'password: |\r\n# a note\r\n  FakeSecretBody987654',
+      'password=[redacted]',
+    ],
+    [
+      'a carriage return alone',
+      'password: |\r# a note\r  FakeSecretBody987654',
+      'password=[redacted]',
+    ],
+    [
+      'a key that is not at the left margin, a comment that is as far in as the key',
+      'db:\n  password: |\n  # a note\n    FakeSecretBody987654',
+      'db:\n  password=[redacted]',
+    ],
+    [
+      'a key that is not at the left margin, a comment at the left margin',
+      'db:\n  api_key: |\n# a note\n    FakeSecretBody987654\n  next: kept',
+      'db:\n  api_key=[redacted]\n  next: kept',
+    ],
+    [
+      'a key in a list',
+      '- password: |\n# a note\n    FakeSecretBody987654\n- next: kept',
+      '- password=[redacted]\n- next: kept',
+    ],
+    ['a key in quotes', '"api_key": |\n# a note\n  FakeSecretBody987654', '"api_key=[redacted]'],
+    [
+      'a comment between two lines of the body',
+      'password: |\n  FakeSecretBodyA\n# a note\n  FakeSecretBodyB\nnext: kept',
+      'password=[redacted]\nnext: kept',
+    ],
+  ])('hides the body of a block below %s', (_what, text, expected) => {
+    expect(redactString(text)).toBe(expected);
+  });
+
+  it('keeps what the comment is not part of: the comment after the body, the next key, a block with no body', () => {
+    expect(redactString('password: |\n  FakeSecretBodyA\n# a note\nnext: kept')).toBe(
+      'password=[redacted]\n# a note\nnext: kept',
+    );
+    expect(redactString('api_key: |\n# a note\nnext: kept')).toBe(
+      'api_key: |\n# a note\nnext: kept',
+    );
+    expect(redactString('password: |\n# a note\nnext: kept')).toBe(
+      'password=[redacted]\n# a note\nnext: kept',
+    );
+    expect(redactString('  api_key: |\n  # a note\n  next: kept')).toBe(
+      '  api_key: |\n  # a note\n  next: kept',
+    );
+  });
+
+  it('takes a line of the body that begins with a hash for a line of the body, and not for a comment: it is deeper than the key', () => {
+    expect(redactString('password: |\n  #FakeSecretHash987')).toBe('password=[redacted]');
+    expect(redactString('api_key: |\n  #FakeSecretHash987')).toBe('api_key=[redacted]');
+    expect(redactString('password: |\n  FakeSecretBodyA\n  # FakeSecretBodyB')).toBe(
+      'password=[redacted]',
+    );
+    expect(redactString('password: |\n # FakeSecretBodyA\n  FakeSecretBodyB\nnext: kept')).toBe(
+      'password=[redacted]\nnext: kept',
+    );
+    expect(redactString('password: |\n# a note\n  #FakeSecretHash987\nnext: kept')).toBe(
+      'password=[redacted]\nnext: kept',
+    );
+  });
+
+  it('is not made slow by many comments between the header and the body', () => {
+    for (const text of [
+      `password: |\n${'# c\n'.repeat(100_000)}  x`,
+      `api_key: |\n${'# c\n'.repeat(100_000)}`,
+      'password: |\n# c\n'.repeat(30_000),
+    ]) {
+      const started = performance.now();
+      redactString(text);
+      expect(performance.now() - started).toBeLessThan(4_000);
+    }
+  });
+});
+
 // c-adv 044757 F3 (P0): `pin` was no word of a name in the redaction of a string or of a value, though the classifier of the boxes of a window knows it (`SECRET_NAME`),
 // and a value that is short and not in quotes was not hidden unless the name was a password's: `Type pin=4937 to sign in` went into the audit log whole.
 describe('redactString and redactValue, against the words that name a secret that is short (c-adv 044757 F3)', () => {

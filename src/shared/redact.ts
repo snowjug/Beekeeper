@@ -488,18 +488,25 @@ function keyColumn(text: string, wordAt: number): number {
 }
 
 /**
+ * Which of the lines that are nothing but a comment `indentedLinesEnd` leaves out of the lines that it reads: none of them (a line that begins with a hash is a line like another one), those that are not deeper than the
+ * key (`shallow`), or all of them, however far in they stand (`all`).
+ */
+type Comments = 'none' | 'shallow' | 'all';
+
+/**
  * Where the lines that go on after the one that ends at `from` (a line break, or the end of the text) end, as far as they are deeper than
  * `column`: the body of a block scalar of YAML, and the lines that a value goes on over. An empty line, or one of blanks, is in the body when a
  * deeper line comes after it, and ends it when none does; the first line that is not deeper (the next key, or a line of the text that has
- * nothing to do with the value) is not in it. It is `from` when no line goes on. With `commentsBetween`, a line that is nothing but a comment is
- * neither in it nor the end of it, however far in it stands: YAML puts comments between the key and its value at any depth (`api_key: &cred` and
- * `# where it came from` at the left margin and the value below), and what is deeper after them is still the value.
+ * nothing to do with the value) is not in it. It is `from` when no line goes on. A line that is nothing but a comment is neither in it nor the end of it when `comments` says so: `all`
+ * for the lines between a key and its value, for YAML puts comments there at any depth (`api_key: &cred` and `# where it came from` at the left margin and the value below), and what is deeper
+ * after them is still the value; `shallow` for the lines of a block scalar, where a line that is deeper than the key is a line of the body whatever it begins with (`#FakeSecret` is a line of the body, and
+ * the last one may be), and one that is not deeper is a comment, which the body may have above and between its lines.
  */
 function indentedLinesEnd(
   text: string,
   from: number,
   column: number,
-  commentsBetween = false,
+  comments: Comments = 'none',
 ): number {
   let end = from;
   let at = from;
@@ -509,7 +516,10 @@ function indentedLinesEnd(
     while (lineStart + depth < text.length && BLANK.test(text[lineStart + depth] ?? '')) depth += 1;
     const next = lineEndFrom(text, lineStart + depth);
     if (next > lineStart + depth) {
-      if (commentsBetween && text[lineStart + depth] === '#') {
+      if (
+        text[lineStart + depth] === '#' &&
+        (comments === 'all' || (comments === 'shallow' && depth <= column))
+      ) {
         at = next;
         continue;
       }
@@ -546,7 +556,7 @@ function scalarEndInYaml(text: string, at: number, found: FoundName, column: () 
   BLOCK_HEADER.lastIndex = at;
   if (BLOCK_HEADER.test(text)) {
     const lineEnd = lineEndFrom(text, BLOCK_HEADER.lastIndex);
-    const body = indentedLinesEnd(text, lineEnd, column());
+    const body = indentedLinesEnd(text, lineEnd, column(), 'shallow');
     return body > lineEnd ? body : end;
   }
   if (end < 0 || QUOTES.includes(text[at] ?? '') || text[at] === '\\') return end;
@@ -572,12 +582,12 @@ function valueEndInYaml(text: string, found: FoundName, column: () => number): n
     // A comment has a blank before it, or properties (which end in one): `password:#a` is a value that begins with a hash.
     if (text[at] === '#' && (properties || /\s/.test(text[found.valueAt - 1] ?? ''))) {
       const lineEnd = lineEndFrom(text, at);
-      const below = indentedLinesEnd(text, lineEnd, column(), true);
+      const below = indentedLinesEnd(text, lineEnd, column(), 'all');
       if (below > lineEnd) return below;
     }
     if (properties) {
       if (at >= text.length || text[at] === '\n' || text[at] === '\r') {
-        const below = indentedLinesEnd(text, at, column(), true);
+        const below = indentedLinesEnd(text, at, column(), 'all');
         if (below > at) return below;
       } else {
         const scalar = scalarEndInYaml(text, at, found, column);
