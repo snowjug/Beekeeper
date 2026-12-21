@@ -1155,8 +1155,9 @@ by itself are not built. A default browser of Windows that is not Edge, and Memo
 
 ### ME-08: Contextual memory retrieval during execution
 
-Needs what the Queen needs (see "HiveDrive: tasks of the Queen"): a model that can use tools, and **Plan tasks** on.
-Guardian is on "Ask every time".
+Needs what typing in a window needs (see "HiveDrive: working the screen" and DR-02), because the task types a greeting in Notepad: a model that can use tools **and** see pictures, **Plan tasks**
+and **Let tasks use the screen** on, the screen engine downloaded (Settings > AI > **Using the screen**), and Notepad open with an empty document. Guardian is on "Ask every time". With the screen
+off, or the engine not ready, or no model that sees pictures, the task cannot type, and this check cannot be made.
 
 1. With the memory on, tell it `remember that my sister is called Maya`. With a model on this PC as the only model (Settings > AI >
    Choosing a model > **Keep questions on this PC** on), ask `open Notepad and write a short hello to my sister`. The task's card says "What you asked Beekeeper
