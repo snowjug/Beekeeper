@@ -5,7 +5,7 @@ import type { CommandResult } from '@shared/cards';
 import { failureForLog } from '@shared/failure';
 import { matchLeadingVerb, stripArticles } from '../text';
 import { defineCommand } from '../types';
-import type { RunContext } from '../types';
+import type { ParseContext, RunContext } from '../types';
 import { settingsPageFromText } from '../system-control/settings-pages';
 import { browserFailure, failureResult, statusCard } from './cards';
 import { parseWebsite } from './domain';
@@ -27,6 +27,13 @@ export interface OpenAppSlots {
   expectProgram?: string | null;
   /** With `expectProgram`: whether the program started whatever its arguments say. A shortcut that does now is not opened. */
   expectOpaque?: boolean;
+  /**
+   * What the user had said when this app was one of a few that were offered ("which one did you mean?") and they chose it by pressing its button: the question put its words in the context of the
+   * turn, and the press is about one of its choices. It is counted with the app (ME-05).
+   */
+  from?: string;
+  /** With `from`: the key of the app that the button named, when one did (a key may begin with an article, which the words of the request lose). It is the app that is opened, and no other that comes as close. */
+  pick?: string;
   /**
    * With `expect`: where the app that was checked is (its shortcut file, its packaged name), which is not told by its name:
    * another app of the same name is not opened.
@@ -125,6 +132,30 @@ function looksLikeAddress(query: string): boolean {
   return parseWebsite(last) !== null && words.slice(0, -1).every((word) => ADDRESS_WORDS.has(word));
 }
 
+/** How long a question that offered a few apps is waited on: a press of one of its buttons after that is a request of its own. */
+const QUESTION_WINDOW_MS = 10 * 60_000;
+
+/**
+ * The slots of a request that is the answer to the last question, when it is one: the previous turn offered a few apps ("which one did you mean?") for some words, a short while ago, and this
+ * request names one of them (which is what the buttons say: "open" and the key of the app). `said` is what came after the verb, as it was said: the key of an app may begin with an article that
+ * the words of the request lose (`the clock`), so the app is the key that was said, or else the only key that comes to the same words. Anything else is a request of its own.
+ */
+function afterQuestion(slots: OpenAppSlots, said: string, ctx: ParseContext): OpenAppSlots {
+  const last = ctx.turns.at(-1);
+  if (last?.commandId !== 'open-app' || ctx.now.getTime() - last.at > QUESTION_WINDOW_MS) {
+    return slots;
+  }
+  const offered: unknown = last.context?.['chooseFrom'];
+  if (typeof offered !== 'object' || offered === null) return slots;
+  const { query, keys } = offered as { query?: unknown; keys?: unknown };
+  if (typeof query !== 'string' || !Array.isArray(keys)) return slots;
+  const names = keys.filter((key): key is string => typeof key === 'string');
+  const same = names.filter((key) => cleanQuery(key) === slots.query);
+  if (same.length === 0) return slots;
+  const pick = names.includes(said) ? said : same.length === 1 ? same[0] : undefined;
+  return pick === undefined ? { ...slots, from: query } : { ...slots, from: query, pick };
+}
+
 export const openAppCommand = defineCommand<OpenAppSlots>({
   id: 'open-app',
   number: 1,
@@ -141,7 +172,7 @@ export const openAppCommand = defineCommand<OpenAppSlots>({
     'Open the File Explorer',
   ],
 
-  match(input) {
+  match(input, ctx) {
     const verb = matchLeadingVerb(input.text, OPEN_VERBS);
     if (verb === null) return null;
     const query = cleanQuery(verb.rest);
@@ -155,10 +186,11 @@ export const openAppCommand = defineCommand<OpenAppSlots>({
     const known = matchAliases(queryVariants(query)).length > 0 || findKnownSite(query) !== null;
     // "my browser" names no app: it is the browser that the user told about, which is looked up when the command runs.
     const certain = known || isBrowserRequest(query);
-    if (!verb.exact) return certain ? { slots: { query }, score: 0.85 } : null;
-    if (certain) return { slots: { query }, score: 0.93 };
-    if (!AMBIGUOUS_VERBS.has(verb.verb)) return { slots: { query }, score: 0.62 };
-    return query.split(' ').length > MAX_AMBIGUOUS_WORDS ? null : { slots: { query }, score: 0.52 };
+    const hit = (score: number) => ({ slots: afterQuestion({ query }, verb.rest, ctx), score });
+    if (!verb.exact) return certain ? hit(0.85) : null;
+    if (certain) return hit(0.93);
+    if (!AMBIGUOUS_VERBS.has(verb.verb)) return hit(0.62);
+    return query.split(' ').length > MAX_AMBIGUOUS_WORDS ? null : hit(0.52);
   },
 
   async run(slots, ctx) {
@@ -279,7 +311,7 @@ function browserNotChecked(ctx: RunContext, said: BrowserPreference | undefined)
 }
 
 async function openNamed(
-  { query, expect, expectProgram, expectOpaque, expectTarget }: OpenAppSlots,
+  { query, expect, expectProgram, expectOpaque, expectTarget, from, pick }: OpenAppSlots,
   ctx: RunContext,
   { remembered = false }: { remembered?: boolean } = {},
 ): Promise<CommandResult> {
@@ -297,6 +329,10 @@ async function openNamed(
   // The browser that the memory says is opened as that browser, and not as an app that only comes close to its name.
   if (remembered) matches = browserMatches(query, matches);
 
+  // The answer to a question is the app that its button names: the words are looked up again, and they may be as close to another app as they are to this one (and a key that begins with an article is not the words).
+  const answer = pick === undefined ? undefined : matches.find(({ app }) => app.key === pick);
+  if (answer !== undefined) return launch(ctx, answer, remembered, from);
+
   const decision = decideLaunch(query, matches);
   switch (decision.kind) {
     case 'launch':
@@ -312,13 +348,21 @@ async function openNamed(
       if (expectOpaque !== undefined && expectOpaque !== (decision.match.app.opaque === true)) {
         return notTheOneChecked(ctx);
       }
-      return launch(ctx, decision.match, remembered);
+      return launch(ctx, decision.match, remembered, from);
     case 'site':
       // An app that was checked is no web page: the page of the same name is for the browser, which was not asked about.
       if (typeof expect === 'string') return notTheOneChecked(ctx);
       return openSite(ctx, decision.site);
     case 'choose':
-      return askWhich(ctx, query, decision.choices, remembered);
+      // The user's own request has the app that they open most often first; a step of a task never does (a model must not learn what the user prefers from the order of what comes back).
+      return askWhich(
+        ctx,
+        query,
+        ctx.beforeHandoff === undefined
+          ? (ctx.services.usage?.arrange(decision.choices) ?? decision.choices)
+          : decision.choices,
+        remembered,
+      );
     case 'none':
       if (lookupError !== undefined) {
         return failureResult(ctx, 'look through your apps', lookupError);
@@ -380,8 +424,13 @@ async function launch(
   ctx: RunContext,
   match: AppMatch,
   remembered = false,
+  from?: string,
 ): Promise<CommandResult> {
   const { name } = match.app;
+  // Only what the user asked for themselves is counted: a step of a task has a last word to say (`beforeHandoff`), and an app that a model chose is no use of theirs. What is counted is taken before
+  // the app is started: a private session that began and ended while it started leaves the count stale, and it is not made.
+  const counting = ctx.beforeHandoff === undefined ? ctx.services.usage : undefined;
+  const ticket = counting?.begin();
   try {
     await ctx.services.system.launchApp(match.app, ctx.signal);
   } catch (error) {
@@ -389,6 +438,7 @@ async function launch(
     // The card is for the user and names the program; what is spoken may go to a voice in the cloud, and says "your browser" when the app is the browser that the memory says.
     return remembered ? { ...failed, speech: "Sorry, I couldn't open your browser." } : failed;
   }
+  if (ticket !== undefined) counting?.appOpened(ticket, match.app, from);
   return {
     cards: [statusCard(ctx, { tone: 'success', icon: 'app', title: `Opening ${name}` })],
     speech: remembered ? 'Opening your browser.' : `Opening ${name}.`,
@@ -445,6 +495,8 @@ function askWhich(
     speech: remembered ? 'Which one did you mean?' : title,
     pin: true,
     failed: true,
+    // The words that the app was asked for, and the apps that were offered: a press of one of the buttons is told by them to be the user's choice (see `afterQuestion`).
+    context: { chooseFrom: { query, keys: choices.map(({ app }) => app.key) } },
   };
 }
 

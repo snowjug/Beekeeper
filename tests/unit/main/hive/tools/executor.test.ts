@@ -27,6 +27,7 @@ import type { HandedOver, HandlerPort } from '@main/hive/tools/ports';
 import { commandToolbox, Toolbox } from '@main/hive/tools/toolbox';
 import { defineTool } from '@main/hive/tools/types';
 import { createHandlerPort, type Win32Assoc } from '@main/system/handlers';
+import { parseScriptReply } from '@main/system/powershell';
 import type { DriveKind } from '@main/system/drives';
 import { FakeApprovals } from '../../guardian/fakeApprovals';
 import { MemoryAuditStorage } from '../../guardian/support';
@@ -173,6 +174,7 @@ function setup(
     decisions,
     results,
     audit,
+    storage,
     state,
   };
 }
@@ -382,6 +384,41 @@ describe('a question the command asks of the user', () => {
     expect(outcome.status).toBe('declined');
     expect(spies.emptyRecycleBin).not.toHaveBeenCalled();
     expect(approvals.asked[0]?.prompt.title).toMatch(/Recycle Bin/i);
+  });
+
+  // c-adv 171335 F1 [P0]: the helper of Windows that could not empty the Recycle Bin said `api_key: abc` and then a key on the next line, and the message of the error that the step threw was written into
+  // the audit log as the note of its result. The route is the real one: the user says yes to the question, the command runs the helper, the reply of its script is parsed into the error.
+  it('writes no word of what the helper of Windows said when the Recycle Bin could not be emptied, though the user said yes', async () => {
+    const secret = 'ContinuationSecretForTest987';
+    const reply = JSON.stringify({
+      ok: false,
+      code: 'failed',
+      message: `api_key: abc\n  ${secret}`,
+    });
+    const { run, task, call, approvals, audit, storage, results } = setup(
+      {},
+      {
+        system: {
+          emptyRecycleBin: () => {
+            parseScriptReply('recycle-bin', reply);
+            return Promise.resolve();
+          },
+        },
+      },
+    );
+    approvals.autoAnswer = 'approved';
+
+    const outcome = await run(call('empty_recycle_bin'), task);
+    task.end();
+
+    expect(outcome.status).toBe('failed');
+    expect(results()).toEqual(['trash.empty failed']);
+    expect(audit.recent(100).find((entry) => entry.type === 'result')?.note).toBe(
+      'the step failed',
+    );
+    const kept = `${JSON.stringify(audit.recent(1000))}${[...storage.files.values()].join('')}`;
+    expect(kept).not.toContain(secret);
+    expect(kept).not.toContain('api_key');
   });
 
   it('is refused by the policy in read-only mode, so the PC is never touched', async () => {

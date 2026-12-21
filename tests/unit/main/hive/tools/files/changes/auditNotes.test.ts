@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { AuditRecord } from '@shared/guardian/audit';
 import { fileChangesAudit, wordsOf } from '@main/hive/tools/files/changes/auditNotes';
 import type { AuditNote } from '@main/hive/tools/files/changes/engine';
+import { forTheName } from '@main/guardian/record';
 
 const logger = () => ({ debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() });
 
@@ -69,6 +70,34 @@ describe('what the audit log is told of a change of files', () => {
     audit({ ...begin, by: 'task:t1' });
     expect(records[0]).toMatchObject({ actor: 'queen' });
   });
+
+  it.each([
+    ['pin: 4937', '4937'],
+    ['api_key: abcdefgh', 'abcdefgh'],
+    ['password: orchid', 'orchid'],
+    ['token=Zx81QqLm', 'Zx81QqLm'],
+  ])('leaves no word of a folder that is called %j in the log, in any note', (folder, secret) => {
+    const { audit, records } = setup();
+    expect(audit({ ...begin, folder })).toBe(true);
+    expect(audit({ ...end, folder })).toBe(true);
+    expect(audit({ ...begin, what: 'undo', folder })).toBe(true);
+    expect(JSON.stringify(records)).not.toContain(secret);
+    // A label stands for the name, in the words that Guardian uses for one.
+    expect(forTheName(folder)).not.toBe(folder);
+    expect(records[0]).toMatchObject({ note: `Sorting up to 37 files in ${forTheName(folder)}` });
+    expect(records[1]).toMatchObject({ note: `Moved 35 files in ${forTheName(folder)}` });
+    expect(records[2]).toMatchObject({
+      note: `Putting back up to 37 files in ${forTheName(folder)}`,
+    });
+  });
+
+  it.each(['Downloads', 'Mes téléchargements', 'Password Safe', 'Taxes 2026', '日本語'])(
+    'keeps the name of a folder that is called %j as it is',
+    (folder) => {
+      expect(wordsOf({ ...begin, folder })).toBe(`Sorting up to 37 files in ${folder}`);
+      expect(wordsOf({ ...end, folder })).toBe(`Moved 35 files in ${folder}`);
+    },
+  );
 
   it('leaves out every word in a private session, and still says that a change was made and how it ended', () => {
     const { audit, records } = setup({ isPrivate: true });

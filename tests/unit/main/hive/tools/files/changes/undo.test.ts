@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import type { FileFacts, UndoBatch } from '@main/hive/tools/files/changes/types';
+import type { UndoBatch } from '@main/hive/tools/files/changes/types';
 import { FakeOps } from '../../support/fakeOps';
+import { Relinked } from '../../support/relinkedOps';
 import {
   changesWorld,
   DOCUMENTS,
@@ -379,38 +380,6 @@ describe('a yes to putting a change back is for the change that it was asked abo
   });
 });
 
-/**
- * A disk on which a folder can be made a link after the files were put in it: what is asked about the folder itself says that it is a link (or only where it really leads), while a
- * file at its old path is still found there, as Windows finds it through a junction.
- */
-class Relinked extends FakeOps {
-  private readonly asLink = new Set<string>();
-  private readonly leads = new Map<string, string>();
-
-  /** The folder is a link to `target` now. */
-  junction(path: string, target: string): this {
-    this.asLink.add(this.key(path));
-    this.leads.set(this.key(path), target);
-    return this;
-  }
-
-  /** The folder is still a folder, but where it really is has changed. */
-  moveReally(path: string, real: string): this {
-    this.leads.set(this.key(path), real);
-    return this;
-  }
-
-  override async facts(path: string): Promise<FileFacts | null> {
-    const found = await super.facts(path);
-    return found !== null && this.asLink.has(this.key(path)) ? { ...found, kind: 'other' } : found;
-  }
-
-  override realpath(path: string): Promise<string | null> {
-    const real = this.leads.get(this.key(path));
-    return real === undefined ? super.realpath(path) : Promise.resolve(real);
-  }
-}
-
 describe('putting back from a folder that is not what it was when the files were put in it', () => {
   async function world(strategy: 'kind' | 'kind-and-month' = 'kind') {
     const w = changesWorld({ ops: new Relinked() });
@@ -475,14 +444,15 @@ describe('putting back from a folder that is not what it was when the files were
     expect(ops.has(`${DOWNLOADS}\\Images\\holiday.jpg`)).toBe(true);
   });
 
-  it('looks at each folder once, however many files are in it', async () => {
+  it('looks at a folder again before each file that is put back from it, and before the folder is taken away: what was found of it for the file before is not kept', async () => {
     const { w, ops } = await world();
     const asked: string[] = [];
     ops.onCall = (call, path) => {
       if (call === 'realpath') asked.push(path);
     };
     await undoLast(w);
-    expect(asked.filter((path) => path === `${DOWNLOADS}\\Images`)).toHaveLength(1);
+    // Two files are in Images: once for each, and once more for the folder itself.
+    expect(asked.filter((path) => path === `${DOWNLOADS}\\Images`)).toHaveLength(3);
   });
 
   it('leaves the files of a folder that leads out, when only the folder above the one that they are in does (a sorting by kind and by month)', async () => {

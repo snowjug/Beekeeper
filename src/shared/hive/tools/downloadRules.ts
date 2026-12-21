@@ -4,13 +4,16 @@
  * name a folder inside the folder that is sorted, never a path.
  */
 import { z } from 'zod';
-import { nameProblem } from './fileNames';
+import { nameProblem, type NameProblem } from './fileNames';
 
 export const MAX_DOWNLOAD_RULES = 20;
 export const MAX_RULE_EXTENSIONS = 10;
 export const MAX_RULE_WORDS = 5;
 export const MAX_RULE_FOLDER_CHARS = 60;
 export const MAX_RULE_WORD_CHARS = 40;
+
+/** What the group of Settings > Tools that holds the rules is called: the page and the words that send the user to it use this one name. */
+export const RULES_GROUP_TITLE = 'Rules for Downloads';
 
 const EXTENSION = /^[a-z0-9]{1,10}$/;
 // A control character is no part of a name: nothing that is typed in a line holds one, and a file system does not take it.
@@ -20,26 +23,19 @@ const hasControl = (text: string): boolean =>
     return code < 0x20 || code === 0x7f;
   });
 
+const NAME_PROBLEMS: Readonly<Record<NameProblem, string>> = {
+  empty: 'Give the folder a name.',
+  'too-long': `A folder name can have ${String(MAX_RULE_FOLDER_CHARS)} characters at most.`,
+  'illegal-character': 'A folder name cannot have any of these: \\ / : * ? " < > |',
+  'ends-with-dot-or-space': 'A folder name cannot end with a dot or a space.',
+  reserved: 'Windows keeps that name for itself. Choose another.',
+};
+
 /** Why a name cannot be the name of the folder of a rule, in words for the person who typed it, or null when it can. */
 export function folderProblem(name: string): string | null {
-  if (name === '') return 'Give the folder a name.';
-  if (name.length > MAX_RULE_FOLDER_CHARS) {
-    return `A folder name can have ${String(MAX_RULE_FOLDER_CHARS)} characters at most.`;
-  }
-  switch (nameProblem(name)) {
-    case 'empty':
-      return 'Give the folder a name.';
-    case 'too-long':
-      return `A folder name can have ${String(MAX_RULE_FOLDER_CHARS)} characters at most.`;
-    case 'illegal-character':
-      return 'A folder name cannot have any of these: \\ / : * ? " < > |';
-    case 'ends-with-dot-or-space':
-      return 'A folder name cannot end with a dot or a space.';
-    case 'reserved':
-      return 'Windows keeps that name for itself. Choose another.';
-    case null:
-      break;
-  }
+  const problem = nameProblem(name);
+  if (problem !== null) return NAME_PROBLEMS[problem];
+  if (name.length > MAX_RULE_FOLDER_CHARS) return NAME_PROBLEMS['too-long'];
   // A folder that begins with a dot is one that nobody sees in a list of what was sorted.
   return name.startsWith('.') ? 'A folder name cannot start with a dot.' : null;
 }

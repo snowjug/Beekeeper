@@ -22,6 +22,7 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import type { DownloadRule } from '@shared/hive/tools/downloadRules';
 import { createDiskFileSystem } from '@main/hive/files/disk';
 import { createDiskFileOps } from '@main/hive/tools/files/changes/disk';
 import { createFileChanges, USER, type FileChanges } from '@main/hive/tools/files/changes/engine';
@@ -95,7 +96,11 @@ describe.skipIf(!enabled)(
     }
 
     /** The engine over the folder, with a record that lives as long as it does. */
-    function engineOver(root: string, protectedPaths: readonly string[] = []): FileChanges {
+    function engineOver(
+      root: string,
+      protectedPaths: readonly string[] = [],
+      rules: readonly DownloadRule[] = [],
+    ): FileChanges {
       let document = emptyJournal();
       const storage: JournalStorage = {
         get: () => document,
@@ -119,6 +124,7 @@ describe.skipIf(!enabled)(
           return `verify-${String(count)}`;
         },
         hold: () => null,
+        rules: () => rules,
       });
     }
 
@@ -378,6 +384,59 @@ describe.skipIf(!enabled)(
       expect(existsSync(join(root, 'photo.jpg'))).toBe(false);
       // What is in a folder that is what it was is put back.
       expect(readFileSync(join(root, 'song.mp3'), 'utf8')).toBe('mp3 bytes');
+    });
+
+    it('[TO-09] sorts by the rules of the user: a file goes to the folder of the first rule that it fits, into the folder that is there when the rule spells it in other letters, and the undo leaves that folder', async () => {
+      const { root } = scratch();
+      write(join(root, 'Invoices', 'old.pdf'), 'the one that was there');
+      write(join(root, 'Invoice March.pdf'), 'invoice bytes');
+      write(join(root, 'deck.pptx'), 'deck bytes');
+      write(join(root, 'photo.png'), 'png bytes');
+      const changes = engineOver(
+        root,
+        [],
+        [
+          { folder: 'invoices', extensions: ['pdf'], nameContains: ['invoice'] },
+          { folder: 'Slides', extensions: ['pptx'], nameContains: [] },
+        ],
+      );
+      const plan = await planFor(changes, 'rules');
+      expect(plan.folders).toContainEqual({ name: 'invoices', exists: true, count: 1 });
+      expect(await changes.apply(plan.id, USER, signal)).toMatchObject({
+        ok: true,
+        moved: 3,
+        failed: 0,
+      });
+      expect(tree(root), 'one folder for the invoices, in the letters that it had').toEqual(
+        [
+          'Images\\',
+          'Images\\photo.png',
+          'Invoices\\',
+          'Invoices\\Invoice March.pdf',
+          'Invoices\\old.pdf',
+          'Slides\\',
+          'Slides\\deck.pptx',
+        ].sort(),
+      );
+      expect(readFileSync(join(root, 'Invoices', 'Invoice March.pdf'), 'utf8')).toBe(
+        'invoice bytes',
+      );
+
+      expect(await undoLast(changes)).toMatchObject({ ok: true, restored: 3, left: 0 });
+      expect(tree(root), 'the folder that was there stays, with what was in it').toEqual(
+        ['Invoice March.pdf', 'Invoices\\', 'Invoices\\old.pdf', 'deck.pptx', 'photo.png'].sort(),
+      );
+    });
+
+    manualCheck('[TO-09] the rules that are written in Settings sort Downloads, in their order', {
+      steps: [
+        'Settings > Tools: switch on "Organize files and folders". Under "Rules for Downloads" add `Invoices` with kinds `pdf` and the words `invoice, receipt`, then `Slides` with the kinds `pptx, key`; move the second above the first with its arrow and back.',
+        'Put in Downloads `Invoice March.pdf`, `holiday.pdf`, `deck.pptx`, `photo.png`, all older than a minute.',
+        'In the bar type `organize my downloads`, and read the cards. Press Yes.',
+        'Type `organize my downloads by type` after putting the files back (`undo the sorting`), and read the first card.',
+      ],
+      expected:
+        'The first sorting is by the rules: `Invoice March.pdf` goes to Invoices, `deck.pptx` to Slides, and `holiday.pdf` and `photo.png` by their kind (Documents, Images); the first card says "by your rules, then by kind of file". Undo puts them all back. By type uses no rule: `Invoice March.pdf` goes to Documents.',
     });
 
     manualCheck(

@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { TaskIdSchema } from '../../hive/task';
 import { WORKFLOW_LIMITS } from '../../hive/workflow';
 import type {
+  WorkflowChangeAnswer,
   WorkflowRunAnswer,
   WorkflowSaveTaskAnswer,
   WorkflowsView,
@@ -10,6 +11,9 @@ import type {
 import { isWorkflowId } from '../../hive/workflowStore';
 
 const out = <T>() => z.custom<T>();
+
+/** The revision of the list that the page was looking at (`WorkflowStoreView.revision`): a whole number that goes up from 0. Whether it is the store's is for the store to say; it answers `changed`. */
+const RevisionSchema = z.number().int().nonnegative();
 
 /** The name of a parameter, as the workflows have them (`PARAM_NAME` of `workflow.ts`): lower-case letters, digits and `_`. */
 const ParamNameSchema = z.string().regex(/^[a-z][a-z0-9_]{0,29}$/);
@@ -39,6 +43,27 @@ export const workflowsInvokeSchemas = {
   'workflows:saveTask': {
     input: z.object({ taskId: TaskIdSchema }).strict(),
     output: out<WorkflowSaveTaskAnswer>(),
+  },
+  'workflows:delete': {
+    input: z
+      .object({
+        id: z.string().refine(isWorkflowId),
+        revision: RevisionSchema,
+      })
+      .strict(),
+    output: out<WorkflowChangeAnswer>(),
+  },
+  'workflows:clear': {
+    input: z.object({ revision: RevisionSchema }).strict(),
+    output: out<WorkflowChangeAnswer>(),
+  },
+  'workflows:repair': {
+    input: z.object({ revision: RevisionSchema }).strict(),
+    output: out<WorkflowChangeAnswer>(),
+  },
+  'workflows:startFresh': {
+    input: z.object({ revision: RevisionSchema }).strict(),
+    output: out<WorkflowChangeAnswer>(),
   },
 };
 

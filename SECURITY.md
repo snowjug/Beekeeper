@@ -104,12 +104,49 @@ architecture is built around "renderers cannot do anything the main process has 
   already kept reads nothing, and it tries that removal too. A change that waits for a program that has the file open is asked again, right before the file is put
   in place, whether a private session is on: one that began meanwhile is not saved over (the file is not replaced, the temporary file is removed, and the answer
   is that this is a private session).
+- **What Beekeeper learns is a record of numbers and closed words, sealed, off until you turn it on, and void across a private session.** With "Learn from how I use
+  Beekeeper" (`memory.learn`, off by default) Beekeeper keeps how each task of the Queen ended, in `%APPDATA%\Beekeeper\learned`: a sealed document of the same make as
+  the memory (`SealedFile`: AES-256-GCM, a 12-byte nonce, the header `BKLRN` and its version as the associated data, the key sealed by DPAPI; over the same disk adapter, so
+  that a file is put in place whole and a temporary file is removed), 1 MB at most and 300 outcomes. An outcome is read again by a strict schema when it is made and when the
+  file is opened: the id of the task, when it ended, how it ended, at most four kinds of work (the kits of `src/shared/hive/agents/kits.ts`), at most eight names of tools, counts
+  that are bounded, two flags and a number of seconds. The step of a task is shown by a label that is made from the name that the MODEL called, before anything checked that the tool
+  exists, so a label is never kept: it is looked up among the names of the tools that the toolbox knows, and a label that is not one of them is dropped (a model that calls
+  `format c`, `constructor` or a sentence leaves nothing in the record but a count of steps). The request, the answer, the model, the notice, the warning and the detail of a step are
+  never read by the recorder. A task is recorded when it ends, once, under a ticket that was taken when it was admitted: the ticket is the epoch of the store, which goes up when the
+  switch or the private session changes and the moment that a forget (of all of it, of a part of it or of one thing in it) or an erase is asked for (and not when it gets its turn), so that a private session that began and ended while the task
+  ran, a switch that was turned off and on, or a forget, makes the record stale and it is not made (the task's own mark of being private is taint, and says nothing of a session that
+  overlapped it); the ticket is asked again at the turn of the change and right before each file, the key included, is put in place, as the private session and the switch are. The program's own
+  changes (`record`) are refused while the switch is off or a private session is on; the page's (`edit`: forget) are refused in a private session and not when the switch is off. The
+  four channels (`learned:view`, `learned:forget`, `learned:forgetItem`, `learned:startFresh`) are answered for the Settings window only, with the payload checked by the router and a refused payload or a
+  failure answered with one fixed sentence, and only the Settings window is told of a change (`learned:changed`); the page shows the kinds of work in the words of the kits and
+  everything else as numbers, and a name that is not a kit is shown as "something else". The end of the program waits at most a second and a half for a change that was asked for, and for
+  the task that the stop of the quit ends (its record is asked for a moment after the stop), after the screen engine, which has its own hold, and looks again when the engine is over
+  (`holdQuit`). What is limited: the folder is the user's own, so a program that runs as the same user of Windows can ask Windows to open the
+  key as the app does (as for the memory), and a restored backup of the folder brings back what it held; the file that a private session was begun over may have been staged
+  (encrypted) a moment before the write was refused, and is removed. Not run on Windows (see ME-04 in `docs/WINDOWS-VERIFICATION.md`).
+- **What Beekeeper counts of the apps and the folders is a bounded list of cleaned names in the same sealed document, counted for the user's own requests, and read for one thing: the order of a question's choices.**
+  (ME-05, the same switch `memory.learn`.) The document also holds the apps that were opened (150 at most), the words said when one of a few apps was picked (60) and the folders that hold the files that were
+  opened or shown (100), each with a count that stops at a million and the times of its first and last use. A name is text that a program, a shortcut or a folder chose, so it is not trusted: it is made as it is
+  shown (`asShown`), put on one line, and refused when it holds a control or hidden character, is longer than its bound (a name is never cut: a cut name is another name, and a cut that happens to leave an innocent
+  name would hide what was cut off from the test for a secret) or is flagged by `holdsSecret`; the words that the user said are kept only when they are letters, digits, blanks and `+ . # -`, 30 at most. A
+  folder is kept as the name of one of four places (Documents, Desktop, Downloads, Pictures, where `app.getPath` says they are: the same four that the file port is held to) and the names below it (six at most; a
+  deeper folder is counted as its ancestor; the same folder in another case is one folder, as Windows has it), and never as a path: the profile of the user, a drive and the name of a file are not in the document, and
+  a folder is never opened again from what is kept. An app is counted when the bar started it, at the moment that it was started, and for the user's own request only: a step of a task (the executor gives it a
+  `beforeHandoff`) is neither counted nor given its choices in another order, so that what a task opens cannot move what the user is shown, and a model cannot learn what the user prefers from the order of what
+  comes back. What is counted is read for one thing (`arrange`): the choices of a question, the app that was opened at least twice and most often first, the order of the rest kept; nothing is added, taken away,
+  opened or chosen. A count is made under the ticket of the store as a record of a task is, so that a private session, a turned switch or a forget between the start and the count makes it stale and it is not made.
+  `learned:forgetItem` (one app, and the words that it was picked for, or one folder) is answered for the Settings window only, with a payload that the router checks (the kind of app, one of the four places, one to six
+  names). What is limited: a folder is counted also when a task of the Queen opens or shows a file (the port cannot tell her tool from the bar's; the counts of folders are listed and used for nothing), a program that
+  runs as the same user can read what a count says as it can for the rest of the document, and a restored backup of the folder brings back what it held. Not run on Windows (see ME-05 in
+  `docs/WINDOWS-VERIFICATION.md`).
 - **Workflows are off until you turn them on, are confirmed in a window of Windows that no page can press, and are kept as plain text.** The steps that a
   task did can be kept as a workflow, with the button **Keep as a workflow** on the card of a task of the Queen that went well (the main process kept a record
   of the task only if workflows were on when it began; a change of the switch or of the private session while it ran lets that record go), and run with **Run**
-  in Settings > Workflows. Each of them is a native message box of the operating system that the main process opens (Electron `dialog.showMessageBox`, over the
-  window that asked, so that it cannot be clicked past: the settings window for `workflows:run`, the assistant window for `workflows:saveTask`; `workflows:view`, which only lists, opens
-  nothing, and each of the three channels is open to one window alone), with Cancel as the default button, as the button that Esc presses and as the close box: the answer is yes
+  in Settings > Workflows; there too **Delete** and **Delete all…** delete what was kept, and **Repair…** and **Start again…** deal with a file that has records that could not be read or
+  is damaged. Each of them is a native message box of the operating system that the main process opens (Electron `dialog.showMessageBox`, over the
+  window that asked, so that it cannot be clicked past: the settings window for `workflows:run`, `workflows:delete`, `workflows:clear`, `workflows:repair` and `workflows:startFresh`, the
+  assistant window for `workflows:saveTask`; `workflows:view`, which only lists, opens nothing, `workflows:changed` only gives the settings window the same list again when it changed, and each of the seven
+  channels is open to one window alone), with Cancel as the default button, as the button that Esc presses and as the close box: the answer is yes
   only for the other button, in every page of a series, and a yes that arrives after the window was closed by a stop, a private session, the switch or a change
   of the workflow is a no (`Confirmer`: one question is open at a time for the whole app, and a second one is answered `busy` with nothing shown; the signal of
   the window closes it). The text of the window is made in the main process from a review of the one frozen copy of the workflow (`reviewWorkflow`: what each
@@ -119,13 +156,20 @@ architecture is built around "renderers cannot do anything the main process has 
   as many pages as it takes (16 lines each), and one that would take more than twelve is not confirmed, and so is not run or kept. After the last page, in the
   same turn and with nothing to wait for, the mode, the generation of the store and the digest of the workflow are compared with what was shown, and the
   approval is issued, redeemed and handed to the manager, which holds the one slot (`WorkflowService.run`): a workflow that was deleted or cleared, a private
-  session that began and ended, the switch turned off or a stop while the window was open is not run. Every step passes the same gate as any task's step, under the
+  session that began and ended, the switch turned off or a stop while the window was open is not run. A change that cannot be taken back (delete one workflow, delete all of them, repair
+  the list, start it again: `WorkflowService.delete`, `clear`, `repair` and `startFresh`) is asked with the id and the revision of the list that the page showed, the words of its window are made in the
+  main process from what the store holds now (the name of the workflow on a line of data, the number of workflows or of records), nothing is asked for a list that is not the one that the page saw or
+  when there is nothing to do, and the store makes the change only if that revision is still its own when its turn comes, so that a list that changed while the window was open is not changed (the
+  answer is `changed`). A repair, and a delete of all of a file that has records that could not be read, keep a copy of the file as it is first (`<name>.<time>-<n>.bak`, never over another), a damaged
+  file is put aside (`.old`) and never deleted, and a delete of one workflow is refused while records could not be read (`needs-repair`: it would lose them). They are made with the switch off as
+  well, for what the user kept is theirs to delete, and never in a private session. Every step passes the same gate as any task's step, under the
   ceiling of its workflow; the audit log says the id of the workflow and "Workflow step 3: set_volume", and the history of the runs (off until you turn it on, never in
   a private session) is the id and the digest of the workflow, when the run began, how long it took, how it ended and how each step went, in words of closed lists,
   and ids, and nothing that a step said or was given. A step is only one of a list of fifteen tools (an app, a site, a search, a video, a page of Windows Settings, the
   volume, the brightness, dark mode, a timer, an alarm, a reminder, a note, a sum, a conversion and the time), each with the riskiest request that it may make.
   The settings window, if a page in it were taken over, could list the summaries (the name, what it is for, the number of steps and what each parameter asks for, never a
-  step or a value), turn the switches of the workflows on and off as it can any setting, and ask for a run: the window of Windows still asks, and it holds none of what the page
+  step or a value), turn the switches of the workflows on and off as it can any setting, ask for a run, and ask that one workflow, all of them, or the records of the file that could not be read
+  be deleted, or that a damaged file be put aside: the window of Windows still asks, with Cancel as the default, and it holds none of what the page
   said. It cannot keep a task (the button is the assistant's, and names only the card), read a step, or make a draft. Every channel of the workflows answers a refused
   payload and a failure with one fixed sentence, never the validator's line or the message of the failure. What is limited: the files (`%APPDATA%\Beekeeper\workflows\`
   `workflows.json`, up to 100 workflows and 8 MB, and `workflow-history.json`, 200 runs) are plain JSON, validated on load, and are not sealed as the memory is, so a
@@ -335,7 +379,9 @@ architecture is built around "renderers cannot do anything the main process has 
   eight hex digits of an HMAC-SHA256 of it under a key that is made when Beekeeper starts, so that two entries of one run that have the same text have the same digest, and nothing else of it can be told. This does not
   look for secrets, so no syntax of one that nobody thought of can leave one in the log, and a seeded test plants a secret in about fifty syntaxes under thirty-six names, and under names made up on the spot, and checks
   that what is kept never holds it. What is not covered, and is said: a secret that is plain words in a short line with no word that names it ("type correcthorsebattery") is kept, for nothing about it differs from what
-  you said. What a person types into a box for names (the program and the window title of a rule of Guardian, what a model is called) is kept as it is when its shape is plain, and as a label when it is not. The fields that
+  you said. What a person types into a box for names (the program and the window title of a rule of Guardian, what a model is called) is kept as it is when its shape is plain, and as a label when it is not, or when it holds
+  a word that names a secret beside a digit or a colon (`pin: 4937`: "Password Safe" is kept). The kind of a step is kept only if it is one that Guardian knows (the list of kinds is closed), and the kind of a request that
+  was refused, which is the words of a model or of a page, is a label whatever its shape; the note of a step that threw is "the step failed", and never what it threw (a helper of Windows says what it likes). The fields that
   Beekeeper writes itself (the id of a task, the actor, the code, the risk and its notes) are fixed words, and are read for what looks like a secret as a second line (`looksSecret`: the shape of a token, the header that carries a credential, the name of a credential with a value after it; the anchor, the tag or the header of a block of YAML that stands before the value of a name whose value has to be six characters are not read, and nothing is kept through it); the kind of a step, which a model may call anything, is kept as a name is. The logs (`%APPDATA%\Beekeeper\logs`) keep
   what the program hands them in the same way: a text that is plain, a failure as its kind and place (never its message), numbers and booleans, and a label for all else; the value of a field that names a secret is never kept.
   A text is the text of a failure because the program wrote it (`failureForLog`), and never because of the shape that it has: a key, a token, a hash, a PIN, an account number or a passphrase has the shape of a name and of a name with a code, so a text
@@ -896,23 +942,62 @@ architecture is built around "renderers cannot do anything the main process has 
   Guardian protects (looked at by its name and by where it really is, so that a link cannot give it a second name) and never a drive that is not of this PC. Only the files that are
   directly in the folder (what is in a folder was put there on purpose); never a link, a file that Windows keeps out of sight (the hidden or system attribute, a dot or `~$` at the
   start), a file that is only in the cloud (reading it would download it), one with more than one name, one that is still being downloaded or changed in the last minute, or one
-  whose name Windows would refuse. A folder that files go to is looked at as it is (a link, or a file of that name, takes nothing, and a folder that is not where it should be at the
-  moment of the move is left alone), and its name comes from a table of kinds of file or from a date, never from a word that a person or a model wrote. **Nothing is replaced, copied
+  whose name Windows would refuse. A folder that files go to is looked at as it is, before it is made and again before each file goes into it (a link, or a file of that name, takes nothing; a folder that is not
+  where it should be at the moment of the move is left alone, and so is one that is in a place that Guardian protects, in which no folder is made either), and its name is a kind of file (from a table), a month (from a date), or the name of one of the rules that you wrote yourself (Settings > Tools > Rules for Downloads): one name,
+  checked when it is typed, when it is stored and again when the path is made (no separator, no `..`, no drive, no name of a device, no dot at the start, nothing that Windows would refuse), and never a word of a model or the name of a file. **Nothing is replaced, copied
   or deleted**: a file is moved with Windows' `MoveFileExW` with no flag (Node's `rename` replaces, and is not used), a name that is taken gets " (2)", and a move that would have to
   copy (another volume) is not made. A file is looked at again right before it is moved, and moved only if it is the same file (the volume and the index that the file system gives
   it, and not only its name), with the same size and date; whatever turned up after the plan was made is left alone. The plan is a value that is kept for ten minutes (five at most),
   for the one who asked, and used once; only one change runs at a time. Before the first move, what will be done is written to the audit log ("no audit, no action") and to the record
   that lets it be undone (every move as `planned`, saved as it goes and at the end, so that a change that was cut off by a power failure can still be undone from what the disk says);
   when either cannot be written nothing is moved. The emergency stop, and every reason to hold (the switch turned off, Guardian's permission to use files, read-only mode), end the
-  run between two files, and a hold that goes away does not use up a plan. Undo is only for you (there is no tool of a model for it), is held to the same rules, is written to the
+  run between two files, and a hold that goes away does not use up a plan: they are asked once more right before each call that changes the disk (each folder made, each file moved, each folder taken
+  away), after everything that was awaited, and for a move or a folder taken away inside the call of the disk itself, after what it looked at was awaited (for a move, once the native module is
+  loaded), so that one that comes while the last look at a file or at a folder is made still holds that call back. Once one has come nothing on the disk is changed any more: a folder that the
+  change made and that was left empty stays, the record names it, and the undo takes it away. A folder that a sorting made and that nothing was put in is taken away again, but only when it is
+  still what it was: the whole way from the sorted folder each folder is a folder and no link, and none is in a place that Guardian protects (one that is behind a link that took the place of a folder
+  above it is left, and no folder is made inside one that was made a link a moment before). Undo is only for you (there is no tool of a model for it), is held to the same rules, is written to the
   audit log first, and puts a file back only if it is the file that was moved (by its identity), its old place is empty, and the folder that it is in is still a plain folder of the folder that was
   sorted (each folder from the sorted one inwards is a folder and no link, and where it really is lies inside the sorted folder and in no place that Guardian protects: a junction that took the
-  place of a folder, after the sorting, leads nowhere); what the record names outside the sorted folder is not touched; what it cannot put back stays where it is, and the folders
+  place of a folder, after the sorting, leads nowhere; this is looked at before each file and before each folder is taken away, and what was found for the file before is not kept, since a folder can be
+  moved and replaced between two files); what the record names outside the sorted folder is not touched; what it cannot put back stays where it is, and the folders
   that the change made are taken away only when empty, and only when they are still plain folders of the sorted one. The record is on the disk (`file-changes.json`: paths, sizes, dates and identities, never contents) for the last 20 sorts and 30
-  days, and in a private session in memory only. The audit log gets the number of files and the name of the folder, never the name of a file (and no words in a private session); what the
+  days, and in a private session in memory only; a sorting that was asked for in a private session that ends before its record is begun is not begun (nothing is moved, written or kept). The audit log gets the number of files and the name of the folder, never the name of a file (and no words in a private session); what the
   bar says is written from the plan and the answers of the engine, a name of a file is in a code span and never markup, and what the disk said (an error message) is never shown. What it
   does not do: it does not watch a folder (nothing moves without a preview and a yes), it does not move files between drives, it does not sort the folders that are inside the folder,
+  and it does not read the contents of a file; nor can it make the look at a folder and the move into it one act (a folder that is replaced in the few milliseconds between the two is not caught: the
+  move is by its path). **The rules for Downloads** are at most twenty, each a folder and the extensions or the words that send a file to it; they are settings that only the page
+  of settings writes (a patch is checked by the same schema as the page, and the IPC contract has no new channel), a model has no tool to read or change them, they are used only for the Downloads folder and
+  only for "organize my downloads" (by the rules, or when you say nothing about how and have written some), and a stored rule that is not valid resets the Tools section and no other. Nothing here has been run on Windows.
   and it does not read the contents of a file. Nothing here has been run on Windows.
+- **Everyday tools (HiveTools): the history of the clipboard.** It is off until you turn it on (Settings > Tools > Remember what I copy), and it is the most sensitive thing that Beekeeper keeps, so a copy
+  is kept only when every question about it is answered, and a question that cannot be answered says no (`decideCapture`, `src/shared/hive/tools/clipboard/capture.ts`). Where a copy came from is asked
+  **before** its text is read, so the text of a copy that is not to be recorded is never read: a format of the clipboard that says "do not record" (`ExcludeClipboardContentFromMonitorProcessing`,
+  `CanIncludeInClipboardHistory`, `CanUploadToCloudClipboard`, which password managers set; they count by being there, whatever they hold) wins before anything else; an owner of the copy, or a program
+  in front, that Windows will not name means a copy of unknown origin and is not kept; a copy of Beekeeper's own process is not kept; a program of Guardian's never-touch list (password managers, the
+  shells, the registry editor, Task Manager) and a program that your rules for apps say **never** or **ask** about (by name, and by a word of its caption, which is the owner's own only when the owner
+  is the window in front) is not kept. Then the text: not text (a picture, files), blank, longer than 20,000 characters, anything that `looksSecret` knows (tokens, keys, `password=`) and a number of a
+  payment card (13 to 19 digits in the shapes of one, which pass the card check) are not kept. The questions to Windows are the number that counts the changes of the clipboard, its owner and whether a
+  format is there: none opens the clipboard, so a program that has it open is not disturbed. What is on the clipboard when the history is switched on, or when a private session ends, is never recorded
+  (the first look only notes where the clipboard stands); a read that was begun before the switch or the private session changed, or during which the clipboard changed again, is dropped; a private session
+  records nothing and shows nothing, and the list and "copy it again" refuse in it. What is kept is in memory, 50 items for a day (five pinned items for a week), and is gone when the switch is turned
+  off, when "Clear now" is pressed and when Beekeeper closes. Only if the user also turns on "Keep it when Beekeeper closes" is it written to the disk (`src/main/hive/tools/clipboard/sealed.ts`): `clipboard.bin` in
+  a folder of the user data is `BKCLP`, a byte for the version, a nonce of 12 bytes, the ciphertext and the 16-byte tag of AES-256-GCM, the header being the associated data, so that a changed byte, another key or a
+  file that is not ours is never read as a history (it is removed); the key is 32 random bytes in `clipboard.key`, sealed by `safeStorage` (DPAPI) for this user of Windows, made before anything is sealed with it and
+  made again after every erase, so that a copy of an old file stays shut. Nothing is ever written in the clear: where the machine cannot seal, nothing is written and the page says so. Writes and erases are done one at
+  a time in the order in which they were asked for, only the last of the writes that wait is made, and a write that was asked for before an erase is never made after it; a file is put in place through a temporary file
+  that is flushed (a reader sees the old file or the new one), a removal or a replacement that a program is holding up (an antivirus, a backup) is tried again for about a second and then reported, and what a write
+  that was cut off left behind is removed with the rest. The files are removed when either switch is turned off, when "Clear now" is pressed, and at the start of a program that finds the history off; what could not be
+  removed is said on the page and tried again. A quit that comes while a write is under way may lose the last copies (the file is never half written), and a quit while an erase is under way leaves it to the next start. The clipboard is looked at every three-quarters of a second, so a copy that is replaced within that time is
+  missed. The page of the settings (`clipboard:status`, `clipboard:clear`, for the settings window only, the second one with `confirm: true`) gets a count and flags, never a word of what was copied. The
+  words of a copy are shown only in the list that you ask for in the bar, as plain code (a copy that reads as a link, a picture or a heading shows as it is, and no card of it can be clicked); the card
+  before the list says in words that the code wrote how many items there are, and it is the only part of the answer that the history of the bar keeps (it also keeps what you typed, as it does for every
+  request, so the words of a search are in it); no word of a copy is given to the voice (it says the
+  count), to a screen reader as anything but a count, to "copy that" or "repeat that" (the list is a card that is marked sensitive: it is never the last answer, and the answer that was before it is let
+  go), to the log, to the audit log, to a model or to a task (the tools of the Queen for the clipboard are not built, and will not return what was copied to a model without the
+  rules for text that a task read). "Copy number 2 again" puts the text on the clipboard through Electron, which Beekeeper's own process then does not record again; read-only mode refuses it and refuses
+  pinning, and does not refuse deleting what Beekeeper kept. What it does not do: it keeps nothing of Windows' own clipboard history (Win+V), it does not encrypt what is in memory (another program of the
+  same user can read the memory of any program of the same user, and the clipboard itself), and it does not know what a program meant by a copy that names no format. Nothing here has been run on Windows.
 - **Updates** come from GitHub Releases over HTTPS through `electron-updater` (and are disabled for the
   portable build). Releases are **not code signed**, so Windows SmartScreen shows a warning on first
   run ("More info" > "Run anyway"). Verify downloads against the release page.

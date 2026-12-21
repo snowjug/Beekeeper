@@ -215,7 +215,10 @@ export class FakeOps implements FileOpsPort {
     return Promise.resolve('made');
   }
 
-  removeFolderIfEmpty(path: string): Promise<'removed' | 'not-empty' | 'missing' | 'failed'> {
+  removeFolderIfEmpty(
+    path: string,
+    proceed?: () => boolean,
+  ): Promise<'removed' | 'not-empty' | 'missing' | 'held' | 'failed'> {
     this.onCall?.('removeFolderIfEmpty', path);
     const node = this.nodes.get(this.key(path));
     if (node === undefined) return Promise.resolve('missing');
@@ -224,6 +227,7 @@ export class FakeOps implements FileOpsPort {
     for (const key of this.nodes.keys()) {
       if (key.startsWith(prefix)) return Promise.resolve('not-empty');
     }
+    if (proceed !== undefined && !proceed()) return Promise.resolve('held');
     this.log.push(`rmdir ${path}`);
     this.remove(path);
     return Promise.resolve('removed');

@@ -16,6 +16,7 @@ import type {
   WeatherCard,
 } from '@shared/cards';
 import type { TaskStatus } from '@shared/hive/task';
+import type { UsageService } from '../hive/extras/usage/ports';
 import type { ToolsServices } from '../hive/tools/services';
 import type { BrowserPreference } from '../memory/typed';
 import type { SystemApi } from '../system/types';
@@ -289,6 +290,11 @@ export interface CommandServices {
    * there are none: a command that needs one says that it is off.
    */
   tools?: ToolsServices;
+  /**
+   * The counters of how the user's apps and folders are used (ME-05): an app that was opened is counted, and the choices of a question are put in order by use for the user's own request. Absent where
+   * there are none: nothing is counted, and every choice keeps its own order.
+   */
+  usage?: UsageService;
   /** Registered commands, used by the gallery ("what can you do"). */
   listCommands(): readonly AnyCommandModule[];
 }

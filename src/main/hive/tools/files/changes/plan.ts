@@ -1,9 +1,11 @@
 /**
  * Making the plan that sorts the files of a folder: it looks at the folder and at the folders that the files would go to, and changes nothing. What it decides is made of names that the
- * code derived from the disk (the folder's own files, a table of kinds, a month), never of a name that a caller wrote.
+ * code derived from the disk (the folder's own files), a table of kinds, a month, or the one name of a rule that the user wrote in the settings (checked again when the path is made), never of a
+ * name that a caller or a model wrote.
  */
 import { win32 } from 'node:path';
 import type { DownloadRule } from '@shared/hive/tools/downloadRules';
+import { folderStaysInside, protectedFolder, type Places } from './guard';
 import { childPath, pathFits, uniqueName } from './names';
 import { bucketOf, STRATEGY_WORDS, tallySkips, whyLeft, type Strategy } from './organize';
 import type { FileOpsPort } from './ports';
@@ -18,6 +20,8 @@ export interface PlanEnv {
   maxLooked: number;
   /** The rules of the user, for the strategy of the rules: as they are right now. */
   rules: readonly DownloadRule[];
+  /** The places that Guardian protects: no file is planned into a folder that is in one. */
+  places: Places;
 }
 
 const byName = (a: string, b: string): number => {
@@ -81,10 +85,10 @@ export async function makeOrganizePlan(
   }
 
   // Each folder that files would go to: whether it is there, whether it can hold files, and what is in it, so that no name is taken twice.
-  const places = new Map<string, Place>();
+  const seen = new Map<string, Place>();
   const placeOf = async (parts: readonly string[]): Promise<Place> => {
     const id = parts.join('\\').toLowerCase();
-    const known = places.get(id);
+    const known = seen.get(id);
     if (known !== undefined) return known;
     const path = folderPath(root, parts);
     let place: Place = { exists: false, usable: path !== null, taken: new Set() };
@@ -94,12 +98,17 @@ export async function makeOrganizePlan(
         const content = facts.kind === 'folder' ? await ops.names(path) : null;
         place = {
           exists: true,
-          usable: content !== null,
+          // A folder that is there is one that files may go into only when it is a plain folder of the sorted folder, and in no place that Guardian protects.
+          usable:
+            content !== null && (await folderStaysInside(ops, env.places, root, rootReal, path)),
           taken: new Set((content ?? []).map((entry) => entry.toLowerCase())),
         };
+      } else if (await protectedFolder(ops, env.places, root, rootReal, path)) {
+        // One that is not there is not made in a protected place either.
+        place = { exists: false, usable: false, taken: new Set() };
       }
     }
-    places.set(id, place);
+    seen.set(id, place);
     return place;
   };
 
@@ -152,7 +161,7 @@ export async function makeOrganizePlan(
     moves,
     folders: [...counts].map(([name, count]) => ({
       name,
-      exists: places.get(name.toLowerCase())?.exists === true,
+      exists: seen.get(name.toLowerCase())?.exists === true,
       count,
     })),
     ...tallySkips(skips),

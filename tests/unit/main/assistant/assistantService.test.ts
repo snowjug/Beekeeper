@@ -1536,6 +1536,23 @@ describe('helpers', () => {
     expect(answerTextOf([])).toBeNull();
   });
 
+  it('finds none in an answer that has a sensitive card, whatever else the answer holds', () => {
+    const sensitive = {
+      kind: 'text' as const,
+      id: '2',
+      createdAt: 0,
+      markdown: 'private words',
+      sensitive: true,
+    };
+    expect(answerTextOf([sensitive])).toBeNull();
+    expect(
+      answerTextOf([
+        { kind: 'text', id: '1', createdAt: 0, markdown: 'public', copyText: 'public' },
+        sensitive,
+      ]),
+    ).toBeNull();
+  });
+
   it('summarises the first card for the history list', () => {
     expect(summarizeCards([])).toBe('');
     expect(

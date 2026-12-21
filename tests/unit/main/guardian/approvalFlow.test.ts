@@ -165,6 +165,29 @@ describe('a question of an agent, from the gate to the bar and back', () => {
     expect(t.audit.verify()).toMatchObject({ ok: true, entries: 4 });
   });
 
+  // c-sec 112841 F2 (P1): the card is the question, and it shows the text of a note as it is kept: the joiners that a drawing needs are on it, and a note with a joiner that no drawing needs gets no card.
+  it('puts the text of a note on the card as it is kept, the joiners of a family of emoji in it, and no card for a joiner that no drawing needs', async () => {
+    const t = setup();
+    const family = '\u{1F468}\u200d\u{1F469}\u200d\u{1F467}';
+    const note = (detail: string): GateRequest => ({
+      kind: 'note.write',
+      summary: 'Save a note',
+      detail,
+      detailIsWhole: true,
+    });
+    const running = t.task().run(note(`buy ${family} a gift`), () => Promise.resolve('saved'));
+    await t.flush();
+    const card = onlyCard(t.bar);
+    expect(card.detail?.endsWith(` buy ${family} a gift`)).toBe(true);
+    t.confirmations.cancel(card.confirmId);
+    await running;
+
+    const second = t.task('t2');
+    const refused = await second.run(note('\u2764\u200d\u2764'), () => Promise.resolve('saved'));
+    expect(refused).toMatchObject({ status: 'denied', decision: { code: 'unseen-text' } });
+    expect(t.bar.cards).toHaveLength(1);
+  });
+
   it('shows "Allowed" on the card afterwards, never "Done": the step has only been allowed', async () => {
     const t = setup();
     const running = t.task().run(send, () => Promise.resolve(1));

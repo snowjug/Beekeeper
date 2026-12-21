@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Card, StatusCard, TextCard } from '@shared/cards';
+import { RULES_GROUP_TITLE } from '@shared/hive/tools/downloadRules';
 import type {
   ApplyOutcome,
   HoldReason,
@@ -112,6 +113,52 @@ describe('the lines that say what a plan would do', () => {
       `- **Documents** · 1 file · new folder: ${codeSpan(shownText(long, 60))}`,
     );
     expect(shownText(long, 60).length).toBeLessThan(long.length);
+  });
+
+  it.each([
+    '![](x)',
+    '[Invoices](Tax)',
+    '`ticks`',
+    '``',
+    'www.example.com',
+    '# heading',
+    '1. item',
+    '+ item',
+    '_under_score_',
+    '~~gone~~',
+    '&lt;b&gt;x&lt;b&gt;',
+    '**loud**',
+    '[x](y)'.repeat(20),
+    '',
+  ])('shows the folder %j of a rule as text, in a code span, and not as markup', (name) => {
+    const plan = planOf([{ name, count: 1 }]);
+    expect(planLines(plan)).toBe(
+      `- ${codeSpan(shownText(name, 60))} · 1 file · new folder: ${codeSpan(shownText(`${name.toLowerCase()}-1.dat`, 60))}`,
+    );
+  });
+
+  it('keeps the folders that the engine makes bold: the kinds, the months, and a kind that is named for the sorted folder', () => {
+    const lines = planLines(
+      planOf([
+        { name: 'Documents', count: 3 },
+        { name: '2026-11', count: 2 },
+        { name: 'Downloads (sorted)', count: 1 },
+        { name: 'Zażółć gęślą', count: 1 },
+      ]),
+    ).split('\n');
+    expect(lines.map((line) => line.slice(0, line.indexOf(' ·')))).toEqual([
+      '- **Documents**',
+      '- **2026-11**',
+      '- **Downloads (sorted)**',
+      '- **Zażółć gęślą**',
+    ]);
+  });
+
+  it('cuts the name of a folder that is long, and shows it as text', () => {
+    const name = 'x'.repeat(80);
+    const shown = planLines(planOf([{ name, count: 1 }])).split(' ·')[0];
+    expect(shown).toBe(`- **${shownText(name, 60)}**`);
+    expect(shownText(name, 60).length).toBeLessThan(name.length);
   });
 });
 
@@ -356,11 +403,12 @@ describe('what is said when something holds changes back or there is no plan', (
   });
 
   it('says what to do about the rules, when there are none and when they are asked for another folder', () => {
-    expect(
-      status(planRefusalCard(ctx, { ok: false, reason: 'no-rules' }, ['Downloads'])).detail,
-    ).toBe(
-      'Add them in Settings > Tools: a folder, and the kinds of file or the words in a name that go to it.',
+    const none = status(planRefusalCard(ctx, { ok: false, reason: 'no-rules' }, ['Downloads']));
+    expect(none.detail).toBe(
+      'They sort your Downloads folder. Add them in Settings > Tools > Rules for Downloads: a folder, and the kinds of file or the words in a name that go to it.',
     );
+    // The name of the group on the page of the settings, and nothing else, is what the words send the user to.
+    expect(none.detail).toContain(`Settings > Tools > ${RULES_GROUP_TITLE}:`);
     expect(
       status(planRefusalCard(ctx, { ok: false, reason: 'rules-elsewhere' }, ['Downloads'])).detail,
     ).toBe(

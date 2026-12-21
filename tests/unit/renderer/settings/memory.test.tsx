@@ -389,7 +389,7 @@ describe('Memory page: the switch that lets a cloud model use the memories', () 
     expect(h.inputsOf('settings:update')).toEqual([{ memory: { useWithCloud: true } }]);
     await waitFor(() => expect(toggle).toHaveAttribute('aria-checked', 'true'));
     expect(switchNamed(SWITCH)).toHaveAttribute('aria-checked', 'false');
-    expect(h.main.view.memory).toEqual({ enabled: false, useWithCloud: true });
+    expect(h.main.view.memory).toEqual({ enabled: false, useWithCloud: true, learn: false });
 
     await user.click(toggle);
 
@@ -434,7 +434,8 @@ describe('Memory page: a switch that could not be saved to the disk', () => {
     expect(h.inputsOf('settings:get')).toHaveLength(2);
     expect(toastTitles()).toEqual([]);
     expect(screen.queryByText(/\bsaved\b/i)).toBeNull();
-    expect(switchesAndAlerts()).toEqual(['switch', 'alert', 'switch']);
+    // The switch of what Beekeeper learns (Settings > Memory, below the list) is the last of the page.
+    expect(switchesAndAlerts()).toEqual(['switch', 'alert', 'switch', 'switch']);
     h.stop();
   });
 
@@ -469,7 +470,7 @@ describe('Memory page: a switch that could not be saved to the disk', () => {
 
     expect(await screen.findByRole('alert')).toHaveTextContent(NOT_SAVED);
     expect(switchNamed(CLOUD)).toHaveAttribute('aria-checked', 'true');
-    expect(switchesAndAlerts()).toEqual(['switch', 'switch', 'alert']);
+    expect(switchesAndAlerts()).toEqual(['switch', 'switch', 'alert', 'switch']);
     h.stop();
   });
 
@@ -622,7 +623,7 @@ describe('Memory page: a switch that could not be saved while the user was on an
     await goTo(user, 'Memory');
 
     expect(await onThePage().findByRole('alert')).toHaveTextContent(NOT_SAVED);
-    expect(inThePage()).toEqual(['switch', 'switch', 'alert']);
+    expect(inThePage()).toEqual(['switch', 'switch', 'alert', 'switch']);
     expect(switchNamed(CLOUD)).toHaveAttribute('aria-checked', 'true');
     h.stop();
   });

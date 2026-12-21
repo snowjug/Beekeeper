@@ -3,6 +3,7 @@
  * answers of the engine, never from what a task or a page said; a name of a file is shown as a code span, as the search shows it, so that it cannot become a link or a heading.
  */
 import type { Card, CardAction, TextCard } from '@shared/cards';
+import { RULES_GROUP_TITLE } from '@shared/hive/tools/downloadRules';
 import { statusCard } from '../../../../commands/lib/status';
 import type { RunContext } from '../../../../commands/types';
 import { codeSpan, shownText } from '../present';
@@ -62,8 +63,7 @@ export function planRefusalCard(
         tone: 'neutral',
         icon: 'settings',
         title: 'You have no rules yet',
-        detail:
-          'Add them in Settings > Tools: a folder, and the kinds of file or the words in a name that go to it.',
+        detail: `They sort your Downloads folder. Add them in Settings > Tools > ${RULES_GROUP_TITLE}: a folder, and the kinds of file or the words in a name that go to it.`,
       });
     case 'rules-elsewhere':
       return statusCard(ctx, {
@@ -138,6 +138,18 @@ function nameOf(path: string): string {
   return shownText(path.split(/[\\/]/).at(-1) ?? path, 60);
 }
 
+/** What a folder name may be made of to be set in bold: letters, digits, spaces, hyphens and brackets, which is what the engine makes (kinds, months, "Downloads (sorted)"). */
+const PLAIN_FOLDER = /^[\p{L}\p{N} ()-]+$/u;
+
+/**
+ * A folder name as it is shown. The names that the engine makes are set in bold; any other (the name of a folder of a rule is whatever the user typed, `![](x)` and `[Invoices](Tax)` are
+ * names that Windows takes) is a code span, so that it can be neither an image that is dropped nor a link nor formatting, and what is shown is the folder that is authorized.
+ */
+function folderText(name: string): string {
+  const shown = shownText(name, 60);
+  return PLAIN_FOLDER.test(name) ? `**${shown}**` : codeSpan(shown);
+}
+
 /** What would be done, as the user reads it: a line for each folder that files would go to, with a few of the names. */
 export function planLines(plan: FilePlan): string {
   const byFolder = new Map<string, string[]>();
@@ -151,7 +163,7 @@ export function planLines(plan: FilePlan): string {
     const shown = names.slice(0, NAMES_PER_FOLDER).map((name) => codeSpan(name));
     const more = names.length - shown.length;
     const list = more > 0 ? `${shown.join(', ')} and ${String(more)} more` : shown.join(', ');
-    return `- **${shownText(folder.name, 60)}** \u00b7 ${plural(folder.count, 'file')}${folder.exists ? '' : ' \u00b7 new folder'}: ${list}`;
+    return `- ${folderText(folder.name)} \u00b7 ${plural(folder.count, 'file')}${folder.exists ? '' : ' \u00b7 new folder'}: ${list}`;
   });
   const hidden = ordered.length - MAX_FOLDER_LINES;
   if (hidden > 0) lines.push(`- and ${plural(hidden, 'more folder')}`);
