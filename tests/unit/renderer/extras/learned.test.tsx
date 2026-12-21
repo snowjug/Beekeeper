@@ -19,6 +19,7 @@ import {
 import { LearnedSection } from '@renderer/extras/learned/LearnedSection';
 import {
   clearToasts,
+  gate,
   makeView,
   renderWithController,
   startController,
@@ -371,6 +372,60 @@ describe('Settings > Memory: what Beekeeper learns', () => {
     fail = false;
     await user.click(screen.getByRole('button', { name: 'Try again' }));
     expect(await screen.findByText(/1 task:/)).toBeInTheDocument();
+    h.stop();
+  });
+
+  it('shows what the main process pushed, and not an older answer to a question that was asked before it and came after', async () => {
+    const late = gate();
+    const handlers: Handlers = {
+      'learned:view': async () => {
+        await late.promise;
+        return viewOf([outcome(1)]);
+      },
+    };
+    const h = await mount({ handlers });
+    await waitFor(() => expect(h.inputsOf('learned:view')).toHaveLength(1));
+    // The main process pushes what is newer while the answer is still on its way.
+    h.emit('learned:changed', viewOf([outcome(1), outcome(2)]));
+    expect(await screen.findByText(/2 tasks: 2 worked/)).toBeInTheDocument();
+
+    late.open();
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    expect(screen.getByText(/2 tasks: 2 worked/)).toBeInTheDocument();
+    expect(screen.queryByText(/1 task: 1 worked/)).not.toBeInTheDocument();
+    h.stop();
+  });
+
+  it('shows the answer to the latest question when two were asked and the first one comes last', async () => {
+    const user = userEvent.setup();
+    const slow = gate();
+    let asked = 0;
+    const handlers: Handlers = {
+      'learned:view': async () => {
+        asked += 1;
+        // The page opens when the file cannot be opened just now, and the user presses Try again twice.
+        if (asked === 1) return viewOf([], { state: 'unavailable' });
+        if (asked === 2) {
+          await slow.promise;
+          return viewOf([outcome(1)]);
+        }
+        return viewOf([outcome(1), outcome(2), outcome(3)]);
+      },
+    };
+    const h = await mount({ handlers });
+    await user.click(await screen.findByRole('button', { name: 'Try again' }));
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText(/3 tasks: 3 worked/)).toBeInTheDocument();
+
+    slow.open();
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    expect(asked).toBe(3);
+    expect(screen.getByText(/3 tasks: 3 worked/)).toBeInTheDocument();
+    expect(screen.queryByText(/1 task: 1 worked/)).not.toBeInTheDocument();
     h.stop();
   });
 

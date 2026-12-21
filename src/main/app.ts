@@ -21,7 +21,7 @@ import { emptyUsageFile, UsageFileSchema, type UsageFile } from '@shared/ai/usag
 import { failureForLog, listed } from '@shared/failure';
 import { DESKDIVE_VERSION, engineSpecFor } from '@shared/hive/engine';
 import { FOLDER_ROOTS } from '@shared/hive/extras/usage';
-import { isTaskFinished } from '@shared/hive/task';
+import { isTaskFinished, isTaskStatusActive } from '@shared/hive/task';
 import type { UpdateState } from '@shared/ipc/types';
 import { APP_ID } from '@shared/constants';
 import { getModelUrlPath } from '@shared/models';
@@ -76,7 +76,7 @@ import { createDoctor } from './doctor';
 import { taskScope } from './hive/doctor/proposals';
 import { createStepReviewer } from './hive/agents/reviewer';
 import { createLearned } from './hive/extras/learned/compose';
-import { holdQuitForStores } from './hive/extras/quit';
+import { holdQuit, storeAtQuit } from './hive/extras/quit';
 import { withFolderCounting } from './hive/extras/usage/files';
 import { DeskDiveEngine } from './hive/drive/engine';
 import { holdQuitForEngine, screenEngineStop } from './hive/drive/stopping';
@@ -1108,18 +1108,23 @@ export function bootstrap(mainDir: string): AppContext {
     // Nothing started on the user's behalf may outlive the app.
     stop.trigger('shutdown');
     // The program is asked to stop and is waited for (at the most a moment), so that it lets go of a key that it holds: once the
-    // app is gone nothing can do that for it.
-    const engineHeld = holdQuitForEngine(screenEngine, () => app.quit(), logger);
-    if (engineHeld) event.preventDefault();
-    // What the sealed documents still hold back is written out first, but never ahead of the screen engine, which has its own hold and runs the quit when it is over.
+    // app is gone nothing can do that for it. After it, and for a moment at the most, what the sealed documents still hold back is written out, and so is the record of the task that the
+    // stop above ends (it is asked for a moment after the stop).
     if (
-      holdQuitForStores(
-        [learned],
-        () => {
-          if (!engineHeld) app.quit();
-        },
+      holdQuit({
+        engine: (quit) => holdQuitForEngine(screenEngine, quit, logger),
+        stores: [
+          storeAtQuit(learned, {
+            active: () => {
+              const status = queen?.manager.status() ?? null;
+              return status !== null && isTaskStatusActive(status);
+            },
+            idle: () => queen?.manager.idle() ?? Promise.resolve(),
+          }),
+        ],
+        quit: () => app.quit(),
         logger,
-      )
+      })
     ) {
       event.preventDefault();
     }

@@ -1157,7 +1157,7 @@ by itself are not built. A default browser of Windows that is not Edge, and Memo
 
 What is built: how each task of the Queen ends is kept, and nothing that it was about, while **Learn from how I use Beekeeper** (Settings > Memory, below the list of memories) is on. It
 is off after an install. The Queen must be on (Settings > AI) with a model that can use tools. The file is in `%APPDATA%\Beekeeper\learned`. `npm run verify:windows` runs three checks
-of that file against the real file system of Windows and lists the manual check of step 8 under "Manual checks".
+of that file against the real file system of Windows and lists the manual check of step 9 under "Manual checks".
 
 1. With the switch off, ask the bar for something that needs a task (`what is my battery level, and then the time`) and let it end. Look in `%APPDATA%\Beekeeper`: there is no folder
    `learned`. Settings > Memory says "Learning is off", and lists nothing until you press **Show what was learned**.
@@ -1171,7 +1171,10 @@ of that file against the real file system of Windows and lists the manual check 
 6. Press **Forget how my tasks ended**: it asks first, and after the yes the list says "No task has ended since Beekeeper began to learn." Switch learning off: the list can still be looked
    at (**Show what was learned**) and forgotten, and a task that ends adds nothing.
 7. Search `%APPDATA%\Beekeeper\logs` and `%APPDATA%\Beekeeper\audit` for the request that you made: it is not there. What was learned is in no log, no audit entry and no history.
-8. The manual check that `npm run verify:windows` prints under "Manual checks" for ME-04 (the key is sealed by Windows and opened again after a restart; nothing is kept in a private session): do it
+8. Ask for a task that takes a while (`what is my battery level, and then the time` with a slow model, or any task that asks you a question) and quit Beekeeper from its tray icon while it runs. Start it
+   again: Settings > Memory lists one task more, as stopped, for the record of how it ended was written before the program left. Do it again while a task works the screen (the screen engine is stopped first):
+   the same. Write down what the list says after each, and whether the quit took more than two seconds.
+9. The manual check that `npm run verify:windows` prints under "Manual checks" for ME-04 (the key is sealed by Windows and opened again after a restart; nothing is kept in a private session): do it
    as its text says.
 
 ### ME-05: Remember project locations and frequently used applications
@@ -1186,7 +1189,8 @@ nor gets its choices in another order, and the folders are only listed. `npm run
 1. With the switch off, say `open notepad`. Settings > Memory lists no app until you press **Show what was learned**, and then lists none.
 2. Turn the switch on. Say `open notepad` three times, closing Notepad between. "Apps that you open" says "Notepad: 3 times, last just now."
 3. Say `open micro` (or the first letters of two apps of this PC that begin alike). The card "Which one did you mean?" lists them. Press the one that is not first, and say the same words and press it again, three times
-   in all. The list now says "Picked when you said "micro": 3 times" under that app, and the next time that you say `open micro` the card asks again with that app first. Write down the order that it gave.
+   in all: each press opens the app that its button names, and is not asked about again, though the words of its name come as close to another app of the list. The list now says "Picked when you said "micro":
+   3 times" under that app, and the next time that you say `open micro` the card asks again with that app first. Write down the order that it gave.
 4. With the Queen on (Settings > AI), ask for a task that opens an app (`open the calculator, and then notepad`): the counts of the list do not change. If the task asks which app you meant, the buttons are in the order that
    Windows search gave, and not in the order of what you use.
 5. Switch **Look for files and folders** on in Settings > Tools. Say `find budget` (or the name of a file that is in a folder of your Documents) and then `open 1`. "Folders that hold the files that you open" lists
