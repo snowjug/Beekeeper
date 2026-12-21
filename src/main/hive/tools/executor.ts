@@ -9,7 +9,7 @@ import type { Card, CommandResult, ConfirmCard, ConversationTurn, Picture } from
 import { MAX_TARGET_PROGRAMS } from '@shared/guardian/policy';
 import type { Logger } from '@shared/logger';
 import type { ToolCall } from '../../ai/chat';
-import { APP_LOOKUP_LIMIT, decideLaunch } from '../../commands/apps-web/open-app';
+import { APP_LOOKUP_LIMIT, browserMatches, decideLaunch } from '../../commands/apps-web/open-app';
 import { runIntent } from '../../commands/runner';
 import type {
   AnyCommandModule,
@@ -21,7 +21,7 @@ import type {
   RunContext,
 } from '../../commands/types';
 import type { GateRequest, GateRun, GuardTask } from '../../guardian/gate';
-import { isBrowserRequest } from '../../memory/typed';
+import { isBrowserRequest, type BrowserPreference } from '../../memory/typed';
 import { watchReadOnly } from '../../assistant/readOnlyServices';
 import { guardServices } from './guarded';
 import { observationOf } from './observation';
@@ -164,10 +164,18 @@ type Launch =
   | { kind: 'none' }
   | { kind: 'unknown' };
 
-/** Looks for the app as the command does, with the same list and the same choice, so that what is checked is what opens. */
-async function launchOf(query: string, system: CommandServices['system']): Promise<Launch> {
+/**
+ * Looks for the app as the command does, with the same list and the same choice, so that what is checked is what opens. For the browser that the
+ * memory says (`onlyBrowser`) only the apps that are that browser are chosen from, as the command chooses from them.
+ */
+async function launchOf(
+  query: string,
+  system: CommandServices['system'],
+  onlyBrowser = false,
+): Promise<Launch> {
   try {
-    const decision = decideLaunch(query, await system.findApps(query, APP_LOOKUP_LIMIT));
+    const found = await system.findApps(query, APP_LOOKUP_LIMIT);
+    const decision = decideLaunch(query, onlyBrowser ? browserMatches(query, found) : found);
     if (decision.kind !== 'launch') return { kind: 'none' };
     const { app } = decision.match;
     return {
@@ -236,15 +244,28 @@ interface Handover {
   program: string | null;
 }
 
+/** The name that a step that opens an app is checked for, and what the memory said for it when that is "my browser". */
+interface AppAsked {
+  /** The name that is looked for and opened. */
+  name: string;
+  /** The memory said one browser, and the name is its: only an app that is that browser is looked for under it. */
+  remembered: boolean;
+  /** The memory said no one browser: what it said. The step opens nothing, and the command says it. */
+  said?: BrowserPreference;
+}
+
 /**
  * The name that a step that opens an app is checked for and opened under: what the model said, but for "my browser", which is the
  * browser that the memory says when it says one (a name from a fixed list). The memory is asked once, here, so that what is checked is
- * what opens, whatever is taught in between; when it says none the name stays, which no app has, and nothing is opened for it.
+ * what opens, whatever is taught in between; when it says none the name stays, which no app has, nothing is opened for it, and what the
+ * memory said goes with the step, so that what the command says is what was checked.
  */
-function browserNamed(query: string, memory: MemoryService | undefined): string {
-  if (!isBrowserRequest(query)) return query;
-  const preference = memory?.browser();
-  return preference?.state === 'known' ? preference.browser : query;
+function browserNamed(query: string, memory: MemoryService | undefined): AppAsked {
+  if (!isBrowserRequest(query)) return { name: query, remembered: false };
+  const preference = memory?.browser() ?? { state: 'unknown' as const };
+  return preference.state === 'known'
+    ? { name: preference.browser, remembered: true }
+    : { name: query, remembered: false, said: preference };
 }
 
 /**
@@ -286,15 +307,19 @@ async function gateOf(
       },
     };
   }
-  const launchedAs = launches === undefined ? undefined : browserNamed(launches, memory);
-  const launch = launchedAs === undefined ? undefined : await launchOf(launchedAs, system);
+  const appAsked = launches === undefined ? undefined : browserNamed(launches, memory);
+  const launchedAs = appAsked?.name;
+  const launch =
+    launchedAs === undefined ? undefined : await launchOf(launchedAs, system, appAsked?.remembered);
   const slots =
     launch === undefined
       ? planned.slots
       : {
           ...(planned.slots as object),
-          // "my browser" is checked, and opened, as the browser that the memory says.
-          ...(launchedAs === launches ? {} : { query: launchedAs }),
+          // "my browser" is checked, and opened, as the browser that the memory says, and only as an app that is that browser.
+          ...(appAsked?.remembered === true ? { query: launchedAs, remembered: true } : {}),
+          // When it says none, what it said is kept with the step: the command says it, and opens nothing.
+          ...(appAsked?.said === undefined ? {} : { said: appAsked.said }),
           // An app that could not be looked for is no app that was checked: none is opened for the name unless it was.
           expect: launch.kind === 'app' ? launch.key : null,
           // What was checked is that app (the shortcut file, the packaged app), and not another one of the same name.

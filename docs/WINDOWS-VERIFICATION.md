@@ -1096,6 +1096,9 @@ by itself are not built. Memory on, and a default browser of Windows that is not
    behind your back. Press it, say `remember that my browser is Chrome` again, and `open my browser` opens Chrome.
 4. `forget number 1` (after `what do you remember`) or **Forget** in Settings > Memory: `open my browser` opens the Windows default
    again and says that it does not know your browser. Write down what it said.
+5. With Chrome as the remembered browser, and both Google Chrome and Chrome Remote Desktop installed, `open my browser` opens Google
+   Chrome and never Chrome Remote Desktop. With only Chrome Remote Desktop installed it opens nothing, and the card says that it could
+   not find Chrome and tells you to forget it (`what do you remember`) and tell another browser. Write down what the card said.
 
 ### ME-08: Contextual memory retrieval during execution
 

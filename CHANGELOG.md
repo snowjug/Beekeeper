@@ -223,7 +223,10 @@ All notable changes to Beekeeper are documented here. The format follows
 - **"Open my browser" opens the browser that you told Beekeeper about.** Say `remember that my browser is Edge` and `open my browser` opens Edge in place of
   the Windows default. If another browser is already remembered, Beekeeper says so and offers to forget it first (nothing is replaced
   behind your back); with nothing remembered, or the memory off, it opens `https://www.bing.com/` in the Windows default browser and says
-  that it does not know your browser yet. See ME-02 in `docs/WINDOWS-VERIFICATION.md`.
+  that it does not know your browser yet. The browser that is remembered is only ever opened as that browser: an app that has only a name
+  like it (Chrome Remote Desktop, for Chrome) is not opened in its place, and when the browser is not installed the card says to forget
+  it first and tell another. A step of a task that was checked as "my browser" while no one browser was known opens nothing, and says why
+  (the Windows default page is only opened by the command itself). See ME-02 in `docs/WINDOWS-VERIFICATION.md`.
 - **A task is given the memories that fit it, asks before it changes anything, and says where they went.** When a task needs a plan,
   Beekeeper finds the memories that fit your words (by their words, and not by a model: at most eight whole lines and 1,200 characters)
   and gives them to the model that plans it as labelled data and never as orders. A model on this PC always gets them; a model in the

@@ -1,5 +1,5 @@
 import { matchAliases, queryVariants } from '../../system/appAliases';
-import { isBrowserRequest } from '../../memory/typed';
+import { canonicalBrowser, isBrowserRequest, type BrowserPreference } from '../../memory/typed';
 import type { AppMatch } from '../../system/types';
 import type { CommandResult } from '@shared/cards';
 import { failureForLog } from '@shared/failure';
@@ -32,6 +32,34 @@ export interface OpenAppSlots {
    * another app of the same name is not opened.
    */
   expectTarget?: string;
+  /**
+   * With `expect`: the name is the browser that the memory said for "my browser" when the step was checked. Only an app that is that browser is opened for it, as the
+   * request is when it is not a step (`browserMatches`), so that what is said for a browser that is not installed is the same, and an app that only comes close to its
+   * name is not what the step is run for.
+   */
+  remembered?: boolean;
+  /**
+   * With `expect`, for a step that was checked as "my browser" while the memory said no one browser (it knew none, it was off, it could not be read, or it kept two):
+   * what it said then. The step opens nothing, and says what the memory said when it was checked, as the command says it, without asking the memory again, so that
+   * what is said is what was checked.
+   */
+  said?: BrowserPreference;
+}
+
+/**
+ * What is found for the browser that the memory says is the browser of the user, kept to the apps that are that browser (the names that it is called by, which
+ * `canonicalBrowser` knows, with the word "Browser" after it where the shortcut says it: "Opera Browser"): an app that only comes close to its name (`Chrome Remote
+ * Desktop` for `Chrome`) is another program, and is never opened in its place, and neither is it what a step is checked for. The user chose a browser; not finding it
+ * is told as not finding it.
+ */
+export function browserMatches(browser: string, matches: readonly AppMatch[]): AppMatch[] {
+  const wanted = canonicalBrowser(browser);
+  if (wanted === null) return [];
+  return matches.filter(({ app }) => browserCalled(app.name) === wanted);
+}
+
+function browserCalled(appName: string): string | null {
+  return canonicalBrowser(appName) ?? canonicalBrowser(appName.replace(/\s+browser$/i, ''));
 }
 
 const OPEN_VERBS = ['open', 'launch', 'start', 'run', 'fire up', 'boot up', 'bring up', 'load'];
@@ -134,18 +162,28 @@ export const openAppCommand = defineCommand<OpenAppSlots>({
   },
 
   async run(slots, ctx) {
-    return isBrowserRequest(slots.query) ? openBrowser(slots, ctx) : openNamed(slots, ctx);
+    if (isBrowserRequest(slots.query)) return openBrowser(slots, ctx);
+    return openNamed(slots, ctx, { remembered: slots.remembered === true });
   },
 });
 
 /** Where the Windows default browser is taken when the user's own is not known: a page that every browser opens, the search engine. */
 const WINDOWS_DEFAULT_PAGE = 'https://www.bing.com/';
 
+/** What is said of a browser that is not known, and why: the command says it before it opens the Windows default, and a step that was checked says it instead of opening. */
+const MISS: Readonly<Record<'off' | 'unavailable' | 'unknown', string>> = {
+  off: 'Memory is off, so I do not know your browser. Turn it on in Settings > Memory and say "remember that my browser is Edge".',
+  unavailable: 'I cannot read my memory right now, so I do not know your browser.',
+  unknown:
+    'I do not know your browser yet. Say "remember that my browser is Edge", and I will open it next time.',
+};
+
 /** A request for "my browser": the one that the memory says, by its name; or, when it says none, what is true, and the Windows default. */
 async function openBrowser(slots: OpenAppSlots, ctx: RunContext): Promise<CommandResult> {
   // A step that was checked first was checked for the name that it was given, and "my browser" is no app that could be: the step is not
-  // run for another name than the one that was checked.
-  if (slots.expect !== undefined) return browserNotChecked(ctx);
+  // run for another name than the one that was checked, and nothing is opened for it. The memory is not asked again: what is said is what it
+  // said when the step was checked.
+  if (slots.expect !== undefined) return browserNotChecked(ctx, slots.said);
   const preference = ctx.services.memory?.browser() ?? { state: 'unknown' as const };
   switch (preference.state) {
     case 'known':
@@ -153,20 +191,9 @@ async function openBrowser(slots: OpenAppSlots, ctx: RunContext): Promise<Comman
     case 'conflict':
       return whichBrowser(ctx, preference.browsers);
     case 'off':
-      return openWindowsDefault(
-        ctx,
-        'Memory is off, so I do not know your browser. Turn it on in Settings > Memory and say "remember that my browser is Edge".',
-      );
     case 'unavailable':
-      return openWindowsDefault(
-        ctx,
-        'I cannot read my memory right now, so I do not know your browser.',
-      );
     case 'unknown':
-      return openWindowsDefault(
-        ctx,
-        'I do not know your browser yet. Say "remember that my browser is Edge", and I will open it next time.',
-      );
+      return openWindowsDefault(ctx, MISS[preference.state]);
   }
 }
 
@@ -215,14 +242,23 @@ function listOf(names: readonly string[]): string {
   return `${names.slice(0, -1).join(', ')} and ${last}`;
 }
 
-function browserNotChecked(ctx: RunContext): CommandResult {
+/**
+ * What a step that was checked as "my browser" says, when it cannot open anything for that name: what the memory said when it was checked. Two kept browsers are
+ * asked about, with a button for each, as the command asks; a browser that is not known is told as a miss, with the reason; nothing is opened either way.
+ */
+function browserNotChecked(ctx: RunContext, said: BrowserPreference | undefined): CommandResult {
+  if (said?.state === 'conflict') return whichBrowser(ctx, said.browsers);
+  const why =
+    said?.state === 'off' || said?.state === 'unavailable' || said?.state === 'unknown'
+      ? `${MISS[said.state]} `
+      : '';
   return {
     cards: [
       statusCard(ctx, {
         tone: 'warning',
         icon: 'app',
         title: 'I do not know which browser to open',
-        detail: 'Nothing was opened. Say the name of the browser that you want opened.',
+        detail: `${why}Nothing was opened. Say the name of the browser that you want opened.`,
       }),
     ],
     failed: true,
@@ -245,6 +281,8 @@ async function openNamed(
   // The apps were looked for while the request could have been replaced or stopped (a cold start takes seconds):
   // nothing is opened after that.
   if (ctx.signal.aborted) return { cards: [] };
+  // The browser that the memory says is opened as that browser, and not as an app that only comes close to its name.
+  if (remembered) matches = browserMatches(query, matches);
 
   const decision = decideLaunch(query, matches);
   switch (decision.kind) {
@@ -398,7 +436,7 @@ function browserNotInstalled(ctx: RunContext, browser: string): CommandResult {
     icon: 'app',
     title: `I couldn't find ${browser}`,
     detail:
-      'You told me that it is your browser, and it does not look installed on this PC. Tell me another one: "remember that my browser is Edge".',
+      'You told me that it is your browser, and it does not look installed on this PC. To change it, say "what do you remember" and forget that one, and then tell me another: "remember that my browser is Edge".',
   });
   return { cards: [card], speech: `I couldn't find ${browser}, your browser.`, failed: true };
 }

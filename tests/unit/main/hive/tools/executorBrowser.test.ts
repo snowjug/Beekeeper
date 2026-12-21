@@ -9,7 +9,8 @@ import { EmergencyStop } from '@main/guardian/stop';
 import { createToolRunner } from '@main/hive/tools/executor';
 import { commandToolbox } from '@main/hive/tools/toolbox';
 import type { BrowserPreference } from '@main/memory/typed';
-import type { AppMatch, SystemApi } from '@main/system/types';
+import { rankApps } from '@main/system/appRanking';
+import type { AppMatch, InstalledApp, SystemApi } from '@main/system/types';
 import { FakeApprovals } from '../../guardian/fakeApprovals';
 import { MemoryAuditStorage } from '../../guardian/support';
 import {
@@ -43,7 +44,14 @@ function remembers(preference: BrowserPreference): MemoryService & { asked: numb
   return service;
 }
 
-function setup(options: { memory?: MemoryService; rules?: Partial<GuardianSettings> } = {}) {
+function setup(
+  options: {
+    memory?: MemoryService;
+    rules?: Partial<GuardianSettings>;
+    /** The shortcuts that are installed, ranked as the application ranks them: otherwise only Edge is. */
+    apps?: readonly InstalledApp[];
+  } = {},
+) {
   const audit = new AuditLog({ storage: new MemoryAuditStorage(), now: () => NOW.getTime() });
   const approvals = new FakeApprovals();
   approvals.autoAnswer = 'approved';
@@ -58,8 +66,9 @@ function setup(options: { memory?: MemoryService; rules?: Partial<GuardianSettin
     newNonce: () => 'abcdef123456',
   });
   const queries: string[] = [];
-  const findApps: SystemApi['findApps'] = (query) => {
+  const findApps: SystemApi['findApps'] = (query, limit) => {
     queries.push(query);
+    if (options.apps !== undefined) return Promise.resolve(rankApps(query, options.apps, limit));
     return Promise.resolve(/edge/i.test(query) ? [edge] : []);
   };
   const launchApp = vi.fn<SystemApi['launchApp']>(() => Promise.resolve());
@@ -130,19 +139,43 @@ describe('open_app, for the browser of the user, as the Queen runs it', () => {
   });
 
   it.each([
-    ['it does not know yet', { state: 'unknown' } as const],
-    ['the memory is off', { state: 'off' } as const],
-    ['the memory cannot be read', { state: 'unavailable' } as const],
-    ['two browsers are remembered', { state: 'conflict', browsers: ['Chrome', 'Edge'] } as const],
+    [
+      'it does not know yet',
+      { state: 'unknown' } as const,
+      'I do not know which browser to open',
+      'I do not know your browser yet',
+    ],
+    [
+      'the memory is off',
+      { state: 'off' } as const,
+      'I do not know which browser to open',
+      'Memory is off',
+    ],
+    [
+      'the memory cannot be read',
+      { state: 'unavailable' } as const,
+      'I do not know which browser to open',
+      'I cannot read my memory',
+    ],
+    [
+      'two browsers are remembered',
+      { state: 'conflict', browsers: ['Chrome', 'Edge'] } as const,
+      'Which browser?',
+      'I remember Chrome and Edge as your browser',
+    ],
   ])(
-    'opens nothing, and says so, when %s: the model is told to ask for the name',
-    async (_why, preference) => {
-      const { run, task, call, launchApp, openExternal } = setup({ memory: remembers(preference) });
+    'opens nothing, and says why, as the command says it, when %s: the model is told to ask for the name',
+    async (_why, preference, title, reason) => {
+      const memory = remembers(preference);
+      const { run, task, call, launchApp, openExternal } = setup({ memory });
       const outcome = await run(call('open_app', { name: 'my browser' }), task);
       expect(outcome.status).toBe('failed');
-      expect(outcome.observation).toContain('I do not know which browser to open');
+      expect(outcome.observation).toContain(title);
+      expect(outcome.observation).toContain(reason);
       expect(launchApp).not.toHaveBeenCalled();
       expect(openExternal).not.toHaveBeenCalled();
+      // What is said is what was checked: the memory is asked once, for the step, and not again for the words.
+      expect(memory.asked).toBe(1);
     },
   );
 
@@ -151,8 +184,80 @@ describe('open_app, for the browser of the user, as the Queen runs it', () => {
     const outcome = await run(call('open_app', { name: 'my browser' }), task);
     expect(outcome.status).toBe('failed');
     expect(outcome.observation).toContain('I do not know which browser to open');
+    expect(outcome.observation).toContain('I do not know your browser yet');
     expect(launchApp).not.toHaveBeenCalled();
     expect(openExternal).not.toHaveBeenCalled();
+  });
+
+  // c-adv 235415 F4: the browser that the memory says is looked for among the apps that are that browser, and an app that only comes close to its name (Chrome Remote
+  // Desktop for Chrome, whose score is above what opens an app with no question) is none: the step is checked for the browser and then opened, and neither is another app.
+  describe('when an app that comes close to the name of the browser is installed', () => {
+    const shortcut = (name: string): InstalledApp => ({
+      name,
+      key: name.toLowerCase(),
+      kind: 'shortcut',
+      target: `C:\\Start Menu\\${name}.lnk`,
+      program: 'program.exe',
+      opaque: false,
+    });
+
+    it('opens nothing for Chrome when only Chrome Remote Desktop is installed, and says that Chrome is not', async () => {
+      const { run, task, call, launchApp } = setup({
+        memory: remembers({ state: 'known', browser: 'Chrome' }),
+        apps: [shortcut('Chrome Remote Desktop')],
+      });
+      const outcome = await run(call('open_app', { name: 'my browser' }), task);
+      expect(outcome.status).toBe('failed');
+      expect(outcome.observation).toContain("I couldn't find Chrome");
+      expect(launchApp).not.toHaveBeenCalled();
+    });
+
+    it('opens Google Chrome when both are installed', async () => {
+      const { run, task, call, launchApp } = setup({
+        memory: remembers({ state: 'known', browser: 'Chrome' }),
+        apps: [shortcut('Chrome Remote Desktop'), shortcut('Google Chrome')],
+      });
+      const outcome = await run(call('open_app', { name: 'my browser' }), task);
+      expect(outcome.status).toBe('done');
+      expect(launchApp).toHaveBeenCalledOnce();
+      expect(launchApp.mock.calls[0]?.[0]).toMatchObject({ name: 'Google Chrome' });
+    });
+
+    // Opera and Opera GX are installed side by side, and their names come as close to each other as to the name that was asked: the check is made among the apps that are the
+    // browser, as the command is, and not among all that come close, or it would say that two apps are meant and the step would open nothing.
+    it('checks the step among the apps that are the browser: Opera is not two apps because Opera GX is installed too', async () => {
+      const { run, task, call, launchApp } = setup({
+        memory: remembers({ state: 'known', browser: 'Opera' }),
+        apps: [shortcut('Opera GX Browser'), shortcut('Opera Browser')],
+      });
+      const outcome = await run(call('open_app', { name: 'my browser' }), task);
+      expect(outcome.status).toBe('done');
+      expect(launchApp).toHaveBeenCalledOnce();
+      expect(launchApp.mock.calls[0]?.[0]).toMatchObject({ name: 'Opera Browser' });
+    });
+
+    it('holds the step to the rules for the browser, and none for an app that only comes close to its name', async () => {
+      const { run, task, call, launchApp, approvals } = setup({
+        memory: remembers({ state: 'known', browser: 'Chrome' }),
+        apps: [shortcut('Chrome Remote Desktop')],
+        rules: { appRules: [{ app: 'chrome remote desktop', access: 'never' }] },
+      });
+      const outcome = await run(call('open_app', { name: 'my browser' }), task);
+      expect(outcome.status).toBe('failed');
+      expect(outcome.observation).toContain("I couldn't find Chrome");
+      expect(approvals.asked).toHaveLength(1);
+      expect(launchApp).not.toHaveBeenCalled();
+    });
+
+    it('opens an app that the model names, as any app is, whatever the memory says', async () => {
+      const { run, task, call, launchApp } = setup({
+        memory: remembers({ state: 'known', browser: 'Chrome' }),
+        apps: [shortcut('Chrome Remote Desktop')],
+      });
+      const outcome = await run(call('open_app', { name: 'chrome remote desktop' }), task);
+      expect(outcome.status).toBe('done');
+      expect(launchApp.mock.calls[0]?.[0]).toMatchObject({ name: 'Chrome Remote Desktop' });
+    });
   });
 
   it('does not ask the memory for the name of an app', async () => {

@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import type { StatusCard } from '@shared/cards';
-import { openAppCommand } from '@main/commands/apps-web/open-app';
+import { browserMatches, openAppCommand } from '@main/commands/apps-web/open-app';
 import type { MemoryService } from '@main/commands/types';
 import type { BrowserPreference } from '@main/memory/typed';
-import type { AppMatch } from '@main/system/types';
+import { rankApps } from '@main/system/appRanking';
+import type { AppMatch, InstalledApp } from '@main/system/types';
 import { createHarness, match, runCommand, scoreOf, slotsOf } from './support';
 
 const hit = (name: string, score = 0.97): AppMatch => ({
@@ -116,7 +117,7 @@ describe('open-app, for the browser of the user: what it opens', () => {
     const card = statusOf(result.cards);
     expect(card.title).toBe("I couldn't find Opera");
     expect(card.detail).toBe(
-      'You told me that it is your browser, and it does not look installed on this PC. Tell me another one: "remember that my browser is Edge".',
+      'You told me that it is your browser, and it does not look installed on this PC. To change it, say "what do you remember" and forget that one, and then tell me another: "remember that my browser is Edge".',
     );
     expect(result.failed).toBe(true);
     expect(result.speech).toBe("I couldn't find Opera, your browser.");
@@ -244,5 +245,192 @@ describe('open-app, for the browser of the user: what it opens', () => {
       'notepad',
       'edge browser',
     ]);
+  });
+});
+
+/** The shortcuts that are installed, ranked for each name as the application ranks them. */
+const installed = (...names: string[]): InstalledApp[] =>
+  names.map((name) => ({
+    name,
+    key: name.toLowerCase(),
+    kind: 'shortcut',
+    target: `C:\\Start Menu\\${name}.lnk`,
+  }));
+
+// c-adv 235415 F4 (P1): the browser that the memory says is looked for as any app is, and an app whose name only comes close to it (`Chrome Remote Desktop` for `Chrome`: a
+// score of 0.89 with the real ranking, above what opens an app with no question) was opened in its place. Only a browser is opened for the browser of the user.
+describe('open-app, for the browser of the user: only that browser is opened for it (c-adv 235415 F4, F5)', () => {
+  const run = (browser: string, apps: InstalledApp[]) => {
+    const harness = createHarness({
+      memory: remembers({ state: 'known', browser }),
+      system: {
+        findApps: (query, limit) => Promise.resolve(rankApps(query, apps, limit)),
+        launchApp: () => Promise.resolve(),
+      },
+    });
+    return { harness, result: runCommand(openAppCommand, { query: 'my browser' }, harness) };
+  };
+
+  it.each([
+    ['Chrome', ['Chrome Remote Desktop']],
+    ['Edge', ['Microsoft Edge WebView2 Runtime']],
+    ['Firefox', ['Firefox Developer Tools Helper']],
+    ['Opera', ['Opera Installer']],
+  ])(
+    'opens nothing, and says that the browser is not installed, when only an app that comes close to the name of %s is: %j',
+    async (browser, names) => {
+      const { harness, result } = run(browser, installed(...names));
+      const done = await result;
+      expect(harness.system.launchApp).not.toHaveBeenCalled();
+      expect(done.failed).toBe(true);
+      expect(statusOf(done.cards).title).toBe(`I couldn't find ${browser}`);
+    },
+  );
+
+  it.each([
+    ['Chrome', ['Chrome Remote Desktop', 'Google Chrome'], 'Google Chrome'],
+    ['Chrome', ['Google Chrome', 'Chrome Remote Desktop'], 'Google Chrome'],
+    ['Edge', ['Microsoft Edge', 'Microsoft Edge WebView2 Runtime'], 'Microsoft Edge'],
+    ['Firefox', ['Mozilla Firefox'], 'Mozilla Firefox'],
+    ['Brave', ['Brave'], 'Brave'],
+    ['Vivaldi', ['Vivaldi'], 'Vivaldi'],
+    ['Opera', ['Opera GX', 'Opera'], 'Opera'],
+    ['Opera GX', ['Opera', 'Opera GX'], 'Opera GX'],
+    // The shortcuts that some browsers are installed with say the word: they are the browser all the same.
+    ['Opera', ['Opera Browser'], 'Opera Browser'],
+    ['Opera', ['Opera GX Browser', 'Opera Browser'], 'Opera Browser'],
+    ['Opera GX', ['Opera GX Browser'], 'Opera GX Browser'],
+    ['Brave', ['Brave Browser'], 'Brave Browser'],
+    ['Firefox', ['Firefox Private Browsing', 'Firefox'], 'Firefox'],
+  ])('opens %s, which is installed, among %j: %s', async (browser, names, opened) => {
+    const { harness, result } = run(browser, installed(...names));
+    const done = await result;
+    expect(done.failed).toBeUndefined();
+    expect(harness.system.launchApp).toHaveBeenCalledOnce();
+    expect(harness.system.launchApp.mock.calls[0]?.[0]).toMatchObject({ name: opened });
+  });
+
+  it('does not hold a name that the user said to the same rule: an app that is named is opened as any app is', async () => {
+    const harness = createHarness({
+      memory: remembers({ state: 'known', browser: 'Chrome' }),
+      system: {
+        findApps: (query, limit) =>
+          Promise.resolve(rankApps(query, installed('Chrome Remote Desktop'), limit)),
+        launchApp: () => Promise.resolve(),
+      },
+    });
+    await runCommand(openAppCommand, { query: 'chrome remote desktop' }, harness);
+    expect(harness.system.launchApp).toHaveBeenCalledOnce();
+  });
+
+  // The assistant keeps one browser: it does not keep another beside it until the first is forgotten (`held`, "I remember a different browser"), so the card that
+  // says that the browser is not here says that step first.
+  it('says, when the browser is not installed, how to change it: forget the one that is kept, and then tell another', async () => {
+    const { result } = run('Opera', installed());
+    const card = statusOf((await result).cards);
+    expect(card.detail).toMatch(/forget/i);
+    expect(card.detail).toContain('"remember that my browser is Edge"');
+    expect(card.detail).toContain('what do you remember');
+  });
+});
+
+// p5-code-review P1: a step of a task that was checked as "my browser" while the memory did not say one browser (it knew none, it was off, it could not be read, or two were
+// kept) opens nothing, and says what the memory said when it was checked, as the command says it: the user is asked which, with a button for each, and the miss is told
+// as a miss. The memory is not asked again: what is said is what was checked, and a browser that is taught in between is for the next request.
+describe('open-app, for the browser of the user, in a step that was checked when the memory said no one browser', () => {
+  const asChecked = async (said: BrowserPreference) => {
+    const memory = remembers({ state: 'known', browser: 'Edge' });
+    const harness = createHarness({ memory });
+    const result = await runCommand(
+      openAppCommand,
+      { query: 'my browser', expect: null, said },
+      harness,
+    );
+    return { harness, memory, result };
+  };
+
+  it.each([
+    ['it knows none yet', { state: 'unknown' } as const, /do not know your browser yet/],
+    ['the memory is off', { state: 'off' } as const, /Memory is off/],
+    ['the memory cannot be read', { state: 'unavailable' } as const, /cannot read my memory/],
+  ])(
+    'tells the miss as the command tells it, and opens nothing, when %s',
+    async (_why, preference, words) => {
+      const { harness, memory, result } = await asChecked(preference);
+      expect(result.failed).toBe(true);
+      const card = statusOf(result.cards);
+      expect(card.title).toBe('I do not know which browser to open');
+      expect(card.detail).toMatch(words);
+      expect(card.detail).toContain('Nothing was opened');
+      expect(harness.system.launchApp).not.toHaveBeenCalled();
+      expect(harness.ui.openExternal).not.toHaveBeenCalled();
+      // The memory says a browser now, and it is not what was checked: it is not asked.
+      expect(memory.asked).toBe(0);
+    },
+  );
+
+  it('asks which, with a button for each, and opens nothing, when two browsers were kept', async () => {
+    const { harness, memory, result } = await asChecked({
+      state: 'conflict',
+      browsers: ['Chrome', 'Edge'],
+    });
+    expect(result.failed).toBe(true);
+    expect(result.speech).toBe('Which browser? I remember Chrome and Edge.');
+    const card = statusOf(result.cards);
+    expect(card.title).toBe('Which browser?');
+    expect(card.actions?.map((action) => action.label)).toEqual(['Open Chrome', 'Open Edge']);
+    expect(harness.system.launchApp).not.toHaveBeenCalled();
+    expect(harness.ui.openExternal).not.toHaveBeenCalled();
+    expect(memory.asked).toBe(0);
+  });
+});
+
+// A step that was checked for the browser that the memory said is run for that browser, which is looked for as the request is: among the apps that are that browser.
+describe('open-app, in a step that was checked for the browser that the memory said', () => {
+  it('opens nothing, and says that the browser is not installed, when only an app that comes close to its name is', async () => {
+    const harness = createHarness({
+      system: {
+        findApps: (query, limit) =>
+          Promise.resolve(rankApps(query, installed('Chrome Remote Desktop'), limit)),
+        launchApp: () => Promise.resolve(),
+      },
+    });
+    const result = await runCommand(
+      openAppCommand,
+      { query: 'Chrome', remembered: true, expect: null },
+      harness,
+    );
+    expect(result.failed).toBe(true);
+    expect(statusOf(result.cards).title).toBe("I couldn't find Chrome");
+    expect(harness.system.launchApp).not.toHaveBeenCalled();
+  });
+});
+
+describe('browserMatches', () => {
+  const names = (browser: string, ...apps: string[]): string[] =>
+    browserMatches(
+      browser,
+      apps.map((name) => hit(name)),
+    ).map((found) => found.app.name);
+
+  it('keeps the apps that are the browser, by the names that it is called by, and no other that comes close', () => {
+    expect(names('Chrome', 'Chrome Remote Desktop', 'Google Chrome', 'Chrome')).toEqual([
+      'Google Chrome',
+      'Chrome',
+    ]);
+    expect(names('Edge', 'Microsoft Edge WebView2 Runtime', 'Microsoft Edge')).toEqual([
+      'Microsoft Edge',
+    ]);
+  });
+
+  it('knows the word Browser after the name, and keeps Opera and Opera GX apart', () => {
+    expect(names('Opera', 'Opera GX Browser', 'Opera Browser', 'Opera Installer')).toEqual([
+      'Opera Browser',
+    ]);
+    expect(names('Opera GX', 'Opera GX Browser', 'Opera Browser')).toEqual(['Opera GX Browser']);
+  });
+
+  it('keeps none for a name that is no browser that is known', () => {
+    expect(names('Notepad', 'Notepad', 'Notepad++')).toEqual([]);
   });
 });
