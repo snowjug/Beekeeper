@@ -47,7 +47,8 @@ export const MAX_OFFERS_PER_SCOPE = 50;
 export const MAX_SCOPES = 16;
 
 interface Entry {
-  readonly proposal: Proposal;
+  /** The offer while it can still be taken up or is being: once it is over, nothing of it is kept but that it was (see `redacted`). */
+  proposal: Proposal;
   status: ProposalStatus;
 }
 
@@ -78,6 +79,26 @@ export function viewOf(proposal: Proposal, status: ProposalStatus): ProposalView
   };
 }
 
+/**
+ * What is kept of an offer that is over (voided, expired, settled): that it was, and when, and nothing of what it was about. The name of the program, the ids and the start times of
+ * its processes, the words that named them and the records that led to it are gone, so that what the doctor read is not in memory beyond the time that it was said to be (c-wire F5).
+ */
+function redacted(proposal: Proposal): Proposal {
+  return deepFreeze({
+    id: proposal.id,
+    kind: proposal.kind,
+    scope: proposal.scope,
+    generation: proposal.generation,
+    createdAt: proposal.createdAt,
+    expiresAt: proposal.expiresAt,
+    title: '',
+    preview: [],
+    target: { kind: 'programs', name: '', members: [] },
+    evidence: [],
+    expect: { symptom: null, settleMs: proposal.expect.settleMs },
+  });
+}
+
 export class ProposalBook {
   private readonly scopes = new Map<Scope, ScopeState>();
   private inFlight: { scope: Scope; id: string } | null = null;
@@ -89,7 +110,7 @@ export class ProposalBook {
     const state = this.stateOf(scope);
     state.generation += 1;
     for (const entry of state.entries.values()) {
-      if (entry.status === 'offered') entry.status = 'voided';
+      if (entry.status === 'offered') this.end(entry, 'voided');
     }
     return this.make(scope, state, drafts);
   }
@@ -120,7 +141,7 @@ export class ProposalBook {
     return made;
   }
 
-  /** The offer of this id in this scope, as it was made; nothing for an id that this scope never made, whatever another scope has. */
+  /** The offer of this id in this scope, as it was made while it stands; once it is over only that it was is left of it (see `redacted`). Nothing for an id that this scope never made, whatever another scope has. */
   get(scope: Scope, id: string): Proposal | undefined {
     return this.scopes.get(scope)?.entries.get(id)?.proposal;
   }
@@ -161,7 +182,7 @@ export class ProposalBook {
     const state = this.scopes.get(scope);
     const entry = state?.entries.get(id);
     if (state === undefined || entry === undefined || entry.status !== 'applying') return;
-    entry.status = status;
+    this.end(entry, status);
     if (this.inFlight?.scope === scope && this.inFlight.id === id) this.inFlight = null;
     if (state.forgotten && !this.anyApplying(state)) this.scopes.delete(scope);
   }
@@ -176,24 +197,53 @@ export class ProposalBook {
     const state = this.scopes.get(scope);
     if (state === undefined) return;
     for (const entry of state.entries.values()) {
-      if (entry.status === 'offered') entry.status = 'voided';
+      if (entry.status === 'offered') this.end(entry, 'voided');
     }
     if (this.anyApplying(state)) state.forgotten = true;
     else this.scopes.delete(scope);
   }
 
-  /** The doctor was switched off: nothing that was offered may be taken up. */
+  /** The doctor was switched off: nothing that was offered may be taken up, and nothing of it is kept. */
   voidAll(): void {
     for (const state of this.scopes.values()) {
       for (const entry of state.entries.values()) {
-        if (entry.status === 'offered') entry.status = 'voided';
+        if (entry.status === 'offered') this.end(entry, 'voided');
       }
     }
   }
 
+  /** Lets go of every offer whose time is over, whether or not anybody asked about it since. */
+  sweep(): void {
+    for (const state of this.scopes.values()) {
+      for (const entry of state.entries.values()) this.live(entry);
+    }
+  }
+
+  /** When the first of the offers that stand ends, or nothing when none stands. */
+  nextExpiry(): number | undefined {
+    let first: number | undefined;
+    for (const state of this.scopes.values()) {
+      for (const entry of state.entries.values()) {
+        if (
+          entry.status === 'offered' &&
+          (first === undefined || entry.proposal.expiresAt < first)
+        ) {
+          first = entry.proposal.expiresAt;
+        }
+      }
+    }
+    return first;
+  }
+
+  /** An offer that nothing took up, or that was taken up, is over: its end is told, and what it was about is let go. */
+  private end(entry: Entry, status: ProposalStatus): void {
+    entry.status = status;
+    entry.proposal = redacted(entry.proposal);
+  }
+
   private live(entry: Entry): ProposalStatus {
     if (entry.status === 'offered' && this.deps.now() >= entry.proposal.expiresAt) {
-      entry.status = 'expired';
+      this.end(entry, 'expired');
     }
     return entry.status;
   }

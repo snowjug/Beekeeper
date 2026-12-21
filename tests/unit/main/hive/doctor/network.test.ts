@@ -221,6 +221,42 @@ describe('a PC with no address', () => {
     );
     expect(rules(outputs)).toEqual(['net-no-address']);
   });
+
+  // c-win F3, c-adv F2 (P1): the doctor lists the real adapters only. A PC that reaches the internet over a virtual switch (a bridged or Hyper-V connection) or a PPP link has a real
+  // adapter that is up and has no address, and Windows says that the internet is reached: "nothing can be reached" and "restart the router" would be false.
+  it('does not say it when Windows says that the internet is reached: the connection may be one that is not listed (a virtual switch, a PPP link)', () => {
+    const { outputs, book } = run(
+      networkOf({
+        adapters: [
+          adapter({
+            kind: 'ethernet',
+            address: 'none',
+            gateway: false,
+            dns: 'none',
+            speedMbps: 1000,
+          }),
+        ],
+        connectivity: 'internet',
+      }),
+    );
+    expect(rules(outputs)).toEqual([]);
+    // What was seen is still told.
+    expect(book.get('net.adapters')?.value).toBe(
+      'Ethernet connected, 1 Gbps, with no address from the network',
+    );
+  });
+
+  it('says it when Windows does not say that the internet is reached, whatever else it says', () => {
+    for (const connectivity of ['local', 'none', null] as const) {
+      const { outputs } = run(
+        networkOf({
+          adapters: [adapter({ kind: 'ethernet', address: 'none', gateway: false })],
+          connectivity,
+        }),
+      );
+      expect(rules(outputs), String(connectivity)).toContain('net-no-address');
+    }
+  });
 });
 
 describe('a PC that is on the network but not on the internet', () => {
@@ -306,6 +342,31 @@ describe('a connection with no DNS server', () => {
       }),
     );
     expect(rules(outputs)).toEqual(['net-no-address']);
+  });
+
+  // c-win F4 (P1): Windows keeps the DNS servers of each connection apart. A connection that has none (a cable to a local network by an address that was set by hand) is no reason to say
+  // that names cannot be looked up when the connection that carries the internet has the router's.
+  it('is not told while another connection that has an address has a DNS server: the one that works counts', () => {
+    const { outputs } = run(
+      networkOf({
+        adapters: [
+          adapter({ dns: 'router' }),
+          adapter({ kind: 'ethernet', gateway: false, dns: 'none' }),
+        ],
+        connectivity: 'local',
+      }),
+    );
+    expect(rules(outputs)).toEqual(['net-no-internet']);
+  });
+
+  it('is told when none of the connections that have an address has a DNS server', () => {
+    const { outputs } = run(
+      networkOf({
+        adapters: [adapter({ dns: 'none' }), adapter({ kind: 'ethernet', dns: 'none' })],
+        connectivity: 'local',
+      }),
+    );
+    expect(rules(outputs)).toContain('net-no-dns');
   });
 });
 
@@ -718,6 +779,81 @@ describe('the internet checks', () => {
       connectivity: 'local',
     });
     expect(rules(sign.outputs)).toEqual(['net-no-internet', 'net-portal']);
+  });
+
+  // c-adv F3 (P1): what Windows says is collected before the checks are made and is a verdict that it keeps for a while; a test page that came is a fact of this moment. A diagnosis of an
+  // outage that a page of Microsoft has just contradicted is false, and "restart the router" is a wrong thing to say: the disagreement is told as it is.
+  describe('a page that came, against what Windows says', () => {
+    it('is no outage when Windows says that only the local network is reached: the disagreement is told instead', () => {
+      const { outputs, book } = probed(probesOf(), { connectivity: 'local' });
+      expect(rules(outputs)).toEqual(['net-verdict-differs']);
+      const { finding } = only(outputs, 'net-verdict-differs');
+      expect(finding).toMatchObject({
+        severity: 'info',
+        title: 'The internet works, though Windows says that it does not',
+        evidence: ['net.verdict', 'net.fetch', 'net.lookup'],
+      });
+      expect(finding.summary).toMatch(/the test page of Microsoft came as it should/);
+      expect(finding.spoken).toBe(
+        'The internet works for this PC, though Windows says that it does not.',
+      );
+      expect(book.get('net.fetch')?.value).toMatch(/the page that was expected/);
+    });
+
+    it('is no outage, no missing DNS server, no adapter that is off and no proxy at fault when Windows says that nothing is reached', () => {
+      const { outputs } = probed(probesOf(), {
+        adapters: [adapter({ dns: 'none' })],
+        connectivity: 'none',
+        proxy: 'manual',
+      });
+      expect(rules(outputs)).toEqual(['net-verdict-differs']);
+      const off = probed(probesOf(), { adapters: [], connectivity: 'none' });
+      expect(rules(off.outputs)).toEqual(['net-verdict-differs']);
+    });
+
+    it('is no missing address and no missing way out when the page came all the same', () => {
+      const noAddress = probed(probesOf(), {
+        adapters: [adapter({ address: 'self', gateway: false })],
+        connectivity: 'none',
+      });
+      expect(rules(noAddress.outputs)).toEqual(['net-verdict-differs']);
+      const noGateway = probed(probesOf(), {
+        adapters: [adapter({ gateway: false })],
+        connectivity: 'none',
+      });
+      expect(rules(noGateway.outputs)).toEqual(['net-verdict-differs']);
+      // Without the page, both stand.
+      expect(
+        rules(
+          run(networkOf({ adapters: [adapter({ gateway: false })], connectivity: 'none' })).outputs,
+        ),
+      ).toEqual(['net-no-internet']);
+    });
+
+    it('does not say that names cannot be looked up when a name was looked up, whatever the adapters say', () => {
+      const { outputs } = probed(
+        probesOf({ lookup: { result: 'ok', ms: 30 }, fetch: { result: 'failed', ms: null } }),
+        { adapters: [adapter({ dns: 'none' })], connectivity: 'none' },
+      );
+      expect(rules(outputs)).not.toContain('net-no-dns');
+      // The page did not come, so nothing contradicts the rest of what Windows says.
+      expect(rules(outputs)).toContain('net-web-failed');
+    });
+
+    it('does not take what Windows says of an outage for a fact when the page did not come: both stand', () => {
+      const { outputs } = probed(probesOf({ fetch: { result: 'failed', ms: null } }), {
+        connectivity: 'local',
+      });
+      expect(rules(outputs)).toEqual(['net-no-internet', 'net-web-failed']);
+    });
+
+    it('says nothing of a disagreement when Windows says that the internet is reached, or says nothing', () => {
+      for (const connectivity of ['internet', null] as const) {
+        expect(rules(probed(probesOf(), { connectivity }).outputs), String(connectivity)).toEqual(
+          [],
+        );
+      }
+    });
   });
 
   it('are what they say whatever the model is told: no address, no name, no page, only words and numbers', () => {

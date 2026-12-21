@@ -50,8 +50,11 @@ export type CloseOutcome =
   | { status: 'closed' }
   /** None of the processes of the request was running any more. Nothing was done. */
   | { status: 'not-running' }
-  /** Some were asked to close, or ended, and some are still running after the wait. */
-  | { status: 'still-running' }
+  /**
+   * Some were asked to close, or ended, and some are still running after the wait. `ended` says how many ended, when some did: a program that is partly closed is not one that
+   * nothing was done to, and is told so (c-win F2).
+   */
+  | { status: 'still-running'; ended?: number }
   /** Windows did not let it (a program that runs with more rights than Beekeeper). Nothing was ended. */
   | { status: 'denied' }
   /** The work was cut off, or its answer could not be read: what was done is not known, and may be part of it. */

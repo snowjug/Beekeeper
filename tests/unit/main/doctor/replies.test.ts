@@ -569,34 +569,52 @@ describe('what came of a request to close, as a script counted it', () => {
   });
 
   it.each([
-    ['all that were as measured have ended', counted({}), 'polite', 'closed'],
+    ['all that were as measured have ended', counted({}), 'polite', { status: 'closed' }],
     [
       'none was running as measured',
       counted({ verified: 0, ended: 0, gone: 3 }),
       'polite',
-      'not-running',
+      { status: 'not-running' },
     ],
-    ['some are still running', counted({ ended: 1, remaining: 2 }), 'polite', 'still-running'],
     [
-      'all that were left were refused by Windows',
+      'some are still running, and some have ended',
+      counted({ ended: 1, remaining: 2 }),
+      'polite',
+      { status: 'still-running', ended: 1 },
+    ],
+    [
+      'all are still running',
+      counted({ ended: 0, remaining: 3 }),
+      'polite',
+      { status: 'still-running' },
+    ],
+    [
+      'all that were left were refused by Windows and none ended',
+      counted({ ended: 0, remaining: 3, denied: 3 }),
+      'force',
+      { status: 'denied' },
+    ],
+    // c-win F2, c-cor F1 (P1): a refusal for what was left is no refusal of the whole when some ended: that was changed, and "nothing was changed" would be false.
+    [
+      'all that were left were refused by Windows, and some had ended',
       counted({ ended: 1, remaining: 2, denied: 2 }),
       'force',
-      'denied',
+      { status: 'still-running', ended: 1 },
     ],
     [
       'some that were left were refused, and some are only slow',
       counted({ ended: 1, remaining: 2, denied: 1 }),
       'force',
-      'still-running',
+      { status: 'still-running', ended: 1 },
     ],
     [
       'a polite request is never a refusal of Windows',
       counted({ ended: 0, remaining: 3, denied: 3 }),
       'polite',
-      'still-running',
+      { status: 'still-running' },
     ],
-  ] as const)('says, when %s: %s', (_when, reply, mode, status) => {
-    expect(parseClose(reply, mode)).toEqual({ status });
+  ] as const)('says, when %s: %s', (_when, reply, mode, outcome) => {
+    expect(parseClose(reply, mode)).toEqual(outcome);
   });
 
   it.each([

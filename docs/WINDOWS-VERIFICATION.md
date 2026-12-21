@@ -1381,7 +1381,8 @@ Set-up: open a browser with many tabs, or any program that holds a few gigabytes
    (or "nothing looks wrong" when the PC is fine), and the answer names the program that holds the most memory and says how much.
 2. Compare with Task Manager: expand the program there and add up its processes, in the Memory column. The figure is within about 10% (Beekeeper counts the memory that a
    program holds for itself, which is what that column shows, and not the memory that programs share).
-3. In the same task say `check again`: Guardian does not ask for the permission again. Start a new task: it asks again (**Ask for each task** is the default). Set Settings >
+3. Say `check again` once the answer is there: that starts a new task (the first one has ended), and Guardian asks for the permission again (**Ask for each task** is the default, and it
+   remembers the answer for that task only). Set Settings >
    Guardian > **What runs on this PC** to **Never**: the step says "Not allowed" and nothing was read; to **Always**: no question is asked; then put it back to **Ask for each task**.
 4. Make the processor busy (a video encode, or a loop in two or three PowerShell windows, `while ($true) { }`) and ask again: the answer says that the processor is busy, with
    the percentage, and names the program that uses the most of it (its share of the whole processor, not of one core). Close it. A program that has no window of its own (a loop
@@ -1392,10 +1393,12 @@ Set-up: open a browser with many tabs, or any program that holds a few gigabytes
 
 ### DO-12: Recommend evidence-based solutions
 
-1. After step 1 of DO-06, ask `what is that based on?`: the answer names the figures that were read (the memory in use, the biggest program), and they are what Task Manager's
+1. Ask `my computer feels slow, why? Tell me which figures you based that on` (the figures are asked for in the request itself: a question after the answer starts another task, which reads the
+   PC again and does not remember what the first one read). The answer names the figures that were read (the memory in use, the biggest program), and they are what Task Manager's
    Performance tab shows at that moment, within a few points. It states no number that was not read.
 2. On a PC that is fine (nothing big open), `my computer is slow` ends with "nothing looks wrong" and the figures that were looked at (the memory in use, the processor, the room on the
-   drives, how long it has been since a restart); it offers nothing to close and does not make a problem up.
+   drives, how long it has been since a restart, and the programs that use the most memory and the most of the processor, even though nothing is wrong); it offers nothing to close and does
+   not make a problem up.
 3. On a PC with a drive that has under 10% and under 25 GB free (or fill a small virtual drive): the answer says "Drive D: is getting full" with the free space and points to
    Settings > System > Storage. It offers to delete nothing.
 4. On a PC that was not restarted for two weeks or more (a shutdown with fast startup does not count as a restart: Task Manager > Performance > CPU shows "Up time"): the answer says that it has
@@ -1439,7 +1442,9 @@ Set-up: the set-up of DO-06, and a program that holds a lot of memory (at least 
 
 Set-up: the set-up of the section; a PC with Wi-Fi, and a way to turn it off (the Wi-Fi tile or Airplane mode in the quick settings). The check reads only what Windows already
 knows: Beekeeper sends nothing to anyone for it. A complaint about the internet (`my internet is slow`, `my wifi isn't working`, `no internet`, `is my internet working`) is taken as a
-task, as a complaint about the PC is; `do a speed test` is not (the doctor measures no bandwidth).
+task, as a complaint about the PC is; `do a speed test` is not (the doctor measures no bandwidth). **A model that runs on this PC is needed for the steps that turn the connection off** (Settings > AI):
+a task is planned by a model, and a model in the cloud cannot be reached while the network is down, so the task ends at once with a message that says so and the check is never made. A check
+that works without any model (a command of the doctor) comes with the dashboard (UX-14); until then the planner is the way in.
 
 1. With the connection fine, ask `is my internet working`. Guardian asks the same question as for the PC ("Let Beekeeper look at the programs, startup items, services, network and error log ..."): press **Allow**. The step
    "Check this PC's network connection" ends with "nothing looks wrong", and the answer says what was looked at: the adapters ("Wi-Fi connected, 866 Mbps"), what Windows says of the
@@ -1466,6 +1471,10 @@ task, as a complaint about the PC is; `do a speed test` is not (the doctor measu
 10. `npm run verify:windows` runs the helper under Windows PowerShell 5.1: no part is left unread, and what it prints holds no name of an adapter, no address and no name of the PC. The small
     helpers that tell a Wi-Fi adapter from a virtual one, an address that a network gave from one that the adapter made up, and the flags of Windows' own verdict are asked the same cases under
     5.1 as under PowerShell 7.
+11. A PC that reaches the internet over a virtual switch (Hyper-V with an external switch, or a bridge): the cable or Wi-Fi adapter that is listed has no address of its own (the switch has it). Ask
+    `is my internet working`: the check does not say that "the network did not give this PC an address" while Windows says that the internet is reached; with the internet down it says what it
+    says for any PC. On a PC with two connections (Wi-Fi with the router's name servers and a cable to a lab network that was given an address by hand and no name server), an outage is told
+    as "connected to the network, but not to the internet", and not as "no DNS server is set".
 
 ### DO-04: DNS and internet diagnostics
 
@@ -1504,6 +1513,8 @@ www.msftconnecttest.com }` the same order of time; `curl.exe http://www.msftconn
 12. `npm run verify:windows` runs the checks under Windows PowerShell 5.1 against the real address (on a PC that is online): the lookup is found and the page is the one that was expected,
     and what the helper printed holds no address, no host name and no page. The small helpers (the sum of the answers of a ping, the gateway that is asked, the lookup of a name that is too
     long to be one) are asked the same cases under 5.1 as under PowerShell 7.
+13. With Windows saying that the internet is not reached while the page does come (behind a proxy that Windows' own check cannot use, or right after a network came back): the answer is "The
+    internet works, though Windows says that it does not", with "What Windows says of the connection" and the page as its evidence, and no "restart the router".
 
 ## HiveGuardian
 

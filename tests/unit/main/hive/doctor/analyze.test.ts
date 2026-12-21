@@ -57,6 +57,104 @@ describe('a PC that is fine', () => {
     });
   });
 
+  // c-wire F3 (P1): the programs that were found were cited only by a finding, and a finding needs a figure over its limit: at an ordinary load the check said nothing of which program uses
+  // the most, though that is what "what is using my memory?" asks (DO-06).
+  describe('says which programs use the most, also when nothing is wrong', () => {
+    const idle = (programs: Machine['programs']) => run(machine({ programs, baseBytes: 2 * GIB }));
+    const programIds = (book: EvidenceBook): string[] =>
+      book
+        .records()
+        .filter((record) => record.kind === 'program')
+        .map((record) => record.id);
+
+    it('records the heaviest by memory and by processor, with their figures, and offers nothing', () => {
+      const { outputs, book } = idle([
+        program('Code', 1.2, 4),
+        program('chrome', 2.5, 9),
+        program('Slack', 0.4, 1),
+      ]);
+      expect(outputs).toEqual([]);
+      expect(programIds(book)).toEqual(['prog.chrome', 'prog.code', 'prog.slack']);
+      expect(book.get('prog.chrome')).toMatchObject({
+        kind: 'program',
+        label: 'chrome',
+        value: '2.5 GB in 1 process, 9% of the processors',
+      });
+    });
+
+    it('holds to the three heaviest by memory and the three by processor, each once, and no more', () => {
+      const many = Array.from({ length: 12 }, (_, index) =>
+        program(`app${index.toString()}`, 0.1 + index / 100, index),
+      );
+      const { book } = idle(many);
+      const ids = programIds(book);
+      expect(ids.length).toBeLessThanOrEqual(6);
+      // The most memory: app11, app10, app9. The most processor: the same, since both grow with the number.
+      expect(ids).toEqual(['prog.app11', 'prog.app10', 'prog.app9']);
+      const apart = idle([
+        program('big', 3, 0),
+        program('busy', 0.1, 30),
+        program('mid', 1, 1),
+        program('mid2', 0.9, 1),
+        program('mid3', 0.8, 1),
+        program('busy2', 0.1, 20),
+        program('busy3', 0.1, 15),
+        program('quiet', 0.1, 0),
+      ]);
+      expect(programIds(apart.book).sort()).toEqual(
+        ['prog.big', 'prog.busy', 'prog.busy2', 'prog.busy3', 'prog.mid', 'prog.mid2'].sort(),
+      );
+    });
+
+    it('records no program that has no figure, and none when the programs could not be read', () => {
+      const world = machine({
+        programs: [program('known', 1), program('unknown', 0)],
+        baseBytes: 2 * GIB,
+      });
+      const reading = programsOf(world, START);
+      const blank = reading.programs.map((use) =>
+        use.name === 'unknown' ? { ...use, workingSetBytes: null, cpuPercent: null } : use,
+      );
+      const { book } = run(world, { programs: { ...reading, programs: blank } });
+      expect(programIds(book)).toEqual(['prog.known']);
+      const unread = run(machine(), { programs: null });
+      expect(programIds(unread.book)).toEqual([]);
+    });
+
+    it('does not take a program for one that uses the memory when it holds none, or for one that uses the processor when it uses less than one percent of it', () => {
+      // Only one program of the three that the processor list has room for uses it: the others, that use none or next to none, are not put in to fill it.
+      const processor = idle([
+        program('big1', 3, 0),
+        program('big2', 2.5, 0),
+        program('big3', 2, 0),
+        program('busy', 0.1, 5),
+        program('aaa', 0.05, 0.4),
+        program('bbb', 0.05, 0),
+      ]);
+      expect(programIds(processor.book).sort()).toEqual([
+        'prog.big1',
+        'prog.big2',
+        'prog.big3',
+        'prog.busy',
+      ]);
+      // Only one program holds memory: the one that holds none is not put in the list of those that use it.
+      const memory = idle([program('known', 1, 2), program('nothing', 0, 0)]);
+      expect(programIds(memory.book)).toEqual(['prog.known']);
+    });
+
+    it('cites a program once when a finding cites it as well, under the same id', () => {
+      const { outputs, book } = run(
+        machine({
+          baseBytes: 3.5 * GIB,
+          programs: [program('chrome', 9.8, 1), program('Code', 0.3)],
+        }),
+      );
+      expect(only(outputs, 'memory-full').finding.evidence).toContain('prog.chrome');
+      expect(programIds(book).filter((id) => id === 'prog.chrome')).toHaveLength(1);
+      expect(programIds(book)).toContain('prog.code');
+    });
+  });
+
   it('is told at the edges of the limits, and not a point before', () => {
     const at = (usedPercent: number): HealthReading => {
       const health = healthOf(machine({ programs: [] }), START);
@@ -476,7 +574,8 @@ describe('what could not be read', () => {
     };
     const book = new EvidenceBook();
     expect(analyze({ health, programs: programsOf(machine(), START), policy, book })).toEqual([]);
-    expect(book.size).toBe(0);
+    // Nothing is recorded of a part that is not known: only the programs, which were read.
+    expect(book.records().filter((record) => record.kind !== 'program')).toEqual([]);
     expect(analyze({ health: null, programs: null, policy, book })).toEqual([]);
   });
 

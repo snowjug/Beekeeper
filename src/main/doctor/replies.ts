@@ -366,15 +366,18 @@ const CloseReplySchema = z
 
 /**
  * What came of a request to close, from what the script counted. A reply that does not add up is an answer that cannot be told: what was done is not known.
- * Nothing was running as measured: nothing was done. Everything that was asked has ended: closed. A fix by force that Windows refused for all that were left:
- * denied. Anything else that is still running: still running.
+ * Nothing was running as measured: nothing was done. Everything that was asked has ended: closed. A fix by force that Windows refused for all that were left and
+ * of which none had ended: denied. Anything else that is still running: still running, with how many did end when some did (a refusal for what was left is no
+ * refusal of the whole when some ended: that was changed, and "nothing was changed" would be false).
  */
 export function parseClose(data: unknown, mode: 'polite' | 'force'): CloseOutcome {
   const parsed = CloseReplySchema.safeParse(data);
   if (!parsed.success) return { status: 'unknown' };
-  const { verified, remaining, denied } = parsed.data;
+  const { verified, ended, remaining, denied } = parsed.data;
   if (verified === 0) return { status: 'not-running' };
   if (remaining === 0) return { status: 'closed' };
-  if (mode === 'force' && denied > 0 && denied >= remaining) return { status: 'denied' };
-  return { status: 'still-running' };
+  if (mode === 'force' && ended === 0 && denied > 0 && denied >= remaining) {
+    return { status: 'denied' };
+  }
+  return ended > 0 ? { status: 'still-running', ended } : { status: 'still-running' };
 }

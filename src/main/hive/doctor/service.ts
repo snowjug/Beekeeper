@@ -43,6 +43,12 @@ export interface DoctorServiceDeps {
   /** Whether the user switched on the internet checks (a ping of the router, the lookup of a Microsoft test name and a small page of it), asked at every use. Off when not given. */
   internetChecks?: () => boolean;
   now: () => number;
+  /**
+   * Runs something once after a while, and gives the way to call it off: the doctor lets go of what it offered when the time of an offer is over, whether or not anybody asks
+   * about it since (a task that is paused asks nothing). Not given: nothing is scheduled, and what is held is let go when it is asked about, when a newer reading is made, when its
+   * scope ends and when the doctor is switched off.
+   */
+  later?: (milliseconds: number, run: () => void) => () => void;
   /** Waits; a stop ends the wait and rejects with the reason of the stop. */
   sleep: (milliseconds: number, signal: AbortSignal) => Promise<void>;
   newId: () => string;
@@ -123,6 +129,18 @@ export function createDoctorService(deps: DoctorServiceDeps): DoctorService {
   const activities = new Set<Activity>();
   // A switch off, or a stop, ends what is under way; what an activity of an earlier generation brings back after that is dropped.
   let generation = 0;
+  // One timer at most, for the end of the first offer that stands: it sweeps what is over and waits again for the next end, if there is one.
+  let sweeping: (() => void) | undefined;
+  function scheduleSweep(): void {
+    if (deps.later === undefined || sweeping !== undefined) return;
+    const next = book.nextExpiry();
+    if (next === undefined) return;
+    sweeping = deps.later(Math.max(0, next - deps.now()) + 1, () => {
+      sweeping = undefined;
+      book.sweep();
+      scheduleSweep();
+    });
+  }
 
   function begin(signal: AbortSignal, kind: Activity['kind'] = 'other'): Activity {
     const controller = new AbortController();
@@ -205,6 +223,7 @@ export function createDoctorService(deps: DoctorServiceDeps): DoctorService {
         }
       });
       const offers = book.offer(scope, drafts);
+      scheduleSweep();
 
       const findings: Finding[] = outputs.map((output, index) => ({
         ...output.finding,
@@ -427,7 +446,10 @@ export function createDoctorService(deps: DoctorServiceDeps): DoctorService {
           evidence: proposal.evidence,
           expect: proposal.expect,
         });
-        if (forced !== undefined) followUp = viewOf(forced, 'offered');
+        if (forced !== undefined) {
+          followUp = viewOf(forced, 'offered');
+          scheduleSweep();
+        }
       }
 
       let verify: VerifyResult | null;
@@ -444,6 +466,8 @@ export function createDoctorService(deps: DoctorServiceDeps): DoctorService {
       }
       const status = completion === 'not-confirmed' ? 'failed' : 'applied';
       settle(status);
+      // Some of the processes of the program ended and some did not: that is known, and it is told as it is.
+      const someEnded = outcome.status === 'still-running' && (outcome.ended ?? 0) > 0;
       return {
         ok: true,
         fix: {
@@ -451,6 +475,7 @@ export function createDoctorService(deps: DoctorServiceDeps): DoctorService {
           completion,
           verify,
           partly: false,
+          ...(someEnded ? { someEnded: true as const } : {}),
           followUp,
         },
       };
@@ -490,6 +515,9 @@ export function createDoctorService(deps: DoctorServiceDeps): DoctorService {
     disable: () => {
       generation += 1;
       book.voidAll();
+      // Nothing that stands is left to wait for.
+      sweeping?.();
+      sweeping = undefined;
       for (const activity of [...activities])
         activity.controller.abort(new Error('The doctor was switched off.'));
     },

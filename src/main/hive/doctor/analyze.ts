@@ -274,6 +274,29 @@ function cpuRule(input: AnalysisInput, cpuId: string): RuleOutput | null {
   };
 }
 
+/** How many programs are recorded for the memory and for the processor, each, whether or not anything is wrong: the heaviest. */
+export const TOP_PROGRAMS = 3;
+
+/**
+ * The programs that use the most are recorded whether or not a figure is over its limit, so that a check at an ordinary load can still say which program uses the memory or the
+ * processor (what "what is using my memory?" asks, DO-06): each once, under an id of its own, with its figures. A program that has no figure is not recorded, and a program that
+ * uses less than one percent of the processors is not one that uses the processor. They come after what the rules cited, which are recorded under the same ids.
+ */
+function recordTopPrograms(input: AnalysisInput, at: number): void {
+  const when = input.programs?.at ?? at;
+  const top = (by: (use: ProgramUse) => number | null): ProgramUse[] =>
+    ranked(input.programs, by)
+      .filter((use) => by(use) !== null)
+      .slice(0, TOP_PROGRAMS);
+  const byMemory = top((use) =>
+    finite(use.workingSetBytes) && use.workingSetBytes > 0 ? use.workingSetBytes : null,
+  );
+  const byProcessor = top((use) =>
+    finite(use.cpuPercent) && use.cpuPercent >= 1 ? use.cpuPercent : null,
+  );
+  for (const use of [...byMemory, ...byProcessor]) citeProgram(input.book, use, when);
+}
+
 /** A drive's room, as one finding: the drive is low when it has little left and little left of what it holds. */
 function diskSeverity(freeBytes: number, totalBytes: number): Severity | null {
   const limits = THRESHOLDS.disk;
@@ -361,7 +384,7 @@ function uptimeRule(input: AnalysisInput, at: number): RuleOutput | null {
 
 /**
  * The findings of what was read, with the drafts of the fixes that would help. The figures that a person asks about (memory, processor, the room on the drives, how long the
- * PC has been on) are recorded whether or not anything is wrong with them, so that "nothing looks wrong" can say what it looked at.
+ * PC has been on) are recorded whether or not anything is wrong with them, so that "nothing looks wrong" can say what it looked at; so are the programs that use the most.
  */
 export function analyze(input: AnalysisInput): RuleOutput[] {
   const at = input.health?.at ?? 0;
@@ -402,5 +425,6 @@ export function analyze(input: AnalysisInput): RuleOutput[] {
   outputs.push(...diskRules(input, at));
   const restart = uptimeRule(input, at);
   if (restart !== null) outputs.push(restart);
+  recordTopPrograms(input, at);
   return outputs;
 }

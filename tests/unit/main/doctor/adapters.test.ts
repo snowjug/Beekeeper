@@ -299,6 +299,22 @@ describe('the fix', () => {
     expect(await ports.closePrograms(request(), signal())).toEqual({ status: 'still-running' });
   });
 
+  // c-win F2, c-cor F1 (P1): a refusal for what was left, after some had ended, was told as a refusal of the whole: "nothing was changed".
+  it('says that a force that ended one process and was refused for the other is a program that is partly closed, and not a refusal of the whole', async () => {
+    const { runner } = fakeRunner(() => ({
+      verified: 2,
+      ended: 1,
+      remaining: 1,
+      denied: 1,
+      gone: 0,
+    }));
+    const ports = createFixPorts({ runner, policy, logger: createFakeLogger() });
+    expect(await ports.closePrograms(request({ mode: 'force' }), signal())).toEqual({
+      status: 'still-running',
+      ended: 1,
+    });
+  });
+
   it.each([
     ['a program that is part of Windows', request({ name: 'lsass' })],
     ['a program that is Beekeeper, whatever the case', request({ name: 'BEEKEEPER' })],
