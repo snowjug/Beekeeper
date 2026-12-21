@@ -12,7 +12,7 @@ import { queenWorld, type QueenWorldOptions } from './support/queen';
 // changes nothing. A fix that it found is the Queen's to put to the user, in the same request.
 
 const ALLOW_LOOK =
-  'Let Beekeeper look at the programs, startup items, services and error log of this PC for this task, and tell the AI model that plans it what it finds?';
+  'Let Beekeeper look at the programs, startup items, services, network and error log of this PC for this task, and tell the AI model that plans it what it finds?';
 const REQUEST = 'My computer is slow, find out why and fix it.';
 const FOUND =
   'Memory is almost full. Chrome uses the most of it (mem.used, prog.chrome). One fix is offered: f1, close Chrome.';

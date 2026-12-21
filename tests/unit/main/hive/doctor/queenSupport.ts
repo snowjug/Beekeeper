@@ -11,7 +11,7 @@ export type Turns = NonNullable<QueenHarnessOptions['turns']>;
 
 /** What the user is asked before the PC is looked at: it says where what is found goes. */
 export const ALLOW_LOOK =
-  'Let Beekeeper look at what runs on this PC for this task, and tell the AI model that plans it what it finds?';
+  'Let Beekeeper look at the programs, startup items, services, network and error log of this PC for this task, and tell the AI model that plans it what it finds?';
 
 export function queenFor(s: Setup, turns: Turns, options: QueenHarnessOptions = {}) {
   // The Queen is built with the family, and the family reads the settings that the Queen was built with.
